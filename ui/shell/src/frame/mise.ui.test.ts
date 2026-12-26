@@ -113,7 +113,7 @@ describe("with the lab on", () => {
     await act(async () => { await Promise.resolve(); });
     expect(read).toHaveBeenCalledWith(SCHEDULE_APP, "next");
     expect(miseEvents.value).toEqual([review]);
-    expect(miseProposals.value[0]?.title).toBe("Set the desk for Design review");
+    expect(miseProposals.value[0]?.title).toBe("Get panes ready for Design review");
     await act(async () => { vi.advanceTimersByTime(60_000); });
     expect(read).toHaveBeenCalledTimes(2);
     labMise.value = false;
@@ -123,7 +123,7 @@ describe("with the lab on", () => {
   it("an event's desk: the card, Set it up in one undo step, then Put it back", () => {
     miseEvents.value = [review];
     act(() => render(h(MiseCard, {}), root));
-    expect(root.querySelector(".mise-title")?.textContent).toBe("Set the desk for Design review");
+    expect(root.querySelector(".mise-title")?.textContent).toBe("Get panes ready for Design review");
     expect(root.querySelector(".mise-because")?.textContent).toMatch(/^Because your .+ Design review starts in 12 minutes\.$/);
     expect(root.querySelector(".mise-apps")?.textContent).toBe("Opens Schedule beside Notes. It only arranges panes, and nothing is sent.");
     expect(root.querySelector(".mise .rm-mini.small")).not.toBeNull();
@@ -161,7 +161,7 @@ describe("with the lab on", () => {
 
   it("Put it back refuses once the panes changed, and runs out after 10 minutes", () => {
     miseEvents.value = [review];
-    expect(setUpMise(miseProposals.value[0]!)).toBe(true);
+    expect(setUpMise(miseProposals.value[0])).toBe(true);
     layout.value = { ...layout.value, items: layout.value.items.slice(0, 1) };
     expect(putBackMise()).toBe(false);
     expect(toasts.value.at(-1)?.text).toMatch(/Use Undo layout instead\.$/);
@@ -169,7 +169,7 @@ describe("with the lab on", () => {
     layout.value = start;
     layoutHistory.value = emptyHistory;
     miseEvents.value = [{ ...review, id: "ev2", title: "Standup", start: NOW + 5 * MIN }];
-    expect(setUpMise(miseProposals.value[0]!)).toBe(true);
+    expect(setUpMise(miseProposals.value[0])).toBe(true);
     vi.advanceTimersByTime(11 * MIN);
     expect(putBackMise()).toBe(false);
   });
@@ -296,19 +296,19 @@ describe("with the lab on", () => {
   it("a room you keep opening at this hour: entering it, and leaving it on Put it back", () => {
     roomsState.value = { ...emptyRooms(), rooms: [writing([daysAgo(7, 9, 35), daysAgo(14, 9, 45)])] };
     const [p] = miseProposals.value;
-    expect(p).toMatchObject({ title: "Set the desk for Writing", roomId: "rm_writing" });
-    expect(p!.because).toMatch(/^Because you usually open Writing on Wednesdays around .+\.$/);
+    expect(p).toMatchObject({ title: "Get panes ready for Writing", roomId: "rm_writing" });
+    expect(p.because).toMatch(/^Because you usually open Writing on Wednesdays around .+\.$/);
 
-    expect(runCommand(`mise:${p!.key}`)).toBe(true);
+    expect(runCommand(`mise:${p.key}`)).toBe(true);
     expect(currentRoomId.value).toBe("rm_writing");
     expect(columns(layout.value).map((c) => c.appId)).toEqual([EDITOR, NOTES_APP]);
-    expect(roomsState.value.rooms[0]!.visits.at(-1)).toBe(NOW);
+    expect(roomsState.value.rooms[0].visits.at(-1)).toBe(NOW);
 
     expect(runCommand(MISE_PUT_BACK)).toBe(true);
     expect(layout.value).toEqual(start);
     expect(currentRoomId.value).toBeNull();
     // The room itself was not overwritten with the arrangement that came back.
-    expect(roomsState.value.rooms[0]!.layout.panes!.map((x) => x.appId)).toEqual([EDITOR, NOTES_APP]);
+    expect(roomsState.value.rooms[0].layout.panes!.map((x) => x.appId)).toEqual([EDITOR, NOTES_APP]);
   });
 
   it("a named desk's older toast does not put the panes back after leaving the Room", () => {
@@ -339,11 +339,16 @@ describe("with the lab on", () => {
     expect(root.querySelector(".mise")).toBeNull();
     expect(Object.keys(JSON.parse(localStorage.getItem(MISE_KEY)!).snoozed)).toEqual([`event:ev1:${review.start}`]);
     expect(layout.value).toEqual(start);
+    // Said and with an Undo, as The next thing's Not now is.
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Not now. Mini remembers that on this device.", action: "Undo" });
+    act(() => { toasts.value.at(-1)?.onAction?.(); });
+    expect(root.querySelector(".mise")).not.toBeNull();
+    click(byText("Not now"));
 
     // The same meeting next week is offered again; Never for this rules it out for good, with an Undo.
     const nextWeek = { ...review, start: review.start + 2 * MIN, id: "ev1b" };
     act(() => { miseEvents.value = [nextWeek]; });
-    expect(root.querySelector(".mise-title")?.textContent).toBe("Set the desk for Design review");
+    expect(root.querySelector(".mise-title")?.textContent).toBe("Get panes ready for Design review");
     click(byText("Never for this"));
     expect(miseState.value.never).toEqual(["event:design review"]);
     expect(root.querySelector(".mise")).toBeNull();
@@ -375,8 +380,8 @@ describe("with the lab on", () => {
   it("lists the desks in the palette with the reason and the apps", () => {
     miseEvents.value = [review];
     const [row] = misePaletteCommands();
-    expect(row).toMatchObject({ title: "Set the desk for Design review", icon: "columns" });
-    expect(row!.sub).toMatch(/Opens Schedule beside Notes\.$/);
-    expect(row!.keywords).toEqual(expect.arrayContaining(["desk", "design", "review"]));
+    expect(row).toMatchObject({ title: "Get panes ready for Design review", icon: "columns" });
+    expect(row.sub).toMatch(/Opens Schedule beside Notes\.$/);
+    expect(row.keywords).toEqual(expect.arrayContaining(["desk", "design", "review"]));
   });
 });

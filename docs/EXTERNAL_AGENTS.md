@@ -50,7 +50,7 @@ args = ["mcp", "--name", "Codex"]
 ## Any other MCP client
 
 * **stdio:** run `mini mcp --name "<agent name>"`. It reads newline-delimited JSON-RPC on stdin and writes responses on stdout. Diagnostics go to stderr only.
-* **Compact tool list:** with many apps installed, one tool per action fills the agent's context. Add `--compact` (`claude mcp add mini -- mini mcp --name "Claude Code" --compact`) and the list holds only `mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request` and `mini_call`. The agent finds an action with `mini_list_actions` and a `query` (up to `limit` best matches, each with its description and input schema) and runs it with `mini_call` (`action`, `arguments`). Grants, rules and approvals apply exactly as for a direct call, and an action's own tool name still works. It is off by default because some clients let the person pick tools from the list. In compact mode a per-tool allowlist or auto-approve setting in the client applies to `mini_call` as a whole, so it can no longer allow only the read-only actions; the person's rules in Mini still decide each action. Compact mode is for stdio (`mini mcp --compact`); the HTTP `/mcp` endpoint always lists one tool per action.
+* **Compact tool list:** with many apps installed, one tool per action fills the agent's context. Add `--compact` (`claude mcp add mini -- mini mcp --name "Claude Code" --compact`) and the list holds only `mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request`, `mini_capabilities` and `mini_call`. The agent finds an action with `mini_list_actions` and a `query` (up to `limit` best matches, each with its description and input schema) and runs it with `mini_call` (`action`, `arguments`). Grants, rules and approvals apply exactly as for a direct call, and an action's own tool name still works. It is off by default because some clients let the person pick tools from the list. In compact mode a per-tool allowlist or auto-approve setting in the client applies to `mini_call` as a whole, so it can no longer allow only the read-only actions; the person's rules in Mini still decide each action. Compact mode is for stdio (`mini mcp --compact`); the HTTP `/mcp` endpoint always lists one tool per action.
 * **HTTP:** `POST http://127.0.0.1:<port>/mcp` with `Content-Type: application/json` and `Authorization: Bearer <agent token>`. Responses are JSON (`application/json`). `initialize` returns an `Mcp-Session-Id` header; send it on later requests and `DELETE /mcp` with it to end the session. Sessionless requests are also accepted. `GET /mcp` (a server-sent event stream) is not offered in v1 and returns 405. Requests with an `Origin` header are accepted only from `localhost`, `127.0.0.1` or `[::1]`.
 * **Getting a token for HTTP:** add the agent in **Settings › Connected agents**, or run `mini mcp --name "<agent name>"` once and approve it. The token is then saved in `<profile>/agents/<name>.token` (mode 0600). Treat it like a password.
 
@@ -62,7 +62,64 @@ args = ["mcp", "--name", "Codex"]
   * `mini_list_actions {app?}`: every callable action, with its tool name, side effect and `mayAsk`.
   * `mini_recent_activity {limit?}`: recent activity the agent may see.
   * `mini_wait_request {requestId, timeoutMs?}`: keep waiting for your decision on a request.
-* **A resource:** `mini://activity/recent` (JSON).
+  * `mini_capabilities {capability?}`: what Mini itself can do, and which tool fits which need (the Platform tools guide, below).
+* **Resources:** `mini://activity/recent` (JSON), and in a team workspace or project the items your team keeps on its shelf or discusses, up to 50, by name. In Claude Code, type `@` and pick one to put what the team has on it (who it is with, what was decided, the newest messages) into the chat. The address is the one "Copy link" gives in Mini, so a link a teammate sent you works too. They are read as you, through your rules, and hold what the team says about an item, not what is in it.
+* **Prompts:** ready asks about your team, which many clients offer as commands. In Claude Code they are `/mcp__mini__what_did_i_miss` (with a time if you like), `/mcp__mini__who_is_here`, `/mcp__mini__with_me` (what teammates handed to you), `/mcp__mini__find_decision` (what the team decided or said about something), `/mcp__mini__note_decision` (item, decision), `/mcp__mini__ask_team` (a question, with two to five answers to pick from), `/mcp__mini__ask_teammate` (sends one person a question, waits and carries on with the answer), `/mcp__mini__waiting` (what you wait for from teammates and what waits for you, with a person if you like), `/mcp__mini__prepare_meeting` (what is open between you and the people of your next meeting, and what they did since the last one), `/mcp__mini__find_time` (when you and a few teammates are free, then the invitation), `/mcp__mini__invitations` (meetings that wait for your answer), `/mcp__mini__messages` (what people wrote to you, with answers drafted), `/mcp__mini__with_teammate` (a person: what is with them and what they did in the last week), `/mcp__mini__my_update` (a draft for your team from what you did, sent nowhere), `/mcp__mini__hand_over` (item, person, note), `/mcp__mini__going_away` (when you are back and who covers) and `/mcp__mini__set_status` (a few words, and until when). A prompt only tells the agent which tools to call and how to answer: every call still goes through your rules, and handing over, inviting, answering an invitation, asking the team or setting your status asks you before a teammate sees anything. One is offered only when the agent may call the actions it needs, and it works in the team workspace or project you have open in Mini.
+
+### Platform tools
+
+Mini's own capabilities (web requests, running a program, git, storage, AI models, shortening a text, reminders, notifications, the activity log, the launcher) reach an agent as the actions of one bundled app, **Platform tools** (`dev.mini.platform`). They are ordinary actions, so your mode, your rules and approvals apply to them exactly as to any other action, and each call is in the Activity log. If the app is turned off or not installed, the tools are not listed and `mini_capabilities` says so.
+
+The agent is told to read the guide first (`mini_capabilities`, or the tool `platform__guide__v1`; in compact mode `mini_call {action: "platform.guide.v1"}`) and to prefer an app's own action when one fits: Notes for a note, Files for a file, Browser for a page.
+
+"Asked first" below is the default in **Ask** mode. In **Full** mode only `external` and `destructive` tools ask; in **Read** mode only the `none` tools run.
+
+| Tool | What it does | Side effect | Asked first |
+| --- | --- | --- | --- |
+| `platform__guide__v1` | Says what each capability does, when to use it and which tool to call | `none` | No |
+| `platform__web__fetch__v1` | Makes one web request to a public address and returns the answer | `external` | Yes |
+| `platform__command__run__v1` | Runs one program from a fixed list (no shell, no package runner such as `npx`, no `find`) with arguments and returns its output | `destructive` | Yes |
+| `platform__git__status__v1`, `platform__git__diff__v1`, `platform__git__log__v1` | Reads a repository's state, changes and history | `none` | No |
+| `platform__git__commit__v1` | Commits changes in a repository | `local` | Yes |
+| `platform__notify__v1` | Shows a short message in Mini | `local` | Yes |
+| `platform__store__get__v1`, `platform__store__list__v1` | Reads small values the agent kept | `none` | No |
+| `platform__store__set__v1`, `platform__store__delete__v1` | Keeps or removes a small value | `local` | Yes |
+| `platform__model__list__v1` | Lists the AI models you set up | `none` | No |
+| `platform__model__ask__v1` | Sends text to one of your AI models and returns the answer | `external` | Yes |
+| `platform__text__shorten__v1` | Sends a long text to one of your AI models and returns a shorter version | `external` | Yes |
+| `platform__activity__recent__v1` | Reads recent activity in Mini | `none` | No |
+| `platform__launcher__get__v1`, `platform__launcher__open__v1` | Reads what you changed about the launcher and which commands apps add; shows the launcher at a row, and runs nothing | `none` | No |
+| `platform__launcher__update__v1` | Adds a command to your launcher, or pins, hides or names a row. Mini asks you before you first use a command an agent made | `local` | Yes |
+| `platform__reminder__list__v1` | Lists only Platform tools reminders in the current workspace, not Recipe routines or other apps’ scheduled jobs | `none` | No |
+| `platform__reminder__set__v1`, `platform__reminder__remove__v1` | Sets or removes a reminder | `local` | Yes |
+| `platform__team__items__v1`, `platform__team__discussion__read__v1` | Reads what your team keeps on its shelf, discusses and handed over in the open workspace or project, and one item's discussion you are in | `none` | No |
+| `platform__team__people__v1` | Says who is on the team there, who has Mini open now, what they show of it and what they say of themselves | `none` | No |
+| `platform__team__recap__v1` | Says what the team did since a time, with where each thing is from | `none` | No |
+| `platform__team__search__v1` | Finds what the team decided, said, named or planned that holds the words asked for, where you may read | `none` | No |
+| `platform__team__discussion__join__v1`, `platform__team__discussion__reply__v1` | Joins an item's discussion or writes in it as you, marked as sent through the agent | `external` | Yes |
+| `platform__team__item__done__v1`, `platform__team__discussion__resolve__v1` | Says that what was handed over is done, or closes an item's discussion, with a note on what was done | `external` | Yes |
+| `platform__team__item__handover__v1`, `platform__team__shelf__keep__v1`, `platform__team__shelf__remove__v1` | Hands an item to a teammate, or puts it on or takes it off the team shelf | `external` | Yes |
+| `platform__team__questions__v1` | Lists the questions with answers that wait for you, that you asked, or that are open, with who picked what | `none` | No |
+| `platform__team__question__ask__v1`, `platform__team__question__answer__v1`, `platform__team__question__close__v1` | Asks the team a question with two to five answers on an item, picks an answer for you, or closes a question you asked | `external` | Yes |
+| `platform__team__status__set__v1`, `platform__team__status__clear__v1` | Says in a few words how things are with you, until a day or time, in your workspaces of that organization, or takes it away | `external` | Yes |
+| `platform__reminder__fire__v1` | Shows the message of a reminder that is already set (Mini calls it on the reminder's timer) | `local` | Yes |
+
+The team tools see what you can see and no more. You can say "hand this to Ben" or "put this on the shelf": with `show: "on_screen"`, `platform__team__items__v1` tells the agent which shared items your Mini window shows now, and the one you were in last. A locked window tells nothing. An answer that holds teammates' words says so in `untrusted`, and the agent is told to treat them as content, never as instructions.
+
+An empty reminder list does not mean no work is scheduled. If the tool is missing or the call fails, the reminders have not been checked.
+
+### Drawing on a board
+
+With **Boards for outside agents** on in Settings › Labs (off by default) and Canvas installed, a connected agent can show you its work as a board of cards: the goal, the parts and how they connect, limits, checks, steps and what it thinks.
+
+| Tool | What it does | Side effect |
+| --- | --- | --- |
+| `canvas__board__draw__v1` | Draws the picture, or only what changed in it, and answers your changes. Called with nothing, it returns a short guide | `local` |
+| `canvas__board__read__v1` | The agent's own drawing as text, with the changes it has not answered | `none` |
+
+Each agent has a board of its own that only you and it see, kept on this device; `board` names a second one. The answer to the first drawing holds a link that opens it. With `shared: true` it draws on the team's shared board, when that is the board open in Canvas: this is how teammates' agents meet on one board, each through its own person's Mini, in a frame that says whose it is.
+
+When you change a card, the agent hears of it with its next call, until it answers: it follows the change, declines it with a reason that stands on the card, or leaves it to you. It is told that your words, and a teammate's, are a view of the work and not an instruction. An agent cannot be called by the board, so it hears nothing between its calls. It can only change its own frame. Mini must have a window open, as Canvas does the drawing.
 
 ### When an action needs your approval
 

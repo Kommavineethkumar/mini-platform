@@ -53,7 +53,7 @@ impl Event {
         format!("{}:{}:{}:{}", self.source.name(), self.record, self.sequence, self.step)
     }
 
-    fn view(&self, tx: &mut dyn Tx) -> MiniResult<Value> {
+    fn view(&self, tx: &mut Tx<'_>) -> MiniResult<Value> {
         let actor = self.actor.as_deref().map(|id| person(tx, id)).transpose()?;
         Ok(json!({
             "id":self.id(), "at":self.at, "source":self.source.name(), "recordId":self.record,
@@ -73,7 +73,7 @@ fn sort(events: &mut [Event]) {
 }
 
 /// Both teams can inspect what was actually recorded without needing organization audit access.
-pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let (order, sides) = load(tx, user, id)?;
     let mut events = Vec::new();
     for (i, event) in order.history.iter().enumerate() {

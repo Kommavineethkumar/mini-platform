@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, Button, ConnectionPill, Icon, Spinner } from "@mini/kit";
+import { AppIcon, Banner, Button, ConnectionPill, Icon, Spinner, ago, useBump, useExit, useFocusScope } from "@mini/kit";
 import type { ConnState, Via } from "../client";
 import type { RemoteAppDescriptor } from "../protocol";
 import { connExplain, iconDataUrl, pillState } from "../model";
@@ -21,6 +21,21 @@ export function FeedbackIcon({ state, icon, size = 14 }: { state?: Feedback; ico
   if (state === "ok") return <span class="fb-ok"><Icon name="check" size={size} /></span>;
   if (state === "err") return <span class="fb-err"><Icon name="warn" size={size} /></span>;
   return icon ? <Icon name={icon} size={size} /> : null;
+}
+
+/**
+ * The same for a button that has words and no picture. The spinner and the tick stand over the words, which keep their room, so the
+ * button does not grow under the pointer and push the ones beside it. The words stay the button's name.
+ */
+export function FeedbackOver({ state }: { state?: Feedback }) {
+  return state ? <span class="fb-over" aria-hidden="true"><FeedbackIcon state={state} /></span> : null;
+}
+
+/** How many wait for the person: it pops once when that changes, so the eye finds it. */
+export function Pops({ n, class: cls = "num" }: { n: number; class?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useBump(ref, n);
+  return <span ref={ref} class={cls}>{n}</span>;
 }
 
 const whereLabel = (via: Via) => (via === "relay" ? "Relay" : via === "direct" ? "Direct" : "Mini");
@@ -62,6 +77,9 @@ export function useNow(on: boolean, ms = 1000): number {
 /** A panel anchored under (or, in the strip, replacing) the bar. Escape and an outside press close it. */
 export function Panel({ label, onClose, children, class: cls = "" }: { label: string; onClose: () => void; children?: ComponentChildren; class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
+  // Tab goes round in it: past its end it went on behind the panel, which stayed open over the page.
+  useFocusScope(ref, { trap: true, autofocus: false, restore: false });
   // A layout effect: the keys are handled from the moment the panel is on screen (a passive effect runs a frame later, and a quick Escape would be lost).
   useLayoutEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
@@ -72,16 +90,50 @@ export function Panel({ label, onClose, children, class: cls = "" }: { label: st
     };
     document.addEventListener("keydown", key);
     document.addEventListener("mousedown", down);
-    const first = ref.current?.querySelector<HTMLElement>("button, input, select, textarea");
+    const back = document.activeElement as HTMLElement | null, box = ref.current;
+    const first = box?.querySelector<HTMLElement>("button, input, select, textarea");
     first?.focus({ preventScroll: true });
-    return () => { document.removeEventListener("keydown", key); document.removeEventListener("mousedown", down); };
+    // Closed while focus was inside it: focus goes back to the control that opened it.
+    return () => { const now = document.activeElement; if (back?.isConnected && document.hasFocus() && (!now || now === document.body || box?.contains(now))) back.focus({ preventScroll: true });
+      document.removeEventListener("keydown", key); document.removeEventListener("mousedown", down); };
   }, [onClose]);
-  return <div ref={ref} class={`panel ${cls}`} role="dialog" aria-label={label}>{children}</div>;
+  useHoldFocus(ref);
+  return <div ref={ref} class={`panel ${cls}`} role="dialog" aria-label={label} tabIndex={-1}>{children}</div>;
+}
+
+/** Nothing on this page has the keyboard, though the page itself does. */
+export const focusFree = (): boolean => { const at = document.activeElement; return document.hasFocus() && (!at || at === document.body); };
+
+/**
+ * A control that went with its own press (a request that was answered) hands the keyboard to the section it was in, else to
+ * `box`, so Tab goes on from there. Never to the next request's button, which a held Enter would answer too. `box` is there
+ * from the first render, and the component that calls this draws again when what it holds changes.
+ */
+export function useHoldFocus(box: { readonly current: HTMLElement | null }) {
+  const was = useRef<{ el: Element; section: HTMLElement | null } | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    const note = (at: EventTarget | null) => { if (at instanceof Element) was.current = { el: at, section: at.closest<HTMLElement>("section") }; };
+    const on = (e: FocusEvent) => note(e.target);
+    if (el?.contains(document.activeElement)) note(document.activeElement);
+    el?.addEventListener("focusin", on);
+    return () => el?.removeEventListener("focusin", on);
+  }, []);
+  useLayoutEffect(() => {
+    const at = was.current;
+    if (!at || at.el.isConnected || !focusFree()) return;
+    was.current = null;
+    const to = at.section?.isConnected ? at.section : box.current;
+    if (to && !to.hasAttribute("tabindex")) to.tabIndex = -1;
+    to?.focus({ preventScroll: true });
+  });
 }
 
 /** Arrow keys, Home and End move focus between the buttons of a horizontal strip. */
 export function stripKeys(e: JSX.TargetedKeyboardEvent<HTMLElement>) {
-  if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
+  if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
+  // In a field (an answer typed in the strip) they move the caret.
+  if ((e.target as Element).closest("input, textarea, select")) return;
   const items = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled])")];
   if (!items.length) return;
   const i = items.indexOf(document.activeElement as HTMLElement);
@@ -90,5 +142,11 @@ export function stripKeys(e: JSX.TargetedKeyboardEvent<HTMLElement>) {
   items[next]?.focus();
   items[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
+
+/** A word the computer sends as a code ("running", "high") at the start of a line or a badge: "Running", "High". */
+export const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** `ago` in the middle of a line: "seen just now". */
+export const agoWithin = (at: number) => ago(at).replace(/^Just/, "just");
 
 export const riskKind = (r: string) => (r === "high" ? "danger" : r === "medium" ? "warn" : "neutral") as "danger" | "warn" | "neutral";

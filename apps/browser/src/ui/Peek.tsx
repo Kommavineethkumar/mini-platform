@@ -11,6 +11,7 @@ import { mini, viewInstance } from "../mini";
 import type { Tab } from "../core/types";
 import { quietToast } from "../live";
 import { wv } from "../webview";
+import { PeekCopy } from "./PeekCopy";
 
 export function dismissPeek(expectedId?: string) {
   const tab = activeTab.peek();
@@ -94,7 +95,11 @@ export function PeekBar({ tab }: { tab: Tab }) {
       <strong>Temporary tab</strong>
       <span class="br-peek-host" dir="ltr">{hostOf(tab.url)}</span>
     </div>
-    <IconButton icon="split" label="Open preview in split pane" disabled={!canSplitFrom(parent, owners.value)} onClick={() => keep(true)} />
+    <PeekCopy url={tab.url} tabId={tab.id} isCurrent={() => {
+      const now = activeTab.peek();
+      return !!now?.peek && now.id === tab.id && now.url === tab.url;
+    }} />
+    <IconButton icon="beside" label="Open preview in split pane" disabled={!canSplitFrom(parent, owners.value)} onClick={() => keep(true)} />
     <Button size="sm" icon="plus" onClick={() => keep(false)}>Keep tab</Button>
   </section>;
 }

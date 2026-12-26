@@ -4,8 +4,10 @@
 // right, in array order; at most one item sits in the "dock" slot (under the first column) and at most one in the
 // "sidebar-panel" slot. `mode` is how many columns are shown (1, 2 or 3). Items keep their id when they move between
 // slots, so a pane's iframe is never remounted by a move.
+import * as MINI from "@mini/types/appIds";
 import type { Layout, Slot } from "@mini/types";
 import type { ViewTransfer } from "./runtime";
+import { restingParams } from "./agentHandoff";
 import { isTeamFrameReader } from "./teamFrameRoute";
 
 export type ItemSlot = "pane" | "dock" | "sidebar-panel";
@@ -31,6 +33,13 @@ export const CORE = "core";
 export const MIN_PANE = 280;
 export const MIN_DOCK = 120;
 export const DEFAULT_DOCK = 220;
+/** Views that are one row of controls in the dock, like Remote's bar: a dock that opens for one is only as tall as it needs. */
+const DOCK_BARS: ReadonlySet<string> = new Set([MINI.remote]);
+/** The height a dock opens at for this app, and goes back to when its grip is double-clicked. */
+export const dockFor = (appId: string): number => (DOCK_BARS.has(appId) ? MIN_DOCK : DEFAULT_DOCK);
+/** The dock's height for `appId` when it takes the place of `prev`: the height the person dragged it to, else the app's own. */
+const dockAfter = (appId: string, prev: ViewItem | undefined): number =>
+  prev?.size === undefined || prev.size === dockFor(prev.appId) ? dockFor(appId) : prev.size;
 /** The seam between panes and above the dock: a 1 px hairline track (styles.css draws it), so adjacent views meet flush. */
 export const PANE_GAP = 1;
 
@@ -84,6 +93,8 @@ export interface OpenOpts {
   placement?: "replace" | "beside";
   /** Preferred empty column index (`0..mode-1`) when filling a sparse split. */
   column?: number;
+  /** With "beside": the panes the window has room for, and the one that asked. With no room left another one gives its place, never that one. */
+  full?: { panes: number; stays: string | null };
 }
 export interface Change { layout: ShellLayout; id: string | null; closed: ViewItem[] }
 
@@ -107,13 +118,15 @@ export function openView(l: ShellLayout, spec: OpenSpec, opts: OpenOpts = {}): C
   const item: ViewItem = { id: spec.id ?? newId(), appId: spec.appId, viewId: spec.viewId, slot: target, params: spec.params };
 
   if (slot === "full-page") {
-    const closed = l.items.filter((i) => i.slot === "pane");
-    const rest = l.items.filter((i) => i.slot !== "pane");
-    return { layout: { ...l, mode: 1, items: [item, ...rest] }, id: item.id, closed };
+    const panes = l.items.filter((i) => i.slot === "pane"), rest = l.items.filter((i) => i.slot !== "pane");
+    // One that is on screen stays the frame it is, with what is being written in it, and takes the new params.
+    const here = spec.newInstance ? undefined : panes.find((i) => i.id === opts.focusedId && same(i, spec)) ?? panes.find((i) => same(i, spec));
+    const shown = here && (spec.params === undefined ? here : { ...here, params: spec.params });
+    return { layout: { ...l, mode: 1, items: [shown ? stripCol(shown) : item, ...rest] }, id: (here ?? item).id, closed: panes.filter((i) => i !== here) };
   }
   if (target !== "pane") {
     const prev = l.items.find((i) => i.slot === target);
-    const items = [...l.items.filter((i) => i !== prev), target === "dock" ? { ...item, size: prev?.size ?? DEFAULT_DOCK } : item];
+    const items = [...l.items.filter((i) => i !== prev), target === "dock" ? { ...item, size: dockAfter(item.appId, prev) } : item];
     return { layout: { ...l, items }, id: item.id, closed: prev ? [prev] : [] };
   }
 
@@ -133,13 +146,15 @@ export function openView(l: ShellLayout, spec: OpenSpec, opts: OpenOpts = {}): C
     slots[at >= 0 ? at : slots.length - 1] = item;
     return { layout: packSlots(l, slots, mode), id: item.id, closed: [] };
   }
-  if (opts.placement === "beside" && mode < 3) {
+  const asker = opts.placement === "beside" && opts.full && mode >= opts.full.panes ? cols.findIndex((c) => c.id === opts.full?.stays) : -1;
+  const aside = asker >= 0 ? cols[asker + 1] ?? cols[asker - 1] : undefined;
+  if (opts.placement === "beside" && mode < 3 && !aside) {
     mode = (mode + 1) as Mode;
     const slots = [...columnSlots(l, l.mode), item];
     return { layout: packSlots(l, slots, mode), id: item.id, closed: [] };
   }
-  // Replace the focused column, or the last one when focus is elsewhere.
-  const victim = cols.find((c) => c.id === opts.focusedId) ?? cols[cols.length - 1]!;
+  // Replace the one next to the pane that asked, else the focused column, or the last one when focus is elsewhere.
+  const victim = aside ?? cols.find((c) => c.id === opts.focusedId) ?? cols[cols.length - 1];
   const items = l.items.map((i) => (i === victim ? { ...item, ...(victim.col !== undefined ? { col: victim.col } : {}), size: victim.size } : i));
   return { layout: { ...l, items }, id: item.id, closed: [victim] };
 }
@@ -160,11 +175,15 @@ export function closeView(l: ShellLayout, id: string): Change {
   return { layout: { ...l, mode, items }, id: null, closed: [victim] };
 }
 
-/** Change the number of columns. Extra columns (rightmost first) are closed and returned. */
-export function setMode(l: ShellLayout, mode: Mode): Change {
+/** Change the number of columns. Extra columns (rightmost first) are closed and returned; the one `keep` names stays, whichever it is. */
+export function setMode(l: ShellLayout, mode: Mode, keep?: string | null): Change {
   const cols = columns(l);
   const drop = cols.slice(mode);
   const kept = cols.slice(0, mode);
+  const mine = drop.findIndex((c) => c.id === keep);
+  const last = kept.at(-1);
+  // It is the rightmost of those kept, so it takes the place of that one and not its old column number.
+  if (mine >= 0 && last) { kept.splice(-1, 1, stripCol(drop[mine] as ViewItem)); drop.splice(mine, 1, last); }
   const slots: (ViewItem | null)[] = Array.from({ length: mode }, () => null);
   const unplaced: ViewItem[] = [];
   for (const p of kept) {
@@ -177,6 +196,13 @@ export function setMode(l: ShellLayout, mode: Mode): Change {
   }
   const base = { ...l, items: l.items.filter((i) => !drop.includes(i)) };
   return { layout: packSlots(base, slots, mode), id: null, closed: drop };
+}
+
+/** Take the empty column `index` away: the panes beside it share its room. Unchanged when a view is there or it is the only column. */
+export function closeSlot(l: ShellLayout, index: number): ShellLayout {
+  const slots = columnSlots(l, l.mode);
+  if (l.mode === 1 || slots[index] !== null) return l;
+  return packSlots(l, slots.filter((_, i) => i !== index), (l.mode - 1) as Mode, columns(l).slice(l.mode));
 }
 
 /**
@@ -219,7 +245,7 @@ export function moveView(l: ShellLayout, id: string, to: MoveTarget, holds?: (it
   if (src.slot === to.slot) return l;
   const occupant = l.items.find((i) => i.slot === to.slot);
   if (occupant && holds && !holds(occupant, src.slot)) return l;
-  const moved: ViewItem = stripCol({ ...src, slot: to.slot, size: to.slot === "dock" ? (occupant?.size ?? DEFAULT_DOCK) : undefined });
+  const moved: ViewItem = stripCol({ ...src, slot: to.slot, size: to.slot === "dock" ? dockAfter(src.appId, occupant) : undefined });
   if (!occupant) return { ...l, items: l.items.map((i) => (i === src ? moved : i)) };
   const back: ViewItem = { ...occupant, ...(src.slot === "pane" && src.col !== undefined ? { col: src.col } : {}), slot: src.slot, size: src.slot === "dock" ? src.size ?? DEFAULT_DOCK : undefined };
   return { ...l, items: l.items.map((i) => (i === src ? moved : i === occupant ? back : i)) };
@@ -301,7 +327,7 @@ export function pixelTracks(colW: readonly number[], stageW: number, min = MIN_P
   let used = 0;
   for (let i = 0; i < flex - 1; i++) {
     const room = share - used - (flex - 1 - i) * min; // what this column may take and still leave the rest their minimum
-    const px = Math.max(Math.min(min, room), Math.min(room, Math.round((colW[i]! / sum) * share)));
+    const px = Math.max(Math.min(min, room), Math.min(room, Math.round((colW[i] / sum) * share)));
     used += px;
     out.push(`${px}px`);
   }
@@ -363,13 +389,13 @@ export function fromLayout(raw: Partial<Layout> | null | undefined): ShellLayout
     if (!p || typeof p.appId !== "string" || typeof p.viewId !== "string" || isTeamFrameReader(p.appId, p.viewId)) continue;
     if (items.filter((i) => i.slot === "pane").length >= 3) break;
     const rawCol = (p as { col?: unknown }).col;
-    items.push({ id: uid(p.id), appId: p.appId, viewId: p.viewId, slot: "pane", ...(isCol(rawCol) && rawCol < mode ? { col: rawCol } : {}), size: typeof p.size === "number" ? p.size : undefined, params: p.params });
+    items.push({ id: uid(p.id), appId: p.appId, viewId: p.viewId, slot: "pane", ...(isCol(rawCol) && rawCol < mode ? { col: rawCol } : {}), size: typeof p.size === "number" ? p.size : undefined, params: restingParams(p.appId, p.params) });
   }
   const keptId = (v: unknown) => (typeof v === "string" && v ? v : undefined);
   const d = raw.dock as (Layout["dock"] & { id?: unknown; params?: unknown; span?: unknown }) | null | undefined;
-  if (d && typeof d.appId === "string" && typeof d.viewId === "string" && !isTeamFrameReader(d.appId, d.viewId)) items.push({ id: uid(keptId(d.id)), appId: d.appId, viewId: d.viewId, slot: "dock", size: typeof d.size === "number" ? d.size : DEFAULT_DOCK, params: d.params });
+  if (d && typeof d.appId === "string" && typeof d.viewId === "string" && !isTeamFrameReader(d.appId, d.viewId)) items.push({ id: uid(keptId(d.id)), appId: d.appId, viewId: d.viewId, slot: "dock", size: typeof d.size === "number" ? d.size : DEFAULT_DOCK, params: restingParams(d.appId, d.params) });
   const s = raw.sidebarPanel as (Layout["sidebarPanel"] & { id?: unknown; params?: unknown }) | null | undefined;
-  if (s && typeof s.appId === "string" && typeof s.viewId === "string" && !isTeamFrameReader(s.appId, s.viewId)) items.push({ id: uid(keptId(s.id)), appId: s.appId, viewId: s.viewId, slot: "sidebar-panel", params: s.params });
+  if (s && typeof s.appId === "string" && typeof s.viewId === "string" && !isTeamFrameReader(s.appId, s.viewId)) items.push({ id: uid(keptId(s.id)), appId: s.appId, viewId: s.viewId, slot: "sidebar-panel", params: restingParams(s.appId, s.params) });
   const cols = items.filter((i) => i.slot === "pane").length;
   // `dock.span` is not in @mini/types yet (it needs a change request): it rides along as an extra field old hosts keep or drop.
   const span = d && d.span === "all" && items.some((i) => i.slot === "dock") ? { dockSpan: "all" as const } : {};
@@ -427,7 +453,7 @@ export function magnetize(raw: number, total: number, min: number, s: DetentStat
  */
 export function columnDetents(widths: number[], i: number, min = MIN_PANE, gap = PANE_GAP, detents: readonly number[] = DETENTS): DetentPoint[] {
   if (i < 0 || i >= widths.length - 1) return [];
-  const pair = widths[i]! + widths[i + 1]!;
+  const pair = widths[i] + widths[i + 1];
   if (widths.length === 2) return detentPositions(pair, min, detents);
   const row = widths.reduce((a, b) => a + b, 0) + gap * (widths.length - 1);
   const before = widths.slice(0, i).reduce((a, b) => a + b, 0) + gap * i;
@@ -479,7 +505,7 @@ export function swapColumns(l: ShellLayout, i: number, j: number): ShellLayout {
   const cols = columns(l);
   if (i === j || !cols[i] || !cols[j]) return l;
   const order = [...cols];
-  [order[i], order[j]] = [order[j]!, order[i]!];
+  [order[i], order[j]] = [order[j], order[i]];
   return withColumns(l, order);
 }
 
@@ -502,7 +528,7 @@ export function applyPreset(l: ShellLayout, p: Preset, focusedId: string | null)
     return { layout: { ...l, mode: 1, items: l.items.filter((i) => !closed.includes(i)).map((i) => (i === keep ? stripCol({ ...i, size: undefined }) : i)) }, id: keep.id, closed };
   }
   if (cols.length < 2) return { layout: l, id: null, closed: [] };
-  const main = p === "main-side" ? cols[0]! : cols[cols.length - 1]!;
+  const main = p === "main-side" ? cols[0] : cols[cols.length - 1];
   const side = 1 / (cols.length - 1);
   return { layout: { ...l, items: l.items.map((i) => (i.slot !== "pane" ? i : { ...i, size: i === main ? 2 : side })) }, id: null, closed: [] };
 }

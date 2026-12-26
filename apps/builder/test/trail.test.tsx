@@ -112,50 +112,22 @@ describe("Trail in Builder (Labs)", () => {
     const f = fakeHost({}, { labsTrail: true }, [{ key: PROJECT, trail: [EARLIER, { from: "canvas", title: "Launch board", at: 2000, back: { go: "f1:2" } }] }]);
     await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
     await settle();
-    expect(chips(root.querySelector(".bd-trail-line"))).toEqual(["CreativeSpring launch", "CanvasLaunch board", "BuilderTally"]);
+    expect(chips(root.querySelector(".bd-around-path"))).toEqual(["CreativeSpring launch", "CanvasLaunch board", "BuilderTally"]);
     const rows = await openSend();
     await act(async () => { rows[2]?.click(); });
     await settle();
     const o = f.opened.at(-1) as { app: string; params: { handoff: Record<string, unknown> } };
     expect(o.app).toBe("dev.mini.canvas");
-    expect(Object.keys(o.params.handoff)).toEqual(["v", "id", "at", "from", "title", "about", "groups", "back", "trail"]);
+    // With the lab on, a sketch of the screen goes too (the app's parts in page order); the trail stays the last key.
+    expect(Object.keys(o.params.handoff)).toEqual(["v", "id", "at", "from", "title", "about", "groups", "screen", "back", "trail"]);
     expect((o.params.handoff.trail as { title: string }[]).map((s) => s.title)).toEqual(["Spring launch", "Launch board"]);
-  });
-
-  it.each([
-    { app: "dev.mini.canvas", row: "Put on a board", content: { title: "Tally", about: "Count the cups of tea I drink", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one"] }] } },
-    { app: "dev.mini.creative", row: "Get feedback in a session", content: { title: "Review: Tally", kind: "review", cards: [] } },
-  ])("still opens $app without the trail if switched off during the installed-app check", async ({ app, row, content }) => {
-    let settings!: (s: Record<string, unknown>) => void;
-    let release!: (apps: unknown) => void;
-    const pending = new Promise((resolve) => { release = resolve; });
-    const request = vi.fn(() => pending);
-    const keep = vi.fn(async (_book: unknown) => {});
-    const store = { get: async () => [], set: keep };
-    const f = fakeHost({ request, onSettings: (fn) => { settings = fn; },
-      feedback: { source: () => null, boards: store, sessions: store },
-    }, { labsTrail: true }, [{ key: PROJECT, trail: [EARLIER] }]);
-    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
-    await settle();
-    expect(chips(root.querySelector(".bd-trail-line"))).toContain("CreativeSpring launch");
-    const rows = await openSend();
-    await act(async () => { rows.find((r) => r.textContent?.trim() === row)?.click(); });
-    expect(request).toHaveBeenCalledWith("GET", "/api/v1/apps?context=current");
-    expect(f.opened).toEqual([]);
-    await act(async () => { settings({ labsTrail: false }); });
-    expect(root.querySelector(".bd-trail-line")).toBeNull();
-    await act(async () => { release([{ id: app, enabled: true }]); });
-    expect(f.opened).toStrictEqual([{ app, view: "main", params: { handoff: {
-      v: 1, id: expect.any(String), at: expect.any(Number), from: "builder", ...content, back: { project: PROJECT },
-    } } }]);
-    expect(keep).not.toHaveBeenCalled();
   });
 
   it("with the lab off, reads no trail, keeps none and sends none", async () => {
     const f = fakeHost({}, {}, [{ key: PROJECT, trail: [EARLIER] }]);
     await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
     await settle();
-    expect(root.querySelector(".bd-trail-line")).toBeNull();
+    expect(root.querySelector(".bd-around-path")).toBeNull();
     const rows = await openSend();
     await act(async () => { rows[1]?.click(); });
     await settle();

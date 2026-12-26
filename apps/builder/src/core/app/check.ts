@@ -1,21 +1,38 @@
 // Checks for the html app engine (build plan §1.6). They run on the sanitised html, before the smoke
 // run. Errors start a repair turn; warnings never do. Every check is regex-level: it is a quality
 // signal that catches what small models commonly get wrong, not a security boundary (the CSP and
-// the sandbox are). Pure: no DOM, no Preact. The only import is the kit's icon table.
-import { ICONS } from "@mini/kit/src/icons";
+// the sandbox are). Pure: no DOM, no Preact. The only import is the symbols an app's icon can have.
+import { readAgentSetup } from "./agentSetup";
+import { isGlyph } from "../appIcon";
 import type { AppHeader } from "./format";
-import { BRIDGE_ATTR } from "./sanitize";
+import { MAX_SOURCE_BYTES } from "./history";
+import { pagelessScripts, readJobs } from "./jobs";
+import { readSamples } from "./samples";
+import { readTools, toolUseProblems } from "./tools";
+import { fetchProblems } from "./reach";
+import { tableProblems } from "./records";
+import { BRIDGE_ATTR, scriptType } from "./sanitize";
 
 export type CheckCode =
   | "html.no-script"
   | "html.navigate"
   | "html.network"
+  | "html.fetch-url"
+  | "html.mini-call"
+  | "app.job"
+  | "app.tool"
+  | "app.sample"
+  | "app.setup"
+  | "app.tables"
   | "html.inline-handler"
   | "html.storage"
   | "html.size"
   | "styles.color"
   | "app.icon"
-  | "js.syntax";
+  | "js.syntax"
+  | "js.dialog"
+  | "html.emoji"
+  | "html.placeholder";
 
 /** Structurally a `RepairProblem` (prompt.ts), so errors go straight into a repair turn. */
 export interface Problem {
@@ -26,19 +43,20 @@ export interface Problem {
   message: string;
 }
 
-const SIZE_WARN_BYTES = 16 * 1024;
-const SIZE_ERROR_BYTES = 48 * 1024;
+const SIZE_WARN_BYTES = 48 * 1024;
 /** More than this many problems of one code only repeats the point and costs repair tokens. */
 const MAX_PER_CODE = 5;
 
 const MESSAGES = {
+  miniCall: 'Call Mini plainly, so Mini can see what the app uses: if (typeof mini !== "undefined" && mini.fetch) { await mini.fetch("https://…") }. Do not write mini?.fetch, mini["fetch"] or keep mini.fetch in a variable; the same goes for mini.ask, mini.use, mini.watch, mini.table, mini.inbox and mini.open.',
   noScript: "The app has no script, so nothing on it can respond.",
-  navigate: "The app tries to open another page or website. Mini apps stay on one screen.",
-  network: "The app tries to reach the internet. Mini apps work offline.",
+  navigate: 'The app tries to open another page or website. Mini apps stay on one screen. To open a website in the person\'s browser, call mini.open("https://…") from a button press, with no href and no window.open.',
+  network: 'The app uses fetch, XMLHttpRequest or a socket, which Mini blocks. To get data from a website use await mini.fetch("https://…") instead, with the address written inside the call. Otherwise keep everything in the page.',
   inlineHandler: "The page uses onclick-style attributes, which Mini blocks. Attach handlers in the script with addEventListener.",
   storage: "The app reaches past localStorage to the browser's own storage. Use localStorage on its own; Mini saves it for the app.",
-  color: "A color is set outside the color variables, so it may not match light and dark mode. Use a variable like var(--accent).",
-  icon: "The icon the app asked for is not one of Mini's, so it uses the box icon.",
+  color: "A colour is set outside the colour variables, so it may not match light and dark mode. Use a variable like var(--accent).",
+  icon: "The icon the app asked for is not one of Mini's, so it shows the app's initials.",
+  dialog: 'The app uses alert(), confirm() or prompt(). Use a .toast or a <dialog class="dialog"> in the page instead.',
 } as const;
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -54,8 +72,22 @@ const REMOTE_URL_RES: readonly RegExp[] = [
   /@import\s+(?:url\(\s*)?["']?\s*(?:https?:)?\/\//gi,
 ];
 
+/**
+ * Uses of `mini` that the capability derivation cannot read (permissions.ts, reach.ts, crossApp.ts match `mini.name(`):
+ * optional calls, bracket access and a method kept in a variable. They would ship a feature that never works, so each is
+ * a problem the model is asked to rewrite as a plain call.
+ */
+const SCRIPT_MINI_RES: readonly RegExp[] = [
+  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox|table|open|send|show|watch)\b/g,
+  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|watch|show|inbox|table)\s*\?\.\s*\(/g,
+  /(?<![\w$.])mini\s*(?:\?\.)?\s*\[/g,
+  /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use|watch|show)\s*(?=[;,)\n}]|\.bind\b)/g,
+];
+
 const SCRIPT_NAVIGATE_RES: readonly RegExp[] = [
   /\bwindow\.open\s*\(/g,
+  /\b(?:window|self|globalThis|top|parent|frames)\s*(?:\?\.)?\s*\[\s*["'`]open["'`]\s*\]/g,
+  /\b(?:self|globalThis|top|parent|frames)\s*\.\s*open\s*\(/g,
   /(?<![\w$.])(?<!(?:let|const|var)\s+)(?:(?:window|document|self|top|parent)\.)?location(?:\.href)?\s*=(?![=>])/g,
   /\blocation\.(?:assign|replace)\s*\(/g,
 ];
@@ -74,6 +106,14 @@ const SCRIPT_STORAGE_RES: readonly RegExp[] = [
   /\bindexedDB\b/g,
 ];
 
+// Polish findings (warnings): browser dialogs, emoji and placeholder text make an app look unfinished.
+const DIALOG_RE = /(?<![\w$.])(?:window\.)?(alert|confirm|prompt)\s*\(/g;
+const OWN_DIALOG_RE = /\bfunction\s+(?:alert|confirm|prompt)\s*\(|\b(?:const|let|var)\s+(?:alert|confirm|prompt)\s*=/;
+const EMOJI_RE = /(?![\u00a9\u00ae\u2122])\p{Extended_Pictographic}/gu;
+const PLACEHOLDER_RE = /lorem ipsum|john doe|jane doe|\bItem [0-9]\b|sample text|your text here/gi;
+/** String literals in a script: single, double and template quotes. */
+const STRING_RE = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+
 const TAG_RE = /<([a-zA-Z][^\s>/]*)([^>]*)>/g;
 const HANDLER_ATTR_RE = /(?:^|[\s"'/])on[a-z]+\s*=/i;
 const ACTION_ATTR_RE = /(?:^|[\s"'/])action\s*=/i;
@@ -86,7 +126,7 @@ const RGB_RE = /\brgba?\(/gi;
 const WHITE_HEX = new Set(["#fff", "#ffffff"]); // style-ok: values the checker matches, not styling
 const SHADOW_PROPS = new Set(["box-shadow", "text-shadow"]);
 
-export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: readonly string[] = []): Problem[] {
+export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: readonly string[] = [], limit = MAX_SOURCE_BYTES): Problem[] {
   const found = new Found(html);
   const scripts = scriptBodies(html);
   const markup = maskedMarkup(html);
@@ -110,11 +150,37 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
     }
   }
 
-  for (const { body, at } of scripts) {
+  // Scheduled jobs: what each block says about itself, then the same rules as the page's script for its code.
+  for (const p of readJobs(html).problems) found.add("app.job", "error", p.at, p.message);
+  for (const p of readSamples(html).problems) found.add("app.sample", "error", p.at, p.message);
+  for (const p of readAgentSetup(html).problems) found.add("app.setup", "error", p.at, p.message);
+  for (const p of readTools(html).problems) found.add("app.tool", "error", p.at, p.message);
+  for (const { body, at } of [...scripts, ...pagelessScripts(html)]) {
     for (const re of SCRIPT_NAVIGATE_RES) found.each(body, at, re, "html.navigate", "error", MESSAGES.navigate);
+    for (const re of SCRIPT_MINI_RES) found.each(body, at, re, "html.mini-call", "error", MESSAGES.miniCall);
     for (const re of SCRIPT_NETWORK_RES) found.each(body, at, re, "html.network", "error", MESSAGES.network);
     for (const re of SCRIPT_STORAGE_RES) found.each(body, at, re, "html.storage", "error", MESSAGES.storage);
+    // The internet only through mini.fetch, and only to a site the code names in plain text (reach.ts).
+    for (const p of fetchProblems(body)) found.add("html.fetch-url", "error", p.at === undefined ? undefined : at + p.at, p.message);
+    const code = blankScriptComments(body);
+    // A script that defines its own alert/confirm/prompt is using an in-page dialog, which is what the warning asks for.
+    if (!OWN_DIALOG_RE.test(code)) found.each(code, at, DIALOG_RE, "js.dialog", "warn", MESSAGES.dialog);
+    for (const m of code.matchAll(EMOJI_RE)) found.add("html.emoji", "warn", at + m.index, emojiMessage(m[0]));
+    for (const literal of code.matchAll(STRING_RE)) {
+      for (const m of literal[0].matchAll(PLACEHOLDER_RE)) found.add("html.placeholder", "warn", at + literal.index + m.index, placeholderMessage(m[0]));
+    }
   }
+
+  for (const message of tableProblems(html, [...scripts, ...pagelessScripts(html)].map((s) => s.body).join("\n")).slice(0, MAX_PER_CODE)) {
+    found.problems.push({ code: "app.tables", severity: "error", message });
+  }
+
+  const toolUses = readTools(html).problems.length === 0 ? toolUseProblems(html, scripts.map((s) => s.body).join("\n")) : [];
+  for (const message of toolUses.slice(0, MAX_PER_CODE)) found.problems.push({ code: "app.tool", severity: "error", message });
+
+  // Markup text only: tags keep their attributes (placeholder= and title= are seen), script and style bodies are blank.
+  for (const m of markup.matchAll(EMOJI_RE)) found.add("html.emoji", "warn", m.index, emojiMessage(m[0]));
+  for (const m of markup.matchAll(PLACEHOLDER_RE)) found.add("html.placeholder", "warn", m.index, placeholderMessage(m[0]));
 
   for (const style of html.matchAll(STYLE_RE)) {
     if (BRIDGE_STYLE_RE.test(style[1])) continue;
@@ -124,15 +190,23 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
 
   const bytes = new TextEncoder().encode(html).length;
   const kb = Math.round(bytes / 1024);
-  if (bytes > SIZE_ERROR_BYTES) {
-    found.add("html.size", "error", undefined, `The app is too large (${kb} KB). Keep it under ${SIZE_ERROR_BYTES / 1024} KB.`);
+  if (bytes > limit) {
+    found.add("html.size", "error", undefined, `The app is too large (${kb} KB). Keep it under ${limit / 1024} KB.`);
   } else if (bytes > SIZE_WARN_BYTES) {
-    found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower.`);
+    found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower. Keep it under ${SIZE_WARN_BYTES / 1024} KB.`);
   }
 
-  if (!Object.hasOwn(ICONS, header.icon) || fixes.some(isIconFix)) found.add("app.icon", "warn", undefined, MESSAGES.icon);
+  if (!isGlyph(header.icon) || fixes.some(isIconFix)) found.add("app.icon", "warn", undefined, MESSAGES.icon);
 
   return found.problems;
+}
+
+function emojiMessage(char: string): string {
+  return `Emoji found ("${char}"). Use an inline SVG icon or words.`;
+}
+
+function placeholderMessage(match: string): string {
+  return `Placeholder text found ("${match}"). Use real, specific content.`;
 }
 
 /** The `js.syntax` problem for a parse failure the smoke frame reports (§1.10); `line` is in the script. */
@@ -189,7 +263,7 @@ function colorProblems(found: Found, css: string, offset: number): void {
 function scriptBodies(html: string): { body: string; at: number }[] {
   const bodies: { body: string; at: number }[] = [];
   for (const match of html.matchAll(SCRIPT_RE)) {
-    const type = /\btype\s*=\s*["']?([^"'\s>]*)/i.exec(match[1])?.[1];
+    const type = scriptType(match[1]);
     if (type && !JS_TYPE_RE.test(type)) continue;
     bodies.push({ body: match[2], at: match.index + match[0].indexOf(">") + 1 });
   }
@@ -207,6 +281,35 @@ function maskedMarkup(html: string): string {
 
 function blankComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, blank);
+}
+
+/** A script with its comments blanked (same length and line breaks); string and template text is kept. */
+function blankScriptComments(code: string): string {
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i];
+    if (quote) {
+      out += c;
+      if (c === "\\" && i + 1 < code.length) out += code[++i];
+      else if (c === quote) quote = "";
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      quote = c;
+      out += c;
+      continue;
+    }
+    if (c === "/" && (code[i + 1] === "/" || code[i + 1] === "*")) {
+      const end = code[i + 1] === "/" ? code.indexOf("\n", i) : code.indexOf("*/", i + 2) + 2;
+      const stop = end <= 1 || end === -1 ? code.length : end;
+      out += blank(code.slice(i, stop));
+      i = stop - 1;
+      continue;
+    }
+    out += c;
+  }
+  return out;
 }
 
 function blank(text: string): string {

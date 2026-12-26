@@ -45,7 +45,7 @@ const unsupported = () => Object.assign(new Error("This version of Mini cannot g
 function ask(type: string, id: string, payload: Record<string, unknown>, ackMs: number, doneMs: number, final: string[]): Promise<Msg> {
   ensureListener();
   return new Promise<Msg>((resolve, reject) => {
-    let ackTimer = window.setTimeout(() => { waiters.delete(id); reject(unsupported()); }, ackMs);
+    const ackTimer = window.setTimeout(() => { waiters.delete(id); reject(unsupported()); }, ackMs);
     let doneTimer = 0;
     waiters.set(id, (m) => {
       if (m.type === "mic.pending") {

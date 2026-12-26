@@ -1,16 +1,16 @@
-// Gathered highlights (Labs): the Browser's highlights over `storage.kv`, and the Labs switch that shows them. The rules are in
+// Gathered highlights: the Browser's highlights over `storage.kv`, and the setting that shows them. The rules are in
 // core/highlights.ts and the view in ui/Highlights.tsx. With the switches (`labsGathered`, and `labsTypeset` for margin notes) off nothing is drawn or added; what was
 // kept stays, so turning the switch on again brings it back. A private tab never keeps a highlight.
-import { computed, effect, signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import {
-  addHighlight, clearPage, colorForKey, highlightId, pageKey, readStore, recolor, removeHighlight, setNote,
+  addHighlight, clearPage, colorForKey, highlightId, pageKey, readStore, recolor, removeHighlight, setNote, storeOver,
   type Highlight, type HighlightColor, type HighlightPart, type HighlightStore, type PageSource,
 } from "./core/highlights";
 import { KV } from "./core/types";
 import { mini } from "./mini";
 import { settings } from "./state";
 
-/** The Browser app's own Labs switch (manifest setting `labsGathered`, off by default). */
+/** The Browser app's own setting (manifest `labsGathered`), on for everyone since it came out of Labs. */
 export const gatheredOn = computed(() => settings.value.labsGathered === true);
 
 /**
@@ -92,12 +92,12 @@ function change(fn: (s: HighlightStore) => HighlightStore | null): Promise<boole
       const raw = await kv().get<unknown>(KV.highlights);
       const next = fn(readStore(raw));
       if (!next) return false;
-      const k = kv();
+      const k = kv(), kept = storeOver(raw, next);
       if (k.compareExchange) {
-        const swapped = await k.compareExchange(KV.highlights, raw, next);
+        const swapped = await k.compareExchange(KV.highlights, raw, kept);
         if (swapped === false) continue;
-        if (swapped === undefined) await k.set(KV.highlights, next);
-      } else await k.set(KV.highlights, next);
+        if (swapped === undefined) await k.set(KV.highlights, kept);
+      } else await k.set(KV.highlights, kept);
       latestReadBeforeSavedWrite = readBeforeWrite;
       highlightStore.value = next;
       return true;
@@ -173,9 +173,9 @@ export function requestJump(url: string, id: string, now = Date.now()): boolean 
 }
 
 /** The highlight waiting to be shown on the page at `url`, if one is and it has not waited too long. */
-export function jumpFor(url: string, now = Date.now()) {
+export function jumpFor(url: string, now = Date.now()): string | null {
   const j = pendingJump.value;
-  return j && j.key === pageKey(url) && now - j.at <= JUMP_WAIT_MS ? j : null;
+  return j && j.key === pageKey(url) && now - j.at <= JUMP_WAIT_MS ? j.id : null;
 }
 
 /**
@@ -186,32 +186,10 @@ export function jumpFor(url: string, now = Date.now()) {
 export const readerJump = signal<{ tabId: string; url: string; started: boolean; at: number } | null>(null);
 export const READER_JUMP_MS = 120_000;
 
-let gatheredJumpVisit = {};
-let watchingGatheredJump = false;
-
-/** An observed Off retires navigation follow-ups, not saved highlights or Reader itself. */
-export function captureGatheredJumpVisit(): object | null {
-  if (!watchingGatheredJump) {
-    watchingGatheredJump = true;
-    effect(() => {
-      if (gatheredOn.value) return;
-      gatheredJumpVisit = {};
-      pendingJump.value = null;
-      readerJump.value = null;
-    });
-  }
-  return gatheredOn.peek() ? gatheredJumpVisit : null;
-}
-
-export function isGatheredJumpVisit(visit: object | null): boolean {
-  return gatheredOn.peek() && visit === gatheredJumpVisit;
-}
-
 /** Tests: start again, optionally over another kv. */
 export function resetHighlightsForTests(next?: HighlightKv): void {
   kvOverride = next ?? null;
   latestHighlightRead++;
-  gatheredJumpVisit = {};
   latestReadBeforeSavedWrite = latestHighlightRead;
   loaded = null;
   unwatch?.();

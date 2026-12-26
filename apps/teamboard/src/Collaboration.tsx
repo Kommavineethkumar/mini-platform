@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
-import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
+import { Avatar, CollabAvatarStack, CollabStatusPill, Icon, useCollabRoom } from "@mini/kit";
+import { MentionText } from "./parts";
 import { onTaskChanges } from "./taskRefresh";
 
 export function useBoardPresence(enabled: boolean, selected: string | null) {
@@ -50,13 +51,13 @@ type BoardRoom = Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "stat
 
 type OpenFollowedTask = (id: string) => boolean;
 
-export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; onOpen: OpenFollowedTask }) {
+export function BoardCollaboration({ room, onOpen, offlineSaid = false }: { room: BoardRoom | null; onOpen: OpenFollowedTask; /** The board says so itself. */ offlineSaid?: boolean }) {
   if (!room) return null;
   const { account, orgId, workspaceId, projectId, key } = room.scope;
-  return <ScopedBoardCollaboration key={JSON.stringify([account, orgId, workspaceId, projectId, key])} room={room} onOpen={onOpen} />;
+  return <ScopedBoardCollaboration key={JSON.stringify([account, orgId, workspaceId, projectId, key])} room={room} onOpen={onOpen} offlineSaid={offlineSaid} />;
 }
 
-function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: OpenFollowedTask }) {
+function ScopedBoardCollaboration({ room, onOpen, offlineSaid }: { room: BoardRoom; onOpen: OpenFollowedTask; offlineSaid: boolean }) {
   const activeRoom = useRef<BoardRoom>();
   const state = useCollabRoom(room);
   const [following, follow] = useState("");
@@ -142,7 +143,8 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
   }, [room]);
   // The row shows only what applies: the status pill when the room needs attention, the follow picker when someone is here
   // (or a follow is running or just ended), and recent activity once something happened. Alone and live, it takes no space.
-  const pill = state.status === "offline" || state.status === "access-removed" || state.status === "closed";
+  // It stands in the board's head line and keeps to it: the list of activity opens over the board.
+  const pill = (state.status === "offline" && !offlineSaid) || state.status === "access-removed" || state.status === "closed";
   const canFollow = state.peers.length > 0 || !!following || followEnded;
   if (!pill && !canFollow && !activity.length) return null;
   return (
@@ -176,11 +178,14 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
           </option>
         ))}
       </select>}
-      {followEnded && <span class="muted" role="status">Stopped following. Choose them again to keep following.</span>}
-      {activity.length > 0 && <details class="collab-disclosure">
-        <summary>Recent activity</summary>
+      {followEnded && <span class="tb-team-said muted" role="status" title="Stopped following. Choose them again to keep following.">Stopped following. Choose them again to keep following.</span>}
+      {activity.length > 0 && <details class="collab-disclosure"
+        onKeyDown={(e) => { if (e.key !== "Escape" || !e.currentTarget.open) return; e.stopPropagation(); e.currentTarget.open = false; e.currentTarget.querySelector("summary")?.focus(); }}
+        onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) e.currentTarget.open = false; }}>
+        <summary title="Recent activity"><Icon name="history" size={13} /> <span>Recent activity</span></summary>
         {activity.length ? (
-          <ul>
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+          <ul class="tb-team-log" aria-label="Recent activity" tabIndex={0}>
             {activity.map((text, i) => (
               <li key={i}>{text}</li>
             ))}
@@ -196,12 +201,15 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
 export function BoardMentions({
   account,
   org,
+  people = [],
   onOpen,
   defaultOpen = false,
   onClosed,
 }: {
   account: string;
   org: string;
+  /** The people the board knows, to name who a mention points at. */
+  people?: readonly { id: string; name: string }[];
   onOpen(id: string, active: () => boolean): void | boolean | Promise<boolean | "routed">;
   /** Start open, as a panel the board's More menu opened (the load runs from this state, not from a toggle event). */
   defaultOpen?: boolean;
@@ -253,7 +261,7 @@ export function BoardMentions({
       const opened = await onOpen(item.taskId, active);
       if (!active() || opened === false) return;
       if (opened === "routed") {
-        if (!item.readAt) setNotice("Asked Mini to open the other board. This stays unread until you open the mention from that board.");
+        if (!item.readAt) setNotice("Asked Mini to show the other board beside this one. This stays unread until you open the mention from that board.");
         return;
       }
       if (item.readAt || readUpdateSent(item)) return;
@@ -269,7 +277,7 @@ export function BoardMentions({
     } finally { scope.marking.delete(item.id); }
   };
   return (
-    <details ref={disclosure} class="collab-disclosure" onToggle={(e) => { const now = e.currentTarget.open; setOpen(now); if (!now) onClosed?.(); }} open={open}>
+    <details ref={disclosure} class="collab-disclosure set-disc tb-mentions" onToggle={(e) => { const now = e.currentTarget.open; setOpen(now); if (!now) onClosed?.(); }} open={open}>
       <summary>Mentions</summary>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
@@ -279,19 +287,17 @@ export function BoardMentions({
         <button type="button" class="btn sm" disabled={loading} onClick={() => void refresh()}>Retry mentions</button>
       </>}
       {items?.length === 0 && !loadError && !loading && <p>No mentions yet.</p>}
+      {items?.some(item => item.kind === "message") && <p class="muted">To open a message mention, go to Home → Needs you in Portal and choose Open message.</p>}
       {items?.map((item) => (
-        <p key={item.id}>
-          <b>{notificationWords(item).who}</b>
-          {item.kind === "task" || item.kind === "message" ? ": " : ` ${notificationWords(item).action}: `}
-          {item.body}{" "}
-          <button
-            class="btn sm"
-            disabled={item.kind === "message"}
-            onClick={() => void openTask(item)}
-          >
-            Open task
-          </button>
-          {!item.readAt && (readUpdateSent(item) ? " · Read update sent; status not yet confirmed" : " · Unread")}
+        <p key={item.id} class="tb-mention-row">
+          <span aria-hidden="true"><Avatar name={notificationWords(item).who || "?"} size={20} /></span>
+          <span class="tb-mention-text" id={`tb-mention-${item.id}`}>
+            <b>{notificationWords(item).who}</b>
+            {item.kind === "message" ? ` ${notificationWords(item).action} a message: ` : item.kind === "task" ? ": " : ` ${notificationWords(item).action}: `}
+            <MentionText text={item.body ?? ""} people={people} />
+            {!item.readAt && <span class="tb-mention-new">{readUpdateSent(item) ? " · Read update sent; status not yet confirmed" : " · Unread"}</span>}
+          </span>
+          {item.kind !== "message" && <button type="button" class="btn sm" aria-describedby={`tb-mention-${item.id}`} onClick={() => void openTask(item)}>Open task</button>}
         </p>
       ))}
     </details>

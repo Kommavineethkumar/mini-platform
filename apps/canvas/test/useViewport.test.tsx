@@ -134,6 +134,24 @@ describe("useViewport", () => {
     expect(api.vpRef.current.y).toBeCloseTo(50 - 50 / Math.E, 10);
   });
 
+  it("a pinch rests at 100% on its way past, goes on from there, and keeps the point under the pointer still throughout", () => {
+    act(() => api.setViewport({ x: 0, y: 0, zoom: 0.9 }, true));
+    const under = () => { const v = api.vpRef.current; return [v.x + 300 / v.zoom, v.y + 200 / v.zoom]; }, start = under(), seen: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      wheel({ ctrlKey: true, deltaY: -1, clientX: 300, clientY: 200 });
+      seen.push(api.vpRef.current.zoom);
+      expect(under()[0]).toBeCloseTo(start[0] as number, 6);
+      expect(under()[1]).toBeCloseTo(start[1] as number, 6);
+    }
+    expect(seen.filter((z) => z === 1).length).toBeGreaterThan(3);
+    // What it went while resting is not lost: it ends where it would have.
+    expect(seen.at(-1)).toBeCloseTo(0.9 * Math.exp(0.2), 6);
+    // One that begins at 100% moves from the first step.
+    act(() => api.setViewport({ x: 0, y: 0, zoom: 1 }, true));
+    wheel({ ctrlKey: true, deltaY: -1, clientX: 300, clientY: 200 });
+    expect(api.vpRef.current.zoom).toBeCloseTo(Math.exp(0.01), 10);
+  });
+
   it("unmount leaves no timer behind", () => {
     act(() => api.setViewport({ x: 1, y: 1, zoom: 1 }));
     expect(vi.getTimerCount()).toBe(1);

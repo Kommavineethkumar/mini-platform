@@ -1,5 +1,8 @@
 // Deep links (openLink.ts): what a `mini://open` link may open, and everything it may not.
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { TAB_LINK_PARAM, TAB_LINK_PATTERN } from "../../../../apps/browser/src/core/outsideTab";
 import type { ContextsTree } from "@mini/types";
 import { LINK_MAX_LENGTH, LINK_MAX_PARAMS, LINK_MAX_VALUE, LINK_PARAMS, LINK_PLACE, linkContext, looksLikeMiniLink, parseOpenLink, type LinkApp, type LinkRefusal } from "./openLink";
 
@@ -112,7 +115,6 @@ describe("a link Mini refuses", () => {
     ["http://open?app=dev.mini.canvas", "not_a_link"],
     ["javascript:alert(1)//mini://open?app=dev.mini.canvas", "not_a_link"],
     ["mini:open?app=dev.mini.canvas", "not_a_link"],
-    ["mini://settings", "not_a_link"],
     ["mini://open", "not_a_link"],
     ["mini://open/extra?app=dev.mini.canvas", "not_a_link"],
     ["mini://open@evil.example?app=dev.mini.canvas", "not_a_link"],
@@ -242,10 +244,12 @@ describe("which text is a Mini link at all", () => {
 });
 
 describe("the list of params a link may carry", () => {
-  it("names Canvas only, with a pattern for each param", () => {
-    expect(Object.keys(LINK_PARAMS)).toEqual([CANVAS]);
+  it("names Agent, Browser, Canvas and Creative only, with a pattern for each param", () => {
+    expect(Object.keys(LINK_PARAMS).sort()).toEqual(["dev.mini.agent", "dev.mini.browser", CANVAS, "dev.mini.creative"]);
     expect(Object.keys(LINK_PARAMS[CANVAS] ?? {}).sort()).toEqual(["board", "go", "prj", "ws"]);
-    expect(LINK_PLACE).toEqual({ [CANVAS]: { workspace: "ws", project: "prj" } });
+    expect(Object.keys(LINK_PARAMS["dev.mini.creative"] ?? {}).sort()).toEqual(["prj", "session", "ws"]);
+    expect(Object.keys(LINK_PARAMS["dev.mini.browser"] ?? {})).toEqual(["tab"]);
+    expect(LINK_PLACE).toEqual({ "dev.mini.agent": { workspace: "ws" }, [CANVAS]: { workspace: "ws", project: "prj" }, "dev.mini.creative": { workspace: "ws", project: "prj" } });
   });
 });
 
@@ -295,7 +299,7 @@ describe("whether the reader is in the workspace a link names", () => {
 
   it("finds nothing for a workspace that is not theirs, or one that does not exist: the two look the same", () => {
     expect(linkContext(tree, home, { workspace: "acct_1/ws_other" })).toBeNull();
-    expect(linkContext(tree, home, { workspace: "acct_9/ws_b" })).toBeNull();
+    expect(linkContext(tree, home, { workspace: "acct_9/ws_other" })).toBeNull();
     expect(linkContext(tree, home, { workspace: "local:ws_gone" })).toBeNull();
   });
 
@@ -303,8 +307,13 @@ describe("whether the reader is in the workspace a link names", () => {
     expect(linkContext(tree, home, { workspace: "acct_1/ws_b", project: "prj_secret" })).toBeNull();
   });
 
-  it("takes only the full id a link is written with, not a short one that happens to match", () => {
-    expect(linkContext(tree, home, { workspace: "ws_b" })).toBeNull();
+  // Each Mini makes its own id for an account, so the same workspace has another one in front of it on a teammate's computer.
+  it("finds their own copy of a workspace a teammate's Mini names, with that Mini's account id in front or none", () => {
+    for (const ws of ["acct_9/ws_b", "ws_b"]) expect(linkContext(tree, home, { workspace: ws, project: "prj_1" })).toEqual({ account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" });
+  });
+
+  it("takes the Portal's id only whole, and never for a personal workspace", () => {
+    for (const ws of ["acct_9/ws_", "acct_9/s_b", "acct_9/acct_1/ws_b", "local:x/ws_b", "local:ws_b", "acct_personal/ws_b"]) expect(linkContext(tree, home, { workspace: ws })).toBeNull();
   });
 
   it("with no list of workspaces, knows only the place the reader is in", () => {
@@ -315,5 +324,44 @@ describe("whether the reader is in the workspace a link names", () => {
     const inProject = { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" };
     expect(linkContext(null, inProject, { workspace: "acct_1/ws_b", project: "prj_1" })).toEqual(inProject);
     expect(linkContext(null, inProject, { workspace: "acct_1/ws_b" })).toBeNull();
+  });
+});
+
+// The Browser brings one open tab forward from a link clicked outside Mini (Raycast, a script): `tab`, and nothing else.
+describe("a Browser tab link from outside Mini (apps/browser/src/core/outsideTab.ts)", () => {
+  const BROWSER = "dev.mini.browser";
+  const manifestFile = fileURLToPath(new URL("../../../../apps/browser/manifest.json", import.meta.url));
+  const shipped = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, "utf8")) as LinkApp["manifest"] : undefined;
+  const installed = new Map<string, LinkApp>([[BROWSER, { id: BROWSER, enabled: true, manifest: shipped as LinkApp["manifest"] }]]);
+  const outside = (q: string) => parseOpenLink(`mini://open?${q}`, installed, "outside");
+  const code = (q: string) => { const r = outside(q); return r.ok ? "opened" : r.code; };
+
+  it("the_browsers_link_param_is_the_browsers_own_pattern", () => {
+    expect(Object.keys(LINK_PARAMS[BROWSER] ?? {})).toEqual([TAB_LINK_PARAM]);
+    expect(LINK_PARAMS[BROWSER]?.[TAB_LINK_PARAM]?.source).toBe(TAB_LINK_PATTERN.source);
+    expect(LINK_PARAMS[BROWSER]?.[TAB_LINK_PARAM]?.flags).toBe(TAB_LINK_PATTERN.flags);
+  });
+
+  it("a_browser_tab_link_from_outside_opens_the_main_view_with_only_the_tab", () => {
+    expect(shipped).toBeDefined();
+    expect(outside("app=dev.mini.browser&view=main&tab=t_abc123")).toMatchObject({ ok: true, appId: BROWSER, viewId: "main", params: { tab: "t_abc123" } });
+    expect(code("app=dev.mini.browser&view=main")).toBe("opened");
+  });
+
+  it("a_browser_link_with_any_other_param_is_refused_from_outside", () => {
+    for (const extra of ["url=https%3A%2F%2Fexample.com", "tabId=t_abc", "moveTab=true", "fresh=true"]) {
+      expect(code(`app=dev.mini.browser&view=main&tab=t_abc&${extra}`)).toBe("param_refused");
+    }
+  });
+
+  it("a_browser_link_with_a_bad_or_repeated_tab_is_refused", () => {
+    expect(code("app=dev.mini.browser&view=main&tab=a%2Fb")).toBe("bad_value");
+    expect(code(`app=dev.mini.browser&view=main&tab=${"a".repeat(65)}`)).toBe("bad_value");
+    expect(code("app=dev.mini.browser&view=main&tab=")).toBe("bad_value");
+    expect(code("app=dev.mini.browser&view=main&tab=t_a&tab=t_b")).not.toBe("opened");
+  });
+
+  it("the_other_browser_view_does_not_open_from_outside", () => {
+    expect(code("app=dev.mini.browser&view=packet-send-checks")).toBe("not_from_outside");
   });
 });

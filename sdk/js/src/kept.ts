@@ -16,11 +16,22 @@
 // trusted, cut what can be cut, and cap every count. See `KEPT_LIMITS` for the numbers and each parser for the rules.
 //
 // 1.1 adds one OPTIONAL read-only action, `<ns>.kept.item.v1` (feature `item`): one row's fuller plain text and a few
-// labelled facts, asked for only when a person opens that row in Notes. A 1.0 provider simply has none.
+// labelled facts, asked for when a person opens that row in Notes or quotes it in a note. A 1.0 provider simply has none.
+//
+// 1.2 adds two OPTIONAL things; a side that does not know them answers and reads as it always did.
+// - A row a search found may carry `match`: the words around what was looked for, when the row's own title and snippet do not
+//   show them (keptMatch.ts has the helpers).
+// - An about call may name the place itself (`source`, a `sourceKey`: source.ts, docs/design/sources.md), so a provider can
+//   answer "what was made from this": boards with a card from the page, chats whose answer rests on the PDF. Those sections
+//   say `uses`.
+import * as MINI from "@mini/types/appIds";
 import { isRecord } from "./protocol";
+import { sourceKey, sourceUrl } from "./source";
+
+export { keptAround, keptHasAll, keptMatchIn, keptQueryWords } from "./keptMatch";
 
 export const KEPT_INTERFACE = "kept.items";
-export const KEPT_VERSION = "1.1.0";
+export const KEPT_VERSION = "1.2.0";
 export const KEPT_RANGE = "^1.0.0";
 /** The action ids a provider answers, by convention: its own action namespace, then these. */
 export const KEPT_LIST_SUFFIX = ".kept.list.v1";
@@ -32,7 +43,7 @@ export const KEPT_LIMITS = {
   // a source
   sourceId: 32, sourceLabel: 40, iconName: 40, sources: 16,
   // an item
-  itemId: 128, title: 200, snippet: 300, badge: 24, scope: 60, view: 64, openParamsBytes: 1024, openParamsDepth: 8,
+  itemId: 128, title: 200, snippet: 300, match: 300, badge: 24, scope: 60, view: 64, openParamsBytes: 1024, openParamsDepth: 8,
   // a list answer
   listItems: 100, listDefault: 50, cursor: 512,
   // an about answer
@@ -75,6 +86,8 @@ export interface KeptItem {
   /** Plain text, one line, at most 200 characters. */
   title: string;
   snippet?: string;
+  /** 1.2, only in the answer to a `query`: the line where its words stand, when title and snippet do not show it. At most 300 characters. */
+  match?: string;
   badge?: string;
   scope?: string;
   /** Milliseconds since the epoch. */
@@ -98,11 +111,15 @@ export interface KeptSection {
   label: string;
   total: number;
   items: KeptItem[];
+  /** 1.2: these were made from the place asked about (`KeptAboutInput.source`), rather than kept beside it. */
+  uses?: true;
 }
 
 export interface KeptAbout {
   /** Only non-empty sections. */
   sections: KeptSection[];
+  /** 1.2: the provider stopped before it had looked through everything, so there may be more. */
+  partial?: true;
 }
 
 export type KeptSubject =
@@ -121,7 +138,11 @@ export interface KeptFact {
 /** A `<ns>.kept.item.v1` answer: the row again, its fuller text and a few facts; `item: null` when there is no such row for this caller. */
 export interface KeptDetail {
   item: KeptItem | null;
-  /** Plain text, line breaks kept, at most 4000 characters: what the title and snippet had to cut. */
+  /**
+   * Plain text, line breaks kept, at most 4000 characters: what the title and snippet had to cut. For a passage (a row whose
+   * `open.params` has a `quote`) it is the passage's own words and nothing else, because Notes puts them in a note as a quote; the
+   * person's remark on it is a fact.
+   */
   text?: string;
   /** At most 8. */
   facts?: KeptFact[];
@@ -129,7 +150,12 @@ export interface KeptDetail {
 
 export interface KeptListInput { source?: string; query?: string; limit?: number; cursor?: string }
 export interface KeptItemInput { source: string; id: string }
-export interface KeptAboutInput { subject: KeptSubject; limit?: number }
+export interface KeptAboutInput {
+  subject: KeptSubject;
+  limit?: number;
+  /** 1.2: the place as a `sourceKey` (`keptSourceOf`). With it, a provider also answers what was made from that place. */
+  source?: string;
+}
 
 /** The action map a provider declares (for `mini.typed<KeptActions<"agent">>()` and worker typing). */
 export type KeptActions<NS extends string> = {
@@ -325,7 +351,7 @@ export function parseKeptSource(raw: unknown): KeptSource | null {
  * or surrounding spaces (an id cut short would name another thing), a `source` that is not a source id (or, when
  * `sources` is given, not one of them), a `title` that is not text, an `open` that `parseKeptOpen` refuses (no view,
  * params that are not plain JSON or over 1 KB: cutting them would open the wrong thing). Cut to one line: `title`
- * (200), `snippet` (300), `badge` (24), `scope` (60). Left out: optional fields of the wrong type, an `updatedAt` that
+ * (200), `snippet` (300), `match` (300), `badge` (24), `scope` (60). Left out: optional fields of the wrong type, an `updatedAt` that
  * is not a time, a `pinned` that is not `true`. Unknown fields are not copied.
  */
 export function parseKeptItem(raw: unknown, sources?: ReadonlySet<string>): KeptItem | null {
@@ -342,6 +368,8 @@ export function parseKeptItem(raw: unknown, sources?: ReadonlySet<string>): Kept
     const out: KeptItem = { id, source, title, open };
     const snippet = keptLine(own(raw, "snippet"), KEPT_LIMITS.snippet);
     if (snippet) out.snippet = snippet;
+    const match = keptLine(own(raw, "match"), KEPT_LIMITS.match);
+    if (match) out.match = match;
     const badge = keptLine(own(raw, "badge"), KEPT_LIMITS.badge);
     if (badge) out.badge = badge;
     const scope = keptLine(own(raw, "scope"), KEPT_LIMITS.scope);
@@ -411,7 +439,7 @@ function parseSection(raw: unknown, perSection: number): KeptSection | null {
   if (!label) return null;
   const items = many(own(raw, "items"), perSection, (v) => parseKeptItem(v), (i) => `${i.source}\n${i.id}`);
   if (!items.length) return null;
-  return { id, label, total: Math.max(count(own(raw, "total")) ?? 0, items.length), items };
+  return { id, label, total: Math.max(count(own(raw, "total")) ?? 0, items.length), items, ...(own(raw, "uses") === true ? { uses: true as const } : {}) };
 }
 
 /**
@@ -426,7 +454,7 @@ export function parseKeptAbout(raw: unknown, perSection: number = KEPT_LIMITS.se
     const rs = own(raw, "sections");
     if (!Array.isArray(rs)) return null;
     const limit = Math.max(0, Math.min(KEPT_LIMITS.sectionItems, Math.floor(perSection) || 0));
-    return { sections: many(rs, KEPT_LIMITS.sections, (v) => parseSection(v, limit), (s) => s.id) };
+    return { sections: many(rs, KEPT_LIMITS.sections, (v) => parseSection(v, limit), (s) => s.id), ...(own(raw, "partial") === true ? { partial: true as const } : {}) };
   } catch {
     return null;
   }
@@ -527,6 +555,47 @@ export function parseKeptSubject(raw: unknown): KeptSubject | null {
   }
 }
 
+// ---------------------------------------------------------------- what was made from a place (1.2)
+
+/** The page or PDF of a subject as a `sourceKey`, to ask what was made from it. Null for a chat, or an address no source keeps. For a view: it needs `URL`. */
+export function keptSourceOf(s: KeptSubject): string | null {
+  if (s.kind === "document") return sourceKey({ kind: "document", path: s.path });
+  const url = s.kind === "page" ? sourceUrl(s.url) : null;
+  return url ? sourceKey({ kind: "page", url }) : null;
+}
+
+/** A `sourceKey` of a page or PDF taken apart for comparing: what an about call's `source` asks for. */
+export type KeptPlace = { kind: "page"; at: string; query: string } | { kind: "document"; path: string };
+
+/** An address without what does not tell pages apart here: the scheme, `www.`, tracking fields and the order of the rest. */
+function pageAt(url: unknown): { at: string; query: string } | null {
+  const a = parseKeptAddress(url);
+  return a ? { at: `${a.authority.replace(/^www\./, "")}${a.path}`, query: a.query } : null;
+}
+
+/** The `source` of an about call as a provider reads it, or null when it names no page or PDF. Never throws. */
+export function parseKeptPlace(raw: unknown): KeptPlace | null {
+  if (typeof raw !== "string") return null;
+  if (raw.startsWith("page:")) {
+    const page = pageAt(`https://${raw.slice(5)}`);
+    return page ? { kind: "page", ...page } : null;
+  }
+  const path = raw.startsWith("document:") ? exactId(raw.slice(9), KEPT_LIMITS.subjectPath) : null;
+  return path ? { kind: "document", path } : null;
+}
+
+/**
+ * Whether a source an app stored (a `SourceRef`, or anything that says `kind` and `url` or `path`) is `place`. Pages compare as
+ * everywhere in `kept.items` (`sameKeptPage`), whatever their scheme and `www.`; a PDF by its whole path, any of its pages.
+ * No `URL`, so a worker can ask. Never throws.
+ */
+export function atKeptPlace(stored: unknown, place: KeptPlace): boolean {
+  if (!isRecord(stored) || stored.kind !== place.kind) return false;
+  if (place.kind === "document") return stored.path === place.path;
+  const page = pageAt(stored.url);
+  return !!page && page.at === place.at && (!page.query || !place.query || page.query === place.query);
+}
+
 // ---------------------------------------------------------------- discovery
 
 /** One app that answers `kept.items`, as the action catalogue names it: who was asked is this, never the reply. */
@@ -582,3 +651,113 @@ export function findKeptProviders(catalog: unknown, opts: { exclude?: string } =
     return [];
   }
 }
+
+// ---------------------------------------------------------------- provider helpers
+
+export const NOTES_APP_ID = MINI.notes;
+
+/** True when the host-verified caller is the Notes app itself with no agent run (`task`) attached. */
+export function isNotesActor(actor: { kind?: string; appId?: string } | undefined, task: unknown): boolean {
+  return actor?.kind === "app" && actor.appId === NOTES_APP_ID && !(typeof task === "string" && task);
+}
+
+/** Standard `invalid_input` error for kept provider actions. */
+export const keptInvalid = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
+
+/** Validates a provider `limit` parameter (`1..max`), returning `dflt` when absent. */
+export function keptLimit(v: unknown, max: number, dflt: number): number {
+  if (v === undefined || v === null) return dflt;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > max) {
+    throw keptInvalid(`limit must be a whole number from 1 to ${max}.`);
+  }
+  return v;
+}
+
+/** One line of plain text within `max`: control and direction characters out, white space folded, a cut ends in "…". */
+export function keptPlain(v: unknown, max: number): string {
+  if (typeof v !== "string") return "";
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+  const t = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  let cutText = t.slice(0, max - 1);
+  if (/[\ud800-\udbff]$/.test(cutText)) cutText = cutText.slice(0, -1);
+  return `${cutText.trimEnd()}…`;
+}
+
+/** UTF-8 byte length of `s` (safe in QuickJS workers without `TextEncoder`). */
+export { utf8Length as keptUtf8Length };
+
+/** A web address taken apart for comparing kept items across Notes and Browser (no `URL`, QuickJS-safe). */
+export interface KeptAddress {
+  origin: string;
+  path: string;
+  key: string;
+  query: string;
+  host: string;
+  authority: string;
+}
+
+export const MAX_KEPT_ADDRESS = 2048;
+const KEPT_TRACKING = /^(utm_[a-z0-9_]*|fbclid|gclid|msclkid|mc_cid|mc_eid)$/i;
+const KEPT_DEFAULT_PORT: Readonly<Record<string, string>> = { http: "80", https: "443" };
+
+const normalKeptQuery = (raw: string) =>
+  raw.split("&").filter((p) => p && !KEPT_TRACKING.test(p.split("=")[0] ?? "")).sort().join("&");
+
+/**
+ * An http(s) address, normalised for kept-item matching: scheme and host lower case, default port (80, 443) and trailing
+ * dot on host dropped, empty path as `/`, trailing slashes dropped, percent escapes upper-cased (`%28`/`%29` as
+ * parentheses), fragment dropped. Null for anything else.
+ */
+export function parseKeptAddress(raw: unknown): KeptAddress | null {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim();
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+  if (!s || s.length > MAX_KEPT_ADDRESS || /[\s\u0000-\u001f\u007f-\u009f\\]/.test(s)) return null;
+  const m = /^(https?):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#.*)?$/i.exec(s);
+  if (!m) return null;
+  const scheme = (m[1] ?? "").toLowerCase();
+  const rawAuth = m[2] ?? "";
+  if (!rawAuth || rawAuth.includes("@")) return null;
+  let host = rawAuth;
+  let port = "";
+  const v6 = rawAuth.startsWith("[");
+  if (v6 && !rawAuth.includes("]")) return null;
+  const colon = v6 ? rawAuth.indexOf("]:") + 1 : rawAuth.lastIndexOf(":");
+  if (colon > 0) {
+    host = rawAuth.slice(0, colon);
+    port = rawAuth.slice(colon + 1);
+  }
+  if (!/^\d{0,5}$/.test(port)) return null;
+  host = host.toLowerCase().replace(/\.$/, "");
+  if (!host || (!v6 && !/^[^\s:/?#[\]@]+$/.test(host))) return null;
+  port = port.replace(/^0+(?=\d)/, "");
+  const authority = `${host}${port && port !== KEPT_DEFAULT_PORT[scheme] ? `:${port}` : ""}`;
+  const origin = `${scheme}://${authority}`;
+  const path =
+    (m[3] || "/")
+      .replace(/\/+$/, "")
+      .replace(/%[0-9a-f]{2}/gi, (e) => (/^%2[89]$/.test(e) ? (e === "%28" ? "(" : ")") : e.toUpperCase())) || "/";
+  return { origin, path, key: origin + path, query: normalKeptQuery(m[4] ?? ""), host, authority };
+}
+
+/** Same page: equal origin and path, and query equal (ignoring tracking params) or absent on either side. */
+export const sameKeptPage = (a: Pick<KeptAddress, "key" | "query">, b: Pick<KeptAddress, "key" | "query">): boolean =>
+  a.key === b.key && (!a.query || !b.query || a.query === b.query);
+
+/** Same site: equal origin (scheme, host, and port). */
+export const sameKeptSite = (a: Pick<KeptAddress, "origin">, b: Pick<KeptAddress, "origin">): boolean =>
+  a.origin === b.origin;
+
+/** A stable 16-hex-digit id from text (two FNV-1a passes). */
+export function keptHashId(s: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x01000193 ^ s.length;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c ^ (i & 0xff), 0x01000193) >>> 0;
+  }
+  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
+}
+

@@ -1,0 +1,52 @@
+/* The sketch beside the app (Trail, Labs; SketchBeside.tsx): a narrow quiet panel beside the live app that lists the sketch part
+   for part. Kit tokens only, so it reads in light, dark and any theme pack. Each row is the part's words over a muted meta line
+   (its kind and state); a part not in the app yet has one action, the kit's link button in the accent. Hover and focus are the
+   kit's neutral washes. The panel fades and slides in (opacity and transform only, the kit's layout duration); with reduced motion,
+   or in a hidden frame, it simply appears. */
+.bd-sb-toggle[aria-expanded="true"] { background: var(--sel); }
+.bd-sb {
+  display: flex; flex: 0 0 auto; flex-direction: column; gap: var(--sp-2); align-self: stretch; box-sizing: border-box;
+  width: 15rem; max-width: 45%; min-width: min(11rem, 100%); min-height: 0; margin-left: var(--sp-3); padding: var(--sp-2);
+  border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); outline: none; overflow: auto;
+}
+.bd-sb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.bd-sb-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); }
+.bd-sb-title { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.bd-sb-sum { margin: 0; color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.bd-sb-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.bd-sb-list + .bd-sb-list { padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
+.bd-sb-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; border-radius: var(--r-sm); }
+.bd-sb-part {
+  display: flex; flex: 1 1 auto; flex-direction: column; align-items: flex-start; min-width: 0; min-height: var(--hit-sm);
+  padding: var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start;
+}
+button.bd-sb-part { cursor: default; }
+button.bd-sb-part:hover, .bd-sb-row:focus-within > button.bd-sb-part { background: var(--hover); }
+/* Polish (trail.md): the same row as Canvas's kept sketch and the same marks as Creative's peek. Words first, at most two lines
+   (the whole words in the title and for screen readers), then the kind and state in one quiet line led by a small mark whose
+   shape says the state, so it never rests on colour: a dot (in the app), a ring (other words), a dashed ring (not in the app
+   yet), a diamond (added in the app). Borders only, so the marks keep their shapes in forced colours. */
+.bd-sb-words {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden; overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+}
+.bd-sb-meta { max-width: 100%; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.bd-sb-meta::before {
+  content: ""; display: inline-block; box-sizing: border-box; width: 0.5rem; height: 0.5rem; margin-inline-end: var(--sp-1);
+  vertical-align: middle; border: 1px solid currentColor; border-radius: var(--r-pill);
+}
+.bd-sb-row.same .bd-sb-meta::before { border-width: 0.25rem; }
+.bd-sb-row.renamed .bd-sb-meta::before { border-width: 2px; border-color: var(--accent-text); }
+.bd-sb-row.missing .bd-sb-meta::before { border-style: dashed; border-color: var(--warn-ink); }
+.bd-sb-row.added .bd-sb-meta::before { border-width: 0.25rem; border-color: var(--accent-text); border-radius: 0; transform: rotate(45deg) scale(0.8); }
+@media (forced-colors: active) { .bd-sb-row.bd-sb-row .bd-sb-meta::before { border-color: CanvasText; } }
+.bd-sb-row.missing .bd-sb-words { color: var(--muted); }
+.bd-sb-empty { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.bd-sb-add { flex: none; min-height: var(--hit-sm); }
+.bd-sb:not([data-still]) { animation: bd-sb-in var(--dur-layout) var(--ease) both; }
+@keyframes bd-sb-in { from { opacity: 0; transform: translateX(var(--sp-2)) } to { opacity: 1; transform: none } }
+:root[data-motion="reduced"] .bd-sb, :root[data-frame-hidden] .bd-sb { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-sb { animation: none; } }
+/* Full width has no padding round the app, so the panel keeps its own distance from the edges. */
+.bd-stage-view:not(.phone):not(.tablet) > .bd-sb { margin: var(--sp-2); }
+@media (forced-colors: active) { .bd-sb { border: 1px solid CanvasText; } }

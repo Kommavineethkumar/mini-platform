@@ -28894,3 +28894,624 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** For one exact selected first-party read-only action, show a clearly labelled static Action hint using its existing declared preview metadata and local sample input. Use the current account, workspace, project and action identity; omit the hint when missing, retired, or unsupported. Do not call any search, model, pane bridge, storage, or network action for the hint. No private results, added grants, or exported behavior.
 
 **Acceptance:** Check real Reader and Notes declarations with synthetic data. The hint follows the current selected action and supported sample fields, never a previous pane or account. Missing and changed declarations leave a neutral state. Prove no new requests or capability calls, and that saved and installed output bytes and the action’s ordinary explicit execution behavior are unchanged. If current metadata is insufficient, stop and report the missing contract rather than widening access.
+
+## Prompt 3437: Report two built-in Platform capabilities accurately
+
+**Status:** Proposed; not implemented. Requires the normal host and SDK integration checks.
+
+**Why:** On `a2eb29b9`, a single status read can say that `actions.invoke` and `activity.read` are unavailable although Mini’s host implements their read operations directly. Synthetic fixtures exercised the real Recipes catalogue and Platform Tools activity read, plus SDK status controls (22 tests). Current consumers still work; the inaccurate status prevents a future app from relying on it for an advisory.
+
+**Task:** Make the host’s existing capability availability response report those two known built-ins in roles where the current host actually supports them. Keep the existing response shape, legacy provider list, dispatch, permissions, and approvals. A supported capability is not an app grant or a configured service. Leave missing rows on older hosts as unknown for any new advisory. Do not gate today’s Recipes, Platform Tools, or Builder flows or add preflight requests. Keep Portal capability and Agent Mail runner selection unchanged.
+
+**Acceptance:** Extend the isolated real Host status test across supported roles; prove only the two intended status rows change. With a newer and older synthetic host, verify one existing status read, no automatic capability calls, and unchanged ordinary reads and denied/error states. Record the actual Rust host test separately from the synthetic SDK tests. No real accounts, grant expansion, or deployment.
+
+## Prompt 3438: Keep Builder’s What changed review tied to the app you opened
+
+**Status:** Proposed; not implemented. Builder output compatibility is required before shipping.
+
+**Why:** In an offline mounted Builder on `5fbf2d7b`, an open What changed sheet silently switched from saved app A to another saved app B with the same title. When B had fewer turns, returning to A reopened the old sheet without a new review action. Explicit reopen within the same project behaved normally.
+
+**Task:** Bind the existing What changed review, selected turn, and any Restore or Try another way control to the exact saved project and current review visit. Retire a stale review on a committed switch to a different project. Do not let it bind to another project or reappear when the user returns. Keep an intentional same-project reopen and existing explicit review, save, and restore behavior. Do not add writes, model calls, or new capabilities.
+
+**Acceptance:** With two distinct saved apps using the same name, test A→B, A→a shorter B→A, stale footer controls, explicit fresh review of B, and same-project navigation. Verify exact project/turn content, ordinary keyboard close/return, and no automatic action, altered saved source, or transcript writes. Complete the saved, installed, and preview output compatibility checks required for changes to the Builder runtime before merging. Report mounted synthetic proof separately from native or installed acceptance.
+
+## Prompt 3439: Give no-code Builder authors an honest action catalogue status
+
+**Status:** Proposed; not implemented. Keep normal saved, installed, and preview compatibility checks for Builder changes.
+
+**Why:** On `4de44ccd`, the real Visual Inspector displayed “Open Builder inside Mini” when running in Mini while its catalogue read was pending, returned no rows, or failed. A valid read-only action did appear after the same existing GET. Offline fixtures covered those states plus existing action controls (36 tests); nothing was saved or run.
+
+**Task:** Separate standalone mode, a current in-Mini lookup, confirmed empty, failed or malformed, and ready. Use only the already-authorized read-only catalogue and existing request ownership. If the host response cannot be tied reliably to the active view, show a neutral unconfirmed state; do not invent a context override or retain stale rows from another project. Let authors choose an action only once it is verified for their current view. Keep explicit action invocation, permissions, saved drafts and generated app behavior unchanged. This is separate from P3434’s static action hint and P3437’s host-support reporting.
+
+**Acceptance:** In the actual Visual Inspector, exercise standalone, held lookup, exact empty response, malformed response, typed refusal, and a valid first-party row. Verify a late result does not replace newer selection or claim a positive result for the wrong project. Use at most the existing catalogue GET per deliberate check; no automatic action, model call, draft save, or real account. Verify any touched serialized or exported output across the normal Builder compatibility checks.
+
+## Prompt 3440: Keep separately reviewed Agent follow-ups separate after Stop
+
+**Status:** Proposed; not implemented. Offline renderer evidence only; keep normal workflow and cross-pane acceptance checks.
+
+**Why:** On `cd14de02`, a mounted Stop control called the actual Agent session and controller while an earlier admission was held. Two distinct human-reviewed waiting follow-ups, with different excluded attachments, were merged into an ordinary composer draft without their review; the plain draft received both sets of chips. The test made no subsequent Send and observed no new admissions. P2341 covers close or restart; this is explicit Stop in the same view.
+
+**Task:** Preserve each exact, still-waiting reviewed follow-up as a separate private item in its owning chat and pane. Retain its text, reviewed attachment identities and revisions, exclusions, and destination. Offer a fresh explicit Review again, then deliberate Launch, only for items the existing session can establish were never admitted. An admitted or uncertain item must not be presented as unsent. Keep those reviewed items out of the normal composer, its Send action, and queue drain; never reintroduce excluded chips, auto-send, or move them across scope. Preserve ordinary unreviewed returns and an existing unrelated composer draft. Do not change grants, public events, durable storage, transport, bot queues, or cross-pane recovery.
+
+**Acceptance:** In a synthetic Agent chat, hold the current turn, queue two differently reviewed follow-ups with complementary exclusions and one ordinary follow-up, and press Stop. Verify two distinct private reviews, the ordinary path unchanged, and a separate exact existing-draft control. Reopen each item and verify its own content and allowed or excluded chips only; changed attachments or destination require fresh review. Stop, Resume, reopening, and ordinary Send never admit either held reviewed item. One explicit new Launch may admit only its newly reviewed mocked item. Include a racing admission, uncertain outcome, and a same-named other chat or project. Keep provider and tool counters at zero and describe installed or multi-client proof separately.
+
+## Prompt 3441: Keep Agent excerpts discoverable when appended to private Notes
+
+**Status:** Proposed; not implemented. Use the normal Notes worker and compatibility checks.
+
+**Why:** On `cd14de02`, saving an Agent excerpt as a new private note linked it to the exact source chat. Appending the excerpt to an existing private note left only a text citation. The original source was correctly preserved, but the new chat could not find the note under Notes from this chat. This is a cross-app capability gap, not a failure of the existing new-note promise.
+
+**Task:** When the person explicitly appends a reviewed excerpt, retain the note’s original source and author while recording a bounded supplemental relation to the exact chat already stamped by Mini. Commit the text and supplemental relation together behind the existing workspace and revision check. On Undo or restore, update only the relation attributable to the reverted append. If the worker cannot prove that exact relationship, keep the current text citation rather than guessing. Do not infer links from titles or pasted text; do not open Agent automatically, add a generic caller grant, or include private metadata in Team Notes, exports, or shared replicas.
+
+**Acceptance:** Use two same-title Agent chats A and B and an existing private note linked to B. Preview and cancel A’s excerpt with no writes; then deliberately append it once. A and B should each find the exact same note once, a third same-title chat should not, and a new-note save should still work. Undo the append without removing B’s source or another surviving A excerpt. Verify a changed revision or workspace is untouched and repeated reads write nothing. Use the real sender, host stamp, Notes capture and worker with synthetic storage; distinguish installed and mixed-version checks.
+
+## Prompt 3442: Make no-code Watch schedules honest about which checks are running
+
+**Status:** Proposed; not implemented. Keep the existing Builder output compatibility and installed package gates.
+
+**Why:** The generated Watch app’s workspace schedule card displayed Off before its read completed or after refusal, and could appear On from an ID alone. Stop called a non-existent operation. Separately, the generated app declares package-managed startup and periodic checks, so stopping a workspace schedule could not prove that every check stopped. These differences were reproduced without running a real schedule or timer.
+
+**Task:** Separate the state of this workspace’s schedule from package-managed background checks. Show loading, unconfirmed or refused, confirmed absent, and confirmed present only from supported, scoped data. Use the existing declared workspace schedule operations for an explicit stop request, require exact confirmation, and keep the current workspace control separate from the package-managed switch. Never silently change package management, manually run a check, hide an unknown outcome behind Off, or infer that background checks stopped from a workspace-only receipt.
+
+**Acceptance:** Mount the real generated no-code template with fake schedule replies: pending, refused, malformed, exact absent or present, lost stop confirmation, and a same-name schedule in another workspace. Confirm a single deliberate stop touches only the named workspace schedule and a still-enabled package tick remains visibly separate. Verify no implicit job starts, no grant expansion, unchanged unrelated controls, and the required saved, installed and preview output compatibility checks before merging.
+
+## Prompt 3443: Wait for confirmation before saying a generated Canvas diagram was added
+
+**Status:** Proposed, not implemented. Keep the normal Canvas shared-placement acceptance gate.
+
+**Why:** On `7847296e`, the actual Generate → Insert flow showed Added while placement was still held. A separate simulated teammate saw five confirmed entries after acceptance and none after complete refusal; the same initial success appeared in both cases. Prompt 3116 covered explicit Import Mermaid, not a generated preview. Prompts 1166–1167 cover the originating board and duplicate/dismissal controls.
+
+**Task:** Reuse the exact placement confirmation already used by Import Mermaid for a deliberate generated Insert. Keep the preview private while waiting. Announce Added, select the insertion and complete the dialog only when a full exact receipt confirms the same attempt on the originating board. Distinguish a definite refusal or not-started result from partial, missing or unknown confirmation; for uncertain outcomes offer an explicit Close and check board, not a blind retry. Preserve the existing placement, one-step Undo, scope checks and model behavior. Do not auto-retry, transfer a preview to another board, revive an old dialog after a scope change, or expose any further raw model or tool content.
+
+**Acceptance:** In the actual Canvas UI with two simulated members, test held→accepted, held→refused, partial or lost receipt, duplicate press, board/account replacement, access loss and return. The second member sees only confirmed document changes. The first member never sees early success, can still inspect the private preview, and can Undo one confirmed placement. Preserve personal-board insertion and the existing manual Import and Refine flows. Record renderer, installed and live coverage separately.
+
+## Prompt 3444: Refresh Work Here presence on each foreground visit
+
+**Status:** Proposed, not implemented. Shared Kit and Builder compatibility gates still apply.
+
+**Why:** In exact Kit/SDK fixtures on `f5b3d3da`, both Canvas→Creative and Creative→Canvas Work Here chips waited on an old request after hide→return. When that request completed, the chip showed a stale count as “now” until the next 20-second poll. The separate Canvas provider fix for an explicitly offline board does not cover this active-pane transition.
+
+**Task:** Scope visible presence and observation of an in-flight Work Here read to the exact foreground visit and existing typed stop. After reactivation, start one ordinary existing read; do not reuse an older visit's result or let it release the new visit's in-flight marker. Until a positive current result, keep the normal Open action without stale count, hues, or “Join now” copy. Keep existing read cadence, per-visit duplicate suppression, route and grants. No hidden-pane reads, new presence data, writes, new provider, or persistence.
+
+**Acceptance:** Mount both actual first-party chip consumers with an already requested read. Hide and show the same stop while it is pending; verify old-before-new and old-after-new success/empty/failure cannot replace the new visit. Also hide a previously confirmed badge and ensure the current read alone can reinstate it. No read while hidden, one existing read per reactivation, unchanged ordinary poll and reduced-motion behavior, unchanged exact click destination. Before merging, run shared Kit checks and Builder's installed/preview output compatibility gate; do not treat the two offline fixtures as a packaged compatibility result.
+
+## Prompt 3445: Notify only deliberately selected people in new Board messages
+
+**Status:** Proposed, not implemented. A Board-composer-only patch is held because unchanged Portal can resolve a visibly plain name to additional people. Keep the usual shared messaging and mixed-version gate.
+
+**Why:** With two active teammates named Cal in the same authorized organization, Board can distinguish the picked address locally but Portal also resolves a plain typed name in the same body. The actual client wire and separately checked Portal lookup therefore do not prove one correct notification. The Canvas-only composer work in Prompts 1542 and 2475 does not change what Portal resolves for Board.
+
+**Task:** Design a compatible, explicitly advertised way to send display text separately from deliberate mention intent, starting with Board messages. Validate selected addresses against existing authenticated organization and conversation rules and derive notification recipients only from validated, explicitly selected mentions for that mode. Preserve the visible literal text, including pasted address-looking tokens, and never substitute another same-name person when an exact choice is edited, removed or stale. Keep the legacy contract for older clients and other surfaces; on an unsupported server make the current limitations clear rather than promising exact targeting or silently widening it. Do not add an automatic send/retry, broaden membership, expose directory hints, or change real mail behavior.
+
+**Acceptance:** With a disposable Portal and two same-name synthetic teammates, pick B, type another plain @Cal and paste token-looking text. Only B may receive the mention notice; the recipient reads the exact body. Extend an existing selected name, remove the target or switch accounts, then test reconnect/replay with the same client ID. No other mention notices, cross-scope reads or new sends; preserve normal non-mention delivery and the legacy/mixed-version path. Verify actual server notification results as well as composer wire; do not claim exact delivery based on the serializer alone.
+
+## Prompt 3446: Check exact capability versions in Builder Workshop with inert examples
+
+**Status:** Proposed, not implemented. Keep the existing package-format and installed compatibility gates.
+
+**Why:** Builder can show a declared connection, simulate some app behavior, and package a version, but a reviewer cannot tell whether an example actually matched the capability contract or which draft/version the result describes. Connection disclosure and honest catalogue status are separate from a check.
+
+**Task:** Add an opt-in read-only Workshop check that runs two fixed synthetic examples against their exact declared capability contracts. Display verified sample, mismatch, and not checked separately. Tie a result to the current draft and capability/schema versions, and show its test method and fixture identity without exposing data. Changes to a draft, version, or scope retire the old result. Start locally; a deliberate static export may be considered separately. Do not invoke actual capabilities, run a model, install, grant, send, or equate passing a sample with runtime availability.
+
+**Acceptance:** Check successful and incompatible examples, duplicate display names with different capability IDs, unknown/missing declarations, and staleness after draft replacement or reopening. Verify keyboard at narrow and wide widths and exact zero capability calls, network, grants or installations. Label renderer and installed evidence separately; verify unchanged package/preview formats before any release.
+
+## Prompt 3447: Explain expected downloads before first-workspace setup
+
+**Status:** Proposed, not implemented. Start with already-authorized metadata; no install or workspace requirement changes.
+
+**Why:** Setup and Library can show some engine sizes, and Builder measures a frozen package. These are useful inputs, but they do not yet make a prospective download decision clear for a teammate choosing what to set up on a device with limited space. Download bytes also do not prove physical installed or peak staging space.
+
+**Task:** On first-workspace Review, distinguish exact artifact already present, known target-platform download size, and unknown size for an engine and a small set of optional packages. Sum only known downloads and say when others are unknown. Reuse existing supported deferral and keep required choices unchanged. Distinguish archive bytes, unpacked logical bytes, observed installed usage and unknown staging requirements. Do not auto-install, clean caches, probe new volumes, or say an install will fit based on estimates.
+
+**Acceptance:** Use same-name wrong-build or wrong-architecture packages, already verified matching artifact, duplicate dependency, and a known engine with an unknown app. Switch the active profile/selection while a read is held. Confirm true wording, one known subtotal, intact selection, ordinary required behavior, and zero installs/downloads/cleanup on inspect or defer. Test narrow/wide keyboard; a future true staging-space claim needs separate mounted-volume verification.
+
+## Prompt 3448: Prevent uninstalling one Mini app copy from erasing another copy's data
+
+**Status:** Proposed, not implemented. Use synthetic installs and inert rows only. Existing guarded uninstall and no-legacy-fallback behavior remain required.
+
+**Why:** The Host verifies the selected package and installation scope, but Remove data can clear app-ID-wide storage, settings and schedules. Another installed copy of the same app can still depend on them. Prompts 377–379 address the review and exact installation guard, not the wider reach of the purge.
+
+**Task:** Keep ordinary Keep data uninstall scoped to the exact reviewed copy. If another installed copy of the same app ID remains, even if disabled, refuse app-wide Remove data under the existing Host app lock before stopping work or deleting anything. Explain that consequence in Library without exposing the other copy’s data or falling back to legacy removal. Recheck for a sibling at execution rather than trusting the preview. Do not change ordinary uninstall, grants, required-app behavior, or last-copy acquisition of explicit consent.
+
+**Acceptance:** In disposable fixtures, cover personal and team copies, a disabled sibling, a sibling arriving after preview, a stale package or scope, and a same-title different-ID control. Known refusals stop nothing and write nothing. Keep data affects only the selected installation and its grants; sibling-owned data, settings, schedules and eligible work remain intact. Test last-copy purge separately with explicit opted-in disposable data. A compatible reinstall only counts as recovery after the app reads back exact records, never from the install receipt alone.
+
+## Prompt 3449: Check rollback eligibility before interrupting app-owned work
+
+**Status:** Proposed, not implemented. Requires the normal Host migration and rollback gates.
+
+**Why:** The Host currently stops app-owned work before checking some known data-version, migration-digest and sibling-use refusals. A rollback can be refused without changing which version is installed, yet still interrupt work that was running. This is separate from install proof and rollback history.
+
+**Task:** Run the existing exact package and data-eligibility checks before stopping work when they can already decide a refusal using current app and migration locking. Keep or repeat the guarded checks at the destructive boundary. Do not relax grants, required-app rules, stop failures, migration journaling, or rollback success handling. Make no promise about avoiding a stop if the conflicting change is only detectable after that boundary.
+
+**Acceptance:** Use inert synthetic stores and a stop spy. Pre-known newer/incompatible data, changed migration digest and sibling in-use refusals must produce no stop, worker call or write. A valid rollback still stops work exactly once. Concurrent data or sibling changes must not be overwritten. Verify current-version readback, existing required-app and failure cases, and no real rollback or deployment during this proof.
+
+## Prompt 3450: Select a Browser region without dragging
+
+**Status:** Proposed, not implemented. Begin with a synthetic already-prepared page preview and current keyboard reproduction; do not change how the screenshot is obtained.
+
+**Why:** Browser's Select part of the page command is reachable by keyboard, but Region Lasso currently needs pointer drag to set the rectangle. Prompts 2025 and 2901 protect focus before and after preparation; they do not let a keyboard-only or non-drag pointer user choose the region.
+
+**Task:** Keep the existing drag. In the same prepared preview, add named controls to set, move, and resize a bounded rectangle by keyboard and an equivalent two-corner click or tap option. Describe the selection and provide a separate, explicit Review region action that uses the current region validation and review surface. Leaving the originating tab, visit, or preview retires unconfirmed geometry. Do not start a new capture, select the whole page by default, publish, run OCR, write to the clipboard, or send anything from selection controls; existing deliberate review actions remain separate.
+
+**Acceptance:** Start with the same inert preview at narrow and wide widths. Verify pointer drag, two-corner selection, and keyboard controls can reach the same exact normalized rectangle, including reverse corners, bounds and minimum size. Before Review, prove zero extra capture, OCR, clipboard, share or persistence calls. Escape, tab switch, preview replacement and a newer focus owner must not review stale geometry or steal focus. Confirm current drag, action card, access rules and both existing focus prompts remain unchanged. Report hosted Chromium and native evidence separately.
+
+## Prompt 3451: Keep a saved Builder connection visible when its action isn't listed
+
+**Status:** Proposed, not implemented. Use existing catalogue state only and keep the ordinary Builder compatibility gate.
+
+**Why:** Visual Inspector takes an existing block’s selected action from the draft, but builds its choices from the current eligible catalogue. A saved selection can be missing while other actions still appear. Picking one of those clears the old input fields by design, so “never connected” and “saved, not listed here” should not look alike.
+
+**Task:** In Inspector, distinguish no saved connection from a saved action that isn’t in the current list. Say only what the existing catalogue proves; do not assert that the app is uninstalled, offline or blocked. Preserve the saved action and inputs through focus, reopening and ordinary catalogue refresh. If the exact eligible action returns, show its normal label and fields. Keep deliberate action changes and their existing reset behavior. Do not list an ineligible action as selectable, invoke an action, broaden catalogue access, change any grant or introduce a stored format.
+
+**Acceptance:** Reopen a synthetic no-code block with saved action A and inputs while the catalogue contains only B. Verify the visual and accessible status, unchanged draft bytes and no action calls; then refresh until A returns and confirm its existing input fields reappear without a write. Test a widget data block with A present but ineligible, an unconnected control, exact-ID matching with duplicate display names, and the existing explicit switch to B. Check narrow and wide keyboard behavior and run normal installed/preview compatibility before release.
+
+## Prompt 3452: Inspect a Builder action’s inputs and outputs before connecting it
+
+**Status:** Proposed, not implemented. Use the local catalogue already loaded by Visual Inspector; keep the normal Builder compatibility gate.
+
+**Why:** The action picker shows the declaring app and the action title. It only shows input fields after applying a choice, which clears the previous connection’s inputs. Authors should be able to compare two similarly named actions first. Prompt 3451 keeps an unlisted saved connection visible; Prompt 3446 tests inert examples after selection. This is the decision before either.
+
+**Task:** Provide a keyboard-accessible Inspect action for eligible candidates on one visual block. Summarize declared required and optional inputs and named output types where available. Distinguish no declared fields from unavailable schema. Keep the exact saved action, inputs and draft unchanged until the existing deliberate Use action. Never invoke a capability just to inspect it or suggest that a declaration proves runtime availability or permission. Keep action eligibility, connection behavior and formats unchanged.
+
+**Acceptance:** In a synthetic editable draft, compare two same-title actions with different declared inputs and outputs, plus an eligible action with unknown schema. Inspect both, cancel or switch block, then verify exact saved action/Input values, focus and draft bytes, zero action/provider calls and no new catalogue reads. Deliberate Use of the exact intended action should go through the existing connection path once. Test keyboard layouts at narrow and wide widths and preserved packaged compatibility before release.
+
+## Prompt 3453: Confirm Creative cards reached the shared Canvas before marking them imported
+
+**Status:** Proposed, not implemented. Replay the two-member reproduction on current main before changing anything; later revisions touched nearby Canvas files.
+
+**Why:** In an offline two-member test of actual Canvas on `8c5d83f9`, pressing **Bring them in** announced two cards added and remembered both source card IDs before the board replied. Full refusal left both boards unchanged. Although Canvas removed the false success on rollback, a fresh read still found the same two cards in Creative and the offer never returned because the initiating device had already marked them imported.
+
+**Task:** Keep one attempt bound to the exact Canvas room, actor, Creative arrival, and offered card IDs. Use the existing Canvas edit settlement from that one deliberate press. Announce success and update the local imported-ID and Trail-frame records only after full confirmed placement. A definitely refused, no-change attempt must not record the cards and may permit a new deliberate attempt. Partial, unknown, replaced or unconfirmed attempts must not claim completion or silently retry; tell the user to check the current board rather than re-importing an uncertain set. Do not add a capability, broaden scope, or change transport/Undo semantics. If an exact safe matched receipt or local record reconciliation is unavailable, hold instead of falling back to text/title guesses. This does not claim deduplication across devices.
+
+**Acceptance:** Two synthetic members exercise held→accepted and held→refused; verify sender receipt and imported-card IDs, recipient contents, preserved earlier cards and notes, one existing write attempt, and one-step confirmed Undo restoring the original offer. Cover partial or unknown and scope/access changes while held, with no old success or unsolicited replay in either case. Keep the behavior for local personal boards and no live member/provider requirement for synthetic tests. Prompts 3432 and 3443 address other shared Canvas placement actions; this extends the confirmation requirement to persistent Creative import bookkeeping.
+
+## Prompt 3454: Keep a Capital task queued when Agent only opens a draft
+
+**Status:** Proposed, not implemented. This changes when Capital writes task status; use the normal workflow and Host handoff gate, not the copy-only exemption.
+
+**Why:** In the exact Capital renderer and Agent receiver on `29bf5f3b`, a deliberate Hand to Agent opened the exact draft for review without Send, a model call or a run slot. Capital nevertheless recorded the task as Running on the delivery acknowledgement. The Cancel control left it queued. This is separate from Creative Fan Out and from Capital’s draft share to Team Board.
+
+**Task:** Preserve the original title, instructions and existing handler selection. An opened draft, generic accepted acknowledgement, pending, refusal, cancel or unknown is not a run; none should change the current task status. For the known built-in draft path, say that it is ready for review and explicit Send; do not promise a draft for a generic handler that did not confirm one. Leave an existing genuine task state untouched. Only a separately reviewed, explicit and authoritative accepted-run receipt bound to the exact Capital task and workspace could warrant a future Running transition. Add no automatic Send, retry, assignment or status save.
+
+**Acceptance:** Use the actual Capital view and supported Agent receiver with synthetic data. One deliberate handoff gives exactly the expected unsent draft and zero task writes, model sends or acquired run slots. Cancel and failures stay unchanged. Move to another task or workspace before a delayed result; the old result must not label or modify the newer view. Keep an externally confirmed terminal state intact. Run both apps’ normal checks and a supported isolated two-pane Host workflow; distinguish a draft opening from acceptance of a real run. Do not run a real provider for this test.
+
+## Prompt 3455: Keep a slow Builder review link from interrupting the app you’re editing
+
+**Status:** Proposed, not implemented. Replay on current main, then keep the P3412 saved, preview and installed output gates.
+
+**Why:** On `73b8f159`, actual Builder App and Store received valid project returns prepared by Builder and Creative’s review reader. With two saved apps titled “Review checklist,” B opened and accepted unsent text while A’s read was held. Late success and late missing for A both sent B back to Start; reopening B showed an empty composer. Neither stored draft changed until the user deliberately reopened B. A normal successful return and an isolated missing-link warning both worked.
+
+**Task:** Bind the existing Start fallback to the exact current project-open attempt at the backlink caller. An overtaken result must not hide B, replace its preview or focus, or show an old error. Keep ordinary missing-link feedback and deliberate same-project navigation. Add no reads, writes, retries, provider calls, permissions, or handoff and serialization changes.
+
+**Acceptance:** Release both delayed A outcomes after exact B opens and its composer receives text. B stays open with its own preview, exact unsent text and focus. Repeating B’s link causes no reread or save; an ordinary success and the latest missing-link result behave as before. Verify saved bytes and zero provider or Host side effects. Report synthetic and installed checks separately.
+
+## Prompt 3456: Preserve an open Mini Mail draft when the layout changes size
+
+**Status:** Proposed, not implemented. Use the normal lifecycle gate. Keep restoration after leaving or returning to a thread separate.
+
+**Why:** In exact `a7465073` Chromium tests with two synthetic participants, the same open Mail conversation lost both its unsent subject and body crossing the narrow/split layout boundary in either direction. Its account, scope and membership did not change. The transition repeated metadata and history reads. Ordinary refresh and resizing within one layout preserved the draft.
+
+**Task:** Keep the current thread and composer mounted across presentation-only changes, preferably with stable list/thread containers instead of a new draft store. Preserve the exact subject, body, selection and focus while the same editor is active. Do not retain a composer across changes in conversation, actor, account, organization or permission. Do not change send, Back, Leave, re-admission, queuing or persistence.
+
+**Acceptance:** With same-title synthetic Mail threads, type in both fields and cross the viewport threshold in both directions. Keep exact drafts, selection and focus without restarting the current thread’s metadata/history reads. Verify a normal refresh, within-mode resize, an unrelated participant’s draft, and deliberate Back/reopen and Leave separately. No early read, revival of a retired draft, broadened permissions or real sends. Report synthetic and installed/native evidence separately.
+
+## Prompt 3457: Keep a Capital close-out draft bound to its own planned hour
+
+**Status:** Proposed, not implemented. Use the normal cross-app and saved-state gate.
+
+**Why:** On `a7465073`, two completed Focus sessions gave warm Capital the correct distinct planned-hour IDs. Reopening A kept its unsent text correctly. After the handoff selected B, Capital still showed A’s line in the close-out form. Neither draft was saved. P637 and P991 cover the Focus sender’s checks, not the receiving form.
+
+**Task:** Bind each in-progress close-out to the exact workspace and planned hour. Preserve same-hour reopen. On a different hour, show only that hour’s draft and keep the earlier in-memory draft separate, or explicitly ask before replacing it. Never submit in response to a handoff. Keep existing permissions, Focus boundaries, stored format and text handling.
+
+**Acceptance:** In actual app renderers with inert data, test same-hour reopen, A→B→A, unavailable or already-closed hours, and a delayed old Save response. An hour’s draft must not move to another hour or be cleared by that hour’s response. One explicit synthetic Save must address the exact reviewed hour once. A scope change cannot reveal the old draft. No real persistence, timer control or provider calls.
+
+## Prompt 3458: Preserve notebook cell text when keeping a Moldable notebook in Notes
+
+**Status:** Proposed, not implemented. The app and Notes worker were tested with the pinned Host mapper modeled. Verify the actual Rust mapper before implementing or publishing a fix.
+
+**Why:** A Moldable notebook fixture sent three consecutive newlines inside a harmless multiline literal. The Notes title/body template uses the Host mapper’s separator cleanup. The modeled mapper changed the literal to two newlines and Notes presented the altered cell as copied. The ordinary cell and the no-source Notes parser did not change the content.
+
+**Task:** Keep the existing authorized notebook transfer, preserving user-provided cell text exactly. Templates may format their own separators, not normalize injected content. Preserve normal Notes title/body behavior and compatibility with older receivers. No new grant, capability, automatic copy, script execution or extra payload. Hold broader mapper edits if compatibility cannot be proven.
+
+**Acceptance:** Use the actual Rust mapper with the exact Notes manifest and inert multiline cell. Verify exact parsed body, ordinary single-line cells, plain-note title/body behavior, untitled notebooks and older receivers. Then verify actual Moldable→Notes renderer/worker handoff with inert storage and no execution. Separate modeled, Rust and packaged evidence.
+
+## Prompt 3459: Build a local no-code form with one conditional field
+
+**Status:** Proposed, not implemented. Start with a generated Visual form in offline preview. Keep the existing saved-draft, preview and installed output compatibility gate.
+
+**Why:** Builder’s generated Form renders one required text input. Its existing Condition checks text during workflow simulation; it does not show or hide a question. Teams need to ask a follow-up only when it applies, such as an equipment detail after choosing Equipment.
+
+**Task:** Prototype one local enumerated answer and one additional field whose visibility depends on equality with one answer. Use stable local field IDs, accessible labels and local preview values. Preserve ordinary forms and Code mode. Never run a model, action or submit on a branch switch. Show an inert would-submit preview that excludes any hidden value. Do not introduce remote lookups or broaden permissions.
+
+**Acceptance:** Author the example without code, switch both branches by keyboard at narrow and wide widths, and verify only the active field is exposed and required. The hidden value never appears in the reviewed payload. Test invalid rules, removing a field, undo and reloading older drafts. Prove zero dispatches and compatibility of existing generated and installed forms separately.
+
+### Acceptance addenda for P2292, P3453, and P3455 (2026-12-18)
+
+These are additional checks for existing prompts, not new prompt IDs or implemented features. The baseline was `30091c58`; the checks used synthetic data and did not use installed Mini, a live Portal, or real accounts.
+
+- **P2292 (open an exact mentioned message):** Test an older message behind a newer conversation head and a same-title decoy in both compact and wide layouts. On the current baseline, Board leaves the linked action disabled. Portal acknowledges the notification before the target loads, initializes the message queue, and can mark the newer conversation head while seeking the older message. One deliberate Retry reached the exact older message after a failed history response. A read-only first slice must resolve the exact existing workspace/conversation/message through scoped reads without those side effects; unsupported targets stay unavailable. Separately prove any read acknowledgment against the matched notification on the server. A generic success response alone does not prove that.
+- **P3453 (Creative cards into Canvas):** The two-peer fixture confirmed four writes, two exact equal-text cards, and scoped Undo that left the decoy unchanged. In a partial case, two acknowledged writes did not mean two cards arrived: one write was a frame. A retired view could receive no receipt even when submitted writes reached its peer. Only a full settled receipt matched to the exact active card-to-shape map can support the full-success state. Partial and unknown cases must not report complete, auto-reimport, or clear the original offer on that evidence alone. The product change is still held.
+- **P3455 (keep the newer Builder draft when an older review link resolves):** Include both opening a newer project and reaffirming a link to the project already open. Test late success and late failure. Preserve the newer preview and focused unsent draft; reaffirming it must add no read or save for that project. The isolated candidate passed 16 paired offline cases. Do not promote it without P3412's saved, previewed, and installed compatibility evidence.
+
+## Prompt 3460: Explain unavailable storage in Builder's Working view
+
+**Status:** Proposed; offline product gap verified, not implemented. Depends on P3412 for changes to Builder's shared preview, saved, and installed runtime.
+
+**Why:** After Undo in Working view, the previous version is visible in preview. A refused explicit Save can leave that version visible without a storage warning, while reopening still shows the last stored version. Studio already has a storage availability notice.
+
+**Task:** In no-code Working, use Builder's existing Store-wide unavailable/degraded state to explain that changes may only be available in this session. Do not label a particular draft as saved, failed, or recovered from a global flag. Keep preview, editing, Undo, Save, and Studio behavior unchanged. No raw storage error, extra read or write, automatic retry, model call, or new permission.
+
+**Acceptance:** With the actual Builder app and Store against synthetic storage, start from stored version B, Undo to version A, and deliberately press Save while storage refuses it. A remains visible with accurate session-only guidance; a fresh Store still reopens B. The guidance follows the same Store's known state across view and project navigation without naming either draft. Restore storage and explicitly Save once; a fresh Store reopens A with both original revision identities intact. Clear the warning only when the Store knows storage is available again. Include the ordinary successful Save control and keep P3412's installed compatibility gate separate.
+
+## Prompt 3461: Choose which connected block supplies a Builder widget
+
+**Status:** Proposed, source-backed. No behavior has changed. P3412 remains required for the saved and installed format.
+
+**Why:** A Builder screen can connect more than one read-only data block. The widget's generated worker uses the first connected eligible block, so moving a block for layout reasons can also change the widget's source. The source should be a deliberate choice, not a side effect of layout.
+
+**Task:** Prototype an explicit widget source choice in the no-code editor. Offer only eligible read-only connections already in that draft and show their block and action names. Bind the chosen block and action by stable identity, not display name or position. A legacy draft should retain its existing first-connection behavior until its author chooses explicitly. If the explicit source disappears, show that the widget is unbound and require a replacement instead of falling back to another block. Use local synthetic samples for the pilot, with no new grants, automatic requests, or installed publication.
+
+**Acceptance:** Start with two connected, read-only synthetic providers and duplicate block labels. Select the second exact block/action; move the blocks with the existing reorder controls and verify the widget preview still uses only the chosen sample. Delete that source and verify the preview is unbound, no alternate source runs, and deliberate Undo restores the same binding. Verify legacy draft reopen still behaves as before. Before any product change, separately prove saved, previewed and installed compatibility under P3412, including legacy and explicitly chosen sources.
+
+## Prompt 3462: Preserve the unsent Creative idea when a Canvas offer is cancelled
+
+**Status:** Proposed; reproduced in actual Canvas and Creative renderers with synthetic teammates. Direct Cancel was independently reproduced on `319b4c87`. Not implemented.
+
+**Why:** A Canvas review offer opens in Creative and unmounts the currently open brainstorm. Cancel returns to the right brainstorm, but the user's unsent Add an idea text and selection are gone, even if they never open the source link.
+
+**Task:** Preserve the unsent new-card text and selection for the exact Creative session, lane, actor, workspace, and view that receives the offer. Restore only when Cancel returns to that same context. Keep the data transient and local: do not save it, submit a card, keep a hidden room open, or allow a late offer to restore it into a different session. Leave ordinary Back/reopen behavior, existing offer deduplication, permissions and deliberate Start unchanged.
+
+**Acceptance:** With two synthetic members, type an unsent idea in Creative, make a backward selection, then open an offer from the second of two same-title Canvas frames. Direct Cancel returns the original draft and selection without writing to either shared board. Repeat with an ordinary source-link round trip, empty draft, changed scope or actor, and a newer active session before Cancel. Never restore stale text or take focus from a newer control or pane. A teammate's separate unsent Canvas reply stays untouched. Explicit Start with one selected card still creates exactly one new synthetic session with only that card. No model, send, or real Portal account.
+
+## Prompt 3463: Make Canvas Dot vote usable from the keyboard
+
+**Status:** Proposed; two-member synthetic Chromium checks passed for pointer voting. Current keyboard Layers controls select the exact note but do not cast votes. Not implemented.
+
+**Why:** Keyboard users can start Dot vote and select a note in Layers. The current instructions only describe clicking, so the voter cannot otherwise give or take back a dot from the selected note.
+
+**Task:** Add a discoverable, deliberate keyboard action for an eligible exact note during an active unrevealed vote. Reuse the existing ballot toggle, voter cap and announcements. Keep ordinary selection, typing, navigation, and pointer behavior unchanged. Do not cast on multi-selection, another pane's selection, an ineligible item or a retired vote. No new durable write, permission, presence API or secrecy claim.
+
+**Acceptance:** In the same existing synthetic two-person Canvas fixture, start and navigate by keyboard, choose the exact note among same-title decoys, cast and retract once, test the three-dot cap, then reveal and end. Compare the on-screen votes and announcements to the pointer control. Verify no vote from normal Enter/Space for other controls or text inputs, ineligible items, and stale or ended votes. Only the existing scoped presence changes; there are no board writes. Keep installed and live evidence separate.
+
+## Prompt 3464: Confirm the Canvas sketch link before showing Made in Builder
+
+**Status:** Proposed; reproduced through the existing local association flow with synthetic storage and actual Canvas renderers. Not implemented.
+
+**Why:** Canvas can show “Made in Builder” after its first local association write succeeds but its second is refused. The app may have been built; the problem is that the banner claims a complete sketch link on this device without proof.
+
+**Task:** Mark the exact sketch and Builder project as fully linked only when both required local associations are confirmed for that exact handoff. A partial or uncertain result must not look like a complete link after reload. Keep known build completion separate from the local association result. Preserve existing resolved links and exact targets. No automatic retry or reconciliation, new capability, shared board write, or cross-device availability claim.
+
+**Acceptance:** Use two same-title sketches and a fixed synthetic Builder project. Confirm the healthy pair still shows one local marker, follows the intended peer-moved frame, and opens the exact project via the existing explicit action. Then allow one local association and refuse or withhold the other: the resulting view and a fresh renderer must not show an unqualified complete marker or claim the build failed. The unrelated healthy link and its destination stay unchanged. No extra writes, retries or provider actions.
+
+## Prompt 3465: Keep Builder Before and now tied to one exact project and revision pair
+
+**Status:** Proposed; reproduced in mounted offline Builder with two distinct same-title local projects. Requires P3412 before any App/runtime release.
+
+**Why:** If Before and now is open during a switch, Builder can briefly show the new project's “before” beside the old project's “now,” then leave Compare open in the new project despite no request. Turning the Lab off and back on can also reopen Compare unexpectedly.
+
+**Task:** Tie Compare to a deliberate request, exact active project visit, and a coherent loaded parent/current pair. Never show a mixed pair. Hold the previous complete pair during a transition or hide the overlay; retire it after a true project switch or Lab disable and require a new action to compare again. A same-project reaffirmation is not a switch. Preserve ordinary preview, existing reads, Save, Undo and comparison keyboard controls. Escape should return focus only when the comparison owned it, never from another control or pane.
+
+**Acceptance:** Use two same-title local projects with different exact revision pairs. Delay the second preview and verify that switching never renders a mixed pair, carries the old slider into the new project, or opens a comparison without a fresh request. Verify same-project reaffirmation, explicit Compare and Escape, and Lab disable/enable. Active and idle switching must keep equivalent existing request and write histories and unchanged saved drafts. No automatic save, model call, provider action, or claim of shared-draft support. Verify saved, previewed and installed compatibility separately under P3412 before release.
+
+### Acceptance updates for P3464 and P2292 (2026-12-18)
+
+- **P3464, after shared Made marks:** On `5accd27e`, a healthy mark is visible to both Canvas teammates and moves with its exact frame, but only the owner can open the linked project. Retesting a partial local association on a previously unmarked frame no longer produced a false shared mark. The remaining failure is a second build on an already marked frame: after a partial local save and a Canvas reopen, the existing badge can keep the confirmed shared name but open the second, incompletely linked project. Treat the shared name as display metadata. Verify the exact completed frame/project association on activation; otherwise show only a non-actionable label. Do not replace a confirmed route based on a newer partial receipt or title match. No automatic repair or extra shared writes.
+- **P2292, archived Mail non-delivery control:** In Board and Portal, a delayed notice can identify the affected recipient while two same-subject messages make its original unclear. In the synthetic archive the existing message reference already identifies the earlier exact row. If and only if that original is loaded and available in the current conversation, a deliberate Show original action should focus that row. If the exact original is not available here, don't substitute another message or automatically fetch, mark it read, retry, or send. Existing explicit older-history lookup stays separate.
+
+These were synthetic renderer checks. The addenda do not add prompt IDs or imply installed, live, or product-change verification.
+
+## Prompt 3466: Protect new unsent Portal Mail from passive dismissal
+
+**Status:** Proposed. Synthetic Chromium reproduced draft loss on Escape and header Close. Team Board's equivalent draft review passed under P3214. This is the new-Mail composer, not the existing-thread resize in P3456.
+
+**Task:** When the user passively dismisses a dirty new-Mail composer, ask whether to discard the draft. Keep editing returns to the same composer with its exact recipients, subject and body. Explicit Discard closes only that draft. Keep clean close, deliberate footer Cancel and existing send behavior unchanged. A recipient picker handles its own Escape first. Preserve the existing incoming-link review and ignore a stale action after a replacement or scope change. No draft persistence, new requests, accounts, or automatic sends or retries.
+
+**Acceptance:** With wide and narrow synthetic Portal views, type a subject and body, select a recipient, and use Escape or header Close. Confirm Keep editing preserves the same exact inputs and recipient and that a deliberate Discard clears only that visit. Test backdrop dismissal separately if it is supported. Keep clean close, explicit Cancel, active composition, picker Escape, held send, and an incoming link separate. No new reads, writes, or outgoing messages in dismissal tests. Do not claim backdrop, input-method handling or link overlap are already verified.
+
+## Prompt 3467: Open the exact Files checkpoint from its dashboard card
+
+**Status:** Proposed; reproduced with actual Dashboard and Files renderers, the checkpoint worker and synthetic files. Not implemented.
+
+**Why:** Two individually labeled checkpoint cards for the same file both open the same unselected history. Files already knows how to compare the exact version after the user selects it.
+
+**Task:** Carry the exact clicked checkpoint ID alongside the existing file route. After the current draft-navigation guard and the existing authorized history list succeed, highlight only that checkpoint in its owning file and workspace. Opening the card must not load its contents or start a comparison. An explicit Compare action can use the existing exact comparison. Older file-only links still open unselected history. A missing or unavailable target never selects a different checkpoint.
+
+**Acceptance:** Use two checkpoints for one file and a file with the same basename in a different folder. Open each labeled card, verify the correct row and owning history, and see no comparison until explicitly requested. Cover Keep editing with no target history read, switching workspaces while history is held, missing or retired checkpoints, and an old file-only card. Preserve the one existing history read on clean open, the ordinary authorization and draft guards, and zero restore, file write, or cross-scope disclosure.
+
+## Prompt 3468: Ask before replacing an unsent Recipe setup with a new Browser page
+
+**Status:** Proposed; reproduced with actual Browser and Recipes renderers in a synthetic workspace. No recipe was run.
+
+**Why:** Opening a second Browser page in a warm Recipe can silently replace an unsent URL while keeping the first page's “Run in background” choice. The result is a mix of two setups before the user presses Run.
+
+**Task:** If a setup is dirty, keep it visible and offer Keep editing or Use new page. Bind the offer to the exact Recipe visit, workspace, incoming page URL and arrival, never to title alone. Keep editing leaves the URL and background choice intact. Use new page applies that exact page preset and resets the other fields to the normal fresh setup defaults. Declining, dismissing or accepting a proposal must not run, save, or retry anything. Keep clean warm prefill, IME behavior and existing deliberate Run consent.
+
+**Acceptance:** With two same-title test pages, edit A's URL and turn on background, then propose B. Confirm Keep editing and dismissal leave A untouched. A fresh deliberate Use new page applies only B, with clean foreground defaults. A replaced or stale proposal cannot affect a newer visit or workspace. The ordinary clean prefill still works; none of these cases runs a recipe or calls a real provider.
+
+## Prompt 3469: Explain which no-code blocks request a permission
+
+**Status:** Proposed. Source review confirmed that Builder Readiness flags permission use, breadth, and missing explanations, but does not identify the Visual blocks behind a draft request.
+
+**Task:** In Readiness, explain the draft's `actions.invoke` request for a Visual draft whose generated code still matches its Visual model. Show the exact contributing blocks and their declared action identities, using the same Visual model that generates the request. Distinguish a request from a current grant, installation, or ability to run. If the draft is manual, imported, or no longer matches its generated source, keep the existing Readiness checks and do not guess block ownership. Do not show private input values or offer new permission, run, or install actions.
+
+**Acceptance:** In an offline generated draft, connect two same-title actions to different blocks and verify the explanation identifies both exactly. Disconnect one through the existing edit control and check that the explanation updates; Undo restores it. Reopen an edited or imported draft and verify there are no inferred block links. At narrow and wide widths, use a keyboard to inspect the explanation. The explanation itself makes no calls, executes no actions, changes no grants, and performs no saves or packaging. Preserve the existing generated and packaged outputs.
+
+## Prompt 3470: Find text in loaded messages in one open Portal conversation
+
+**Status:** Proposed. Portal's conversation search currently matches title or member. Existing linked-message recovery follows a known message ID, not text in the open thread.
+
+**Task:** Add a keyboard-accessible Find inside the exact current conversation. Search only stored message content already loaded and visible to the current person. Label the scope “Loaded messages” and report “No matches in loaded messages” when appropriate. Move only to the exact selected matching row. If loading older messages is possible, keep it a separate deliberate action; do not trigger paging through Find, including when scrolling to a match near the top. Do not create an index, open another conversation, mark messages read, send anything, or include local unsent drafts and hidden content. Clear the query and active result on conversation or account change.
+
+**Acceptance:** Use two authorized conversations with identical text in separate rows, with one matching older message not yet loaded in the first conversation. Find lists only loaded current matches, and stepping focuses the exact chosen row without selecting a same-text sibling. An explicit older-history action can expose another match; Find never issues that request. Switching conversations or accounts retires old results, and closing Find preserves the exact reply draft. At narrow and wide widths, show no-match and incomplete-history wording without claiming all history was searched. Verify no extra reads, read marks, writes or sends from Find.
+
+## Prompt 3471: Report only confirmed tab reopens in the Sidebar Time ribbon
+
+**Status:** Proposed; source review. The Sidebar currently announces the number requested before the Browser returns. The Browser can reopen only a subset or refuse the request. This is the Sidebar batch control, not Browser’s individual reopen feedback in P2159.
+
+**Task:** Keep the deliberate one-batch request and return to Now. Do not announce success before a valid receipt for that request arrives in the same current workspace and Sidebar visit. Report only the confirmed number of restored tabs, not the number requested. If the result is unavailable, malformed, or cannot be matched, say the reopen couldn’t be confirmed and let the user check their open tabs. A definite refusal must not say anything reopened. Returned live tab IDs do not identify the original closed rows, so do not guess which titles were restored, infer success from hidden rows, or retry automatically. Let the existing Browser publisher reconcile the Sidebar.
+
+**Acceptance:** In the ordinary synthetic Sidebar test, deliberately request the same two exact closed tabs once. Hold the reply and verify no completion message. Check a valid two-tab result, a valid one-tab result, a definitive refusal, and an unconfirmed or invalid response such as duplicate or excess IDs. Change workspace or replace the Sidebar history view before releasing a late reply; it must not alter or announce anything in the newer view. Confirm the normal return to Now and a single existing command, with no extra navigation, fetches, retries, or any claim that a specific original row reopened without an exact mapping.
+
+## Prompt 3472: Keep Builder's Sketch disclosure accurate in Compare and All Sizes
+
+**Status:** Proposed; reproduced in an offline mounted Builder. Sketch works on its own. In Compare or All Sizes the Sketch button can say it is expanded even though its panel is absent or hidden. This is separate from P3465's comparison revision ownership.
+
+**Task:** Keep one source of truth for when the Sketch panel is available. In Compare and All Sizes, do not expose an expanded control pointing to absent or hidden content, and do not send keyboard focus there. Exiting a competing mode must not reopen Sketch without a new deliberate action. Keep the existing Sketch, Compare, and All Sizes flows and do not regenerate the app preview or change the saved draft for these display transitions.
+
+**Acceptance:** In a saved synthetic project with a retained sketch, use the keyboard to open Sketch and focus its named panel. Enter Compare and All Sizes in separate checks, including when Sketch was already open. Verify no expanded Sketch points to inaccessible content and focus remains on a usable control. Leave each mode; Sketch stays closed until one explicit reopen works. Run narrow and wide, keep the same project and revision, and compare exact preview iframe bytes with the matched normal control. No save, provider call, install, or publish may occur from the disclosure alone.
+
+## Prompt 3473: Keep the Browser toolbar with the visible pane in a narrow Classic layout
+
+**Status:** Proposed; reproduced in the Shell's selector using exact saved layout values. At a narrow width where the stage shows only the selected pane, the Browser toolbar can remain attached to a different pane that is no longer displayed. P657 protects typed input when its owner changes; it does not make the toolbar choose the right owner.
+
+**Task:** Make the existing Classic toolbar follow the Shell's actual pane visibility and placement rules in a saved multi-pane layout. Do not use the limit for choosing a new layout as a substitute for the stage's displayed pane. Hide the Browser toolbar when only a non-Browser pane is visible, and retire stale controls or pending results when the exact toolbar owner changes. Keep normal wide multi-pane focus and the existing narrow fallback. Do not rewrite the saved layout, auto-run a command, or replay an unsent address.
+
+**Acceptance:** Use a disposable saved layout with Browser A, Browser B, and Notes. At a wide size check the existing active Browser behavior. Narrow until the stage shows one pane but can still show a Browser toolbar. Keyboard-select B and verify its exact toolbar and tab. Using an inert host, type and deliberately commit once: only B's tab receives that command. Select Notes with an old B result pending; no Browser toolbar or old result reappears. Return to B, then A, and widen again; verify a fresh gesture is required and ordinary wide behavior remains. Confirm no real navigation, saved-layout write, or changes to the locked/off behavior.
+
+## Prompt 3474: Keep Canvas-to-Creative offers in deliberate press order
+
+**Status:** Proposed. Two synthetic collaborators reproduced an older handoff replacing the newer offer, including the newer unsent title and card choices. Neither participant started a session. P3462 instead protects an existing session's unsent idea after an explicit Cancel.
+
+**Task:** For the same mounted Canvas pane, exact readable board visit and Creative destination, only the latest valid deliberate press still pending may open its captured offer. Once superseded, an older lookup may not replace or reopen the current offer, clear its draft, announce an obsolete result, or revive because the newer lookup failed. Keep ordinary single presses, moving selection without pressing again, separate panes and the separate Builder handoff unchanged. Retire old-source work on board switch. Preserve transport, permissions, recipient deduplication, existing saved associations and the distinct Cancel behavior. The route's local attempt is not confirmation that Creative accepted an offer.
+
+**Acceptance:** Select two frames with the same title. Hold the first press's existing lookup and let the second display an offer. Edit the newer title, select part of it with a backward selection, and uncheck a starting card. Release the first lookup successfully and with an error in separate cases; preserve the exact newer frame, title, selection and checkbox. Check the older result arriving first once superseded, the newer lookup failing, a deliberate dismissal, a single press, two independent panes, switching boards, and the separate Builder route. No automatic Start, extra reads, shared writes or obsolete toast.
+
+## Prompt 3475: Do not open a second window when a Notes link handoff is unconfirmed
+
+**Status:** Proposed. In the mounted Notes preview, a lost host reply and a selected Browser returning `not_found` both opened the plain fallback. Files' PDF fallback has a separate confirmed-no-handler contract.
+
+**Task:** In Notes' pinned-link preview, keep the existing plain-window fallback only when the host confirms no compatible handler was found. Do not infer absence from timeout, missing reply, or an error returned by a selected Browser. Preserve successful, cancelled, pending and denied outcomes. Explain that the link could not be confirmed and that the person should check Browser before deliberately trying again. Never open a second window automatically after an uncertain result. Verify the older-host response contract separately; an ambiguous old result is not proof of absence.
+
+**Acceptance:** Use one exact inert link within one Notes preview and a same-title neighboring note. Exercise confirmed no handler, accepted, cancelled, pending, denied, missing reply, and `not_found` from an identified Browser. A confirmed absence uses the existing fallback once; other cases never invoke it. Keep ordinary modifier-click behavior separate. Confirm one exact host request and no automatic retry, extra window, note write or new permission. Test with a disposable host fixture, not real navigation.
+
+## Prompt 3476: Recover a failed Builder Workshop review without changing revisions
+
+**Status:** Proposed. In mounted Builder with a synthetic Portal, the Workshop lists loaded but the exact review read failed. The panel kept saying “Loading the review…”; choosing the same review again hid the error without reissuing the read. This is part of P46's Workshop lifecycle, separate from a failed opening list, Portal's listing comparison, and P3412's unchanged output-compatibility requirement.
+
+**Task:** Give the exact selected review separate pending, failed and loaded states. On failure, offer a deliberate retry for that same listing and revision, reusing its existing read operation. Do not automatically retry, imply a permission problem, show another revision, or infer that a reviewer test is missing until the reviewed information actually loads. A late response must not repaint a different review or take newer keyboard focus. Keep eligibility, review decisions, approval and install paths unchanged.
+
+**Acceptance:** With a synthetic maintainer and two pending revisions of the same title, confirm the list loads and hold or fail revision A's detail. It must stop saying Loading on failure. Two fast Retry activations start one existing review-read operation for A. A repeated failure allows another deliberate retry; a successful result remains bound to A's exact revision and moves focus only if the Retry control still owned it. Switch to B, close, or switch project during a later pending A read; late A success or failure changes none of those current views. A member without review eligibility remains unchanged. No approval, install, writes, grants, real provider calls or extra policy changes. Keep existing Builder preview and installed-package compatibility gates before release.
+
+## Prompt 3477: Do not present an unconfirmed Creative decision as final in a Canvas export
+
+**Status:** Proposed. With two ordinary synthetic collaborators, an editor exported a pending move under Decided while a viewer still saw the exact card in Ideas. The Canvas-bound request was recorded, not applied; no shared write was confirmed. This is Creative's sender classification, not P3453's receiving Canvas confirmation or P3474's offer order.
+
+**Task:** On a deliberate Creative “Put on a board” press, if the exact export would include a Decided card whose move is still pending, explain that it is waiting for confirmation and do not dispatch. Use current authorized local evidence and the exact set of cards the existing export includes. Do not guess an earlier lane, change exported content, retry automatically or claim refusal while an outcome is unknown. After confirmation, or after an actual refusal restores the card's prior lane, require a fresh deliberate press. Keep the existing refusal notice and normal settled exports unchanged.
+
+**Acceptance:** An editor moves a card to Decided while a synthetic relay holds it. The viewer still sees Ideas and can export its authorized view. The editor's pending Decided export explains the wait and makes no Canvas lookup or command. After confirmed acceptance, a fresh press exports the exact card under Decided; after refusal, a fresh press follows its restored lane and preserves the refusal notice. Cover a clean editor, pending cards outside the clipped Decided export, and an outcome that stays unknown. None of these checks changes permissions, hidden votes, shared data, payload formats or other handoffs.
+
+## Prompt 3478: Reload the Builder previews that are actually visible
+
+**Status:** Proposed. In mounted Builder with a saved synthetic app, Reload in All Sizes leaves the three visible documents unchanged and replaces the hidden single-device document. Returning to Wide then loses that warm preview. P3472 is the separate Sketch disclosure issue; P3465 governs which revisions are compared.
+
+**Task:** When All Sizes is open, apply Reload only to the Phone, Tablet and Wide copies the person is looking at. Refresh those copies exactly once with the same selected app revision, and preserve the active layout, focused control and hidden single-device state. If this cannot be supported safely, disable the control in All Sizes with a short explanation instead of refreshing something hidden. Do not change the single-device Reload path, Compare, saved draft, package or release behavior.
+
+**Acceptance:** In a disposable sandbox with an inert local form, leave temporary text in a single-device preview. Enter All Sizes, create distinct temporary state in each visible copy, and use the keyboard to Reload. Each visible copy refreshes once and rechecks its size as normal; the hidden single-device preview keeps its original document and text when reopened. Test narrow and wide, an unchanged no-Reload control, and normal Reload in single-device mode with the lab off. Confirm no model call, save, publish, deployment or new permission, and retain the standard Builder compatibility gate before release.
+
+## Prompt 3479: Distinguish automatic capabilities in Builder's draft access preview
+
+**Status:** Proposed. In the default Focus template, the draft map labels storage and notifications “No prompt,” then says nothing is allowed until each installer says yes. Mini's existing install logic correctly does not require a separate grant for those capabilities. This is a draft-preview explanation, separate from P3469's mapping of blocks to requests and P46's Workshop review.
+
+**Task:** Describe the requested access as a preview, not a promise that all installers see another review or that access is already granted. Preserve the distinction between automatic access at installation, access that needs a separate approval, and any confirmed action that can still ask when used. Use the capability information already available to the preview; leave unavailable details unknown. Do not add a permission, change installation policy, modify the Visual draft, or move the Publish or ordinary review controls.
+
+**Acceptance:** On an unchanged Focus draft, inspect storage and notifications and compare their exact capability IDs with the existing synthetic Shell install decision; no extra approval is required. In a separately seeded mixed draft that also requests Schedule, check that the preview and installer still distinguish Schedule as requiring review. Exercise a draft with no requests, a known per-use capability when supported, and the option with the lab off. Inspection alone does not prompt, install, launch, change the draft or invoke any capability. Compare exact saved and generated preview bytes with the matched controls and keep the standard Builder compatibility gate before release.
+
+## Prompt 3480: Return to Change Name after a keyboard edit in Builder setup
+
+**Status:** Proposed. Set up by talking closes the inline name editor on Escape or keyboard Done but loses focus to the page. Escape leaves the proposal name unchanged; Done changes only the proposal. Whole-wizard Cancel, saved apps, and project switching are separate behaviors.
+
+**Task:** After a deliberate Escape from the focused Name editor, or an explicitly keyboard-triggered Done in that same editor, return focus to the matching Change Name button. Do not take focus from a newer outside control or change ordinary pointer focus. Keep the current validation and preserve the original name on Escape. Do not add a global handler or start, save or create an app.
+
+**Acceptance:** In the synthetic setup wizard at narrow and wide widths, open Change Name with Enter. After typing, Escape returns to the same action and a fresh Enter reopens the original name. After a valid keyboard Done, the same action is focused and reopening shows the accepted proposal-only name. Tab and Shift+Tab follow normal card order. Outside Escape and pointer controls remain unchanged, and Use the form instead leaves the existing app unchanged. Confirm no saves, provider calls or changes to exported application bytes; retain the ordinary Builder compatibility gate.
+
+## Prompt 3481: Do not report a Bot simulator reply for an undeclared trigger
+
+**Status:** Proposed. Builder's default Bot pack says a task-assignment sample would not wake the draft, yet the same dry run shows a reply and flow steps. P3446 is separate Workshop capability testing.
+
+**Task:** When an explicit event sample does not match any declared trigger of that kind, show that the draft would not wake and stop that sample without simulating a reply, handoff or later steps. Do not infer that every manual simulation needs a configured trigger. Keep declared samples, typed test messages, Reset, and the existing explicitly test-only treatment of a disabled schedule unchanged. Do not invoke an actual Bot, send messages, edit the draft, or change grants, trigger formats or packaging.
+
+**Acceptance:** In the default synthetic support draft, choose the task-assignment sample with no matching trigger; only the no-wake result is shown and Reset clears it. A separately seeded draft with an exact matching event, a configured mention, a disabled schedule explicitly marked test-only, and a manually typed test all behave as expected. Run keyboard checks at narrow and wide widths and compare draft and package bytes with matched controls. Verify zero live calls, sessions, sends or writes and retain Builder's usual compatibility gate.
+
+## Prompt 3482: Show required apps only for a confirmed workspace in Accounts
+
+**Status:** Proposed. In two separate synthetic Portal accounts with the same display labels, Settings showed the active workspace’s required apps on both account cards. A failed refresh kept displaying the previous list, and warm cache activation could not be distinguished from a confirmed read. No real account or data was used.
+
+**Task:** Remove workspace-specific app names and “None required here” from account cards when the source cannot prove a fresh result for the exact eligible workspace. A neutral explanation that requirements vary by workspace is enough until that proof exists. If a workspace-scoped view is later added, it must identify the exact account, organization and workspace and distinguish checking, unconfirmed, confirmed empty and confirmed entries. Do not use display names, another workspace’s list, or successful navigation as evidence. Do not add cross-account queries or change any grant, install, or policy control.
+
+**Acceptance:** Use two ordinary authorized synthetic accounts and matching display labels but distinct exact identities. Current A, current B, held B, failed B and a warm return to A must never show another account’s app names or an unsupported empty claim. Verify the existing request ledger is unchanged and no new read, install, account change or permission is introduced. A future confirmed view may display only the exact existing authorized workspace result; the account card alone never implies organization-wide requirements.
+
+## Prompt 3483: Keep Builder’s Visual Inspector selection with the exact draft
+
+**Status:** Proposed. In the mounted editor, opening a seeded copy with the same block IDs kept the original layer selected and reused its focused Inspector textarea for the copy’s different text. Returning after a visit to a different draft could also resurrect the old selection. Both draft records remained unchanged in the fixture.
+
+**Task:** Bind the selected Visual block and active Inspector to the exact committed draft visit. For a distinct draft, retire the previous Inspector selection before it can display the new draft’s data, even when names or block IDs match. For a reaffirmed current draft or a normal update to that draft, keep the current selection and focus. Do not remount the whole editor, infer identity from names or block IDs, alter navigation writes, or change preview, serialization or permissions.
+
+**Acceptance:** Open Visual on named draft A, select a layer, and focus its Inspector text field. Navigate in the same view to seeded copy B with the same title and block IDs but distinct text, and separately to a draft with different block IDs. Neither inherits the Inspector field or caret, and returning to A does not resurrect the retired selection. Deliberate selection in B shows only B’s matching field. A same-draft update retains normal focus and selection. Confirm draft values and generated files are unchanged, the existing navigation ledger is identical, and no model, publish, install or unrelated work occurs. Keep the usual Builder compatibility gate before release.
+
+## Prompt 3484: Show when Builder Rapid’s takes use an earlier description
+
+**Status:** Proposed. In the mounted, opt-in Rapid editor, generating takes for one description and then editing it left the old takes visible. Show other takes and More like this still generated variants of the earlier description, which the screen-reader status named but the visible interface did not. A fresh Make correctly used the new description.
+
+**Task:** When the description differs from the one that generated the visible takes, add a short visible explanation near the results. Say that Make uses the edits; preserve the existing behavior of Show other takes, More like this, and selecting an existing take. Do not automatically generate, discard prior takes, change the draft, or change preview or package content.
+
+**Acceptance:** In an inert Rapid fixture at narrow and wide widths, generate four takes from A, type B without pressing Make, and verify the prior description is identified before and after both refinement controls. A deliberate Make replaces those results with four takes for B, and the explanation clears. Cover returning to the original wording, an unchanged description and the lab off. No model, host call, save, export or install is invoked; compare the actual preview documents with matched controls and retain Builder’s normal compatibility gate.
+
+## Prompt 3485: Tell users when Builder’s sample preview is still showing empty data
+
+**Status:** Proposed. In mounted Builder, With sample data can be selected while the preview is still the same Empty document and no status explains why. A confirmed empty test result and a populated result already behave differently. The request-failure path is separate and has only been traced in source.
+
+**Task:** Make the visible state honest about whether a sample is waiting, could not be obtained, is confirmed empty, or is available for the current draft. If the existing information cannot distinguish all of those, clearly label that the shown preview is still empty and is not a confirmed sample result. Keep the existing preview until an exact usable sample is available. Do not auto-retry, change the selected draft, or add calls, grants, saves or publication behavior.
+
+**Acceptance:** With an inert fixture, select With sample data and separately hold, refuse, return an explicitly empty result, and return a populated result. Check the visible explanation and document data in each case. Switch to Empty or another same-title draft while a response is held; a late response must not mislabel, replace or refocus the current preview. Compare normal Empty and confirmed-sample controls at narrow and wide sizes. No provider, live model, install or write is used; keep the ordinary preview and package compatibility checks.
+
+## Prompt 3486: Keep keyboard focus inside Builder’s shortcuts dialog
+
+**Status:** Proposed. In mounted Builder at 554 and 1250 px, opening Keyboard shortcuts with either `?` or More places focus inside the dialog. Pressing `/` then focuses the composer behind the still-open dialog. The next Tab pulls focus back into the dialog. Ordinary `/` before and after the dialog works, and no draft text was lost.
+
+**Task:** While the Keyboard shortcuts dialog owns focus, prevent Builder’s `/` shortcut from focusing the background composer. Use the existing dialog ownership and escape behavior rather than changing shared Kit shortcuts or global focus handling. Leave keyboard routing outside this dialog, typing into input fields, saved drafts and app output untouched.
+
+**Acceptance:** In mounted Builder at narrow and wide widths, open Keyboard shortcuts through both `?` and More with an unsent composer draft. Press `/` and verify focus remains inside; verify Tab and Shift+Tab, then Escape returns to the proper opener. Confirm `/` still reaches the same composer before opening and after closing, including on reopening the dialog, and that the existing draft is unchanged. No model run, write, package, install, publish or remote request occurs. Confirm the usual Builder compatibility gate before any product release.
+
+## Prompt 3487: Move keyboard focus when Builder finishes switching saved blueprints
+
+**Status:** Proposed. In mounted Builder’s saved Blueprint picker at 554 and 1250 px, ArrowRight selects and asynchronously loads the next exact blueprint. When it finishes, the checked radio and description change, but focus can remain on the old unchecked radio. Deliberate outside focus and pointer selection already behave normally.
+
+**Task:** After the exact saved blueprint selected by the keyboard becomes current, align its checked radio and keyboard focus if that same open picker still owns the original focus. A superseded request, closing the picker, or deliberate outside focus must not move the keyboard. Preserve pointer behavior, current selection and save/load timing, and the persisted content of both blueprints. Do not change Builder serialization, app output or permissions.
+
+**Acceptance:** Begin in saved blueprint A with distinct B, hold B’s existing load, press ArrowRight, and release the load. At narrow and wide sizes check that the exact B description and checked/focused radio agree. Repeat with focus moved outside, rapid supersession and a closed picker; no late focus or repaint into a different draft. Compare the existing request and persistence ledger and saved A/B content against current controls; no new storage, provider, package, install or publish operation. Keep Builder’s regular compatibility gate before product release.
+
+## Prompt 3488: Recheck the Builder Workshop draft when First look changes
+
+**Status:** Proposed under the Workshop review flow. In the mounted author flow, turning First look off hid the text field but left the previous note-bearing draft eligible for submission. The same happened when the earlier test returned after the toggle. The fixture stopped at a denying submit stub; nothing was sent, packaged, or published.
+
+**Task:** When toggling First look changes whether the note is included, invalidate the earlier test and pending submit intent, including a late result for the old inclusion. Keep the typed note for deliberate re-enable. Require a fresh explicit Run for the visible revision, never a new run or submit on toggle. Preserve previously submitted revisions and ordinary role checks; do not change package format or permissions.
+
+**Acceptance:** Test as a seeded author with a note when the prior run is complete and separately while it is still pending. Turn First look off; Submit stays unavailable even after a late old result. A deliberate fresh Run uses the visible note-free draft. Re-enable and confirm the note returns and the next deliberately tested revision matches what Submit would use. Include the case where no note is included in either state, a separate maintainer and viewer, and an already submitted revision. Use synthetic terminal fixtures with no real sharing, packaging, provider or approval. Keep the normal Builder packaging compatibility gate before release.
+
+## Prompt 3489: Configure Rank tickets with typed rows in Builder
+
+**Status:** Proposed. The shipped Support triage template’s read-only Rank tickets action expects a list of ticket objects with title, impact, and effort. Builder’s Visual Inspector shows valid saved rows as text like `[object Object]` and turns edited rows into strings the existing capability schema rejects. The ordinary string-list control works.
+
+**Task:** Give authors a bounded no-code row editor for this supported list shape. Keep title and the two integer fields typed, preview invalid input clearly, and Apply only after the existing capability schema accepts the complete rows. Do not silently flatten objects, mutate saved valid rows on opening or canceling, guess unsupported shapes, run the action, or grant access.
+
+**Acceptance:** Open a fresh Rank tickets configuration and an old saved configuration containing valid object rows. At narrow and wide sizes verify that valid rows round-trip losslessly, incomplete and out-of-range values stay local with a useful field error, cancel leaves the stored draft unchanged, and deliberate Apply preserves the exact validated object array. Verify ordinary text lists remain unchanged and unsupported object schemas are labeled without data loss. Use local fixtures only, no action run, model, grants, publication, or package changes; keep Builder’s normal compatibility gate before release.
+
+## Prompt 3490: Label Builder Trail with what this device last sent
+
+**Status:** Proposed. Builder’s Trail can say “Shows this version” or “Shows an older version” about Canvas and Creative, even when neither can be reached. Those labels compare against a local record of the last send. The existing feedback read does not confirm the revision currently shown at the destination.
+
+**Task:** Describe the comparison using what this device last sent. Distinguish matching parts from parts changed since that send. Preserve unrecorded locations, available note counts, exact Open targets and the existing deliberate Update action. Do not add a live badge, new reads, storage, sends, or broader permissions.
+
+**Acceptance:** In the actual Trail panel with same-title destinations, check both available, Canvas unavailable, Creative unavailable, and both unavailable. Compare unchanged versus changed local parts against the exact retained send. Neither label claims a destination currently displays any revision; the existing explicit Open and Update identities, empty-state text and note counts remain correct. Use local fixtures without real work or writes, and keep Builder’s normal compatibility gate before release.
+
+## Prompt 3491: Keep a Browser jot attached to the page it was written for
+
+**Status:** Proposed. In the joined Browser and Notes renderer, following the tab from Research to Budget changes the Notes heading but retains Research’s unsent jot. A deliberate Save after the new heading appears sends the jot to the Budget target in an inert fixture. This is distinct from clicking a stale button before repaint.
+
+**Task:** Define the in-memory draft owner from the existing authorized workspace and exact Notes subject. A new subject must not inherit the prior unsent draft. Return to the original subject should recover its own text; do not automatically save, retitle, persist across a session, or discard work. Preserve the existing behavior for private tabs, explicit save, and authorization. If exact ownership cannot be established from current contracts, leave implementation held.
+
+**Acceptance:** At compact and wide widths, type on page A, follow into B, wait for its heading, and verify no A text can be saved as B. Enter separate B text and return to A; the exact respective drafts remain. Exercise Private, same-title pages, workspace switch, an in-flight inert save and composition. No real notes, downloads, external requests, or changes to policy or storage.
+
+## Prompt 3492: Disclose when Creative leaves cards out of a Builder handoff
+
+**Status:** Proposed. In mounted Creative Recap, Make an app from this opens an unsent Builder description. A visible Questions card was omitted by the character limit in one case and by the card limit in another. The latter left no ellipsis. A short review transferred fully.
+
+**Task:** Use the same bounded description formatter to disclose before the deliberate handoff whether visible cards were shortened or omitted. Keep the existing limits, card visibility and ordering, exact backlink, and draft-only behavior. Share the rule across Recap and the whole-session command without changing single-card handoffs. Do not imply that hidden votes or other private content were considered.
+
+**Acceptance:** Compare a short review, a long review shortened by the character limit, and a review over the card limit, with ordinary editor and read-only fixtures. State the omission only when the exact draft is incomplete. The resulting unsent Builder text and backlink must match existing policy; nothing is automatically run, sent, written, or published.
+
+## Prompt 3493: Report a paused Focus timer without inventing an end time
+
+**Status:** Proposed. The current read-only Focus widget emits the same text for active and paused synthetic sessions. Dashboard calls both sessions in progress and Recipes can calculate a finish time from the paused display. Recipes already has a typed paused state with no deadline.
+
+**Task:** Coordinate one backward-compatible paused signal through the existing Focus widget, Dashboard and Recipes consumers. Preserve the established compatibility suffix so older consumers do not fall back to the separate local Session Status action merely to render a view. Do not add calls, timer actions, grants, or scheduler changes.
+
+**Acceptance:** In inert fixtures prove active, paused, idle, failed and older-host responses in both upgrade orders. Dashboard shows Paused; new Recipes does not invent an end for that state. Existing active and idle behavior and private-title handling stay intact. Viewing either consumer issues only its existing read and does not write or start anything. Treat actual routine execution policy as a separate acceptance gate.
+
+## Prompt 3494: Honor explicit exclusions in Builder’s sentence-to-app draft
+
+**Status:** Proposed. In the local Focus blueprint, both “do not notify me” and “without notifications” produced a draft with a notification capability and were shown as requested features. Positive and neutral language used the existing expected labels. No notification or publish happened in the fixture.
+
+**Task:** Treat the two recognized exclusions as unmet requirements unless the draft demonstrably omits notifications. Do not label a positive word inside the exclusion as implemented. Show the mismatch before opening the existing publish review and let the author revise the form or sentence deliberately. Keep ordinary positive, neutral and unsupported phrasing behavior; do not infer other permissions, run any capability, or parse arbitrary English.
+
+**Acceptance:** Check the two exclusions, a positive notification request, and a neutral template before and after edits to the sentence. The display, draft capabilities, and review path must reflect only verified current text. Any unsupported exclusion is clearly marked instead of silently changing a draft or permission. No model, timer, notification, package creation, publication, or access change; keep Builder’s normal compatibility gate.
+
+## Prompt 3495: Preview a connected Notes list with labeled example data
+
+**Status:** Proposed acceptance for the existing connected-data design. Builder Sample can populate the draft’s own example data, but the same preview still refuses the Notes read. That protects real data; it also leaves a no-code author unable to see how a connected list will look.
+
+**Task:** Add one explicitly selected example preview for the exact read-only Notes list action using a Notes-owned inert title-list projection. Label it Example data, not a live read. Never infer a suitable example from a generic output schema, grant access, read local Notes, or make the example available for a different action.
+
+**Acceptance:** Compare Empty and Example in one no-code draft. Valid preview input displays the exact synthetic titles; bad input and a different capability cannot borrow the example. Switching draft or choosing Empty retires it. Confirm no Notes, provider, installation, manifest, permission, storage or publish call, no changed exports, and retain the normal Builder generated-output compatibility gate.
+
+## Prompt 3496: Keep a no-code template preview honest when moving into chat
+
+**Status:** Proposed. In six offline Builder journeys, Quick Command loaded built-in snippets with empty preview storage while its container called the frame Live preview. Focus Timer was the empty-state control. On both templates, choosing No-code promised a live preview but removed the preview frame, even though the exact saved draft still reopened unchanged from Your apps.
+
+**Task:** Treat a saved no-code blueprint, its simulated preview, and its editable chat session as different states of the same draft. Keep the existing usable preview available, or offer a truthful return path when chat cannot render that format. Label built-in example content before a user enters the frame. Do not call a sample connected data or give it the separate Notes capability from P3495.
+
+**Acceptance:** Create and name Quick Command and Focus Timer drafts at compact and wide widths. Confirm example and empty previews are distinct; choose No-code, return deliberately to the exact draft, and confirm the previous draft and its real data are unchanged. Cover Cancel and reopening from Your apps. No model, real grant, write beyond deliberate draft creation, installation, or publish. Any shared preview changes must pass Builder’s generated-output compatibility gate before promotion.
+
+## Prompt 3497: Keep private review feedback with its exact agreement during a project switch
+
+**Status:** Proposed acceptance extending P2939, P2996 and P678. Those cover draft preservation during a current review check and exact attachment resolution separately; they do not prove what happens when the reviewer switches projects while an attachment check is still pending.
+
+**Task:** Use the existing agreement, attachment revision, and feedback draft ownership rules. A late read must not import feedback, status, focus, or an open preview into another project with the same agreement title. Establish the intended draft lifetime before adding any persistence. When the person deliberately returns, the review must still use the exact attachment and must not substitute a newer snapshot or another agreement.
+
+**Acceptance:** In two inert authorized project contexts with the same agreement title, type unsent feedback in A, begin the existing attachment check, then switch to B before it resolves. B keeps its own UI and focus. Return deliberately to A and confirm its exact identity and attachment; restore unsent feedback only if supported by the existing draft lifetime. Test stale completion and a deliberate fresh retry separately. No send, approval, attach, permission, or unauthorized read.
+
+## Prompt 3498: Explain file access using the actual read or write scope
+
+**Status:** Proposed. A fresh Builder file-access choice uses read-only mode and the review correctly shows “Read files,” but its default reason and no-code help say it can write. External documentation describes the shared review as if every file grant could change files.
+
+**Task:** Use the existing typed effective mode and shared review copy when describing freshly generated file access. Show which folders the app can read or change. Preserve deliberately authored reasons, exact roots, existing read-only defaults, explicit read-write requests, and current approval rules. Update the external guide to describe both modes without suggesting that external agents automatically receive file access.
+
+**Acceptance:** Compare a fresh read-only draft, explicit read-write, omitted mode, and a custom author reason. Preview, install review, and external help agree on the scope without executing or granting any capability. A separate external list action retains its own stated permission. Keep the Builder generated-output compatibility gate.
+
+## Prompt 3499: Let reviewers deliberately bring back a skipped Canvas difference
+
+**Status:** Proposed. In an offline two-person review, the reviewer kept two of three Canvas differences. Reopening used the exact same Creative session and correctly kept only those two cards. The omitted difference stayed visible on Canvas, but the same review offered no way to add it later as a prepared card.
+
+**Task:** Keep exclusion sticky when a review is simply reopened. Allow an ordinary authorized reviewer to deliberately include a specific previously skipped difference from the existing Canvas comparison, then show the exact change before adding it to the existing Creative review. Distinguish what was offered, selected and added. Use stable difference and source revision identity, not matching words. If the source changed or the reviewer cannot edit, keep the prior cards and show a truthful outcome, without inferring new access.
+
+**Acceptance:** Start a review with the middle of three differences unchecked. Reopen without creating cards, then explicitly include only that skipped difference and verify the second synthetic participant sees the single exact new card once. Cover a duplicate label, repeated clicks, stale source, and a read-only second participant. Previously included cards stay unchanged. No writes on passive reopen and no added routes or broad grants.
+
+## Prompt 3500: Show declared background behavior when a team reviews a no-code app
+
+**Status:** Proposed. A synthetic Builder revision from foreground-only to Reminders kept the same permissions but newly declared a local startup and five-minute interval. The author’s local Add menu explained this distinction, but team Send, Publish and Review did not. “Permissions unchanged” was accurate and still left reviewers unaware of the background change.
+
+**Task:** Show the current declared background plan in the author's existing team handoff and an added, removed, unchanged, or unavailable comparison in the reviewer’s existing exact revision view. Use the already verified pending manifest and the already scoped approved manifest. Do not imply that a schedule is enabled or running. Keep team roles, approval, installation and publishing authority unchanged; no extra requests or automatic background activation.
+
+**Acceptance:** Follow one exact app through foreground-only, Reminders, and foreground-only revisions with unchanged permissions. At compact and wide widths the author and reviewer can distinguish startup and the five-minute interval from a permission change. Check read-only viewer, stale review, and unsupported or incomplete manifests. Passive review performs no action, write, grant, approval, installation or schedule call. Keep the generated-output compatibility gate and distinguish offline evidence from an installed runtime check.
+
+## Prompt 3501: Give Browser’s profile picker one predictable keyboard model
+
+**Status:** Proposed. On the existing picker at compact and wide widths, Arrow Down highlighted the next profile but moved keyboard focus to its companion action. A second arrow moved focus again while the highlight stayed put. Locally intercepting arrows would hide the only keyboard path to the companion actions under today’s Tab-to-dismiss behavior.
+
+**Task:** Make this control a local profile chooser using the existing dialog and focus tools. Arrow keys move among profiles while the profile list owns focus. Tab reaches clearly named companion actions, and Escape closes and returns to the exact opener. Preserve the existing deliberate action mapping, including which actions affect only the next tab. Treat Tab behavior as an intentional product change. Do not change Kit's generic menu or profile data/access.
+
+**Acceptance:** At compact and wide widths, use actual keyboard input: select the second of similar profile names, reach and leave companion controls, dismiss and return to the exact opener. Cover tested digit shortcuts, pointer use, and a held key across state change. No profile action is run merely by navigation or closing, and selecting a profile does only the one existing deliberate action in an inert fixture.
+
+## Prompt 3502: Identify the exact current Board location in matching inbox rows
+
+**Status:** Proposed. In two offline projects, search showed same-title project and workspace channels with indistinguishable labels. Opening each exact thread worked. The active Board already returns its exact workspace and project, but the organization's conversation list does not supply friendly names for other scopes. Mini Mail is not tied to whichever Board happens to be open.
+
+**Task:** Use only already-loaded verified location metadata to label a matching channel row and its header. For known active workspace and project, show the appropriate exact source. For unknown sibling locations, retain a truthful generic label. Keep Mail as Mail unless it already has an explicit verified scope. Do not add metadata queries or change discovery permissions, matching, identity or draft storage.
+
+**Acceptance:** Two ordinary synthetic users can search identically named project channels and a workspace channel, see the confirmed current location without guessing another, and deliberately open/back to the right row. Switch active project before an ordinary delayed read returns and ensure an old label cannot follow the new context. A same-subject Mail row is never labeled using the active Board. Search/read ledgers and all writes remain unchanged.
+
+## Prompt 3503: Make new Mail that is waiting to send findable by its sender
+
+**Status:** Proposed. With transport unavailable, a new Mail can close the composer and remain in the queue without an assigned conversation. In the existing offline fixture it had no durable place in Inbox, while a queued reply showed Waiting to send in its established thread. The public queue API does not expose enough verified per-item scope to build an honest sender view today.
+
+**Task:** First define a read-only sender-owned pending display tied to the exact existing attempt, its pinned sender and intended destination. Distinguish waiting, unavailable and confirmed conversation receipt only when current evidence supports the state. If the contract cannot confirm actor or destination, show unavailable, not an inferred match. Never join by subject or reuse global queue flush for per-item Retry. This first slice introduces no send, retry or queue-drain behavior.
+
+**Acceptance:** Preseed one waiting new Mail and one same-subject saved conversation, then reopen with offline transport. The sender can identify only the waiting attempt from existing approved metadata; it is never silently attached to the saved conversation. The addressed reply keeps its existing indicator. Changed scope and unsupported response do not borrow any pending entry. A corresponding conversation appears only after an exact confirmed receipt; no duplicates, storage or routing changes caused by viewing, real mail, or policy changes.
+
+## Prompt 3504: Keep Creative Finish credits on the exact app built together
+
+**Status:** Proposed. Creative's Finish request identifies its completed turn, but the current Builder record retains only its most recent shared project and does not verify that the Finish turn belongs to that project. An exact-source no-write probe confirmed the differing turn IDs and missing association. It did not run a live edit or confirm that a different app was changed.
+
+**Task:** Credit a Builder draft only when a successful, durably saved shared build proves the exact Creative turn, Builder project, and eligible revision are linked. Never substitute the latest draft. If that proof is missing, superseded, or unavailable on an older build, preserve Creative's existing Finish and room credits without updating a Builder app or claiming it was updated. Preserve existing authority, approval and packaging behavior.
+
+**Acceptance:** Build synthetic apps in two separate Creative sessions on one device, then Finish A after working in B and reverse the order. An authenticated exact retained turn can credit only its own app once; an unknown or stale turn never changes the other app. Cover a single successful turn, repeated Finish, deleted draft, failed or refused save, restart, and older metadata. Keep both original apps and existing credits intact when proof is missing. Assert no real sends or model calls in the regression, and retain the Builder generated-output compatibility gate before shipping implementation.

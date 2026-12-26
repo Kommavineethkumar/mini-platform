@@ -80,6 +80,56 @@ fn parse_zenity(stdout: &str) -> Answer {
     }
 }
 
+/// KDE: the two choices as a list with "Keep running" picked, because the list is the one kdialog question that prints what
+/// was chosen. Its yes and no dialogs only answer with an exit code, and kdialog also exits with the code of "no" when the
+/// session ends under it, which must not end anything. kdialog has no timeout, so [`run_dialog`] ends it.
+fn kdialog_args(count: usize) -> Vec<String> {
+    let mut v: Vec<String> = ["--title", "Mini", "--default", "Keep running", "--menu"].map(String::from).to_vec();
+    v.push(format!("{}\n{}", text(count), consequence(count)));
+    v.extend(["keep", "Keep running", "end", "End them"].map(String::from));
+    v
+}
+
+/// The chosen line's tag. Cancel, Escape, a closed window and the end of the wait print nothing, and keep.
+fn parse_kdialog(stdout: &str) -> Answer {
+    if stdout.trim() == "end" {
+        Answer::End
+    } else {
+        Answer::Keep
+    }
+}
+
+/// The dialog programs to try, the desktop's own first. The second is used only when the first is not installed.
+fn linux_dialogs(desktop: mini_host::linux_desktop::Desktop) -> [&'static str; 2] {
+    if desktop == mini_host::linux_desktop::Desktop::Kde {
+        ["kdialog", "zenity"]
+    } else {
+        ["zenity", "kdialog"]
+    }
+}
+
+/// Run `command` and wait for it at most [`GIVE_UP_SECS`] (and a little, so zenity's own timeout comes first).
+#[cfg(target_os = "linux")]
+fn run_dialog(command: &mut Command) -> Option<String> {
+    use std::io::Read as _;
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(u64::from(GIVE_UP_SECS) + 2);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < end => std::thread::sleep(std::time::Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+        }
+    }
+    let mut out = String::new();
+    let _ = child.stdout.take()?.take(4096).read_to_string(&mut out);
+    Some(out)
+}
+
 pub fn ask(count: usize) -> Answer {
     #[cfg(target_os = "macos")]
     {
@@ -90,15 +140,18 @@ pub fn ask(count: usize) -> Answer {
     }
     #[cfg(target_os = "linux")]
     {
-        let out = Command::new("zenity").args(zenity_args(count)).stdin(Stdio::null()).stderr(Stdio::null()).output();
-        return match out {
-            Ok(out) => parse_zenity(&String::from_utf8_lossy(&out.stdout)),
-            Err(_) => Answer::Keep,
-        };
+        for program in linux_dialogs(mini_host::linux_desktop::Desktop::current()) {
+            let zenity = program == "zenity";
+            let args = if zenity { zenity_args(count) } else { kdialog_args(count) };
+            if let Some(out) = run_dialog(Command::new(program).args(args)) {
+                return if zenity { parse_zenity(&out) } else { parse_kdialog(&out) };
+            }
+        }
+        return Answer::Keep;
     }
     #[allow(unreachable_code)]
     {
-        let _ = (count, osascript, parse_osascript, zenity_args, parse_zenity);
+        let _ = (count, osascript, parse_osascript, zenity_args, parse_zenity, kdialog_args, parse_kdialog, linux_dialogs);
         Answer::Keep
     }
 }
@@ -128,6 +181,19 @@ mod tests {
     }
 
     #[test]
+    fn each_linux_desktop_gets_its_own_dialog() {
+        use mini_host::linux_desktop::Desktop;
+        assert_eq!(linux_dialogs(Desktop::Kde), ["kdialog", "zenity"]);
+        for d in [Desktop::Gnome, Desktop::Gtk, Desktop::Other] {
+            assert_eq!(linux_dialogs(d), ["zenity", "kdialog"]);
+        }
+        let kde = kdialog_args(3);
+        assert_eq!(kde[..5], ["--title", "Mini", "--default", "Keep running", "--menu"], "Return keeps");
+        assert_eq!(kde[5], format!("{}\n{}", text(3), consequence(3)));
+        assert_eq!(kde[6..], ["keep", "Keep running", "end", "End them"]);
+    }
+
+    #[test]
     fn only_an_explicit_end_them_ends_the_shells() {
         assert_eq!(parse_osascript("button returned:End them\n"), Answer::End);
         assert_eq!(parse_osascript("button returned:Keep running\n"), Answer::Keep);
@@ -136,5 +202,8 @@ mod tests {
         assert_eq!(parse_zenity("End them\n"), Answer::End);
         assert_eq!(parse_zenity(""), Answer::Keep, "Esc or a closed window exits 1 with no output");
         assert_eq!(parse_zenity("Keep running\n"), Answer::Keep);
+        assert_eq!(parse_kdialog("end\n"), Answer::End);
+        assert_eq!(parse_kdialog("keep\n"), Answer::Keep);
+        assert_eq!(parse_kdialog(""), Answer::Keep, "cancelled, closed or timed out");
     }
 }

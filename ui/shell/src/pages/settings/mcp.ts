@@ -23,7 +23,7 @@ export const MCP_CLIENTS: { value: McpClient; label: string }[] = [
   { value: "claude", label: "Claude Code" },
   { value: "codex", label: "Codex" },
   { value: "cursor", label: "Cursor" },
-  { value: "any", label: "Any client" },
+  { value: "any", label: "Another one" },
 ];
 
 /** Placeholder for the agent's own token in an HTTP config. */
@@ -58,6 +58,7 @@ export const CORE_TOOLS: { name: string; what: string }[] = [
   { name: "mini_list_apps", what: "The installed apps and their actions" },
   { name: "mini_list_actions", what: "Every action it may call, with its side effect" },
   { name: "mini_recent_activity", what: "Recent activity it may see" },
+  { name: "mini_capabilities", what: "What Mini can do, and which tool fits" },
   { name: "mini_wait_request", what: "Keep waiting for your answer on a request" },
 ];
 

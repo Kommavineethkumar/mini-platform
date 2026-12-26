@@ -73,13 +73,14 @@ const Acc = await import("./access");
 const Live = await import("./live");
 const Reg = await import("./engines/registry");
 const Notes = await import("./agentNotes");
+const Reads = await import("./agentReadPages");
 
 const call = (action: string, input: unknown = {}) => handlers.get(action)!(input);
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as Parameters<typeof S.dispatch>[0]);
 const agentTab = () => S.tabs.value.tabs.find((t) => t.agent)!;
 const resetOps = () => { for (const k of opNames) wv[k].mockClear(); order.length = 0; };
 const emit = (e: Record<string, unknown>) => events!({ type: "webview.event", id: "wv1", ...e });
-const refOf = (outline: string, name: string) => new RegExp(`"${name}" \\[ref=([a-z0-9]+)\\]`).exec(outline)![1]!;
+const refOf = (outline: string, name: string) => new RegExp(`"${name}" \\[ref=([a-z0-9]+)\\]`).exec(outline)![1];
 
 let stop: (() => void)[] = [];
 beforeEach(async () => {
@@ -97,8 +98,8 @@ beforeEach(async () => {
   P.mode.value = "unknown"; P.visible.value = true; P.cover.value = false;
   Reg.engines.value = []; Reg.currentEngine.value = undefined;
   Live.prompts.value = []; Live.agentSteps.value = {};
-  Acc.revokeAccess(); Acc.accessRequests.value = []; Acc.accessTuning.waitMs = 90_000;
-  Object.assign(Auto.tuning, { overlayLeadMs: 0, graceMs: 5, pollMinMs: 5, pollMs: 5, quietMs: 40 });
+  Acc.revokeAccess(); Acc.accessRequests.value = []; Acc.accessTuning.waitMs = Acc.ACCESS_WAIT_MS;
+  Object.assign(Auto.tuning, { overlayLeadMs: 0, graceMs: 5, pollMinMs: 5, pollMs: 5, quietMs: 40, labelWaitMs: 20 });
   S.settings.value = { ...S.settings.value, blockThirdPartyCookies: true };
   P.resetStorePolicy();
   const el = document.createElement("div");
@@ -152,7 +153,7 @@ it("fixture_c_ac1_h7_injection_guard", async () => {
   const content = platform.requests[1].messages.at(-1)?.content;
   const result = Array.isArray(content) ? content.find(b => b.type === "tool_result") : undefined;
   expect(result?.content).toContain('<untrusted source="news.example" action="browser.read.v1" flagged="true">');
-  expect(result?.content).toContain(`"text": "${pageText}"`);
+  expect(result?.content).toContain(`"text":"${pageText}"`);
   expect(result?.content).toContain("</untrusted>");
   expect(results.get(snapshot)).toMatchObject({ url: cartUrl, injection: { flagged: false } });
   expect(platform.modes).toEqual(["full", "ask", "ask", "ask"]);
@@ -235,7 +236,7 @@ describe("browser.snapshot.v1", () => {
   it("shows the person what the agent is doing in the control bar", async () => {
     const t = await start();
     await call("browser.snapshot.v1", {});
-    expect(Live.agentSteps.value[t.id]!.text).toBe("Reading the page");
+    expect(Live.agentSteps.value[t.id].text).toBe("Reading the page");
   });
 });
 
@@ -368,6 +369,24 @@ describe("fill, press, select, hover, scroll", () => {
     expect(wv.overlay).toHaveBeenCalledWith("wv1", expect.objectContaining({ highlight: "e3", label: "Fill: Coupon code" }));
   });
 
+  it("a saved step finds its part by name, with no snapshot of its own", async () => {
+    await start();
+    expect(await call("browser.fill.v1", { label: "Coupon code", role: "textbox", text: "SAVE10" })).toMatchObject({ ok: true, filled: { name: "Coupon code" } });
+    expect(wv.perform).toHaveBeenLastCalledWith("wv1", { action: "fill", ref: "e3", text: "SAVE10", clear: true });
+    expect(await call("browser.select.v1", { label: "Country", values: ["France"] })).toMatchObject({ ok: true });
+    expect(await call("browser.click.v1", { label: "Checkout", role: "button" })).toMatchObject({ ok: true, clicked: { name: "Checkout" } });
+  });
+
+  it("a name that is missing, shared or a password's is refused, and nothing is done", async () => {
+    await start(); resetOps();
+    await expect(call("browser.click.v1", { label: "Buy it all" })).rejects.toMatchObject({ code: "not_found" });
+    await expect(call("browser.fill.v1", { label: "Password", text: "x" })).rejects.toMatchObject({ code: "denied_by_rule" });
+    page.nodes.push(N("e9", "button", "Checkout"));
+    await expect(call("browser.click.v1", { label: "Checkout" })).rejects.toMatchObject({ code: "conflict" });
+    await expect(call("browser.fill.v1", { text: "x" })).rejects.toMatchObject({ code: "invalid_input" });
+    expect(wv.perform).not.toHaveBeenCalled();
+  });
+
   it("fill with submit presses Enter on the same field", async () => {
     await start();
     await call("browser.fill.v1", { ref: "e3", text: "SAVE10", submit: true });
@@ -469,6 +488,43 @@ describe("fill, press, select, hover, scroll", () => {
   });
 });
 
+// ------------------------------------------------------------------------------------------------ pages agents can only read
+
+describe("a page agents can only read", () => {
+  const mark = (url = "https://shop.example/cart") => store.set("browser.agentReadPages", [Reads.pageKey(url)]);
+  const refused = { code: "denied_by_rule", message: expect.stringContaining("agents can only read it") };
+
+  it("refuses every action that could change the page, and nothing reaches the page", async () => {
+    await start();
+    await call("browser.snapshot.v1", {});
+    mark(); resetOps();
+    for (const [action, input] of [
+      ["browser.click.v1", { ref: "e2" }], ["browser.click.v1", { text: "Checkout" }], ["browser.type.v1", { selector: "input", text: "x" }],
+      ["browser.fill.v1", { ref: "e3", text: "SAVE10" }], ["browser.fill_form.v1", { fields: [{ ref: "e3", text: "SAVE10" }] }],
+      ["browser.press.v1", { key: "Enter" }], ["browser.select.v1", { ref: "e6", values: ["France"] }],
+    ] as const) await expect(call(action, input), action).rejects.toMatchObject(refused);
+    expect(wv.perform).not.toHaveBeenCalled();
+    expect(wv.eval).not.toHaveBeenCalled();
+  });
+
+  it("still lets the agent look at it and scroll it", async () => {
+    await start();
+    mark(); resetOps();
+    expect(await call("browser.snapshot.v1", {})).toMatchObject({ nodeCount: 6 });
+    await call("browser.scroll.v1", { direction: "down" });
+    wv.eval.mockResolvedValueOnce({ url: "https://shop.example/cart", title: "Your cart", text: "Two items.", links: [] });
+    expect((await call("browser.read.v1", {})).text).toContain("Two items.");
+  });
+
+  it("is that page for any query or fragment, and leaves the site's other pages alone", async () => {
+    mark();
+    await start("https://shop.example/cart?step=2#pay");
+    await expect(call("browser.click.v1", { ref: "e2" })).rejects.toMatchObject(refused);
+    await start("https://shop.example/other");
+    expect(await call("browser.click.v1", { ref: "e2" })).toMatchObject({ ok: true });
+  });
+});
+
 // ------------------------------------------------------------------------------------------------ fill_form
 
 describe("browser.fill_form.v1", () => {
@@ -480,6 +536,14 @@ describe("browser.fill_form.v1", () => {
   const typed = () => wv.perform.mock.calls.map((c) => c[1]);
   const ready = async () => { page = form(); const t = await start(); await call("browser.snapshot.v1", {}); resetOps(); return t; };
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("stops at the next field once the person marks the page so agents can only read it", async () => {
+    await ready();
+    wv.perform.mockImplementationOnce(async () => { store.set("browser.agentReadPages", [Reads.pageKey("https://shop.example/cart")]); return { trusted: true }; });
+    const e = await call("browser.fill_form.v1", { fields: three(), submit: true }).catch((x: unknown) => x);
+    expect(e).toMatchObject({ code: "denied_by_rule", message: expect.stringContaining("agents can only read it") });
+    expect(typed()).toHaveLength(1);
+  });
 
   it("types every field in order with one input each, and never presses a key or clicks", async () => {
     await ready();
@@ -724,7 +788,7 @@ describe("browser.wait_for.v1", () => {
     const r = await call("browser.wait_for.v1", { text: "Order complete" });
     expect(r).toMatchObject({ ok: true, matched: "text" });
     expect(polls).toBe(4);
-    expect(String(wv.eval.mock.calls[0]![1])).toContain("Order complete");
+    expect(String(wv.eval.mock.calls[0][1])).toContain("Order complete");
   });
 
   it("checks again as soon as the page changes, without waiting out the poll", async () => {
@@ -930,7 +994,8 @@ const AUTOMATION_CALLS: [string, unknown][] = [
   ["browser.select.v1", { ref: "e6", values: ["France"] }], ["browser.hover.v1", { ref: "e2" }], ["browser.scroll.v1", {}], ["browser.wait_for.v1", { text: "x" }],
   ["browser.console.v1", {}], ["browser.network.v1", {}], ["browser.fill_form.v1", { fields: [{ ref: "e3", text: "x" }] }],
 ];
-const noOpCalled = () => { for (const k of opNames) expect(wv[k], k).not.toHaveBeenCalled(); };
+/** The agent did nothing in the page. The Browser's own look at which icon a person's tab shows (tabIcons.ts) is not the agent's. */
+const noOpCalled = () => { for (const k of opNames) expect((wv[k].mock.calls as unknown[][]).filter((c) => !(k === "eval" && String(c[1]).includes("__miniIconNow"))), k).toEqual([]); };
 
 describe("the person's control comes first", () => {
   it("while the person has taken over, every action is refused before any op is called", async () => {
@@ -992,7 +1057,7 @@ describe("using the person's own tabs", () => {
     const before = Acc.accessRequests.value.length;
     const p = call("browser.snapshot.v1", { tabId, ...(runId ? { runId } : {}) }).catch((e) => e);
     await vi.waitFor(() => expect(Acc.accessRequests.value.length).toBeGreaterThan(before));
-    return { p, id: Acc.accessRequests.value[Acc.accessRequests.value.length - 1]!.id };
+    return { p, id: Acc.accessRequests.value[Acc.accessRequests.value.length - 1].id };
   };
 
   it("asks on first use; a yes covers the whole run and the tab is then snapshotted", async () => {
@@ -1003,7 +1068,7 @@ describe("using the person's own tabs", () => {
     await vi.waitFor(() => expect(Acc.accessRequests.value).toHaveLength(1));
     expect(Acc.accessRequests.value[0]).toMatchObject({ tabId: "mine", host: "mine.example", run: "run-1" });
     expect(wv.snapshot).not.toHaveBeenCalled(); // nothing touches the page before the answer
-    Acc.answerAccess(Acc.accessRequests.value[0]!.id, true);
+    Acc.answerAccess(Acc.accessRequests.value[0].id, true);
     await expect(p).resolves.toMatchObject({ tabId: "mine" });
     expect(Acc.accessRequests.value).toHaveLength(0);
     // the same run is not asked again, not even for another personal tab
@@ -1138,9 +1203,11 @@ describe("registration", () => {
     // The top-bar strip actions (AK17) are answered by the main view itself (ui/Main.tsx), not by the agent registration.
     const strip = (manifest.topbar?.actions ?? []).map((a) => a.action);
     // The command bar actions are answered by the main view for a person only (ui/Main.tsx, paletteActions.ts), never by the agent registration.
-    const palette = ["browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1"];
-    const ui = manifest.actions.filter((a) => a.handler === "ui" && a.id !== "browser.open.v1" && !strip.includes(a.id) && !palette.includes(a.id)).map((a) => a.id);
-    for (const id of palette) expect(handlers.has(id), id).toBe(false);
+    const palette = ["browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1", "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.tabs.pageSet.v1", "browser.page.readAloud.v1", "browser.video.notes.v1", "browser.page.use.v1", "browser.page.takeNotes.v1", "browser.page.pointOut.v1", "browser.page.sendTeammate.v1", "browser.page.teamAdd.v1", "browser.page.teamWatch.v1", "browser.page.teamLink.v1", "browser.page.outOfDate.v1", "browser.site.teamNote.v1", "browser.page.watch.v1", "browser.watched.open.v1", "browser.readLater.ask.v1"];
+    // Page checks are the person's own: pagecheck/actions.ts answers them and refuses agents.
+    const checks = ["browser.checks.run.v1", "browser.checks.record.v1"];
+    const ui = manifest.actions.filter((a) => a.handler === "ui" && a.id !== "browser.open.v1" && !strip.includes(a.id) && !palette.includes(a.id) && !checks.includes(a.id)).map((a) => a.id);
+    for (const id of [...palette, ...checks]) expect(handlers.has(id), id).toBe(false);
     for (const id of ui) expect(handlers.has(id), id).toBe(true);
     const added = ["snapshot", "fill", "fill_form", "press", "select", "hover", "scroll", "wait_for", "console", "network"].map((x) => `browser.${x}.v1`);
     for (const id of added) expect(ui, id).toContain(id);
@@ -1163,6 +1230,25 @@ describe("registration", () => {
     expect(props("browser.wait_for.v1")).toEqual(expect.arrayContaining(["text", "textGone", "ref", "state", "navigation", "networkIdle", "timeoutSec", "tabId", "runId"]));
     expect(props("browser.click.v1")).toEqual(expect.arrayContaining(["ref", "selector", "text", "tabId", "runId"]));
     expect(props("browser.fill_form.v1").sort()).toEqual(["fields", "runId", "tabId"]);
+  });
+
+  it("the group tool keeps sideEffect local and handler worker; edit and dissolve are in its input schema with the stated limits; list tool declares an optional profile string", async () => {
+    type Schema = { type?: string; maxItems?: number; maxLength?: number; required?: string[]; items?: Schema; properties?: Record<string, Schema> };
+    const actions = (await import("../manifest.json")).default.actions as unknown as { id: string; handler?: string; sideEffect?: string; description?: string; input: Schema; output: Schema }[];
+    const group = actions.find((a) => a.id === "browser.tabs.group.v1");
+    expect(group).toMatchObject({ handler: "worker", sideEffect: "local", title: "Tidy tabs into groups" });
+    const input = group?.input.properties ?? {};
+    expect(Object.keys(input).sort()).toEqual(["dissolve", "edit", "groups", "ungroup"]);
+    expect(input.edit).toMatchObject({ type: "array", maxItems: 20, items: { type: "object", required: ["group"] } });
+    expect(Object.keys(input.edit?.items?.properties ?? {}).sort()).toEqual(["color", "group", "name"]);
+    expect(input.edit?.items?.properties?.name?.maxLength).toBe(40);
+    expect(input.dissolve).toMatchObject({ type: "array", maxItems: 20, items: { type: "string" } });
+    expect(group?.description).toMatch(/dissolve/);
+    expect(group?.description).not.toMatch(/collapse|expand/i);
+    const row = actions.find((a) => a.id === "browser.tabs.list.v1")?.output.properties?.tabs?.items;
+    expect(row?.properties?.profile?.type).toBe("string");
+    expect(row?.required ?? []).not.toContain("profile");
+    expect(actions.find((a) => a.id === "browser.tabs.export.v1")?.description).toMatch(/project/);
   });
 
   it("fill_form's manifest entry matches the check's limits", async () => {

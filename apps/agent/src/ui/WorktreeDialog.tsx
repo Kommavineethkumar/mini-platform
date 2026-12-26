@@ -6,11 +6,12 @@
 // fifty-one): what was read for the old one goes at once, the file is read once for the new one, and the keyboard stays in
 // the dialog. Another workspace in view while the thread is made (round one hundred and fifty-seven): no thread is made, and
 // the controller's calm line says so here, in place of the line that asks the person to check Chats.
-import { Button, Checkbox, Dialog } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { THREAD_MOVED_AWAY_NOTE, WORKTREE_PREFIX, branchSlug, validBranch } from "../core/worktree";
 import { WORKTREE_CONFIG_PATH, type WorktreeSeedPlan } from "../core/worktree-config";
 import { TAKEN_LINE } from "./accessTaken";
+import { isNotRepo } from "./changes";
 import type { Controller } from "./controller";
 
 type WorktreeSource = Pick<Controller, "gitBranches" | "newWorktreeThread">
@@ -25,33 +26,26 @@ function seedPreviewScope(c: WorktreeSource) {
 export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): void }) {
   const [{ title, branch, base }, setDraft] = useState({ title: "", branch: "", base: "" });
   const draft = useRef({ title: "", branch: "", base: "" });
-  // A choice from the repository’s picker belongs to that workspace. Keep revisions typed by hand.
-  const pickedBase = useRef(false);
-  const edit = (field: keyof typeof draft.current, value: string, picked = false) => {
-    if (field === "base") pickedBase.current = picked;
+  const edit = (field: keyof typeof draft.current, value: string) => {
     draft.current = { ...draft.current, [field]: value };
     setDraft(draft.current);
   };
-  const scope = seedPreviewScope(c);
-  const branchRead = useRef(0);
   const [branchAttempt, retryBranches] = useState(0);
-  const [branchList, setBranchList] = useState<{ at: "loading" | "unavailable" } | { at: "ready"; names: string[] }>({ at: "loading" });
+  const [branchList, setBranchList] = useState<{ at: "loading" | "unavailable" | "norepo" } | { at: "ready"; names: string[] }>({ at: "loading" });
   const branches = branchList.at === "ready" ? branchList.names : [];
   useEffect(() => {
     let here = true;
-    const current = () => here && branchRead.current === branchAttempt && seedPreviewScope(c) === scope;
     setBranchList({ at: "loading" });
     void (async () => {
       try {
-        // A new worktree starts in the workspace, not in the previously open chat’s worktree.
-        const result = await c.gitBranches({});
-        if (current()) setBranchList({ at: "ready", names: result.branches.map((b) => b.name) });
-      } catch {
-        if (current()) setBranchList({ at: "unavailable" });
+        const result = await c.gitBranches();
+        if (here) setBranchList({ at: "ready", names: result.branches.map((b) => b.name) });
+      } catch (e) {
+        if (here) setBranchList({ at: isNotRepo(e) ? "norepo" : "unavailable" });
       }
     })();
     return () => { here = false; };
-  }, [c, branchAttempt, scope]);
+  }, [c, branchAttempt]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const making = useRef(false);
@@ -59,6 +53,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   // A retry reads only the preview. It never opts the person into running setup, even for an already trusted command.
+  const scope = seedPreviewScope(c);
   const [preview, paintPreview] = useState<SeedPreview>();
   const seedPreview = useRef<SeedPreview>();
   const setPreview = (next: SeedPreview) => { seedPreview.current = next; paintPreview(next); };
@@ -66,8 +61,6 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
   const plan = shownPreview?.plan;
   const [run, setRun] = useState(false);
   const runSetup = useRef(false);
-  // A trusted default must not undo an explicit opt-out when folder access returns in this dialog.
-  const declinedSetup = useRef(false);
   const chooseRun = (on: boolean) => { runSetup.current = on; setRun(on); };
   // The file's section, and the first field: where the keyboard goes when what it was on is dropped.
   const seedBox = useRef<HTMLElement>(null);
@@ -85,10 +78,6 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
   useEffect(() => c.watchFolder?.((word) => {
     if (word.moved) {
       holdFocus();
-      declinedSetup.current = false;
-      if (pickedBase.current) edit("base", "");
-      setBranchList({ at: "loading" });
-      retryBranches(++branchRead.current);
       setPreview({ owner: c, scope: seedPreviewScope(c) });
       chooseRun(false);
     }
@@ -115,7 +104,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
         const found = await c.worktreeSeedPlan();
         if (!fresh()) return;
         holdFocus();
-        chooseRun(!retrying && !declinedSetup.current && !!found?.setup?.trusted);
+        chooseRun(!retrying && !!found?.setup?.trusted);
         setPreview(found ? { ...target, plan: found, ...(found.retryableRead ? { retry } : {}) } : target);
       } catch {
         if (!fresh()) return;
@@ -138,6 +127,8 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
     (seedBox.current ?? firstField.current)?.focus();
   }, [plan]);
   const shown = branch || (title.trim() ? `${WORKTREE_PREFIX}${branchSlug(title)}` : "");
+  // Nothing to branch from: the dialog says so at once, instead of failing after Make thread.
+  const noRepo = branchList.at === "norepo";
   const bad = !!branch.trim() && !validBranch(branch.trim());
   const close = () => {
     if (!active.current) return;
@@ -152,7 +143,7 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
     const title = draft.current.title.trim();
     const branch = draft.current.branch.trim();
     const base = draft.current.base.trim();
-    if (branch && !validBranch(branch)) return;
+    if ((branch && !validBranch(branch)) || noRepo) return;
     const asked = current?.plan;
     const seed = asked && !asked.problem && !asked.taken
       ? { share: asked.share, copy: asked.copy, ...(asked.setup && runSetup.current ? { setupHash: asked.setup.hash } : {}) }
@@ -176,20 +167,21 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
     }
   };
   return (
-    <Dialog title="New worktree thread" sub="The chat gets its own branch and folder (a git worktree under .mini/worktrees), so its changes stay apart until you commit or merge them." width={480}
+    <Dialog title="New chat with its own branch and folder" sub="The chat works on its own branch, in its own copy of the folder. Its changes stay apart until you commit or merge them." width={480}
       onClose={dismiss}
-      footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || bad || shownPreview?.checking} onClick={() => void go()}>{busy ? "Making…" : "Make thread"}</Button></>}>
+      footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || bad || noRepo || shownPreview?.checking} onClick={() => void go()}>{busy ? "Making…" : "Make thread"}</Button></>}>
       <form class="ag-wt-form" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onSubmit={(e) => { e.preventDefault(); void go(); }}>
+        {noRepo && <Banner role="note" icon="branch">This workspace's folder is not a git repository, so a chat cannot get a copy of it. Turn the folder into a repository first, or start an ordinary chat.</Banner>}
         <label><span>What is it for?</span><input ref={firstField} class="inp" disabled={busy} autoFocus value={title} placeholder="Fix the login redirect" onInput={(e) => edit("title", e.currentTarget.value)} /></label>
         <label><span>Branch</span><input class="inp" disabled={busy} value={branch} placeholder={shown || `${WORKTREE_PREFIX}task`} spellcheck={false} aria-invalid={bad} onInput={(e) => edit("branch", e.currentTarget.value)} /></label>
         {bad && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-meta)" }}>Use letters, digits, “-”, “_”, “.” and “/” only.</div>}
-        <label><span>Base branch</span><select class="inp" disabled={busy || branchList.at !== "ready"} aria-label="Base branch" value={branches.includes(base) ? base : ""} onChange={(e) => { if (branchAttempt === branchRead.current) edit("base", e.currentTarget.value, true); }}><option value="">Current branch / custom revision</option>{branches.map((b) => <option value={b}>{b}</option>)}</select></label>
+        <label><span>Base branch</span><select class="inp" disabled={busy || branchList.at !== "ready"} aria-label="Base branch" value={branches.includes(base) ? base : ""} onChange={(e) => edit("base", e.currentTarget.value)}><option value="">Current branch / custom revision</option>{branches.map((b) => <option value={b}>{b}</option>)}</select></label>
         {branchList.at === "loading" && <div role="status">Checking base branches…</div>}
         {branchList.at === "unavailable" && <div>
           <span role="status">Could not list base branches. You can still enter a revision below.</span>{" "}
           <Button type="button" size="sm" disabled={busy} onClick={() => {
-            if (active.current && !making.current) retryBranches(++branchRead.current);
+            if (active.current && !making.current) retryBranches(n => n + 1);
           }}>Retry branch list</Button>
         </div>}
         <label><span>Start from</span><input class="inp" disabled={busy} value={base} placeholder="The current branch" spellcheck={false} onInput={(e) => edit("base", e.currentTarget.value)} /></label>
@@ -211,13 +203,13 @@ export function WorktreeDialog({ c, onClose }: { c: WorktreeSource; onClose(): v
               {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
               {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the name tells a screen reader what the focused block holds. */}
               <pre class="ag-wt-script" tabIndex={0} aria-label="Setup script">{plan.setup.script}</pre>
-              <Checkbox checked={run} disabled={busy} onChange={(on) => { declinedSetup.current = !on; chooseRun(on); }} label="Run this after the folder is made" />
+              <Checkbox checked={run} disabled={busy} onChange={chooseRun} label="Run this after the folder is made" />
               <div class="muted">Approves this command line. Files it runs are not checked.{plan.setup.trusted ? "" : " You have not run this version before. Read it first."}</div>
             </>}
           </section>
         )}
         {problem && <div role={problem.startsWith(THREAD_MOVED_AWAY_NOTE) ? "status" : "alert"}>{problem}</div>}
-        <button type="submit" disabled={busy || bad || shownPreview?.checking} hidden />
+        <button type="submit" disabled={busy || bad || noRepo || shownPreview?.checking} hidden />
       </form>
     </Dialog>
   );

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
-import { Dot, textPx } from "@mini/kit";
+import { Dot } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import * as api from "./portal";
 import { mini } from "./host";
 import { seesAdminGroup } from "./perms";
-import { approvalsText, pendingCount } from "./session";
+import { approvalsText } from "./session";
+import { readWaiting, waitingTotal } from "./waitingApprovals";
 import { bare, isLocalContext } from "./util";
 import { createCoalescer, scopesOf, type HostPortalEvent } from "./live";
 
@@ -30,8 +31,7 @@ export function IslandView() {
         if (!org || !live) return;
         orgKey = bare(org.id);
         if (!seesAdminGroup(String(org.role))) { setText(org.name); setN(0); return; }
-        const c = await pendingCount(bare(org.id));
-        const total = c.agent + c.listings;
+        const total = waitingTotal(await readWaiting(bare(org.id), ctx.account ?? "", String(org.role)));
         if (!live) return;
         setN(total);
         setText(total > 0 ? approvalsText(total) : `${org.name} portal`);
@@ -57,7 +57,7 @@ export function IslandView() {
   }, [ctx.account, ctx.org]);
   return (
     <button type="button" onClick={() => mini.ui.openView({ view: "main", params: { section: n > 0 ? "approvals" : "home" } })} aria-label={text}
-      style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", height: "100%", width: "100%", border: 0, background: "transparent", fontSize: textPx(12.5), fontWeight: "var(--fw-semibold)", padding: "0 var(--sp-25)" }}>
+      style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", height: "100%", width: "100%", border: 0, background: "transparent", fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)", padding: "0 var(--sp-25)" }}>
       {n > 0 && <Dot color="var(--agent)" />}{text}
     </button>
   );

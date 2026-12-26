@@ -10,6 +10,11 @@
 //!
 //! Unanswered after [`ANSWER_TIMEOUT_MS`] a waiting download is denied, never allowed. [`DownloadAnswer::parse`] is the
 //! one check of the op's arguments; the host runs it before any engine sees the call.
+//!
+//! `keepDownload {keepId, folder, name?, workspace?}` copies a finished download into the workspace's folder. The host
+//! hands out the `keepId` on the `completed` event of a file it may copy, so an app never names a path to read
+//! ([`DownloadKeep::parse`] checks the arguments; `crates/mini-host/src/engines/kept_downloads.rs` and
+//! `crates/mini-caps/src/keep.rs` do the work).
 
 use crate::{MiniError, MiniResult};
 use serde::{Deserialize, Serialize};
@@ -68,6 +73,47 @@ impl DownloadAnswer {
     }
 }
 
+/// The op that puts a copy of a finished download in the workspace's folder.
+pub const KEEP_OP: &str = "keepDownload";
+/// The field of a `completed` event that [`KEEP_OP`] takes. Only the host writes it.
+pub const KEEP_ID: &str = "keepId";
+/// The longest `folder` and `name`, in bytes.
+pub const KEEP_FOLDER_MAX: usize = 512;
+pub const KEEP_NAME_MAX: usize = 255;
+
+/// The validated arguments of `keepDownload`. Whether `folder` is one the file may go in is for the folder rules
+/// (`mini_caps::keep`), which have the disk in front of them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadKeep {
+    pub keep_id: String,
+    /// Relative to the workspace's folder; empty is that folder itself.
+    pub folder: String,
+    /// The copy's name; absent keeps the file's own.
+    pub name: Option<String>,
+    /// The workspace the person was in when they pressed: refused when it is not the active one any more.
+    pub workspace: Option<String>,
+}
+
+impl DownloadKeep {
+    pub fn parse(args: &Value) -> MiniResult<DownloadKeep> {
+        let keep_id = match args.get(KEEP_ID) {
+            Some(Value::String(s)) if valid_download_id(s) => s.clone(),
+            _ => return Err(MiniError::invalid("keepId is required: the keepId of the download's completed event.")),
+        };
+        let text = |key: &str, max: usize| match args.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if s.len() <= max && !s.chars().any(char::is_control) => Ok(Some(s.clone())),
+            Some(_) => Err(MiniError::invalid(format!("{key} is not valid."))),
+        };
+        let folder = text("folder", KEEP_FOLDER_MAX)?
+            .ok_or_else(|| MiniError::invalid("folder is required: a folder inside the workspace's own, or an empty text for that one."))?;
+        let name = text("name", KEEP_NAME_MAX)?.filter(|n| !n.trim().is_empty());
+        let workspace = text("workspace", ID_MAX)?.filter(|w| !w.is_empty());
+        Ok(DownloadKeep { keep_id, folder, name, workspace })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +138,29 @@ mod tests {
             json!({ "id": "w", "downloadId": "d", "allow": 1 }),
         ] {
             assert_eq!(DownloadAnswer::parse(&bad).unwrap_err().code, ErrorCode::InvalidInput, "{bad}");
+        }
+    }
+
+    #[test]
+    fn parses_a_keep_and_refuses_anything_else() {
+        let k = DownloadKeep::parse(&json!({ "keepId": "kd_1f", "folder": "marketing/downloads", "name": "q3.csv", "workspace": "ws_1" })).unwrap();
+        assert_eq!(k, DownloadKeep { keep_id: "kd_1f".into(), folder: "marketing/downloads".into(), name: Some("q3.csv".into()), workspace: Some("ws_1".into()) });
+        let bare = DownloadKeep::parse(&json!({ "keepId": "kd_1f", "folder": "", "name": null })).unwrap();
+        assert_eq!((bare.folder.as_str(), bare.name, bare.workspace), ("", None, None));
+        for bad in [
+            json!({ "folder": "a" }),
+            json!({ "keepId": "", "folder": "a" }),
+            json!({ "keepId": "../x", "folder": "a" }),
+            json!({ "keepId": 3, "folder": "a" }),
+            json!({ "keepId": "k" }),
+            json!({ "keepId": "k", "folder": 1 }),
+            json!({ "keepId": "k", "folder": "a\nb" }),
+            json!({ "keepId": "k", "folder": "a\u{0}b" }),
+            json!({ "keepId": "k", "folder": "x".repeat(KEEP_FOLDER_MAX + 1) }),
+            json!({ "keepId": "k", "folder": "a", "name": ["b"] }),
+            json!({ "keepId": "k", "folder": "a", "name": "x".repeat(KEEP_NAME_MAX + 1) }),
+        ] {
+            assert_eq!(DownloadKeep::parse(&bad).unwrap_err().code, ErrorCode::InvalidInput, "{bad}");
         }
     }
 

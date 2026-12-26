@@ -23,7 +23,7 @@ describe("app_id_taken", () => {
     expect(takenBy(e)).toMatchObject({ name: "another app", publisher: "another publisher" });
   });
   it("says who the current app is from in words", () => {
-    expect(existingText(takenBy(taken)!)).toBe("Notes 1.2.0 from Mini, installed from Mini's built-in catalog");
+    expect(existingText(takenBy(taken)!)).toBe("Notes 1.2.0 from Mini, installed from Mini's built-in catalogue");
     expect(sourceText("portal:acct_1")).toBe("your organisation's portal");
     expect(sourceText("file")).toBe("a package file");
     expect(sourceText("dev")).toBe("a development build");

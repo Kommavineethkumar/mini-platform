@@ -5,8 +5,10 @@
 // Times are epoch milliseconds. Day and week boundaries are taken in the viewer's local time and built from calendar
 // fields (never by adding 24 hours), so a daylight-saving day still starts and ends at midnight.
 
+import type { Origin } from "./origin";
+
 export const SCHEDULE_ROOM = "schedule";
-/** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. */
+/** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. A person can let others see when they are busy: the times alone, in a room of their own (busy.ts). */
 export const PRIVATE_ROOM = "schedule-private";
 
 /** What people are meeting to do. A live session in Mini is any of these while it is running. */
@@ -55,7 +57,31 @@ export interface ScheduleEvent {
   skipped?: string[];
   /** Held as a live session inside Mini (never set on an "Only me" event: nobody else could join). */
   live?: boolean;
+  /**
+   * What this time was set aside for, in another app. Kept only on events this person alone sees: it is taken off when an
+   * event moves to a shared schedule, and never read from one. A version from before it leaves it as it is.
+   */
+  about?: EventAbout;
+  /**
+   * The start a day plan gave this time (dayPlan.ts). Only on events this person alone sees, and taken off with `about`. While `start`
+   * is still the same, Mini chose it; another `start` means that the person moved it. A version from before it leaves it as it is.
+   */
+  plan?: number;
+  /** Where it was made from, when another app sent it here ("From Notes: Launch plan"), on an event only this person sees (origin.ts).
+   *  On a shared one it is there only as `sharedOrigin` allows: a shape on this place's own Canvas board, which everyone can open.
+   *  Never refused for what it holds: it is read with `readOrigin` wherever it is shown, and an event without it is as before. */
+  from?: Origin;
 }
+
+/**
+ * The thing in another app an event sets time aside for: the app's id, that app's own id for the task, and its title when it was
+ * planned. A to-do in Notes has no id of its own that lasts (its line moves), so there `task` is the note and `title` the to-do's
+ * words. `also`: more things of the same app that share the time. Read it with `thingsOf` (about.ts), which leaves out what is not
+ * one: a mistake in it, or a newer version's idea of it, never makes the event unreadable. Versions from before it keep it as it is.
+ * `day`: for a date that another app offers, the day it was on (`YYYY-MM-DD`), read and checked in dateTime.ts alone.
+ * `project`: the project of the Board a task is on, "" for the workspace's own board; not kept by older blocks. Read with `taskPlace` (about.ts).
+ */
+export interface EventAbout { app: string; task: string; title: string; project?: string; also?: { task: string; title: string }[]; day?: string }
 
 export interface Span { start: number; end: number }
 export interface Entry<T> { id: string; value: T }
@@ -72,13 +98,32 @@ const isPerson = (x: unknown): x is Person => isRecord(x) && typeof x.id === "st
 
 export function isJoinLink(x: unknown): x is string {
   if (typeof x !== "string" || x.length > LIMITS.link) return false;
+  // Mini's workers have no URL. Without this an event with a link counted as damaged there, and was missing from every list, widget
+  // and reminder.
+  if (typeof URL === "undefined") return /^https:\/\/(?:[^\s/?#\\@]*@)?[\p{L}\p{N}[][^\s/?#\\@]*(?:[/?#]\S*)?$/iu.test(x);
   try { return new URL(x).protocol === "https:"; } catch { return false; }
+}
+
+const APP_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+){1,7}$/;
+const ABOUT_ID_MAX = 200;
+/** Whether a value says what an event is for: an app's id, an id of that app on one line, and a short title. */
+export function isAbout(x: unknown): x is EventAbout {
+  return isRecord(x) && typeof x.app === "string" && x.app.length <= 100 && APP_ID.test(x.app)
+    && typeof x.task === "string" && x.task.length > 0 && x.task.length <= ABOUT_ID_MAX && !/[\p{Cc}\s]/u.test(x.task)
+    && typeof x.title === "string" && x.title.trim().length > 0 && x.title.length <= LIMITS.title;
+}
+
+/** The event as a shared schedule may hold it: without what the person set the time aside for. */
+export function withoutAbout(e: ScheduleEvent): ScheduleEvent {
+  if (e.about === undefined && e.plan === undefined) return e;
+  const { about: _about, plan: _plan, ...rest } = e;
+  return rest;
 }
 
 /** Why a value cannot be stored as an event, in words for the person; null when it can. */
 export function eventProblem(value: unknown): string | null {
   if (!isRecord(value)) return "An event must be an object.";
-  const { title, kind, start, end, host, attendees, notes, link, repeat, every, count, until, skipped, live } = value;
+  const { title, kind, start, end, host, attendees, notes, link, repeat, every, count, until, skipped, live, about } = value;
   if (typeof title !== "string" || !title.trim()) return "Give the event a title.";
   if (title.length > LIMITS.title) return `Keep the title under ${LIMITS.title} characters.`;
   if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) return "Choose what kind of event this is.";
@@ -97,6 +142,7 @@ export function eventProblem(value: unknown): string | null {
   if (skipped !== undefined && (!Array.isArray(skipped) || !skipped.every((d) => typeof d === "string" && dayFromKey(d) !== null))) return "The list of skipped days is not valid.";
   if (Array.isArray(skipped) && skipped.length > LIMITS.skipped) return `At most ${LIMITS.skipped} days can be skipped. Delete the whole series instead.`;
   if (live !== undefined && typeof live !== "boolean") return "Live must be on or off.";
+  if (about !== undefined && !isAbout(about)) return "What this event is for is not valid.";
   if (repeat !== undefined && repeat !== "none") {
     // Occurrences of one series must not overlap each other, and "weekdays" has no meaning for a Saturday.
     // "A day" is to the same clock time on the next calendar day: 25 hours when clocks go back, 23 when they go forward.
@@ -296,7 +342,7 @@ export function lastDay(e: ScheduleEvent): number | null {
 const MAX_OCCURRENCES = 800;
 
 /** The first time (from 0) of a series that falls on or after `day`. `nthDay` only grows, by at least a day each time. */
-function firstIndexFrom(e: ScheduleEvent, day: number): number {
+export function firstIndexFrom(e: ScheduleEvent, day: number): number {
   let [lo, hi] = [0, Math.max(0, daysBetween(e.start, day))];
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
@@ -342,6 +388,25 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
   return out;
 }
 
+/** The start of the time an event happens on a local day (`YYYY-MM-DD`), or null when it does not happen then. A single event has only its own. */
+export function startOnDay(e: ScheduleEvent, day: string): number | null {
+  if ((e.repeat ?? "none") === "none") return e.start;
+  const at = dayFromKey(day);
+  if (at === null || e.skipped?.includes(day) || at > (lastDay(e) ?? Infinity) || indexOfDay(e, at) === null) return null;
+  return atMinute(at, minuteOfDay(e.start));
+}
+
+/** The local day of the time this event happens nearest to an instant, when that is at most `within` milliseconds away; null when none is, or it was deleted. */
+export function dayNear(e: ScheduleEvent, at: number, within: number): string | null {
+  if ((e.repeat ?? "none") === "none") return Math.abs(e.start - at) <= within ? dayKey(e.start) : null;
+  const k = firstIndexFrom(e, startOfDay(at));
+  const off = (day: number) => Math.abs(atMinute(day, minuteOfDay(e.start)) - at);
+  const near = [k - 1, k, k + 1].filter((i) => i >= 0).map((i) => nthDay(e, i)).sort((a, b) => off(a) - off(b))[0];
+  if (near === undefined || off(near) > within) return null;
+  const day = dayKey(near);
+  return startOnDay(e, day) === null ? null : day;
+}
+
 /**
  * The series after one of its occurrences was moved or resized from `from` to `to`: the whole series shifts by the same
  * amount of clock time. A series that skips days (weekly, monthly, yearly, every few days) also takes the change of day. One
@@ -351,7 +416,17 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
 export function shiftSeries(series: ScheduleEvent, from: Span, to: Span): ScheduleEvent {
   if ((series.repeat ?? "none") === "none") return { ...series, start: to.start, end: to.end };
   const dayShift = ignoresDayChange(series) ? 0 : daysBetween(from.start, to.start);
-  const day = addDays(startOfDay(series.start), dayShift);
+  let day = addDays(startOfDay(series.start), dayShift);
+  // Months differ in length, so the same number of days on from the first time can miss the day this one went to: moved from the
+  // 29th, where a series on the 31st stands in a short month, to the 28th, it is on the 28th.
+  if (series.repeat === "monthly" || series.repeat === "yearly") {
+    const k = indexOfDay(series, startOfDay(from.start)), went = new Date(startOfDay(to.start)), was = new Date(from.start), first = new Date(series.start);
+    if (k !== null && nthDay({ ...series, start: day }, k) !== went.getTime()) {
+      const months = (went.getFullYear() - was.getFullYear()) * 12 + went.getMonth() - was.getMonth();
+      const there = new Date(first.getFullYear(), first.getMonth() + months, went.getDate());
+      if (there.getDate() === went.getDate()) day = there.getTime();
+    }
+  }
   const start = atMinute(day, minuteOfDay(series.start) + minuteOfDay(to.start) - minuteOfDay(from.start));
   const end = atMinute(addDays(day, daysBetween(to.start, to.end)), minuteOfDay(to.end));
   const shifted = (key: string) => dayKey(addDays(dayFromKey(key) ?? startOfDay(series.start), dayShift));

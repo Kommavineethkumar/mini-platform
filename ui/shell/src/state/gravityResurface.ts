@@ -1,5 +1,5 @@
 // Gravity (lab `labs.gravity`, design hub sidebar.html#gravity): "float back the moment something you are doing makes them
-// relevant". Sunk tabs (Later, in the Tabs lens's By weight sort) that are related to the row in front are offered back, with
+// relevant". Sunk tabs (Later, in the Tabs lens's Most used sort) that are related to the row in front are offered back, with
 // the reason, and only the person's press brings them back (gravity.ts `liftTabs`, with Undo). Nothing moves by itself.
 //
 // Related means one of two things the sidebar already knows, ids and addresses only, never page text:
@@ -101,6 +101,6 @@ export function resurfaceOf(
 export function resurfaceSentence(r: Resurface): string {
   const when = r.when ? `, ${r.when}` : "";
   return r.rows.length === 1
-    ? `“${r.rows[0].entry.title}” sank to Later and is related to ${r.about}${when}.`
-    : `${r.rows.length} tabs that sank to Later are related to ${r.about}${when}.`;
+    ? `“${r.rows[0].entry.title}” moved to Later and is related to ${r.about}${when}.`
+    : `${r.rows.length} tabs that moved to Later are related to ${r.about}${when}.`;
 }

@@ -3,37 +3,87 @@
 // or take the whole document, sanitise, check, derive capabilities, smoke-run, repair, commit.
 //
 // The model and the smoke run are injected, so tests drive the whole loop with fakes and no DOM.
-// Repairs are bounded: one turn for edit blocks that did not fit, a cut-off first reply gets one
-// retry, and errors from the checks or the smoke run get at most two. After that what works is kept
-// with status `failed`. A stop (the signal aborts) commits nothing and hands the ask back.
+// Repairs are bounded: one turn for edit blocks that did not fit, a cut-off reply is gone on with at
+// most twice (a new app's is then asked for once more, shorter), and errors from the checks or the
+// smoke run get at most two. After that what works is kept with status `failed`. A stop (the signal
+// aborts) commits nothing and hands the ask back.
 import type { ModelChunk } from "@mini/sdk";
-import type { AppDraft, Draft, TurnStatus } from "../types";
+import { faceOf } from "../appIcon";
+import { namingOf, renameInPage, withNaming } from "../naming";
+import type { Minded } from "../appnotes";
+import type { AppDraft, CapDraft, Draft, Turn, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
-import { type AppHeader, type AppPermission, parseReply } from "./format";
-import { commit, withApp } from "./history";
-import { deriveCaps } from "./permissions";
+import { type AppHeader, documentOf, type DrawAsk, joinReply, namingLines, parseReply } from "./format";
+import { commit, MAX_PLAN_CHARS, withApp } from "./history";
+import { ACCENT_COLOURS, applyStyle, DEFAULT_STYLE, fitAccent, isHex, readStyle, type Style } from "./look";
+import { QUIET_MS, triesMade } from "./noAnswer";
+import { appSites, deriveCaps } from "./permissions";
 import {
+  appNow,
+  CHANGE_PLAN_MAX_TOKENS,
+  changePlanMessages,
+  cleanChangePlan,
+  clip,
+  doneWhen,
+  isLargeChange,
+  planQuestion,
+  REVIEW_MAX_TOKENS,
+  reviewHolds,
+  reviewMessages,
+  storedBrief,
+} from "./plan";
+import { type HouseStyle, restyled, STANDARD, styleFor } from "../vibe/styles";
+import { hasStyle, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
+import { armTries } from "./tries";
+import { fixingWords } from "./problemWords";
+import { type Accent, drawIcon, drawPicture } from "../draw/draw";
+import { type Art, applyArt, artIn, artWanted, EMPTY_ART, withoutArt } from "../draw/pictureArt";
+import { ACCESS_CODES, hueOf } from "@mini/draw";
+import { splitPointed } from "../point";
+import { type AskedUse, type CatalogAction, addedUses as addedCrossApp, catalogText, useProblems } from "./crossApp";
+import {
+  BRIEF_MAX_TOKENS,
+  briefMessages,
+  cleanBrief,
+  continueMessages,
   createMessages,
+  pageText,
   editMessages,
+  EDIT_PROMPT_TOKEN_BUDGET,
+  estimateTokens,
   isSmallMemory,
+  MAX_POLISH_FINDINGS,
   maxTokens,
+  PLANNING_THINKING,
+  polishMessages,
   type PromptMessage,
   REQUEST_OPTIONS,
   type Repair,
   type RepairProblem,
   repairMessages,
+  sourceLimit,
+  reviewTrace,
   SMALL_MEMORY_NOTE,
   SMALL_MEMORY_SOURCE_BYTES,
+  type Thinking,
+  withSource,
 } from "./prompt";
+import { STEPS_ASK_CHANGE, STEPS_ASK_NEW, type StepsRead, stepReader, stripSteps } from "../planSteps";
+import { approvalAsks } from "./reach";
 import { sanitize } from "./sanitize";
+import { sendProblems, sendsText } from "./sends";
+import { agentSetupText } from "./agentSetup";
+import { showProblems, showsText } from "./shows";
+import { watchText } from "./watch";
+import { type AppUse, addedUses as addedDeclaredUses, checkUses, effectiveUses, usesCapabilities } from "./uses";
 
-/** Options for one model request. `temperature` and `thinking` are `REQUEST_OPTIONS`. */
+/** Options for one model request. `temperature` is `REQUEST_OPTIONS`; `thinking` is on for planning turns only. */
 export interface ModelOptions {
   maxTokens: number;
   signal: AbortSignal;
   temperature: number;
-  thinking: "off";
+  thinking: Thinking;
 }
 
 /** Streams one reply. Wraps `mini.model.complete` in the app; a fake in tests. */
@@ -54,14 +104,96 @@ export interface TurnRequest {
   /** Runs the app in a hidden frame (§1.10). Absent: no smoke run. */
   smoke?: (html: string, signal: AbortSignal) => Promise<readonly SmokeProblem[]>;
   /**
-   * Asked when an edit gives the app a capability it did not have (§1.7): true is Allow, false is
-   * Not now, which drops the edit. Absent: the change is kept.
+   * Asked when an edit gives the app a capability it did not have (§1.7), and when a new app or an edit
+   * reaches the internet (one `net.fetch:<site>` per new website), uses the AI model (which Mini does
+   * not grant without asking), or declares a use with hosts or folders (core/app/uses.ts): true is Allow,
+   * false is Not now, which drops the turn. Absent: it is kept.
+   * `asks` is the detail of the declared-use asks (hosts, folders, reason) for the words the person reads.
    */
-  approve?: (added: readonly AppPermission[]) => Promise<boolean>;
+  approve?: (added: readonly string[], asks: readonly CapDraft[]) => Promise<boolean>;
   /** The model's context window from `mini.models.catalog()`, when known (§1.4). */
   contextWindow?: number;
-  /** App notes (Labs): the person's notes for this app, sent below the change. Absent or empty: nothing is added. */
-  appNotes?: readonly string[];
+  /** The person's notes for this app (Labs) and their team's rules for all of its apps, sent below the change. Absent or empty: nothing is added. */
+  appNotes?: Minded;
+  /** The style a new app is made in (vibe/styles.ts). Absent: Mini's standard. Its rules go with `appNotes`. */
+  house?: HouseStyle;
+  /** What the person started a new app from, when another app handed it over (core/seed.ts `materialOf`): data, sent below the ask. Only for a new app. */
+  material?: string;
+  /** What the project a new app is for is about, already marked as background (core/forProject.ts). Read for the first version only. */
+  background?: string;
+  /**
+   * Plan first: before a new app is written, one extra model turn works the request out into a full build brief (the
+   * use case, the data, each feature, what Mini offers for it), and the app is written from that. Only for a new app
+   * and never for a small-memory model. A plan that fails or says nothing is skipped; the build goes on without it.
+   */
+  plan?: boolean;
+  /**
+   * With `plan`: the planner may answer a new app's request with one question in place of a plan, when the request cannot
+   * be built sensibly without it. Nothing is written then; the result carries `question` and hands the ask back. Never
+   * for a small-memory model. Absent: the planner decides everything itself.
+   */
+  clarify?: boolean;
+  /**
+   * The question the planner asked last time. `ask` is then the person's first words with their answer under them
+   * (`withAnswer` in plan.ts), and the planner may not ask again, whatever `clarify` says.
+   */
+  answered?: string;
+  /**
+   * Check against the plan: once the app passes the checks and the smoke run, one more model turn reads it against the
+   * plan's DONE WHEN list and may fix what is missing. The fix is kept only when it applies cleanly and the app still
+   * passes; otherwise the app stays as it was. Skipped with no plan, for a small-memory model, and for a file too large
+   * to send inside the token budget.
+   */
+  review?: boolean;
+  /**
+   * Draw (draw/draw.ts): Mini draws the picture a new app's empty screen shows, beside the writing of the app, its icon when the
+   * request asks for one, and later whichever of them a change asks for. Each drawing is looked at and corrected before it is kept, and one that does not come
+   * out leaves the app with Mini's own. Never for a small-memory model. Absent: nothing is drawn.
+   */
+  draw?: boolean;
+  /** With `draw`: every new app gets a drawn icon, asked for or not. Absent: one that nobody asked for has its symbol on a tile (appIcon.ts). */
+  drawIcon?: boolean;
+  /** Called with true once a request has gone `QUIET_MS` without a first word, and with false when it is answered or over. */
+  onQuiet?: (quiet: boolean) => void;
+  /** Called once with the plan this turn was made from (the brief, or a large change's plan), as soon as it is known. */
+  onPlan?: (plan: string) => void;
+  /**
+   * Cross-app data (core/app/crossApp.ts): the read-only actions of other apps on this Mini. The planner is shown them,
+   * and an app may `mini.use` only these. Absent: every `mini.use` is a problem the model is asked to take out.
+   */
+  actions?: readonly CatalogAction[];
+  /**
+   * Apps that add to your other apps (Labs, `labsSends`; core/app/sends.ts): the models are told about `mini.send`. Absent or
+   * false: a new app may not call it. An app that calls it already keeps it, and a change to it is told how it is called.
+   */
+  sends?: boolean;
+  /** Open things in their own app (Labs, `labsOpens`; core/app/shows.ts): the same for `mini.show`. */
+  shows?: boolean;
+  /** The ask is the person's own, typed here, and not one that a session sent (`Turn.mine`). */
+  mine?: boolean;
+  /**
+   * Asked before an app that reads from other apps' actions it did not read from before is kept, a new app included:
+   * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
+   */
+  approveUses?: (added: readonly AskedUse[]) => Promise<boolean>;
+  /**
+   * Watch it work (Labs): the reply so far, each time more of it arrives, for every reply that writes or repairs the app
+   * (not the planning or review turns). `round` counts those replies from 1. Absent: nothing is called.
+   */
+  onReply?: (text: string, round: number) => void;
+  /**
+   * Watch it work (Labs): the SEARCH texts of the edits the person said to leave out while the reply was arriving. Read
+   * when each reply is put together; an edit whose SEARCH text is in it is dropped. When every edit of a reply is left
+   * out, nothing is changed and the ask is handed back as a stop. Absent: every edit is applied.
+   */
+  leave?: () => ReadonlySet<string>;
+  /**
+   * Steps made for each build (Labs, `labsPlanSteps`; core/planSteps.ts): the writing reply is asked to plan its own steps on
+   * an `@@STEPS` line and mark each with `@@STEP n`, and this hears what the reply says so far as it streams (only the
+   * person's own writing reply; never a plan, review or repair turn). The lines are taken out before the reply is used.
+   * Not asked of a small-memory model. Absent: the request and the reply are exactly as before.
+   */
+  steps?: (read: StepsRead) => void;
 }
 
 export interface TurnResult {
@@ -75,6 +207,10 @@ export interface TurnResult {
   problems: RepairProblem[];
   /** Plain notes for the person (the small-memory note, what the sanitiser changed). */
   notes: string[];
+  /** The planner's one question, when it asked in place of planning (`clarify`). Nothing was committed; `ask` is handed back. */
+  question?: string;
+  /** Watch it work: the SEARCH texts of edits that were really left out, so the person is told only what is true. */
+  leftOut?: string[];
 }
 
 /** The host refused the model call: no grant, not declared, or an organisation rule. */
@@ -88,22 +224,79 @@ export class ModelAccessError extends Error {
 }
 
 /** Error codes from `complete()` that mean the person must change a setting, not retry (plan-review 10). */
-export const ACCESS_CODES: ReadonlySet<string> = new Set(["capability_not_granted", "capability_not_declared", "denied_by_rule"]);
+export { ACCESS_CODES };
 
 export const PROGRESS = {
   reading: "Reading your request…",
+  planning: "Reading your request and planning the app…",
+  planningChange: "Reading your request and planning the change…",
+  reviewing: "Checking the app against the plan…",
+  reviewFix: "Fixing what the plan asked for…",
   writing: "Writing the app…",
+  polishing: "Tidying the layout…",
+  drawing: "Drawing the icon and the pictures…",
+  shorter: "Making room in the app's file…",
   editMiss: "Fixing an edit that didn't fit…",
   done: "Done",
 } as const;
 
 /** Most repair turns for errors from the checks or the smoke run. */
 export const MAX_PROBLEM_REPAIRS = 2;
+/** Steps made for each build: the press hears about more ink each time this many more characters arrive. */
+const STEPS_INK_EVERY = 400;
+/** Most polish turns for warnings (layout, dialogs, placeholders) on a new app that already works. */
+export const MAX_POLISH_ROUNDS = 1;
+/** A polish turn is only worth its time when the weighted warnings add up to at least this. */
+export const POLISH_MIN_SCORE = 2;
+/**
+ * How much each kind of warning counts towards a polish turn. Codes not listed never start one. Polish may change CSS and
+ * static markup only (`sameCore`), so a warning only a script change can clear (a chart's geometry, an empty first screen,
+ * `alert()`) is never listed here: it goes to the review turn (`REVIEW_CODES`) or stays a warning.
+ */
+const POLISH_WEIGHTS: Readonly<Record<string, number>> = {
+  "layout.overlap": 3,
+  "layout.overflow": 3,
+  "layout.clipped": 2,
+  "layout.contrast": 2,
+  "html.placeholder": 2,
+  "html.emoji": 1,
+  "layout.small": 1,
+  "styles.color": 1,
+  "layout.narrow": 2,
+};
+const weight = (p: RepairProblem): number => POLISH_WEIGHTS[p.code] ?? 0;
+const polishScore = (ps: readonly RepairProblem[]): number => ps.reduce((n, p) => n + weight(p), 0);
+/**
+ * Smoke-run warnings that need logic, not CSS: chart geometry computed in the script, a worked example that came out wrong,
+ * sample records that reached reminders or the widget, a first screen left nearly empty, and `alert()` or `confirm()` from the
+ * static checks. They go to the review turn as
+ * statements, and while any is left no polish turn runs: polish is for an app that already does what the brief says.
+ */
+const REVIEW_CODES: ReadonlySet<string> = new Set(["layout.plot", "layout.nomarks", "layout.blank", "try.failed", "data.sample", "js.dialog"]);
+/** The heaviest findings first, one per message, at most `MAX_POLISH_FINDINGS`. */
+function polishFindings(ps: readonly RepairProblem[]): RepairProblem[] {
+  const seen = new Set<string>();
+  return [...ps]
+    .sort((a, b) => weight(b) - weight(a))
+    .filter((p) => !seen.has(p.message) && seen.add(p.message))
+    .slice(0, MAX_POLISH_FINDINGS);
+}
+/** Most of what an app is made from that a small-memory model is sent, in characters. */
+const SMALL_MATERIAL = 3000;
+/** The smallest reply limit the context-window clamp leaves. */
+const MIN_REPLY_TOKENS = 1024;
+/** Most times a reply that was cut off is gone on with. */
+export const MAX_CONTINUATIONS = 2;
+/** With less room than this left in the file, going on cannot finish it. */
+const MIN_CONTINUE_BYTES = 1024;
+/** What the providers call a reply that ran out of room (crates/mini-caps model/wire.rs passes their word on). */
+const CUT_REASONS: ReadonlySet<string> = new Set(["length", "max_tokens"]);
+/** Room kept free in the context window beyond the prompt and the reply. */
+const WINDOW_SLACK_TOKENS = 512;
 /** A "Writing the app… (N lines)" line is emitted each time this many more characters arrive. */
 const PROGRESS_EVERY_CHARS = 2048;
 
 const writingLines = (lines: number) => `${PROGRESS.writing} (${lines} ${lines === 1 ? "line" : "lines"})`;
-const fixingProblem = (message: string) => `Fixing a problem: ${message}`;
 
 class Stopped extends Error {}
 
@@ -113,6 +306,12 @@ interface Candidate {
   header: AppHeader;
   say?: string;
   fixes: readonly string[];
+  /** What the reply asks Mini to draw (`@@DRAW`). */
+  draws?: readonly DrawAsk[];
+  /** The symbol the reply named for the icon (`@@ICON`). */
+  symbol?: string;
+  /** Declarations in the reply that were refused (core/app/uses.ts), each a sentence the model can act on. */
+  useProblems: readonly string[];
 }
 
 /** The source a reply's edit blocks apply to. Absent on the first turn. */
@@ -121,13 +320,33 @@ type Base = Pick<AppDraft, "header" | "html">;
 /** A reply read against its base: a candidate, or what went wrong and the one repair worth asking for. */
 type Interpreted =
   | { ok: true; candidate: Candidate }
-  | { ok: false; problems: RepairProblem[]; retry?: { repair: Repair; base?: Base } };
+  | { ok: false; problems: RepairProblem[]; retry?: { repair: Repair; base?: Base }; allLeft?: boolean };
+
+const NOTHING_LEFT: ReadonlySet<string> = new Set();
+
+/** What the person said themselves about a new app: the ask with what they typed, and the notes they keep for it. */
+const saidAbout = (request: TurnRequest, ask: string): string => [ask, ...(Array.isArray(request.appNotes) ? request.appNotes : ((request.appNotes as { notes?: readonly string[] } | undefined)?.notes ?? []))].join("\n");
 
 export async function runTurn(request: TurnRequest): Promise<TurnResult> {
   const { draft, ask, signal } = request;
   if (draft.visual) throw new Error("This draft was made in the visual studio, so it cannot also hold an html app.");
-  const app = draft.app;
+  // The pictures an app holds are drawn and written by code (draw/pictureArt.ts), so the model is shown the page without them, its edits
+  // are applied to that, and they are put back at the end.
+  // The model reads, and may change, the name and icon the person sees, which are not always the ones the app was made with.
+  const shown = draft.app ? faceOf(draft).glyph : "";
+  const app = draft.app && { ...draft.app, html: withoutArt(draft.app.html), header: { ...draft.app.header, name: draft.name.trim() || draft.app.header.name, icon: shown } };
+  const keptArt = draft.app ? artIn(draft.app.html) : [];
   const notes: string[] = [];
+  // Watch it work: each reply that writes the app is shown as it arrives, and the edits the person left out are dropped.
+  let round = 0;
+  const leftOut: string[] = [];
+  const watched = () => {
+    round += 1;
+    const r = round;
+    // With Steps made for each build on too, the step lines are not part of what is watched.
+    return request.onReply ? (text: string) => request.onReply?.(request.steps ? stripSteps(text) : text, r) : undefined;
+  };
+  const leave = () => request.leave?.() ?? NOTHING_LEFT;
   const unchanged = (status: TurnStatus, problems: RepairProblem[] = []): TurnResult => ({
     draft,
     status,
@@ -146,86 +365,424 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
           { code: "html.size", message: `${SMALL_MEMORY_NOTE} This app is over ${SMALL_MEMORY_SOURCE_BYTES / 1024} KB, so choose a larger model to change it.` },
         ]);
       }
+    } else if (app && bytes(app.html) > sourceLimit(request.contextWindow)) {
+      // Made with a model that takes in more at once.
+      return unchanged("failed", [{ code: "model.window", message: "This app is larger than your AI model can take in at once. Choose a model with a larger memory to change it. Your app is unchanged." }]);
     }
 
     const current = app?.html ?? "";
+    const small = isSmallMemory(request.contextWindow);
+    const planning = Boolean(request.plan) && !small;
+    // The plan the app is built from (a new app) or already has (a change), and the plan of this change when it is large.
+    let brief: string | undefined;
+    let changePlan: string | undefined;
+    if (!app && planning) {
+      const planned = await planBrief(request);
+      if (planned.question) return { ...unchanged("stopped"), question: planned.question };
+      brief = planned.brief;
+    } else if (app && !small) {
+      brief = storedBrief(app);
+      if (planning && brief && isLargeChange(splitPointed(ask).said, current)) changePlan = await planChange(request, brief);
+    }
+    // The style: a new app takes the layout its brief picked, and the rest from the style it is made in, unless the person named
+    // a colour, a size or a typeface themselves (in the ask or in their notes). An edit keeps the style its app was
+    // made with, unless a large change's plan picks another; an app made before styles keeps none. Code writes it.
+    const previous = app ? readStyle(app.html) : null, house = request.house ?? STANDARD;
+    const style: Style | undefined = !app ? styleFor(styleOf(brief, restyled(null, house)), saidAbout(request, ask), house) : previous && changePlan && hasStyle(changePlan) ? styleOf(changePlan, previous) : (previous ?? undefined);
+    const newPage = Boolean(app && previous && style && style.layout !== previous.layout);
+    /** What this turn keeps as its plan: the brief of a new app, or the plan of a large change. */
+    const plan = app ? changePlan : brief;
+    // The brief's worked example is run on the first launch of each candidate of a new app.
+    if (!app && brief) triesOf.set(request, tryLines(brief));
+    if (plan) request.onPlan?.(plan);
+    // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
+    const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
+    // What a change may read from other apps, told only when its words name some of it, and how an app hands things to them.
+    const others = app ? otherApps(request) : [watchText(brief), sendsText(request.sends), showsText(request.shows), agentSetupText(`${request.ask}\n${brief ?? ""}`)].filter(Boolean).join("\n\n");
     let sent = app
-      ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes)
-      : createMessages(ask, request.appNotes);
-    let reply = await stream(request, sent, current, true);
+      ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
+          limit: sourceLimit(request.contextWindow),
+          ...(brief ? { brief } : {}),
+          ...(others ? { others } : {}),
+          ...(changePlan ? { change: changePlan } : {}),
+          ...(newPage && style ? { page: pageText(style) } : {}),
+        })
+      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE, others, request.background, materialFor(request));
+    // Steps made for each build: the writing reply plans its own steps. Its lines are stripped from every reply of this turn.
+    const strip = Boolean(request.steps);
+    if (request.steps && !small) sent = withAsk(sent, app ? STEPS_ASK_CHANGE : STEPS_ASK_NEW);
+    const onText = watched();
+    let ended: string | undefined;
+    let reply = await stream(request, sent, current, { progress: true, onText, onStop: (reason) => { ended = reason; } });
     let fixes = 0;
 
-    // Read the reply. A cut-off first reply gets one retry; edits that miss get one repair turn.
-    let read = interpret(reply, app);
+    // Read the reply. One that was cut off is gone on with first; when that does not finish it, a new app gets one retry. Edits
+    // that miss get one repair turn.
+    let read = interpret(reply, app, leave(), leftOut, strip);
+    if (!small && wasCut(read, reply, ended)) {
+      const whole = await goOn(request, sent, reply, current, onText, (text) => interpret(text, app, leave(), leftOut, strip));
+      if (whole) ({ reply, read } = whole);
+      // One that only looked whole is no app to repair with edits.
+      else if (read.ok && !app) read = { ok: false, problems: [{ code: "format.truncated", message: "The html document stops before </html>." }], retry: { repair: { kind: "truncated" } } };
+    }
+    if (!read.ok && read.allLeft) return unchanged("stopped");
     if (!read.ok && read.retry) {
       if (read.retry.repair.kind === "edit-miss") request.emit(PROGRESS.editMiss);
       sent = repairMessages(sent, reply, read.retry.repair);
-      reply = await stream(request, sent, read.retry.base?.html ?? current, false);
+      reply = await stream(request, sent, read.retry.base?.html ?? current, { onText: watched() });
       fixes += 1;
-      read = interpret(reply, read.retry.base);
+      read = interpret(reply, read.retry.base, leave(), leftOut, strip);
+      if (!read.ok && read.allLeft) return unchanged("stopped");
     }
     if (!read.ok) return unchanged("failed", read.problems);
 
+    const draws = read.candidate.draws ?? [];
+
     // Sanitise, check and smoke-run; errors get up to two repair turns.
-    let candidate = clean(read.candidate, notes);
+    let candidate = clean(read.candidate, notes, style);
     let problems = await findProblems(request, candidate);
+    let unused: string | undefined;
     for (let round = 0; problems.length > 0 && round < MAX_PROBLEM_REPAIRS; round += 1) {
-      request.emit(fixingProblem(problems[0].message));
-      sent = repairMessages(sent, reply, { kind: "problems", problems });
-      reply = await stream(request, sent, candidate.html, false);
+      request.emit(problems[0].code === "html.size" ? PROGRESS.shorter : fixingWords(problems[0]));
+      // The line numbers are the checked file's, which is not the reply the model wrote, so each problem quotes its line.
+      sent = repairMessages(sent, reply, { kind: "problems", problems: withSource(problems, candidate.html), ...(unused ? { unused } : {}) });
+      reply = await stream(request, sent, candidate.html, { onText: watched() });
       fixes += 1;
-      const next = interpret(reply, { header: candidate.header, html: candidate.html });
-      if (!next.ok) continue; // The repair did not fit; the last good candidate stands.
-      candidate = clean({ ...next.candidate, say: candidate.say ?? next.candidate.say }, notes);
+      const next = interpret(reply, { header: candidate.header, html: candidate.html }, leave(), leftOut, strip);
+      if (!next.ok) {
+        // The repair did not fit; the last good candidate stands, and the next round is told why.
+        unused = next.problems.map((p) => p.message).join(" ");
+        continue;
+      }
+      unused = undefined;
+      candidate = clean({ ...next.candidate, say: candidate.say ?? next.candidate.say }, notes, style);
       problems = await findProblems(request, candidate);
     }
 
+    // Check against the plan: one bounded turn, only for an app that already works. What it changes is kept only when it
+    // applies cleanly and the app still passes.
+    if (request.review && plan && !small && problems.length === 0) {
+      // What the smoke run measured that needs logic (chart geometry, the worked example) is checked here, before polish.
+      const measured = (await inspect(request, candidate)).review;
+      const better = await reviewAgainstPlan(request, candidate, plan, notes, style, measured);
+      if (better) {
+        candidate = better;
+        fixes += 1;
+      }
+    }
+
+    // Polish: one bounded turn on warnings (layout, dialogs, placeholders), only for a new app that already works. On an
+    // edit the findings may predate the change, and a small edit must not become a restyle. The better of the two is kept.
+    if (!app && request.smoke && !small) {
+      let state = await inspect(request, candidate);
+      const ready = (s: Inspection) => s.errors.length === 0 && s.review.length === 0 && polishScore(s.polish) >= POLISH_MIN_SCORE;
+      for (let round = 0; round < MAX_POLISH_ROUNDS && ready(state); round += 1) {
+        const messages = polishMessages(candidate.html, polishFindings(state.polish), plan ? planFocus(plan) : undefined);
+        if (!messages) break;
+        request.emit(PROGRESS.polishing);
+        const out = await stream(request, messages, candidate.html);
+        const next = interpret(out, { header: candidate.header, html: candidate.html });
+        if (!next.ok) break;
+        const tried = clean({ ...next.candidate, say: candidate.say ?? next.candidate.say }, notes, style);
+        const after = await inspect(request, tried);
+        // A polish turn must not clear a warning by deleting the crowded part: a reply that drops a lot of the app is refused.
+        const shrunk = tried.html.length < candidate.html.length * 0.85;
+        // Polish changes CSS and static classes only: scripts, the style element, the header and ids stay, and nothing new and heavy
+        // (a severe layout warning, a worked example that now fails) may appear.
+        const kept = sameCore(candidate, tried);
+        // Polish starts only with no review finding left, so any review finding after it is new.
+        const worse = after.review.length > 0 || after.polish.some((p) => weight(p) >= 3 && !state.polish.some((q) => q.code === p.code));
+        if (shrunk || !kept || worse || after.errors.length > 0 || polishScore(after.polish) >= polishScore(state.polish)) break;
+        candidate = tried;
+        state = after;
+        fixes += 1;
+      }
+    }
+
+    if (request.draw && !small) candidate = await withDrawings(request, candidate, draws, early, keptArt, style ?? DEFAULT_STYLE);
+    else if (draws.length > 0 || keptArt.length > 0) candidate = { ...candidate, html: applyArt(candidate.html, keptArt) };
+    if (app?.header.drawn && !candidate.header.drawn) candidate = { ...candidate, header: { ...candidate.header, drawn: app.header.drawn } };
+
+    // A change that only asked for a drawing, and got none, is no change.
+    if (draws.length > 0 && app && withoutArt(candidate.html) === app.html && candidate.header.drawn === app.header.drawn && candidate.header.name === app.header.name && candidate.header.icon === app.header.icon && JSON.stringify(artIn(candidate.html)) === JSON.stringify(keptArt))
+      return unchanged("failed", [{ code: "draw.none", message: "The drawing did not come out this time. Try again, or say in other words what it should show." }]);
+
     // Capabilities come from the code, never from the model's header.
-    const prev = app?.header.permissions ?? [];
-    const caps = deriveCaps(candidate.html, [ask], prev);
-    if (app && caps.added.length > 0 && request.approve && !(await request.approve(caps.added))) return unchanged("stopped");
+    // What was allowed before is what the app's current file uses, not what its header remembers: after an undo the
+    // header may still list a permission the file no longer uses, and adding it again must ask again.
+    const prev = app ? deriveCaps(app.html, [], []).caps : [];
+    const caps = deriveCaps(candidate.html, [ask], prev, app ? appSites(app.html) : []);
+    // Cross-app data: an app that still names an action it may not read from is never kept, because the ids in its code
+    // become its manifest. Checked before anything is asked, so the person never allows a turn that is then dropped.
+    // An action the app already read from stays allowed while the list of actions cannot be read.
+    const refused = useProblems(candidate.html, request.actions, app?.html);
+    if (refused.length > 0) return unchanged("failed", refused);
+    // What the app declares in its header and really calls (core/app/uses.ts): the manifest keeps only the uses both
+    // halves agree on, and each one new since the app's current file is asked about with its reason and hosts.
+    const declared = effectiveUses(candidate.html, candidate.header.uses);
+    const newUses = addedDeclaredUses(declared, app ? effectiveUses(app.html, app.header.uses) : []);
+    const reachAsks = usesCapabilities(declared.filter((use) => newUses.includes(use.id)));
+    // A site or the model that the header also declares is asked about once, with the declaration's own reason.
+    const told = new Set(reachAsks.flatMap((c) => (c.id === "net.fetch" ? (c.hosts ?? []).map((host) => `net.fetch:${host}`) : [c.id])));
+    const asks = [...approvalAsks(caps, Boolean(app)).filter((ask) => !told.has(ask)), ...reachAsks.map((c) => c.id)];
+    if (asks.length > 0 && request.approve && !(await request.approve(asks, reachAsks))) return unchanged("stopped");
+    const uses = addedCrossApp(app?.html, candidate.html, request.actions);
+    if (uses.length > 0 && request.approveUses && !(await request.approveUses(uses))) return unchanged("stopped");
     check(signal);
 
     const status: TurnStatus = problems.length > 0 ? "failed" : "done";
     let next: AppDraft;
+    // A new name or icon: the page's own title and heading follow the name, and the step carries both, so Undo takes them back.
+    const naming = app && newNaming(draft, app.header, candidate.header, candidate.symbol);
+    const page = app && naming && naming.to.name !== naming.from.name ? renameInPage(candidate.html, [app.header.name, draft.app?.header.name ?? ""], naming.to.name) : candidate.html;
     try {
       next = await commit(app, {
-        html: candidate.html,
-        header: { ...candidate.header, permissions: caps.caps },
+        html: page,
+        header: withUses({ ...candidate.header, permissions: caps.caps }, declared),
         ask,
         ...(candidate.say ? { say: candidate.say } : {}),
         status,
         fixes,
-        added: caps.added,
-        reply,
+        added: [...caps.added, ...newUses],
+        reply: strip ? stripSteps(reply) : reply,
+        ...(plan ? { plan } : {}),
+        ...(naming ? { naming } : {}),
+        ...(request.mine ? { mine: true } : {}),
       });
     } catch (e) {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);
     }
     request.emit(PROGRESS.done);
-    return { draft: withApp(draft, next), status, committed: true, problems: status === "failed" ? problems : [], notes };
+    return {
+      draft: withApp(naming ? withNaming(draft, naming.to) : draft, next),
+      status,
+      committed: true,
+      problems: status === "failed" ? problems : [],
+      notes,
+      ...(leftOut.length ? { leftOut } : {}),
+    };
   } catch (e) {
     if (e instanceof Stopped || signal.aborted) return unchanged("stopped");
     throw e;
   }
 }
 
+/** What a drawing of this app needs to know: its name, what it is for and its colour. */
+function subjectOf(request: TurnRequest, header: AppHeader | undefined, brief: string | undefined, style: Style): { name: string; about: string; accent: Accent; hue: number | null } {
+  // The plan's first lines say what the app is, for whom, and what it keeps; the rest is how to build it.
+  const lines = (brief ?? "").split("\n").filter((l) => /^(?:APP|FOR|DATA|SCREEN)\s*:/i.test(l)).join("\n");
+  const named = /^APP\s*:\s*(.+?)\s+[-–—]\s/im.exec(brief ?? "")?.[1];
+  const accent = isHex(style.accent)
+    ? { light: fitAccent(style.accent, "light")[0], dark: fitAccent(style.accent, "dark")[0] }
+    : { light: ACCENT_COLOURS[style.accent].light[0], dark: ACCENT_COLOURS[style.accent].dark[0] };
+  const asked = request.draft.app?.turns[0]?.ask ?? request.ask;
+  return { name: header?.name ?? named ?? "A new app", about: lines || [header?.description, asked].filter(Boolean).join("\n"), accent, hue: hueOf(accent.light) };
+}
+
+interface Drawings { icon?: AppHeader["drawn"]; art: Art[] }
+/** A drawing that fails leaves nothing behind; the app is worth more than its picture. A stop ends the turn at its next check. */
+const orNull = <T>(p: Promise<T | null>): Promise<T | null> => p.catch(() => null);
+
+/** The words of a person who wants an icon drawn: "with a fox for its icon". */
+const ICON_ASKED = /\b(?:icon|logo)\b/i;
+/** The icon and the empty-screen picture of a new app, one after the other so that a local model is not asked three things at once. */
+async function drawNew(request: TurnRequest, brief: string | undefined, style: Style): Promise<Drawings> {
+  const { accent, ...about } = subjectOf(request, undefined, brief, style);
+  const icon = !request.draft.drawn && (request.drawIcon || ICON_ASKED.test(request.ask)) ? await orNull(drawIcon(request.model, about, request.signal)) : null;
+  const empty = await orNull(drawPicture(request.model, { ...about, id: EMPTY_ART }, accent, request.signal));
+  return { ...(icon ? { icon } : {}), art: empty ? [empty] : [] };
+}
+
+/** The candidate with its drawings: those made beside the writing, those the change asked for, and any picture the page newly shows. */
+async function withDrawings(request: TurnRequest, candidate: Candidate, asked: readonly DrawAsk[], early: Promise<Drawings> | undefined, kept: readonly Art[], style: Style): Promise<Candidate> {
+  const wanted = artWanted(candidate.html), wish = (what: string) => asked.find((a) => a.what === what)?.wish;
+  if (early || asked.length > 0 || wanted.some((id) => !kept.some((a) => a.id === id))) request.emit(PROGRESS.drawing);
+  const made = (await early) ?? { art: [] };
+  check(request.signal);
+  const was = request.draft.app, about = subjectOf(request, candidate.header, was ? storedBrief(was) : undefined, style);
+  // An icon the Agent drew for this app in a chat came with the draft.
+  let icon = made.icon ?? (was ? undefined : request.draft.drawn);
+  if (asked.some((a) => a.what === "icon")) {
+    const drawn = await orNull(drawIcon(request.model, { ...about, wish: wish("icon"), ...(was?.header.drawn ? { was: was.header.drawn } : {}) }, request.signal));
+    if (drawn) icon = drawn;
+  }
+  const art = [...made.art];
+  for (const id of wanted) {
+    const old = kept.find((a) => a.id === id);
+    if (art.some((a) => a.id === id) || (old && !asked.some((a) => a.what === id))) continue;
+    const drawn = await orNull(drawPicture(request.model, { ...about, id, wish: wish(id), ...(old ? { was: old.shapes } : {}) }, about.accent, request.signal));
+    if (drawn) art.push(drawn);
+  }
+  check(request.signal);
+  return { ...candidate, html: applyArt(candidate.html, [...art, ...kept]), header: icon ? { ...candidate.header, drawn: icon } : candidate.header };
+}
+
+/** What the app is made from, cut to a third for a model with a small memory, which needs the room for the app itself. */
+function materialFor(request: TurnRequest): string | undefined {
+  const m = request.material;
+  return m && isSmallMemory(request.contextWindow) && m.length > SMALL_MATERIAL ? `${m.slice(0, SMALL_MATERIAL)}\n[The rest was too long to send.]` : m;
+}
+/** What a planner or a change is told of the person's other apps: what may be read (for a change, only what its words name), and how to add to them. */
+function otherApps(request: TurnRequest): string {
+  const app = request.draft.app;
+  const reads = catalogText(request.actions, request.ask, Boolean(app), !app);
+  return [reads || watchText(app?.html), sendsText(request.sends, app?.html), showsText(request.shows, app?.html), agentSetupText(request.ask, app?.html)].filter(Boolean).join("\n\n");
+}
+
+/**
+ * The planning turn (plan first): the request worked out into a build brief, or, when the request allows it, the one
+ * question the planner needs answered first. A stop or a refusal from the host ends the turn as it would on any request;
+ * any other failure, or a reply with no plan in it, gives neither and the app is written from the request alone. A model Mini
+ * has already asked several times is not asked again: the turn ends there, and the person says when to try again.
+ */
+async function planBrief(request: TurnRequest): Promise<{ brief?: string; question?: string }> {
+  request.emit(PROGRESS.planning);
+  // One question at most, ever: an ask that already carries an answer may not be met with another.
+  const mayAsk = Boolean(request.clarify) && !request.answered;
+  try {
+    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, otherApps(request), request.background, materialFor(request));
+    const reply = await stream(request, messages, "", { limit: BRIEF_MAX_TOKENS, thinking: PLANNING_THINKING });
+    const question = mayAsk ? planQuestion(reply) : null;
+    if (question) return { question };
+    // Thinking can use up the whole reply limit and leave no plan; one retry without thinking, with room for the plan.
+    const brief = cleanBrief(reply) || cleanBrief(await stream(request, messages, "", { limit: 4000 }));
+    return brief ? { brief: clip(brief, MAX_PLAN_CHARS) } : {};
+  } catch (e) {
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted || triesMade(e)) throw e;
+    return {};
+  }
+}
+
+/**
+ * The planning turn before a large change: a short plan that fits the change into the app's brief. Bounded and skippable
+ * like `planBrief`: a failure or an empty reply gives undefined, and the change is made from the person's words alone.
+ */
+async function planChange(request: TurnRequest, brief: string): Promise<string | undefined> {
+  request.emit(PROGRESS.planningChange);
+  try {
+    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes, otherApps(request), appNow(request.draft.app?.html ?? "")), "", { limit: CHANGE_PLAN_MAX_TOKENS, thinking: PLANNING_THINKING });
+    return cleanChangePlan(reply) ?? undefined;
+  } catch (e) {
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted || triesMade(e)) throw e;
+    return undefined;
+  }
+}
+
+/**
+ * The review turn: the plan's DONE WHEN statements and the file, answered with "all hold" or with edit blocks. Gives the
+ * fixed candidate only when the edits apply cleanly and the result still passes the checks and the smoke run; anything
+ * else (nothing to check, a file too large for the budget, a failed request, edits that miss, a fix that breaks the app)
+ * gives undefined and the app stays as it was.
+ */
+async function reviewAgainstPlan(
+  request: TurnRequest,
+  candidate: Candidate,
+  plan: string,
+  notes: string[],
+  style: Style | undefined,
+  measured: readonly RepairProblem[] = [],
+): Promise<Candidate | undefined> {
+  // Measured defects are statements too: the reviewer reads the code that computes them.
+  const statements = [...doneWhen(plan), ...measured.slice(0, 3).map((p) => `This measured defect is fixed: ${p.message}`)];
+  const plain = reviewMessages(statements, candidate.html);
+  if (!plain) return undefined;
+  const messages = withTrace(plain, rulesOf(plan));
+  request.emit(PROGRESS.reviewing);
+  try {
+    const reply = await stream(request, messages, candidate.html, { limit: REVIEW_MAX_TOKENS });
+    if (reviewHolds(reply)) return undefined;
+    const parsed = parseReply(reply);
+    if (parsed.kind !== "edits") return undefined;
+    const edited = applyEdits(candidate.html, parsed.blocks);
+    if (!edited.ok) return undefined;
+    request.emit(PROGRESS.reviewFix);
+    const found: string[] = [];
+    const fixed = clean({ ...candidate, html: edited.html }, found, style);
+    if (fixed.html === candidate.html) return undefined;
+    // A fix that breaks the app, or makes the worked example fail where it passed, is not kept.
+    const after = await inspect(request, fixed);
+    if (after.errors.length > 0 || (after.review.some((p) => p.code === "try.failed") && !measured.some((p) => p.code === "try.failed"))) return undefined;
+    for (const note of found) if (!notes.includes(note)) notes.push(note);
+    return fixed;
+  } catch (e) {
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
+    return undefined;
+  }
+}
+
+/**
+ * The review prompt with the worked-example trace and the brief's RULES below it, when that still fits the budget; the
+ * plain review prompt otherwise.
+ */
+function withTrace(messages: PromptMessage[], rules: string): PromptMessage[] {
+  const last = messages[messages.length - 1];
+  if (last?.role !== "user") return messages;
+  const traced = [...messages.slice(0, -1), { ...last, content: `${last.content}\n\n${reviewTrace(rules)}` }];
+  return traced.reduce((n, m) => n + estimateTokens(m.content), 0) <= EDIT_PROMPT_TOKEN_BUDGET ? traced : messages;
+}
+
+interface StreamOptions {
+  /** The person's own writing reply: its lines are counted in the progress line and its steps are read. */
+  progress?: boolean;
+  limit?: number;
+  thinking?: Thinking;
+  /** The reply so far, `before` included, each time more of it arrives. */
+  onText?: (text: string) => void;
+  /** What a reply that is gone on with (`goOn`) already holds. Not part of what is returned. */
+  before?: string;
+  /** Why the model ended, when the host says ("length", "max_tokens": it was cut off). */
+  onStop?: (reason: string | undefined) => void;
+}
+
 /** Stream one reply, emitting progress on the person's own turn. Model errors are thrown. */
-async function stream(request: TurnRequest, messages: PromptMessage[], source: string, progress: boolean): Promise<string> {
+async function stream(
+  request: TurnRequest,
+  messages: PromptMessage[],
+  source: string,
+  { progress = false, limit = maxTokens(source), thinking = REQUEST_OPTIONS.thinking, onText, before = "", onStop }: StreamOptions = {},
+): Promise<string> {
   const { signal } = request;
   check(signal);
+  // Keep the prompt and the reply inside the context window: an overflowing prompt is cut from its start, where the
+  // system prompt sits. The estimate overestimates, so this errs on the safe side.
+  if (request.contextWindow) {
+    const prompt = estimateTokens(messages.map((m) => m.content).join("\n"));
+    limit = Math.max(MIN_REPLY_TOKENS, Math.min(limit, request.contextWindow - prompt - WINDOW_SLACK_TOKENS));
+  }
   let text = "";
-  let shown = 0;
+  let shown = before.length - (before.length % PROGRESS_EVERY_CHARS);
+  // Steps made for each build: the person's own writing reply is read for its steps as it streams.
+  const steps = progress ? request.steps : undefined;
+  const reader = steps ? stepReader() : undefined;
+  if (before) reader?.push(before);
+  let told: StepsRead | undefined;
+  const tell = (now: StepsRead) => {
+    if (!steps || (told && told.plan === now.plan && told.at === now.at && told.marked === now.marked && now.ink - told.ink < STEPS_INK_EVERY)) return;
+    told = now;
+    steps(now);
+  };
+  let quiet = false;
+  const waiting = setTimeout(() => { quiet = true; if (!signal.aborted) request.onQuiet?.(true); }, QUIET_MS);
+  const answered = () => {
+    clearTimeout(waiting);
+    if (quiet) { quiet = false; request.onQuiet?.(false); }
+  };
+  // Said when the request goes out, not at its first word: a model may take minutes to begin, and the reading and planning are over.
+  if (progress && !before) request.emit(PROGRESS.writing);
   try {
-    for await (const chunk of request.model(messages, { ...REQUEST_OPTIONS, maxTokens: maxTokens(source), signal })) {
+    for await (const chunk of request.model(messages, { ...REQUEST_OPTIONS, thinking, maxTokens: limit, signal })) {
       check(signal);
+      answered();
       if (chunk.type === "error") throw modelError(chunk.error?.code, chunk.error?.message ?? chunk.message);
+      if (chunk.type === "done") onStop?.(chunk.stopReason);
       if (chunk.type !== "text") continue;
-      if (progress && text === "" && chunk.text !== "") request.emit(PROGRESS.writing);
       text += chunk.text;
-      if (progress && text.length - shown >= PROGRESS_EVERY_CHARS) {
-        shown = text.length - (text.length % PROGRESS_EVERY_CHARS);
-        request.emit(writingLines(text.split("\n").length));
+      const all = before + text;
+      onText?.(all);
+      if (reader) tell(reader.push(chunk.text));
+      if (progress && all.length - shown >= PROGRESS_EVERY_CHARS) {
+        shown = all.length - (all.length % PROGRESS_EVERY_CHARS);
+        request.emit(writingLines(all.split("\n").length));
       }
     }
   } catch (e) {
@@ -234,9 +791,62 @@ async function stream(request: TurnRequest, messages: PromptMessage[], source: s
     const code = (e as { code?: unknown } | null)?.code;
     if (typeof code === "string" && ACCESS_CODES.has(code)) throw modelError(code, (e as Error).message);
     throw e;
+  } finally {
+    answered();
   }
   check(signal);
+  // The last of the ink, so the press ends on what was really written.
+  if (reader && steps && told?.ink !== reader.read().ink) {
+    told = reader.read();
+    steps(told);
+  }
   return text;
+}
+
+/** Whether a reply stops before its end: by its own text, or because the host says the model ran out of room. */
+function wasCut(read: Interpreted, reply: string, ended: string | undefined): boolean {
+  if (!read.ok) return read.problems[0]?.code === "format.truncated";
+  // A page may hold "</html>" in its own script (a report it saves), so a cut-off one can look whole.
+  return ended !== undefined && CUT_REASONS.has(ended) && !/(?:<\/html>|>{5,9} ?REPLACE)\s*(?:```\s*)?$/i.test(reply);
+}
+
+/**
+ * Go on with a reply that was cut off, from where it stopped, at most `MAX_CONTINUATIONS` times. Gives the whole reply and what
+ * it reads as, or undefined when it could not be finished: no room for the rest (the prompt's budget, the model's window, the
+ * most an app may hold), or still no end. The caller then does what it did before there was this: ask for a shorter file.
+ */
+async function goOn(
+  request: TurnRequest,
+  sent: readonly PromptMessage[],
+  cut: string,
+  source: string,
+  onText: ((text: string) => void) | undefined,
+  readAs: (reply: string) => Interpreted,
+): Promise<{ reply: string; read: Interpreted } | undefined> {
+  let reply = cut;
+  for (let round = 0; round < MAX_CONTINUATIONS; round += 1) {
+    const room = sourceLimit(request.contextWindow) - bytes(documentOf(reply));
+    const messages = room >= MIN_CONTINUE_BYTES ? continueMessages(sent, reply, room) : null;
+    if (!messages) return undefined;
+    const prompt = messages.reduce((n, m) => n + estimateTokens(m.content), 0);
+    if (request.contextWindow && request.contextWindow - prompt - WINDOW_SLACK_TOKENS < MIN_REPLY_TOKENS) return undefined;
+    // Room for what the file may still hold and no more, so a model that never ends is stopped soon.
+    const limit = Math.min(maxTokens(source), Math.max(MIN_REPLY_TOKENS, Math.ceil((room / 3) * 1.3)));
+    let ended: string | undefined;
+    const more = await stream(request, messages, source, { progress: true, limit, onText, before: reply, onStop: (reason) => { ended = reason; } });
+    const joined = joinReply(reply, more);
+    if (joined === null) return undefined;
+    reply = joined;
+    const read = readAs(reply);
+    if (!wasCut(read, reply, ended)) return { reply, read };
+  }
+  return undefined;
+}
+
+/** `messages` with `ask` added under the last message the person sent (Steps made for each build). */
+function withAsk(messages: PromptMessage[], ask: string): PromptMessage[] {
+  const last = messages.map((m) => m.role).lastIndexOf("user");
+  return messages.map((m, i) => (i === last ? { ...m, content: `${m.content}\n\n${ask}` } : m));
 }
 
 function modelError(code: string | undefined, message: string | undefined): Error {
@@ -248,21 +858,39 @@ function check(signal: AbortSignal): void {
   if (signal.aborted) throw new Stopped();
 }
 
-/** Turn a reply into a candidate. With a `base`, edit blocks apply to it; a whole document may still win (§1.3). */
-function interpret(reply: string, base: Base | undefined): Interpreted {
+/**
+ * Turn a reply into a candidate. With a `base`, edit blocks apply to it; a whole document may still win (§1.3). With `strip`,
+ * the reply's step lines (core/planSteps.ts) are taken out first.
+ */
+function interpret(raw: string, base: Base | undefined, leave: ReadonlySet<string> = NOTHING_LEFT, leftOut: string[] = [], strip = false): Interpreted {
+  const reply = strip ? stripSteps(raw) : raw;
   const whole = base ? preferFullDocument(base.html, reply) : null;
   const parsed = parseReply(whole ?? reply);
+  // A change keeps the app's name and icon unless the reply says so in as many words, whatever a whole new file's header holds. A new
+  // description comes on a line of its own too, or in that header.
+  const lines = base ? namingLines(reply) : undefined;
+  const renamed = (header: AppHeader): AppHeader =>
+    base ? { ...header, name: lines?.name ?? base.header.name, icon: lines?.icon ?? base.header.icon, ...(lines?.description ? { description: lines.description } : {}) } : header;
+  // Watch it work: the edits the person said to leave out are dropped before any is applied.
+  if (parsed.kind === "edits" && leave.size > 0) {
+    const kept = parsed.blocks.filter((b) => !leave.has(b.search));
+    for (const b of parsed.blocks) if (leave.has(b.search) && !leftOut.includes(b.search)) leftOut.push(b.search);
+    if (kept.length === 0) return { ok: false, problems: [], allLeft: true };
+    parsed.blocks = kept;
+  }
   switch (parsed.kind) {
     case "full":
-      return { ok: true, candidate: { html: parsed.html, header: parsed.header, say: parsed.say, fixes: parsed.fixes } };
+      return { ok: true, candidate: { html: parsed.html, header: renamed(parsed.header), say: parsed.say, fixes: parsed.fixes, useProblems: parsed.useProblems ?? [], ...(lines?.icon !== undefined ? { symbol: lines.icon } : {}) } };
     case "edits": {
       if (!base) return { ok: false, problems: [{ code: "format.no-html", message: "The reply changed an app that does not exist yet." }] };
       const result = applyEdits(base.html, parsed.blocks);
-      if (result.ok) return { ok: true, candidate: { html: result.html, header: base.header, say: parsed.say, fixes: [] } };
+      // An `@@USES` line replaces the list; without one the app keeps what it declared.
+      const header = renamed(parsed.uses ? withUses(base.header, parsed.uses) : base.header);
+      if (result.ok) return { ok: true, candidate: { html: result.html, header, say: parsed.say, fixes: [], useProblems: parsed.useProblems ?? [], ...(parsed.draws ? { draws: parsed.draws } : {}), ...(lines?.icon !== undefined ? { symbol: lines.icon } : {}) } };
       return {
         ok: false,
         problems: result.failures.map(missProblem),
-        retry: { repair: { kind: "edit-miss", failures: result.failures }, base: { header: base.header, html: result.partial } },
+        retry: { repair: { kind: "edit-miss", failures: result.failures }, base: { header: renamed(base.header), html: result.partial } },
       };
     }
     case "error": {
@@ -273,6 +901,17 @@ function interpret(reply: string, base: Base | undefined): Interpreted {
   }
 }
 
+/** What a change did to the app's name and icon, or undefined when it left both. A new symbol replaces one the person had chosen; their colour stays. */
+function newNaming(draft: Draft, was: AppHeader, now: AppHeader, symbol: string | undefined): Turn["naming"] {
+  // A new drawing of the icon takes the place of a symbol or a colour chosen before; a symbol asked for by name takes a drawing's.
+  const redrawn = now.drawn !== was.drawn, overDrawing = symbol !== undefined && faceOf(draft).drawn !== undefined && !redrawn;
+  if (now.name === was.name && now.icon === was.icon && !(redrawn && draft.icon) && !overDrawing) return undefined;
+  const from = namingOf(draft);
+  const icon = redrawn ? undefined : now.icon === was.icon && !overDrawing ? draft.icon
+    : { ...(draft.icon?.colour ? { colour: draft.icon.colour } : {}), ...(draft.icon?.glyph !== undefined || overDrawing ? { glyph: now.icon } : {}) };
+  return { from, to: { name: now.name, ...(icon ? { icon } : {}) } };
+}
+
 function missProblem(miss: EditFailure): RepairProblem {
   const which = `Edit ${miss.block + 1}`;
   return miss.code === "ambiguous"
@@ -280,23 +919,94 @@ function missProblem(miss: EditFailure): RepairProblem {
     : { code: "edit.not-found", message: `${which} did not match the app.` };
 }
 
-/** Sanitise a candidate (§1.5) and keep the notes for the person. */
-function clean(candidate: Candidate, notes: string[]): Candidate {
-  const result = sanitize(candidate.html);
+/** `header` with `uses` as its declared list; the field is left out when the list is empty. */
+function withUses(header: AppHeader, uses: readonly AppUse[]): AppHeader {
+  const { uses: _old, ...rest } = header;
+  return uses.length > 0 ? { ...rest, uses: [...uses] } : rest;
+}
+
+/**
+ * Put the code-written style element in place, then sanitise (§1.5) and keep the notes for the person. Any style element
+ * the model wrote is replaced, so its four values are always code's. A turn without a style (an app made before styles)
+ * writes none.
+ */
+function clean(candidate: Candidate, notes: string[], style?: Style): Candidate {
+  const result = sanitize(style ? applyStyle(candidate.html, style) : candidate.html);
   for (const note of result.notes) if (!notes.includes(note)) notes.push(note);
   return { ...candidate, html: result.html };
 }
 
-/** Errors from the checks (§1.6) and the smoke run (§1.10). Warnings never start a repair. */
+/** What the checks and the smoke run found: errors start a repair, polish findings (warnings) may start a polish turn. */
+interface Inspection {
+  errors: RepairProblem[];
+  polish: RepairProblem[];
+  /** Warnings for the review turn (`REVIEW_CODES`). */
+  review: RepairProblem[];
+}
+
+/** The brief's worked example of each new app's turn, run by the smoke run on every candidate's first launch. */
+const triesOf = new WeakMap<TurnRequest, readonly TryStep[]>();
+
+/**
+ * What each candidate was found to have. A candidate is never changed once made, so the polish step reuses the inspection
+ * the repair loop or the review already made of it instead of running the smoke run (up to three passes) again.
+ */
+const inspected = new WeakMap<Candidate, Inspection>();
+
+/** The checks (§1.6) and, when they pass, the smoke run (§1.10). */
+async function inspect(request: TurnRequest, candidate: Candidate): Promise<Inspection> {
+  const known = inspected.get(candidate);
+  if (known) return known;
+  const found = await inspectOnce(request, candidate);
+  inspected.set(candidate, found);
+  return found;
+}
+
+async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<Inspection> {
+  const checked = checkApp(candidate.html, candidate.header, candidate.fixes, sourceLimit(request.contextWindow));
+  const errors: RepairProblem[] = checked.filter((problem) => problem.severity === "error").map(({ severity: _severity, ...problem }) => problem);
+  errors.push(...useProblems(candidate.html, request.actions, request.draft.app?.html));
+  errors.push(...sendProblems(candidate.html, request.sends, request.draft.app?.html));
+  errors.push(...showProblems(candidate.html, request.shows, request.draft.app?.html));
+  errors.push(...checkUses(candidate.html, candidate.header.uses, candidate.useProblems));
+  const warnings = (keep: (code: string) => boolean) =>
+    checked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);
+  const polish = warnings((code) => code in POLISH_WEIGHTS);
+  const review = warnings((code) => REVIEW_CODES.has(code));
+  if (errors.length > 0 || !request.smoke) return { errors, polish, review };
+  check(request.signal);
+  const disarm = armTries(candidate.html, triesOf.get(request) ?? []);
+  let smoked: readonly SmokeProblem[];
+  try {
+    smoked = await request.smoke(candidate.html, request.signal);
+  } finally {
+    disarm();
+  }
+  check(request.signal);
+  const warned = (keep: (code: string) => boolean) =>
+    smoked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);
+  return {
+    errors: smoked.filter((problem) => problem.severity !== "warn").map(({ severity: _severity, ...problem }) => problem),
+    polish: [...polish, ...warned((code) => code in POLISH_WEIGHTS)],
+    review: [...review, ...warned((code) => REVIEW_CODES.has(code))],
+  };
+}
+
+/** The parts of an app a polish turn may not change: its scripts, its style element, its header and its ids. */
+function sameCore(before: Candidate, after: Candidate): boolean {
+  const scripts = (html: string) => [...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi)].map((m) => m[0]).join("\n");
+  const ids = (html: string) => [...html.matchAll(/\sid\s*=\s*["']([^"']*)["']/gi)].map((m) => m[1]).sort().join(" ");
+  return (
+    scripts(before.html) === scripts(after.html) &&
+    JSON.stringify(readStyle(before.html)) === JSON.stringify(readStyle(after.html)) &&
+    ids(before.html) === ids(after.html) &&
+    JSON.stringify(before.header) === JSON.stringify(after.header)
+  );
+}
+
+/** Errors from the checks and the smoke run. Warnings never start a repair. */
 async function findProblems(request: TurnRequest, candidate: Candidate): Promise<RepairProblem[]> {
-  const found: RepairProblem[] = checkApp(candidate.html, candidate.header, candidate.fixes)
-    .filter((problem) => problem.severity === "error")
-    .map(({ severity: _severity, ...problem }) => problem);
-  if (found.length > 0 || !request.smoke) return found;
-  check(request.signal);
-  const smoked = await request.smoke(candidate.html, request.signal);
-  check(request.signal);
-  return smoked.filter((problem) => problem.severity !== "warn").map(({ severity: _severity, ...problem }) => problem);
+  return (await inspect(request, candidate)).errors;
 }
 
 const bytes = (text: string): number => new TextEncoder().encode(text).length;

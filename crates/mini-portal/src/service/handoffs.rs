@@ -126,7 +126,7 @@ fn refusal(code: ErrorCode, reason: &str, message: &str) -> MiniError {
 }
 
 /// Audits a refusal as `handoff.refuse` and hands it back for the HTTP layer to answer with.
-fn refuse(tx: &mut dyn Tx, org_id: &str, user: &User, target: (&str, &str), attempt: &str, err: MiniError) -> Outcome {
+fn refuse(tx: &mut Tx<'_>, org_id: &str, user: &User, target: (&str, &str), attempt: &str, err: MiniError) -> Outcome {
     let reason = err.detail.as_ref().and_then(|d| d.get("reason")).cloned().unwrap_or(Value::Null);
     audit(tx, Some(org_id), Some(user), "handoff.refuse", target.0, target.1, json!({"attempt": attempt, "reason": reason}))?;
     Ok(Err(err))
@@ -240,7 +240,7 @@ fn clean_summary(raw: Value) -> MiniResult<CleanSummary> {
 }
 
 /// The caller's role in the project, when they are an active member of the org.
-fn project_role(tx: &mut dyn Tx, org_id: &str, project_id: &str, user_id: &str) -> MiniResult<Option<ProjectRole>> {
+fn project_role(tx: &mut Tx<'_>, org_id: &str, project_id: &str, user_id: &str) -> MiniResult<Option<ProjectRole>> {
     if !tx.org_member(org_id, user_id)?.is_some_and(|m| m.status == MemberStatus::Active) {
         return Ok(None);
     }
@@ -253,7 +253,7 @@ fn can_run(role: Option<ProjectRole>) -> bool {
 }
 
 /// May `user` open snapshot `id` of `org_id` under the snapshots' own rules (an `org` snapshot, live, in scope)?
-fn can_open(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str) -> MiniResult<bool> {
+fn can_open(tx: &mut Tx<'_>, user: &User, org_id: &str, id: &str) -> MiniResult<bool> {
     if !tx.snapshot_by_id(id)?.is_some_and(|s| s.org_id == org_id) {
         return Ok(false);
     }
@@ -277,7 +277,19 @@ fn effective_status(h: &HandoffRow, now: i64) -> HandoffStatus {
 }
 
 /// The handoff as `viewer` may see it: evidence they cannot open is listed by id only, marked `accessible: false`.
-fn view(tx: &mut dyn Tx, viewer: &User, h: &HandoffRow, now: i64) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, viewer: &User, h: &HandoffRow, now: i64) -> MiniResult<Value> {
+    if !in_project(tx, viewer, h) {
+        // The answer to a decline or withdrawal by someone no longer in the project: where the offer stands, in the usual
+        // shape, without what the project's people wrote.
+        return Ok(json!({
+            "id": h.id, "orgId": h.org_id, "projectId": h.project_id, "runId": h.run_id,
+            "from": user_brief(tx, &h.from_user_id)?, "to": user_brief(tx, &h.to_user_id)?,
+            "status": effective_status(h, now), "version": h.version,
+            "task": "", "note": "", "completedSteps": [], "evidence": [], "decision": {"question": "", "options": []},
+            "nextSteps": [], "localOnlySteps": [], "choice": null, "continueStep": null, "reason": null,
+            "createdAt": h.created_at, "expiresAt": h.expires_at, "decidedAt": h.decided_at, "decidedBy": null,
+        }));
+    }
     let mut evidence = Vec::new();
     for id in evidence_ids(h) {
         if can_open(tx, viewer, &h.org_id, &id)? {
@@ -309,7 +321,7 @@ fn view(tx: &mut dyn Tx, viewer: &User, h: &HandoffRow, now: i64) -> MiniResult<
 }
 
 /// Marks every open offer past its expiry `expired` and audits each as a system action; returns how many.
-pub fn expire_due(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
+pub fn expire_due(tx: &mut Tx<'_>, now: i64) -> MiniResult<usize> {
     let expired = tx.expire_handoffs(now)?;
     for h in &expired {
         audit(tx, Some(&h.org_id), None, "handoff.expire", "handoff", &h.id, json!({"runId": h.run_id}))?;
@@ -318,7 +330,7 @@ pub fn expire_due(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
 }
 
 /// `POST /orgs/{org}/handoffs`: the run's owner offers it to one project teammate.
-pub fn offer(tx: &mut dyn Tx, user: &User, org_key: &str, input: OfferIn) -> Outcome {
+pub fn offer(tx: &mut Tx<'_>, user: &User, org_key: &str, input: OfferIn) -> Outcome {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let run_id = clean_id(&input.run_id, "The run id")?;
@@ -346,14 +358,14 @@ pub fn offer(tx: &mut dyn Tx, user: &User, org_key: &str, input: OfferIn) -> Out
     }
     for id in &summary.evidence {
         if !can_open(tx, user, &org.id, id)? {
-            let e = MiniError::forbidden("Evidence must be organization snapshots you can open.")
+            let e = MiniError::forbidden("Evidence must be organisation snapshots you can open.")
                 .with_detail(json!({"reason": "evidence_not_accessible", "snapshotIds": [id]}));
             return refuse(tx, &org.id, user, target, "offer", e);
         }
     }
     let now = now_ms();
     expire_due(tx, now)?;
-    let live = |tx: &mut dyn Tx, e: MiniError| refuse(tx, &org.id, user, target, "offer", e);
+    let live = |tx: &mut Tx<'_>, e: MiniError| refuse(tx, &org.id, user, target, "offer", e);
     let duplicate = || refusal(ErrorCode::Conflict, "duplicate_offer", "This run already has an open offer or has been handed over.");
     if tx.open_handoff_for_run(&user.id, &run_id)?.is_some() {
         return live(tx, duplicate());
@@ -392,36 +404,50 @@ pub fn offer(tx: &mut dyn Tx, user: &User, org_key: &str, input: OfferIn) -> Out
 }
 
 /// `GET /orgs/{org}/handoffs`: the caller's offers, sent and received, newest first.
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let now = now_ms();
     let mut sent = Vec::new();
     for h in tx.handoffs_sent(&org.id, &user.id)? {
-        sent.push(view(tx, user, &h, now)?);
+        if in_project(tx, user, &h) {
+            sent.push(view(tx, user, &h, now)?);
+        }
     }
     let mut received = Vec::new();
     for h in tx.handoffs_received(&org.id, &user.id)? {
-        received.push(view(tx, user, &h, now)?);
+        if in_project(tx, user, &h) {
+            received.push(view(tx, user, &h, now)?);
+        }
     }
     Ok(json!({"sent": sent, "received": received}))
 }
 
-/// The handoff `id` of the org, when `user` is one of its two people (anyone else: not found).
-fn find_for(tx: &mut dyn Tx, user: &User, org_id: &str, id: &str) -> MiniResult<HandoffRow> {
+/// Whether `user` can open the project the handoff is about, as things stand now.
+fn in_project(tx: &mut Tx<'_>, user: &User, h: &HandoffRow) -> bool {
+    perm::can(tx, user, Perm::ViewProject, &Target::Project(h.project_id.clone())).unwrap_or(false)
+}
+
+/// The handoff `id` of the org, when `user` is one of its two people and an active member (anyone else: not found).
+fn find_for(tx: &mut Tx<'_>, user: &User, org_id: &str, id: &str) -> MiniResult<HandoffRow> {
+    let member = perm::can(tx, user, Perm::ReadOrg, &Target::Org(org_id.to_string()))?;
     tx.handoff_by_id(id)?
+        .filter(|_| member)
         .filter(|h| h.org_id == org_id && (h.from_user_id == user.id || h.to_user_id == user.id))
         .ok_or_else(|| MiniError::not_found("Handoff not found."))
 }
 
 /// `GET /orgs/{org}/handoffs/{id}`: the offer as the caller may see it.
-pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let h = find_for(tx, user, &org.id, id)?;
+    if !in_project(tx, user, &h) {
+        return Err(MiniError::not_found("Handoff not found."));
+    }
     Ok(json!({"handoff": view(tx, user, &h, now_ms())?}))
 }
 
-fn accepted_for_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<HandoffRow> {
+fn accepted_for_continuation(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<HandoffRow> {
     let org = find_org(tx, org_key)?;
     let missing = || MiniError::not_found("This handoff is not available to continue.");
     let h = tx.handoff_by_id(id)?
@@ -453,14 +479,14 @@ fn missing_closed_attempt() -> MiniError {
 }
 
 /// Check an exact closure without replaying a write or returning a dispatch receipt.
-pub fn read_closed_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, successor: &str) -> MiniResult<Value> {
+pub fn read_closed_continuation(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, successor: &str) -> MiniResult<Value> {
     let h = accepted_for_continuation(tx, user, org_key, id)?;
     let row = tx.closed_handoff_attempt(&h.id, Some(successor))?.ok_or_else(missing_closed_attempt)?;
     Ok(json!({"closedAttempt": closed_attempt(&row)}))
 }
 
 /// Recipient-only preview. Viewing an offer cannot reserve or start a successor.
-pub fn continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn continuation(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let h = accepted_for_continuation(tx, user, org_key, id)?;
     let prepared = tx.handoff_preparation(id)?.as_ref().map(preparation);
     let closed = tx.closed_handoff_attempt(&h.id, None)?.as_ref().map(closed_attempt);
@@ -495,7 +521,7 @@ pub struct CancelContinuationIn {
 }
 
 /// Explicit recipient preparation, stored atomically. No tools, model calls, or dispatch are authorized here.
-pub fn prepare_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: PrepareContinuationIn) -> MiniResult<Value> {
+pub fn prepare_continuation(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: PrepareContinuationIn) -> MiniResult<Value> {
     let h = accepted_for_continuation(tx, user, org_key, id)?;
     if let Some(e) = via_refusal(input.via.as_deref()) { return Err(e); }
     if input.version != h.version { return Err(stale(&h)); }
@@ -506,7 +532,7 @@ pub fn prepare_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &st
     }
     if let Some(previous) = tx.handoff_preparation_by_request(id, &key)? {
         if previous.canceled_at.is_some() {
-            return Err(refusal(ErrorCode::Conflict, "preparation_canceled", "This preparation was canceled."));
+            return Err(refusal(ErrorCode::Conflict, "preparation_canceled", "This preparation was cancelled."));
         }
         if previous.instruction != instruction {
             return Err(refusal(ErrorCode::Conflict, "preparation_changed", "This request already names a different reviewed step."));
@@ -530,7 +556,7 @@ pub fn prepare_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &st
 }
 
 /// Cancel only the exact inert preparation the recipient saw. This is not an undo of any Agent run.
-pub fn cancel_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: CancelContinuationIn) -> MiniResult<Value> {
+pub fn cancel_continuation(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: CancelContinuationIn) -> MiniResult<Value> {
     let h = accepted_for_continuation(tx, user, org_key, id)?;
     if let Some(e) = via_refusal(input.via.as_deref()) { return Err(e); }
     if input.version != h.version { return Err(stale(&h)); }
@@ -561,7 +587,7 @@ pub struct FinishContinuationIn {
 }
 
 /// Explicitly close a previously started but unconfirmed attempt. It is not a cancellation or proof that the model did not run.
-pub fn close_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: CancelContinuationIn) -> MiniResult<Value> {
+pub fn close_continuation(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: CancelContinuationIn) -> MiniResult<Value> {
     let h = accepted_for_continuation(tx, user, org_key, id)?;
     if let Some(e) = via_refusal(input.via.as_deref()) { return Err(e); }
     if input.version != h.version { return Err(stale(&h)); }
@@ -575,7 +601,7 @@ pub fn close_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str,
 }
 
 /// A one-use receipt, never returned from a read or replay. A lost receipt cannot trigger a second start.
-pub fn start_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: StartContinuationIn) -> MiniResult<Value> {
+pub fn start_continuation(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: StartContinuationIn) -> MiniResult<Value> {
     let h = accepted_for_continuation(tx, user, org_key, id)?;
     if let Some(e) = via_refusal(input.via.as_deref()) { return Err(e); }
     if input.version != h.version { return Err(stale(&h)); }
@@ -591,7 +617,7 @@ pub fn start_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str,
 }
 
 /// Save a confirmed text-only result. An absent result remains uncertain; it never frees the claim.
-pub fn finish_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: FinishContinuationIn) -> MiniResult<Value> {
+pub fn finish_continuation(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: FinishContinuationIn) -> MiniResult<Value> {
     let h = accepted_for_continuation(tx, user, org_key, id)?;
     if let Some(e) = via_refusal(input.via.as_deref()) { return Err(e); }
     if input.version != h.version { return Err(stale(&h)); }
@@ -610,7 +636,7 @@ pub fn finish_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str
 }
 
 /// `POST /orgs/{org}/handoffs/{id}/accept`: the teammate takes the run over.
-pub fn accept(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: AcceptIn) -> Outcome {
+pub fn accept(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: AcceptIn) -> Outcome {
     let choice = clean_opt(input.choice.as_deref(), 1000, "The choice")?;
     let step = clean_opt(input.continue_step.as_deref(), 120, "The step")?;
     let close = Closing { version: input.version, via: input.via, reason: None, choice, step };
@@ -618,13 +644,13 @@ pub fn accept(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Acce
 }
 
 /// `POST /orgs/{org}/handoffs/{id}/decline`: the teammate turns the offer down.
-pub fn decline(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: CloseIn) -> Outcome {
+pub fn decline(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: CloseIn) -> Outcome {
     let reason = clean_opt(input.reason.as_deref(), 1000, "The reason")?;
     transition(tx, user, org_key, id, Act::Decline, Closing { version: input.version, via: input.via, reason, choice: None, step: None })
 }
 
 /// `POST /orgs/{org}/handoffs/{id}/withdraw`: the owner takes the offer back.
-pub fn withdraw(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: CloseIn) -> Outcome {
+pub fn withdraw(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: CloseIn) -> Outcome {
     let reason = clean_opt(input.reason.as_deref(), 1000, "The reason")?;
     transition(tx, user, org_key, id, Act::Withdraw, Closing { version: input.version, via: input.via, reason, choice: None, step: None })
 }
@@ -643,7 +669,7 @@ fn stale(h: &HandoffRow) -> MiniError {
 }
 
 /// Checks the teammate may take the run now and that their answer fits the offer.
-fn accept_refusal(tx: &mut dyn Tx, user: &User, h: &HandoffRow, c: &Closing) -> MiniResult<Option<MiniError>> {
+fn accept_refusal(tx: &mut Tx<'_>, user: &User, h: &HandoffRow, c: &Closing) -> MiniResult<Option<MiniError>> {
     if !can_run(project_role(tx, &h.org_id, &h.project_id, &user.id)?) {
         return Ok(Some(refusal(ErrorCode::Forbidden, "not_teammate", "You are no longer a member or manager of this project.")));
     }
@@ -685,7 +711,7 @@ fn accept_refusal(tx: &mut dyn Tx, user: &User, h: &HandoffRow, c: &Closing) -> 
     Ok(None)
 }
 
-fn transition(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, act: Act, c: Closing) -> Outcome {
+fn transition(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, act: Act, c: Closing) -> Outcome {
     let org = find_org(tx, org_key)?;
     let now = now_ms();
     expire_due(tx, now)?;

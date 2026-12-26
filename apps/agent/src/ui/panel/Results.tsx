@@ -4,30 +4,37 @@
 import { Icon } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { agentsLaunchParams } from "../../core/launch";
+import { PROJECT_ROLE } from "../../core/project-ask";
+import { shownSources, sourceName } from "../../core/sources";
 import type { Run, Source } from "../../core/types";
 import { AgentFaceStack } from "../agents/AgentFace";
-import { familyCounts, familyLine, flatFamily } from "../agents/family";
+import { type AgentNode, familyCounts, familyLine, flatFamily } from "../agents/family";
 import { useFamily } from "../agents/view";
 import type { Controller, UiState } from "../controller";
+import { MadeChips, useMade, useMadeInList } from "../MadeRow";
 import { openRun, openView } from "../parts";
 
 /** How many names a card spells out before it counts the rest. */
 export const RESULT_NAMES = 3;
 
-/** A step keeps its proposed diff even if the write never happened or its outcome is not known. */
-export function changedFiles(run: Pick<Run, "steps" | "files" | "dryRun">): string[] {
+/**
+ * A step keeps its proposed diff even if the write never happened or its outcome is not known. `opened`: ids of things that have a
+ * chip of their own (MadeRow.tsx), so a note is not counted as a changed file as well.
+ */
+export function changedFiles(run: Pick<Run, "steps" | "files" | "dryRun">, opened: ReadonlySet<string> = new Set()): string[] {
   if (run.dryRun) return [];
   const out = new Set<string>();
   const unconfirmed = new Set<string>();
   for (const step of run.steps) {
     const path = step.diff?.path;
-    if (!path) continue;
-    if (step.status === "ok" && !step.simulated && !step.blocked && !step.unsettled) out.add(path);
+    if (!path || opened.has(path.replace(/^notes\//, ""))) continue;
+    if (step.status === "ok" && !step.simulated && !step.blocked && !step.unsettled && step.check?.state !== "nothing") out.add(path);
     else unconfirmed.add(path);
   }
   for (const file of run.files ?? []) {
     // A path-only record can accompany the same unconfirmed step; it does not add evidence that the write took effect.
     if (file.path && unconfirmed.has(file.path)) continue;
+    if (!file.path && file.id && opened.has(file.id)) continue;
     const name = file.path ?? file.title;
     if (name) out.add(name);
   }
@@ -41,6 +48,7 @@ export const fileName = (path: string): string => path.split(/[\\/]/).filter(Boo
 export function sourceHosts(sources: readonly Source[]): string[] {
   const out = new Set<string>();
   for (const src of sources) {
+    if (!src.url) continue;
     try {
       out.add(new URL(src.url).hostname.replace(/^www\./, ""));
     } catch {
@@ -69,7 +77,7 @@ function Card({ kind, lead, title, sub, hint, tip, onOpen }: { kind: string; lea
       <span class="pn-card-t num">{title}</span>
       <span class="pn-card-s">{sub}</span>
       <span class="visually-hidden">. {hint}</span>
-      <Icon name="right" size={9} />
+      <Icon name="right" size={12} />
     </button>
   );
 }
@@ -77,23 +85,31 @@ function Card({ kind, lead, title, sub, hint, tip, onOpen }: { kind: string; lea
 /**
  * The outcome of an ended run: its files and sources, which open the run inspector, where the diffs and links are.
  * Sources are counted as the sites the card names (one site may have been cited more than once), so the number and the
- * list agree. Nothing is drawn for a run that left none of these, nor for one still going. Its sub-agents are not a
- * card: they are one quiet line in the reply (`AgentsUsed`).
+ * list agree. What it made in an app is a row of chips over them, each opening that thing. Nothing is drawn for a run that
+ * left none of these, nor for one still going. Its sub-agents are not a card: they are one quiet line in the reply (`AgentsUsed`).
  */
 export function ResultCards({ c, run }: { c: Controller; run: Run }) {
+  const all = useMade(c, run, runEnded(run)), inList = useMadeInList(c, run);
   if (!runEnded(run)) return null;
-  const files = changedFiles(run);
-  const hosts = sourceHosts(run.sources ?? []);
-  if (!files.length && !hosts.length) return null;
+  const files = changedFiles(run, new Set(all.filter((t) => !t.key.startsWith("file:")).map((t) => t.ref)));
+  // A file the card below names is not a chip as well, nor is what a list of changes has on a line of its own.
+  const made = all.filter((t) => !files.includes(t.ref) && !inList.has(t.key));
+  // What was read, not every link that came past: the same list the answer's chips start with.
+  const read = shownSources(run).read;
+  const docs = read.filter((s) => s.ref).map(sourceName);
+  const hosts = [...sourceHosts(read), ...docs];
+  if (!files.length && (!hosts.length || run.askedIn) && !made.length) return null;
   const inspect = () => openRun(c, run.id);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named set of presses in the transcript, not a form's fieldset
     <div class="pn-results" role="group" aria-label="What this run left">
+      <MadeChips things={made} c={c} />
       {files.length > 0 && (
-        <Card kind="files" lead={<Icon name="file" size={13} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="Open the run inspector" onOpen={inspect} />
+        <Card kind="files" lead={<Icon name="file" size={14} />} title={`${count(files.length, "file")} changed`} sub={someOf(files.map(fileName))} tip={files.join("\n")} hint="See the steps" onOpen={inspect} />
       )}
-      {hosts.length > 0 && (
-        <Card kind="sources" lead={<Icon name="book" size={13} />} title={`${count(hosts.length, "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="Open the run inspector" onOpen={inspect} />
+      {/* An answer about sources a person gathered names each of them under it, as something to open (PutBack.tsx). */}
+      {hosts.length > 0 && !run.askedIn && (
+        <Card kind="sources" lead={<Icon name="book" size={14} />} title={`${count(hosts.length, docs.length ? "source" : "site")} cited`} sub={someOf(hosts)} tip={hosts.join("\n")} hint="See the steps" onOpen={inspect} />
       )}
     </div>
   );
@@ -101,8 +117,15 @@ export function ResultCards({ c, run }: { c: Controller; run: Run }) {
 
 /** "1 sub-agent · 1 done": how many helped and how they stand, in the words of the Agents list (`familyLine`). */
 export function agentsUsedLine(n: number, counts: string): string {
-  const head = count(n, "sub-agent");
+  const head = count(n, "helper");
   return counts ? `${head} · ${counts}` : head;
+}
+
+/** "Asked Budget" when all that helped were other projects answering (labs.projects) and all are done; else undefined. */
+export function askedProjectsLine(agents: readonly Pick<AgentNode, "role" | "state">[]): string | undefined {
+  if (!agents.every((a) => a.role?.startsWith(PROJECT_ROLE) && a.state === "done")) return undefined;
+  const names = [...new Set(agents.map((a) => a.role?.slice(PROJECT_ROLE.length) ?? ""))];
+  return names.length > 1 ? `Asked ${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : `Asked ${names[0]}`;
 }
 
 /**
@@ -117,14 +140,14 @@ export function AgentsUsed({ c, s, run }: { c: Controller; s: UiState; run: Run 
   if (!runEnded(run)) return null;
   const agents = flatFamily(tree);
   if (!agents.length) return null;
-  const text = agentsUsedLine(agents.length, familyLine(familyCounts(tree)));
+  const text = askedProjectsLine(agents) ?? agentsUsedLine(agents.length, familyLine(familyCounts(tree)));
   const full = () => openView(c, { view: "main", slot: "full-page", params: agentsLaunchParams(run.conversationId, run.id) });
   return (
     <button type="button" class="pn-agents" onClick={full}>
       <span class="pn-agents-lead" aria-hidden="true"><AgentFaceStack s={s} agents={agents} size="xs" /></span>
       <span class="pn-agents-t">{text}</span>
       <span class="visually-hidden">. Open the full Agent view</span>
-      <Icon name="right" size={9} color="var(--faint)" />
+      <Icon name="right" size={12} color="var(--faint)" />
     </button>
   );
 }

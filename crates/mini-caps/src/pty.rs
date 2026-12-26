@@ -7,6 +7,7 @@ use crate::agent_cli::{parse_patterns, UserPattern};
 use crate::agent_status::{self, Mark, Step, Tracker};
 use crate::fg_proc::{self, Foreground};
 use crate::pty_stream::{FlowClient, FlowGate, Pipe, Replay, Scrollback, FLOW_HIGH, FLOW_LOW, FLOW_STALL, FLUSH_MAX, FLUSH_WINDOW, PENDING_MAX, READ_BUF};
+use crate::repo_head::{repo_head, RepoHead};
 use crate::roots::{expand, no_base_folder, Roots};
 use crate::shell_integration::BootstrapDir;
 use crate::util::*;
@@ -18,7 +19,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc};
 
@@ -72,6 +73,10 @@ pub struct Meta {
     pub bells: u64,
     /// When output last arrived (ms since the epoch).
     pub last_output_at: i64,
+    /// When the last command the shell reported started, and when it ended (ms since the epoch). A window that opens on
+    /// a session later reads both here: the replayed marks do not say when. The end is `None` while it runs.
+    pub command_started_at: Option<i64>,
+    pub command_ended_at: Option<i64>,
     /// How many commands the shell has reported finished (OSC 133;D). A caller that typed a command compares this with
     /// the count it saw before, which tells a new finish from the previous command's leftover exit code.
     pub commands_ended: u64,
@@ -240,11 +245,16 @@ impl Meta {
         }
         if ev.command_start && !self.command_running {
             self.command_running = true;
+            self.command_started_at = Some(now);
+            self.command_ended_at = None;
             changed = true;
         }
         if let Some(code) = ev.command_end {
             self.commands_ended += 1;
             changed = true;
+            if self.command_running {
+                self.command_ended_at = Some(now);
+            }
             if self.command_running || self.last_exit_code != code {
                 self.command_running = false;
                 self.last_exit_code = code;
@@ -253,6 +263,7 @@ impl Meta {
         }
         if ev.prompt && self.command_running {
             self.command_running = false;
+            self.command_ended_at = Some(now);
             changed = true;
         }
         changed
@@ -398,6 +409,8 @@ struct Session {
     master: SharedMaster,
     /// The foreground program as last read, and when.
     foreground: Mutex<(Option<Instant>, Option<Foreground>)>,
+    /// The project its folder is in, as last read (see [`Session::repo`]).
+    repo: Arc<(Mutex<RepoLook>, Condvar)>,
     /// The detached terminal host this session lives in, if any (see [`crate::pty_host`]).
     remote: Option<RemoteHandle>,
     /// Lets go of the host's connection without ending the session (set for sessions that live in the host).
@@ -611,6 +624,7 @@ impl Session {
             killer: Mutex::new(link.killer),
             master: link.master,
             foreground: Mutex::new((None, None)),
+            repo: Arc::default(),
             remote: link.remote,
             detach: link.detach,
         };
@@ -638,6 +652,19 @@ type SharedMaster = Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>;
 
 /// How long a read of the foreground program is reused. Callers ask on every list refresh; the OS is asked at most this often.
 const FOREGROUND_TTL: Duration = Duration::from_millis(250);
+/// The same for the project a folder is in. A new folder and a command that ended are looked at at once.
+const REPO_TTL: Duration = Duration::from_secs(1);
+/// How long a list waits for that. A folder on a disk that does not answer costs a list this once, not its rows.
+const REPO_WAIT: Duration = Duration::from_millis(60);
+
+/// What was read of a session's project, and for what: the folder and how many commands had ended there.
+#[derive(Default)]
+struct RepoLook {
+    of: Option<(String, u64, Instant)>,
+    repo: Option<RepoHead>,
+    /// The folder a thread is reading about, and since when.
+    busy: Option<(String, Instant)>,
+}
 
 impl Session {
     /// The program in the terminal's foreground when it is not the shell (a prompt shows `None`), reading the OS at most
@@ -673,6 +700,47 @@ impl Session {
         fg
     }
 
+    /// The project the session's folder is in and its branch. Read when asked, on a thread of its own and at most every
+    /// [`REPO_TTL`], so nothing is read while nobody looks and `git switch` in this or another terminal is seen.
+    fn repo(&self, cwd: &str, ended: u64) -> Option<RepoHead> {
+        let (look, done) = &*self.repo;
+        let (from, mut l) = (Instant::now(), lock(look));
+        loop {
+            if l.of.as_ref().is_some_and(|(c, n, at)| c == cwd && *n == ended && at.elapsed() < REPO_TTL) {
+                break;
+            }
+            let since = match &l.busy {
+                Some((c, since)) if c == cwd => *since,
+                // Nobody reads, or the reader is stuck in a folder the shell has left.
+                _ => {
+                    let (me, folder) = (self.repo.clone(), cwd.to_string());
+                    let read = move || {
+                        let repo = repo_head(Path::new(&folder));
+                        let mut l = lock(&me.0);
+                        if l.busy.as_ref().is_some_and(|(c, _)| *c == folder) {
+                            *l = RepoLook { of: Some((folder, ended, Instant::now())), repo, busy: None };
+                            me.1.notify_all();
+                        }
+                    };
+                    if spawn_thread("pty-repo", read).is_err() {
+                        break;
+                    }
+                    let now = Instant::now();
+                    l.busy = Some((cwd.to_string(), now));
+                    now
+                }
+            };
+            let left = REPO_WAIT.saturating_sub(from.elapsed().max(since.elapsed()));
+            if left.is_zero() {
+                break;
+            }
+            l = done.wait_timeout(l, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        // What is known of another folder says nothing of this one.
+        l.of.as_ref().filter(|(c, ..)| c == cwd)?;
+        l.repo.clone()
+    }
+
     /// Subscribe under the scrollback lock, which also orders the final marker and sender drop.
     fn subscribe_output(&self) -> broadcast::Receiver<Vec<u8>> {
         match self.out.upgrade() {
@@ -683,8 +751,11 @@ impl Session {
 
     fn info(&self) -> Value {
         let (cols, rows) = *lock(&self.size);
-        let st = lock(&self.state);
         let m = lock(&self.meta).clone();
+        // The folder the shell reports now (OSC 7), else where it started; `startCwd` is always the latter.
+        let cwd = if m.cwd.is_empty() { self.cwd.clone() } else { m.cwd.clone() };
+        let repo = self.repo(&cwd, m.commands_ended).map(|r| r.to_json());
+        let st = lock(&self.state);
         let (command, agent) = {
             let mut a = lock(&self.agent);
             a.refresh(now_ms());
@@ -694,15 +765,17 @@ impl Session {
         let foreground = self.foreground().map(|f| json!({ "name": f.name, "cwd": f.cwd }));
         json!({
             "id": self.id,
-            // The folder the shell reports now (OSC 7), else where it started; `startCwd` is always the latter.
-            "cwd": if m.cwd.is_empty() { self.cwd.clone() } else { m.cwd.clone() },
+            "cwd": cwd,
             "startCwd": self.cwd,
+            "repo": repo,
             // `title` is only a name the person gave; what the shell set is `oscTitle` (a list decides which to show).
             "title": m.custom_name,
             "customName": m.custom_name,
             "oscTitle": m.title,
             "lastExitCode": m.last_exit_code,
             "commandRunning": m.command_running,
+            "commandStartedAt": m.command_started_at,
+            "commandEndedAt": m.command_ended_at,
             "commandsEnded": m.commands_ended,
             "shellIntegration": m.integrated,
             // The running command's text (shell integration names it) and the agent it started; null otherwise.
@@ -898,6 +971,19 @@ impl PtyManager {
         }
         s.push_meta();
         Ok(s.info())
+    }
+
+    /// The Claude Code run in a session, for `transcript`: the session's current folder and when the agent was
+    /// first seen. `None` when no Claude Code runs there or the folder is not known.
+    pub fn claude_run(&self, id: &str) -> MiniResult<Option<(String, i64)>> {
+        let s = self.get(id)?;
+        let started = match lock(&s.agent).session() {
+            Some(a) if a.kind.id == crate::pty_transcript::CLAUDE_ID => a.started_at,
+            _ => return Ok(None),
+        };
+        let m = lock(&s.meta);
+        let cwd = if m.cwd.is_empty() { s.cwd.clone() } else { m.cwd.clone() };
+        Ok((!cwd.is_empty()).then_some((cwd, started)))
     }
 
     /// Replace the command-line patterns the session counts as agents. They apply from the next command on.
@@ -1644,7 +1730,12 @@ pub fn find_on_path(name: &str) -> Option<String> {
         return None;
     }
     let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).map(|d| d.join(name)).find(|p| is_executable(p)).map(|p| p.to_string_lossy().into_owned())
+    // On Windows a program is `ssh.exe`, and people (and Mini's SSH profiles) write `ssh`.
+    let names = if cfg!(windows) { crate::util::program_file_names(name, std::env::var("PATHEXT").ok().as_deref()) } else { vec![name.to_string()] };
+    std::env::split_paths(&path)
+        .flat_map(|d| names.iter().map(move |n| d.join(n)))
+        .find(|p| is_executable(p))
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
 fn is_executable(p: &Path) -> bool {
@@ -1682,12 +1773,32 @@ fn windows_shell(comspec: Option<String>) -> String {
         .unwrap_or_else(|| "cmd.exe".into())
 }
 
+/// The shell in the account database for the person running Mini.
+#[cfg(not(windows))]
+fn account_shell() -> Option<String> {
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut text = vec![0 as libc::c_char; 16 * 1024];
+    let mut found: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: `entry`, `text` and `found` outlive the call and `text.len()` is its size; `getpwuid_r` is thread-safe.
+    let failed = unsafe { libc::getpwuid_r(libc::getuid(), &mut entry, text.as_mut_ptr(), text.len(), &mut found) };
+    if failed != 0 || found.is_null() || entry.pw_shell.is_null() {
+        return None;
+    }
+    // SAFETY: on success `pw_shell` is a NUL-terminated string inside `text`.
+    let shell = unsafe { std::ffi::CStr::from_ptr(entry.pw_shell) }.to_str().ok()?;
+    (!shell.is_empty()).then(|| shell.to_string())
+}
+
 #[cfg(not(windows))]
 pub fn default_shell() -> String {
     if let Ok(s) = std::env::var("SHELL") {
         if !s.is_empty() && Path::new(&s).is_file() {
             return s;
         }
+    }
+    // Started without `SHELL` (some login managers, a systemd unit): the shell of the person's account, as other terminals do.
+    if let Some(s) = account_shell().filter(|s| Path::new(s).is_file()) {
+        return s;
     }
     for c in ["/bin/zsh", "/bin/bash", "/bin/sh"] {
         if Path::new(c).is_file() {
@@ -1767,7 +1878,7 @@ fn spawn_cwd(call: &CapCall) -> MiniResult<PathBuf> {
     if !dir.is_dir() {
         return Err(MiniError::invalid("`cwd` is not a folder"));
     }
-    Ok(dir)
+    Ok(crate::util::start_folder(dir))
 }
 
 fn env_pairs(args: &Value) -> MiniResult<Vec<(String, String)>> {
@@ -1819,7 +1930,7 @@ impl Capability for PtyCap {
         "host.pty"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["spawn", "write", "resize", "kill", "list", "info", "rename", "update", "snapshot", "keep", "setKeep"]
+        &["spawn", "write", "resize", "kill", "list", "info", "rename", "update", "snapshot", "transcript", "keep", "setKeep"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
@@ -1917,8 +2028,8 @@ impl Capability for PtyCap {
                     json(json!({ "ok": true }))
                 }
                 "list" => {
-                    let sessions: Vec<Value> = mgr
-                        .list()
+                    let sessions: Vec<Value> = blocking(|| Ok(PtyManager::global().list()))
+                        .await?
                         .into_iter()
                         .filter(|s| {
                             let id = s["id"].as_str().unwrap_or("");
@@ -1958,6 +2069,13 @@ impl Capability for PtyCap {
                     let truncated = raw.len() > max;
                     let tail = &raw[raw.len().saturating_sub(max)..];
                     json(json!({ "id": id, "text": strip_ansi(tail), "bytes": raw.len(), "truncated": truncated }))
+                }
+                "transcript" => {
+                    let id = id_arg(&call.args)?;
+                    check_owner(mgr, &call, id)?;
+                    let Some((cwd, agent_started)) = mgr.claude_run(id)? else { return json(Value::Null) };
+                    let Some(root) = crate::pty_transcript::projects_root() else { return json(Value::Null) };
+                    json(blocking(move || Ok(crate::pty_transcript::claude_transcript(&root, &cwd, Some(agent_started)))).await?)
                 }
                 "keep" => {
                     let profile = call.env.profile_dir();
@@ -2048,6 +2166,27 @@ mod meta_tests {
         assert_eq!(m.bells, 2);
         assert_eq!(osc7_path("file:///tmp/a%2Fb"), Some("/tmp/a/b".into()));
         assert_eq!(osc7_path("http://x/y"), None);
+    }
+
+    #[test]
+    fn meta_says_when_the_last_command_ran() {
+        let start = OscEvents { command_start: true, ..Default::default() };
+        let end = OscEvents { command_end: Some(Some(0)), ..Default::default() };
+        let mut m = Meta::default();
+        m.apply(&end, 5); // an end with nothing run (the first prompt) is no command
+        assert_eq!((m.command_started_at, m.command_ended_at), (None, None));
+        m.apply(&start, 10);
+        m.apply(&OscEvents::default(), 15); // its output does not move the start
+        assert_eq!((m.command_started_at, m.command_ended_at), (Some(10), None));
+        m.apply(&end, 20);
+        m.apply(&end, 25); // an empty Enter reports the old code again
+        assert_eq!((m.command_started_at, m.command_ended_at), (Some(10), Some(20)));
+        m.apply(&start, 30);
+        assert_eq!((m.command_started_at, m.command_ended_at), (Some(30), None));
+        // A start and an end in one chunk of output: both count, and nothing is left running.
+        m.apply(&end, 40);
+        m.apply(&OscEvents { command_start: true, command_end: Some(Some(1)), ..Default::default() }, 50);
+        assert_eq!((m.command_started_at, m.command_ended_at, m.command_running), (Some(50), Some(50), false));
     }
 
     #[test]
@@ -2322,6 +2461,42 @@ mod meta_tests {
             std::thread::sleep(Duration::from_millis(50));
         };
         assert!(back["foreground"].is_null());
+        let _ = mgr.kill(&id);
+    }
+
+    #[tokio::test]
+    async fn info_says_which_project_and_branch_the_folder_is_in() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shop = tmp.path().join("shop");
+        std::fs::create_dir_all(shop.join(".git")).unwrap();
+        std::fs::create_dir_all(shop.join("src")).unwrap();
+        std::fs::write(shop.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        let mgr = PtyManager::new();
+        let open = |dir: &Path, script: &str| SpawnOptions {
+            cwd: dir.into(), shell: Some("/bin/sh".into()), args: Some(vec!["-c".into(), script.into()]), cols: 80, rows: 24, env: vec![], owner: None,
+        };
+        let id = mgr.spawn(open(tmp.path(), "sleep 5"), FakeEnv::temp()).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(mgr.info(&id).unwrap()["repo"], Value::Null);
+        // The folder moved: the answer is about the new one at once.
+        let info = mgr.update_meta(&id, shop.join("src").to_str(), None).unwrap();
+        assert_eq!(info["repo"], json!({ "root": shop.to_str().unwrap(), "branch": "main", "commit": null }));
+        // Another terminal switched the branch: seen without anything happening here, a moment later.
+        std::fs::write(shop.join(".git/HEAD"), "ref: refs/heads/rota-fix\n").unwrap();
+        assert_eq!(mgr.info(&id).unwrap()["repo"]["branch"], "main");
+        std::thread::sleep(REPO_TTL);
+        assert_eq!(mgr.info(&id).unwrap()["repo"]["branch"], "rota-fix");
+        let _ = mgr.kill(&id);
+        // A command that ended here is looked at at once.
+        let id = mgr.spawn(open(&shop, "read x; printf '\\033]133;C\\007\\033]133;D;0\\007'; sleep 5"), FakeEnv::temp()).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(mgr.info(&id).unwrap()["repo"]["branch"], "rota-fix");
+        std::fs::write(shop.join(".git/HEAD"), "ref: refs/heads/next\n").unwrap();
+        mgr.write(&id, b"\n".to_vec()).unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        while mgr.meta(&id).unwrap().commands_ended == 0 {
+            assert!(Instant::now() < end, "no command ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(mgr.info(&id).unwrap()["repo"]["branch"], "next");
         let _ = mgr.kill(&id);
     }
 

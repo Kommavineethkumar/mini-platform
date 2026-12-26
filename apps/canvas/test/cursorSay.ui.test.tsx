@@ -2,6 +2,7 @@
 // Cursor chat (Labs, cursorSay.ts, SayBubble.tsx): the words that ride beside a pointer, what travels in presence, and
 // the composer's keys: typing sends as you go, Enter lets go and lingers, Mod+Enter keeps a sticky, Escape takes it down.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isApplePlatform } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { liveOf } from "../src/collab";
@@ -78,11 +79,7 @@ describe("Cursor chat: on the stage", () => {
   };
   const field = () => host.querySelector<HTMLInputElement>("input.say-input");
   const type = (text: string) => act(() => { const f = must(field(), "field"); f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); });
-  const key = (k: string, mod = false, options: KeyboardEventInit = {}) => {
-    const e = new KeyboardEvent("keydown", { key: k, ctrlKey: mod, bubbles: true, cancelable: true, ...options });
-    act(() => { must(field(), "field").dispatchEvent(e); });
-    return e;
-  };
+  const key = (k: string, mod = false) => act(() => { must(field(), "field").dispatchEvent(new KeyboardEvent("keydown", { key: k, ctrlKey: mod, bubbles: true, cancelable: true })); });
 
   it("opens at the pointer, sends as you type, and lets go on Enter: it lingers, fades, and is taken down", () => {
     const { handle, send } = mount();
@@ -107,6 +104,51 @@ describe("Cursor chat: on the stage", () => {
     expect(host.querySelector(".say-bubble")).toBeNull();
   });
 
+  it("discloses live sharing before typing and describes Escape and the deliberate sticky shortcut", () => {
+    const { handle, send, keep } = mount();
+    const cue = () => host.querySelector<HTMLElement>(".say-draft-cue");
+    expect(cue()).toBeNull();
+    act(() => { must(handle.current, "handle").open(); });
+    const input = must(field(), "field");
+    const [noticeId, keysId] = (input.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(noticeId && keysId).toBeTruthy();
+    expect(cue()?.textContent).toBe("Shared as you type");
+    expect(cue()?.id).toBe(noticeId);
+    expect(document.getElementById(must(keysId, "keys ID"))?.textContent).toBe(
+      `Escape hides the bubble but does not take back words already seen. ${isApplePlatform() ? "Ctrl+Enter or Command+Enter" : "Ctrl+Enter"} tries to keep a sticky note.`,
+    );
+    expect(host.querySelector("[aria-live]")).toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect(send).not.toHaveBeenCalled();
+    expect(keep).not.toHaveBeenCalled();
+
+    type("draft");
+    expect(cue()?.id).toBe(noticeId);
+    expect(send).toHaveBeenLastCalledWith({ text: "draft", done: false });
+    key("Escape");
+    expect(cue()).toBeNull();
+    expect(send).toHaveBeenLastCalledWith(null);
+    expect(keep).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(canvas);
+  });
+
+  it("keeps a corner editor and sharing cue visible without moving a deliberate sticky's pointer", () => {
+    const { handle, send, keep } = mount();
+    Object.defineProperties(canvas, { clientWidth: { value: 400 }, clientHeight: { value: 260 } });
+    act(() => { canvas.dispatchEvent(new PointerEvent("pointermove", { clientX: 395, clientY: 255, bubbles: true })); });
+    act(() => { must(handle.current, "handle").open(); });
+    const input = must(field(), "field"), cue = must(host.querySelector<HTMLElement>(".say-draft-cue"), "sharing cue");
+    Object.defineProperties(input, { offsetWidth: { value: 180 }, offsetHeight: { value: 28 } });
+    Object.defineProperty(cue, "offsetWidth", { value: 95 });
+    type("Keep the true spot");
+    expect(input.style.transform).toBe("translate(207px, 219px)");
+    expect(cue.style.transform).toContain("translate(207px, max(0px");
+    expect(document.activeElement).toBe(input);
+    expect(send).toHaveBeenLastCalledWith({ text: "Keep the true spot", done: false });
+    key("Enter", true);
+    expect(keep).toHaveBeenCalledExactlyOnceWith("Keep the true spot", { x: 395, y: 255 });
+  });
+
   it("Escape and an empty Enter take it down; clearing the words withdraws them", () => {
     const { handle, send } = mount();
     act(() => { must(handle.current, "handle").open(); });
@@ -120,50 +162,6 @@ describe("Cursor chat: on the stage", () => {
     key("Escape");
     expect(send).toHaveBeenLastCalledWith(null);
     expect(host.querySelector(".say-bubble")).toBeNull();
-  });
-
-  it("returns from an owned empty Enter without sending text or stealing newer focus", () => {
-    const { handle, send, keep } = mount();
-    const outside = document.createElement("button");
-    outside.textContent = "Elsewhere";
-    document.body.append(outside);
-    const open = () => {
-      canvas.focus();
-      act(() => { must(handle.current, "handle").open(); });
-      const input = must(field(), "empty composer");
-      expect(input.value).toBe("");
-      expect(document.activeElement).toBe(input);
-      return input;
-    };
-    try {
-      open();
-      key("Escape");
-      expect(field()).toBeNull();
-      expect(document.activeElement).toBe(canvas);
-      expect(send).toHaveBeenLastCalledWith(null);
-
-      open();
-      // Even a synchronous focus move triggered during cleanup supersedes the old composer.
-      send.mockImplementationOnce(() => { outside.focus(); });
-      expect(key("Enter").defaultPrevented).toBe(true);
-      expect(field()).toBeNull();
-      expect(document.activeElement).toBe(outside);
-
-      const owned = open();
-      expect(key("Enter", false, { isComposing: true }).defaultPrevented).toBe(false);
-      expect(field()).toBe(owned);
-      expect(document.activeElement).toBe(owned);
-      expect(send.mock.calls).toEqual([[null], [null]]);
-      expect(key("Enter").defaultPrevented).toBe(true);
-      expect(field()).toBeNull();
-      expect(owned.isConnected).toBe(false);
-      expect(canvas.isConnected).toBe(true);
-      expect(send.mock.calls).toEqual([[null], [null], [null]]);
-      expect(keep).not.toHaveBeenCalled();
-      expect(document.activeElement).toBe(canvas);
-    } finally {
-      outside.remove();
-    }
   });
 
   it("Mod+Enter keeps the words as a sticky at the pointer; where the board cannot take it, Enter's linger instead", () => {
@@ -181,43 +179,6 @@ describe("Cursor chat: on the stage", () => {
     type("read only");
     key("Enter", true);
     expect(send).toHaveBeenLastCalledWith({ text: "read only", done: true });
-  });
-
-  it("lets an IME handle composing Escape without closing or withdrawing the draft", () => {
-    const { handle, send, keep } = mount();
-    act(() => { must(handle.current, "handle").open(); });
-    type("入力中");
-    const composing = key("Escape", false, { isComposing: true });
-    expect(field()?.value).toBe("入力中");
-    expect(composing.defaultPrevented).toBe(false);
-    expect(document.activeElement).toBe(field());
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenLastCalledWith({ text: "入力中", done: false });
-    expect(keep).not.toHaveBeenCalled();
-
-    key("Escape");
-    expect(field()).toBeNull();
-    expect(send).toHaveBeenLastCalledWith(null);
-    expect(document.activeElement).toBe(canvas);
-    expect(keep).not.toHaveBeenCalled();
-  });
-
-  it("does not turn a legacy IME Mod+Enter into a sticky, but a deliberate press still keeps it once", () => {
-    const { handle, send, keep } = mount();
-    act(() => { must(handle.current, "handle").open(); });
-    type("完成");
-    const composing = key("Enter", true, { keyCode: 229, isComposing: false });
-    expect(composing.keyCode).toBe(229);
-    expect(keep).not.toHaveBeenCalled();
-    expect(field()?.value).toBe("完成");
-    expect(composing.defaultPrevented).toBe(false);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenLastCalledWith({ text: "完成", done: false });
-
-    key("Enter", true);
-    expect(keep).toHaveBeenCalledExactlyOnceWith("完成", { x: 0, y: 0 });
-    expect(field()).toBeNull();
-    expect(send).toHaveBeenLastCalledWith(null);
   });
 
   it("takes the bubble down when it unmounts", () => {

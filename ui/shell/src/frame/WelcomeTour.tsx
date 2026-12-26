@@ -9,7 +9,7 @@
 // status line says each new step (its count, title and line) once the person moves; the first card is named by the dialog
 // itself. Reduced motion: no slide (welcomeTour.css).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, IconButton, useOverlayHold } from "@mini/kit";
+import { Button, IconButton, useOverlayHold, useLeaving } from "@mini/kit";
 import { TOUR_STEPS, stepTour, tourAt, tourCount } from "../state/welcomeTour";
 import "./welcomeTour.css";
 
@@ -37,6 +37,7 @@ function WelcomeTourCard({ at }: { at: number }) {
   const step = TOUR_STEPS[at];
   const last = at === TOUR_STEPS.length - 1;
   const primary = useRef<HTMLDivElement>(null);
+  const leaving = useLeaving<HTMLDialogElement>();
   const [ring, setRing] = useState<Ring | null>(null);
   // The step the card opened on: the status line stays empty until the person has moved off it.
   const opened = useRef(at);
@@ -45,8 +46,10 @@ function WelcomeTourCard({ at }: { at: number }) {
   useLayoutEffect(() => {
     const place = () => setRing(anchorBox(step.anchors));
     place();
+    // The command bar the tour was started from has the first card's name too, and is still closing: look again once it has gone.
+    const again = setTimeout(place, 400);
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    return () => { clearTimeout(again); window.removeEventListener("resize", place); };
   }, [step]);
   // Each step puts focus on its own primary button, so Return walks on.
   useEffect(() => { primary.current?.querySelector<HTMLElement>(".btn.primary")?.focus({ preventScroll: true }); }, [at]);
@@ -64,14 +67,18 @@ function WelcomeTourCard({ at }: { at: number }) {
     <>
       {ring && <div class="welcome-tour-ring" aria-hidden="true" data-testid="welcome-tour-ring"
         style={{ left: `${ring.left}px`, top: `${ring.top}px`, width: `${ring.width}px`, height: `${ring.height}px` }} />}
-      <dialog open class="welcome-tour" aria-labelledby="welcome-tour-title" aria-describedby="welcome-tour-line" data-step={step.id}>
+      <dialog ref={leaving} open class="welcome-tour" aria-labelledby="welcome-tour-title" aria-describedby="welcome-tour-line" data-step={step.id}
+        onKeyDown={(e) => {
+          // Next receives focus on every card. A held Enter must not activate the next card too.
+          if (e.key === "Enter" && e.repeat && e.target === primary.current?.querySelector(".btn.primary")) e.preventDefault();
+        }}>
         <div class="welcome-tour-head">
           <span class="welcome-tour-eye">{tourCount(at)}</span>
           <IconButton icon="x" label="Close tour" size={12} onClick={() => stepTour("close")} />
         </div>
         <h2 id="welcome-tour-title" class="welcome-tour-title">{step.title}</h2>
         <p id="welcome-tour-line" class="welcome-tour-line">{step.line}</p>
-        <p class="welcome-tour-fine">Nothing is changed or reinstalled by this tour.</p>
+        {at === 0 && <p class="welcome-tour-fine">Nothing is changed or reinstalled by this tour.</p>}
         <div class="welcome-tour-foot" ref={primary}>
           <Button kind="ghost" size="sm" onClick={() => stepTour("close")}>Close</Button>
           <span class="welcome-tour-sp" />

@@ -29,6 +29,30 @@ describe("composer focus", () => {
     expect(document.activeElement).toBe(root.querySelector("textarea"));
   });
 
+  it.each(["Stop", "Continue"])("puts the keyboard in the message box once a pressed %s is gone", async (name) => {
+    const { c, s } = props();
+    const controls = { ...c as object, stop: vi.fn(), answerBudget: vi.fn(), budgetStep: () => 100 };
+    const show = (over: object) => act(async () => { render(<Composer c={controls as never} s={{ ...s as object, ...over } as never} />, root); });
+    await show({ runs: {}, session: { running: true, runId: "r", queue: [] }, ...(name === "Continue" ? { budgetAsk: { runId: "r", used: 120, limit: 100 } } : {}) });
+    const pressed = [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
+    assert(pressed, `Missing ${name}`);
+    await act(async () => { pressed.focus(); pressed.click(); });
+    await show({ runs: {}, session: { running: name === "Continue", runId: "r", queue: [] } });
+    await act(async () => { await Promise.resolve(); });
+    expect(pressed.isConnected).toBe(false);
+    expect(document.activeElement).toBe(textarea());
+  });
+
+  it("says a note and what is attached from lines that were there before", async () => {
+    const { c, s } = props();
+    await act(async () => { render(<Composer c={c} s={s} />, root); });
+    const [note, attached] = root.querySelectorAll('.composer-inner > .visually-hidden[role="status"]');
+    expect([note?.textContent, attached?.textContent]).toEqual(["", ""]);
+    await act(async () => { render(<Composer c={c} s={{ ...s as object, info: "Goal paused.", attachments: [{ kind: "file", label: "a.csv", text: "a,b" }] } as never} />, root); });
+    expect(note?.textContent).toBe("Goal paused.");
+    expect(attached?.textContent).toMatch(/^1 attached/);
+  });
+
   it.each(["Mode", "Add to this message"])("returns Escape focus to the exact %s opener only when its menu owns focus", async label => {
     const { c, s } = props();
     const draft = "A private agenda draft";
@@ -143,6 +167,46 @@ it.each(["stay on review", "move to Cancel"] as const)("keeps project Retry keyb
     expect(prepare).not.toHaveBeenCalled();
   } finally { complete(destination); }
 });
+
+it.each(["not current", "error", "move later", "not focused"] as const)("preserves focus for the current project confirmation (%s)", async scenario => {
+  const destination = { account: "Fixture account", organisation: "Team", project: "Roadmap", author: "Sam" };
+  let complete!: (ok: boolean) => void;
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<boolean>((resolve, reject) => { complete = resolve; refuse = reject; });
+  const read = vi.fn().mockResolvedValue(destination);
+  const prepare = vi.fn().mockReturnValue(pending);
+  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+  try {
+    await act(() => render(<ProjectDraftChoice c={{ reviewCurrentProjectDraft: read, prepareCurrentProjectDraft: prepare }} />, root));
+    const opener = button("Use current project…")!;
+    await act(() => { opener.focus(); opener.click(); });
+    await vi.waitFor(() => expect(button("Use this project")).toBeDefined());
+    const confirm = button("Use this project")!;
+    const close = button("Close")!;
+    const review = root.querySelector('[aria-label="Project draft review"]');
+    expect(review?.textContent).toContain("Team / Roadmap");
+    await act(() => {
+      if (scenario === "not focused") close.focus();
+      else confirm.focus();
+      confirm.click();
+      confirm.click();
+    });
+    expect(confirm.disabled).toBe(true);
+    if (scenario === "move later") close.focus();
+    await act(async () => {
+      if (scenario === "error") refuse(new Error("Fixture temporarily unavailable"));
+      else complete(false);
+      await pending.catch(() => undefined);
+    });
+    expect(review?.querySelector('[role="alert"]')?.textContent).toContain("Your message was not sent.");
+    expect(button("Use this project")).toBeUndefined();
+    expect(button("Check project again")).toBeDefined();
+    expect(document.activeElement).toBe(scenario === "move later" || scenario === "not focused" ? close : review);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(destination);
+  } finally { complete(false); }
+});
+
 
 describe("composer drafts", () => {
   it("appends a hand-off to the current draft and saves both", async () => {
@@ -459,7 +523,7 @@ describe("hero starters go through the composer's own submission", () => {
     expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Ask the agent to do something");
     const bare = setup({ models: [] });
     await show(bare);
-    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Add a model in Settings › Models to start");
+    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Write your message. It waits for a model.");
   });
 
   it("keeps drafts editable and retries only the failed model check once", async () => {
@@ -477,6 +541,7 @@ describe("hero starters go through the composer's own submission", () => {
       await type("This draft stays here");
       const check = [...root.querySelectorAll("button")].find(b=>b.textContent?.trim()==="Retry model check");
       assert(check, "Missing model retry button");
+      check.focus();
       await act(() => { check.click(); check.click(); });
       expect(retry).toHaveBeenCalledTimes(1);
       expect(fixture.sent).toEqual([]);
@@ -486,6 +551,7 @@ describe("hero starters go through the composer's own submission", () => {
       Object.assign(fixture.s,{ models:[{id:"m1",name:"M1"}], modelsError:undefined });
       await show(fixture);
       expect(box.value).toBe("This draft stays here");
+      expect(document.activeElement).toBe(box);
       expect(root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(false);
       expect(fixture.sent).toEqual([]);
     } finally { finish(); }
@@ -621,6 +687,67 @@ describe("hero starters go through the composer's own submission", () => {
     await show(t);
     await click("triage-tasks");
     expect(t.c.send).not.toHaveBeenCalled();
+  });
+
+  it("keeps the plain starters on screen when Mini ships many skills, and puts the person's own skills first", async () => {
+    const shipped = ["recap-my-browsing", "weekly-reading-digest", "improve-writing", "summarize-page", "explain-error", "draft-reply"]
+      .map((name) => ({ id: `app:dev.mini.agent:${name}`, name, description: name, source: "app:dev.mini.agent", shadowed: false }));
+    const mine = { id: "profile:recap", name: "recap", description: "Recap a thread", source: "profile", shadowed: false };
+    const five = ["a", "b", "c", "d", "e"].map((slug) => ({ slug, prompt: `Do ${slug}` }));
+    const t = setup({ skills: [...shipped, mine] });
+    await act(async () => { render(<Composer c={t.c as never} s={t.s as never} hero={{ tagline: "test", starters: five }} />, root); });
+    expect([...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug)).toEqual(["recap", "a", "b", "c", "d"]);
+  });
+
+  it("leaves another app's skills behind \"/\", and gives the person's own at most three places", async () => {
+    const skill = (name: string, source: string) => ({ id: `${source}:${name}`, name, description: name, source, shadowed: false });
+    const builder = ["design-theme", "design-widget", "draw-app-icon", "draw-picture", "build-full-app"].map((n) => skill(n, "app:dev.mini.builder"));
+    const own = ["one", "two", "three", "four"].map((n) => skill(n, "profile"));
+    const starters = ["a", "b", "c", "d", "e"].map((slug) => ({ slug, prompt: `Do ${slug}` }));
+    const slugs = async (skills: unknown[]) => {
+      const t = setup({ skills } as never);
+      await act(async () => { render(<Composer key={skills.length} c={t.c as never} s={t.s as never} hero={{ tagline: "test", starters }} />, root); });
+      return [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug);
+    };
+    expect(await slugs(builder)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(await slugs([...builder, ...own])).toEqual(["one", "two", "three", "a", "b"]);
+  });
+
+  it("fills a chip the starters leave free with a skill Mini ships", async () => {
+    const shipped = ["recap-my-browsing", "improve-writing"].map((name) => ({ id: `app:dev.mini.agent:${name}`, name, description: name, source: "app:dev.mini.agent", shadowed: false }));
+    const t = setup({ skills: shipped, actions: [{ id: "browser.history.v1" }] as never });
+    await show(t);
+    expect([...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug)).toEqual(["triage-tasks", "draft-reply", "recap-my-browsing", "improve-writing"]);
+  });
+
+  it("offers a skill Mini ships only when this Mini has the apps it reads", async () => {
+    const shipped = ["draft-reply", "explain-error", "improve-writing", "recap-my-browsing", "summarize-page", "weekly-reading-digest"]
+      .map((name) => ({ id: `app:dev.mini.agent:${name}`, name, description: name, source: "app:dev.mini.agent", shadowed: false }));
+    const offered = async (...ids: string[]) => {
+      const t = setup({ skills: shipped, actions: ids.map((id) => ({ id })) as never });
+      await act(async () => { render(<Composer c={t.c as never} s={t.s as never} hero={{ tagline: "test", starters: [] }} />, root); });
+      return [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug);
+    };
+    expect(await offered()).toEqual(["draft-reply", "improve-writing"]);
+    expect(await offered("terminal.read.v1")).toEqual(["draft-reply", "explain-error", "improve-writing"]);
+    expect(await offered("browser.read.v1")).toEqual(["draft-reply", "improve-writing", "recap-my-browsing", "summarize-page"]);
+    expect(await offered("browser.read.v1", "notes.create.v1", "terminal.read.v1")).toHaveLength(5);
+  });
+
+  it("names the skills Mini ships in plain words, never as a slash command; the person's own skills keep their /name", async () => {
+    const shipped = ["draft-reply", "explain-error", "recap-my-browsing"].map((name) => ({ id: `app:dev.mini.agent:${name}`, name, description: name, source: "app:dev.mini.agent", shadowed: false }));
+    const mine = { id: "profile:recap", name: "recap", description: "Recap a thread", source: "profile", shadowed: false };
+    const t = setup({ skills: [...shipped, mine], actions: [{ id: "browser.read.v1" }, { id: "terminal.read.v1" }] as never });
+    await act(async () => { render(<Composer c={t.c as never} s={t.s as never} hero={{ tagline: "test", starters: [] }} />, root); });
+    const label = (slug: string) => chip(slug).textContent;
+    expect(label("recap")).toBe("/recap");
+    expect(label("draft-reply")).toBe("Draft reply");
+    expect(label("explain-error")).toBe("Explain error");
+    expect(label("recap-my-browsing")).toBe("Recap my browsing");
+    // Only the person's own carry the skill mark.
+    expect([chip("recap"), chip("draft-reply")].map((b) => b.querySelector("svg") !== null)).toEqual([true, false]);
+    await click("draft-reply");
+    expect(textarea().value).toBe("/draft-reply ");
   });
 
   it("puts a starter to finish in front of an unsent draft, not over it", async () => {

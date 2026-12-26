@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><title>Mini</title><defs><linearGradient id="mini-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#211742"/><stop offset="1" stop-color="#101124"/></linearGradient><linearGradient id="mini-rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".30"/><stop offset=".5" stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#fff" stop-opacity=".13"/></linearGradient></defs>
-<rect x="0" y="0" width="1024" height="1024" rx="230" fill="url(#mini-tile)"/><rect x="3" y="3" width="1018" height="1018" rx="227" fill="none" stroke="url(#mini-rim)" stroke-width="6"/>
-<g transform="translate(512 512) scale(11.378) translate(-32 -32)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><title>Mini</title><defs><linearGradient id="mini-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#211742"/><stop offset="1" stop-color="#101124"/></linearGradient><linearGradient id="mini-rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient></defs>
+<rect x="64" y="64" width="896" height="896" rx="200" fill="url(#mini-tile)"/><rect x="71" y="71" width="882" height="882" rx="193" fill="none" stroke="url(#mini-rim)" stroke-width="14"/>
+<g transform="translate(512 512) scale(10.598) translate(-32 -32)">
 <g>
 <defs>
   <linearGradient id="mini-petal-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="30.5" y2="33.1">

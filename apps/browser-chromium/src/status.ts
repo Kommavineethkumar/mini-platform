@@ -35,6 +35,14 @@ export function statusLine(e: Status): string {
   return "Not downloaded";
 }
 
+/** The few words that follow the name in a tab or a header; the page itself has the whole sentence. */
+export function statusShort(e: Status): string {
+  if (e.download?.phase === "error") return "Download failed";
+  if (downloadActive(e.download)) return statusLine(e);
+  if (problemOf(e)) return "Can't start";
+  return e.available ? statusLine(e) : "Not available";
+}
+
 export type Tone = "ok" | "progress" | "danger" | "idle";
 /** The status dot: a tone for its colour and the word in its tooltip (the status line keeps the full sentence). */
 export function statusTone(e: Status & { running?: unknown[] | null }): { tone: Tone; label: string } {
@@ -44,4 +52,21 @@ export function statusTone(e: Status & { running?: unknown[] | null }): { tone: 
   if (!e.available) return { tone: "idle", label: "Unavailable" };
   if (!e.downloaded) return { tone: "idle", label: "Not downloaded" };
   return e.running?.length ? { tone: "ok", label: "Running" } : { tone: "ok", label: "Ready" };
+}
+
+/** "About 2 min left" from how fast the download has gone so far; undefined until there is enough to judge by. */
+export function timeLeft(received: number, total: number, elapsedMs: number): string | undefined {
+  if (!total || received <= 0 || received >= total || elapsedMs < 3000) return undefined;
+  const seconds = ((total - received) / received) * (elapsedMs / 1000);
+  if (!Number.isFinite(seconds)) return undefined;
+  if (seconds < 60) return "Less than a minute left";
+  const minutes = Math.round(seconds / 60);
+  return minutes >= 60 ? `About ${Math.round(minutes / 60)} h left` : `About ${minutes} min left`;
+}
+
+/** The download speed so far, like "12 MB/s"; undefined in the first second. */
+export function rate(received: number, elapsedMs: number): string | undefined {
+  if (received <= 0 || elapsedMs < 1000) return undefined;
+  const perSecond = received / (elapsedMs / 1000);
+  return perSecond >= 1 << 20 ? `${(perSecond / (1 << 20)).toFixed(perSecond >= 10 * (1 << 20) ? 0 : 1)} MB/s` : `${Math.max(1, Math.round(perSecond / 1024))} KB/s`;
 }

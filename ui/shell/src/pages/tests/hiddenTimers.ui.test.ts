@@ -52,7 +52,7 @@ function over(k: string, ms: number): number {
 
 describe.each([
   { name: "Settings > Widgets", api: "widgetUsage", period: 5000, mount: () => h(WidgetCosts, {}) },
-  { name: "Settings > Running", api: "running", period: 5000, mount: () => h(Running, { toast: () => {} }) },
+  { name: "Settings › Advanced › Background tasks", api: "running", period: 5000, mount: () => h(Running, { toast: () => {} }) },
   { name: "Requests (online)", api: "requests", period: 20_000, mount: () => h(RequestsPage, { navigate() {}, openApp() {}, toast() {} }) },
 ])("$name", ({ api, period, mount }) => {
   it("polls as before while visible, not at all for 10 hidden minutes, and at once on show", () => {

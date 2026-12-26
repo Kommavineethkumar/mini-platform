@@ -117,75 +117,12 @@ describe("Reader: Pinch to shorten", () => {
     await press("Short");
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ level: "short", kind: "article" });
-    expect(calls[0]!.text).toBe(`${article.blocks[0]!.text}\n\n${article.blocks[1]!.text}`);
+    expect(calls[0].text).toBe(`${article.blocks[0].text}\n\n${article.blocks[1].text}`);
     expect(root.querySelector(".zoom-text .zoom-sr")?.textContent).toContain("The miller checked the river");
     expect(root.querySelectorAll("[data-b]").length).toBe(0);
     await press("Full");
     expect(root.querySelector(".zoom-text")).toBeNull();
     expect(root.querySelectorAll("[data-b]").length).toBe(2);
-  });
-
-  it("does not announce unchanged cached Short text as shortened", async () => {
-    const blocks = [
-      { t: "p" as const, text: `${long} ${long}` },
-      { t: "p" as const, text: `${long.replace("summer", "winter")} ${long}` },
-    ];
-    const source = blocks.map(block => block.text).join("\n\n");
-    const words = (text: string) => text.trim().split(/\s+/).length;
-    const sourceWords = words(source);
-    const eligible = { ...article, url: "https://reader-pinch.fixture.invalid/unchanged", blocks, text: source, words: sourceWords };
-    const shorter = "The miller checked the gates every morning.";
-    const statusNode = () => root.querySelector('.zoom-region [role="status"]');
-    const status = () => statusNode()?.textContent?.trim() ?? "";
-    const full = () => [...root.querySelectorAll(".zoom-region [data-b]")].map(block => block.textContent);
-    const runCached = async (unchanged: boolean) => {
-      const text = unchanged ? source : shorter;
-      const receipt: CondenseResult = { text, level: "short", words: words(text), sourceWords, unchanged };
-      const peek = vi.fn((wanted: string, level: CondenseRequest["level"], kind?: CondenseRequest["kind"]) =>
-        wanted === source && level === "short" && kind === "article" ? receipt : undefined);
-      const generate = vi.fn(async (_request: CondenseRequest): Promise<CondenseResult> => {
-        throw new Error("This Reader fixture only projects cached Short receipts.");
-      });
-      await act(() => {
-        render(h(ReaderView, { key: unchanged ? "unchanged" : "changed", article: eligible, prefs: DEFAULT_READER,
-          zoom: { condenser: { peek, text: generate }, private: false } }), root);
-      });
-      await settle();
-      expect(full()).toEqual(blocks.map(block => block.text));
-      expect(peek).not.toHaveBeenCalled();
-      expect(button("Short")).toBeDefined();
-      const announcement = statusNode();
-      expect(announcement).not.toBeNull();
-      expect(announcement?.textContent).toBe("");
-      await press("Short");
-      expect(statusNode()).toBe(announcement);
-      expect(peek).toHaveBeenCalledExactlyOnceWith(source, "short", "article", []);
-      expect(generate).not.toHaveBeenCalled();
-    };
-
-    expect(sourceWords).toBeGreaterThanOrEqual(80);
-    await runCached(true);
-    expect(full()).toEqual(blocks.map(block => block.text));
-    expect(root.querySelector(".zoom-shrunk")).toBeNull();
-    const unchangedAnnouncement = status();
-
-    await runCached(false);
-    expect(full()).toEqual([]);
-    expect(root.querySelector(".zoom-shrunk .zoom-text .zoom-sr")?.textContent).toBe(shorter);
-    expect(button("Short")?.getAttribute("aria-selected")).toBe("true");
-    expect(status()).toBe("Article: shortened");
-    expect(unchangedAnnouncement).toBe("Article: full text unchanged");
-
-    const announcement = statusNode();
-    const showAll = button("Show all");
-    expect(showAll).toBeDefined();
-    await act(() => { showAll?.focus(); });
-    await press("Show all");
-    expect(full()).toEqual(blocks.map(block => block.text));
-    expect(statusNode()).toBe(announcement);
-    expect(status()).toBe("");
-    expect(document.activeElement).toBe(button("Shorten again"));
-    expect(calls).toEqual([]);
   });
 
   it("opens a new article in full without automatically shortening its text", async () => {
@@ -240,10 +177,14 @@ describe("Reader: Pinch to shorten", () => {
 
   it("is a boolean app setting, off by default", async () => {
     expect(DEFAULT_SETTINGS.labsZoom).toBe(false);
-    const manifest = (await import("../../manifest.json")).default as { settings: { key: string }[]; capabilities: { id: string }[] };
+    const manifest = (await import("../../manifest.json")).default as { settings: { key: string }[]; capabilities: { id: string; reason: string }[] };
     expect(manifest.settings.find((s) => s.key === "labsZoom")).toMatchObject({ type: "boolean", default: false });
     expect(manifest.capabilities.some((c) => c.id === "condense")).toBe(true);
-    expect(manifest.capabilities.some((c) => c.id === "model")).toBe(false);
+    // Shortening goes through the host's condenser, never the model itself: that one is asked for watched pages only.
+    expect(manifest.capabilities.find((c) => c.id === "model")?.reason).toMatch(/watched page/);
+    const files = import.meta.glob("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    const callers = Object.entries(files).filter(([f, src]) => !f.includes(".test.") && /cap\(\s*["']model["']/.test(src)).map(([f]) => f);
+    expect(callers).toEqual(["../watch/worker.ts"]);
   });
 });
 

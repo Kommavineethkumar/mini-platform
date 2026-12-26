@@ -123,7 +123,11 @@ describe("Export as Markdown, from the chat's menu", () => {
     await show(c);
     const before = JSON.stringify([data.get("conv:conv_trip"), data.get("conv:conv_other")]);
     await click(root.querySelector('button[aria-label="Actions for chat Trip plan"]'));
-    expect(rowNames()).toEqual(["Pin to top", "Rename", "Notes from this chat", "Export as Markdown", "Move to project…", "Don't remember in this chat", "Archive", "Delete…"]);
+    expect(rowNames()).toEqual(["Pin to top", "Rename", "Notes from this chat", "Copy link", "Send to…", "Add to a task…", "Move to project…", "More…", "Archive", "Delete…"]);
+    // The rest is one press away, and that press takes the keyboard to it.
+    await click(row("More…"));
+    expect(rowNames()).toContain("Don't remember in this chat");
+    expect(document.activeElement).toBe(row("Export as Markdown"));
     await click(row("Export as Markdown"));
     await settle();
     expect(document.querySelector('[role="menu"][aria-label="Actions for Trip plan"]')).toBeNull();
@@ -143,16 +147,41 @@ describe("Export as Markdown, from the chat's menu", () => {
     await seed(c, other(), [run("ro1", "conv_other", "About half.")], true);
     await show(c);
     await click(root.querySelector('button[aria-label="Actions for chat Trip plan"]'));
+    await click(row("More…"));
     await click(row("Export as Markdown"));
     await settle();
     expect(failures).toEqual(["“Trip plan” has no messages to export yet."]);
     vi.mocked(URL.createObjectURL).mockImplementation(() => { throw new Error("no blobs here"); });
     await click(root.querySelector('button[aria-label="Actions for chat Budget"]'));
+    await click(row("More…"));
     await click(row("Export as Markdown"));
     await settle();
     expect(failures[1]).toBe("Could not save “Budget” as a file here. Use “Copy this chat as Markdown” in Search instead.");
     expect(saved).toEqual([]);
     expect(toasts).toEqual([]);
+  });
+});
+
+describe("Copy link, from the chat's menu", () => {
+  it("puts the chat's own address on the clipboard, with no words of the chat in it", async () => {
+    const { c, toasts, sent } = await setup();
+    await seed(c, trip(), [tripRun()], false);
+    await show(c);
+    const writeText = vi.fn(async (_t: string) => {});
+    const before = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      await click(root.querySelector('button[aria-label="Actions for chat Trip plan"]'));
+      await click(row("Copy link"));
+      await settle();
+    } finally {
+      if (before) Object.defineProperty(navigator, "clipboard", before);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+    expect(writeText).toHaveBeenCalledOnce();
+    expect(writeText.mock.calls[0]?.[0]).toMatch(/^ai:\/\/chat\/conv_trip(?:\?ws=[A-Za-z0-9_.:/-]+)?$/);
+    expect(toasts).toEqual(["Link copied. It opens this chat for you in Mini."]);
+    expect(sent).toEqual([]);
   });
 });
 

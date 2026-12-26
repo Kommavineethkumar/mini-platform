@@ -2,7 +2,8 @@
 // it, and inspect each run: when it ran, what it gathered, what failed, whether it waits for approval, and who saw it.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Disclosure, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select } from "@mini/kit";
+import { Button, Disclosure, Empty, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, TimeField, textPx, useListMotion } from "@mini/kit";
+import { useKeepFocus } from "./keepFocus";
 import { explain, personal, type Context } from "./core";
 import type { CheckRun, Digest, GatheredInputs, Member, ProjectCheck } from "./projectcheck";
 
@@ -62,7 +63,7 @@ function Gathered({ g }: { g: GatheredInputs }) {
 }
 
 export function CheckPanel({ ctx }: { ctx: Context }) {
-  if (personal(ctx) || !ctx.project) return <section class="stack"><p class="muted">A recurring check needs a project in an organisation workspace. Open a project first.</p></section>;
+  if (personal(ctx) || !ctx.project) return <section class="stack"><Empty icon="cal" title="A weekly check is for a shared project" sub="Once a week it gathers what needs attention in the project and posts it for the team. Open a project in a team workspace to set one up." /></section>;
   return <ScopedCheckPanel key={JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project])} project={ctx.project} />;
 }
 
@@ -97,6 +98,10 @@ function ScopedCheckPanel({ project }: { project: string }) {
     removalRef.current = review;
     setRemoval(review);
   };
+  // The question takes focus on the answer that changes nothing; Escape gives it.
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { if (removal) panel.current?.querySelector<HTMLElement>(".confirm-removal button")?.focus(); }, [removal]);
+  useKeepFocus(panel, busy || schedules.state === "loading");
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     if (!active.current || inFlight.current || readingSchedules.current || schedules.state !== "ready") return;
     inFlight.current = true;
@@ -139,9 +144,10 @@ function ScopedCheckPanel({ project }: { project: string }) {
   const renderedRevision = edits.current;
   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
   const mine = schedules.state === "ready" ? schedules.checks.filter(l => l.check.scope.project === project.split("/").pop()) : [];
-  return <section class="stack" aria-label="Recurring project check">
+  useListMotion(panel, mine.map((l) => l.check.id), { view: project });
+  return <section ref={panel} class="stack" aria-label="Recurring project check">
     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
-    {mine.map(({ check: c, when, runs, seen }) => <article class="entry stack" key={c.id} aria-label={c.title}>
+    {mine.map(({ check: c, when, runs, seen }) => <article class="entry stack" key={c.id} data-flip-key={c.id} aria-label={c.title}>
       <div class="entry-head"><strong>{c.title}</strong>{c.status !== "active" && <Pill kind="warn">{PAUSED[c.pausedReason ?? "owner"]}</Pill>}</div>
       <p>{when.rule}. {when.next ? <>Next run: <span class="num" title={when.next.split(" · ").slice(1).join(" · ") || undefined}>{when.next.split(" · ")[0]}</span>.</> : "Not scheduled while paused."}</p>
       <p class="muted">Owner: {c.owner.name}. Publishes to the project's updates for <span title={c.scope.audience.map(m => m.name).join(", ")}>{c.scope.audience.length} members</span>. {c.approval ? "" : "The first digest waits for your approval."}</p>
@@ -155,16 +161,16 @@ function ScopedCheckPanel({ project }: { project: string }) {
         }} />
         {menuFor?.id === c.id && <Popover x={menuFor.x} y={menuFor.y} width={220} label={`More for ${c.title}`} onClose={() => setMenuFor(null)}>
           {c.status === "active"
-            ? <MenuItem disabled={busy} onClick={() => { setMenuFor(null); pauseToggle(c); }}>Pause</MenuItem>
-            : <MenuItem disabled={busy} onClick={() => { setMenuFor(null); void startRun(c.id); }}>Run this week now</MenuItem>}
+            ? <MenuItem icon="pause" disabled={busy} onClick={() => { setMenuFor(null); pauseToggle(c); }}>Pause</MenuItem>
+            : <MenuItem icon="play" disabled={busy} onClick={() => { setMenuFor(null); void startRun(c.id); }}>Run this week now</MenuItem>}
           <MenuSep />
-          <MenuItem danger disabled={busy} onClick={() => {
+          <MenuItem icon="trash" danger disabled={busy} onClick={() => {
             setMenuFor(null);
             if (active.current && !inFlight.current) reviewRemoval({ checkId: c.id });
           }}>Remove</MenuItem>
         </Popover>}
       </div>
-      {removal?.checkId === c.id && <section class="stack" aria-label="Confirm check removal">
+      {removal?.checkId === c.id && <section class="stack confirm-removal" aria-label="Confirm check removal" onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); reviewRemoval(null); } }}>
         <p>Remove “{c.title}”? This stops its schedule and deletes its run history.</p>
         <div class="actions">
           <Button onClick={() => { if (removalRef.current === removal) reviewRemoval(null); }}>Keep check</Button>
@@ -184,7 +190,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
       </section>}
       <h3>Runs</h3>{!runs.length && <p class="muted">No runs yet.</p>}
       {(allRuns.has(c.id) ? runs : runs.filter(shownAtRest)).map(r => { const [label, kind] = STATUS[r.status]; const s = seen[r.period]; return <details class="entry" key={r.period} open={r.status === "awaiting_approval" || r.status === "held_scope"}>
-        <summary><span class="num" title={r.period}>{weekLabel(r.period)}</span> · {new Date(r.scheduledFor).toLocaleString()} · {r.status === "published" ? <span class="muted">{label}</span> : <Pill kind={kind}>{label}</Pill>}
+        <summary><span class="num" title={r.period}>{weekLabel(r.period)}</span> · {new Date(r.scheduledFor).toLocaleString()} {r.status === "published" ? <span class="muted">· {label}</span> : <Pill kind={kind}>{label}</Pill>}
           {r.publication ? <> · {s ? (s.count ? `Seen by ${s.count}${s.names ? `: ${s.names.join(", ")}` : ""}` : "Not seen yet") : "Seen by: not known yet"}</> : null}</summary>
         {r.duplicateWakes ? <p class="muted">Started {r.duplicateWakes} extra time{r.duplicateWakes === 1 ? "" : "s"}; the extras were ignored.</p> : null}
         {r.failure ? <p role="status">Failed while {({ access: "checking access", gather: "gathering", provider: "writing the digest", publish: "publishing" } as const)[r.failure.stage]}: {r.failure.message} {r.failure.retryable ? "" : "This will not be retried."}</p> : null}
@@ -229,7 +235,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <p class="muted">Once a week, collects this project's overdue test tasks and stale reviews into a project update. You approve the first one.</p>
       <div class="actions">
         <Select label="Day" value={weekday} onChange={v => { setWeekday(v); invalidateReview(); }} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
-        <Field label="Time (24-hour)" value={time} onInput={v => { setTime(v); invalidateReview(); }} placeholder="09:00" />
+        <TimeField label="Time" value={time} onInput={v => { setTime(v); invalidateReview(); }} width={textPx(130)} />
         <Field label="Time zone" value={tz} onInput={v => { setTz(v); invalidateReview(); }} placeholder="Europe/Berlin" />
       </div>
       <div class="actions"><Button kind={preview ? undefined : "primary"} disabled={busy} onClick={() => {
@@ -242,6 +248,8 @@ function ScopedCheckPanel({ project }: { project: string }) {
           } catch (e) { if (edits.current === revision) throw e; }
         });
       }}>Preview</Button></div>
+      {/* The preview opens under a button that keeps the keyboard, and nothing said that it came. */}
+      <p class="sr-only" role="status">{preview ? "The preview is below." : ""}</p>
       {preview ? <section class="stack" aria-label="Preview">
         <p><strong>When:</strong> {preview.when.rule}. First run: <span class="num">{preview.when.next}</span>.</p>
         <p><strong>Who reads it:</strong> {preview.audience.map(m => m.name).join(", ")}. <span class="muted">{preview.definitions.audience}</span></p>

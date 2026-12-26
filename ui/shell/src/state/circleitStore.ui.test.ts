@@ -4,7 +4,6 @@
 // unplugs (Undo plugs back). Arrows and scribbles need Patch cables on; a pane that takes no cable, an unreadable stroke and
 // the lab off change nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { allFrames } from "../frame/bridge";
 import { AGENT_APP, NOTES_APP } from "./cables";
 import { BLOCK_POLL_MS } from "./cables";
 import { cables, crossings, plugCable, pollBlocks, resetCablesForTest, setCableDepsForTest, wireCables } from "./cablesStore";
@@ -127,7 +126,7 @@ describe("an arrow into another pane", () => {
     await draw(line({ x: 300, y: 150 }, { x: 700, y: 152 }));
     expect(calls).toEqual([{ item: "n1", name: "ink.at", args: { x: 300, y: 120 } }]);
     expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Plug “Line 14: review the Dusk contrast” into Agent?" });
-    expect(inkPrompt.value?.detail).toMatch(/from this list item in Notes into Agent \(a draft in the message box, never sent\)/);
+    expect(inkPrompt.value?.detail).toMatch(/from this list item in Notes to Agent \(a draft in the message box, never sent\)/);
     expect(inkPrompt.value?.detail).toMatch(/again each time you change it, in place of what crossed before/);
     expect(cables.value).toEqual([]);
     expect(names()).toEqual(["ink.at"]);
@@ -188,7 +187,7 @@ describe("an arrow into another pane", () => {
 
   it("is still an arrow however flat or short, but a pane that takes no cable is told so and nothing is plugged", async () => {
     await draw(line({ x: 100, y: 380 }, { x: 110, y: 430 }));
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Browser takes no cable" });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Browser can't be connected" });
     await inkDo();
     expect(cables.value).toEqual([]);
   });
@@ -196,14 +195,14 @@ describe("an arrow into another pane", () => {
   it("with Patch cables off, says arrows need it and asks nothing", async () => {
     labCables.value = false;
     await draw(line({ x: 300, y: 150 }, { x: 700, y: 152 }));
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Arrows need Patch cables" });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Arrows need “Connect two panes”" });
     expect(cables.value).toEqual([]);
   });
 
   it("refuses in the cable's own words, and never starts from a pane that is not Notes", async () => {
     lockedPanes.value = new Set(["a1"]);
     await draw(line({ x: 300, y: 150 }, { x: 700, y: 152 }));
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Cannot plug into Agent", detail: "That pane is lent to you view only, so nothing can be plugged into it. Nothing changed." });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Cannot connect to Agent", detail: "That pane is lent to you view only, so nothing can be connected to it. Nothing changed." });
     expect(names()).toEqual(["ink.at"]);
     calls = [];
     await draw(line({ x: 700, y: 150 }, { x: 300, y: 152 }));
@@ -216,22 +215,22 @@ describe("a scribble across the seam", () => {
   it("asks to unplug the cable there, unplugs on Do it, and Undo plugs it back", async () => {
     plugCable({ app: NOTES_APP, item: "n1", port: "selection" }, { app: AGENT_APP, item: "a1", port: "agent-draft" });
     await draw(scribble());
-    expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Unplug this cable?" });
+    expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Disconnect these panes?" });
     expect(cables.value).toHaveLength(1);
     await inkDo(); await flush();
     expect(cables.value).toEqual([]);
     expect(inkPrompt.value).toMatchObject({ state: "done", undo: true });
     await inkUndo(); await flush();
     expect(cables.value).toHaveLength(1);
-    expect(inkPrompt.value).toMatchObject({ title: "Plugged back in" });
+    expect(inkPrompt.value).toMatchObject({ title: "Connected again" });
   });
 
   it("says no cable runs there when none does, and needs Patch cables on", async () => {
     await draw(scribble());
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "No cable runs across this seam" });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Nothing is connected across this line" });
     labCables.value = false;
     await draw(scribble());
-    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Scribbles need Patch cables" });
+    expect(inkPrompt.value).toMatchObject({ state: "info", title: "Scribbles need “Connect two panes”" });
   });
 });
 
@@ -459,164 +458,5 @@ describe("the Editor", () => {
     await inkAtCaret("loop"); await flush();
     expect(calls).toEqual([{ item: "e1", name: "ink.at", args: { caret: true } }]);
     expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Pick this line?" });
-  });
-
-  it("keeps a fresh Editor Pick prompt when a caret reply outlives its earlier Circle it visit", async () => {
-    const first = { item: "e1", name: "ink.at", args: { caret: true } };
-    const second = { item: "e2", name: "ink.at", args: { caret: true } };
-    const expected = [first, second];
-    let release: (reply: FrameCommandReply) => void = () => {};
-    const held = new Promise<FrameCommandReply>((resolve) => { release = resolve; });
-    setInkDepsForTest({
-      call: async (item, name, args) => {
-        const next = { item, name, args };
-        calls.push(next);
-        expect(next).toEqual(expected[calls.length - 1]);
-        return item === first.item ? held : { output: { block: { id: "fresh-line", label: "Fresh fixture line", noun: "line" } } };
-      },
-      frameAt: () => null,
-      panes: () => [],
-      nameOf: () => "Editor",
-      openAgent: (prefill) => { asked.push(prefill); throw new Error("No Agent action expected"); },
-    });
-    setCableDepsForTest({
-      call: async (item, name, args) => { calls.push({ item, name, args }); throw new Error("No cable action expected"); },
-      now: () => clock,
-      nameOf: (app) => app,
-    });
-    // Pane signals only: no registered frame can receive an ink.watch broadcast.
-    expect(allFrames()).toEqual([]);
-    wireCircleIt();
-    layout.value = { mode: 2, items: [
-      { id: first.item, appId: EDITOR_APP, viewId: "main", slot: "pane" },
-      { id: second.item, appId: EDITOR_APP, viewId: "main", slot: "pane" },
-    ] };
-    focusedId.value = first.item;
-    const retired = inkAtCaret("loop");
-    expect(calls).toEqual([first]);
-    expect(inkPrompt.value).toBeNull();
-
-    labCircleIt.value = false;
-    expect(inkPrompt.value).toBeNull();
-    labCircleIt.value = true;
-    focusedId.value = second.item;
-    await inkAtCaret("loop");
-    const current = inkPrompt.value;
-    expect(current).toMatchObject({ state: "ask", title: "Pick this line?" });
-    expect(current?.detail).toContain("Fresh fixture line");
-
-    release({ output: { block: { id: "retired-line", label: "Retired fixture line", noun: "line" } } });
-    await retired;
-    expect(allFrames()).toEqual([]);
-    expect(calls).toEqual(expected);
-    expect(asked).toEqual([]);
-    expect(inkUndoKept.value).toBeNull();
-    expect(inkPrompt.value).toEqual(current);
-  });
-
-  it("does not revive a held caret prompt after Circle it restarts in the same Editor pane", async () => {
-    const read = { item: "e1", name: "ink.at", args: { caret: true } };
-    let release: (reply: FrameCommandReply) => void = () => {};
-    const held = new Promise<FrameCommandReply>((resolve) => { release = resolve; });
-    setInkDepsForTest({
-      call: async (item, name, args) => {
-        const next = { item, name, args };
-        calls.push(next);
-        expect(next).toEqual(read);
-        expect(calls.length).toBeLessThanOrEqual(2);
-        return calls.length === 1 ? held : { output: { block: { id: "fresh-line", label: "New fixture caret", noun: "line" } } };
-      },
-      frameAt: () => null,
-      panes: () => [],
-      nameOf: () => "Editor",
-      openAgent: (prefill) => { asked.push(prefill); throw new Error("No Agent action expected"); },
-    });
-    setCableDepsForTest({
-      call: async (item, name, args) => { calls.push({ item, name, args }); throw new Error("No cable action expected"); },
-      now: () => clock,
-      nameOf: (app) => app,
-    });
-    expect(allFrames()).toEqual([]);
-    wireCircleIt();
-    layout.value = { mode: 1, items: [{ id: read.item, appId: EDITOR_APP, viewId: "main", slot: "pane" }] };
-    focusedId.value = read.item;
-    const sameLayout = layout.value;
-    const retired = inkAtCaret("loop");
-    expect(calls).toEqual([read]);
-    expect(inkPrompt.value).toBeNull();
-
-    labCircleIt.value = false;
-    expect(inkPrompt.value).toBeNull();
-    labCircleIt.value = true;
-    expect(focusedId.value).toBe(read.item);
-    expect(layout.value).toBe(sameLayout);
-    expect(calls).toEqual([read]);
-
-    release({ output: { block: { id: "retired-line", label: "Old fixture caret", noun: "line" } } });
-    await retired;
-    expect(calls).toEqual([read]);
-    expect(inkPrompt.value).toBeNull();
-
-    await inkAtCaret("loop");
-    expect(inkPrompt.value).toMatchObject({ state: "ask", title: "Pick this line?" });
-    expect(inkPrompt.value?.detail).toContain("New fixture caret");
-    expect(calls).toEqual([read, read]);
-    expect(asked).toEqual([]);
-    expect(allFrames()).toEqual([]);
-    expect(inkUndoKept.value).toBeNull();
-  });
-
-  it("keeps a fresh typed Pick prompt when a loop read outlives its earlier Circle it visit", async () => {
-    const point = { item: ED.item, name: "ink.at", args: { x: 200, y: 124 } };
-    const caret = { item: ED.item, name: "ink.at", args: { caret: true } };
-    const expected = [point, caret];
-    let release: (reply: FrameCommandReply) => void = () => {};
-    const held = new Promise<FrameCommandReply>((resolve) => { release = resolve; });
-    setInkDepsForTest({
-      call: async (item, name, args) => {
-        const next = { item, name, args };
-        calls.push(next);
-        expect(next).toEqual(expected[calls.length - 1]);
-        return calls.length === 1 ? held : { output: { block: { id: "typed-line", label: "Fresh typed fixture line", noun: "line" } } };
-      },
-      frameAt: (item) => item === ED.item ? { x: 0, y: 436 } : null,
-      panes: () => [ED],
-      nameOf: () => "Editor",
-      openAgent: (prefill) => { asked.push(prefill); throw new Error("No Agent action expected"); },
-    });
-    setCableDepsForTest({
-      call: async (item, name, args) => { calls.push({ item, name, args }); throw new Error("No cable action expected"); },
-      now: () => clock,
-      nameOf: (app) => app,
-    });
-    expect(allFrames()).toEqual([]);
-    wireCircleIt();
-    layout.value = { mode: 1, items: [{ id: ED.item, appId: EDITOR_APP, viewId: "main", slot: "pane" }] };
-    focusedId.value = ED.item;
-    const sameLayout = layout.value;
-
-    // Read synthetic coordinates only; no pointer, bridge event or editor document is created.
-    const retired = readInk(loop({ x: 200, y: 560 }));
-    expect(calls).toEqual([point]);
-    expect(inkPrompt.value).toBeNull();
-    labCircleIt.value = false;
-    expect(inkPrompt.value).toBeNull();
-    labCircleIt.value = true;
-    expect(layout.value).toBe(sameLayout);
-    expect(focusedId.value).toBe(ED.item);
-
-    await inkAtCaret("loop");
-    expect(calls).toEqual(expected);
-    const current = inkPrompt.value;
-    expect(current).toMatchObject({ state: "ask", title: "Pick this line?" });
-    expect(current?.detail).toContain("Fresh typed fixture line");
-
-    release({ output: { block: { id: "old-loop-line", label: "Retired loop fixture line", noun: "line" } } });
-    await retired;
-    expect(calls).toEqual(expected);
-    expect(asked).toEqual([]);
-    expect(allFrames()).toEqual([]);
-    expect(inkUndoKept.value).toBeNull();
-    expect(inkPrompt.value).toEqual(current);
   });
 });

@@ -98,7 +98,7 @@ export function followVoiceSession(link: string, appId: string, data: unknown): 
   const prev = voiceLive.peek();
   if (next.listening && (!prev.listening || next.n !== prev.n)) { clear(); since = deps.now(); }
   else if (!next.listening && prev.listening) clear();
-  if (next.listening !== prev.listening || next.open !== prev.open || next.n !== prev.n) voiceLive.value = next;
+  if (next.listening !== prev.listening || next.open !== prev.open || next.n !== prev.n || next.call !== prev.call) voiceLive.value = next;
 }
 
 /** The switch went off: marks made so far go, and Voice is told so it does not send them. */

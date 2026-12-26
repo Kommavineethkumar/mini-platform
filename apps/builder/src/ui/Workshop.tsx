@@ -3,6 +3,7 @@
 // and core/workshopStore.ts; this screen only asks and shows the answer in plain words.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Checkbox, Chip, ErrorNote, Field, Icon, Select } from "@mini/kit";
+import { review } from "../core/capabilities";
 import { patchCapability, toggleCapability } from "../core/edit";
 import { fixturePreviewConfig, freezeDraft, type FixtureRun, type FrozenDraft, type IntroReview, type ReviewView } from "../core/workshop";
 import { explain, type CatalogItem, type InstallResult, type SubmissionRow, type WorkshopStore } from "../core/workshopStore";
@@ -143,7 +144,7 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
               )}
               {r.status === "rejected" && <Banner class="note" tone="warn" role="note">Rejected: {r.reason || "no reason was given"}</Banner>}
               {r.status === "pending" && canAuthor && (
-                <button class="btn sm" disabled={busy} aria-label={`Withdraw ${r.name} ${r.version}`} onClick={() => run(() => store.withdraw(r.id))}>Withdraw</button>
+                <button type="button" class="btn sm" disabled={busy} aria-label={`Withdraw ${r.name} ${r.version}`} onClick={() => run(() => store.withdraw(r.id))}>Withdraw</button>
               )}
             </li>
           ))}
@@ -177,7 +178,7 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
             {pending.map((r) => (
               <li key={r.id}>
                 <span><strong>{r.name}</strong> <span class="mono">{r.version}</span> by {r.authorName}</span>
-                <button class="btn sm" aria-label={`Review ${r.name} ${r.version}`} aria-pressed={reviewing?.id === r.id} onClick={() => { setReviewing(r); setError(null); }}>Review</button>
+                <button type="button" class="btn sm" aria-label={`Review ${r.name} ${r.version}`} aria-pressed={reviewing?.id === r.id} onClick={() => { setReviewing(r); setError(null); }}>Review</button>
               </li>
             ))}
           </ul>
@@ -201,9 +202,9 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
           {catalog.map((c) => (
             <li key={c.appId}>
               <span><strong>{c.name}</strong> <span class="mono">{c.version}</span> · approved by {c.approvedBy}</span>
-              <span class="muted">Permissions: {c.capabilities.map((x) => x.id).join(", ") || "none"}</span>
+              <span class="muted">Permissions: {c.capabilities.map((x) => review(x).title).join(", ") || "none"}</span>
               {canAuthor && (
-                <button class="btn sm primary" disabled={busy} aria-label={`Install ${c.name} ${c.version}`} onClick={() => run(async () => {
+                <button type="button" class="btn sm primary" disabled={busy} aria-label={`Install ${c.name} ${c.version}`} onClick={() => run(async () => {
                   const r = await store.install(c.appId);
                   (onInstall ?? ((m) => parent.postMessage(m, "*")))(r.message);
                   setNotice(`Sent ${c.name} ${r.version} to Mini to install.`);
@@ -221,7 +222,7 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
 
 function Author({ store, busy, onSubmit, firstLook = false }: { store: WorkshopStore; busy: boolean; onSubmit: (f: FrozenDraft) => void; firstLook?: boolean }) {
   const me = store.me();
-  const [templateId, setTemplateId] = useState(WORKSHOP_TEMPLATES[0]!.appId);
+  const [templateId, setTemplateId] = useState(WORKSHOP_TEMPLATES[0].appId);
   const [version, setVersion] = useState("1.0.0");
   const [site, setSite] = useState(false);
   const [host, setHost] = useState("tickets.example.internal");
@@ -270,18 +271,24 @@ function Author({ store, busy, onSubmit, firstLook = false }: { store: WorkshopS
       </div>
       {firstLook && <FirstLookEditor draft={draft} set={(next: Draft) => { setIntro(next.intro); reset(); }} />}
       <div class="row-gap">
-        <button type="button" class="btn" disabled={working || busy} onClick={go}>Run on fixture data</button>
-        <button class="btn primary" disabled={!frozen || busy || working} onClick={() => frozen && onSubmit(frozen)}>Submit for review</button>
+        <button type="button" class="btn" disabled={working || busy} onClick={go}>Try it on sample data</button>
+        <button type="button" class="btn primary" disabled={!frozen || busy || working} onClick={() => frozen && onSubmit(frozen)}>Submit for review</button>
       </div>
       <ErrorNote error={error} />
       {run && <Steps run={run} label="Fixture run" />}
       {frozen && (
         <p class="muted" data-frozen>
-          Frozen: version <span class="mono">{frozen.version}</span> · sha256 <span class="mono">{short(frozen.sha256)}</span> · permissions {frozen.capabilities.map((c) => c.id).join(", ") || "none"}
+          Frozen: version <span class="mono">{frozen.version}</span> · sha256 <span class="mono">{short(frozen.sha256)}</span> · permissions {frozen.capabilities.map((c) => review(c).title).join(", ") || "none"}
         </p>
       )}
     </section>
   );
+}
+
+/** A permission by its plain name, with the exact id small after it (an id Mini does not know is shown once, as it is). */
+function CapName({ id }: { id: string }) {
+  const { title } = review({ id });
+  return title === id ? <span class="mono">{id}</span> : <span class="bd-cap-title">{title} <span class="muted mono">{id}</span></span>;
 }
 
 // ---------------------------------------------------------------- maintainer review
@@ -326,14 +333,14 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
         {view.capabilities.map((c) => (
           <li key={c.id} data-change={c.change}>
             {c.change === "unchanged"
-              ? <span class="mono">{c.id}</span>
-              : <Checkbox checked={acked.has(c.id)} label={<><span class="sr-only">Acknowledge </span><span class="mono">{c.id}</span></>} onChange={(on) => {
+              ? <CapName id={c.id} />
+              : <Checkbox checked={acked.has(c.id)} label={<><span class="sr-only">Acknowledge </span><CapName id={c.id} /></>} onChange={(on) => {
                   const next = new Set(acked); on ? next.add(c.id) : next.delete(c.id); setAcked(next);
                 }} />}
             <Chip tone={changeTone(c.change)}>{c.change}</Chip> <span class="muted">{c.reason}</span>
           </li>
         ))}
-        {view.removed.map((id) => <li key={`r-${id}`} data-change="removed"><span class="mono">{id}</span> <Chip tone="danger">removed</Chip></li>)}
+        {view.removed.map((id) => <li key={`r-${id}`} data-change="removed"><CapName id={id} /> <Chip tone="danger">removed</Chip></li>)}
       </ul>
       {view.intro && <IntroLines intro={view.intro} />}
       {noReviewerTest ? <p class="muted">{NO_REVIEWER_TEST}</p> : <>
@@ -346,8 +353,8 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
         <label class="lbl" for="ws-reason">Reason for rejecting</label>
         <textarea id="ws-reason" class="inp" rows={2} value={reason} disabled={own} onInput={(e) => setReason((e.target as HTMLTextAreaElement).value)} />
         <div class="row-gap">
-          <button class="btn primary" disabled={own || busy || !allAcked} onClick={() => decide({ decision: "approve", acknowledged: [...acked] }, `${view.name} ${view.version} is in the catalog.`)}>Approve</button>
-          <button class="btn" disabled={own || busy || !reason.trim()} onClick={() => decide({ decision: "reject", reason }, `${view.name} ${view.version} was rejected.`)}>Reject</button>
+          <button type="button" class="btn primary" disabled={own || busy || !allAcked} onClick={() => decide({ decision: "approve", acknowledged: [...acked] }, `${view.name} ${view.version} is in the catalog.`)}>Approve</button>
+          <button type="button" class="btn" disabled={own || busy || !reason.trim()} onClick={() => decide({ decision: "reject", reason }, `${view.name} ${view.version} was rejected.`)}>Reject</button>
         </div>
       </div>
     </section>

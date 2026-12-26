@@ -20,8 +20,8 @@ export interface Kv {
   /** Fetch the first `limit` (default 500, at most 2000) `(key, value)` pairs starting with `prefix`, in key order, in a single round-trip. `expectedWorkspace` guards it as it does `get`. */
   getPrefix?<T = unknown>(prefix?: string, limit?: number, expectedWorkspace?: string): Promise<Array<{ key: string; value: T }>>;
   set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>;
-  /** Atomically write multiple key-value pairs in a single round-trip. */
-  setMany?(entries: Record<string, unknown>): Promise<void>;
+  /** Atomically write up to 500 key-value pairs in a single round-trip. `expectedWorkspace` guards it as it does `get`. */
+  setMany?(entries: Record<string, unknown>, expectedWorkspace?: string): Promise<void>;
   delete(key: string, expectedWorkspace?: string): Promise<void>;
   /** Atomically delete multiple keys in a single round-trip. */
   deleteMany?(keys: string[]): Promise<void>;
@@ -40,7 +40,7 @@ export interface KvInternal extends Kv {
 }
 const MAX_KV_CACHE = 512;
 const DEFAULT_KV_CACHE_TTL_MS = 2000;
-const isUnknownOp = (e: unknown): boolean =>
+export const isUnknownOp = (e: unknown): boolean =>
   e instanceof MiniApiError && /has no operation|unknown capability op|unknown operation/i.test(e.message)
   || (e instanceof Error && /has no operation|unknown capability op|unknown operation/i.test(e.message));
 
@@ -92,8 +92,28 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
     bumpKey(key);
     const suffix = `\0${key}`;
     cache.delete(suffix);
-    for (const k of inflight.keys()) {
-      if (k === suffix || k.endsWith(suffix)) inflight.delete(k);
+    if (inflight.size > 0) {
+      for (const k of inflight.keys()) {
+        if (k === suffix || k.endsWith(suffix)) inflight.delete(k);
+      }
+    }
+  };
+  const invalidateMany = (keys: readonly string[]) => {
+    if (keys.length === 0) return;
+    if (keys.length === 1) { invalidate(keys[0]); return; }
+    const suffixes = new Set<string>();
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!;
+      bumpKey(key);
+      const suffix = `\0${key}`;
+      cache.delete(suffix);
+      suffixes.add(suffix);
+    }
+    if (inflight.size > 0) {
+      for (const k of inflight.keys()) {
+        const sep = k.indexOf("\0");
+        if (sep >= 0 && suffixes.has(k.slice(sep))) inflight.delete(k);
+      }
     }
   };
 
@@ -190,29 +210,36 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
     async getMany<T>(keys: string[], expectedWorkspace?: string) {
       if (!keys.length) return {};
       const out: Record<string, T> = {};
-      let missing: string[] = keys;
-      if (expectedWorkspace === undefined && ttlMs > 0) {
-        missing = [];
-        for (const k of keys) {
+      const seen = new Set<string>();
+      const missing: string[] = [];
+      const checkCache = expectedWorkspace === undefined && ttlMs > 0;
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i]!;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (checkCache) {
           const hit = getCached(k, undefined);
           if (hit.hit) {
             if (hit.value !== undefined) out[k] = hit.value as T;
-          } else {
-            missing.push(k);
+            continue;
           }
         }
-        if (!missing.length) return out;
+        missing.push(k);
       }
+      if (!missing.length) return out;
       const start = revision;
       const starts = missing.map(k => keyRev(k));
-      const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys: missing, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
-      const values = r?.values ?? {};
-      for (let i = 0; i < missing.length; i++) {
-        const k = missing[i];
-        const present = Object.hasOwn(values, k) && values[k] !== undefined;
-        if (present) out[k] = values[k];
-        if (start === revision && starts[i] === keyRev(k)) {
-          setCache(k, expectedWorkspace, present, present ? values[k] : undefined);
+      for (let offset = 0; offset < missing.length; offset += 500) {
+        const chunk = offset === 0 && missing.length <= 500 ? missing : missing.slice(offset, offset + 500);
+        const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys: chunk, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
+        const values = r?.values ?? {};
+        for (let i = 0; i < chunk.length; i++) {
+          const k = chunk[i]!;
+          const present = Object.hasOwn(values, k) && values[k] !== undefined;
+          if (present) out[k] = values[k]!;
+          if (start === revision && starts[offset + i] === keyRev(k)) {
+            setCache(k, expectedWorkspace, present, present ? values[k] : undefined);
+          }
         }
       }
       return out;
@@ -229,11 +256,11 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
       await c.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key, value, expectedWorkspace });
       invalidate(key);
     },
-    async setMany(entries) {
+    async setMany(entries, expectedWorkspace) {
       const keys = Object.keys(entries);
       if (!keys.length) return;
-      await c.cap("storage.kv", "setMany", { entries });
-      for (const k of keys) invalidate(k);
+      await c.cap("storage.kv", "setMany", { entries, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
+      invalidateMany(keys);
     },
     async delete(key, expectedWorkspace) {
       await c.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace });
@@ -242,7 +269,7 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
     async deleteMany(keys) {
       if (!keys.length) return;
       await c.cap("storage.kv", "deleteMany", { keys });
-      for (const k of keys) invalidate(k);
+      invalidateMany(keys);
     },
     async list(prefix = "", expectedWorkspace) {
       const r = await c.cap<{ keys?: string[] }>("storage.kv", expectedWorkspace === undefined ? "list" : "listGuarded", { prefix, expectedWorkspace });
@@ -314,6 +341,7 @@ export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
       id = r.watchId;
     } catch (e) { off(); throw e; }
     for (const e of early) if (e.watchId === id) deliver(e);
+    early.length = 0;
     let ended = false;
     return () => {
       if (ended) return;
@@ -338,9 +366,29 @@ export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
 };
 
 // ------------------------------------------------------------------ net.fetch
-export interface NetInit { method?: string; headers?: Record<string, string>; body?: string }
+/** A saved key or login the host puts into the request. The app never sees it, and the person is asked first. Needs `vault` too. */
+export interface NetAttach { itemId: string; as: "bearer" | "basic" | "header" | "query"; /** The header or query parameter, for `header` and `query`. */ name?: string }
+export interface NetInit {
+  method?: string; headers?: Record<string, string>; body?: string;
+  /** `false` gives a redirect back as it is. Default `true` (up to 5 are followed). */
+  followRedirects?: boolean;
+  /** 1000 to 120000, for the whole request. Without it each hop has 30 seconds. */
+  timeoutMs?: number;
+  attach?: NetAttach;
+  /** Accept a certificate the server signed itself, on the person's own computer or network only. */
+  ownCertificate?: boolean;
+}
+/** A redirect that was followed: the status that sent the request on, and the address it was sent on to. */
+export interface NetRedirect { status: number; url: string }
 export interface NetResponse {
   status: number; ok: boolean; headers: Record<string, string>;
+  /** Where the answer came from, after redirects. */
+  url?: string;
+  /** To the whole body, without the time the person took to answer a question. An older host sends neither this nor the next two. */
+  elapsedMs?: number;
+  /** The body, in bytes. */
+  size?: number;
+  redirects?: NetRedirect[];
   text(): Promise<string>; json<T = unknown>(): Promise<T>; bytes(): Promise<Uint8Array>;
 }
 const NET_DECODER = new TextDecoder();
@@ -356,11 +404,16 @@ const b64ToBytes = (s: string): Uint8Array => {
 export const makeNet = (c: CapCaller) => ({
   /** `fetch` through the host (`net.fetch` capability, host allowlist enforced by the host). */
   async fetch(url: string, init: NetInit = {}): Promise<NetResponse> {
-    const r = await c.cap<{ status: number; headers?: Record<string, string>; body?: string; encoding?: string; base64?: boolean }>("net.fetch", "request", { method: init.method ?? "GET", url, headers: init.headers ?? {}, body: init.body });
-    const isB64 = r.encoding === "base64" || r.base64 === true;
-    const body = r.body ?? "";
+    const r = await c.cap<{ status: number; headers?: Record<string, string>; body?: string; bodyBase64?: string; encoding?: string; base64?: boolean; url?: string; elapsedMs?: number; size?: number; redirects?: NetRedirect[] }>("net.fetch", "request", {
+      method: init.method ?? "GET", url, headers: init.headers ?? {}, body: init.body,
+      ...(init.followRedirects !== undefined ? { followRedirects: init.followRedirects } : {}), ...(init.timeoutMs !== undefined ? { timeoutMs: init.timeoutMs } : {}),
+      ...(init.attach ? { attach: init.attach } : {}), ...(init.ownCertificate !== undefined ? { ownCertificate: init.ownCertificate } : {}),
+    });
+    const isB64 = r.encoding === "base64" || r.base64 === true || typeof r.bodyBase64 === "string";
+    const body = r.bodyBase64 ?? r.body ?? "";
     return {
       status: r.status, ok: r.status >= 200 && r.status < 300, headers: r.headers ?? {},
+      ...(r.url !== undefined ? { url: r.url } : {}), ...(r.elapsedMs !== undefined ? { elapsedMs: r.elapsedMs } : {}), ...(r.size !== undefined ? { size: r.size } : {}), ...(r.redirects ? { redirects: r.redirects } : {}),
       async text() { return isB64 ? NET_DECODER.decode(b64ToBytes(body)) : body; },
       async json<T>() { return JSON.parse(isB64 ? NET_DECODER.decode(b64ToBytes(body)) : body) as T; },
       async bytes() { return isB64 ? b64ToBytes(body) : NET_ENCODER.encode(body); },
@@ -451,14 +504,17 @@ export interface Notify {
   island(state: string, text: string, progress?: number): Promise<void>;
   /** The badge on the app's icon; `0` clears it. */
   badge(count: number): Promise<void>;
-  /** Whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (`notify/dnd`, host 2026-12-16 or later). */
-  dnd(): Promise<{ on: boolean; until: number | null }>;
+  /**
+   * Whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (`notify/dnd`, host 2026-12-16 or later).
+   * `outside`: whether this app's notices show outside Mini's window; null without a desktop, absent on an older host.
+   */
+  dnd(): Promise<{ on: boolean; until: number | null; outside?: boolean | null }>;
 }
 export const makeNotify = (c: CapCaller): Notify => ({
   async toast(t) { await c.cap("notify", "toast", typeof t === "string" ? { text: t } : t); },
   async island(state, text, progress) { await c.cap("notify", "island", { state, text, ...(progress !== undefined ? { progress } : {}) }); },
   async badge(count) { await c.cap("notify", "badge", { count }); },
-  dnd: () => c.cap<{ on: boolean; until: number | null }>("notify", "dnd", {}),
+  dnd: () => c.cap<{ on: boolean; until: number | null; outside?: boolean | null }>("notify", "dnd", {}),
 });
 
 // ------------------------------------------------------------------ portal + activity + actions

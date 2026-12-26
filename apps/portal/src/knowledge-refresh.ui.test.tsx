@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Knowledge (PTL-10): Refresh says how many entries of the folder on screen changed, a failed refresh says nothing about
 // changes, and the page says where read access comes from.
-import { h, render } from "preact";
+import { Fragment, h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -30,7 +30,7 @@ vi.mock("./portal", async (orig) => {
   },
 }; });
 import { Knowledge } from "./sections/Knowledge";
-import { ConfirmHost } from "./kitx";
+import { ConfirmHost, ToastHost } from "./kitx";
 import { normEntry, normHits, normStatus, normTree } from "./knowledge";
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
@@ -49,7 +49,7 @@ const refresh = () => {
 
 it("says how many entries changed after Refresh, and where read access comes from", async () => {
   fx.trees = [tree([entry("org/a.md", 1), entry("org/b.md", 1)]), tree([entry("org/a.md", 2), entry("org/c.md", 1)])];
-  await act(async () => { render(h(Knowledge, null), root); });
+  await act(async () => { render(h(Fragment, null, h(Knowledge, null), h(ToastHost, null)), root); });
   await settle();
   expect(root.textContent).toContain("ACCESS files");
   expect(root.textContent).toContain("Last refresh from the repository");
@@ -57,6 +57,8 @@ it("says how many entries changed after Refresh, and where read access comes fro
   await act(async () => { refresh().click(); });
   await settle();
   expect(root.textContent).toContain("Refreshed just now: 3 entries changed in this folder.");
+  // The line is read out as well: the keyboard stays on Refresh, above it.
+  expect(root.querySelector('[aria-live="polite"] .sr-only')?.textContent).toContain("3 entries changed");
 });
 
 it("lets a disconnected Knowledge member check for a repository a teammate connects", async () => {
@@ -184,6 +186,33 @@ it("does not show cached Knowledge search snippets after a refused read", async 
   await settle();
   expect(root.textContent).toContain("Current snippet from the fixture.");
   expect(fx.search.mock.calls).toEqual(Array.from({ length: 3 }, () => ["org-1", "specific"]));
+});
+
+it("focuses the retained Knowledge query on a focused keyboard Back from an exact search result", async () => {
+  const query = "setup", path = "research/setup.md", note = { ...entry(path, 1), title: "Setup checklist" };
+  fx.trees = [tree([])];
+  fx.search.mockResolvedValue(normHits({ query, results: [
+    { ...note, path: "design/setup.md", snippet: "Design match" }, { ...note, snippet: "Research match" },
+  ] }));
+  fx.readEntry.mockResolvedValue({ entry: normEntry({ entry: { ...note, text: "Research body" } }), stamp: {} });
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  try {
+    await act(() => render(h(Knowledge, null), root));
+    const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Search knowledge"]'));
+    await act(() => { input.value = query; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Research match"));
+    const result = must([...root.querySelectorAll("button")].find(b => b.textContent?.includes("Research match")));
+    await act(() => result.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Research body"));
+    const back = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Back"));
+    back.focus();
+    await act(() => { back.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe(query);
+    expect(fx.readEntry.mock.calls).toEqual([["org-1", path]]);
+    expect(fx.disconnect).not.toHaveBeenCalled();
+    expect(fx.sync).not.toHaveBeenCalled();
+  } finally { focus.mockRestore(); }
 });
 
 it("keeps unavailable Knowledge folder rows hidden while a retry is pending", async () => {
@@ -407,6 +436,8 @@ it("hides previous Knowledge hits as soon as the query changes, before the next 
   const type = async (value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await type("alpha");
   await vi.waitFor(() => expect(root.textContent).toContain("alpha fixture snippet"));
+  // How many were found is read out, in an element that stood there before the words.
+  await vi.waitFor(() => expect([...root.querySelectorAll('[role="status"].sr-only')].map((x) => x.textContent)).toContain("1 result found"));
   try {
     await type("beta");
     expect(fx.search.mock.calls).toEqual([["org-1", "alpha"]]);

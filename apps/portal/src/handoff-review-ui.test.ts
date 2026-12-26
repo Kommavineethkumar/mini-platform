@@ -149,6 +149,46 @@ it("retries the exact same-titled handoff evidence in place without losing the r
   expect(fx.fresh).toHaveBeenCalledTimes(4);
 });
 
+
+it("keeps a focused keyboard retry in the same evidence sheet without changing the review draft", async () => {
+  document.body.append(root);
+  try {
+    offer.evidence.push({ snapshotId: "evidence-2", title: "Shared test log", accessible: true });
+    await open(); await choose("Release notes");
+    await select(0, "Casual");
+    fx.fresh.mockClear().mockResolvedValueOnce({ handoff: offer }).mockRejectedValueOnce(new Error("Fixture interruption"));
+    const opener = button("Shared test log (2 of 2)");
+    if (!opener) throw new Error("Missing exact evidence opener");
+    opener.focus();
+    await click("Shared test log (2 of 2)");
+    await waitText("Shared evidence could not be confirmed.");
+    const sheet = root.querySelector<HTMLElement>('aside[role="dialog"][aria-label="Shared evidence"]');
+    const retry = button("Retry shared evidence");
+    if (!sheet || !retry) throw new Error("Missing evidence retry");
+    let release!: (value: unknown) => void;
+    const held = new Promise(resolve => { release = resolve; });
+    fx.fresh.mockResolvedValueOnce({ handoff: offer }).mockReturnValueOnce(held);
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+    await act(() => { retry.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
+    expect(document.activeElement).toBe(sheet);
+    expect(sheet.textContent).toContain("Checking shared evidence…");
+    await act(() => { release({ snapshot: { id: "evidence-2" }, content: "Second same-title log", readOnly: true }); });
+    await waitText("Second same-title log");
+    expect(document.activeElement).toBe(sheet);
+    expect(fx.fresh.mock.calls.map(([, path]) => path)).toEqual([
+      "/api/v1/portal/receipt-fixture/orgs/org/handoffs/handoff",
+      "/api/v1/portal/receipt-fixture/snapshots/evidence-2",
+      "/api/v1/portal/receipt-fixture/orgs/org/handoffs/handoff",
+      "/api/v1/portal/receipt-fixture/snapshots/evidence-2",
+    ]);
+    expect(posts()).toEqual([]);
+    await act(() => { sheet.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" })); });
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(root.querySelector("select")?.value).toBe("Casual");
+  } finally { root.remove(); }
+});
+
 it("does not read the snapshot if the fresh handoff no longer confirms access", async () => {
   await open(); await choose("Release notes");
   fx.fresh.mockClear().mockResolvedValueOnce({ handoff: { ...offer, evidence: [{ snapshotId: "evidence-1", accessible: false }] } });
@@ -227,7 +267,7 @@ it("keeps a recorded handoff acceptance when the inbox refresh lags behind", asy
 
   fx.request.mockImplementation(async () => ({ received: [], sent: [] }));
   await click("Refresh handoffs");
-  await waitText("No run handoffs");
+  await waitText("Nothing handed over");
   expect(root.textContent).not.toContain("Release notes");
 });
 
@@ -362,6 +402,43 @@ it("shows the sender’s withdraw action rather than allowing them to accept the
   expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/withdraw", { version: 1 }]]);
 });
 
+it.each(["project", "evidence"] as const)("explains why the Agent preview is missing for an accepted handoff (%s)", async missing => {
+  offer = { ...offer, status: "accepted", version: 2 };
+  const originalWorkspaces = fx.workspaces;
+  const originalEvidence = offer.evidence;
+  if (missing === "project") fx.workspaces = [];
+  else offer = { ...offer, evidence: originalEvidence.map(item => ({ ...item, accessible: false })) };
+  const why = missing === "project"
+    ? "Agent preview needs this project in your current workspace list."
+    : "Agent preview needs access to all shared evidence. Refresh handoffs after access changes.";
+  await open();
+  await choose("Release notes");
+  expect(root.textContent).toContain("No Agent run was started");
+  expect(root.textContent).toContain(why);
+  expect(button("Preview in Agent")).toBeUndefined();
+  expect(fx.fresh).toHaveBeenCalledExactlyOnceWith("GET", "/api/v1/portal/receipt-fixture/orgs/org/handoffs", undefined, { cache: "no-store" });
+  const initiallyRead = [["receipt-fixture", "GET", "/orgs/org/handoffs", undefined]];
+  expect(fx.request.mock.calls).toEqual(initiallyRead);
+
+  if (missing === "project") {
+    fx.workspaces = originalWorkspaces;
+    await open();
+    expect(fx.fresh).toHaveBeenCalledTimes(1);
+  } else {
+    let finish!: (value: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
+    fx.fresh.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await click("Refresh handoffs");
+    expect(root.textContent).not.toContain(why);
+    expect(button("Preview in Agent")).toBeUndefined();
+    await act(async () => finish({ received: [{ ...offer, evidence: originalEvidence }], sent: [] }));
+    expect(fx.fresh).toHaveBeenCalledTimes(2);
+  }
+  await vi.waitFor(() => expect(button("Preview in Agent")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain(why);
+  expect(fx.openView).not.toHaveBeenCalled();
+  expect(fx.request.mock.calls).toEqual(initiallyRead);
+});
+
 it("records a free-text answer and opens a read-only Agent preview by scoped ID only", async () => {
   offer = { ...offer, decision: { question: "How should this read?", options: [] } };
   await open(); await choose("Release notes");
@@ -449,6 +526,35 @@ it("never paints an earlier reviewer’s held list or wrong-person rows", async 
   expect(posts()).toEqual([]);
 });
 
+it("does not call a previously empty direction empty until the deliberate refresh settles", async () => {
+  fx.request.mockResolvedValueOnce({ received: [], sent: [] });
+  await open();
+  await waitText("Nothing handed over");
+  const sent = { ...offer, from: offer.to, to: offer.from, task: "Review the updated notes" };
+  let finish!: (rows: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
+  const held = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { finish = resolve; });
+  fx.request.mockImplementationOnce(() => held);
+  try {
+    await click("Refresh handoffs");
+    await waitText("Checking received handoffs…");
+    expect(root.textContent).not.toContain("Nothing handed over");
+    await click("Sent");
+    await waitText("Checking sent handoffs…");
+    expect(root.textContent).not.toContain("Nothing handed over");
+  } finally {
+    await act(async () => { finish({ received: [], sent: [sent] }); await held; });
+  }
+  await waitText("Review the updated notes");
+  expect(root.textContent).not.toContain("Checking sent handoffs…");
+  await click("Received");
+  await waitText("Nothing handed over");
+  expect(fx.request.mock.calls).toEqual([
+    ["receipt-fixture", "GET", "/orgs/org/handoffs", undefined],
+    ["receipt-fixture", "GET", "/orgs/org/handoffs", undefined],
+  ]);
+  expect(posts()).toEqual([]);
+});
+
 it("keeps refused Portal handoffs hidden until Retry has a fresh list", async () => {
   await open(); await choose("Release notes");
   fx.request.mockRejectedValueOnce(Object.assign(new Error("Handoff read refused"), { code: "forbidden" }));
@@ -463,7 +569,7 @@ it("keeps refused Portal handoffs hidden until Retry has a fresh list", async ()
     expect(root.textContent).not.toContain("Release notes");
     expect(root.textContent).not.toContain("Shared test log");
     expect(button("Accept handoff")).toBeUndefined();
-    expect(root.textContent).not.toContain("No run handoffs");
+    expect(root.textContent).not.toContain("Nothing handed over");
   } finally {
     await act(async () => { finish({ received: [{ ...offer, id: "new-handoff", task: "Current handoff" }], sent: [] }); await held; });
   }
@@ -649,12 +755,12 @@ it("distinguishes same-title run handoffs using only the current unambiguous pro
     expect.stringContaining("Reference › Review"),
     expect.stringContaining("Project not confirmed in your current list"),
   ]);
-  await act(() => choices[1]!.click());
+  await act(() => choices[1].click());
   expect(root.textContent).toMatch(/Reference › Review · Respond by/);
   expect(root.textContent).not.toMatch(/Platform › Review · Respond by/);
 
   // The same active view receives a directory that no longer resolves the selected project uniquely.
-  fx.workspaces = [fx.workspaces[0]!, ...[1, 2].map(index => ({
+  fx.workspaces = [fx.workspaces[0], ...[1, 2].map(index => ({
     id: `different-workspace-${index}`, name: `Do not guess ${index}`, role: "viewer",
     projects: [{ id: index === 1 ? "peer-project" : "acct/peer-project", name: "Review", role: "viewer" }],
   }))];
@@ -665,4 +771,45 @@ it("distinguishes same-title run handoffs using only the current unambiguous pro
   expect(fx.fresh).toHaveBeenCalledExactlyOnceWith("GET", "/api/v1/portal/receipt-fixture/orgs/org/handoffs", undefined, { cache: "no-store" });
   expect(fx.request).not.toHaveBeenCalled();
   expect(fx.go).not.toHaveBeenCalled();
+});
+
+it("takes a focused keyboard activation to the exact inline handoff review, but leaves pointer and unfocused clicks alone", async () => {
+  fx.request.mockResolvedValueOnce({ received: [offer, { ...offer, id: "next-offer", task: "Next release" }], sent: [] });
+  document.body.append(root);
+  try {
+    await open();
+    await waitText("Next release");
+    const [first, next] = root.querySelectorAll<HTMLButtonElement>("button.portal-rowbtn");
+    if (!first || !next) throw new Error("missing handoff rows");
+    const activate = async (row: HTMLButtonElement, detail: number) => {
+      await act(() => { row.dispatchEvent(new MouseEvent("click", { bubbles: true, detail })); });
+    };
+    first.focus();
+    await activate(first, 0);
+    expect(document.activeElement).toBe(root.querySelector('h3 [tabindex="-1"]'));
+    expect(document.activeElement?.textContent).toBe("Release notes");
+
+    next.focus();
+    await activate(next, 1);
+    expect(document.activeElement).toBe(next);
+    expect(next.getAttribute("aria-current")).toBe("true");
+    const refresh = button("Refresh handoffs");
+    refresh?.focus();
+    await activate(first, 0);
+    expect(document.activeElement).toBe(refresh);
+    expect(first.getAttribute("aria-current")).toBe("true");
+
+    // An immediate second activation must not focus the outgoing review before the new one renders.
+    next.focus();
+    await act(() => {
+      const click = () => next.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+      click();
+      click();
+      expect(document.activeElement).toBe(next);
+    });
+    expect(document.activeElement?.textContent).toBe("Next release");
+    expect(fx.request.mock.calls).toEqual([["receipt-fixture", "GET", "/orgs/org/handoffs", undefined]]);
+  } finally {
+    root.remove();
+  }
 });

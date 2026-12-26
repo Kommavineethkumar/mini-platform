@@ -4,7 +4,7 @@
 // `URL.href`, so no control character in a published address can add a line. The label, the toast and the text all come from
 // `pickedLinks`, so the counts cannot disagree. Nothing is sent to an app and no address is logged.
 import { announce } from "../../state/announce";
-import { canStack, clearPicked, pickedRows } from "../../state/makeStack";
+import { canStack, clearPicked, inOrder, pickedRows } from "../../state/makeStack";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { toast } from "../../state/store";
 
@@ -20,7 +20,7 @@ function linkOf(e: SbEntry): string | null {
 /** The picked tabs' addresses, in the sidebar's order, each once. */
 function pickedLinks(list: readonly SbEntry[], picked: ReadonlySet<string>): string[] {
   const links = new Set<string>();
-  for (const e of list) {
+  for (const e of inOrder(list)) {
     const link = picked.has(keyOf(e)) ? linkOf(e) : null;
     if (link) links.add(link);
   }

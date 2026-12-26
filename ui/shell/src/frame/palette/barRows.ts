@@ -6,6 +6,7 @@
 // - SRC-06: an action that sends data out or deletes, and a command of Mini's own that throws something away, wait for a
 //   second press (in every bar, the floating one too, whatever the lab says: confirms only add a step).
 // - SRC-17: ⌘1 to ⌘9 pick a row.
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
 import { commandRisky } from "../../state/sayIt";
@@ -13,7 +14,7 @@ import { commandRisky } from "../../state/sayIt";
 // ---------------------------------------------------------------- the selection as an attachment (SRC-16)
 
 /** What was selected when the bar opened, and where. */
-export interface BarSelection { text: string; from: string }
+export interface BarSelection { text: string; from: string; /** The app it was selected in; none for a page of Mini's own. */ appId?: string; /** It can be written over where it stands. */ editable?: boolean; /** Copied, and not selected (palette/copied.ts). */ copied?: true }
 
 /** The longest selection the bar takes along: the same limit the SDK's selection report has (CONTRACT § 5). */
 export const SELECTION_MAX = 4000;
@@ -27,16 +28,20 @@ export function cleanSelection(text: string | null | undefined): string | null {
 }
 
 /** A short, one-line form of the selection for the chip and row titles. */
+/** `text` for a sentence that puts quotes round it itself: without the pair it came in. */
+export const unquoted = (text: string): string => /^\s*(["“”„«'‘])([\s\S]*\S)["“”»'’]\s*$/.exec(text)?.[2]?.trim() || text;
+
 export function shortSelection(text: string, max = 32): string {
   const one = text.replace(/\s+/g, " ").trim();
-  return one.length > max ? `${one.slice(0, max)}…` : one;
+  return one.length > max ? `${headOf(one, max)}…` : one;
 }
 
 /** What the agent is handed: the selection, quoted, after the question the person typed (if any). */
 export function askWithSelection(question: string, sel: BarSelection): string {
   const q = question.trim();
   const quoted = sel.text.split("\n").map((l) => `> ${l}`).join("\n");
-  return q ? `${q}\n\nSelected in ${sel.from}:\n${quoted}` : `Selected in ${sel.from}:\n${quoted}`;
+  const from = `${sel.copied ? "Copied" : "Selected"} in ${sel.from}:`;
+  return q ? `${q}\n\n${from}\n${quoted}` : `${from}\n${quoted}`;
 }
 
 /**
@@ -50,14 +55,14 @@ export function selectionItems(sel: BarSelection, question: string, actions: rea
   if (hasAgent) {
     out.push({
       id: "sel:ask", kind: "agent", icon: "agent",
-      title: q ? `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}", with the selected text` : "Ask the agent about the selected text",
+      title: q ? `Ask the agent: “${q.length > 40 ? `${headOf(q, 40)}…` : q}”, with the selected text` : "Ask the agent about the selected text",
       sub: `"${shortSelection(sel.text, 60)}"`, data: { text: askWithSelection(q, sel) },
     });
   }
   const note = actions.find((a) => a.id === NOTE_CREATE);
-  if (note) out.push({ id: "sel:note", kind: "verb", icon: "note", title: "Save the selected text as a note", sub: note.id, data: { action: note, input: { text: sel.text } } });
+  if (note) out.push({ id: "sel:note", kind: "verb", icon: "note", title: "Save the selected text as a note", sub: `In ${note.appName || "Notes"}`, data: { action: note, input: { text: sel.text } } });
   const task = actions.find((a) => a.id === TASK_CREATE);
-  if (task) out.push({ id: "sel:task", kind: "verb", icon: "kanban", title: "Add the selected text as a board task", sub: task.id, data: { action: task, input: { title: sel.text.replace(/\s+/g, " ").slice(0, 200) } } });
+  if (task) out.push({ id: "sel:task", kind: "verb", icon: "kanban", title: "Add the selected text as a board task", sub: `In ${task.appName || "Board"}`, data: { action: task, input: { title: sel.text.replace(/\s+/g, " ").slice(0, 200) } } });
   return out;
 }
 
@@ -115,8 +120,8 @@ export function selectionKey(a: Pick<ActionInfo, "sideEffect" | "input">, length
   return key;
 }
 
-/** Actions the selection already has its own row for (Ask, Save as a note, Add as a task). */
-const HAS_ROW = new Set([NOTE_CREATE, TASK_CREATE, "agent.ask.v1"]);
+/** Actions the selection already has its own row for: Ask, Save as a note, Add as a task, and Add to a note or task (addTo.ts), which asks which note. */
+const HAS_ROW = new Set([NOTE_CREATE, TASK_CREATE, "agent.ask.v1", "notes.append.v1"]);
 
 /**
  * What the selection can become, after `selectionItems`' rows: the focused pane's own actions that take it (`selectionKey`,
@@ -132,7 +137,7 @@ export function becomeItems(sel: BarSelection, actions: readonly ActionInfo[], p
       if (out.length >= SEL_OWN_CAP) break;
       if (a.appId !== paneAppId || HAS_ROW.has(a.id)) continue;
       const key = selectionKey(a, sel.text.length);
-      if (key) out.push({ id: `sel:act:${a.id}`, kind: "verb", icon: "zap", title: `${a.title}: "${short}"`, sub: a.id, data: { action: a, input: { [key]: sel.text } } });
+      if (key) out.push({ id: `sel:act:${a.id}`, kind: "verb", icon: "zap", title: `${a.title}: "${short}"`, sub: a.appName ? `In ${a.appName}` : "In this app", data: { action: a, input: { [key]: sel.text } } });
     }
   }
   const url = selectionUrl(sel.text);
@@ -144,7 +149,7 @@ export function becomeItems(sel: BarSelection, actions: readonly ActionInfo[], p
   const query = selectionQuery(sel.text);
   if (query) {
     out.push({ id: SEL_FIND_ID, kind: "view", icon: "search", title: "Find the selected text in Mini", sub: "Searches your tabs, notes, files and more", data: { query } });
-    if (!url) out.push({ id: SEL_WEB_ID, kind: "web", icon: "globe", title: "Search the web for the selected text", sub: "duckduckgo.com", data: { url: webSearchUrl(query) } });
+    if (!url) out.push({ id: SEL_WEB_ID, kind: "web", icon: "globe", title: "Search the web for the selected text", sub: "With DuckDuckGo, in the Browser", data: { url: webSearchUrl(query) } });
   }
   return out;
 }
@@ -157,17 +162,17 @@ export const webSearchUrl = (q: string): string => `${WEB_SEARCH}${encodeURIComp
 
 export function webItem(q: string): PaletteItem {
   const t = q.trim();
-  const short = t.length > 40 ? `${t.slice(0, 40)}…` : t;
-  return { id: "web:search", kind: "web", icon: "globe", title: `Search the web for "${short}"`, sub: "duckduckgo.com", data: { url: webSearchUrl(t) } };
+  const short = t.length > 40 ? `${headOf(t, 40)}…` : t;
+  return { id: "web:search", kind: "web", icon: "globe", title: `Search the web for “${short}”`, sub: "With DuckDuckGo, in the Browser", data: { url: webSearchUrl(t) } };
 }
 
 /** Rows that are offered for any text: they do not count as something in Mini matching. */
-const FALLBACK = new Set(["verb", "agent", "web"]);
+const FALLBACK = new Set(["typed", "verb", "agent", "web"]);
 /** Nothing in Mini matched the query: only fallback rows (save, ask, search the web) are left. */
 export const nothingMatches = (items: readonly PaletteItem[]): boolean => items.every((i) => FALLBACK.has(i.kind));
 
 /** With nothing matching, Return asks the agent first, then searches the web; saving the text comes after. */
-const NO_MATCH_ORDER: Record<string, number> = { agent: 0, web: 1, verb: 2 };
+const NO_MATCH_ORDER: Record<string, number> = { agent: 0, web: 1, typed: 2, verb: 2 };
 export function noMatchOrder<G extends { kind: string }>(groups: readonly G[]): G[] {
   return [...groups].sort((a, b) => (NO_MATCH_ORDER[a.kind] ?? 3) - (NO_MATCH_ORDER[b.kind] ?? 3));
 }

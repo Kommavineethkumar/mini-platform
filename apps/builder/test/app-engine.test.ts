@@ -1,8 +1,19 @@
 import type { ModelChunk } from "@mini/sdk";
 import { describe, expect, it } from "vitest";
 import { draftOf } from "../src/core/blueprints";
-import { MAX_PROBLEM_REPAIRS, ModelAccessError, type ModelOptions, PROGRESS, runTurn, type SmokeProblem, type TurnRequest } from "../src/core/app/engine";
-import { maxTokens, type PromptMessage, REQUEST_OPTIONS, SMALL_MEMORY_NOTE } from "../src/core/app/prompt";
+import {
+  MAX_POLISH_ROUNDS,
+  MAX_PROBLEM_REPAIRS,
+  ModelAccessError,
+  type ModelOptions,
+  POLISH_MIN_SCORE,
+  PROGRESS,
+  runTurn,
+  type SmokeProblem,
+  type TurnRequest,
+} from "../src/core/app/engine";
+import { estimateTokens, maxTokens, POLISH_INSTRUCTION, type PromptMessage, REQUEST_OPTIONS, SMALL_MEMORY_NOTE } from "../src/core/app/prompt";
+import { undo } from "../src/core/app/history";
 import type { Draft } from "../src/core/types";
 
 const HEADER = '@@APP\n{"name":"Tally","description":"Count things.","icon":"check","permissions":[]}\n@@END';
@@ -102,9 +113,33 @@ describe("runTurn", () => {
 
     expect(result.status).toBe("done");
     expect(calls[0].options).toMatchObject({ ...REQUEST_OPTIONS, maxTokens: maxTokens(source) });
-    expect(calls[0].options.maxTokens).toBe(9000);
+    expect(calls[0].options.maxTokens).toBe(22000);
     expect(result.draft.app?.html).toContain("<h1>My tally</h1>");
     expect(result.draft.app?.turns).toHaveLength(2);
+  });
+
+  it("renames the app and changes its icon when the reply says so, and the heading follows by itself", async () => {
+    const draft = { ...(await created()), name: "Tally" };
+    const { model, calls } = fakeModel(["@@SAY Renamed it.\n@@NAME “Score keeper”\n@@ICON calendar"]);
+    const result = await runTurn(request(draft, "Call it Score keeper, with a calendar icon", model).req);
+    expect(calls).toHaveLength(1);
+    expect(result.status).toBe("done");
+    expect(result.draft.name).toBe("Score keeper");
+    expect(result.draft.app?.header).toMatchObject({ name: "Score keeper", icon: "cal" });
+    expect(result.draft.app?.html).toContain("<h1>Score keeper</h1>");
+    expect(result.draft.app?.turns.at(-1)?.naming?.from.name).toBe("Tally");
+  });
+
+  it("tells the model the name and icon the person sees, and a change that says nothing of them keeps both", async () => {
+    const draft = { ...(await created()), name: "My scores", icon: { glyph: "truck", colour: "#0b7069" } };
+    const { model, calls } = fakeModel([edit("<h1>Tally</h1>", "<h1>Total</h1>"), `@@ICON star\n${edit("<h1>Total</h1>", "<h1>Sum</h1>")}`]);
+    const first = await runTurn(request(draft, "Say Total", model).req);
+    expect(JSON.stringify(calls[0].messages)).toContain('name\\":\\"My scores');
+    expect(first.draft).toMatchObject({ name: "My scores", icon: draft.icon });
+    expect(first.draft.app?.turns.at(-1)?.naming).toBeUndefined();
+    // A new symbol by asking takes the place of the one chosen by hand; the colour chosen by hand stays.
+    const second = await runTurn(request(first.draft, "Use a star icon", model).req);
+    expect(second.draft).toMatchObject({ name: "My scores", icon: { glyph: "star", colour: "#0b7069" } });
   });
 
   it("makes exactly one repair turn when an edit misses", async () => {
@@ -147,7 +182,7 @@ describe("runTurn", () => {
 
     expect(calls).toHaveLength(1 + MAX_PROBLEM_REPAIRS);
     expect(smokes).toBe(1 + MAX_PROBLEM_REPAIRS);
-    expect(lines.filter((line) => line === "Fixing a problem: out is null")).toHaveLength(MAX_PROBLEM_REPAIRS);
+    expect(lines.filter((line) => line === "Fixing a problem: The app ran into an error when it was tried")).toHaveLength(MAX_PROBLEM_REPAIRS);
     expect(calls[1].messages.at(-1)?.content).toContain('js.error: out is null (after clicking "Add")');
     expect(result.status).toBe("failed");
     expect(result.committed).toBe(true);
@@ -192,14 +227,146 @@ describe("runTurn", () => {
     await expect(failed).rejects.toThrow("The provider is down.");
   });
 
-  it("retries a cut-off first reply once with the truncated repair", async () => {
-    const cut = fullReply().replace("</html>", "");
-    const { model, calls } = fakeModel([cut, fullReply()]);
-    const result = await runTurn(request(draftOf("focus"), "A tally counter", model).req);
+  describe("a reply that is cut off", () => {
+    const whole = fullReply();
+    /** The reply up to the end of `mark`, and the rest of it. */
+    const cutAfter = (mark: string, from = whole): [string, string] => {
+      const at = from.indexOf(mark) + mark.length;
+      return [from.slice(0, at), from.slice(at)];
+    };
+    const build = async (replies: Parameters<typeof fakeModel>[0], extra: Partial<TurnRequest> = {}) => {
+      const { model, calls } = fakeModel(replies);
+      const seen: string[] = [];
+      const { req, lines } = request(draftOf("focus"), "A tally counter", model, { onReply: (text) => seen.push(text), ...extra });
+      return { result: await runTurn(req), calls, seen, lines };
+    };
+    let html = "";
+    it("(what it makes in one go)", async () => {
+      const { result } = await build([whole]);
+      html = result.draft.app!.html;
+      expect(html).toContain("addEventListener");
+    });
 
-    expect(calls).toHaveLength(2);
-    expect(calls[1].messages.at(-1)?.content).toContain("Your reply was cut off");
-    expect(result.status).toBe("done");
+    it("goes on from the exact place, in the script and inside a line", async () => {
+      for (const mark of ['getElementById("count");\n', "out.textContent = Str", "</script>\n"]) {
+        const [first, rest] = cutAfter(mark);
+        const { result, calls, seen } = await build([first, rest]);
+        expect(calls).toHaveLength(2);
+        expect(calls[1].messages.at(-2)).toEqual({ role: "assistant", content: first });
+        expect(calls[1].messages.at(-1)?.content).toContain("Go on from the exact next character");
+        expect(calls[1].messages.at(-1)?.content.endsWith(first.slice(-100))).toBe(true);
+        expect(result).toMatchObject({ status: "done", committed: true });
+        expect(result.draft.app?.html).toBe(html);
+        expect(result.draft.app?.turns[0]).toMatchObject({ say: "Made a tally.", fixes: 0 });
+        // Watch it work sees one reply that grows, not a second one.
+        expect(seen.at(-1)).toBe(whole);
+      }
+    });
+
+    it("goes on twice, and takes lines said again once", async () => {
+      const [first, rest] = cutAfter("const out = doc");
+      const [second, third] = cutAfter("=> {\n", rest);
+      const { result, calls } = await build([first, `const out = doc${second}`, `document.getElementById("add").addEventListener("click", () => {\n${third}`]);
+      expect(calls).toHaveLength(3);
+      expect(result.status).toBe("done");
+      expect(result.draft.app?.html).toBe(html);
+    });
+
+    it("uses a complete file when the model starts over", async () => {
+      const [first] = cutAfter("const out = doc");
+      for (const again of [whole, page("Add")]) {
+        const { result, calls } = await build([first, again]);
+        expect(calls).toHaveLength(2);
+        expect(result.draft.app?.html).toBe(html);
+        expect(result.draft.app?.header.name).toBe("Tally");
+      }
+    });
+
+    it("asks for the whole file, shorter, when it never ends, and keeps nothing when that is cut off too", async () => {
+      const [first] = cutAfter("const out = doc");
+      const { result, calls } = await build([first, "ument;\nfoo();\n", "bar();\n", whole]);
+      expect(calls).toHaveLength(4);
+      expect(calls[3].messages.at(-1)?.content).toContain("Reply again with the whole file, shorter");
+      expect(calls[3].messages.at(-2)?.content).toBe(first);
+      expect(result.status).toBe("done");
+      const never = await build([first, "ument;\nfoo();\n", "bar();\n", first]);
+      expect(never.calls).toHaveLength(4);
+      expect(never.result).toMatchObject({ status: "failed", committed: false, ask: "A tally counter" });
+    });
+
+    it("does not go on where the rest cannot fit: a small memory, a full window, a file at its limit", async () => {
+      const [first] = cutAfter("const out = doc");
+      const big = `${whole.slice(0, whole.indexOf("</main>"))}${"<p>More</p>\n".repeat(8150)}`;
+      for (const [cut, extra] of [[first, { contextWindow: 8192 }], [big, { contextWindow: 40000 }], [big, {}]] as const) {
+        const { result, calls } = await build([cut, whole], extra);
+        expect(calls).toHaveLength(2);
+        expect(calls[1].messages.at(-1)?.content).toContain("Reply again with the whole file, shorter");
+        expect(result.status).toBe("done");
+      }
+    });
+
+    it("asks for no more than the file may still hold", async () => {
+      const big = `${whole.slice(0, whole.indexOf("</main>"))}${"<p>More</p>\n".repeat(7000)}`;
+      const { calls, result } = await build([big, "</main>\n<script>\ndocument.title = \"Tally\";\n</script>\n</body>\n</html>"]);
+      expect(calls).toHaveLength(2);
+      expect(calls[1].options.maxTokens).toBeLessThan(8000);
+      expect(calls[1].messages.reduce((n, m) => n + estimateTokens(m.content), 0)).toBeLessThanOrEqual(48000);
+      expect(calls[1].messages.at(-1)?.content).toMatch(/End the file within \d+ KB more\./);
+      expect(result.status).toBe("done");
+    });
+
+    it("believes the host that it was cut off, when the page has </html> in its own script", async () => {
+      const own = whole.replace("const out =", 'const report = "<html><body>" + document.title + "</body></html>";\nconst out =');
+      const [first, rest] = cutAfter("out.textContent = Str", own);
+      const cut: ModelChunk[] = [{ type: "text", text: first }, { type: "done", stopReason: "length" }];
+      const { result, calls } = await build([cut, rest]);
+      expect(calls).toHaveLength(2);
+      expect(result.status).toBe("done");
+      expect(result.draft.app?.html).toContain("Number(out.textContent) + 1");
+      // With no end after going on, the whole file is asked for, not edits to half of it.
+      const half: ModelChunk[] = [{ type: "text", text: "ing(1);\n" }, { type: "done", stopReason: "length" }];
+      const never = await build([cut, half, half, whole]);
+      expect(never.calls[3].messages.at(-1)?.content).toContain("Reply again with the whole file, shorter");
+      expect(never.result.status).toBe("done");
+      // One that ends where it should is whole, whatever the reason says.
+      expect((await build([[{ type: "text", text: whole }, { type: "done", stopReason: "length" }]])).calls).toHaveLength(1);
+    });
+
+    it("goes on with the edits of a change", async () => {
+      const draft = await created();
+      const edits = `${edit("<h1>Tally</h1>", "<h1>My tally</h1>")}\n${edit('<p id="count">0</p>', '<p id="count">0</p>\n<p>Press Add for each one.</p>')}`;
+      const at = edits.indexOf("<p>Press");
+      const last = edits.lastIndexOf("<<<<<<< SEARCH");
+      // The rest of the block, or that block started again.
+      for (const more of [edits.slice(at), edits.slice(last)]) {
+        const { model, calls } = fakeModel([edits.slice(0, at), more]);
+        const result = await runTurn(request(draft, "Say what to press", model).req);
+        expect(calls).toHaveLength(2);
+        expect(result.status).toBe("done");
+        expect(result.draft.app?.html).toContain("<h1>My tally</h1>");
+        expect(result.draft.app?.html).toContain("Press Add for each one.");
+      }
+    });
+  });
+
+  it("says it is writing when the writing request goes out, not at its first word", async () => {
+    const { req, lines } = request(draftOf("focus"), "A tally counter", async function* (): AsyncIterable<ModelChunk> {
+      expect(lines.at(-1)).toBe(PROGRESS.writing);
+      yield { type: "text", text: fullReply() };
+    });
+    expect((await runTurn(req)).status).toBe("done");
+    expect(lines.filter((line) => line === PROGRESS.writing)).toHaveLength(1);
+  });
+
+  it("changes what the app says it is for when the reply says so, and Undo takes it back", async () => {
+    const draft = await created();
+    const { model } = fakeModel([`@@ABOUT Count anything, one press at a time.\n${edit("<h1>Tally</h1>", "<h1>Counter</h1>")}`, "@@ABOUT Only this."]);
+    const first = await runTurn(request(draft, "Call it counting everywhere", model).req);
+    expect(first.draft.app?.header).toMatchObject({ description: "Count anything, one press at a time." });
+    expect(undo(first.draft.app!).header.description).toBe("Count things.");
+    const second = await runTurn(request(first.draft, "Say it shorter", model).req);
+    expect(second.draft.app?.header.description).toBe("Only this.");
+    expect(second.draft.app?.html).toBe(first.draft.app?.html);
   });
 
   it("derives capabilities from the code and asks before an edit adds one", async () => {
@@ -234,5 +401,156 @@ describe("runTurn", () => {
     const refused = await runTurn(request(big, "Add a reset", never.model, { contextWindow: 8192 }).req);
     expect(never.calls).toHaveLength(0);
     expect(refused).toMatchObject({ status: "failed", committed: false, ask: "Add a reset" });
+
+    // One that grew with a roomy model: not sent to a model that could not hold it and answer.
+    const grown = { ...small.draft, app: small.draft.app && { ...small.draft.app, html: small.draft.app.html + " ".repeat(100 * 1024) } };
+    const tight = await runTurn(request(grown, "Add a reset", never.model, { contextWindow: 65536 }).req);
+    expect(never.calls).toHaveLength(0);
+    expect(tight.problems[0]?.message).toContain("larger than your AI model can take in at once");
+    const roomy = fakeModel(["@@OK", "@@OK", "@@OK"]);
+    await runTurn(request(grown, "Add a reset", roomy.model, { contextWindow: 200_000 }).req);
+    expect(roomy.calls[0]?.messages.at(-1)?.content).toMatch(/SIZE: the file is 1\d\d KB and may be up to 160 KB/);
+  });
+});
+
+describe("a look the model writes itself", () => {
+  const ownLook = '<style data-mini-look="layout=focus">:root { --page: #001133; --text: #ffffff; }</style>';
+
+  it("is removed on an edit of an app that has no look", async () => {
+    const draft = await created();
+    const { model } = fakeModel([`@@SAY Made it dark blue.\n${edit("<head>", `<head>\n${ownLook}`)}`]);
+    const result = await runTurn(request(draft, "make it dark blue", model).req);
+    expect(result.status).toBe("done");
+    expect(result.draft.app?.html).not.toContain("data-mini-look");
+    expect(result.draft.app?.html).not.toContain("#001133");
+  });
+
+  it("is removed from a new app built without a plan, even with no closing tag", async () => {
+    const reply = `@@SAY Made a tally.\n${HEADER}\n${page("Add").replace("<head>", `<head>\n${ownLook}\n<style data-mini-look>:root{--accent:#ff0000}`)}`;
+    const { model } = fakeModel([reply]);
+    const result = await runTurn(request(draftOf("focus"), "A tally counter", model).req);
+    expect(result.status).toBe("done");
+    expect(result.draft.app?.html).not.toContain("data-mini-look");
+    expect(result.draft.app?.html).not.toContain("#001133");
+  });
+});
+
+describe("polish", () => {
+  const overlap: SmokeProblem = { code: "layout.overlap", message: 'Text overlaps other text: "Tally" and "0".', severity: "warn" };
+  const tidy = edit("<h1>Tally</h1>", "<h1>Tidy</h1>");
+
+  it("makes one polish turn for a new app whose smoke run finds text on text, and keeps it when the score drops", async () => {
+    expect(MAX_POLISH_ROUNDS).toBe(1);
+    const { model, calls } = fakeModel([fullReply(), tidy]);
+    const smoke = async (html: string) => (html.includes("<h1>Tidy</h1>") ? [] : [overlap]);
+    const { req, lines } = request(draftOf("focus"), "A tally counter", model, { smoke });
+    const result = await runTurn(req);
+
+    expect(calls).toHaveLength(2);
+    expect(lines).toContain(PROGRESS.polishing);
+    // A fresh conversation: the build prompt, the current file and the findings.
+    expect(calls[1].messages).toHaveLength(2);
+    expect(calls[1].messages[1].content).toContain(POLISH_INSTRUCTION);
+    expect(calls[1].messages[1].content).toContain(`- ${overlap.message}`);
+    expect(result.status).toBe("done");
+    expect(result.draft.app?.html).toContain("<h1>Tidy</h1>");
+    expect(result.draft.app?.turns[0].fixes).toBe(1);
+  });
+
+  it("drops the polish when the score does not drop or the polish adds an error", async () => {
+    for (const after of [[overlap], [{ code: "js.error", message: "out is null" }]] as SmokeProblem[][]) {
+      const { model, calls } = fakeModel([fullReply(), tidy]);
+      const smoke = async (html: string) => (html.includes("<h1>Tidy</h1>") ? after : [overlap]);
+      const result = await runTurn(request(draftOf("focus"), "A tally counter", model, { smoke }).req);
+      expect(calls).toHaveLength(2);
+      expect(result.status).toBe("done");
+      expect(result.draft.app?.html).toContain("<h1>Tally</h1>");
+      expect(result.draft.app?.turns[0].fixes).toBe(0);
+    }
+  });
+
+  it("waits while the smoke run finds something only a script change clears, and never polishes for it alone", async () => {
+    // A worked example that fails, an empty first screen or a chart with no marks goes to the review turn, not to polish; while
+    // one is open, polish does not run even for heavy layout warnings.
+    for (const code of ["try.failed", "layout.blank", "layout.nomarks", "layout.plot"]) {
+      const open: SmokeProblem = { code, message: "Needs the script.", severity: "warn" };
+      for (const found of [[open], [overlap, open]]) {
+        const { model, calls } = fakeModel([fullReply(), tidy]);
+        const result = await runTurn(request(draftOf("focus"), "A tally counter", model, { smoke: async () => found }).req);
+        expect(calls).toHaveLength(1);
+        expect(result.status).toBe("done");
+      }
+    }
+  });
+
+  it("drops a polish after which the smoke run finds something new for the review turn", async () => {
+    const failed: SmokeProblem = { code: "try.failed", message: 'The worked example did not show "1".', severity: "warn" };
+    const { model, calls } = fakeModel([fullReply(), tidy]);
+    const smoke = async (html: string) => (html.includes("<h1>Tidy</h1>") ? [failed] : [overlap]);
+    const result = await runTurn(request(draftOf("focus"), "A tally counter", model, { smoke }).req);
+    expect(calls).toHaveLength(2);
+    expect(result.draft.app?.html).toContain("<h1>Tally</h1>");
+  });
+
+  it("is skipped under the minimum score, without a smoke run, and on an edit", async () => {
+    expect(POLISH_MIN_SCORE).toBe(2);
+    const small: SmokeProblem = { code: "layout.small", message: "A button is too small.", severity: "warn" };
+    const quiet = fakeModel([fullReply()]);
+    await runTurn(request(draftOf("focus"), "A tally counter", quiet.model, { smoke: async () => [small] }).req);
+    expect(quiet.calls).toHaveLength(1);
+
+    // An alert() needs a script change, so it never starts a polish turn (the review turn gets it).
+    const alerting = `@@SAY Made a tally.\n${HEADER}\n${page("Add").replace("<script>", '<script>\nalert("Hi");')}`;
+    const unsmoked = fakeModel([alerting]);
+    const made = await runTurn(request(draftOf("focus"), "A tally counter", unsmoked.model).req);
+    expect(unsmoked.calls).toHaveLength(1);
+    expect(made.status).toBe("done");
+
+    const draft = await created();
+    const edited = fakeModel([edit("<h1>Tally</h1>", "<h1>Count</h1>"), tidy]);
+    await runTurn(request(draft, "Call it Count", edited.model, { smoke: async () => [overlap] }).req);
+    expect(edited.calls).toHaveLength(1);
+  });
+});
+
+describe("the context window", () => {
+  it("clamps the reply limit so the prompt and the reply fit, with room to spare", async () => {
+    const { model, calls } = fakeModel([fullReply()]);
+    await runTurn(request(draftOf("focus"), "A tally counter", model, { contextWindow: 20000 }).req);
+    const prompt = estimateTokens(calls[0].messages.map((m) => m.content).join("\n"));
+    expect(calls[0].options.maxTokens).toBe(Math.max(1024, Math.min(maxTokens(""), 20000 - prompt - 512)));
+    expect(calls[0].options.maxTokens).toBeLessThan(maxTokens(""));
+
+    const roomy = fakeModel([fullReply()]);
+    await runTurn(request(draftOf("focus"), "A tally counter", roomy.model, { contextWindow: 65536 }).req);
+    expect(roomy.calls[0].options.maxTokens).toBe(maxTokens(""));
+  });
+});
+
+describe("runTurn: the kit helpers", () => {
+  const helperReply = `@@SAY Made a list.\n${HEADER}\n${page("Add")
+    .replace("<script>\n", '<script>\nconst items = load("app:items", demo([{ name: "Rent" }]));\nsave("items", real(items));\nwindow.made = uid();\n')}`;
+  const scriptOf = (html: string) => /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "";
+
+  it("keeps a new app with the helpers its script calls, once, and they run", async () => {
+    const { model } = fakeModel([helperReply]);
+    const result = await runTurn(request(draftOf("focus"), "A list", model, { smoke: async () => [] }).req);
+    expect(result.status).toBe("done");
+    const html = result.draft.app?.html ?? "";
+    for (const name of ["uid", "load", "save", "demo", "real"]) expect(html.match(new RegExp(`function ${name}\\(`, "g"))).toHaveLength(1);
+    expect(html).not.toContain("function days(");
+
+    const store = new Map<string, string>();
+    const shim = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const win: { made?: string } = {};
+    const el = { textContent: "0", addEventListener: () => undefined };
+    new Function("localStorage", "window", "document", scriptOf(html))(shim, win, { getElementById: () => el });
+    expect(typeof win.made).toBe("string");
+    expect([...store.keys()]).toEqual(["app:items"]);
+
+    const { model: editor } = fakeModel([edit("<h1>Tally</h1>", "<h1>My list</h1>")]);
+    const edited = await runTurn(request(result.draft, "Rename the heading", editor).req);
+    expect(edited.status).toBe("done");
+    expect(edited.draft.app?.html.match(/function uid\(/g)).toHaveLength(1);
   });
 });

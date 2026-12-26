@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { Live } from "../src/live";
 import { App, modeFor } from "../src/ui/App";
 import type { Actions } from "../src/ui/Diagnostics";
+import { cachesAskFrom } from "../src/core/showCaches";
 import { fakeDeps, snapshot, settle } from "./fixtures";
 
 const host = document.createElement("div");
@@ -79,21 +80,21 @@ describe("Diagnostics (full page)", () => {
     expect(q("h1")!.textContent).toBe("Diagnostics");
     expect(host.textContent).toContain("Mini only, never your other programs");
     expect(qa(".tile")).toHaveLength(4);
-    expect(qa("svg[role=img]").length).toBeGreaterThanOrEqual(2);
+    expect(qa("svg[role=slider]").length).toBeGreaterThanOrEqual(2);
     // a legend for >= 2 series, naming each part of Mini
-    const legend = host.textContent!;
+    const legend = host.textContent;
     for (const n of ["Mini", "Web pages", "Chromium engine", "Terminals"]) expect(legend).toContain(n);
     // disk ranked largest first, tiny folders hidden
     const names = qa(".bars[aria-label='Disk use by folder'] .bar-name").map((e) => e.textContent);
     expect(names).toEqual(["Engine packs", "Caches", "Browser data", "Mini data", "App packages"]);
-    expect(qa("table").some((t) => t.textContent!.includes("WebKitWebProcess"))).toBe(true);
+    expect(qa("table").some((t) => t.textContent.includes("WebKitWebProcess"))).toBe(true);
     expect(host.textContent).toContain("Response delay");
     expect(q('[title="Event loop lag"]')).not.toBeNull();
   });
 
   it("labels the time axis once per tick, also with only two readings (no label drawn on top of another)", async () => {
     await mount("diagnostics", {}, [snapshot({ t: 1000 }), snapshot({ t: 3000 })]);
-    for (const svg of qa("svg[role=img]")) {
+    for (const svg of qa("svg[role=slider]")) {
       const texts = [...svg.querySelectorAll("text.axis")];
       const bottom = Math.max(...texts.map((t) => Number(t.getAttribute("y"))));
       const xs = texts.filter((t) => Number(t.getAttribute("y")) === bottom).map((t) => t.getAttribute("x"));
@@ -140,7 +141,7 @@ describe("Diagnostics (full page)", () => {
     await flush();
     expect(actions.clearCaches).toHaveBeenCalledOnce();
     expect(diskSaid()?.textContent).toBe("Cleared 380 MB of caches.");
-    expect(diskSaid()?.getAttribute("role")).toBe("status");
+    expect(diskSaid()?.closest("[role=status]")).not.toBeNull();
     expect(q("[role=alertdialog]")).toBeNull();
   });
 
@@ -159,6 +160,23 @@ describe("Diagnostics (full page)", () => {
     expect(diskSaid()?.getAttribute("role")).toBe("alert");
   });
 
+  it("opened from the widget's Free up, asks about the caches at once, once for each press, and clears nothing by itself", async () => {
+    const { live, actions } = await mount("diagnostics");
+    const open = (ask: object | null) => act(() => { render(<App mode="diagnostics" live={live} actions={actions} appVersion="1.0.0" openDiagnostics={() => {}} cachesAsk={ask} />, host); });
+    await open(cachesAskFrom({ show: "caches" }));
+    await flush();
+    expect(q("[role=alertdialog]")?.textContent).toContain("Clear 380 MB of caches?");
+    expect(document.activeElement?.textContent).toBe("Keep caches");
+    expect(actions.clearCaches).not.toHaveBeenCalled();
+    await act(() => { button("Keep caches").click(); });
+    expect(q("[role=alertdialog]")).toBeNull();
+    await flush();
+    expect(q("[role=alertdialog]")).toBeNull();
+    await open(cachesAskFrom({ show: "caches" }));
+    await flush();
+    expect(q("[role=alertdialog]")).not.toBeNull();
+    expect([cachesAskFrom(undefined), cachesAskFrom({ show: "x" })]).toEqual([null, null]);
+  });
   it("offers no Clear cache when there is nothing Mini can clear", async () => {
     const s = snapshot();
     s.disk.categories = s.disk.categories.map((c) => (c.id === "caches" ? { ...c, clearableBytes: 0 } : c));
@@ -170,16 +188,18 @@ describe("Diagnostics (full page)", () => {
   it("copies a redacted report, and shows the text to copy by hand when the system refuses", async () => {
     const copy = vi.fn(async (_t: string) => true);
     await mount("diagnostics", { copy });
-    await act(() => { button("Copy diagnostics").click(); });
+    await more();
+    await act(() => { pick("Copy diagnostics").click(); });
     await flush();
-    const text = copy.mock.calls[0]![0] as string;
+    const text = copy.mock.calls[0][0] as string;
     expect(text).toContain("Mini diagnostics (System Monitor 1.0.0)");
     expect(text).not.toMatch(/https?:|@|\/Users\//);
-    expect(q(".sm-said[role=status]")?.textContent).toMatch(/Diagnostics copied/);
+    expect(q("main > [role=status]")?.textContent).toMatch(/Diagnostics copied/);
     expect(bannerText(/Diagnostics copied/)).toBeNull();
     render(null, host);
     await mount("diagnostics", { copy: async () => false });
-    await act(() => { button("Copy diagnostics").click(); });
+    await more();
+    await act(() => { pick("Copy diagnostics").click(); });
     await flush();
     expect((q("textarea.report") as HTMLTextAreaElement).value).toContain("Mini diagnostics");
     await act(() => { button("Done").click(); });
@@ -192,5 +212,51 @@ describe("Diagnostics (full page)", () => {
     await act(() => { pick("Measure disk again").click(); });
     await flush();
     expect(f.calls.some((c) => c.op === "disk")).toBe(true);
+  });
+});
+
+describe("a look that failed, and updates that are paused", () => {
+  const openWith = async (snaps: (n: number) => ReturnType<typeof snapshot> | Error) => {
+    const f = fakeDeps(snaps);
+    const live = new Live(f.deps);
+    await live.start();
+    if (!host.isConnected) document.body.append(host);
+    await act(() => { render(<App mode="diagnostics" live={live} actions={{} as Actions} appVersion="1" openDiagnostics={() => {}} />, host); });
+    return { live, f };
+  };
+  const press = async (text: string) => { const b = button(text); b.focus(); act(() => { b.click(); }); await new Promise((r) => setTimeout(r, 20)); }; // drawn as in the app, not held back by act
+
+  it("looks again on Try again, before the first numbers and later, and puts the keyboard on More", async () => {
+    let bad = true;
+    const { f } = await openWith((n) => bad ? new Error("Mini did not answer.") : snapshot({ t: 1000 * n }));
+    expect(bannerText(/Mini did not answer\./)).toBeTruthy();
+    await press("Try again");
+    expect(button("Try again")).toBeTruthy(); // still failing: still offered
+    bad = false;
+    await press("Try again");
+    expect(q(".tiles")).toBeTruthy();
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("More"));
+    bad = true;
+    await act(async () => { await f.fire(2000); });
+    expect(bannerText(/did not answer/)).toBeTruthy();
+    bad = false;
+    await press("Try again");
+    expect(bannerText(/did not answer/)).toBeNull();
+  });
+
+  it("offers no second look where none can help", async () => {
+    await openWith(() => Object.assign(new Error("x"), { code: "unsupported_role" }));
+    expect(bannerText(/cannot report/)).toBeTruthy();
+    expect(button("Try again")).toBeUndefined();
+  });
+
+  it("resumes updates from where it says they are paused", async () => {
+    const { live } = await mount("diagnostics");
+    expect(button("Resume")).toBeUndefined();
+    await act(() => live.setPaused(true));
+    expect(q(".page-h")?.textContent).toContain("(paused). Resume");
+    await press("Resume");
+    expect(live.paused).toBe(false);
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("More"));
   });
 });

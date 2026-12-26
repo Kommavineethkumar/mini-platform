@@ -1,0 +1,7 @@
+/* The Inbox read as briefs (Labs): Board's own list and head around the shared parts (@mini/briefs). */
+.tb-in[data-brief] .tb-in-row { padding: var(--sp-25) var(--sp-2); }
+.tb-in[data-brief] .tb-in-main { gap: var(--sp-1); }
+.tb-in[data-brief] .tb-in-input textarea { min-height: var(--field-h); field-sizing: content; resize: none; }
+/* The title and its facts are one head, and the days and the writing box one foot: two rules on the page, not four. */
+.tb-in[data-brief] .tb-in-thread-head:has(+ .brief-facts) { border-bottom: 0; padding-bottom: 0; }
+.tb-in[data-brief] .brief-days + .tb-in-compose { border-top: 0; padding-top: var(--sp-1); }

@@ -53,7 +53,7 @@ export const PANE_COMMANDS: PaneCommand[] = [
       return { kind: "attachBeside", side: "right" };
     } },
   { name: "pane.dock", title: "Dock pane", sub: "Stack the focused pane under the columns", keywords: ["dock", "bottom", "stack", "pane", "layout"], icon: "dock", action: () => ({ kind: "split", axis: "row" }) },
-  { name: "pane.popOut", title: "Pop pane out to its own window", sub: "Tear the focused pane off", keywords: ["pop out", "window", "detach", "tear off", "pane"], icon: "popout", action: () => ({ kind: "detach" }) },
+  { name: "pane.popOut", title: "Open this pane in a new window", sub: "It leaves this window", keywords: ["pop out", "window", "detach", "tear off", "pane"], icon: "popout", action: () => ({ kind: "detach" }) },
 ];
 
 /** Window commands (name → run) and palette entries for `PANE_COMMANDS`. */

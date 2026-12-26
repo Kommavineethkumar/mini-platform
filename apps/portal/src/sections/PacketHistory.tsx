@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import type { Ref } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Section } from "@mini/kit";
 import { ErrorState, LoadingRows, useResource } from "../kitx";
 import * as api from "../portal";
@@ -20,45 +21,73 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
   const page = res.data?.before === before ? res.data?.page : undefined;
   const next = page?.nextBefore;
   const heading = useRef<HTMLSpanElement>(null);
+  const comparisonHeading = useRef<HTMLHeadingElement>(null);
+  const compareOpener = useRef<{ revision: PacketRevision; button: HTMLButtonElement; keyboard: boolean }>();
+  useLayoutEffect(() => { compareOpener.current = undefined; }, [account, project, lineage.packetId, lineage.revision, opened, before]);
+  useLayoutEffect(() => {
+    const opener = compareOpener.current;
+    const target = comparisonHeading.current;
+    const doc = target?.ownerDocument;
+    // Enter the comparison at open, not when data arrives or refreshes.
+    if (opener?.keyboard && opener.revision === compare && target?.isConnected &&
+      opener.button.isConnected && doc?.hasFocus() && doc.activeElement === opener.button) target.focus();
+  }, [compare]);
+  const openComparison = (revision: PacketRevision, event: MouseEvent) => {
+    const button = event.currentTarget;
+    compareOpener.current = button instanceof HTMLButtonElement && button.ownerDocument.hasFocus()
+      && button.ownerDocument.activeElement === button ? { revision, button, keyboard: event.detail === 0 } : undefined;
+    if (revision === compare && compareOpener.current?.keyboard) comparisonHeading.current?.focus();
+    setCompare(revision);
+  };
+  const closeComparison = (event: MouseEvent, confirmed: boolean) => {
+    const opener = compareOpener.current;
+    compareOpener.current = undefined;
+    // Move focus before the exact Close control is removed, never after a later user action.
+    if (opener && compare === opener.revision && confirmed && event.detail === 0 && !res.loading && !res.error
+      && page?.revisions.some((row) => row.snapshotId === compare.snapshotId && row.revision === compare.revision && row.readable)
+      && opener.button.isConnected && opener.button.ownerDocument.hasFocus()
+      && opener.button.ownerDocument.activeElement === event.currentTarget) opener.button.focus();
+    setCompare(undefined);
+  };
   const focusHistory = (event: MouseEvent) => {
     if (event.detail === 0 && document.activeElement === event.currentTarget) heading.current?.focus();
   };
   return (
-    <Section title={<span ref={heading} tabIndex={-1}>Packet version history</span>} sub={`Viewing revision ${lineage.revision}`} gap={8}>
+    <Section title={<span ref={heading} tabIndex={-1}>Packet version history</span>} sub={`Viewing version ${lineage.revision}`} gap={8}>
       {res.error ? <ErrorState error={res.error} onRetry={res.reload} />
         : res.loading || !page ? <LoadingRows rows={2} />
         : page.revisions.length ? (
-          <ul class="portal-list" aria-label="Packet revisions">
+          <ul class="portal-list" aria-label="Packet versions">
             {page.revisions.map((revision, index) => {
               const current = revision.snapshotId === opened;
               return (
                 <li class="portal-row" key={revision.snapshotId} style={{ padding: "var(--sp-1) 0" }}>
                   <div style={{ flex: 1 }}>
-                    <b aria-current={current && revision.readable ? "true" : undefined}>Revision {revision.revision}</b>
+                    <b aria-current={current && revision.readable ? "true" : undefined}>Version {revision.revision}</b>
                     <div class="muted">{[before === undefined && index === 0 ? "Most recent" : "", fmtTime(revision.publishedAt)].filter(Boolean).join(" · ")}</div>
                   </div>
                   {!revision.readable ? <span class="muted">Unavailable</span>
                     : current ? <span class="muted">Viewing</span>
                     : <>
-                      <Button size="sm" onClick={() => onOpen(revision.snapshotId)}>Open revision {revision.revision}</Button>
+                      <Button size="sm" onClick={() => onOpen(revision.snapshotId)}>Open version {revision.revision}</Button>
                       {revision.revision !== lineage.revision && <Button size="sm" kind="ghost"
-                        onClick={() => setCompare(revision)}>Compare with revision {revision.revision}</Button>}
+                        onClick={event => openComparison(revision, event)}>Compare with version {revision.revision}</Button>}
                     </>}
                 </li>
               );
             })}
           </ul>
-        ) : <p class="muted">No more revisions.</p>}
+        ) : <p class="muted">No more versions.</p>}
       {compare && <PacketComparison key={JSON.stringify([account, project, lineage.packetId, lineage.revision, opened, compare.snapshotId])}
         account={account} project={project} packetId={lineage.packetId}
-        first={{ snapshotId: opened, revision: lineage.revision }} second={compare} onClose={() => setCompare(undefined)} />}
+        first={{ snapshotId: opened, revision: lineage.revision }} second={compare} heading={comparisonHeading} onClose={closeComparison} />}
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         {onRevise && before === undefined && !res.loading && !res.error
           && page?.revisions[0]?.snapshotId === opened && page.revisions[0].readable
           && <Button onClick={onRevise}>Revise this packet</Button>}
-        {pages.length > 1 && <Button disabled={res.loading} onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? p.slice(0, -1) : p); }}>Newer revisions</Button>}
+        {pages.length > 1 && <Button disabled={res.loading} onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? p.slice(0, -1) : p); }}>Newer versions</Button>}
         {!res.error && !res.loading && next != null && (
-          <Button onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? [...p, next] : p); }}>Older revisions</Button>
+          <Button onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? [...p, next] : p); }}>Older versions</Button>
         )}
       </div>
     </Section>
@@ -68,7 +97,7 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
 type Exact = Pick<PacketRevision, "snapshotId" | "revision">;
 
 async function loadExact(account: string, project: string, packetId: string, exact: Exact) {
-  const fail = () => new Error(`Revision ${exact.revision} is unavailable or could not be confirmed. No comparison was shown.`);
+  const fail = () => new Error(`Version ${exact.revision} is unavailable or could not be confirmed. No comparison was shown.`);
   const snapshot = await api.snapshot(exact.snapshotId, account).catch(() => { throw fail(); });
   const packet = packetOf(snapshot.body);
   const expiresAt = typeof snapshot.expiresAt === "number" && Number.isFinite(snapshot.expiresAt) ? snapshot.expiresAt : null;
@@ -79,8 +108,8 @@ async function loadExact(account: string, project: string, packetId: string, exa
   return { packet, expiresAt };
 }
 
-function PacketComparison({ account, project, packetId, first, second, onClose }: {
-  account: string; project: string; packetId: string; first: Exact; second: Exact; onClose: () => void;
+function PacketComparison({ account, project, packetId, first, second, heading, onClose }: {
+  account: string; project: string; packetId: string; first: Exact; second: Exact; heading: Ref<HTMLHeadingElement>; onClose: (event: MouseEvent, confirmed: boolean) => void;
 }) {
   const before = first.revision < second.revision ? first : second;
   const after = before === first ? second : first;
@@ -138,12 +167,12 @@ function PacketComparison({ account, project, packetId, first, second, onClose }
   }, [expiry, res.reload]);
   const expired = expiry && expiry.at <= Date.now() ? expiry.revision : undefined;
   const result = res.loading || res.error || expired !== undefined ? undefined : res.data;
-  return <section aria-label="Packet revision comparison" style={{ padding: "var(--sp-2) 0" }}>
-    <h3>Revision {before.revision} compared with revision {after.revision}</h3>
-    <Button size="sm" kind="ghost" onClick={onClose}>Close comparison</Button>
+  return <section aria-label="Packet version comparison" style={{ padding: "var(--sp-2) 0" }}>
+    <h3 ref={heading} tabIndex={-1}>Version {before.revision} compared with version {after.revision}</h3>
+    <Button size="sm" kind="ghost" onClick={event => onClose(event, result !== undefined)}>Close comparison</Button>
     <Button size="sm" kind="ghost" disabled={res.loading} onClick={() => void res.reload()}>Recheck access</Button>
     {res.error ? <ErrorState error={res.error} onRetry={res.reload} />
-      : expired !== undefined ? <ErrorState error={`Revision ${expired} expired. No comparison is shown.`} />
+      : expired !== undefined ? <ErrorState error={`Version ${expired} expired. No comparison is shown.`} />
       : !result ? <LoadingRows rows={2} /> : <>
       {result.oldTitle !== result.newTitle && <p>Packet title: {result.oldTitle} → {result.newTitle}</p>}
       {!result.added.length && !result.removed.length && !result.changed.length && <p>No entry changes.</p>}
@@ -163,7 +192,7 @@ function PacketComparison({ account, project, packetId, first, second, onClose }
           </div>)}
         </li>)}
       </ul>}
-      <p class="muted">Review notes stay with the revision they were written on. No live pages were opened.</p>
+      <p class="muted">Review notes stay with the version they were written on. No live pages were opened.</p>
     </>}
   </section>;
 }
@@ -185,7 +214,7 @@ function ChangedEntries({ label, revision, rows }: {
       <div class="muted" style={{ overflowWrap: "anywhere" }}>{entry.url}</div>
       {ambiguous && <p>Same address appears more than once. Mini did not assume a match.</p>}
       {available.length > 0 && <details>
-        <summary>Show saved evidence from revision {revision}, entry {position}</summary>
+        <summary>Show saved evidence from version {revision}, entry {position}</summary>
         <dl style={{ margin: "var(--sp-1) 0", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
           {available.map((key) => <div key={key}><dt><b>{fieldLabel[key]}</b></dt><dd>{entryValue(entry, key)}</dd></div>)}
         </dl>

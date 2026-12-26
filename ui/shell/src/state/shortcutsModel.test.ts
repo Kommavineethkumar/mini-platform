@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   assign, bindingOf, bindings, buildCatalog, canonical, checkChord, chordFromEvent, chordKeys, conflicts, DEFAULT_KEYS, dispatchFor, findActions,
-  formatChord, groupCatalog, HYPER_DEFAULTS, mapLabels, parseChord, parsePrefs, resetTo, reservedChords, serializePrefs, spokenChord, type Overrides,
+  formatChord, groupCatalog, HYPER_DEFAULTS, mapLabels, parseChord, parsePrefs, resetTo, reservedChords, runChordOf, serializePrefs, spokenChord, type Overrides,
 } from "./shortcutsModel";
 
 const ev = (code: string, key: string, m: Partial<Record<"ctrlKey" | "altKey" | "shiftKey" | "metaKey", boolean>> = {}) =>
@@ -62,7 +62,7 @@ describe("bindings and dispatch", () => {
     expect(on.find((b) => b.cmd === "pane.focus.3")).toMatchObject({ chord: "Hyper+3", builtin: false });
   });
 
-  it("leaves default keys to the shell, runs moved keys and Hyper chords, and passes a key whose action moved away", () => {
+  it("leaves default keys to the shell, runs moved keys and Hyper shortcuts, and passes a key whose action moved away", () => {
     const moved = assign({}, "togglePalette", "key", "Mod+J", mac);
     const list = bindings(moved, macH);
     expect(dispatchFor("Mod+J", list, "mac")).toEqual({ kind: "run", cmd: "togglePalette" });
@@ -116,13 +116,52 @@ describe("bindings and dispatch", () => {
       const reserved = new Set(reservedChords(os).map((r) => r.chord));
       expect(hyper.filter((h) => reserved.has(h!))).toEqual([]);
       // Zoom out to the desk's key is nobody else's: not the system's, the Browser's or text editing's.
-      expect(reserved.has(canonical(DEFAULT_KEYS["zoomout.toggle"]!, os)!)).toBe(false);
+      expect(reserved.has(canonical(DEFAULT_KEYS["zoomout.toggle"], os)!)).toBe(false);
       // Standing in the Commons' key likewise: nobody else's, and no other default's.
       const commons = canonical(DEFAULT_KEYS["commons.toggle"] ?? "", os);
       expect(commons).toBe("Mod+Shift+H");
       expect(reserved.has(commons ?? "")).toBe(false);
       expect(keys.filter((k) => k === commons)).toHaveLength(1);
     }
+  });
+});
+
+describe("the Browser's fixed chords", () => {
+  const owned = (os: "mac" | "windows" | "linux") => new Map(reservedChords(os).map((r) => [r.chord, r.owner]));
+  it("reserves reopen window, back to the pinned page and copy as Markdown on every system", () => {
+    for (const os of ["mac", "windows", "linux"] as const) {
+      const map = owned(os);
+      for (const c of ["Mod+Alt+Shift+T", "Mod+Enter", "Mod+Alt+Shift+C", "Mod+Alt+Shift+S", "Mod+Shift+B"]) expect(map.get(String(canonical(c, os))), `${os} ${c}`).toMatch(/Browser/);
+    }
+  });
+  it("reserves New Tab in Group (Mod+Alt+T) for the Browser on a Mac only; Linux keeps it for the terminal", () => {
+    expect(owned("mac").get(String(canonical("Mod+Alt+T", "mac")))).toMatch(/Browser/);
+    expect(owned("linux").get(String(canonical("Mod+Alt+T", "linux")))).toBe("your desktop");
+    expect(owned("windows").has(String(canonical("Mod+Alt+T", "windows")))).toBe(false);
+  });
+});
+
+describe("what a Linux desktop keeps", () => {
+  it("names the window keys of GNOME and KDE, and explains Super and Alt in Linux words", () => {
+    const at = new Map(reservedChords("linux").map((r) => [r.chord, r.note]));
+    expect(at.get("Alt+F2")).toMatch(/^Run a command\./);
+    expect(at.get("Alt+`")).toMatch(/^Switch windows of one app\./);
+    expect(at.get("Alt+Space")).toBeTruthy();
+    expect(reservedChords("windows").some((r) => r.chord === "Alt+F2")).toBe(false);
+    const o = { os: "linux" as const, hyper: false };
+    expect(checkChord("Super+K", "openSettings", "key", {}, o)).toMatchObject({ kind: "reserved", owner: "your desktop", note: "The desktop keeps the Super key for its own shortcuts." });
+    expect(checkChord("Alt+J", "openSettings", "key", {}, o)).toEqual({ kind: "invalid", reason: "Alt on its own opens menus and moves windows. Add Ctrl or Hyper." });
+    expect(checkChord("Alt+J", "openSettings", "key", {}, { ...o, os: "mac" })).toMatchObject({ reason: expect.stringMatching(/^⌥ on its own types characters/) });
+  });
+});
+
+describe("Linux's Unicode entry", () => {
+  it("reserves Ctrl+Shift+U on Linux (GTK and IBus start a code-point entry with it) and nowhere else", () => {
+    const has = (os: "mac" | "windows" | "linux") => reservedChords(os).find((r) => r.chord === canonical("Mod+Shift+U", os));
+    expect(has("linux")?.owner).toBe("your desktop");
+    expect(has("linux")?.note).toMatch(/Unicode/);
+    expect(has("mac")).toBeUndefined();
+    expect(has("windows")).toBeUndefined();
   });
 });
 
@@ -136,7 +175,7 @@ describe("recording", () => {
     expect(checkChord("J", "closeView", "key", {}, mac).kind).toBe("invalid");
     expect(checkChord("Shift+J", "closeView", "key", {}, mac).kind).toBe("invalid");
     const alt = checkChord("Alt+J", "closeView", "key", {}, mac);
-    expect(alt.kind === "invalid" && alt.reason).toContain("Copy as call");
+    expect(alt.kind === "invalid" && alt.reason).toContain("shows the command behind an action");
     expect(checkChord("Alt+Shift+J", "closeView", "key", {}, win).kind).toBe("invalid");
     expect(checkChord("Escape", "closeView", "key", {}, mac).kind).toBe("invalid");
     expect(checkChord("F6", "closeView", "key", {}, mac).kind).toBe("ok");
@@ -160,7 +199,7 @@ describe("recording", () => {
     expect(DEFAULT_KEYS["commons.toggle"]).toBe("Mod+Shift+H");
     expect(formatChord("Mod+Shift+H", "mac")).toBe("⇧⌘H");
     expect(formatChord("Mod+Shift+H", "windows")).toBe("Ctrl+Shift+H");
-    expect(buildCatalog([], () => true, []).find((e) => e.cmd === "commons.toggle")).toMatchObject({ group: "Layout", title: "Stand in the Commons, or go back to the panes" });
+    expect(buildCatalog([], () => true, []).find((e) => e.cmd === "commons.toggle")).toMatchObject({ group: "Layout", title: "Show panes standing around you, or go back" });
   });
 
   it("names the action that holds a taken chord, so it can be moved", () => {
@@ -202,7 +241,7 @@ describe("catalog and map", () => {
     expect(findActions(cat, "zzz")).toEqual([]);
   });
 
-  it("lights each Hyper chord on what it acts on, and pane chords only on panes the window has", () => {
+  it("lights each Hyper shortcut on what it acts on, and pane chords only on panes the window has", () => {
     const labels = mapLabels(bindings({}, macH), cat, 3);
     const chords = labels.map((l) => l.chord);
     expect(chords).toContain("Hyper+3");
@@ -214,5 +253,24 @@ describe("catalog and map", () => {
     const own = mapLabels(bindings(assign({}, "openInbox", "key", "Hyper+J", mac), macH), cat, 1);
     expect(own.find((l) => l.chord === "Hyper+J")?.title).toBe("Open inbox");
     expect(mapLabels(bindings({}, mac), cat, 3)).toEqual([]);
+  });
+});
+
+describe("runChordOf: a moved chord as what its press looks like", () => {
+  it("reads the physical key and the four modifiers for the platform", () => {
+    expect(runChordOf("Mod+Shift+Y", "windows")).toEqual({ key: "Mod+Shift+Y", code: "KeyY", ctrl: true, alt: false, shift: true, meta: false });
+    expect(runChordOf("Mod+Shift+Y", "mac")).toEqual({ key: "Mod+Shift+Y", code: "KeyY", ctrl: false, alt: false, shift: true, meta: true });
+    expect(runChordOf("Mod+Ctrl+7", "mac")).toEqual({ key: "Mod+Ctrl+7", code: "Digit7", ctrl: true, alt: false, shift: false, meta: true });
+    expect(runChordOf("Alt+4", "linux")).toEqual({ key: "Alt+4", code: "Digit4", ctrl: false, alt: true, shift: false, meta: false });
+    expect(runChordOf("Mod+Super+,", "linux")).toEqual({ key: "Mod+Super+,", code: "Comma", ctrl: true, alt: false, shift: false, meta: true });
+    expect(runChordOf("Mod+ArrowRight", "mac")?.code).toBe("ArrowRight");
+    expect(runChordOf("Mod+F5", "mac")?.code).toBe("F5");
+    expect(runChordOf("Mod+/", "mac")?.code).toBe("Slash");
+  });
+  it("is null for a chord a frame must not take: no command key, Hyper (its own path), a bare or shifted key, Alt on a Mac", () => {
+    for (const c of ["G", "Shift+G", "F5", "Hyper+G", "Alt+G", "Alt+Shift+G", "Mod+", "nonsense"]) expect(runChordOf(c, "mac"), c).toBeNull();
+    for (const c of ["G", "Shift+G", "F5", "Hyper+G", "Shift+Alt+" , "nonsense"]) expect(runChordOf(c, "windows"), c).toBeNull();
+    expect(runChordOf("Alt+4", "windows")).not.toBeNull();
+    expect(runChordOf("Mod+Alt+G", "mac")).not.toBeNull();
   });
 });

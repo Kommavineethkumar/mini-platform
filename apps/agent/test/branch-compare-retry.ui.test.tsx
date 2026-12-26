@@ -47,6 +47,35 @@ it("never substitutes a same-titled fork when the selected comparison disappears
   }
 });
 
+it("names each same-title comparison region by its visible relationship", async () => {
+  const root = document.createElement("div");
+  const conv = { id: "open", title: "Research result", items: [{ kind: "note", id: "open-note", text: "Open thread note.", at: 1 }] } as Conversation;
+  const fork: Conversation = { ...conv, id: "fork", forkOf: { conversationId: conv.id, title: conv.title, at: 2 },
+    items: [{ kind: "note", id: "other-note", text: "Exact comparison note.", at: 2 }] };
+  const getConversation = vi.fn(async (id: string) => id === fork.id ? fork : undefined);
+  const getRun = vi.fn(async () => undefined);
+  const load = vi.fn((key: string) => loadBranchCompare({ getConversation, getRun }, conv, [fork], key));
+  const c = { loadBranchCompare: load } as unknown as Controller;
+  try {
+    await act(() => render(<BranchCompare c={c} conv={conv} choices={compareChoices(conv, [fork])}
+      initial="chat:fork" onBack={() => {}} />, root));
+    await vi.waitFor(() => expect(root.querySelectorAll(".ag-cmp-col")).toHaveLength(2));
+
+    const sides = [...root.querySelectorAll(".ag-cmp-col")];
+    expect(sides.map(side => side.getAttribute("aria-label"))).toEqual([
+      "Research result · The thread you are on", "Research result · Forked from this chat",
+    ]);
+    expect(sides.map(side => side.querySelector("header b")?.textContent)).toEqual(["Research result", "Research result"]);
+    expect(sides[0].textContent).toContain("Open thread note.");
+    expect(sides[1].textContent).toContain("Exact comparison note.");
+    expect(load).toHaveBeenCalledExactlyOnceWith("chat:fork");
+    expect(getConversation).toHaveBeenCalledExactlyOnceWith("fork");
+    expect(getRun).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+  }
+});
+
 it("rechecks the exact same fork when the current transcript advances, ignoring an older read", async () => {
   const root = document.createElement("div");
   const before = { id: "conv", activeBranchId: "original", items: [] } as unknown as Conversation;

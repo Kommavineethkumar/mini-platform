@@ -13,12 +13,15 @@
 // Kept on this device under `mini.savedLayouts.v1`, validated on every read.
 //
 // The functions above the "signals" line are pure (layouts in, layouts out) and unit tested in savedLayouts.test.ts.
+import * as MINI from "@mini/types/appIds";
 import { computed, signal } from "@preact/signals";
 import { cleanBase, cleanDashboardPart, cleanShellPart, type DashboardPart, type LayoutBase, type ShellPart } from "@mini/types/layoutBundle";
 import {
   CORE, DEFAULT_DOCK, MIN_DOCK, columnSlots, columns, dockOf, emptyLayout, setMode as lSetMode, sidePanelOf, weights as colWeights, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
 import { api } from "../api/client";
+import { restingParams } from "./agentHandoff";
+import { keepDamaged } from "./keepDamaged";
 import { sameLayout } from "./layoutHistory";
 import { noteRestore } from "./restoreFocus";
 import { appliedSummary } from "./resumeModel";
@@ -42,14 +45,14 @@ export interface ArrangementPreset {
 }
 
 export const ARRANGEMENT_PRESETS: readonly ArrangementPreset[] = [
-  { id: "solo", label: "Single stage", short: "Full", mode: 1, weights: [1], dock: false },
-  { id: "split-even", label: "Even split (50 / 50)", short: "50/50", mode: 2, weights: [1, 1], dock: false },
-  { id: "split-focus-left", label: "Focus left (67 / 33)", short: "67/33", mode: 2, weights: [2, 1], dock: false },
-  { id: "split-focus-right", label: "Focus right (33 / 67)", short: "33/67", mode: 2, weights: [1, 2], dock: false },
-  { id: "triple-even", label: "Three columns", short: "3 Cols", mode: 3, weights: [1, 1, 1], dock: false },
-  { id: "triple-center", label: "Center stage (25 / 50 / 25)", short: "25/50/25", mode: 3, weights: [1, 2, 1], dock: false },
-  { id: "main-dock", label: "Main + bottom dock", short: "Main + Dock", mode: 1, weights: [1], dock: true },
-  { id: "split-dock", label: "Split + bottom dock", short: "Split + Dock", mode: 2, weights: [1, 1], dock: true },
+  { id: "solo", label: "One view", short: "One", mode: 1, weights: [1], dock: false },
+  { id: "split-even", label: "Two equal halves (50 / 50)", short: "Halves", mode: 2, weights: [1, 1], dock: false },
+  { id: "split-focus-left", label: "Wide left (67 / 33)", short: "Wide left", mode: 2, weights: [2, 1], dock: false },
+  { id: "split-focus-right", label: "Wide right (33 / 67)", short: "Wide right", mode: 2, weights: [1, 2], dock: false },
+  { id: "triple-even", label: "Three equal columns", short: "Thirds", mode: 3, weights: [1, 1, 1], dock: false },
+  { id: "triple-center", label: "Wide middle (25 / 50 / 25)", short: "Wide middle", mode: 3, weights: [1, 2, 1], dock: false },
+  { id: "main-dock", label: "One view and one below", short: "One + below", mode: 1, weights: [1], dock: true },
+  { id: "split-dock", label: "Two views and one below", short: "Two + below", mode: 2, weights: [1, 1], dock: true },
 ];
 export const presetById = (id: string) => ARRANGEMENT_PRESETS.find((p) => p.id === id);
 
@@ -93,9 +96,9 @@ export function shapeLayout(l: ShellLayout, shape: { mode: Mode; weights: readon
   // Weights onto the visible slots (the ratios only matter among the columns on screen).
   const slots = columnSlots(next, mode);
   const ws = shape.weights.length === mode ? shape.weights : Array.from({ length: mode }, () => 1);
-  const even = ws.every((w) => Math.abs(w - ws[0]!) < 1e-6);
+  const even = ws.every((w) => Math.abs(w - ws[0]) < 1e-6);
   const sizeOf = new Map<string, number | undefined>();
-  slots.forEach((c, k) => { if (c) sizeOf.set(c.id, even ? undefined : round3(ws[k]!)); });
+  slots.forEach((c, k) => { if (c) sizeOf.set(c.id, even ? undefined : round3(ws[k])); });
   next = { ...next, items: next.items.map((i) => (i.slot === "pane" && sizeOf.has(i.id) ? withSize(i, sizeOf.get(i.id)) : i)) };
   if (shape.dock) {
     const d = dockOf(next);
@@ -122,7 +125,7 @@ export function matchArrangement(l: ShellLayout, maxCols: Mode): ArrangementId |
   return null;
 }
 
-const sameWeights = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((w, k) => Math.abs(w - b[k]!) < 0.04);
+const sameWeights = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((w, k) => Math.abs(w - b[k]) < 0.04);
 const stripCol = (i: ViewItem): ViewItem => { if (i.col === undefined) return i; const { col: _c, ...rest } = i; return rest; };
 const withSize = (i: ViewItem, size: number | undefined): ViewItem => { if (size !== undefined) return { ...i, size }; const { size: _s, ...rest } = i; return rest; };
 function withSpan(l: ShellLayout, span: "first" | "all"): ShellLayout {
@@ -180,7 +183,7 @@ const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const safeView = (appId: string, viewId: string) => SAFE_ID.test(appId) && SAFE_ID.test(viewId);
 /** How a kind keeps a view: a bundle with its params, a recipe without them (and only with plain ids). */
 const keepView = <T extends { appId: string; viewId: string }>(kind: SavedLayoutKind, o: T, p: unknown): T | null =>
-  kind === "recipe" ? (safeView(o.appId, o.viewId) ? o : null) : withParams(o, p);
+  kind === "recipe" ? (safeView(o.appId, o.viewId) ? o : null) : withParams(o, restingParams(o.appId, p));
 
 /** Turn the arrangement on screen into a saved layout: its shape (structure), with its views (bundle), or with its views and no params (recipe). */
 export function captureLayout(l: ShellLayout, maxCols: Mode, o: { id: string; name: string; kind: SavedLayoutKind; pinned: boolean; now: number; createdAt?: number }): SavedLayout {
@@ -234,7 +237,7 @@ export function bundleLayout(l: ShellLayout, s: SavedLayout, env: BundleEnv): Bu
 
   const slots: (ViewItem | null)[] = Array.from({ length: mode }, () => null);
   const ws = s.weights.length === s.mode ? s.weights : Array.from({ length: s.mode }, () => 1);
-  const even = ws.slice(0, mode).every((w) => Math.abs(w - ws[0]!) < 1e-6);
+  const even = ws.slice(0, mode).every((w) => Math.abs(w - ws[0]) < 1e-6);
   for (const p of [...(s.panes ?? [])].sort((a, b) => a.col - b.col)) {
     if (p.col >= mode || slots[p.col] || !ok(p.appId, p.viewId)) continue;
     const { id, open } = pick(p.appId, p.viewId, "pane");
@@ -290,7 +293,7 @@ export function matchesSaved(l: ShellLayout, s: SavedLayout, maxCols: Mode): boo
 
 // ------------------------------------------------------------------ recipes
 /** The app a recipe's web address opens in. */
-export const BROWSER_APP = "dev.mini.browser";
+export const BROWSER_APP = MINI.browser;
 const MAX_COMMAND = 500;
 
 /** What the person gives when launching a recipe. Only these become a URL to open or a command to offer. */
@@ -357,9 +360,9 @@ export function planRecipe(s: SavedLayout, input: RecipeInput, env: BundleEnv): 
 export const cleanName = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
 const pctLabel = (ws: readonly number[]) => { const sum = ws.reduce((a, b) => a + b, 0) || 1; return ws.map((w) => Math.round((w / sum) * 100)).join("/"); };
 
-/** A short description of a shape: "Full", "50/50", "25/50/25", with "+ Dock". */
+/** A short description of a shape: "One view", "50/50", "25/50/25", with "+ Dock". */
 export function shapeLabel(s: { mode: Mode; weights: readonly number[]; dock?: unknown }): string {
-  const base = s.mode === 1 ? "Full" : pctLabel(s.weights);
+  const base = s.mode === 1 ? "One view" : pctLabel(s.weights);
   return s.dock ? `${base} + Dock` : base;
 }
 
@@ -372,8 +375,8 @@ export function suggestName(l: ShellLayout, maxCols: Mode, title: (i: ViewItem) 
   if (includeApps && names.length) base = names.slice(0, 3).join(" + ");
   else {
     const ws = slotWeights(l, n);
-    const uneven = ws.some((w) => Math.abs(w - ws[0]!) > 1e-6);
-    base = n === 1 ? (dockOf(l) ? "Main + Dock" : "Single stage") : `${uneven ? "Focus" : "Split"} ${shapeLabel({ mode: n, weights: ws, dock: dockOf(l) })}`;
+    const uneven = ws.some((w) => Math.abs(w - ws[0]) > 1e-6);
+    base = n === 1 ? (dockOf(l) ? "One + below" : "One view") : `${uneven ? "Focus" : "Split"} ${shapeLabel({ mode: n, weights: ws, dock: dockOf(l) })}`;
   }
   base = cleanName(base) || "Layout";
   const lower = new Set(taken.map((t) => t.toLowerCase()));
@@ -484,7 +487,10 @@ export function parseSavedLayouts(raw: unknown): SavedLayout[] {
 // ------------------------------------------------------------------ signals and actions (the shell's side)
 
 const ls = typeof localStorage === "undefined" ? undefined : localStorage;
+/** Layouts that do not read are copied aside before a save goes over them. Throws when there is no room for the copy. */
+const keepUnread = () => keepDamaged(SAVED_LAYOUTS_KEY, (v) => Array.isArray(v) && v.every((s) => parseSavedLayout(s) !== null), "your saved layouts");
 function load(): SavedLayout[] {
+  try { keepUnread(); } catch { /* storage is off, or no room for the copy: `persist` does not write over it */ }
   try { const v = ls?.getItem(SAVED_LAYOUTS_KEY); return v ? parseSavedLayouts(JSON.parse(v)) : []; } catch { return []; }
 }
 
@@ -501,7 +507,27 @@ export const activeArrangement = computed(() => matchArrangement(layout.value, m
 
 function persist(next: SavedLayout[]) {
   savedLayouts.value = next;
-  try { ls?.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next)); } catch { /* private mode or full: kept for this session */ }
+  try { keepUnread(); ls?.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next)); } catch { // private mode or full: kept for this session
+    toast("This change to your saved layouts is not saved, because Mini's storage on this device is full.", { icon: "warn" });
+  }
+}
+/** Layouts from a backup (state/deviceLook.ts), added after those here. Answers the ids that were new. */
+export function bringSavedLayouts(raw: unknown): string[] {
+  const here = new Set(savedLayouts.value.map((s) => s.id));
+  const fresh = parseSavedLayouts(raw).filter((s) => !here.has(s.id)).slice(0, Math.max(0, MAX_SAVED_LAYOUTS - here.size));
+  if (fresh.length) persist([...savedLayouts.value, ...fresh]);
+  return fresh.map((s) => s.id);
+}
+/** And out again, when the restore is undone. One that was changed since is told apart by the caller. */
+export function dropSavedLayouts(ids: readonly string[]): void {
+  if (savedLayouts.value.some((s) => ids.includes(s.id))) persist(savedLayouts.value.filter((s) => !ids.includes(s.id)));
+}
+/** Puts layouts from a kept copy (state/keptCopies.ts) after the ones here. Throws, with nothing changed, when they cannot be saved. */
+export function addSavedLayouts(back: readonly SavedLayout[]): void {
+  const next = [...savedLayouts.peek(), ...back];
+  keepUnread();
+  localStorage.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next));
+  savedLayouts.value = next;
 }
 // Another window of this app saved or pinned a layout: follow it.
 if (typeof window !== "undefined") {
@@ -543,7 +569,7 @@ export function saveCurrentLayout(o: { name?: string; includeApps?: boolean; rec
   return s;
 }
 
-// ACC-14: "Save this workspace as a recipe" asks for a name first (frame/RecipeSaveDialog.tsx).
+// ACC-14: "Save this workspace as a template" asks for a name first (frame/RecipeSaveDialog.tsx).
 /** True while the recipe's name dialog is open. */
 export const recipeSaveOpen = signal(false);
 /** The name a recipe of what is open now would get by itself (its apps, "Agent + Notes"), what the name dialog starts with. */
@@ -554,13 +580,13 @@ export const suggestRecipeName = () => suggestName(layout.value, maxPanes.value,
  */
 export function recipeNameProblem(list: readonly SavedLayout[], name: string): string | null {
   const n = cleanName(name);
-  if (!n) return "A recipe needs a name. Type one, or press Escape to cancel.";
+  if (!n) return "A template needs a name. Type one, or press Escape to cancel.";
   const other = list.find((s) => s.name.toLowerCase() === n.toLowerCase());
   return other ? `Another saved layout is already called “${other.name}”. Pick a different name.` : null;
 }
 /** Ask for the name of a recipe of the workspace in front. False, with nothing opened, when no app is open to save. */
 export function openRecipeSave(): boolean {
-  if (!layout.value.items.length) { toast("Open an app in this workspace first, then save it as a recipe.", { icon: "warn" }); return false; }
+  if (!layout.value.items.length) { toast("Open an app in this workspace first, then save it as a template.", { icon: "warn" }); return false; }
   recipeSaveOpen.value = true;
   return true;
 }
@@ -588,7 +614,7 @@ export function planSavedRecipe(id: string, input: RecipeInput): RecipePlan | nu
 export async function launchRecipe(id: string, input: RecipeInput, confirm: (plan: RecipePlan) => Promise<boolean>): Promise<RecipeLaunch> {
   const s = savedLayouts.value.find((x) => x.id === id);
   const missing: RecipePlan = { recipeId: id, workspace: "", layout: emptyLayout(), apps: [], skipped: [], url: null, command: null, problems: [] };
-  if (!s || s.kind !== "recipe") return { ok: false, plan: { ...missing, problems: [s ? `“${s.name}” is not a recipe.` : "That recipe no longer exists."] } };
+  if (s?.kind !== "recipe") return { ok: false, plan: { ...missing, problems: [s ? `“${s.name}” is not a recipe.` : "That recipe no longer exists."] } };
   const plan = planRecipe(s, input, env());
   if (plan.problems.length) { toast(plan.problems[0], { icon: "warn" }); return { ok: false, plan }; }
   if (!(await confirm(plan))) return { ok: false, plan };
@@ -743,6 +769,6 @@ export const appCount = (s: SavedLayout) => (s.panes?.length ?? 0) + (s.dock?.ap
 /** A one-line hint for a saved layout: "3 apps · 50/50 + Dock" or "Layout · 67/33". */
 export const layoutHint = (s: SavedLayout) => {
   const extra = [s.look ? "sidebar and top bar" : "", s.dashboard ? "Dashboard" : ""].filter(Boolean).join(" and ");
-  if (s.lookOnly) return extra ? `${extra[0]!.toUpperCase()}${extra.slice(1)}` : "Layout";
-  return `${s.kind === "recipe" ? "Recipe · " : ""}${s.kind !== "structure" ? `${appCount(s)} app${appCount(s) === 1 ? "" : "s"}` : "Layout"} · ${shapeLabel(s)}${extra ? ` · ${extra}` : ""}`;
+  if (s.lookOnly) return extra ? `${extra[0].toUpperCase()}${extra.slice(1)}` : "Layout";
+  return `${s.kind === "recipe" ? "Template · " : ""}${s.kind !== "structure" ? `${appCount(s)} app${appCount(s) === 1 ? "" : "s"}` : "Layout"} · ${shapeLabel(s)}${extra ? ` · ${extra}` : ""}`;
 };

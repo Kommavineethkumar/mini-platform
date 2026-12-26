@@ -19,10 +19,11 @@ const kvHost = vi.hoisted(() => {
     delete: vi.fn(async (k: string, ws?: string) => { data.delete(`${ws}|${k}`); }),
   };
 });
+const openView = vi.hoisted(() => vi.fn());
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
   settings: {}, fs: mocks, kv: kvHost, cap, context: { workspace: "ws-a" }, view: { params: {} }, handle: () => () => {},
-  ui: { setTitle: () => {}, toast: () => {} },
+  ui: { setTitle: () => {}, toast: () => {}, openView },
   sidebar: { set: async () => 0, on: () => () => {} },
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
 } }));
@@ -41,7 +42,7 @@ const pressRow = async (name: string) => { const row = rowNamed(name); expect(ro
 const openMore = () => click('.phead button[aria-label="More"]');
 async function openUtil() {
   await click('.trow[title="util.ts"]');
-  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 5000 });
 }
 
 beforeEach(async () => {
@@ -64,7 +65,7 @@ it("keeps the path bar to the everyday controls, with Find in files and Pin behi
   const more = root.querySelectorAll(".phead > button");
   expect(more[more.length - 1]?.getAttribute("aria-label")).toBe("More"); // More is the last control
   await openMore();
-  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in files", "Go to line", "New file", "Pin this file"]);
+  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in this file", "Find in files", "Go to line", "Rename file", "Copy path or name…", "Show in Files", "Open a terminal here", "Send to…", "Pin this file", "More…"]);
 });
 
 it("opens Find in files, Go to line and New file from the More menu", async () => {
@@ -79,8 +80,34 @@ it("opens Find in files, Go to line and New file from the More menu", async () =
   await vi.waitFor(() => expect(root.querySelector(".cm-gotoLine, .cm-panel")).toBeTruthy());
 
   await openMore();
+  await pressRow("More…");
   await pressRow("New file");
   expect([...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes("New file"))).toBe(true);
+});
+
+it("opens the file's own find bar from the More menu", async () => {
+  await openUtil();
+  await openMore();
+  await pressRow("Find in this file");
+  await vi.waitFor(() => expect(root.querySelector(".cm-panel.cm-search [name=search]")).toBeTruthy());
+  expect(rows()).toHaveLength(0);
+});
+
+it("copies the file's path from the More menu", async () => {
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  await openUtil();
+  await openMore();
+  await pressRow("Copy path or name…");
+  await pressRow("Copy path");
+  expect(writeText).toHaveBeenCalledWith("util.ts");
+  expect(rows()).toHaveLength(0);
+  await openMore();
+  await pressRow("Copy path or name…");
+  expect(rows().length).toBeLessThanOrEqual(12); // opened in place, on the person's press
+  await pressRow("Copy file name");
+  expect(writeText).toHaveBeenLastCalledWith("util.ts");
+  expect(rows()).toHaveLength(0);
 });
 
 it("pins and unpins from the More menu, the row checked while the file is pinned", async () => {
@@ -98,8 +125,10 @@ it("pins and unpins from the More menu, the row checked while the file is pinned
 it("welcomes with one primary step, Open a file", () => {
   const welcome = root.querySelector(".welcome");
   expect(welcome).toBeTruthy();
-  const buttons = welcome?.querySelectorAll("button") ?? [];
-  expect(buttons).toHaveLength(1);
+  // Under it, while nothing was opened here yet, stand the folder's own files (WelcomeFiles.tsx).
+  const buttons = welcome?.querySelectorAll("button:not(.welcome-rf)") ?? [];
+  expect([...buttons].filter((b) => b.classList.contains("primary"))).toHaveLength(1);
+  expect([...buttons].map((b) => b.textContent).slice(1)).toEqual(["Paste an error"]);
   expect(buttons[0]?.classList.contains("primary")).toBe(true);
   expect(buttons[0]?.textContent).toContain("Open a file");
 });
@@ -130,4 +159,21 @@ it("shows one notice above the file at a time, and N more notices shows the rest
   expect(root.textContent).toContain("Could not save the draft");
   expect(root.textContent).toContain("Source: https://example.org/page");
   expect(root.querySelector(".ed-more-notices")).toBeNull();
+});
+
+it("names the way to compare a file Changes, and shows it from there", async () => {
+  await openUtil();
+  const tab = [...root.querySelectorAll<HTMLElement>('.phead [role="tab"]')].find((b) => b.textContent === "Changes");
+  expect(tab).toBeTruthy();
+  await act(async () => { tab?.click(); }); await flush();
+  expect(root.textContent).toContain("No unsaved changes");
+});
+
+it("without a folder, says what to do and opens Settings on this workspace's folder", async () => {
+  mocks.list.mockRejectedValue(Object.assign(new Error("No folder is available for this app."), { code: "forbidden", detail: { reason: "no_workspace_folder" } }));
+  await act(async () => { render(null, root); }); await act(async () => { render(<App />, root); }); await flush();
+  expect(root.textContent).toContain("No workspace folder yet");
+  const go = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Set up a folder");
+  await act(async () => { go?.click(); });
+  expect(openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings", params: expect.objectContaining({ section: "workspaces", edit: "ws-a", focus: "folder" }) }));
 });

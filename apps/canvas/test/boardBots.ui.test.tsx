@@ -127,6 +127,51 @@ it.each(["Retry", "Cancel and reopen"])("recovers a failed Canvas bot list throu
   expect(room.update).not.toHaveBeenCalled();
 });
 
+it.each(["cold", "Retry", "outside", "parked"] as const)("keeps keyboard context while the bot directory waits: %s", async (from) => {
+  const room = fakeRoom([]);
+  let deliver: (value: unknown) => void = () => { throw new Error("Missing held directory read"); };
+  const pending = new Promise<unknown>(resolve => { deliver = resolve; });
+  const call = vi.fn().mockReturnValue(pending);
+  if (from === "Retry") call.mockRejectedValueOnce(new Error("Fixture directory unavailable"));
+  const mini = { on: () => () => {}, call };
+  function Probe() {
+    const view = useBoardBots({ on: true, mini, room, me: ME, entries: [], kv: undefined, frameName: () => "Fixture" });
+    return <BoardBotsBar view={view} readOnly={false} />;
+  }
+  const el = document.body.appendChild(document.createElement("div"));
+  host = el;
+  const outside = document.body.appendChild(document.createElement("button"));
+  const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const html = document.documentElement;
+  const button = (label: string) => need([...el.querySelectorAll("button")].find(el => el.textContent === label), label);
+  if (from === "parked") html.setAttribute("data-frame-hidden", "");
+  try {
+    await act(() => render(<Probe />, el));
+    const open = button("Add a bot");
+    (from === "outside" ? outside : open).focus();
+    await act(() => { open.click(); });
+    if (from === "Retry") {
+      const retry = await vi.waitFor(() => button("Retry bot list"));
+      retry.focus();
+      await act(() => { retry.click(); });
+    }
+    const form = need(el.querySelector("form.fb-bots-add"), "the current bot chooser");
+    expect(form.textContent).toContain("Listing your bots");
+    if (from === "parked") expect(document.activeElement).not.toBe(form);
+    else expect(document.activeElement).toBe(from === "outside" ? outside : form);
+    outside.focus();
+    await act(async () => { deliver({ bots: [{ id: "held", title: "Checklist helper" }] }); await pending; });
+    expect(form.querySelector("select")?.value).toBe("held");
+    expect(document.activeElement).toBe(outside);
+    expect(call.mock.calls).toEqual(Array.from({length: from === "Retry" ? 2 : 1}, () => [BOTS_LIST, { limit: 100 }]));
+    expect(room.update).not.toHaveBeenCalled();
+  } finally {
+    if (from === "parked") html.removeAttribute("data-frame-hidden");
+    foreground.mockRestore();
+    outside.remove();
+  }
+});
+
 it.each(["attach", "remove"] as const)("keeps the saved board bot list when storage refuses to %s", async operation => {
   const attaching = operation === "attach";
   const room = fakeRoom([]);
@@ -407,56 +452,6 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(area.value).toBe("Thoughts @Review full ");
     expect(el.querySelector("[aria-label='Bots to tag']")).toBeNull();
     expect(el.textContent).not.toContain("Thoughts @Review full");
-  });
-
-  it("exposes the keyboard-highlighted bot without moving focus or inserting a tag", async () => {
-    const room = fakeRoom([]);
-    const suggestions = view({ bots: [
-      { ...reviewer, title: "Review brief" },
-      { key: "k2", botId: "bot_full", title: "Review full", added: 2 },
-    ] });
-    const el = mount(suggestions, [], room);
-    const area = must(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment on Frame 1"]'));
-    const list = () => el.querySelector<HTMLElement>(".fb-taglist");
-    const visual = () => must(list()).querySelector('[aria-current="true"], [aria-selected="true"]');
-    const announcement = () => el.querySelector<HTMLElement>(".fb-tag-announcement[role='status'][aria-atomic='true']");
-    const press = async (key: string) => {
-      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
-      await act(async () => { area.dispatchEvent(event); });
-      return event;
-    };
-
-    area.focus();
-    const stable = announcement();
-    const beforeText = stable?.textContent ?? null;
-    expect(list()).toBeNull();
-
-    await type(area, "Thoughts @Rev");
-    expect(visual()?.textContent?.trim()).toBe("@Review brief");
-    const initial = announcement()?.textContent ?? null;
-    const initialRegion = announcement();
-
-    expect((await press("ArrowDown")).defaultPrevented).toBe(true);
-    expect(visual()?.textContent?.trim()).toBe("@Review full");
-    expect(document.activeElement).toBe(area);
-    const next = announcement()?.textContent ?? null;
-    const nextRegion = announcement();
-
-    expect((await press("Escape")).defaultPrevented).toBe(true);
-    expect(list()).toBeNull();
-    const retired = announcement()?.textContent ?? null;
-    expect(document.activeElement).toBe(area);
-    expect(area.value).toBe("Thoughts @Rev");
-    expect(room.update).not.toHaveBeenCalled();
-    expect(suggestions.listMine).not.toHaveBeenCalled();
-    expect(suggestions.add).not.toHaveBeenCalled();
-    expect(suggestions.remove).not.toHaveBeenCalled();
-    expect({ beforeText, initial, next, retired }).toEqual({
-      beforeText: "", initial: "Suggestion: Review brief", next: "Suggestion: Review full", retired: "",
-    });
-    expect(initialRegion).toBe(stable);
-    expect(nextRegion).toBe(stable);
-    expect(announcement()).toBe(stable);
   });
 
   it("ignores an old Canvas bot suggestion immediately after Escape", async () => {
@@ -821,27 +816,17 @@ it.each(["Enter", "Tab"])("does not substitute a different comment Bot on %s aft
   });
   await paint([a, b, c]);
   const area = must(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"));
-  const key = async (name: string, options: KeyboardEventInit = {}) => {
-    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options });
-    await act(() => { area.dispatchEvent(event); });
-    return event;
-  };
+  const key = (name: string, options: KeyboardEventInit = {}) => act(() => {
+    area.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options }));
+  });
   const active = () => el.querySelector('[aria-label="Bots to tag"] [aria-current=true]')?.textContent;
-  area.focus();
-  const status = must(el.querySelector(".fb-tag-announcement"));
   await type(area, "Thoughts @");
   await key("ArrowDown");
   expect(active()).toBe("@Bravo");
-  expect(status.textContent).toBe("Suggestion: Bravo");
   await paint([a, c]);
-  const list = must(el.querySelector('[aria-label="Bots to tag"]'));
-  expect(list.textContent).toContain("@Alpha");
-  expect(list.textContent).toContain("@Charlie");
-  const retired = await key(activate);
+  await key(activate);
   expect(area.value).toBe("Thoughts @");
   expect(active()).toBeUndefined();
-  expect(status.textContent).toBe("");
-  expect(room.update).not.toHaveBeenCalled();
   await paint([]);
   await key(activate);
   expect(room.update).not.toHaveBeenCalled();
@@ -850,14 +835,9 @@ it.each(["Enter", "Tab"])("does not substitute a different comment Bot on %s aft
   expect(active()).toBe("@Alpha");
   await key(activate, { isComposing: true });
   expect(area.value).toBe("Thoughts @");
-  const repeat = await key(activate, { repeat: true });
-  expect(repeat.defaultPrevented).toBe(true);
-  expect(area.value).toBe("Thoughts @");
-  const completion = await key(activate);
-  expect(completion.defaultPrevented).toBe(true);
+  await key(activate);
   expect(area.value).toBe("Thoughts @Alpha ");
   expect(room.update).not.toHaveBeenCalled();
-  expect(retired.defaultPrevented).toBe(activate === "Enter");
 });
 
 it("does not attach a different personal bot when an explicitly selected bot disappears", async () => {

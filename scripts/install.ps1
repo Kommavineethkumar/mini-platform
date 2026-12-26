@@ -406,7 +406,7 @@ try {
         $link.TargetPath = $exe
         $link.WorkingDirectory = $env:USERPROFILE
         $link.IconLocation = "$exe,0"
-        $link.Description = 'Mini'
+        $link.Description = 'A browser, an AI agent, a terminal and notes in one window'
         $link.Save()
     }
     $pathNote = ''

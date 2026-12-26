@@ -10,6 +10,14 @@ export function stripCapacity(winWidth: number, max = 2): number {
 }
 
 /**
+ * One action left over takes the place of "More actions" and its "1 more", which are wider than the action's own button: it shows.
+ * Two or more wait behind More as before.
+ */
+export function showLast<M extends { visible: TopbarAction[]; more: TopbarAction[] }>(model: M): M {
+  return model.more.length === 1 ? { ...model, visible: [...model.visible, ...model.more], more: [] } : model;
+}
+
+/**
  * The actions a "More actions" menu lists. The default top bar draws `visible` as buttons, so its menu lists only the overflow
  * (`more`); a theme frame draws no strip, so with `every` its menu lists `visible` then `more`. Hidden actions are in neither.
  */

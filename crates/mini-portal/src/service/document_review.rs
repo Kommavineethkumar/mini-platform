@@ -240,7 +240,7 @@ fn check_upload(file_name: &str, pdf: &str, pages: Vec<PageIn>) -> MiniResult<Up
 
 // ------------------------------------------------------------------------------------------------ access
 
-fn person(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+fn person(tx: &mut Tx<'_>, id: &str) -> MiniResult<Value> {
     Ok(match tx.user_by_id(id)? {
         Some(u) => json!({"id": u.id, "name": u.name}),
         None => json!({"id": id, "name": "Unknown"}),
@@ -252,7 +252,7 @@ fn not_found() -> MiniError {
 }
 
 /// The review, when `user` can see its project. Anyone else is told it does not exist.
-fn load(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<DocReview> {
+fn load(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<DocReview> {
     let r = tx.dr_review(id)?.ok_or_else(not_found)?;
     if !perm::can(tx, user, Perm::ViewProject, &Target::Project(r.project_id.clone()))? {
         return Err(not_found());
@@ -260,12 +260,12 @@ fn load(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<DocReview> {
     Ok(r)
 }
 
-fn can_revise(tx: &mut dyn Tx, user: &User, r: &DocReview) -> MiniResult<bool> {
+fn can_revise(tx: &mut Tx<'_>, user: &User, r: &DocReview) -> MiniResult<bool> {
     Ok(r.created_by == user.id || perm::can(tx, user, Perm::ManageProject, &Target::Project(r.project_id.clone()))?)
 }
 
 /// The revision's snapshot content, when it is still live (not revoked or expired).
-fn revision_content(tx: &mut dyn Tx, rev: &DocRevision) -> MiniResult<Option<Value>> {
+fn revision_content(tx: &mut Tx<'_>, rev: &DocRevision) -> MiniResult<Option<Value>> {
     let Some(s) = tx.snapshot_by_id(&rev.snapshot_id)? else { return Ok(None) };
     if !snapshots::live(&s, now_ms()) {
         return Ok(None);
@@ -280,7 +280,7 @@ fn page_texts(content: &Value) -> Vec<String> {
 // ------------------------------------------------------------------------------------------------ writes
 
 fn store_revision(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     review: &DocReview,
     project: &Project,
@@ -313,7 +313,7 @@ fn store_revision(
 }
 
 /// `POST /projects/{p}/document-reviews`: share one PDF into the project for review (revision 1).
-pub fn share(tx: &mut dyn Tx, user: &User, project_id: &str, input: ShareIn) -> MiniResult<Value> {
+pub fn share(tx: &mut Tx<'_>, user: &User, project_id: &str, input: ShareIn) -> MiniResult<Value> {
     let project = tx.project_by_id(project_id)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
     if !perm::can(tx, user, Perm::ViewProject, &Target::Project(project.id.clone()))? {
         return Err(MiniError::not_found("Project not found."));
@@ -350,7 +350,7 @@ pub fn share(tx: &mut dyn Tx, user: &User, project_id: &str, input: ShareIn) -> 
 }
 
 /// `POST /document-reviews/{id}/revisions`: upload a revised copy. Earlier revisions and their comments stay as they are.
-pub fn revise(tx: &mut dyn Tx, user: &User, id: &str, input: ReviseIn) -> MiniResult<Value> {
+pub fn revise(tx: &mut Tx<'_>, user: &User, id: &str, input: ReviseIn) -> MiniResult<Value> {
     let review = load(tx, user, id)?;
     if !can_revise(tx, user, &review)? {
         return Err(MiniError::forbidden("Only the person who shared this document or a project manager can upload a revision."));
@@ -393,7 +393,7 @@ fn request_reply_id(review: &DocReview, user: &User, request: &str) -> Option<St
 }
 
 /// Private confirmation of one attempted send, not a search for matching text.
-pub fn read_comment_request(tx: &mut dyn Tx, user: &User, id: &str, request: &str) -> MiniResult<Value> {
+pub fn read_comment_request(tx: &mut Tx<'_>, user: &User, id: &str, request: &str) -> MiniResult<Value> {
     let review = load(tx, user, id)?;
     let missing = || MiniError::not_found("Review comment request not found.");
     let id = request_comment_id(&review, user, request).ok_or_else(missing)?;
@@ -405,7 +405,7 @@ pub fn read_comment_request(tx: &mut dyn Tx, user: &User, id: &str, request: &st
 }
 
 /// `POST /document-reviews/{id}/comments`: a note on a page, or a passage of a page, of the revision the writer saw.
-pub fn comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
+pub fn comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
     let review = load(tx, user, id)?;
     let keyed_id = input.request_id.as_deref().map(|r| {
         request_comment_id(&review, user, r).ok_or_else(|| MiniError::invalid("Provide a stable request ID for this comment."))
@@ -498,7 +498,7 @@ pub fn comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> Mini
 }
 
 /// Private confirmation of a reply to one exact thread, without its contents.
-pub fn read_reply_request(tx: &mut dyn Tx, user: &User, id: &str, request: &str) -> MiniResult<Value> {
+pub fn read_reply_request(tx: &mut Tx<'_>, user: &User, id: &str, request: &str) -> MiniResult<Value> {
     let review = load(tx, user, id)?;
     let missing = || MiniError::not_found("Review reply request not found.");
     let id = request_reply_id(&review, user, request).ok_or_else(missing)?;
@@ -510,7 +510,7 @@ pub fn read_reply_request(tx: &mut dyn Tx, user: &User, id: &str, request: &str)
 }
 
 /// `POST /document-reviews/{id}/comments/{c}/replies`: answer a note. The reply cites the note's revision and passage.
-pub fn reply(tx: &mut dyn Tx, user: &User, id: &str, comment_id: &str, input: ReplyIn) -> MiniResult<Value> {
+pub fn reply(tx: &mut Tx<'_>, user: &User, id: &str, comment_id: &str, input: ReplyIn) -> MiniResult<Value> {
     let review = load(tx, user, id)?;
     let parent = tx
         .dr_comment(comment_id)?
@@ -563,7 +563,7 @@ pub fn reply(tx: &mut dyn Tx, user: &User, id: &str, comment_id: &str, input: Re
 
 // ------------------------------------------------------------------------------------------------ reads
 
-fn revision_json(tx: &mut dyn Tx, rev: &DocRevision, readable: bool) -> MiniResult<Value> {
+fn revision_json(tx: &mut Tx<'_>, rev: &DocRevision, readable: bool) -> MiniResult<Value> {
     Ok(json!({
         "revision": rev.revision, "fileName": rev.file_name, "sha256": rev.sha256, "bytes": rev.bytes, "pages": rev.page_count,
         "textPages": rev.page_hashes.iter().filter(|h| !h.is_empty()).count(), "snapshotId": rev.snapshot_id, "readable": readable,
@@ -583,12 +583,12 @@ fn reference(review: &DocReview, c: &DocComment) -> Value {
     json!({"reviewId": review.id, "revision": c.revision, "page": c.page, "quote": c.quote, "commentId": c.parent_id.as_deref().unwrap_or(&c.id)})
 }
 
-fn reply_json(tx: &mut dyn Tx, review: &DocReview, r: &DocComment) -> MiniResult<Value> {
+fn reply_json(tx: &mut Tx<'_>, review: &DocReview, r: &DocComment) -> MiniResult<Value> {
     Ok(json!({"id": r.id, "body": r.body, "author": person(tx, &r.author_id)?, "createdAt": r.created_at, "cites": cites(review, r)}))
 }
 
 fn comment_json(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     review: &DocReview,
     c: &DocComment,
     latest: &DocRevision,
@@ -613,7 +613,7 @@ fn comment_json(
 }
 
 /// `GET /document-reviews/{id}`: the review, every revision (metadata) and every note with where it stands now.
-pub fn view(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn view(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let review = load(tx, user, id)?;
     let revisions = tx.dr_revisions(&review.id)?;
     let latest = revisions.last().cloned().ok_or_else(|| MiniError::internal("document review without a revision"))?;
@@ -647,7 +647,7 @@ pub fn view(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
 
 /// `GET /document-reviews/{id}/revisions/{n}[?pdf=1]`: one revision's page text (the accessible fallback when Reader is
 /// missing or a passage cannot be selected) and, when asked for, its bytes for Reader to draw.
-pub fn revision(tx: &mut dyn Tx, user: &User, id: &str, n: i64, with_pdf: bool) -> MiniResult<Value> {
+pub fn revision(tx: &mut Tx<'_>, user: &User, id: &str, n: i64, with_pdf: bool) -> MiniResult<Value> {
     let review = load(tx, user, id)?;
     let rev = tx.dr_revisions(&review.id)?.into_iter().find(|r| r.revision == n).ok_or_else(|| MiniError::not_found("Revision not found."))?;
     let content = revision_content(tx, &rev)?.ok_or_else(|| {
@@ -678,7 +678,7 @@ pub fn revision(tx: &mut dyn Tx, user: &User, id: &str, n: i64, with_pdf: bool) 
 }
 
 /// `GET /projects/{p}/document-reviews`: the project's reviews, newest first, with how many notes point at an older copy.
-pub fn list(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, project_id: &str) -> MiniResult<Value> {
     let project = tx.project_by_id(project_id)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
     if !perm::can(tx, user, Perm::ViewProject, &Target::Project(project.id.clone()))? {
         return Err(MiniError::not_found("Project not found."));

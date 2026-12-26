@@ -1,0 +1,397 @@
+{
+ "board": {
+  "title": "Clinic move",
+  "goal": "The clinic is open in its new building on Monday morning, May 11, after one weekend of moving.",
+  "decision": {
+   "title": "Move everything in one weekend",
+   "note": "We pack on Friday evening, move on Saturday, and inspect and test before Monday.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "What moves, and in which order",
+   "parts": [
+    {
+     "id": "old",
+     "kind": "outside",
+     "tag": "leaving",
+     "title": "Old building",
+     "value": "Lease ends May 31",
+     "note": "Three weeks are left after the move to clear what stays behind.",
+     "object": {
+      "is": "calendar",
+      "day": "31"
+     }
+    },
+    {
+     "id": "files",
+     "kind": "change",
+     "tag": "scanning",
+     "title": "Paper files",
+     "value": "4,600 of 11,000 scanned",
+     "note": "Each scanned file is one less to move.",
+     "state": "doing",
+     "object": {
+      "is": "dots",
+      "done": 42
+     }
+    },
+    {
+     "id": "xray",
+     "kind": "part",
+     "tag": "moves first",
+     "title": "X-ray machine",
+     "value": "Licensed company only",
+     "note": "The company is booked. The movers must not touch this machine.",
+     "state": "todo",
+     "object": {
+      "is": "sign",
+      "text": "X-RAY"
+     }
+    },
+    {
+     "id": "chairs",
+     "kind": "part",
+     "tag": "moves second",
+     "title": "Dental chairs",
+     "value": "4 chairs",
+     "note": "The movers bring them after the x-ray machine.",
+     "state": "todo",
+     "object": {
+      "is": "ports",
+      "count": 4
+     }
+    },
+    {
+     "id": "inspect",
+     "kind": "limit",
+     "tag": "must pass",
+     "title": "Safety inspection",
+     "value": "Sunday at 2 PM",
+     "note": "The x-ray machine may not be used again before this.",
+     "state": "todo",
+     "object": {
+      "is": "calendar",
+      "day": "10"
+     }
+    },
+    {
+     "id": "computers",
+     "kind": "part",
+     "title": "Computers",
+     "value": "9 computers",
+     "note": "Each one is tested in the new building.",
+     "state": "todo",
+     "object": {
+      "is": "screen",
+      "shows": "text"
+     }
+    },
+    {
+     "id": "router",
+     "kind": "choice",
+     "tag": "first week",
+     "title": "Mobile router",
+     "note": "The internet line takes 15 working days, so it comes after the move.",
+     "object": {
+      "is": "globe"
+     }
+    },
+    {
+     "id": "new",
+     "kind": "part",
+     "tag": "new home",
+     "title": "New building",
+     "value": "Opens Monday morning",
+     "note": "The floor plan is agreed, so everything has its place.",
+     "object": {
+      "is": "storefront"
+     }
+    }
+   ],
+   "links": [
+    [
+     "old",
+     "files"
+    ],
+    [
+     "files",
+     "new"
+    ],
+    [
+     "old",
+     "xray"
+    ],
+    [
+     "xray",
+     "chairs"
+    ],
+    [
+     "chairs",
+     "new"
+    ],
+    [
+     "xray",
+     "inspect"
+    ],
+    [
+     "inspect",
+     "new"
+    ],
+    [
+     "old",
+     "computers"
+    ],
+    [
+     "computers",
+     "new"
+    ],
+    [
+     "router",
+     "computers",
+     "side"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "What must be true",
+   "items": [
+    {
+     "id": "budget",
+     "title": "The move stays in budget",
+     "value": "At most $7,000",
+     "note": "Movers and x-ray company cost $5,900 together. The router is not counted yet.",
+     "state": "todo",
+     "object": {
+      "is": "dial",
+      "value": 5900,
+      "limit": 7000,
+      "max": 8000,
+      "unit": "$"
+     }
+    },
+    {
+     "id": "xrays",
+     "title": "X-rays are possible on Monday morning",
+     "value": "Inspection passed before opening",
+     "note": "The inspector comes on Sunday at 2 PM.",
+     "state": "todo",
+     "object": {
+      "is": "lock",
+      "open": false
+     }
+    },
+    {
+     "id": "pcs",
+     "title": "Every computer works",
+     "value": "9 of 9 computers",
+     "note": "We test each one on the mobile router.",
+     "state": "todo",
+     "object": {
+      "is": "counter",
+      "a": "0",
+      "b": "9"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Book movers and x-ray company",
+    "note": "$3,800 for the movers and $2,100 for the x-ray company.",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Agree the floor plan",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Scan the paper files",
+    "note": "6,400 are still to do. What is not scanned moves as paper.",
+    "state": "doing"
+   },
+   {
+    "id": "s4",
+    "title": "Tell patients the new address",
+    "note": "I am working on this now.",
+    "state": "doing"
+   },
+   {
+    "id": "s5",
+    "title": "Pack on Friday evening",
+    "note": "May 8.",
+    "state": "todo"
+   },
+   {
+    "id": "s6",
+    "title": "Move on Saturday",
+    "note": "May 9. The x-ray machine goes first, then the chairs.",
+    "state": "todo"
+   },
+   {
+    "id": "s7",
+    "title": "Inspect the x-ray machine",
+    "note": "Sunday, May 10, at 2 PM.",
+    "state": "todo"
+   },
+   {
+    "id": "s8",
+    "title": "Test every computer",
+    "note": "All 9, before the clinic opens.",
+    "state": "todo"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "question",
+    "title": "Do you keep the old phone number?",
+    "note": "Please tell me soon. I am writing to patients now and can put the number in the same message."
+   },
+   {
+    "id": "n2",
+    "kind": "noticed",
+    "title": "The internet line comes too late",
+    "note": "The router is planned for one week. If the line takes longer, we need the router for longer."
+   },
+   {
+    "id": "n3",
+    "kind": "noticed",
+    "title": "Sunday leaves no second try",
+    "note": "If the inspection fails at 2 PM, there is hardly time to repeat it before Monday."
+   }
+  ]
+ },
+ "change": {
+  "decision": {
+   "note": "We pack on Friday evening, move on Saturday and test on Sunday. The inspection follows on Monday.",
+   "why": "The inspector cancelled Sunday"
+  },
+  "picture": {
+   "parts": [
+    {
+     "id": "xray",
+     "tag": "moves second",
+     "why": "It now moves after the chairs"
+    },
+    {
+     "id": "chairs",
+     "tag": "moves first",
+     "note": "The movers bring them before the x-ray machine.",
+     "why": "They now move before the x-ray machine"
+    },
+    {
+     "id": "inspect",
+     "value": "Monday at 11 AM",
+     "object": {
+      "day": "11"
+     },
+     "why": "The inspector cancelled Sunday and can only come on Monday"
+    },
+    {
+     "id": "new",
+     "note": "It opens without x-rays. They can start once the inspection has passed.",
+     "why": "The inspection now comes after opening"
+    },
+    {
+     "id": "phone",
+     "kind": "choice",
+     "title": "Old phone number",
+     "note": "Patients keep calling the same number. It has to ring in the new building.",
+     "object": {
+      "is": "phone",
+      "shows": "people"
+     },
+     "why": "You decided to keep it"
+    }
+   ],
+   "links": [
+    [
+     "old",
+     "xray",
+     "remove"
+    ],
+    [
+     "xray",
+     "chairs",
+     "remove"
+    ],
+    [
+     "old",
+     "chairs",
+     "new"
+    ],
+    [
+     "chairs",
+     "xray",
+     "new"
+    ],
+    [
+     "phone",
+     "new",
+     "new"
+    ]
+   ],
+   "order": [
+    "old",
+    "files",
+    "chairs",
+    "xray",
+    "inspect",
+    "computers",
+    "router",
+    "phone",
+    "new"
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "xrays",
+     "note": "The inspector comes on Monday at 11 AM, so no x-rays are possible before that.",
+     "state": "hold",
+     "why": "The inspector cancelled Sunday"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s4",
+    "note": "The phone number stays the same, so only the address changes.",
+    "why": "You keep the old phone number"
+   },
+   {
+    "id": "s6",
+    "note": "May 9. The chairs go first, then the x-ray machine.",
+    "why": "The order of the move changed"
+   },
+   {
+    "id": "s7",
+    "note": "Monday, May 11, at 11 AM.",
+    "why": "The inspector cancelled Sunday"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "remove": true
+   },
+   {
+    "id": "n3",
+    "title": "X-rays may take longer to return",
+    "note": "If the inspection fails on Monday, the clinic stays without x-rays until it is repeated.",
+    "why": "The inspection moved to Monday"
+   },
+   {
+    "id": "n4",
+    "kind": "question",
+    "title": "Do we open on Monday without x-rays?",
+    "note": "Please tell me before Friday. I would ask patients who need an x-ray to come after the inspection."
+   }
+  ]
+ }
+}

@@ -3,6 +3,8 @@
 // returns ops for `transact`, so every one of them is one undo step.
 import { OPPOSITE, freeEnd, homeOf } from "./connector";
 import { between } from "./fractional";
+import { unlocked } from "./layerFlags";
+import { withoutMadeIn } from "./madeIn";
 import {
   CONNECTOR_STROKE, attached, connectorsOf, edgePos, frameMatrix, isBox, isConnector, isPlaceholderBox, sameEnd, shifted, topLevel, withContents,
   type Connector, type DocOp, type End, type ParentId, type Rect, type Shape, type ShapeId, type Side, type World,
@@ -59,7 +61,7 @@ export const QUICK_GAP = 80;
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /**
- * Quick-add: a shape of the same kind, size and colours next to `from` in direction `dir` (in its parent's space, so
+ * Quick-add: a shape of the same kind, size and colours (not locked, as it is there to be typed in and moved) next to `from` in direction `dir` (in its parent's space, so
  * inside the same frame), and a connector from `from` to it. A spot another shape already holds is passed over, sideways,
  * so a second quick-add in the same direction makes a branch instead of a pile. Null for a frame, a connector, or a
  * shape that is gone.
@@ -79,7 +81,7 @@ export function quickAddOps(w: World, from: ShapeId, dir: Dir, ids: { shape: Sha
     dx += side.x * (own.w + QUICK_GAP / 2);
     dy += side.y * (own.h + QUICK_GAP / 2);
   }
-  const next = fronts(w), { text: _text, ...rest } = s;
+  const next = fronts(w), { text: _text, source: _source, ...rest } = unlocked(s);
   const shape: Shape = { ...rest, parent: { id: parent, pos: next(parent) }, x: Math.round(s.x + dx), y: Math.round(s.y + dy) };
   const line: Connector = {
     kind: "connector", parent: { id: parent, pos: next(parent) },
@@ -87,6 +89,20 @@ export function quickAddOps(w: World, from: ShapeId, dir: Dir, ids: { shape: Sha
     route: "elbow", fromHead: "none", toHead: "arrow", stroke: CONNECTOR_STROKE,
   };
   return [{ op: "create", id: ids.shape, shape }, { op: "create", id: ids.line, shape: line }];
+}
+
+/** What a copy of the selection takes along, back to front: what the selected shapes hold, and the lines `duplicateOps` says. */
+export function copiedIds(w: World, ids: readonly ShapeId[]): ShapeId[] {
+  const { doc, tree } = w;
+  const picked = new Set(withContents(tree, topLevel(tree, ids.filter((id) => doc.has(id)))));
+  const boxes = new Set([...picked].filter((id) => isBox(doc.get(id))));
+  const on = (e: End) => attached(e) && boxes.has(e.shape);
+  for (const id of connectorsOf(doc, boxes)) { const c = doc.get(id); if (isConnector(c) && on(c.from) && on(c.to)) picked.add(id); }
+  for (const id of picked) {
+    const c = doc.get(id);
+    if (isConnector(c) && attached(c.from) && attached(c.to) && !on(c.from) && !on(c.to)) picked.delete(id);
+  }
+  return tree.order.filter((id) => picked.has(id));
 }
 
 /**
@@ -98,15 +114,7 @@ export function quickAddOps(w: World, from: ShapeId, dir: Dir, ids: { shape: Sha
 export function duplicateOps(w: World, ids: readonly ShapeId[], newId: () => ShapeId, dx = 24, dy = 24): { ops: DocOp[]; ids: ShapeId[] } {
   const { doc, tree } = w;
   const top = topLevel(tree, ids.filter((id) => doc.has(id)));
-  const picked = new Set(withContents(tree, top));
-  const boxes = new Set([...picked].filter((id) => isBox(doc.get(id))));
-  const on = (e: End) => attached(e) && boxes.has(e.shape);
-  for (const id of connectorsOf(doc, boxes)) { const c = doc.get(id); if (isConnector(c) && on(c.from) && on(c.to)) picked.add(id); }
-  for (const id of picked) {
-    const c = doc.get(id);
-    if (isConnector(c) && attached(c.from) && attached(c.to) && !on(c.from) && !on(c.to)) picked.delete(id);
-  }
-  const order = tree.order.filter((id) => picked.has(id));
+  const order = copiedIds(w, ids);
   const copy = new Map<ShapeId, ShapeId>(order.map((id) => [id, newId()]));
   const next = fronts(w), ops: DocOp[] = [];
   for (const id of order) {
@@ -115,7 +123,8 @@ export function duplicateOps(w: World, ids: readonly ShapeId[], newId: () => Sha
     const parent = tree.parents.get(id) ?? "root", held = parent !== "root" ? copy.get(parent) : undefined;
     // What a copied frame holds comes along in the frame's own space; anything else moves by the offset, in its parent's.
     const by = held ? { x: 0, y: 0 } : applyLinear(invert(frameMatrix(w, parent)), { x: dx, y: dy });
-    const at = shifted(s, { x: Math.round(by.x), y: Math.round(by.y) });
+    // A copy is not what an app was made from: it does not carry the made mark (madeIn.ts).
+    const at = shifted(unlocked(withoutMadeIn(s)), { x: Math.round(by.x), y: Math.round(by.y) });
     const home = held ? { id: held, pos: s.parent.pos } : { id: parent, pos: next(parent) };
     const end = (e: End): End => (attached(e) ? { ...e, shape: copy.get(e.shape) ?? e.shape } : e);
     const shape: Shape = isConnector(at) ? { ...at, parent: home, from: end(at.from), to: end(at.to) } : { ...at, parent: home };

@@ -3,17 +3,17 @@ import { check, done, setup } from "./lib.mjs";
 const t = await setup();
 try {
  const {page,frame} = await t.open("dev.mini.focus",{w:280});
- // 324c9f61 redesigned the setup card: "Add a custom preset"/"Preset name"/"Save preset" became "Custom preset"/"Name"/"Save";
+ // 324c9f61 redesigned the setup card: "Add a custom preset"/"Preset name"/"Save preset" became "Custom preset" (now "Add or remove a length")/"Name"/"Save";
  // a preset button ("35m · Writing") that started a block at once became a duration toggle ("35m", the preset's name in its
  // title) plus a "Start 35m focus" button (apps/focus/test/ui.test.tsx in that commit asserts the new "Start 50m focus"
  // button). Later, merge ab015410 (2026-11-16) changed the completion line from 324c9f61's "Block complete." to the digest
  // summary ('Focused N min on "<title>"', from the worker since d2d025f8) followed by "Take a breath.".
  // In the shell, 324c9f61 also mirrors the session title into an sr-only <h1>, so a running block's heading is read
  // from the timer itself (the "Focus timer" region), where the old script's single heading was.
- const duration = (minutes, title) => frame.getByRole("button",{name:`${minutes}m`,exact:true}).and(frame.locator(`[title="${title}"]`));
+ const duration = (minutes, title) => frame.getByRole("button",{name:`${minutes}m, ${title}`,exact:true});
  const timerHeading = (name) => frame.getByRole("region",{name:"Focus timer"}).getByRole("heading",{name});
  await check("saves and selects a custom preset",async()=>{
-  await frame.getByText("Custom preset",{exact:true}).click();
+  await frame.getByText("Add or remove a length",{exact:true}).click();
   await frame.getByLabel("Name",{exact:true}).fill("Writing");
   await frame.getByLabel("Minutes",{exact:true}).fill("35");
   await frame.getByRole("button",{name:"Save",exact:true}).click();
@@ -24,14 +24,14 @@ try {
   await frame.getByRole("button",{name:"Cancel"}).click();
  });
  await check("starts, pauses, resumes and finishes a block",async()=>{
-  await frame.getByLabel("Intention (optional)").fill("Quiet work");
+  await frame.getByLabel("What will you work on? (optional)").fill("Quiet work");
   await duration(25,"Deep block").click();
   await frame.getByRole("button",{name:"Start 25m focus"}).click();
   await timerHeading("Quiet work").waitFor();
   await frame.getByRole("button",{name:"Pause"}).click();
   await frame.getByRole("button",{name:"Resume"}).click();
   await frame.getByRole("button",{name:"Finish early"}).click();
-  await frame.getByRole("status").filter({hasText:/^Focused \d+ min on "Quiet work" Take a breath\.$/}).waitFor();
+  await frame.locator(".done").filter({hasText:/^Focused \d+ min on "Quiet work"\. Take a breath\.$/}).waitFor();
  });
  await check("a second start is refused with readable text, not a 500",async()=>{
   // Another view starts a block a moment before this one's Start reaches the host: the worker's designed refusal
@@ -48,7 +48,7 @@ try {
    await route.fulfill({response});
   });
   try {
-   await frame.getByRole("button",{name:/^Start \d+m focus$/}).click();
+   await frame.getByRole("button",{name:/^Start (another \d+m|\d+m focus)$/}).click();
    const alert = frame.getByRole("alert");
    await alert.filter({hasText:"A focus block is already active"}).waitFor();
    assert.equal(refused?.status,409,JSON.stringify(refused));
@@ -82,7 +82,7 @@ try {
   const message=await page.evaluate(()=>window.__shell.messages.find(m=>m.type === "openView" && m.params?.closeHourId === "hour-123"));
   assert.equal(message.app,"dev.mini.capital");
   const target=await t.open(message.app,{params:message.params,w:320});
-  await target.frame.getByLabel("Actual activity").waitFor();
+  await target.frame.getByLabel("What happened").waitFor();
   await target.page.close();
  });
 } finally {await t.close();}

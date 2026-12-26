@@ -42,9 +42,10 @@ const stub = vi.hoisted(() => ({
   props: null as PageScrollerProps | null,
   scrollToPage: vi.fn(),
 }));
-vi.mock("@mini/sdk", () => {
+vi.mock("@mini/sdk", async () => {
   const strip = (p: string) => p.replace(/^\$\{workspace\}\//, "");
   return {
+    ...(await import("../../../sdk/js/src/source")),
     mini: {
       context: fx.context, theme: "light", view: { params: {}, slot: "full-page" },
       on: (name: string, cb: (data: never) => void) => { fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); }; },
@@ -257,7 +258,7 @@ it.each(["current page", "other page", "outside stage"])(
       expect(String(selection)).toBe(page.textContent);
       await press("Copy citation");
       expect(writeText).toHaveBeenCalledExactlyOnceWith(location === "current page"
-        ? "[paper, p. 1] “Section 1 of the paper”" : "[paper, p. 1]");
+        ? "“Section 1 of the paper”\npaper (p. 1). (n.d.)." : "paper. (n.d.).");
     } finally {
       selection.removeAllRanges();
       page.remove();
@@ -361,22 +362,37 @@ it.each(["idle", "idle with outside focus", "another PDF", "another workspace"] 
 );
 
 // Where a note saved from the Reader came from: "Save … to Notes" opens Notes' capture sheet naming the workspace PDF and the
-// page on screen, "Save PDF to Notes" offers the document itself, and "Notes about this PDF" opens Notes' panel for it.
+// page on screen, "Save PDF to Notes" offers the document itself, and "Where you used this PDF" opens Notes' panel for it.
 it("Save page to Notes hands Notes' capture sheet the page with the PDF's path and page", async () => {
   await open("papers/paper.pdf");
   await press("Save page to Notes");
-  expect(fx.sent).toEqual([{ intent: "share.text", data: { text: "Section 1 of the paper, with words of its own for page 1.", title: "paper", sourceTitle: "paper", app: "Reader", path: "papers/paper.pdf", page: 1 } }]);
+  expect(fx.sent).toEqual([{ intent: "share.text", to: "dev.mini.notes", data: { text: "Section 1 of the paper, with words of its own for page 1.", title: "paper", sourceTitle: "paper", app: "Reader", path: "papers/paper.pdf", page: 1 } }]);
   // Nothing is saved until the person presses Save in Notes, so nothing claims it was.
   expect(fx.toasts).toEqual([]);
 });
 
-it("Save PDF to Notes and Notes about this PDF open Notes' own views for the open document", async () => {
+it("Save PDF to Notes and Where you used this PDF open Notes' own views for the open document", async () => {
   await open("papers/paper.pdf");
   await press("Save PDF to Notes");
-  await press("Notes about this PDF");
+  await press("Where you used this PDF");
   expect(fx.opened).toEqual([
     { app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "paper", path: "papers/paper.pdf", page: 1, app: "Reader", prefer: "bookmark" } } },
     { app: "dev.mini.notes", view: "about", slot: "sidebar-panel", params: { path: "papers/paper.pdf", page: 1, title: "paper" } },
   ]);
   expect(fx.sent).toEqual([]);
+});
+
+it("Copy file path puts the open PDF's workspace path on the clipboard", async () => {
+  await open("papers/paper.pdf");
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    await press("Copy file path");
+    expect(writeText.mock.calls).toEqual([["papers/paper.pdf"]]);
+    expect(fx.toasts).toContain("File path copied");
+  } finally {
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
 });

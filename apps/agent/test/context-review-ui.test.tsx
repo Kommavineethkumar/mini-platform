@@ -41,7 +41,7 @@ describe("context review panel (Prompt 35)", () => {
     await act(() => { render(<ContextReviewPanel c={c as never} s={{ contextReview: review() } as never} />, root); });
     const region = root.querySelector('[role="region"]')!;
     expect(region.getAttribute("aria-label")).toMatch(/what this run will read/i);
-    const text = region.textContent!;
+    const text = region.textContent;
     expect(text).toContain("2 of 2 items");
     expect(text).toContain("w / alpha");
     expect(text).toContain("mock · test-model");
@@ -161,6 +161,38 @@ describe("context review panel (Prompt 35)", () => {
     await vi.waitFor(() => expect(root.querySelectorAll("details")).toHaveLength(1));
     expect(root.textContent).not.toContain("BRAVO");
     expect(root.textContent).not.toContain("CHARLIE");
+  });
+
+  it("identifies address-only and excerpt captures before opening either preview", async () => {
+    const c = controller();
+    const url = "https://fixture.test/guide?review-marker=private";
+    const header = `Title: Guide\nURL: ${url}\n\n`;
+    const excerpt = "A saved passage from Reader.";
+    const attachments: ContextAttachment[] = [
+      { kind: "page", label: "Guide", url, text: header },
+      { kind: "page", label: "Guide", url, text: header + excerpt, excerpt },
+    ];
+    const items = await contextItems({ scope: ALPHA, attachments });
+    const initial = review({ attachments, preview: { ...review().preview, items } });
+    await act(() => { render(<ContextReviewPanel c={c as never} s={{ contextReview: initial } as never} />, root); });
+    await vi.waitFor(() => expect(root.querySelectorAll("details")).toHaveLength(2));
+
+    const previews = [...root.querySelectorAll("details")];
+    expect(previews.map(d => d.querySelector("summary")?.textContent)).toEqual([
+      "Captured page address: fixture.test/guide", "Captured excerpt preview: fixture.test/guide",
+    ]);
+    expect(previews.every(d => !d.open)).toBe(true);
+    expect(previews[0].querySelector("pre")).toBeNull();
+    expect(previews[0].textContent).toContain("No excerpt was attached.");
+    expect(previews[1].querySelector("pre")?.textContent).toBe(excerpt);
+    // A long excerpt scrolls in its box: the keyboard can reach it, and it says what it is.
+    expect(previews[1].querySelector("pre")?.tabIndex).toBe(0);
+    expect(previews[1].querySelector("pre")?.getAttribute("role")).toBe("region");
+    expect(previews[1].querySelector("pre")?.getAttribute("aria-label")).toMatch(/^Captured excerpt of \S/);
+    expect(root.textContent).not.toContain("review-marker");
+    expect(c.launchReview).not.toHaveBeenCalled();
+    expect(c.refreshReview).not.toHaveBeenCalled();
+    expect(c.toggleReviewItem).not.toHaveBeenCalled();
   });
 
   it("keeps an independently verified capture visible if another fingerprint read fails", async () => {
@@ -328,7 +360,7 @@ describe("what this run received (Prompt 35)", () => {
   it("shows what was sent and what was left out, from the consumed record", async () => {
     await act(() => { render(<ConsumedContextView c={controller() as never} run={{} as never} consumed={consumed} />, root); });
     expect(root.querySelector('[aria-label="Sent items"]')!.textContent).toContain("AGENTS.md · revision 12345678 · 2 secrets redacted");
-    const left = root.querySelector('[aria-label="Left out items"]')!.textContent!;
+    const left = root.querySelector('[aria-label="Left out items"]')!.textContent;
     expect(left).toContain("Draft: removed by you");
     expect(left).toContain("CLAUDE.md: access lost");
   });
@@ -551,6 +583,9 @@ describe("controller review steps (Prompt 35)", () => {
     expect(failed.error).toContain("Fixture context check unavailable");
     await act(show);
     const retry = control("Retry saved context check");
+    const region = need(root.querySelector<HTMLElement>('[aria-label="Context review: what this run will read"]'), "context review");
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
     expect(control("Launch").disabled).toBe(true);
     expect(root.querySelector('[aria-label="Items"]')).toBeNull();
     const save = vi.spyOn(p.store, "set");
@@ -563,12 +598,15 @@ describe("controller review steps (Prompt 35)", () => {
       await act(() => { retry.click(); retry.click(); });
       await vi.waitFor(() => expect(tools).toHaveBeenCalledTimes(1));
       expect(root.textContent).toContain("Checking saved context…");
+      expect(document.activeElement).toBe(region);
+      if (outcome === "changed context") control("Cancel review").focus();
       expect(control("Launch").disabled).toBe(true);
       expect(h.state.contextReview).toBe(failed);
       expect(sent).toEqual([]);
     } finally { release(); }
     await vi.waitFor(() => expect(h.state.contextReview?.recheck?.clean).toBe(outcome === "same context"));
     await act(show);
+    expect(document.activeElement).toBe(outcome === "changed context" ? control("Cancel review") : region);
     const recovered = need(h.state.contextReview, "recovered review");
     expect(recovered.text).toBe(original.text);
     expect(recovered.attachments).toEqual([brief]);

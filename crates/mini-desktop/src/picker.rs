@@ -5,6 +5,9 @@
 //!
 //! The `accept` list of an `<input type=file>` (MIME types such as `image/*`, extensions such as `.txt`) is turned into
 //! a file-type filter by [`filter_for`]; the dialog always lets the person switch to "All files", as browsers do.
+//!
+//! [`pick_folder`] is the same dialog for one folder: Browse beside a folder field of the shell's own pages (`folder.pick`, ipc.rs).
+//! It opens nothing to anyone by itself; the path goes into the field, and the person saves it.
 
 use std::path::PathBuf;
 
@@ -68,41 +71,157 @@ pub fn filter_for(accept: &[String]) -> Filter {
     f
 }
 
+/// The dialog's title.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn title(multiple: bool) -> &'static str {
+    if multiple {
+        "Choose files"
+    } else {
+        "Choose a file"
+    }
+}
+
+/// A filter for kinds of file that have no name people know.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const SOME_FILES: &str = "Supported files";
+
+/// What the filter for an `accept` list is called: "Images", "PDF files", "Images, PDF files".
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn filter_name(accept: &[String]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for a in accept {
+        // One entry at a time: what it brings to the filter is what it is named by.
+        let one = filter_for(std::slice::from_ref(a));
+        let group = ["image/*", "video/*", "audio/*"].into_iter().zip(["Images", "Videos", "Audio"]).find(|(kind, _)| {
+            one.mime.iter().any(|m| m.starts_with(&kind[..kind.len() - 1])) || (one.mime.is_empty() && one.extensions.iter().any(|e| extensions_of_mime(kind).contains(&e.as_str())))
+        });
+        let name = match group {
+            Some((_, name)) => name.to_string(),
+            None if one.mime.iter().any(|m| m == "text/*" || m == "text/plain") || one.extensions == ["txt"] => "Text files".into(),
+            None => match one.extensions.first() {
+                Some(e) => format!("{} files", if e == "html" || e == "htm" { "HTML".into() } else { e.to_ascii_uppercase() }),
+                None if one.is_empty() => continue,
+                None => return SOME_FILES.into(),
+            },
+        };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    match names.len() {
+        1..=3 => names.join(", "),
+        _ => SOME_FILES.into(),
+    }
+}
+
+/// The folder dialog's title and the button that takes the folder.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+const FOLDER_TITLE: &str = "Choose a folder";
+const FOLDER_TAKE: &str = "Choose";
+
 /// Called once with the chosen paths (empty when the person cancelled).
 pub type Done = Box<dyn FnOnce(Vec<PathBuf>) + 'static>;
+
+/// The dialog by itself, for any files: the window that asked is off the screen (`crate::menubar_files`).
+#[cfg(target_os = "linux")]
+pub fn pick_alone(done: Done) {
+    pick_gtk(None, true, None, done);
+}
+
+/// Mini comes forward first: the menu bar window takes the keyboard without making Mini the active app, and the panel of an app that is
+/// not active opens behind the others.
+#[cfg(target_os = "macos")]
+pub fn pick_alone(done: Done) {
+    if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+        #[allow(deprecated)]
+        objc2_app_kit::NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+    }
+    pick_in(None, true, Offer::Files, &[], done);
+}
+
+#[cfg(windows)]
+pub fn pick_alone(done: Done) {
+    pick_hwnd(0, true, &[], done);
+}
 
 // ------------------------------------------------------------------------------------------------ Linux
 
 #[cfg(target_os = "linux")]
 pub fn pick(window: &tao::window::Window, multiple: bool, accept: &[String], done: Done) {
     use gtk::prelude::*;
-    use std::cell::RefCell;
-    use std::rc::Rc;
     use tao::platform::unix::WindowExtUnix as _;
     let parent: &gtk::Window = window.gtk_window().upcast_ref();
-    let chooser = gtk::FileChooserNative::new(Some("Choose a file"), Some(parent), gtk::FileChooserAction::Open, Some("Open"), Some("Cancel"));
+    let filter = filter_for(accept);
+    let filter = (!filter.is_empty()).then(|| gtk_filter(&filter, &filter_name(accept)));
+    pick_gtk(Some(parent), multiple, filter, done);
+}
+
+#[cfg(target_os = "linux")]
+fn gtk_filter(f: &Filter, name: &str) -> gtk::FileFilter {
+    let filter = gtk::FileFilter::new();
+    filter.set_name(Some(name));
+    // KDE's dialog knows no `image/*` and shows a filter with one as an empty line; the names say the same.
+    let names_only = crate::linux_display::portal_dialogs() && !f.extensions.is_empty();
+    for m in f.mime.iter().filter(|_| !names_only) {
+        filter.add_mime_type(m);
+    }
+    for e in &f.extensions {
+        filter.add_pattern(&format!("*.{e}"));
+        filter.add_pattern(&format!("*.{}", e.to_ascii_uppercase()));
+    }
+    filter
+}
+
+/// The filter for a page WebKit draws: ours when the page's list says something, else what WebKit made of it (extensions
+/// it keeps to itself), under a name, since a filter without one is an empty line in the dialog.
+#[cfg(target_os = "linux")]
+pub fn page_filter(accept: &[String], webkit: Option<gtk::FileFilter>) -> Option<gtk::FileFilter> {
+    let own = filter_for(accept);
+    if webkit.is_none() || accept.is_empty() || own.is_empty() {
+        if let Some(f) = &webkit {
+            f.set_name(Some(SOME_FILES));
+        }
+        return webkit;
+    }
+    Some(gtk_filter(&own, &filter_name(accept)))
+}
+
+#[cfg(target_os = "linux")]
+thread_local! {
+    /// Where the person last picked something, for as long as Mini runs. GTK would open "Recent" each time.
+    static LAST_FOLDER: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The desktop's open dialog over `parent`, starting where the person last picked something. With `filter` it also offers
+/// all files. On KDE this is KDE's own dialog, through the portal ([`crate::linux_display::wants_portal_dialogs`]).
+#[cfg(target_os = "linux")]
+pub fn pick_gtk(parent: Option<&gtk::Window>, multiple: bool, filter: Option<gtk::FileFilter>, done: Done) {
+    use gtk::prelude::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let chooser = gtk::FileChooserNative::new(Some(title(multiple)), parent, gtk::FileChooserAction::Open, Some("Open"), Some("Cancel"));
+    chooser.set_modal(true);
     chooser.set_select_multiple(multiple);
-    let f = filter_for(accept);
-    if !f.is_empty() {
-        let filter = gtk::FileFilter::new();
-        filter.set_name(Some("Allowed files"));
-        for m in &f.mime {
-            filter.add_mime_type(m);
-        }
-        for e in &f.extensions {
-            filter.add_pattern(&format!("*.{e}"));
-            filter.add_pattern(&format!("*.{}", e.to_ascii_uppercase()));
-        }
-        chooser.add_filter(filter);
+    if let Some(filter) = filter {
+        chooser.add_filter(filter.clone());
         let all = gtk::FileFilter::new();
         all.set_name(Some("All files"));
         all.add_pattern("*");
         chooser.add_filter(all);
+        // GTK's dialog starts with the first by itself; the portal is only told when it is set.
+        chooser.set_filter(&filter);
     }
+    if let Some(dir) = LAST_FOLDER.with(|l| l.borrow().clone()).filter(|d| d.is_dir()) {
+        chooser.set_current_folder(dir);
+    }
+    show_previews(&chooser);
     let keep: Rc<RefCell<Option<gtk::FileChooserNative>>> = Rc::new(RefCell::new(Some(chooser.clone())));
     let done = RefCell::new(Some(done));
     chooser.connect_response(move |c, response| {
         let paths: Vec<PathBuf> = if response == gtk::ResponseType::Accept { c.filenames() } else { Vec::new() };
+        if let Some(dir) = paths.first().and_then(|p| p.parent()) {
+            LAST_FOLDER.with(|l| *l.borrow_mut() = Some(dir.to_path_buf()));
+        }
         if let Some(d) = done.borrow_mut().take() {
             d(paths);
         }
@@ -111,22 +230,89 @@ pub fn pick(window: &tao::window::Window, multiple: bool, accept: &[String], don
     chooser.show();
 }
 
+/// One folder, in the desktop's own dialog, which can also make a new one.
+#[cfg(target_os = "linux")]
+pub fn pick_folder(window: &tao::window::Window, done: Done) {
+    use gtk::prelude::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use tao::platform::unix::WindowExtUnix as _;
+    let parent: &gtk::Window = window.gtk_window().upcast_ref();
+    let chooser = gtk::FileChooserNative::new(Some(FOLDER_TITLE), Some(parent), gtk::FileChooserAction::SelectFolder, Some(FOLDER_TAKE), Some("Cancel"));
+    chooser.set_modal(true);
+    chooser.set_create_folders(true);
+    // GTK would open on "Recent", which holds files.
+    chooser.set_current_folder(gtk::glib::home_dir());
+    let keep: Rc<RefCell<Option<gtk::FileChooserNative>>> = Rc::new(RefCell::new(Some(chooser.clone())));
+    let done = RefCell::new(Some(done));
+    chooser.connect_response(move |c, response| {
+        let paths = if response == gtk::ResponseType::Accept { c.filename().into_iter().collect() } else { Vec::new() };
+        if let Some(d) = done.borrow_mut().take() {
+            d(paths);
+        }
+        keep.borrow_mut().take();
+    });
+    chooser.show();
+}
+
+/// The picture under the pointer at the side of the dialog, as other GTK apps show it. The desktop's own dialog (KDE) has
+/// previews of its own and ignores this one.
+#[cfg(target_os = "linux")]
+fn show_previews(chooser: &gtk::FileChooserNative) {
+    use gtk::prelude::*;
+    const SIDE: i32 = 220;
+    /// Reading a larger picture would hold the dialog up.
+    const MAX_BYTES: u64 = 24 * 1024 * 1024;
+    let image = gtk::Image::new();
+    image.set_margin_end(12);
+    image.set_margin_start(6);
+    chooser.set_preview_widget(&image);
+    chooser.set_preview_widget_active(false);
+    chooser.connect_update_preview(move |c| {
+        let picture = c.preview_filename().filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() <= MAX_BYTES)).and_then(|p| {
+            // Only what is a picture by its header is decoded.
+            gtk::gdk_pixbuf::Pixbuf::file_info(&p)?;
+            gtk::gdk_pixbuf::Pixbuf::from_file_at_size(&p, SIDE, SIDE).ok()
+        });
+        let picture = picture.map(|p| p.apply_embedded_orientation().unwrap_or(p));
+        image.set_from_pixbuf(picture.as_ref());
+        c.set_preview_widget_active(picture.is_some());
+    });
+}
+
 // ------------------------------------------------------------------------------------------------ macOS
+
+/// What the open panel lets the person choose.
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Offer {
+    Files,
+    FilesAndFolders,
+    /// One folder, which can be made in the panel.
+    Folder,
+}
+
+#[cfg(target_os = "macos")]
+fn ns_window_of(window: &tao::window::Window) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
+    use tao::platform::macos::WindowExtMacOS as _;
+    let ns = window.ns_window() as *mut objc2_app_kit::NSWindow;
+    // SAFETY: tao's window pointer is a live NSWindow for as long as the tao window is, and we are on the main thread.
+    unsafe { objc2::rc::Retained::retain(ns) }
+}
 
 #[cfg(target_os = "macos")]
 pub fn pick(window: &tao::window::Window, multiple: bool, accept: &[String], done: Done) {
-    use objc2::rc::Retained;
-    use objc2_app_kit::NSWindow;
-    use tao::platform::macos::WindowExtMacOS as _;
-    let ns = window.ns_window() as *mut NSWindow;
-    // SAFETY: tao's window pointer is a live NSWindow for as long as the tao window is, and we are on the main thread.
-    let ns: Option<Retained<NSWindow>> = unsafe { Retained::retain(ns) };
-    pick_in(ns, multiple, false, accept, done)
+    pick_in(ns_window_of(window), multiple, Offer::Files, accept, done)
+}
+
+#[cfg(target_os = "macos")]
+pub fn pick_folder(window: &tao::window::Window, done: Done) {
+    pick_in(ns_window_of(window), false, Offer::Folder, &[], done)
 }
 
 /// The open panel as a sheet on `ns` (or free-standing when there is no window). `done` gets no paths when the person cancels.
 #[cfg(target_os = "macos")]
-pub fn pick_in(ns: Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>, multiple: bool, directories: bool, accept: &[String], done: Done) {
+pub fn pick_in(ns: Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>, multiple: bool, offer: Offer, accept: &[String], done: Done) {
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel};
@@ -143,8 +329,12 @@ pub fn pick_in(ns: Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>, multipl
         tracing::warn!("macOS gave no file chooser (NSOpenPanel openPanel returned nil twice), so the pick is cancelled");
         return done(Vec::new());
     };
-    panel.setCanChooseFiles(true);
-    panel.setCanChooseDirectories(directories);
+    panel.setCanChooseFiles(offer != Offer::Folder);
+    panel.setCanChooseDirectories(offer != Offer::Files);
+    if offer == Offer::Folder {
+        panel.setCanCreateDirectories(true);
+        panel.setPrompt(Some(&NSString::from_str(FOLDER_TAKE)));
+    }
     panel.setAllowsMultipleSelection(multiple);
     let f = filter_for(accept);
     if !f.extensions.is_empty() {
@@ -187,33 +377,44 @@ fn panel_or_retry<T>(mut make: impl FnMut() -> Option<T>) -> Option<T> {
 #[cfg(windows)]
 pub fn pick(window: &tao::window::Window, multiple: bool, accept: &[String], done: Done) {
     use tao::platform::windows::WindowExtWindows as _;
-    done(show_dialog(window.hwnd(), multiple, accept).unwrap_or_default());
+    done(show_dialog(window.hwnd(), multiple, false, accept).unwrap_or_default());
+}
+
+#[cfg(windows)]
+pub fn pick_folder(window: &tao::window::Window, done: Done) {
+    use tao::platform::windows::WindowExtWindows as _;
+    done(show_dialog(window.hwnd(), false, true, &[]).unwrap_or_default());
 }
 
 /// The same dialog over a window known only by its handle (the WebView2 controller's parent), for the built-in engine's file chooser.
 #[cfg(windows)]
 pub fn pick_hwnd(hwnd: isize, multiple: bool, accept: &[String], done: Done) {
-    done(show_dialog(hwnd, multiple, accept).unwrap_or_default());
+    done(show_dialog(hwnd, multiple, false, accept).unwrap_or_default());
 }
 
-/// The Windows common item dialog (`IFileOpenDialog`), modal to `hwnd`. Blocks until the person closes it.
+/// The Windows common item dialog (`IFileOpenDialog`), for files or for one `folder`, modal to `hwnd`. Blocks until the person closes it.
 #[cfg(windows)]
-fn show_dialog(hwnd: isize, multiple: bool, accept: &[String]) -> windows::core::Result<Vec<PathBuf>> {
+fn show_dialog(hwnd: isize, multiple: bool, folder: bool, accept: &[String]) -> windows::core::Result<Vec<PathBuf>> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, SIGDN_FILESYSPATH};
+    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
     // SAFETY: COM calls on the UI thread; every pointer handed over lives until the call returns.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
         let mut opts = dlg.GetOptions()?;
-        opts |= FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST;
+        opts |= FOS_FORCEFILESYSTEM | if folder { FOS_PICKFOLDERS } else { FOS_FILEMUSTEXIST };
         if multiple {
             opts |= FOS_ALLOWMULTISELECT;
         }
         dlg.SetOptions(opts)?;
+        if folder {
+            let (title, take) = (HSTRING::from(FOLDER_TITLE), HSTRING::from(FOLDER_TAKE));
+            dlg.SetTitle(PCWSTR(title.as_ptr()))?;
+            dlg.SetOkButtonLabel(PCWSTR(take.as_ptr()))?;
+        }
         let f = filter_for(accept);
         let patterns = f.extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
         let (allowed, allowed_pat, all, all_pat) = (HSTRING::from("Allowed files"), HSTRING::from(patterns), HSTRING::from("All files"), HSTRING::from("*.*"));
@@ -226,7 +427,7 @@ fn show_dialog(hwnd: isize, multiple: bool, accept: &[String]) -> windows::core:
             dlg.SetFileTypeIndex(1)?;
         }
         // Cancel comes back as an error (HRESULT_FROM_WIN32(ERROR_CANCELLED)): no files.
-        if dlg.Show(Some(HWND(hwnd as *mut core::ffi::c_void))).is_err() {
+        if dlg.Show((hwnd != 0).then_some(HWND(hwnd as *mut core::ffi::c_void))).is_err() {
             return Ok(Vec::new());
         }
         let items = dlg.GetResults()?;
@@ -246,6 +447,19 @@ mod tests {
 
     fn l(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_filter_says_what_it_shows() {
+        let name = |list: &[&str]| filter_name(&list.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(name(&["image/*"]), "Images");
+        assert_eq!(name(&["image/png", ".jpg", "image/webp"]), "Images");
+        assert_eq!(name(&["application/pdf"]), "PDF files");
+        assert_eq!(name(&[".pdf", "image/*"]), "PDF files, Images");
+        assert_eq!(name(&[".txt"]), "Text files");
+        assert_eq!(name(&["application/x-unheard-of"]), "Supported files");
+        assert_eq!(name(&[".a", ".b", ".c", ".d"]), "Supported files", "a long list says nothing");
+        assert_eq!((title(false), title(true)), ("Choose a file", "Choose files"));
     }
 
     #[test]

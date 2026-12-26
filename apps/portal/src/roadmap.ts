@@ -1,6 +1,6 @@
 // Roadmap: projects laid on a calendar by target date, with their milestones by due date. Pure (roadmap.test.ts);
 // sections/Roadmap.tsx draws it as a timeline in wide panes and as a dated agenda in narrow ones.
-import { milestoneOverdue, milestonePct } from "./projects";
+import { isClosed, milestoneOverdue, milestonePct } from "./projects";
 import type { ProjectRow } from "./projects";
 import type { Milestone } from "./types";
 
@@ -50,7 +50,7 @@ export interface Roadmap {
 /** Days since 1970-01-01 for a `YYYY-MM-DD` (calendar days, no time zone). */
 export function dayNum(day: string): number {
   const [y, m, d] = day.split("-").map(Number);
-  return Math.round(Date.UTC(y!, m! - 1, d!) / 86_400_000);
+  return Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
 }
 export function dayOf(n: number): string {
   return new Date(n * 86_400_000).toISOString().slice(0, 10);
@@ -58,7 +58,7 @@ export function dayOf(n: number): string {
 const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
 function nextMonth(day: string): string {
   const [y, m] = day.split("-").map(Number);
-  return m === 12 ? `${y! + 1}-01-01` : `${y}-${String(m! + 1).padStart(2, "0")}-01`;
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
 }
 
 /** Position of a day across the window, 0–100. */
@@ -75,26 +75,28 @@ export function buildRoadmap(rows: ProjectRow[], milestones: Map<string, Milesto
   let lo = dayNum(today), hi = dayNum(today);
   for (const row of rows) {
     if (row.kind !== "project") continue;
-    const tone = row.status === "completed" ? "ok" : HEALTH_TONE[row.health];
+    // A closed project's dates are history: nothing on its lane is late, whatever its last health was.
+    const over = isClosed(row);
+    const tone = row.status === "completed" ? "ok" : over ? "neutral" : HEALTH_TONE[row.health];
     const marks: RoadmapMark[] = [];
     const undated: Milestone[] = [];
     for (const m of milestones.get(row.key) ?? []) {
       if (!m.dueDate) { if (m.status !== "closed") undated.push(m); continue; }
-      const overdue = milestoneOverdue(m, today);
+      const overdue = !over && milestoneOverdue(m, today);
       const closed = m.status === "closed";
-      marks.push({ id: m.id, kind: "milestone", day: m.dueDate, title: m.title, key: row.key, project: row.name, overdue, closed, tone: closed ? "ok" : overdue ? "danger" : "progress", pct: milestonePct(m), done: m.doneTasks, total: m.totalTasks });
+      marks.push({ id: m.id, kind: "milestone", day: m.dueDate, title: m.title, key: row.key, project: row.name, overdue, closed, tone: closed ? "ok" : overdue ? "danger" : over ? "neutral" : "progress", pct: milestonePct(m), done: m.doneTasks, total: m.totalTasks });
     }
     if (row.targetDate) {
-      const overdue = row.targetDate < today && row.open > 0 && row.status !== "completed";
+      const overdue = row.targetDate < today && row.open > 0 && !over;
       marks.push({ id: `target:${row.key}`, kind: "target", day: row.targetDate, title: "Target date", key: row.key, project: row.name, overdue, closed: row.status === "completed", tone: overdue ? "danger" : tone, pct: null, done: row.done, total: row.total });
     }
     if (!marks.length) { unplaced.push(row); continue; }
     marks.sort((a, b) => a.day.localeCompare(b.day) || (a.kind === "target" ? 1 : -1));
     for (const m of marks) { const n = dayNum(m.day); lo = Math.min(lo, n); hi = Math.max(hi, n); }
-    const bar = row.targetDate ? { from: Math.min(dayNum(today), dayNum(marks[0]!.day)), to: dayNum(row.targetDate) } : null;
+    const bar = row.targetDate ? { from: Math.min(dayNum(today), dayNum(marks[0].day)), to: dayNum(row.targetDate) } : null;
     lanes.push({ row, tone, marks, bar, undated });
   }
-  let startDay = monthStart(dayOf(lo - 14));
+  const startDay = monthStart(dayOf(lo - 14));
   let endDay = nextMonth(nextMonth(monthStart(dayOf(hi))));
   while (dayNum(endDay) - dayNum(startDay) < 90) endDay = nextMonth(endDay);
   const start = dayNum(startDay), end = dayNum(endDay);
@@ -105,6 +107,15 @@ export function buildRoadmap(rows: ProjectRow[], milestones: Map<string, Milesto
     months.push({ day: d, at: dayNum(d), year, label: at.toLocaleDateString(locale, { month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" }) });
   }
   return { start, end, today: dayNum(today), lanes, unplaced, months };
+}
+
+/** How far to scroll the timeline so today stands a quarter into the part beside the project names. `at` is today from the content's left edge. */
+export const scrollToToday = (at: number, names: number, view: number) => Math.max(0, Math.round(at - names - Math.max(0, view - names) / 4));
+/** Which way today lies when it is not on screen: behind the names (or further back), ahead, or null when it shows. */
+export function todayOutside(at: number, names: number, view: number, scrolled: number): "earlier" | "later" | null {
+  if (view <= 0) return null;
+  const x = at - scrolled;
+  return x < names ? "earlier" : x > view ? "later" : null;
 }
 
 export interface AgendaMonth { month: string; label: string; marks: RoadmapMark[] }
@@ -148,7 +159,7 @@ export function moveFocus(r: Roadmap, at: { lane: number; mark: number }, key: s
     if (!to) return null;
     const day = dayNum(lane.marks[at.mark]?.day ?? dayOf(r.today));
     let best = 0;
-    to.marks.forEach((m, i) => { if (Math.abs(dayNum(m.day) - day) < Math.abs(dayNum(to.marks[best]!.day) - day)) best = i; });
+    to.marks.forEach((m, i) => { if (Math.abs(dayNum(m.day) - day) < Math.abs(dayNum(to.marks[best].day) - day)) best = i; });
     return { lane: next, mark: best };
   }
   return null;

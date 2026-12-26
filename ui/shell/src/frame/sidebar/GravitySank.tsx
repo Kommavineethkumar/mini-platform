@@ -1,4 +1,4 @@
-// Gravity (lab `labs.gravity`, design hub sidebar.html#gravity), what sank: in the Tabs lens's By weight sort, tabs that sank
+// Gravity (lab `labs.gravity`, design hub sidebar.html#gravity), what sank: in the Tabs lens's Most used sort, tabs that sank
 // into Later since the person last looked are named once, with why ("You had not opened them for 3 days or more") and three
 // presses. Bring back floats them up (gravity.ts `liftTabs`, Undo on the toast for 10 s); Show opens Later at them; Leave them
 // says the person saw. Nothing moves until a press, and nothing is closed either way. Pure rules: state/gravitySank.ts.
@@ -63,7 +63,7 @@ export function GravitySank({ notice, all, now, onBrought, onShown, onLeft }: {
   const them = n === 1 ? "it" : "them";
   return (
     // biome-ignore lint/a11y/useSemanticElements: a panel of the list, not a form; a fieldset brings a form's box and disabled semantics
-    <div class="th-sank" role="group" aria-label={n === 1 ? "A tab sank to Later" : `${n} tabs sank to Later`}>
+    <div class="th-sank" role="group" aria-label={n === 1 ? "A tab moved to Later" : `${n} tabs moved to Later`}>
       <p class="th-rs-t">{notice.sentence}</p>
       <ul class="th-rs-list">
         {notice.named.map((r) => {

@@ -176,7 +176,7 @@ describe("night crew: never more than the person already allows", () => {
     let withheld = 0;
     const cp = crewPlatform(p, ["web.search.v1"], () => withheld++);
     expect((await cp.listTools()).map((a) => a.id)).toEqual(["web.search.v1"]);
-    await expect(cp.invoke("mail.send.v1", {}, "t")).rejects.toThrow(/not one of this night crew member's tools/);
+    await expect(cp.invoke("mail.send.v1", {}, "t")).rejects.toThrow(/not one of this overnight helper's tools/);
     expect(p.invocations).toEqual([]);
     expect(cp.ask).toBeUndefined();
     expect(cp.askBudget).toBeUndefined();
@@ -217,12 +217,12 @@ describe("night crew: running the night through the real loop", () => {
     p.script = Array.from({ length: 20 }, () => (req) => {
       const first = JSON.stringify(req.messages[0]);
       const seen = JSON.stringify(req.messages);
-      if (first.includes("Night crew · Wren")) {
+      if (first.includes("Overnight · Wren")) {
         if (!seen.includes("tool_result")) return [tool("t1", "web__search__v1", { text: "venues" }), done("tool_use")];
         if (!seen.includes("delegate")) return [tool("t2", "delegate", { task: "book the venue" }), done("tool_use")];
         return [text("Three venues compared: A is cheapest.\nQuestion: Should I hold A for the 12th?"), done()];
       }
-      if (first.includes("Night crew · Tally")) return [text("Q4 total is 4,200."), done()];
+      if (first.includes("Overnight · Tally")) return [text("Q4 total is 4,200."), done()];
       return [text("Dear all, you are invited."), done()];
     });
     const b = emptyBoard();
@@ -298,7 +298,7 @@ describe("night crew: running the night through the real loop", () => {
     expect(p.requests).toHaveLength(0);
   });
 
-  it("Stop ends every colleague at once and their cards go back to the queue", async () => {
+  it("Stop ends every helper at once and their cards go back to the queue", async () => {
     const p = new FakePlatform({ actions: CATALOG });
     let release!: () => void;
     const held = new Promise<void>((r) => { release = r; });

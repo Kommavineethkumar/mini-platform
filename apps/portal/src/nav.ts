@@ -28,7 +28,7 @@ export const NAV_ITEMS: NavItemDef[] = [
   { id: "overview", label: "Overview", icon: "grid", group: "admin", sections: ["overview"] },
   { id: "approvals", label: "Approvals", icon: "hand", group: "admin", sections: ["approvals"] },
   { id: "access", label: "People and access", icon: "user", group: "admin", sections: ["members", "offboarding", "groups", "devices"] },
-  { id: "adminws", label: "Workspaces", icon: "folder", group: "admin", sections: ["adminws"] },
+  { id: "adminws", label: "Workspaces", icon: "layers", group: "admin", sections: ["adminws"] },
   { id: "apps", label: "Apps", icon: "box", group: "admin", sections: ["catalog", "appsettings"] },
   { id: "policies", label: "Policies", icon: "shield", group: "admin", sections: ["policies", "gateway"] },
   { id: "activity", label: "Activity", icon: "history", group: "admin", sections: ["audit"] },

@@ -30,6 +30,16 @@ it("keeps intentional blank lines without adding rows for pasted whitespace that
   expect(wrapLines(" Indented", 10, mono)).toEqual([" Indented"]);
 });
 
+it("breaks a word longer than its box where the line is full, and only when it is told the box", () => {
+  const mono = (s: string) => s.length;
+  expect(wrapLines("a unbreakablyLong b", 6, mono)).toEqual(["a", "unbreakablyLong", "b"]);
+  expect(wrapLines("a unbreakablyLong b", 6, mono, 8)).toEqual(["a", "unbrea", "kablyL", "ong b"]);
+  // A word that only reaches into the margin is still whole, and a box too narrow for a few letters keeps it whole too.
+  expect(wrapLines("lengthy one", 6, mono, 8)).toEqual(["lengthy", "one"]);
+  expect(wrapLines("lengthy", 2, mono, 2)).toEqual(["lengthy"]);
+  expect(wrapLines("abc\u{1F600}def", 4, mono, 4)).toEqual(["abc", "\u{1F600}de", "f"]);
+});
+
 it("approxMeasure still estimates in TEXT_SIZE units", () => {
   expect(measure.approxMeasure("abc")).toBeCloseTo(0.54 * 3 * 16, 5);
 });

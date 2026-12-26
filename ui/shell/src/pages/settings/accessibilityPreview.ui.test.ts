@@ -14,8 +14,8 @@ import { toasts } from "../../state/store";
 let host: HTMLElement;
 const html = () => document.documentElement;
 const tab = (group: string, label: string) => {
-  const list = host.querySelector<HTMLElement>(`[role="tablist"][aria-label="${group}"]`);
-  return [...(list?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find((b) => b.textContent === label)!;
+  const list = host.querySelector<HTMLElement>(`[role="radiogroup"][aria-label="${group}"]`);
+  return [...(list?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find((b) => b.textContent === label)!;
 };
 const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label);
 const bar = () => host.querySelector<HTMLElement>('[aria-label="Accessibility preview"]');
@@ -41,7 +41,7 @@ afterEach(() => {
 
 it("shows every option that the shell can apply, plus the colour-vision check, and the sample", () => {
   for (const g of ["Text size", "Motion", "Reduce transparency", "Increase contrast", "Bigger targets", "Colour filter", "Check colour vision"]) {
-    expect(host.querySelector(`[role="tablist"][aria-label="${g}"]`), g).not.toBeNull();
+    expect(host.querySelector(`[role="radiogroup"][aria-label="${g}"]`), g).not.toBeNull();
   }
   expect(host.querySelector(".a11y-sample [data-m=\"text\"]")).not.toBeNull();
   expect(bar()).toBeNull();
@@ -56,7 +56,7 @@ it("a choice previews on the real shell first, with a bar that says so", async (
   expect(contrastPref.value).toBe("system");
   expect(bar()?.textContent).toMatch(/Previewing: Larger text and Increase contrast\./);
   expect(bar()?.textContent).toMatch(/Puts itself back in [01]:\d\d/);
-  expect(tab("Text size", "Larger").getAttribute("aria-selected")).toBe("true");
+  expect(tab("Text size", "Larger").getAttribute("aria-checked")).toBe("true");
   expect(host.textContent).toContain("Previewing on Mini, not kept yet.");
 });
 
@@ -67,7 +67,7 @@ it("Apply keeps it, and Put back how it was undoes it in one step", async () => 
   expect(html().getAttribute("data-targets")).toBe("large");
   expect(bar()).toBeNull();
   expect(host.querySelector('[aria-label="Accessibility kept"]')?.textContent).toMatch(/Kept: Bigger targets\./);
-  expect(tab("Bigger targets", "On").getAttribute("aria-selected")).toBe("true");
+  expect(tab("Bigger targets", "On").getAttribute("aria-checked")).toBe("true");
   await click(button("Put back how it was"));
   expect(targetsPref.value).toBe("default");
   expect(html().hasAttribute("data-targets")).toBe(false);

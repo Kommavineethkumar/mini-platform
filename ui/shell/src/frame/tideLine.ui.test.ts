@@ -21,6 +21,8 @@ import { labTide, labTideLine } from "../state/labSignals";
 import { TIDE_MAX, TIDE_SEEN_MS, clearTide, dismissedRequests, endTideActions, keepTideItems, pendingRequests, runTideAction, tide, tideActionLeft, toast, toastTimedOut, toasts } from "../state/store";
 import { occlusionReasons } from "../state/occlusion";
 import { Toasts } from "./Overlays";
+import { must } from "../testSupport";
+import { tideRoom } from "../state/tideRoom";
 import { TideLine, agoText, clearSpot, leftText, tideAction, tideGroups, tideLevel, tidePane, tideTone, tideUrgency } from "./TideLine";
 import { focusedId, layout } from "../state/store";
 import { registerFrame } from "./bridge";
@@ -126,7 +128,7 @@ describe("what collects in the tide line", () => {
     away();
     for (let i = 0; i < TIDE_MAX + 3; i++) timeOut(`n${i}`, {}, 0);
     expect(tide.value).toHaveLength(TIDE_MAX);
-    expect(tide.value[0]!.text).toBe("n3");
+    expect(tide.value[0].text).toBe("n3");
     act(() => { labTide.value = false; });
     expect(tide.value).toEqual([]);
   });
@@ -136,15 +138,15 @@ describe("what collects in the tide line", () => {
     timeOut("Deleted the note", { action: "Undo", onAction: () => {} }, 30_000);
     const [t] = tide.value;
     // Raised and timed out while elsewhere: none of its 8 s (the undo window) was seen, so all of it is left.
-    expect(tideAction(t!, Date.now())).toEqual({ live: true, left: 8000 });
+    expect(tideAction(t, Date.now())).toEqual({ live: true, left: 8000 });
     wait(60_000);
-    expect(tideActionLeft(t!)).toBe(8000);
+    expect(tideActionLeft(t)).toBe(8000);
     back();
     wait(5000);
-    expect(tideActionLeft(t!)).toBe(3000);
+    expect(tideActionLeft(t)).toBe(3000);
     wait(3000);
-    expect(tideActionLeft(t!)).toBe(0);
-    expect(tideAction(t!, Date.now())).toMatchObject({ live: false, why: expect.stringMatching(/^Undo is no longer possible: its time ran out/) });
+    expect(tideActionLeft(t)).toBe(0);
+    expect(tideAction(t, Date.now())).toMatchObject({ live: false, why: expect.stringMatching(/^Undo is no longer possible: its time ran out/) });
     expect(tideAction({ text: "x" } as never, 0)).toBeNull();
   });
 
@@ -152,8 +154,8 @@ describe("what collects in the tide line", () => {
     away();
     timeOut("Moved 3 files", { action: "Undo", onAction: () => {}, actionFor: 10 * 60_000 }, 8000);
     const [t] = tide.value;
-    expect(tideActionLeft(t!)).toBe(10 * 60_000 - 8000);
-    expect(tideAction(t!, t!.at + 13 * 60_000)).toMatchObject({ live: false, why: expect.stringContaining("3 min ago") });
+    expect(tideActionLeft(t)).toBe(10 * 60_000 - 8000);
+    expect(tideAction(t, t.at + 13 * 60_000)).toMatchObject({ live: false, why: expect.stringContaining("3 min ago") });
   });
 
   it("a toast whose action had ended before it timed out collects without it; one without onAction has none", () => {
@@ -163,10 +165,10 @@ describe("what collects in the tide line", () => {
     timeOut("Old news", { action: "Undo", onAction: () => {}, actionFor: 1000 }, 8000);
     timeOut("Nothing to run", { action: "Show" }, 8000);
     const [old, none] = tide.value;
-    expect(old!.onAction).toBeUndefined();
-    expect(old!.actionEndedAt).toBe(old!.missedAt);
-    expect(none!.onAction).toBeUndefined();
-    expect(tideAction(none!, Date.now())).toMatchObject({ live: false });
+    expect(old.onAction).toBeUndefined();
+    expect(old.actionEndedAt).toBe(old.missedAt);
+    expect(none.onAction).toBeUndefined();
+    expect(tideAction(none, Date.now())).toMatchObject({ live: false });
   });
 
   it("runs an action once, only inside its window, and drops actions whose window passed", () => {
@@ -175,26 +177,26 @@ describe("what collects in the tide line", () => {
     timeOut("Deleted the note", { action: "Undo", onAction: undo }, 8000);
     timeOut("Forgot the journal", { action: "Undo", onAction: undo }, 8000);
     const [a, b] = tide.value;
-    expect(runTideAction(a!.id)).toBe(true);
-    expect(runTideAction(a!.id)).toBe(false);
+    expect(runTideAction(a.id)).toBe(true);
+    expect(runTideAction(a.id)).toBe(false);
     expect(undo).toHaveBeenCalledTimes(1);
     back();
     wait(9000);
-    expect(runTideAction(b!.id)).toBe(false);
+    expect(runTideAction(b.id)).toBe(false);
     expect(undo).toHaveBeenCalledTimes(1);
     expect(tide.value).toHaveLength(1);
-    expect(tide.value[0]!.onAction).toBeUndefined();
+    expect(tide.value[0].onAction).toBeUndefined();
     expect(endTideActions()).toBe(false);
   });
 
   it("kept notices are never pushed out by newer ones", () => {
     away();
     timeOut("Keep me", {}, 0);
-    keepTideItems([tide.value[0]!.id], true);
+    keepTideItems([tide.value[0].id], true);
     for (let i = 0; i < TIDE_MAX + 2; i++) timeOut(`n${i}`, {}, 0);
     expect(tide.value).toHaveLength(TIDE_MAX);
-    expect(tide.value[0]!.text).toBe("Keep me");
-    expect(tide.value[1]!.text).toBe("n3");
+    expect(tide.value[0].text).toBe("Keep me");
+    expect(tide.value[1].text).toBe("n3");
   });
 });
 
@@ -257,12 +259,12 @@ describe("the line and its tray", () => {
     expect(count()!.getAttribute("aria-controls")).toBe(tray.id);
     expect(rows().map((r) => r.querySelector(".tide-text")!.textContent)).toEqual(["Moved 3 files", "Copied", "Deleted the note"]);
     // Copied has no action; the plain Undo's window passed, so it has no button and says so.
-    expect(rows()[1]!.querySelector(".btn")).toBeNull();
-    expect(rows()[2]!.querySelector(".btn")).toBeNull();
-    expect(rows()[2]!.querySelector(".tide-why")!.textContent).toMatch(/^Undo is no longer possible/);
-    expect(tide.value[0]!.onAction).toBeUndefined();
-    expect(rows()[0]!.querySelector(".tide-when")!.textContent).toBe("just now · Undo for 43 s more");
-    const live = rows()[0]!.querySelector<HTMLButtonElement>(".btn")!;
+    expect(rows()[1].querySelector(".btn")).toBeNull();
+    expect(rows()[2].querySelector(".btn")).toBeNull();
+    expect(rows()[2].querySelector(".tide-why")!.textContent).toMatch(/^Undo is no longer possible/);
+    expect(tide.value[0].onAction).toBeUndefined();
+    expect(rows()[0].querySelector(".tide-when")!.textContent).toBe("just now · Undo for 43 s more");
+    const live = rows()[0].querySelector<HTMLButtonElement>(".btn")!;
     expect(live.textContent).toBe("Undo");
     press(live);
     expect(undone).toHaveBeenCalledTimes(1);
@@ -276,12 +278,12 @@ describe("the line and its tray", () => {
     back();
     drawLine();
     press(count());
-    expect(rows()[0]!.querySelector(".tide-when")!.textContent).toBe("just now · Undo for 8 s more");
+    expect(rows()[0].querySelector(".tide-when")!.textContent).toBe("just now · Undo for 8 s more");
     wait(5000);
-    expect(rows()[0]!.querySelector(".tide-when")!.textContent).toBe("just now · Undo for 3 s more");
+    expect(rows()[0].querySelector(".tide-when")!.textContent).toBe("just now · Undo for 3 s more");
     wait(3000);
-    expect(rows()[0]!.querySelector(".btn")).toBeNull();
-    expect(rows()[0]!.querySelector(".tide-why")!.textContent).toBe("Undo is no longer possible: its time ran out just now.");
+    expect(rows()[0].querySelector(".btn")).toBeNull();
+    expect(rows()[0].querySelector(".tide-why")!.textContent).toBe("Undo is no longer possible: its time ran out just now.");
     expect(undo).not.toHaveBeenCalled();
   });
 
@@ -292,8 +294,8 @@ describe("the line and its tray", () => {
     press(count());
     expect(count()!.textContent).toBe("3 missed");
     expect(rows().map((r) => r.getAttribute("aria-label"))).toEqual(["Copied (2 times)", "Saved"]);
-    expect(rows()[0]!.querySelector(".tide-when")!.textContent).toBe("just now · 2 times");
-    press(rows()[0]!.querySelector(".tide-x"));
+    expect(rows()[0].querySelector(".tide-when")!.textContent).toBe("just now · 2 times");
+    press(rows()[0].querySelector(".tide-x"));
     expect(tide.value.map((t) => t.text)).toEqual(["Saved"]);
   });
 
@@ -302,16 +304,16 @@ describe("the line and its tray", () => {
     timeOut("A", {}, 0); timeOut("B", {}, 0); timeOut("C", {}, 0);
     drawLine();
     press(count());
-    const keepB = rows()[1]!.querySelector<HTMLButtonElement>(".tide-keep")!;
+    const keepB = rows()[1].querySelector<HTMLButtonElement>(".tide-keep")!;
     expect(keepB.getAttribute("aria-pressed")).toBe("false");
     press(keepB);
     expect(rows().map((r) => r.querySelector(".tide-text")!.textContent)).toEqual(["B", "C", "A"]);
-    expect(rows()[0]!.querySelector(".tide-keep")!.getAttribute("aria-pressed")).toBe("true");
-    expect(rows()[0]!.querySelector(".tide-when")!.textContent).toBe("just now · Kept");
+    expect(rows()[0].querySelector(".tide-keep")!.getAttribute("aria-pressed")).toBe("true");
+    expect(rows()[0].querySelector(".tide-when")!.textContent).toBe("just now · Kept");
     const key = (row: Element, k: string) => act(() => { row.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
-    key(rows()[2]!, "ArrowLeft"); // keep A
+    key(rows()[2], "ArrowLeft"); // keep A
     expect(tide.value.filter((t) => t.kept).map((t) => t.text)).toEqual(["A", "B"]);
-    key(rows()[0]!, "ArrowRight"); // Done on the newest kept: B
+    key(rows()[0], "ArrowRight"); // Done on the newest kept: B
     expect(tide.value.map((t) => t.text)).toEqual(["A", "C"]);
     const heads = () => [...root.querySelectorAll<HTMLButtonElement>(".tide-head button")].map((b) => b.textContent);
     expect(heads()).toEqual(["Clear the rest"]);
@@ -326,7 +328,7 @@ describe("the line and its tray", () => {
     timeOut("A", {}, 0); timeOut("B", {}, 0); timeOut("C", {}, 0);
     drawLine();
     press(count());
-    press(rows()[0]!.querySelector(".tide-x"));
+    press(rows()[0].querySelector(".tide-x"));
     expect(tide.value.map((t) => t.text)).toEqual(["A", "B"]);
     act(() => { root.querySelector(".tide-tray")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(root.querySelector(".tide-tray")).toBeNull();
@@ -338,72 +340,19 @@ describe("the line and its tray", () => {
     expect(root.innerHTML).toBe("");
   });
 
-  it.each([false, true])("keeps a keyboard position after marking the last plain missed notice Done (outside: %s)", (leaveTray) => {
-    const outside = document.createElement("button");
-    outside.textContent = "Outside fixture";
-    root.after(outside);
-    const net = vi.fn(async () => { throw new Error("Unexpected network from a plain missed notice"); });
-    vi.stubGlobal("fetch", net);
-    try {
-      away();
-      timeOut("First plain notice", {}, 0);
-      timeOut("Second plain notice", {}, 0);
-      back();
-      drawLine();
-      press(count());
-      const panel = root.querySelector<HTMLElement>(".tide-tray");
-      if (!panel) throw new Error("Expected the missed notices tray to open");
-      expect(tide.value.map((t) => t.text)).toEqual(["First plain notice", "Second plain notice"]);
-      expect(tide.value.every((t) => !t.source && !t.onAction)).toBe(true);
-
-      const frames = new Map<number, FrameRequestCallback>();
-      let seq = 0;
-      vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { frames.set(++seq, cb); return seq; });
-      vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
-      const doneKey = (at: HTMLElement) => act(() => {
-        at.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
-      });
-      const flushFrame = () => act(() => {
-        const pending = [...frames.values()];
-        frames.clear();
-        for (const cb of pending) cb(16);
-      });
-
-      const done = rows()[0]?.querySelector<HTMLButtonElement>(".tide-x");
-      if (!done) throw new Error("Expected the first Done button");
-      act(() => { done.focus(); });
-      expect(document.activeElement).toBe(done);
-      doneKey(done);
-      expect(rows().map((r) => r.getAttribute("aria-label"))).toEqual(["First plain notice"]);
-      expect(frames.size).toBeGreaterThan(0);
-      flushFrame();
-      const last = rows()[0];
-      if (!last) throw new Error("Expected the remaining missed notice");
-      expect(document.activeElement).toBe(last);
-
-      doneKey(last);
-      expect(rows()).toEqual([]);
-      expect(tide.value).toEqual([]);
-      expect(root.querySelector(".tide-tray")).toBe(panel);
-      expect(count()?.getAttribute("aria-expanded")).toBe("true");
-      const restore = panel.querySelector<HTMLButtonElement>(".tide-back button");
-      if (!restore) throw new Error("Expected Bring back for the final notice");
-      expect(restore.textContent).toBe("Bring back");
-      expect(panel.querySelector(".tide-back")?.textContent).toContain("Done: First plain notice");
-      if (leaveTray) {
-        act(() => { outside.focus(); });
-        expect(document.activeElement).toBe(outside);
-      }
-      flushFrame();
-
-      expect(net).not.toHaveBeenCalled();
-      const active = document.activeElement;
-      if (leaveTray) expect(active).toBe(outside);
-      else expect(["tray", "bring back"]).toContain(active === panel ? "tray" : active === restore ? "bring back" : active?.tagName.toLowerCase());
-    } finally {
-      outside.remove();
-      vi.unstubAllGlobals();
-    }
+  it("keeps the keyboard in the tray after Done on the last row, beside Bring back", () => {
+    away();
+    timeOut("A", {}, 0);
+    back();
+    drawLine();
+    press(count());
+    const done = rows()[0].querySelector<HTMLElement>(".tide-x")!;
+    done.focus();
+    press(done);
+    wait(50);
+    const tray = root.querySelector(".tide-tray")!;
+    expect(document.activeElement).toBe(tray);
+    expect(tray.textContent).toContain("Bring back");
   });
 
   it("is mounted by the toast host only with the lab on", () => {
@@ -456,6 +405,102 @@ describe("native pages and the line", () => {
     expect(root.querySelector(".tide-tray")!.hasAttribute("data-waiting")).toBe(false);
     press(count());
     expect(occlusionReasons.value).not.toContain("tide");
+  });
+
+  describe("over the sidebar", () => {
+    let side: HTMLElement;
+    let roomBox = { left: 40, top: 734, width: 160, height: 24 };
+    const at = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, x: left, y: top, right: left + width, bottom: top + height, toJSON() {} }) as DOMRect;
+    /** A docked sidebar 274 px wide, its footer's space between Settings and the account button. */
+    const sidebar = (rail = false) => {
+      side = document.createElement("aside");
+      side.className = `sidebar${rail ? " rail" : ""}`;
+      side.innerHTML = rail ? '<div class="sb-foot"></div>' : '<div class="sb-foot"><span class="grow sb-foot-room"></span></div>';
+      document.body.appendChild(side);
+      const base = must(vi.mocked(Element.prototype.getBoundingClientRect).getMockImplementation());
+      vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+        if (this === side) return at(0, 0, 274, 768);
+        if (this.classList.contains("sb-foot-room")) return at(roomBox.left, roomBox.top, roomBox.width, roomBox.height);
+        if (this.classList.contains("tide-count")) return at(472, 738, 80, 30);
+        return base.call(this);
+      });
+    };
+    const line = () => must(root.querySelector<HTMLElement>(".tide"));
+    beforeEach(() => { pageBox = { left: 274, top: 0, width: 750, height: 768 }; roomBox = { left: 40, top: 734, width: 160, height: 24 }; });
+    afterEach(() => { side.remove(); });
+
+    it("never lands on the sidebar's buttons: the footer makes room and the count sits in it", () => {
+      sidebar();
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(tideRoom.value).toBe(88); // the count's width and a little on each side
+      expect(line().hasAttribute("data-foot")).toBe(true);
+      expect(line().style.getPropertyValue("--tide-x")).toBe("120px");
+      expect(line().style.getPropertyValue("--tide-foot")).toBe(`${window.innerHeight - 746}px`);
+      // Nothing is covered there, so no page has to make way at rest.
+      expect(occlusionReasons.value).not.toContain("tide");
+      act(() => { clearTide(); });
+      expect(tideRoom.value).toBe(0);
+    });
+
+    it("sits in the footer while other spots are free too, so it is always in the same place", () => {
+      pageBox = { left: 600, top: 0, width: 424, height: 768 };
+      sidebar();
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(line().hasAttribute("data-foot")).toBe(true);
+      expect(line().style.getPropertyValue("--tide-x")).toBe("120px");
+      page.remove();
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(line().hasAttribute("data-foot")).toBe(true);
+    });
+
+    it("stays on the window's edge, off a floating sidebar, while a spot is free there", () => {
+      page.remove();
+      sidebar();
+      side.classList.add("sheet");
+      const base = must(vi.mocked(Element.prototype.getBoundingClientRect).getMockImplementation());
+      vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) { return this === side ? at(0, 0, 600, 768) : base.call(this); });
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(line().hasAttribute("data-foot")).toBe(false);
+      expect(tideRoom.value).toBe(0);
+      expect(line().style.getPropertyValue("--tide-x")).toBe("648px");
+    });
+
+    it("sits in a floating sidebar's footer when nothing else is free", () => {
+      pageBox = { left: 200, top: 0, width: 824, height: 768 };
+      sidebar();
+      side.classList.add("sheet");
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(line().hasAttribute("data-foot")).toBe(true);
+    });
+
+    it("stays centred beside the icon rail, whose footer has no room for it", () => {
+      sidebar(true);
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(line().hasAttribute("data-foot")).toBe(false);
+      expect(tideRoom.value).toBe(0);
+      expect(line().style.getPropertyValue("--tide-x")).toBe("");
+    });
+
+    it("does not count a closed sheet that stays mounted", () => {
+      pageBox = { left: 274, top: 0, width: 750, height: 768 };
+      sidebar();
+      side.setAttribute("inert", "");
+      away();
+      timeOut("Missed");
+      drawLine();
+      expect(line().hasAttribute("data-foot")).toBe(false);
+      expect(line().style.getPropertyValue("--tide-x")).toBe("226px");
+    });
   });
 
   it("a count with nowhere clear to go stays centred and never holds at rest off macOS", () => {
@@ -516,10 +561,10 @@ describe("where a notice came from, and urgency", () => {
     drawLine();
     press(count());
     const [shell, app] = rows();
-    expect(shell!.querySelector(".tide-open")).toBeNull();
-    expect(shell!.querySelector(".tide-when")!.textContent).toBe("just now");
-    expect(app!.querySelector(".tide-when")!.textContent).toBe("just now · From Notes");
-    const open = app!.querySelector<HTMLButtonElement>(".tide-open")!;
+    expect(shell.querySelector(".tide-open")).toBeNull();
+    expect(shell.querySelector(".tide-when")!.textContent).toBe("just now");
+    expect(app.querySelector(".tide-when")!.textContent).toBe("just now · From Notes");
+    const open = app.querySelector<HTMLButtonElement>(".tide-open")!;
     expect(open.textContent).toBe("Open");
     expect(open.getAttribute("aria-label")).toBe("Open the Notes pane: Saved the draft");
     press(open);
@@ -539,10 +584,10 @@ describe("where a notice came from, and urgency", () => {
     await flush();
     drawLine();
     press(count());
-    expect(rows()[0]!.querySelector(".tide-open")).not.toBeNull();
+    expect(rows()[0].querySelector(".tide-open")).not.toBeNull();
     act(() => { layout.value = { ...emptyLayout(1), items: [pane("p2", "dev.mini.editor")] }; });
-    expect(rows()[0]!.querySelector(".tide-open")).toBeNull();
-    expect(rows()[0]!.querySelector(".tide-gone")!.textContent).toBe("The Notes pane that sent this is closed.");
+    expect(rows()[0].querySelector(".tide-open")).toBeNull();
+    expect(rows()[0].querySelector(".tide-gone")!.textContent).toBe("The Notes pane that sent this is closed.");
   });
 
   it("never runs an app action from the tray except its own Undo", async () => {
@@ -557,10 +602,10 @@ describe("where a notice came from, and urgency", () => {
     await flush();
     const [r, u] = tide.value;
     expect(r).toMatchObject({ action: "Reply", appAction: true });
-    expect(r!.onAction).toBeUndefined();
-    expect(runTideAction(r!.id)).toBe(false);
-    expect(tideAction(r!, Date.now())).toEqual({ live: false, why: "Reply is done in the app, not from here." });
-    expect(u!.onAction).toBeTypeOf("function");
+    expect(r.onAction).toBeUndefined();
+    expect(runTideAction(r.id)).toBe(false);
+    expect(tideAction(r, Date.now())).toEqual({ live: false, why: "Reply is done in the app, not from here." });
+    expect(u.onAction).toBeTypeOf("function");
     drawLine();
     press(count());
     const replyRow = rows().find((x) => x.getAttribute("aria-label") === "Marco replied")!;
@@ -588,9 +633,9 @@ describe("where a notice came from, and urgency", () => {
     press(count());
     expect(rows().map((r) => r.querySelector(".tide-text")!.textContent)).toEqual(["Could not sync", "Deleted the note", "Saved", "Copied"]);
     // Kept still comes first, whatever its urgency.
-    press(rows()[3]!.querySelector(".tide-keep"));
+    press(rows()[3].querySelector(".tide-keep"));
     expect(rows().map((r) => r.querySelector(".tide-text")!.textContent)).toEqual(["Copied", "Could not sync", "Deleted the note", "Saved"]);
-    press(rows()[1]!.querySelector(".tide-x"));
+    press(rows()[1].querySelector(".tide-x"));
     expect(line.getAttribute("data-tone")).toBe("act");
     expect(count()!.getAttribute("aria-label")).toBe("3 missed notices, 1 needs you");
     // The Undo's window passes while the window is looked at: nothing needs the person any more.

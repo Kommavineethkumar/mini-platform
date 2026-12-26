@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Watch and read</title>
+<g>
+<path d="M32 59C25 52 15 50 7 51Q3 51 3 47V28Q3 24 7 24H57Q61 24 61 28V47Q61 51 57 51C49 50 39 52 32 59Z" fill="#7942B0" stroke="#7942B0" stroke-linejoin="round" stroke-width="2"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="watchread-body-2" gradientUnits="userSpaceOnUse" x1="24" y1="4" x2="40" y2="46">
+    <stop offset="0" stop-color="#E2CCFF"/>
+    <stop offset="1" stop-color="#BE83FF"/>
+  </linearGradient>
+</defs>
+<rect x="10" y="4" width="44" height="40" rx="13" fill="url(#watchread-body-2)"/>
+</g>
+<g>
+<path d="M28 17L40 24L28 31Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-linejoin="round" stroke-width="6"/>
+</g>
+</svg>

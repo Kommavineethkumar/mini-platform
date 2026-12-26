@@ -3,7 +3,7 @@
 // in one undo step and other text is left alone; "Import Mermaid" in the command menu opens a dialog that says what the
 // text would add and what it could not read; and "Copy as Mermaid" writes the board, or the selection, to the clipboard.
 // The rooms are the SDK's real personal ones over a fake kv, so every shape written has passed the room's validation.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
@@ -27,6 +27,10 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isConnector, validShape, type BoxShape as Shape, type Shape as AnyShape } from "../src/model";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -137,15 +141,16 @@ describe("pasting Mermaid onto the board", () => {
     expect(await lines()).toHaveLength(2);
   });
 
-  it("leaves text that is not Mermaid, and a paste into a field, alone", async () => {
+  it("draws nothing from text that is not Mermaid, which becomes a text box, and leaves a paste into a field alone", async () => {
     await mount();
-    expect(await paste("just some words\nand more")).toBe(false);
-    expect(await paste("sequenceDiagram\n  A->>B: hi")).toBe(false);
+    expect(await paste("just some words\nand more")).toBe(true);
+    expect(await paste("sequenceDiagram\n  A->>B: hi")).toBe(true);
+    expect((await boxes()).map((s) => [s.kind, s.text])).toEqual([["text", "just some words\nand more"], ["text", "sequenceDiagram\n  A->>B: hi"]]);
     const input = document.createElement("input");
     document.body.append(input);
     expect(await paste(FLOW, input)).toBe(false);
     input.remove();
-    expect(await shapes()).toHaveLength(0);
+    expect(await shapes()).toHaveLength(2);
     expect(toast()).toBeNull();
   });
 
@@ -233,6 +238,9 @@ describe("the import dialog", () => {
     expect(said).toContain("3 shapes");
     expect(said).toContain("2 connectors");
     expect(need(document.querySelector('ul[aria-label="Warnings"]'), "the warnings").textContent).toContain("Line 4");
+    expect(need(document.querySelector<HTMLElement>('ul[aria-label="Warnings"]'), "the warnings").tabIndex).toBe(0); // a long list scrolls
+    // Said where the count is read out, and only there: the list itself is further down.
+    expect(need(document.querySelector('.canvas-mermaid-count[role="status"]'), "the count").textContent).toMatch(/ 1 line was not read\.$/);
     expect(insert().disabled).toBe(false);
 
     await click(insert());
@@ -370,7 +378,21 @@ describe("the import dialog", () => {
     await mount();
     await openImport();
     await typeInto(area(), "sequenceDiagram\n  A->>B: hi");
-    expect(need(document.querySelector(".canvas-mermaid-error"), "the error").textContent).toBeTruthy();
+    const error = need(document.querySelector(".canvas-mermaid-error"), "the error");
+    expect(error.textContent).toBeTruthy();
+    expect(area().getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(area().getAttribute("aria-describedby") ?? "")).toBe(error);
+    expect(button("Insert", need(dialog(), "the dialog")).disabled).toBe(true);
+    await typeInto(area(), FLOW);
+    expect(area().hasAttribute("aria-describedby")).toBe(false);
+    expect(area().hasAttribute("aria-invalid")).toBe(false);
+    expect(error.isConnected).toBe(false);
+    expect(button("Insert", need(dialog(), "the dialog")).disabled).toBe(false);
+    await typeInto(area(), "sequenceDiagram\n  A->>B: hi");
+    expect(area().hasAttribute("aria-describedby")).toBe(true);
+    await typeInto(area(), "");
+    expect(area().hasAttribute("aria-describedby")).toBe(false);
+    expect(area().hasAttribute("aria-invalid")).toBe(false);
     expect(button("Insert", need(dialog(), "the dialog")).disabled).toBe(true);
     await click(button("Cancel", need(dialog(), "the dialog")));
     expect(dialog()).toBeNull();

@@ -1,17 +1,17 @@
 // The runtime switcher (docs/design/magnetic-layout-and-runtimes.md § 3.5): every window of this Mini, drawn as a
-// card with a thumbnail of its panes. Focus a window, attach it here, detach the focused pane, merge everything
-// into this window, or open the Layout & Runtime Lab. Up/Down moves between rows, Enter focuses, A attaches,
+// card with a thumbnail of its panes. Focus a window, bring it here, open the focused pane in a new window, or bring
+// everything here (the layout lab has its own command). Up/Down moves between rows, Enter focuses, A attaches,
 // Escape closes. Mounted by `Frame` and `RuntimeWindow`; opened with `openRuntimeSwitcher()`.
 import { signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Dialog, Icon } from "@mini/kit";
 import { api } from "../api/client";
 import { CORE } from "../state/layout";
-import { pageIcon } from "../state/pages";
+import { pageIcon, pageTitle } from "../state/pages";
 import { showMainWindow } from "../state/popWindows";
 import { closeMainWindow } from "./closeMain";
 import { runtimeBus, type PeerView, type RuntimePeer } from "../state/runtimeBus";
-import { attachHere, closeRuntimeWindow, focused, isRuntimeWindow, itemTitle, layout, openCore, peerWindows, runtime, tearOff } from "../state/store";
+import { appById, attachHere, closeRuntimeWindow, focused, isRuntimeWindow, itemTitle, layout, peerWindows, tearOff } from "../state/store";
 import "./magnet.css";
 
 export const runtimeSwitcherOpen = signal(false);
@@ -28,7 +28,11 @@ export function closeRuntimeSwitcher(restore = true) {
 export function toggleRuntimeSwitcher() { if (runtimeSwitcherOpen.peek()) closeRuntimeSwitcher(); else openRuntimeSwitcher(); }
 
 const panes = (n: number) => (n === 1 ? "1 pane" : `${n} panes`);
-const shortId = (id?: string) => (id ? (id.length > 9 ? `${id.slice(0, 8)}…` : id) : "");
+/** What is open in a window, by name: "2 panes · Notes, Terminal". A window is told by what it holds, never by its id; a name the row already leads with is not said twice. */
+function holds(views: readonly PeerView[], title: string): string {
+  const names = views.map((v) => (v.appId === CORE ? pageTitle(v.viewId) : appById.value.get(v.appId)?.manifest.name ?? "")).filter((n) => n && n !== title);
+  return [panes(views.length), [...new Set(names)].join(", ")].filter(Boolean).join(" · ");
+}
 
 /** A window's panes as column blocks with app icons (no screenshots). */
 export function Thumb({ views }: { views: readonly PeerView[] }) {
@@ -47,16 +51,18 @@ export function Thumb({ views }: { views: readonly PeerView[] }) {
 export function RuntimeSwitcher() {
   const open = runtimeSwitcherOpen.value;
   const peers = peerWindows.value;
-  const [sel, setSel] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (open) { setSel(0); setNote(""); queueMicrotask(() => list.current?.focus()); } }, [open]);
+  const row = selected === null ? 0 : peers.findIndex((p) => p.windowId === selected) + 1;
+  useEffect(() => { if (open) { setSelected(null); setNote(""); queueMicrotask(() => list.current?.focus()); } }, [open]);
+  // A peer update can move a row. Losing the selected window returns to this window, not the row that took its place.
+  useLayoutEffect(() => { if (open && selected !== null && row === 0) setSelected(null); }, [open, selected, row]);
   if (!open) return null;
 
   const mine = layout.value.items.filter((i) => i.slot !== "sidebar-panel");
   const f = focused.value;
   const selfTitle = isRuntimeWindow ? (f ? itemTitle(f).app : "Window") : "Main";
-  const row = Math.min(sel, peers.length); // 0 is this window
   const peerAt = (i: number): RuntimePeer | undefined => peers[i - 1];
 
   const focus = (p: RuntimePeer) => {
@@ -70,7 +76,6 @@ export function RuntimeSwitcher() {
   const mergeAll = () => { for (const p of peers) if (p.views.length) attachHere(p.windowId); closeRuntimeSwitcher(); };
   // Closing the main window leaves the detached ones open.
   const closeSelf = () => { closeRuntimeSwitcher(false); if (isRuntimeWindow) closeRuntimeWindow(); else closeMainWindow(); };
-  const lab = () => { closeRuntimeSwitcher(); openCore("layout-lab"); };
 
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
@@ -92,15 +97,22 @@ export function RuntimeSwitcher() {
         }
       }
       e.preventDefault();
-      setSel(Math.max(0, Math.min(peers.length, from + (e.key === "ArrowDown" ? 1 : -1))));
+      const next = Math.max(0, Math.min(peers.length, from + (e.key === "ArrowDown" ? 1 : -1)));
+      setSelected(peerAt(next)?.windowId ?? null);
       // An arrow from a row's button returns to list navigation, not a hidden button activation on the next Enter.
       if (action) list.current?.focus({ preventScroll: true });
       return;
     }
     if (action) return;
-    const p = peerAt(row);
+    // Recheck this window by ID, even if a peer left before the list could repaint.
+    const p = row === 0 ? undefined : peerWindows.peek().find((peer) => peer.windowId === selected);
     if (e.key === "Enter" && p) { e.preventDefault(); focus(p); }
     else if ((e.key === "a" || e.key === "A") && p && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (p.views.length) attach(p); }
+  };
+
+  const pick = (e: MouseEvent) => {
+    const id = (e.target as Element).closest<HTMLElement>('[role="option"][data-window]')?.dataset.window;
+    if (id) setSelected(id === runtimeBus().self ? null : id);
   };
 
   const canDetach = !!f && f.slot !== "sidebar-panel" && (!isRuntimeWindow || mine.length > 1);
@@ -108,29 +120,27 @@ export function RuntimeSwitcher() {
   return (
     <Dialog title="Windows" label="Windows" width={520} onClose={() => closeRuntimeSwitcher()}>
       <div class="rsw">
-        <div class="rsw-list" ref={list} role="listbox" tabIndex={0} aria-label="Open windows" aria-activedescendant={`rsw-row-${row}`} onKeyDown={onKey}>
-          <div class="rsw-row" id="rsw-row-0" role="option" aria-selected={row === 0} data-window={runtimeBus().self} onClick={() => setSel(0)}>
+        <div class="rsw-list" ref={list} role="listbox" tabIndex={0} aria-label="Open windows" aria-activedescendant={`rsw-row-${row}`} onKeyDown={onKey} onClick={pick}>
+          <div class="rsw-row" id="rsw-row-0" role="option" aria-selected={row === 0} data-window={runtimeBus().self}>
             <Thumb views={mine} />
-            <span class="who"><b>{selfTitle}</b><small>{[shortId(runtime.value.id), panes(mine.length)].filter(Boolean).join(" · ")}</small></span>
-            <span class="here">● here</span>
+            <span class="who"><b>{selfTitle}</b><small>{holds(mine, selfTitle)}</small></span>
+            <span class="here">This window</span>
             <Button size="sm" kind="ghost" icon="x" onClick={closeSelf}>Close window</Button>
           </div>
           {peers.map((p, i) => (
-            <div class="rsw-row" key={p.windowId} id={`rsw-row-${i + 1}`} role="option" aria-selected={row === i + 1} data-window={p.windowId} onClick={() => setSel(i + 1)}>
+            <div class="rsw-row" key={p.windowId} id={`rsw-row-${i + 1}`} role="option" aria-selected={row === i + 1} data-window={p.windowId}>
               <Thumb views={p.views} />
-              <span class="who"><b>{p.title}{p.hidden ? " (hidden)" : ""}</b><small>{[shortId(p.runtimeId), panes(p.views.length)].filter(Boolean).join(" · ")}</small></span>
-              <Button size="sm" onClick={() => focus(p)}>{p.hidden ? "Show" : "Focus"}</Button>
-              <Button size="sm" kind="primary" disabled={!p.views.length} onClick={() => attach(p)}>Attach here</Button>
+              <span class="who"><b>{p.title}{p.hidden ? " (hidden)" : ""}</b><small>{holds(p.views, p.title)}</small></span>
+              <Button size="sm" onClick={() => focus(p)}>{p.hidden ? "Show" : "Go to it"}</Button>
+              <Button size="sm" kind="primary" disabled={!p.views.length} onClick={() => attach(p)}>Bring it here</Button>
             </div>
           ))}
         </div>
-        {!peers.length && <div class="rsw-note">No other windows yet. Detach a pane, or drag a pane header out of the window, to start one.</div>}
+        {!peers.length && <div class="rsw-note">No other windows yet. Open a pane in its own window to start one.</div>}
         {note && <div class="rsw-note" role="status">{note}</div>}
         <div class="rsw-foot">
-          <Button size="sm" icon="popout" disabled={!canDetach} onClick={detach}>Detach focused pane</Button>
-          <Button size="sm" icon="columns" disabled={!canMerge} onClick={mergeAll}>Merge all into this window</Button>
-          <span style={{ flex: 1 }} />
-          <Button size="sm" kind="ghost" icon="columns" onClick={lab}>Open Layout &amp; Runtime Lab</Button>
+          <Button size="sm" icon="popout" disabled={!canDetach} onClick={detach}>Open this pane in a new window</Button>
+          <Button size="sm" icon="window" disabled={!canMerge} onClick={mergeAll}>Bring all windows here</Button>
         </div>
       </div>
     </Dialog>

@@ -1,0 +1,116 @@
+/* Action items (Labs: Creative `labsActionItems`; ActionStamps.tsx). A card that has become an action wears a small ink stamp
+   under its words: the owner's face in their own colour, the day, and a tick once it is in Tasks. The stamp sits a little
+   crooked, as a real one would, and lands like one when it is made (for everyone in the room, not only whoever pressed):
+   it drops from above, presses in, and leaves a ring of ink that fades. "In Tasks" pops its tick when the task is made.
+   The tray under the session's lines collects them by who does what. Kit tokens only, so it reads in light, dark and any
+   theme pack; reduced motion (Settings, else the system) keeps every piece still and the words say the same. */
+.ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1); }
+
+.ai-stamp {
+  position: relative; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-05);
+  border: 1.5px solid color-mix(in oklab, var(--peer, var(--accent)) 70%, transparent); border-radius: var(--r-pill);
+  background: color-mix(in oklab, var(--peer, var(--accent)) 8%, var(--raised)); color: var(--ink); font-size: var(--fs-meta);
+  transform: rotate(-1.5deg); transition: transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); cursor: pointer;
+}
+.ai-stamp:hover:not(:disabled) { transform: rotate(0) translateY(-1px); background: color-mix(in oklab, var(--peer, var(--accent)) 14%, var(--raised)); }
+.ai-stamp:disabled { cursor: default; }
+.ai-stamp.open { border-style: dashed; border-color: var(--line-2); background: var(--raised); }
+.ai-stamp.sent { border-color: color-mix(in oklab, var(--ok) 60%, transparent); }
+.ai-who { font-weight: 600; white-space: nowrap; }
+.ai-when { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ai-when.late { color: var(--warn-ink); }
+.ai-in { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--ok-ink); white-space: nowrap; }
+.ai-in.muted { color: var(--muted); }
+.ai-open { color: var(--ok-ink); }
+.ai-ink { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; }
+
+.ai-face {
+  display: inline-grid; flex: none; place-items: center; width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--r-round);
+  background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: 700; letter-spacing: 0;
+}
+.ai-face.sm { width: 1.6em; height: 1.6em; }
+.ai-face.nobody { background: var(--ground); color: var(--muted); border: 1px dashed var(--line-2); }
+
+.ai-take, .ai-ask {
+  display: inline-flex; align-items: center; gap: var(--sp-05); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill);
+  background: transparent; color: var(--accent-text); font: inherit; font-size: var(--fs-meta); cursor: pointer;
+}
+.ai-take:hover, .ai-ask:hover { background: color-mix(in oklab, var(--accent) 12%, var(--ground)); }
+.ai-ask { border: 1px dashed var(--line-2); color: var(--muted); }
+.ai-ask:hover { color: var(--ink); }
+.ai-take:focus-visible, .ai-ask:focus-visible, .ai-stamp:focus-visible, .ai-chip:focus-visible, .ai-tray-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The stamp lands: from a little above and larger, it presses in past its resting tilt, settles, and leaves a fading ring. */
+.ai-stamp.fresh-stamp { animation: ai-stamp-land var(--dur-slow) var(--ease-pop) both; }
+.ai-stamp.fresh-stamp .ai-ink { animation: ai-ink-ring var(--dur-slow) var(--ease) both; }
+.ai-stamp.fresh-sent .ai-in, .ai-item.fresh-sent .ai-open { animation: ai-tick var(--dur-enter) var(--ease-pop) both; animation-delay: calc(var(--i, 0) * var(--dur-fast)); }
+@keyframes ai-stamp-land {
+  0% { opacity: 0; transform: translateY(-10px) scale(1.35) rotate(-8deg); }
+  55% { opacity: 1; transform: translateY(0) scale(.94) rotate(-1deg); }
+  75% { transform: scale(1.03) rotate(-2deg); }
+  100% { transform: rotate(-1.5deg); }
+}
+@keyframes ai-ink-ring {
+  0%, 45% { opacity: 0; box-shadow: 0 0 0 0 color-mix(in oklab, var(--peer, var(--accent)) 45%, transparent); } /* style-ok: the ink a stamp leaves, in the owner's colour, not an elevation shadow */
+  60% { opacity: 1; }
+  100% { opacity: 0; box-shadow: 0 0 0 8px color-mix(in oklab, var(--peer, var(--accent)) 0%, transparent); } /* style-ok: the ink ring spreading out and fading */
+}
+@keyframes ai-tick { 0% { opacity: 0; transform: scale(.4); } 60% { opacity: 1; transform: scale(1.2); } 100% { transform: scale(1); } }
+
+/* Who and when. */
+.ai-edit { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
+.ai-edit-card { margin: 0; color: var(--ink); font-size: var(--fs-sm); }
+.ai-field { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; border: 0; min-width: 0; }
+.ai-field legend { padding: 0; margin-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.ai-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ai-chip {
+  position: relative; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-2) 0 var(--sp-1);
+  border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.ai-chip:not(:has(.ai-face)) { padding-left: var(--sp-2); }
+.ai-chip:hover { background: var(--raised); }
+.ai-chip[aria-pressed="true"], .ai-chip.on { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 14%, var(--ground)); }
+.ai-date input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.ai-date:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ai-guess { margin: 0; font-size: var(--fs-meta); }
+.ai-edit-foot { display: flex; align-items: center; gap: var(--sp-1); }
+.ai-edit-foot .grow { flex: 1; }
+.ai-remove { color: var(--muted); }
+
+/* The tray. */
+.ai-tray { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-1) 0; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); }
+.ai-tray.ended { border-color: color-mix(in oklab, var(--accent) 50%, var(--line)); background: color-mix(in oklab, var(--accent) 6%, var(--raised)); }
+.ai-tray-bar { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ai-tray-bar .grow { flex: 1; }
+.ai-tray-head { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.ai-tray-head:hover { background: var(--ground); }
+.ai-tray-mark { display: inline-grid; place-items: center; color: var(--accent-text); }
+.ai-faces { display: inline-flex; }
+.ai-faces .ai-face { border: 2px solid var(--raised); }
+.ai-faces .ai-face + .ai-face { margin-left: calc(var(--sp-1) * -1); }
+.ai-groups, .ai-items { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.ai-groups { gap: var(--sp-3); padding-bottom: var(--sp-1); }
+.ai-group-head { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-1); font-size: var(--fs-sm); }
+.ai-item { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding-left: var(--sp-8); font-size: var(--fs-sm); }
+.ai-item-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-item.sent .ai-item-text { color: var(--muted); }
+.ai-problem { margin: 0; color: var(--danger-ink); font-size: var(--fs-meta); }
+
+/* In the recap: one line each, the owner's face, then what and who by when, arriving with the recap's other rows. */
+.ai-recap { max-width: 60ch; }
+.ai-recap-head { display: flex; align-items: baseline; gap: var(--sp-2); }
+.ai-recap-where { font-weight: normal; font-size: var(--fs-sm); }
+.ai-recap-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); }
+.ai-recap-item { display: flex; align-items: flex-start; gap: var(--sp-2); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
+.ai-recap-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ai-recap-text { overflow-wrap: anywhere; }
+.ai-recap-meta { font-size: var(--fs-sm); }
+.ai-recap-item.sent .ai-recap-text { color: var(--muted); }
+.ai-recap-item.fresh-sent .ai-open { animation: ai-tick var(--dur-enter) var(--ease-pop) both; }
+.ai-recap-send { margin: var(--sp-2) 0 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-row .ai-stamp, .ai-row .ai-stamp .ai-ink, .ai-row .ai-stamp .ai-in, .ai-groups .ai-item .ai-open, .ai-recap-list .ai-recap-item, .ai-recap-list .ai-recap-item .ai-open { animation: none; transition: none; }
+}
+:root[data-motion="reduced"] .ai-row .ai-stamp, :root[data-motion="reduced"] .ai-row .ai-stamp .ai-ink, :root[data-motion="reduced"] .ai-row .ai-stamp .ai-in, :root[data-motion="reduced"] .ai-groups .ai-item .ai-open, :root[data-motion="reduced"] .ai-recap-list .ai-recap-item, :root[data-motion="reduced"] .ai-recap-list .ai-recap-item .ai-open { animation: none; transition: none; }

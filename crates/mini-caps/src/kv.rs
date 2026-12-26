@@ -27,20 +27,18 @@ fn json_byte_len(v: &Value) -> usize {
 
 pub struct KvCap;
 
-fn app_id(call: &CapCall) -> MiniResult<&str> {
-    match (&call.app_id, &call.actor) {
+fn app_id_of<'a>(app_id: &'a Option<String>, actor: &'a Actor) -> MiniResult<&'a str> {
+    match (app_id, actor) {
         (Some(a), _) => Ok(a),
         (None, Actor::App { app_id }) | (None, Actor::Agent { app_id, .. }) => Ok(app_id),
-        _ => {
-            Err(MiniError::invalid(
-                "storage.kv needs an app to store data for",
-            ))
-        }
+        _ => Err(MiniError::invalid(
+            "storage.kv needs an app to store data for",
+        )),
     }
 }
 
 pub(crate) fn namespace(call: &CapCall) -> MiniResult<String> {
-    Ok(format!("app:{}:{}", app_id(call)?, call.context.workspace))
+    Ok(format!("app:{}:{}", app_id_of(&call.app_id, &call.actor)?, call.context.workspace))
 }
 
 fn key_of(args: &Value) -> MiniResult<&str> {
@@ -164,41 +162,105 @@ impl Capability for KvCap {
         }
     }
     fn call(&self, mut call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
-        // Every op is a synchronous store call: run it off the async threads.
-        Box::pin(blocking(move || {
-            if call.op.ends_with("Guarded") && call.args.get("expectedWorkspace").is_none() {
-                return Err(MiniError::invalid("storage.kv requires expectedWorkspace"));
+        // Validate workspace guard synchronously before any cache probe or thread-pool hop.
+        if call.op.ends_with("Guarded") && call.args.get("expectedWorkspace").is_none() {
+            return Box::pin(std::future::ready(Err(MiniError::invalid(
+                "storage.kv requires expectedWorkspace",
+            ))));
+        }
+        if let Some(expected) = call.args.get("expectedWorkspace") {
+            if expected.as_str() != Some(call.context.workspace.as_str()) {
+                return Box::pin(std::future::ready(Err(MiniError::invalid(
+                    "storage.kv workspace changed; retry in the original workspace",
+                ))));
             }
-            if let Some(expected) = call.args.get("expectedWorkspace") {
-                if expected.as_str() != Some(call.context.workspace.as_str()) {
-                    return Err(MiniError::invalid("storage.kv workspace changed; retry in the original workspace"));
+        }
+        // Non-blocking fast path for warm cache hits (`get`, `getGuarded`, `getMany`): answers directly
+        // on the caller thread without a `tokio::task::spawn_blocking` thread-pool hop.
+        match call.op.as_str() {
+            "get" | "getGuarded" => {
+                if let (Ok(ns), Ok(key)) = (namespace(&call), key_of(&call.args)) {
+                    if let Some(hit) = call.env.try_kv_get_cached(&ns, key) {
+                        return Box::pin(std::future::ready(json(json!({
+                            "value": hit.unwrap_or(Value::Null)
+                        }))));
+                    }
                 }
             }
+            "getMany" => {
+                if let (Ok(ns), Some(arr)) = (
+                    namespace(&call),
+                    call.args.get("keys").and_then(Value::as_array),
+                ) {
+                    if arr.len() <= MAX_BATCH_KEYS {
+                        let mut key_refs: Vec<&str> = Vec::with_capacity(arr.len());
+                        let mut valid = true;
+                        for item in arr {
+                            match item.as_str() {
+                                Some(k) if !k.is_empty() && k.len() <= MAX_KEY_BYTES => {
+                                    key_refs.push(k);
+                                }
+                                _ => {
+                                    valid = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if valid {
+                            if let Some(values) = call.env.try_kv_get_many_cached(&ns, &key_refs) {
+                                let mut out = serde_json::Map::with_capacity(1);
+                                out.insert("values".to_string(), Value::Object(values));
+                                return Box::pin(std::future::ready(json(Value::Object(out))));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        // Cache miss or mutating/scanning op: run synchronous SQLite call off the async threads.
+        Box::pin(blocking(move || {
             let ns = namespace(&call)?;
             let env = &call.env;
-            let app = app_id(&call)?.to_owned();
-            let workspace = call.context.workspace.clone();
+            let app = app_id_of(&call.app_id, &call.actor)?;
+            let workspace = call.context.workspace.as_str();
             let changed = |key: &str| env.emit(Event::new("storage.changed", json!({
                 "workspace": workspace, "key": key,
-            })).for_app(app.as_str()));
+            })).for_app(app));
+            let keys_of = |args: &Value| -> MiniResult<Vec<String>> {
+                let arr = args
+                    .get("keys")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| MiniError::invalid("`keys` must be an array"))?;
+                if arr.len() > 500 {
+                    return Err(MiniError::invalid("`keys` may contain at most 500 items"));
+                }
+                let mut keys = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let k = item.as_str().ok_or_else(|| MiniError::invalid("each key must be a string"))?;
+                    if k.is_empty() || k.len() > MAX_KEY_BYTES {
+                        return Err(MiniError::invalid(format!("`key` must be 1–{MAX_KEY_BYTES} bytes")));
+                    }
+                    keys.push(k.to_string());
+                }
+                Ok(keys)
+            };
+            let serialize_val = |v: &Value| -> MiniResult<String> {
+                let raw = serde_json::to_string(v)
+                    .map_err(|e| MiniError::invalid(format!("cannot serialize value: {e}")))?;
+                if raw.len() > MAX_VALUE_BYTES {
+                    return Err(MiniError::invalid("value is larger than 1 MB")
+                        .with_detail(json!({ "size": raw.len() })));
+                }
+                Ok(raw)
+            };
             match call.op.as_str() {
                 "get" | "getGuarded" => {
                     let v = env.kv_get(&ns, key_of(&call.args)?)?;
                     json(json!({ "value": v.unwrap_or(Value::Null) }))
                 }
                 "getMany" => {
-                    let arr = call.args.get("keys").and_then(Value::as_array).ok_or_else(|| MiniError::invalid("`keys` must be an array"))?;
-                    if arr.len() > 500 {
-                        return Err(MiniError::invalid("`keys` may contain at most 500 items"));
-                    }
-                    let mut keys = Vec::with_capacity(arr.len());
-                    for item in arr {
-                        let k = item.as_str().ok_or_else(|| MiniError::invalid("each key must be a string"))?;
-                        if k.is_empty() || k.len() > MAX_KEY_BYTES {
-                            return Err(MiniError::invalid(format!("`key` must be 1–{MAX_KEY_BYTES} bytes")));
-                        }
-                        keys.push(k.to_string());
-                    }
+                    let keys = keys_of(&call.args)?;
                     let map = env.kv_get_many(&ns, &keys)?;
                     let mut values = serde_json::Map::with_capacity(map.len());
                     for (k, v) in map {
@@ -215,12 +277,7 @@ impl Capability for KvCap {
                 }
                 "set" | "setGuarded" => {
                     let key = key_of(&call.args)?;
-                    let value = call.args.get("value").unwrap_or(&Value::Null);
-                    let raw = serde_json::to_string(value).map_err(|e| MiniError::invalid(format!("cannot serialize value: {e}")))?;
-                    if raw.len() > MAX_VALUE_BYTES {
-                        return Err(MiniError::invalid("value is larger than 1 MB")
-                            .with_detail(json!({ "size": raw.len() })));
-                    }
+                    let raw = serialize_val(call.args.get("value").unwrap_or(&Value::Null))?;
                     env.kv_set_raw_json(&ns, key, &raw)?;
                     changed(key);
                     json(json!({ "ok": true }))
@@ -235,11 +292,7 @@ impl Capability for KvCap {
                         if k.is_empty() || k.len() > MAX_KEY_BYTES {
                             return Err(MiniError::invalid(format!("`key` must be 1–{MAX_KEY_BYTES} bytes")));
                         }
-                        let raw = serde_json::to_string(v).map_err(|e| MiniError::invalid(format!("cannot serialize value: {e}")))?;
-                        if raw.len() > MAX_VALUE_BYTES {
-                            return Err(MiniError::invalid("value is larger than 1 MB").with_detail(json!({ "size": raw.len() })));
-                        }
-                        pairs.push((k.clone(), raw));
+                        pairs.push((k.clone(), serialize_val(v)?));
                     }
                     env.kv_set_many_raw(&ns, &pairs)?;
                     for (k, _) in &pairs {
@@ -248,18 +301,7 @@ impl Capability for KvCap {
                     json(json!({ "ok": true, "count": pairs.len() }))
                 }
                 "deleteMany" => {
-                    let arr = call.args.get("keys").and_then(Value::as_array).ok_or_else(|| MiniError::invalid("`keys` must be an array"))?;
-                    if arr.len() > 500 {
-                        return Err(MiniError::invalid("`keys` may contain at most 500 items"));
-                    }
-                    let mut keys = Vec::with_capacity(arr.len());
-                    for item in arr {
-                        let k = item.as_str().ok_or_else(|| MiniError::invalid("each key must be a string"))?;
-                        if k.is_empty() || k.len() > MAX_KEY_BYTES {
-                            return Err(MiniError::invalid(format!("`key` must be 1–{MAX_KEY_BYTES} bytes")));
-                        }
-                        keys.push(k.to_string());
-                    }
+                    let keys = keys_of(&call.args)?;
                     let deleted = env.kv_delete_many(&ns, &keys)?;
                     for k in &keys {
                         changed(k);

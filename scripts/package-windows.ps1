@@ -200,8 +200,7 @@ try {
         } else {
             $nsisArgs = @('/V2', "/DVERSION=$Version", "/DVERSION_NUMERIC=$Numeric",
                           "/DEXE=$(Join-Path $dir 'mini.exe')", "/DOUTFILE=$(Join-Path $Out "$Base-setup.exe")",
-                          "/DICON=$(Join-Path $Root 'assets\brand\mini.ico')",
-                          "/DWELCOME_BMP=$(Join-Path $PkgDir 'welcome.bmp')", "/DHEADER_BMP=$(Join-Path $PkgDir 'header.bmp')")
+                          "/DICON=$(Join-Path $Root 'assets\brand\mini.ico')")
             if ($Loader) { $nsisArgs += "/DLOADER_DLL=$Loader" }
             $nsisArgs += "/DNOTICES=$(Join-Path $dir 'THIRD_PARTY_NOTICES.md')", "/DLICENSE_TXT=$(Join-Path $dir 'LICENSE.txt')", "/DNOTICE_TXT=$(Join-Path $dir 'NOTICE.txt')"
             if (-not $NoWebView2) {

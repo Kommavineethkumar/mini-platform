@@ -64,7 +64,13 @@ Rules:
 2. **Write the message as a sentence to a person**, in the same voice as the UI (see [Words](#copy-and-ux-writing)): what happened and, if there is one, what to do. "Add a model in Settings > Models first." not "model provider is None".
 3. **Never put a secret, a token or file contents in a message or `detail`.**
 4. **Put machine-readable reasons in `detail`** (`{ "reason": "app_id_taken", "existing": ... }`) rather than parsing messages.
-5. **A new code is a contract change:** `mini-contract`, `sdk/types`, `docs/CONTRACT.md` § 8 and the SDK's `errors.ts` together, through the integrator.
+5. **A wrong request is never a fault of the app.** A plain `throw new Error("…")` in a worker reaches the caller as
+   `worker_error`, which the agent reads as "this app is broken", so it gives up or tries the same again. Say which it is:
+   `Object.assign(new Error("…"), { code: "invalid_input" })`, `not_found`, `conflict` or, for a no that must hold, `forbidden`.
+   An unknown code counts as none. Name the field and what it takes ("energy must be one of Low, Medium, High"), and for an id
+   that was not found, nothing more: the agent is told where to look it up. `tools/e2e/action-errors.e2e.mjs` calls every action
+   wrongly in about ten seconds and fails on a `worker_error`.
+6. **A new code is a contract change:** `mini-contract`, `sdk/types`, `docs/CONTRACT.md` § 8 and the SDK's `errors.ts` together, through the integrator.
 
 ## Security rules
 
@@ -74,13 +80,17 @@ Mini runs other people's code next to a person's data. These are not optional.
 
 * Tokens are **random 32-byte values** and are **stored hashed** wherever they persist (`docs/AGENTS.md`); a token you can read back from a database is a bug.
 * **The actor comes from the token, never from the body or a header the caller controls.** The one header that changes the actor, `x-mini-as-agent`, is honoured only on the CLI token (`mini call --as-agent`) and makes the caller an external agent, which is a downgrade, never an upgrade.
-* App tokens last **24 hours** and are renewed by the shell about an hour before expiry. Do not lengthen them; do not log them.
+* App tokens last **24 hours** and are renewed by the shell about an hour before expiry, by the clock on the wall: a timer stands still while the computer sleeps (`ui/shell/src/frame/frameToken.ts`). Do not lengthen them; do not log them.
 * `runtime.json` is mode `0600`. Tokens are never in a URL except where a protocol forces it (a WebSocket upgrade's `?token=`), and then the host strips it before forwarding.
 * **Never log a token, a secret, a cookie or the contents of a person's files.** Log ids, counts and codes.
 
 **CSP and sandbox.**
 
-* App UIs run in an iframe with `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"` and **never** `allow-same-origin`. The same sandbox is sent as a header on app assets.
+* App UIs run in an iframe with `sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"` and **never** `allow-same-origin`. The same sandbox is sent as a header on app assets. The shell leaves `allow-popups` out for an app that did not come with Mini (`frameSandbox`), so its websites go through `open.url`, which asks.
+* A link that leaves Mini is `<a href target="_blank" rel="noopener noreferrer">`: a web link opens in the system browser, and
+  `mailto:`, `tel:` and `sms:` in the app the system keeps for them (`validate_contact_url` in `crates/mini-desktop/src/ops.rs`: no
+  attachments, no dial codes, not from another computer's shell). `@mini/types/newWindowLinks` opens it with `window.open` on a real
+  press, in every app frame and the shell, because on macOS the window's navigation rule cancels it as a plain link.
 * The app CSP is `default-src 'self' 'unsafe-inline' data: blob:` with `connect-src` limited to the host and the app's declared `net.fetch` hosts. Widening it (`frame-src`, new hosts) needs a reason in the pull request and a line in `docs/HOST_API.md`.
 * Responses from helper services always carry `Content-Security-Policy: sandbox`, `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`, so a helper's HTML never runs with the host's origin.
 * The shell validates **every** bridge message (source window, `mini: 1`, field types and lengths) and silently drops what is invalid. A new message type adds its validation and a test in `bridgeMsg.test.ts` first.
@@ -114,7 +124,7 @@ The words are part of the product. The same rules apply to UI text, errors, empt
 6. **Errors** say what happened and, when possible, how to fix it ("Add a model in Settings > Models first."). Never blame the person.
 7. **Destructive actions** name the thing and what will be lost, and the confirm button repeats the verb in the danger style.
 8. **Numbers and time** use tabular figures (`.num`) and relative time for recent things ("2 min ago").
-9. **Names:** Mini, mini app (lower case), the host, the shell, the portal, Workspace, Project. "Library" is where apps are found; "Requests" is where decisions wait; "Activity" is the log.
+9. **Names:** Mini, mini app (lower case), the host, the shell, the portal, Workspace (Personal or Team, never "local" or "organisation workspace"), Project. "Library" is where apps are found; "Requests" is where decisions wait; "Activity" is the log.
 10. **Simple first.** Show one clear next step and keep the rest one press away; the budgets, patterns and the words to retire are in [SIMPLE_FIRST](SIMPLE_FIRST.md).
 11. **No hidden agent.** When an AI or an agent acts, the UI says so (the `agent` colour and label) and the activity log names the actor.
 

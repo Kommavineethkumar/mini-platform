@@ -1,0 +1,86 @@
+// @vitest-environment happy-dom
+// Asha hands Ben a task with a note, each with their own Mini and one Portal between them: tools/e2e/two-people.ts.
+import { afterEach, expect, it, vi } from "vitest";
+import type { Mini } from "@mini/sdk";
+import { team, until } from "../../../tools/e2e/two-people";
+import type { BoardData, Comment, Task } from "../src/core";
+
+const BOARD = "dev.mini.teamboard";
+type Json = { id: string; title: string; assignee: string | null };
+const leave: (() => Promise<void>)[] = [];
+afterEach(async () => { for (const l of leave.splice(0)) await l(); vi.doUnmock("@mini/sdk"); });
+
+/** The task sheet as one person sees it, over their real `mini`; the board under it is read again whenever tasks change. */
+async function sheetOf(mini: Mini, meId: string, taskId: string) {
+  vi.resetModules();
+  vi.doMock("@mini/sdk", async (importOriginal) => ({ ...await importOriginal<object>(), mini }));
+  const [{ render, h }, { act }, hooks, { TaskSheet }, { apiFor }, { onTaskChanges }] = await Promise.all([import("preact"), import("preact/test-utils"),
+    import("preact/hooks"), import("../src/TaskSheet"), import("../src/api"), import("../src/taskRefresh")]);
+  const ctx = mini.context as { account: string; org: string; workspace: string; project: string };
+  const api = apiFor(ctx);
+  function Host() {
+    const [data, setData] = hooks.useState<BoardData>();
+    hooks.useEffect(() => { const load = () => void api.board().then(setData); load(); return onTaskChanges(load); }, []);
+    const task = data?.tasks.find((t: Task) => t.id === taskId);
+    return data && task ? h(TaskSheet, { task, data, meId, api, today: "2026-12-24", agents: [], onClose() {}, onCommented() {}, onDeleted() {},
+      onSaved: (t: Task) => setData((d) => d && { ...d, tasks: d.tasks.map((x) => x.id === t.id ? t : x) }) }) : null;
+  }
+  const root = document.createElement("div");
+  document.body.append(root);
+  await act(async () => { render(h(Host, {}), root); });
+  leave.push(async () => { await act(async () => { render(null, root); }); root.remove(); });
+  const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name && !b.disabled).at(-1);
+  return {
+    root,
+    press: async (name: string) => { const b = await until(name, () => button(name)); await act(async () => { b.click(); }); },
+    write: async (label: string, value: string) => {
+      const el = await until(label, () => { const id = [...root.querySelectorAll("label")].find((l) => l.textContent === label)?.getAttribute("for"); return id ? document.getElementById(id) as HTMLTextAreaElement | null : null; });
+      await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    },
+    choose: async (name: string) => { const o = await until(name, () => [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((x) => x.textContent === name)); await act(async () => { o.click(); }); },
+    openList: async () => { await act(async () => { root.querySelector<HTMLButtonElement>(".ho-form .mini-listbox")?.click(); }); },
+    says: (text: string) => until(`“${text}”`, () => root.textContent?.includes(text)).catch((e) => { throw new Error(`${e.message}\n${root.textContent}`); }),
+  };
+}
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a hand-over, its answer and a give-back reach the other person, and a viewer only reads", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [BOARD], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
+    const [a, b, v] = await Promise.all([asha.mini(BOARD), ben.mini(BOARD), vic.mini(BOARD)]);
+    const call = <T,>(m: Mini, who: typeof asha, method: "GET" | "POST" | "PATCH", path: string, body?: unknown) => m.portal.request<T>(who.account, method, path, body);
+    const { task } = await call<{ task: Json }>(a, asha, "POST", `projects/${t.project}/tasks`, { title: "Release page", assignee: `user:${asha.id}` });
+    const comments = async () => (await call<{ comments: Comment[] }>(a, asha, "GET", `tasks/${task.id}/comments`)).comments;
+    const inbox = async (m: Mini, who: typeof asha) => (await call<{ notifications: { kind: string; taskId?: string; body: string }[] }>(m, who, "GET", `orgs/${t.org}/notifications`)).notifications.filter((n) => n.kind === "task" && n.taskId === task.id).map((n) => n.body);
+
+    const pa = await sheetOf(a, asha.id, task.id), pb = await sheetOf(b, ben.id, task.id), pv = await sheetOf(v, vic.id, task.id);
+    await pa.press("Hand over with a note");
+    await pa.openList();
+    await pa.choose("Ben");
+    await pa.write("Where it stands (optional)", "Copy is done");
+    await pa.write("What is next (optional)", "Pick two images");
+    await pa.press("Hand over");
+    await pa.says("Ben has not answered yet");
+    await pb.says("Asha handed you this");
+    await pb.says("Pick two images");
+    await pv.says("Ben has not answered yet");
+    expect(pv.root.querySelector(".ho button")).toBeNull();
+    expect(await inbox(b, ben)).toEqual([`Handed over to @{${ben.id}}.\nWhere it stands: Copy is done\nWhat is next: Pick two images`]);
+
+    await pb.press("I have this");
+    await pa.says("Ben has this");
+    expect(await inbox(a, asha)).toEqual([`I have this. @{${asha.id}}`]);
+
+    // Asha takes it back and hands it over again without a line: Ben is asked again, and gives it back.
+    await call(a, asha, "PATCH", `tasks/${task.id}`, { assignee: `user:${asha.id}` });
+    await call(a, asha, "POST", `tasks/${task.id}/comments`, { body: `Handed over to @{${ben.id}}.` });
+    await call(a, asha, "PATCH", `tasks/${task.id}`, { assignee: `user:${ben.id}` });
+    await pb.press("Give back");
+    await pb.write("Why (optional)", "Away until Monday");
+    await pb.press("Give back");
+    await pa.says("Came back from Ben: Away until Monday");
+    expect((await comments()).at(-1)?.body).toBe(`Giving this back. @{${asha.id}}\nAway until Monday`);
+    const board = await call<BoardData>(a, asha, "GET", `projects/${t.project}/board`);
+    expect(board.tasks[0]).toMatchObject({ assignee: `user:${asha.id}`, assignedBy: `user:${ben.id}` });
+  } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
+}, 90_000);

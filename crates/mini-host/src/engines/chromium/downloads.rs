@@ -17,16 +17,12 @@ pub(super) struct Download {
 }
 
 pub(super) fn directory(root: &std::path::Path) -> PathBuf {
-    std::env::var_os("XDG_DOWNLOAD_DIR")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| PathBuf::from(h).join("Downloads")))
-        .unwrap_or_else(|| root.parent().and_then(|p| p.parent()).unwrap_or(root).join("downloads"))
+    crate::env::known_downloads_dir().unwrap_or_else(|| root.parent().and_then(|p| p.parent()).unwrap_or(root).join("downloads"))
 }
 
 fn filename(name: &str) -> String {
     let name = name.rsplit(['/', '\\']).next().unwrap_or("");
-    let name: String = name.chars().filter(|c| !c.is_control() && !"<>:\"|?*".contains(*c)).collect();
+    let name: String = crate::engines::clean_download_name(name).chars().filter(|c| !"<>:\"|?*".contains(*c)).collect();
     let name = name.trim_matches(['.', ' ']);
     if name.is_empty() {
         "download".into()
@@ -112,7 +108,7 @@ impl Chromium {
                 .map(|(id, t)| (id.clone(), t.clone()));
             let Some((id, t)) = owner else { return true };
             let Ok(b) = self.browser_of(&t) else { return true };
-            let fields = json!({"downloadId":guid,"url":p["url"],"suggestedFilename":p["suggestedFilename"],"path":b.downloads_dir.join(guid),"state":"started","receivedBytes":0,"totalBytes":0});
+            let fields = json!({"downloadId":guid,"url":p["url"],"suggestedFilename":p["suggestedFilename"],"path":b.downloads_dir.join(guid),"state":"started","receivedBytes":0,"totalBytes":0,"store":store.as_str()});
             let waiting = t.hold_downloads;
             // Recorded before the app hears of it, so an answer that comes straight back finds it.
             self.downloads.lock().unwrap().insert(
@@ -298,5 +294,13 @@ mod tests {
         assert_eq!(path, dir.path().join("a (1).txt"));
         assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).unwrap(), "old");
         assert_eq!(std::fs::read_to_string(path).unwrap(), "new");
+    }
+
+    #[test]
+    fn saved_names_have_no_hidden_or_right_to_left_characters() {
+        assert_eq!(filename("photo\u{202E}gpj.exe"), "photogpj.exe");
+        assert_eq!(filename("in\u{200B}voice\u{FEFF}.pdf"), "invoice.pdf");
+        assert_eq!(filename("\u{202E}\u{2066}"), "download");
+        assert_eq!(filename("résumé 📄.pdf"), "résumé 📄.pdf");
     }
 }

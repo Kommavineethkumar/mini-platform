@@ -3,14 +3,14 @@ import type { AccountNode, CatalogEntry } from "@mini/types";
 import type { DetectedAgent, DetectedState, DetectedView, EnvProvider, InstallReview, LocalPortalStatus, ModelProvider, ProviderDiscovery } from "../../api/client";
 
 export type Start = "me" | "org" | "portal";
-export type Step = "welcome" | "workspace" | "team" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
+export type Step = "welcome" | "workspace" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
 
-/** Every run opens the same way: Welcome, name the personal workspace, then the team step. */
-const OPENING: Step[] = ["welcome", "workspace", "team"];
+/** Every run opens the same way: Welcome, which asks who it is for, then the name of the personal workspace. */
+const OPENING: Step[] = ["welcome", "workspace"];
 /** Every run closes the same way: browser engine, starter apps, the agent's model. */
 const CLOSING: Step[] = ["engine", "apps", "model"];
 /**
- * One flow. The team step picks what sits in the middle: nothing (`me`, not now), joining a portal (`org`), or starting
+ * One flow. The card picked on Welcome says what sits in the middle: nothing (`me`, not now), joining a portal (`org`), or starting
  * one on this computer or a server first (`portal`). `done` ends each.
  * The recovery key is not a step any more: it is a non-blocking pill on `done` (and in Settings, Privacy and data).
  */
@@ -21,17 +21,22 @@ export const FLOWS: Record<Start, Step[]> = {
 };
 /** Quick start (personal only): Welcome, then straight to `done` with the full starter pack. */
 export const EXPRESS: Step[] = ["welcome"];
+/** "I have an invite": read it, join, and `done`. `managed` only shows when something is left to choose or to wait for. */
+export const INVITED: Step[] = ["welcome", "account", "managed"];
 
-/** The steps of a run. Express only applies to the personal path. */
-export const flowOf = (start: Start, express = false): Step[] => (express && start === "me" ? EXPRESS : FLOWS[start]);
+/** The steps of a run. Setting up a portal has no short way. `without` leaves out a step that would ask nothing here. */
+export const flowOf = (start: Start, express = false, without?: Step): Step[] => {
+  const flow = !express || start === "portal" ? FLOWS[start] : start === "me" ? EXPRESS : INVITED;
+  return without ? flow.filter((s) => s !== without) : flow;
+};
 
-export const stepInfo = (start: Start, step: Step, express = false) => {
-  const f = flowOf(start, express);
+export const stepInfo = (start: Start, step: Step, express = false, without?: Step) => {
+  const f = flowOf(start, express, without);
   return { index: step === "done" ? f.length : f.indexOf(step) + 1, total: f.length };
 };
-export const nextStep = (start: Start, step: Step, express = false): Step => { const f = flowOf(start, express); return f[f.indexOf(step) + 1] ?? "done"; };
-export const prevStep = (start: Start, step: Step, express = false): Step | undefined => {
-  const f = flowOf(start, express);
+export const nextStep = (start: Start, step: Step, express = false, without?: Step): Step => { const f = flowOf(start, express, without); return f[f.indexOf(step) + 1] ?? "done"; };
+export const prevStep = (start: Start, step: Step, express = false, without?: Step): Step | undefined => {
+  const f = flowOf(start, express, without);
   return step === "done" ? f[f.length - 1] : f[f.indexOf(step) - 1];
 };
 
@@ -39,8 +44,8 @@ export const prevStep = (start: Start, step: Step, express = false): Step | unde
 export interface WelcomePath { v: Start; icon: string; title: string; sub: string; detail: string; lead?: true }
 /** Welcome's cards, lead first: For me is the large card, the two team paths sit beside it. */
 export const WELCOME_PATHS: WelcomePath[] = [
-  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start skips the questions: every built-in app, a model if Mini finds one on this computer, and your Dashboard.", lead: true },
-  { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email.", detail: "Next you name your personal workspace, then sign in. You see what your organisation manages before anything changes." },
+  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start adds the starter apps and connects an AI model if this computer has one. Then you say what you want to do first.", lead: true },
+  { v: "org", icon: "org", title: "Join my organisation", sub: "With the invite link you were sent, or your work email.", detail: "You see who invited you and where before you join. Your own workspace stays on this computer." },
   { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server.", detail: "Next you name your personal workspace, then start the portal and create its first account." },
 ];
 
@@ -60,7 +65,7 @@ export interface Progress { start: Start; step: Step; apps?: string[]; express?:
 export const PROGRESS_KEY = "mini.onboarding.progress";
 const STARTS: Start[] = ["me", "org", "portal"];
 /** Steps of older builds that are gone now: resume at the first step after Welcome instead of starting over. */
-const RETIRED = ["recovery"];
+const RETIRED = ["recovery", "team"];
 
 /** Parse stored progress; anything unknown or stale falls back to the start (`welcome`, or `undefined` when unusable). */
 export function parseProgress(raw: unknown): Progress | undefined {
@@ -68,7 +73,7 @@ export function parseProgress(raw: unknown): Progress | undefined {
   const p = raw as Partial<Progress> & { step?: string };
   if (p.v !== 1 || !STARTS.includes(p.start as Start)) return undefined;
   const start = p.start as Start;
-  const express = p.express === true && start === "me" ? true : undefined;
+  const express = p.express === true && start !== "portal" ? true : undefined;
   const flow = flowOf(start, express);
   const step: Step = p.step === "done" || flow.includes(p.step as Step) ? (p.step as Step)
     : typeof p.step === "string" && RETIRED.includes(p.step) && !express ? (flow[1] ?? "welcome")
@@ -132,8 +137,8 @@ export function workspacePlan(name: string, local: { id: string; name: string }[
 }
 
 // ---------------------------------------------------------------- starter apps
-/** The full first-party starter pack, in sidebar order. Every bundled app is preselected so Mini is complete on day one. */
-export const DEFAULT_APPS = ["dashboard", "browser", "agent", "notes", "editor", "terminal", "files", "sysmon", "recipes", "teamboard", "vault", "builder"];
+/** The starter pack, in sidebar order: about half of the apps that come with Mini. The rest are in the Library, and a goal adds its own. */
+export const DEFAULT_APPS = ["dashboard", "browser", "agent", "notes", "editor", "terminal", "files", "sysmon", "recipes", "teamboard", "vault", "builder", "platform"];
 const base = (e: Pick<CatalogEntry, "packageId" | "name">) => (e.packageId.split(".").pop() ?? e.name).toLowerCase();
 
 /** Apps offered on first run: the local (built-in) catalog, without browser engines (the engine step offers those). */
@@ -144,6 +149,26 @@ export function defaultSelection(entries: CatalogEntry[]): string[] {
   return sortFirstParty(entries).filter((e) => !e.installed && DEFAULT_APPS.includes(base(e))).map((e) => e.packageId);
 }
 
+/** What each built-in app is for, in a few plain words: the starter list has one line for each, and an app's own description is a paragraph. */
+const APP_LINES: Record<string, string> = {
+  dashboard: "Your day at a glance", browser: "Tabs, reading and downloads", agent: "Does the work, asks first", notes: "Write, link and share",
+  editor: "Code and text files", terminal: "Command line, kept open", files: "Your folders", sysmon: "What Mini is using", recipes: "Tasks to run again",
+  teamboard: "Tasks, yours or shared", vault: "Passwords and keys", builder: "Make your own app", platform: "Lets the Agent use Mini",
+  canvas: "Sketch together", capital: "Plan your hours", checkin: "Project check-ins", creative: "Brainstorm and vote", focus: "A quiet timer",
+  island: "What is running, up top", people: "Your own contacts, on this device", moldable: "Look inside a system", testing: "Check that web APIs answer right", portal: "Your organisations", reader: "Read PDFs", remote: "Controls for the app you use",
+  schedule: "Your team's week", "theme-dusk": "A plum theme", voice: "Talk to Mini",
+  habits: "Tick what you do regularly", chores: "When you last did a job, and what is due", spending: "Where the month's money goes", flashcards: "Learn words, names and facts",
+  bills: "What is due, and what it costs a year", cookbook: "Dishes, the week and one shopping list", keepintouch: "Birthdays, and who to say hello to", belongings: "Warranties, serial numbers, who has it",
+  trips: "Plan, bookings and packing in one place", sharedcosts: "Who paid, and who owes whom",
+  workouts: "Sets, runs and how it is going", invoices: "Write an invoice, and see who has paid", watchread: "Films, series and books for later",
+  qrcodes: "QR codes for links, Wi-Fi and more", countdowns: "Days until, and days since", vehicles: "Fuel, service and papers that run out", texttools: "Tidy, sort, count and compare text",
+};
+/** An app's one line on the apps step. One Mini has no words for (an organisation's own) gives the first sentence of its description. */
+export function appLine(e: Pick<CatalogEntry, "packageId" | "name" | "description">): string {
+  const first = (e.description ?? "").split(/(?<=[.!?])\s/)[0].replace(/\.$/, "");
+  return APP_LINES[base(e)] ?? first;
+}
+
 /** Order the first-party apps the way the sidebar lists them, then the rest by name. */
 export function sortFirstParty(entries: CatalogEntry[]): CatalogEntry[] {
   const rank = (e: CatalogEntry) => { const i = DEFAULT_APPS.indexOf(base(e)); return i < 0 ? 99 : i; };
@@ -152,14 +177,6 @@ export function sortFirstParty(entries: CatalogEntry[]): CatalogEntry[] {
 
 /** The Dashboard's package id among installed app ids, if there is one. */
 export const dashboardId = (ids: string[]) => ids.find((id) => id.split(".").pop() === "dashboard");
-
-/** Split work into small batches, installed concurrently one batch at a time. */
-export function batches<T>(items: T[], size = 3): T[][] {
-  const n = Math.max(1, Math.floor(size));
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += n) out.push(items.slice(i, i + n));
-  return out;
-}
 
 export type RowState = "waiting" | "installing" | "installed" | "review" | "skipped" | "failed";
 /** Plain words for an install row. */
@@ -222,7 +239,7 @@ export const autoConnectName = (d: ProviderDiscovery, a: AutoConnect) => d.runti
 /** Is the provider a discovered item would create already connected? */
 export const isConnected = (kind: string, providers: Pick<ModelProvider, "kind">[]) => providers.some((p) => p.kind === kind);
 /** Apps that work right away without a model (the reassuring copy on Skip). */
-export const NO_MODEL_APPS = ["Browser", "Notes", "Files", "Editor", "Terminal", "Recipes", "Vault", "Team Board"];
+export const NO_MODEL_APPS = ["Browser", "Notes", "Files", "Editor", "Terminal", "Recipes", "Vault", "Board"];
 
 // ---------------------------------------------------------------- 1-click team portal
 export const DEFAULT_LISTEN = "127.0.0.1:7420";
@@ -314,6 +331,13 @@ export function groupSummary(g: AgentGroup): string {
 }
 
 /** "Found Claude Code and Codex, ready to use." from the names of what the person sees; long lists end in "N more". */
+/** The model step's line when tools are installed but none can be used yet, so it never says "nothing found" above their rows. */
+export function notReadySummary(agents: Pick<DetectedAgent, "id" | "name" | "state">[]): string {
+  const signIn = [...new Set(agents.filter((a) => a.state === "needsSignIn").map((a) => a.name))];
+  return signIn.length && signIn.length < 3 ? `Sign in to ${agentSummary(signIn.map((name) => ({ name })))}, add a key below, or do it later.`
+    : "None of these is ready yet. Add a key below, or do it later.";
+}
+
 export function foundSummary(names: string[]): string {
   const n = [...new Set(names)];
   if (!n.length) return "";

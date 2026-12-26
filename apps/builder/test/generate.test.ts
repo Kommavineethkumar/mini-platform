@@ -89,16 +89,16 @@ describe("scaffold file map", () => {
     expect(f["src/main.tsx"]).toBe(d.files.view);
     expect(f["src/styles.css"]).toBe(d.files.styles);
     expect(f["src/worker.ts"]).toBe(d.files.worker);
-    expect(JSON.parse(f["manifest.json"]!)).toEqual(draftToManifest(d));
-    expect(f["manifest.json"]!.endsWith("}\n")).toBe(true);
-    const pkg = JSON.parse(f["package.json"]!);
+    expect(JSON.parse(f["manifest.json"])).toEqual(draftToManifest(d));
+    expect(f["manifest.json"].endsWith("}\n")).toBe(true);
+    const pkg = JSON.parse(f["package.json"]);
     expect(pkg.name).toBe("@mini-app/focus");
     expect(pkg.scripts.build).toBe("vite build");
     expect(pkg.dependencies).toMatchObject({ "@mini/kit": "workspace:*", "@mini/sdk": "workspace:*", preact: "10.29.8" });
     expect(f["index.html"]).toContain('<script type="module" src="./src/main.tsx">');
     expect(f["vite.config.ts"]).toContain("defineMiniApp({ root: import.meta.dirname })");
     expect(f["README.md"]).toContain("com.acme.focus");
-    expect(f["README.md"]).toContain("Keep its own data on this Mac");
+    expect(f["README.md"]).toContain("Keep its own data on this computer");
   });
 
   it("is deterministic: the same draft gives the same bytes", () => {
@@ -108,7 +108,7 @@ describe("scaffold file map", () => {
   it("escapes the name in index.html and names the package from it", () => {
     const d = { ...draftOf("focus"), name: 'Fo<cus> "Pro"' };
     expect(scaffoldFiles(d)["index.html"]).toContain("<title>Fo&lt;cus&gt; &quot;Pro&quot;</title>");
-    expect(JSON.parse(scaffoldFiles(d)["package.json"]!).name).toBe("@mini-app/fo-cus-pro");
+    expect(JSON.parse(scaffoldFiles(d)["package.json"]).name).toBe("@mini-app/fo-cus-pro");
   });
 
   it("with no view the app is headless: no UI files and a headless Vite config", () => {
@@ -117,14 +117,14 @@ describe("scaffold file map", () => {
     expect(Object.keys(f)).not.toContain("index.html");
     expect(Object.keys(f)).not.toContain("src/main.tsx");
     expect(f["vite.config.ts"]).toContain("headless: true");
-    expect((JSON.parse(f["manifest.json"]!).entry)).toEqual({ worker: "worker.js" });
+    expect((JSON.parse(f["manifest.json"]).entry)).toEqual({ worker: "worker.js" });
   });
 
   it("stays inside the size budgets", () => {
     for (const b of BLUEPRINTS) {
       const f = scaffoldFiles(draftOf(b.id));
       expect(totalBytes(f), b.id).toBeLessThan(LIMITS.totalBytes / 8);
-      expect(byteLength(f["manifest.json"]!), b.id).toBeLessThan(LIMITS.manifestBytes / 4);
+      expect(byteLength(f["manifest.json"]), b.id).toBeLessThan(LIMITS.manifestBytes / 4);
     }
   });
 
@@ -164,5 +164,35 @@ describe("zip download", () => {
     const bytes = zipFiles({ "a.txt": "hello" });
     bytes[bytes.indexOf(104)] = 106; // h -> j inside the data
     expect(() => unzipStored(bytes)).toThrow(/checksum/);
+  });
+});
+
+describe("capability brief", () => {
+  it("says what each capability does and how to declare and call it, then the rules", async () => {
+    const { capabilityBrief, capabilityBriefText, CAPABILITY_RULES } = await import("../src/core/capabilityBrief");
+    const all = capabilityBriefText();
+    expect(all).toContain('- net.fetch: HTTP requests made by the host');
+    expect(all).toContain('{"id":"net.fetch","hosts":["api.example.com"],"reason":"…"}; ctx.cap("net.fetch","request"');
+    expect(all).toContain('- host.fs: Reads and writes files inside the folders an app declared');
+    expect(all).toContain('ctx.cap("host.fs","read"|"write"');
+    expect(all).toContain("Declare the least that works: one folder, one host, one command");
+    expect(all).toContain("`vault`, `host.desktop` or `device.microphone`");
+    expect(all).toContain("honest `sideEffect`");
+    expect(all).toContain("Put the one or two things people do most in Mini's command bar");
+    // One line per capability, and only the ones asked for.
+    const some = capabilityBrief(["storage.kv", "not.a.capability"]);
+    expect(some.filter((l) => l.startsWith("- storage.kv:"))).toHaveLength(1);
+    expect(some.join("\n")).not.toContain("net.fetch:");
+    expect(some.slice(-CAPABILITY_RULES.length)).toEqual(CAPABILITY_RULES.map((r) => `- ${r}`));
+    expect(capabilityBrief([])[0]).toBe("Rules:");
+  });
+
+  it("goes into the exported README for the capabilities the app declares, with where an agent reads the guide", () => {
+    const readme = scaffoldFiles(draftOf("watch"))["README.md"];
+    expect(readme).toContain("## Changing what it can do");
+    expect(readme).toContain("- net.fetch: HTTP requests made by the host");
+    expect(readme).toContain("platform.guide.v1");
+    expect(readme).toContain("mini_capabilities");
+    expect(readme).not.toContain("- host.pty:");
   });
 });

@@ -6,10 +6,12 @@ import { displayedActionContext, type ConnState, type RemoteSource } from "../cl
 import type { PairingStatus, RemoteActionSchema, RemoteCommand, RemoteCommandResult, RemoteSnapshot } from "../protocol";
 import { REMOTE_APP_ID } from "../protocol";
 import {
-  actionProvided, PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, resolveTarget,
+  actionProvided, PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, pinsOver, notHere, resolveTarget,
   summarize, togglePin as togglePinModel,
   type ActionLayout, type FocusPref, type FollowSource, type Pins, type RemoteSummary, type Target,
+  type FormValues,
 } from "../model";
+import { livePhones, phonesEnd } from "../phones";
 import { presenceCheck, type PresenceCheck } from "../presence";
 
 // ---------------------------------------------------------------- stores
@@ -19,6 +21,8 @@ export interface PrefStore {
   loadScopePref?(scope: FollowSource): Promise<unknown>;
   savePref(p: FocusPref, scope?: FollowSource): Promise<void>;
   savePins(p: Pins): Promise<void>;
+  /** Change the pins on top of what is stored now, and answer them. Rejects, with nothing changed, when that cannot be read. */
+  changePins?(fn: (now: Pins) => Pins): Promise<Pins>;
   saveSummary?(s: RemoteSummary): Promise<void>;
 }
 
@@ -34,6 +38,8 @@ export type MiniKv = Pick<Mini, "kv">;
 export function miniStore(mini: MiniKv): PrefStore {
   const get = async (k: string) => { try { return await mini.kv.get(k); } catch { return undefined; } };
   const set = async (k: string, v: unknown) => { writeLocal(`mini.remote.${k}`, v); try { await mini.kv.set(k, v); } catch { /* kept locally */ } };
+  // One change of the pins after another: two quick presses both stay.
+  let pinTurn: Promise<unknown> = Promise.resolve();
   return {
     async load() {
       const [pref, pins] = await Promise.all([get(PREFS_KEY), get(PINS_KEY)]);
@@ -45,6 +51,15 @@ export function miniStore(mini: MiniKv): PrefStore {
     },
     savePref: (p, scope = "host") => set(scope === "relay" ? RELAY_PREFS_KEY : PREFS_KEY, p),
     savePins: (p) => set(PINS_KEY, p),
+    changePins(fn) {
+      const run = pinTurn.then(async () => {
+        const raw = (await mini.kv.get<unknown>(PINS_KEY)) ?? readLocal(`mini.remote.${PINS_KEY}`), next = fn(normalizePins(raw));
+        await set(PINS_KEY, pinsOver(raw, next));
+        return next;
+      });
+      pinTurn = run.catch(() => {});
+      return run;
+    },
     saveSummary: async (s) => { try { await mini.kv.set(SUMMARY_KEY, s); } catch { /* best effort */ } },
   };
 }
@@ -83,9 +98,16 @@ export interface SheetRequest {
   preset?: Record<string, unknown>;
   confirm?: string | null;
   key: string;
+  /** What was typed when it did not run, to go on from, and what went wrong. */
+  again?: { values: FormValues; say: string };
+  /** Called once the action ran and it went well, with what it gave back; never while it waits for a yes. */
+  onDone?: (output?: unknown) => void;
 }
 
 export interface Notice { text: string; kind: "ok" | "err" | "info" }
+
+/** How long a notice stays: long enough to be read, and longer when something went wrong, which nobody was looking out for. */
+export const noticeMs = (text: string, kind: Notice["kind"]): number => Math.min(10_000, Math.max(kind === "err" ? 6000 : 3500, text.length * 70));
 
 export interface RemoteCtl {
   via: RemoteSource["via"];
@@ -107,6 +129,8 @@ export interface RemoteCtl {
   notice: Notice | null;
   sheet: SheetRequest | null;
   setSheet(s: SheetRequest | null): void;
+  /** Shows the form of an action that did not run once more, unless another one is open by now. */
+  sheetAgain(s: SheetRequest): void;
   say(text: string, kind?: Notice["kind"]): void;
   /** Send a command; `key` drives the spinner / check on the control that sent it. */
   send(cmd: RemoteCommand, key?: string): Promise<RemoteCommandResult>;
@@ -144,6 +168,13 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   const [conn, setConn] = useState<ConnState>("connecting");
   const [connError, setConnError] = useState<string | undefined>();
   const [pairing, setPairing] = useState<PairingStatus | null>(null);
+  // A phone goes from the list when its time is over, though the host still names it (phones.ts).
+  const phoneEnd = phonesEnd(pairing);
+  useEffect(() => {
+    if (phoneEnd === null) return;
+    const t = setTimeout(() => setPairing((p) => livePhones(p, Date.now())), Math.max(0, phoneEnd - Date.now()) + 50);
+    return () => clearTimeout(t);
+  }, [phoneEnd]);
   const [rawSettings, setRawSettings] = useState<Record<string, unknown> | null>(initialSettings);
   const [slot, setSlot] = useState<string | null>(initialSlot);
   const [visible, setVisible] = useState(true);
@@ -156,6 +187,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   const setSheet = useCallback((request: SheetRequest | null) => {
     setDraft(request ? { request, contextKey } : null);
   }, [contextKey]);
+  const sheetAgain = useCallback((request: SheetRequest) => { setDraft((open) => open ?? { request, contextKey }); }, [contextKey]);
 
   // In Mini the settings come from the shell; on a phone, from Remote's own entry in the snapshot.
   const settings = useMemo(() => readSettings(rawSettings ?? snapshot.apps.find((a) => a.id === REMOTE_APP_ID)?.settingsValues), [rawSettings, snapshot]);
@@ -165,38 +197,26 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   prefRef.current = pref;
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
-  const pendingPinChanges = useRef<{ appId: string; actionId: string; pinned: boolean }[] | null>(null);
+  const pinPress = useRef(0);
   const viewerScope: FollowSource = snapshot.viewer?.scope === "relay" ? "relay" : "host";
   const scopeRef = useRef<FollowSource>(viewerScope);
   scopeRef.current = viewerScope;
   const userTouchedPref = useRef(false);
   const relayPrefHydrated = useRef(false);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const linkVisit = useRef(0);
 
   useEffect(() => {
     let live = true;
     userTouchedPref.current = false;
     relayPrefHydrated.current = false;
-    const changes: NonNullable<typeof pendingPinChanges.current> = [];
-    pendingPinChanges.current = changes;
     void store.load().then(({ pref: p, pins: q }) => {
       if (!live) return;
       if (!userTouchedPref.current && scopeRef.current === "host" && p !== undefined) {
         setPrefState(normalizePref(p, settings.followActiveByDefault));
       }
-      // Replay explicit choices after the saved map arrives, without overwriting other apps' pins.
-      let next = normalizePins(q);
-      for (const { appId, actionId, pinned } of changes) {
-        try { next = togglePinModel(next, appId, actionId, pinned); }
-        catch (e) { setNotice({ text: e instanceof Error ? e.message : String(e), kind: "err" }); }
-      }
-      pendingPinChanges.current = null;
-      pinsRef.current = next;
-      setPins(next);
-      if (changes.length) void store.savePins(next);
+      setPins(normalizePins(q));
     });
-    return () => { live = false; pendingPinChanges.current = null; };
+    return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store]);
 
@@ -214,21 +234,8 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   useEffect(() => source.start({
     command:setCommandLifecycle,
     snapshot: (s) => { setSnapshot(s); setLoaded(true); },
-    pairing: (p) => setPairing(p),
-    state: (c, e) => {
-      setConn(c);
-      setConnError(e);
-      if (c !== "unpaired") return; // A temporary disconnect keeps this pairing's typed draft.
-      linkVisit.current++;
-      setLoaded(false);
-      setSnapshot(emptySnapshot());
-      setDraft(null);
-      setFeedback({});
-      setNotice(null);
-      setCommandLifecycle("");
-      timers.current.forEach((t) => { clearTimeout(t); });
-      timers.current.clear();
-    },
+    pairing: (p) => setPairing(livePhones(p, Date.now())),
+    state: (c, e) => { setConn(c); setConnError(e); if (c === "unpaired") setLoaded(false); },
     slot: (s) => setSlot(s),
     settings: (s) => setRawSettings(s),
     visibility: (v) => setVisible(v),
@@ -240,7 +247,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     setNotice({ text, kind });
     const t = timers.current.get("notice");
     if (t) clearTimeout(t);
-    timers.current.set("notice", setTimeout(() => setNotice(null), 3500));
+    timers.current.set("notice", setTimeout(() => setNotice(null), noticeMs(text, kind)));
   }, []);
 
   useEffect(() => {
@@ -266,17 +273,15 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   }, [settings.hapticFeedback]);
 
   const send = useCallback(async (cmd: RemoteCommand, key?: string) => {
-    const visit = linkVisit.current;
     setCommandLifecycle("sending");
     mark(key, "run");
     const r: RemoteCommandResult = cmd.op === "invoke_action" && !actionProvided(snapshot, cmd.action)
-      ? { ok: false, error: { code: "not_found", message: `No installed app provides ${cmd.action} here.` } }
+      ? { ok: false, error: { code: "not_found", message: notHere(cmd.action, source.via === "mini") } }
       : await source.send(cmd, actionContext);
-    if (visit !== linkVisit.current || (!r.ok && r.error?.code === "stale_link")) return r;
     setCommandLifecycle(r.ok ? "completed" : "failed");
     if (r.ok) {
       mark(key, "ok");
-      if (r.status === "pending") say("Waiting for approval — it is in Needs You.", "info");
+      if (r.status === "pending") say("Waiting for approval. It is in Needs you.", "info");
     } else {
       mark(key, "err");
       say(r.error?.message ?? "That did not work.", "err");
@@ -325,13 +330,14 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
 
   const togglePin = useCallback((appId: string, actionId: string, pinned?: boolean) => {
     try {
-      const want = pinned ?? !(pinsRef.current[appId] ?? []).includes(actionId);
-      const next = togglePinModel(pinsRef.current, appId, actionId, want);
-      pinsRef.current = next;
+      const was = pinsRef.current, want = pinned ?? !was[appId]?.includes(actionId), next = togglePinModel(was, appId, actionId, want);
       setPins(next);
-      const pending = pendingPinChanges.current;
-      if (pending) pending.push({ appId, actionId, pinned: want });
-      else void store.savePins(next);
+      if (!store.changePins) { void store.savePins(next); return; }
+      const turn = ++pinPress.current;
+      void store.changePins((now) => togglePinModel(now, appId, actionId, want)).then((saved) => { if (pinPress.current === turn) setPins(saved); }, (e) => {
+        setPins(was);
+        say(e instanceof Error ? e.message : String(e), "err");
+      });
     } catch (e) {
       say(e instanceof Error ? e.message : String(e), "err");
     }
@@ -356,7 +362,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
 
   return {
     via: source.via, source, snapshot, loaded, commandLifecycle, conn, connError, pairing, pref, target, pins, layout, settings, slot, visible, feedback, notice,
-    sheet, setSheet, say, send, run, setPref, focusOn, setFollowSource, setRelayFollowHostApps, applyFocus, togglePin,
+    sheet, setSheet, sheetAgain, say, send, run, setPref, focusOn, setFollowSource, setRelayFollowHostApps, applyFocus, togglePin,
     isPinned: (appId, actionId) => (pins[appId] ?? []).includes(actionId),
     patchSnapshot: (fn) => setSnapshot((s) => fn(s)),
     haptic,

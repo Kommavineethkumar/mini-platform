@@ -63,7 +63,7 @@ fn valid_digest(digest: &str) -> bool {
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
-fn stored_plan(tx: &mut dyn Tx, publication: &Publication) -> MiniResult<Option<Plan>> {
+fn stored_plan(tx: &mut Tx<'_>, publication: &Publication) -> MiniResult<Option<Plan>> {
     let Some((digest, raw, shared_at)) = tx.service_pilot_plan(&publication.id)? else {
         return Ok(None);
     };
@@ -88,7 +88,7 @@ fn stored_plan(tx: &mut dyn Tx, publication: &Publication) -> MiniResult<Option<
     }))
 }
 
-fn still_current(tx: &mut dyn Tx, publication: &Publication, digest: &str) -> MiniResult<bool> {
+fn still_current(tx: &mut Tx<'_>, publication: &Publication, digest: &str) -> MiniResult<bool> {
     let Some(author) = tx.user_by_id(&publication.author_id)? else {
         return Ok(false);
     };
@@ -115,7 +115,7 @@ fn role(publication: &Publication, user: &User) -> &'static str {
 }
 
 fn view(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     publication: &Publication,
     plan: Plan,
@@ -153,14 +153,14 @@ fn view(
     }))
 }
 
-pub fn read(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn read(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let publication = readable_rehearsal(tx, user, id)?;
     let plan = stored_plan(tx, &publication)?.ok_or_else(plan_missing)?;
     let decisions = tx.service_pilot_plan_decisions(id)?;
     view(tx, user, &publication, plan, &decisions, false)
 }
 
-pub fn share(tx: &mut dyn Tx, user: &User, id: &str, input: ShareIn) -> MiniResult<Value> {
+pub fn share(tx: &mut Tx<'_>, user: &User, id: &str, input: ShareIn) -> MiniResult<Value> {
     let publication = readable_rehearsal(tx, user, id)?;
     if publication.author_id != user.id {
         return Err(missing());
@@ -205,7 +205,7 @@ pub fn share(tx: &mut dyn Tx, user: &User, id: &str, input: ShareIn) -> MiniResu
     )
 }
 
-pub fn decide(tx: &mut dyn Tx, user: &User, id: &str, input: DecideIn) -> MiniResult<Value> {
+pub fn decide(tx: &mut Tx<'_>, user: &User, id: &str, input: DecideIn) -> MiniResult<Value> {
     let publication = readable_rehearsal(tx, user, id)?;
     let plan = stored_plan(tx, &publication)?.ok_or_else(plan_missing)?;
     if plan.digest != input.plan_digest {

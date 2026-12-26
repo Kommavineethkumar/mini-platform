@@ -53,10 +53,11 @@ export async function lookupAbout(subject: AboutSubject, onKept?: ShowKept, sour
     // Each source's latest groups, joined in source order; settled when every source is.
     const groups = apps.map(() => [] as Parameters<ShowKept>[0]);
     const done = apps.map(() => false);
-    const show = () => onKept(groups.flat(), done.every(Boolean));
+    const misses = apps.map(() => [] as NonNullable<Parameters<ShowKept>[2]>);
+    const show = () => onKept(groups.flat(), done.every(Boolean), misses.flat());
     if (!apps.length) show();
     apps.forEach((s, i) => {
-      const mine: ShowKept = (g, settled) => { groups[i] = g; done[i] = settled; show(); };
+      const mine: ShowKept = (g, settled, missing = []) => { groups[i] = g; done[i] = settled; misses[i] = missing; show(); };
       void s.lookup(subject, mine).catch(() => mine(groups[i] ?? [], true));
     });
   }

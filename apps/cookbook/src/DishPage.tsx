@@ -1,0 +1,108 @@
+// One dish: what it needs, for as many people as asked, and how it is made.
+import { Button, ErrorNote, IconButton, LinkButton, NumberField, Skeleton, useDelayed } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { DishOut } from "./answers";
+import { call, copyText, type Desk, linesOf, words } from "./api";
+import { dishText, LIMITS, minutesText } from "./dish";
+import { Dots, More, Top, useEscape, Words } from "./parts";
+import { useCook } from "./unfinished";
+
+/** A web address without what every one begins with. */
+const shortLink = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+
+export function Ingredients({ dish }: { dish: DishOut }) {
+  return (
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+    <ul class="ingredients" role="list">
+      {dish.ingredients.map((i, n) => (i.heading ? <li key={`${n}`} class="ingredient-head"><h3><Words>{i.text}</Words></h3></li> : <li key={`${n}`}><Words>{i.text}</Words></li>))}
+    </ul>
+  );
+}
+
+/** What it takes and where it came from. `first`: what is said before that, on the same line. */
+export function About({ dish, first = "", copy }: { dish: DishOut; first?: string; copy: (text: string, done: string) => Promise<void> }) {
+  if (!first && !dish.minutes && !dish.tags.length && !dish.source) return null;
+  return (
+    <div class="about muted">
+      {(first || dish.minutes || dish.tags.length > 0) && <p><Dots text={[first, dish.minutes ? minutesText(dish.minutes) : "", dish.tags.join(", ")].filter(Boolean).join(" · ")} /></p>}
+      {dish.source && (
+        <p class="from"><span>From</span> <a href={dish.source} target="_blank" rel="noopener noreferrer" title={dish.source}>{shortLink(dish.source)}</a>
+          <IconButton icon="copy" size={14} label="Copy the link" onClick={() => void copy(dish.source ?? "", "Copied the link.")} /></p>
+      )}
+    </div>
+  );
+}
+
+/** Says for how many the amounts are now, once the person changed it: the list is another one without the focus moving. */
+export function NewAmounts({ servings }: { servings: number }) {
+  const [said, setSaid] = useState(""), was = useRef(servings);
+  useEffect(() => { if (was.current !== servings) setSaid(`Ingredients are for ${servings} now`); was.current = servings; }, [servings]);
+  return <p class="sr-only" role="status">{said}</p>;
+}
+
+// biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+export const Steps = ({ steps }: { steps: readonly string[] }) => <ol role="list" class="steps">{steps.map((s, i) => <li key={`${i}`}><Words>{s}</Words></li>)}</ol>;
+/** A dish as text to paste somewhere. */
+export const textOfDish = (dish: DishOut): string => dishText({ v: 1, id: dish.id, name: dish.name, serves: dish.servings, ingredients: linesOf(dish), steps: dish.steps, tags: [], at: 0, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.notes ? { notes: dish.notes } : {}), ...(dish.source ? { source: dish.source } : {}) });
+export const copying = (desk: Desk) => async (text: string, done: string): Promise<void> => { if (await copyText(text)) desk.tell(done); else desk.fail(new Error("This window could not copy it.")); };
+
+export function DishPage({ id, name, servings, stamp, when = "", desk, onBack }: { id: string; name: string; servings?: number; stamp: number; /** When it is planned, or was last. */ when?: string; desk: Desk; onBack: () => void }) {
+  const [dish, setDish] = useState<DishOut | null>(null), [error, setError] = useState("");
+  /** For how many the person asked, or null for as many as the dish is saved for. */
+  const [asked, setAsked] = useState<number | null>(servings ?? null);
+  const valid = asked !== null && Number.isInteger(asked) && asked >= 1 && asked <= LIMITS.serves ? asked : undefined;
+  const cook = useCook(id, desk.today);
+  useEscape(onBack);
+
+  useEffect(() => {
+    let live = true;
+    call("cookbook.dish.get.v1", { id, servings: valid }).then((r) => { if (live) { setDish(r.dish); setError(""); } }, (e: unknown) => { if (live) { setDish(null); setError(words(e)); } });
+    return () => { live = false; };
+  }, [id, valid, stamp]);
+
+  // Read in a moment as a rule: a skeleton for two frames would only flash inside the page that settles.
+  const slow = useDelayed(!dish);
+  if (!dish) {
+    return (
+      <>
+        <Top title={name || "Dish"} back={{ label: "All dishes", go: onBack }} />
+        {error ? <><ErrorNote error={error} /><div><Button onClick={onBack}>Go to your dishes</Button></div></> : slow && <div class="waiting"><Skeleton width="50%" height={16} /><Skeleton height={120} radius={8} /></div>}
+      </>
+    );
+  }
+  const other = dish.servings !== dish.serves, copy = copying(desk);
+  return (
+    <>
+      <Top title={dish.name} back={{ label: "All dishes", go: onBack }}>
+        {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => desk.cook(id, valid)}>{cook}</Button>}
+        <Button onClick={() => desk.planDish({ id, name: dish.name, serves: dish.servings })}>Plan</Button>
+        <More label="More" items={[
+          { label: "Add to shopping", icon: "plus", sub: other ? `For ${dish.servings}` : undefined, onSelect: () => void desk.shopFor(dish, valid) },
+          ...(desk.shareDish ? [{ label: "Share with the team", icon: "share" as const, onSelect: () => desk.shareDish?.(dish) }] : []),
+          { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(id) },
+          { label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) },
+          { label: "Export", icon: "download", onSelect: () => desk.takeOut({ id, name: dish.name }) },
+          { label: "Delete dish", icon: "trash", danger: true, onSelect: () => void desk.deleteDish(dish) },
+        ]} />
+      </Top>
+      <About dish={dish} first={when} copy={copy} />
+      <div class="dish">
+        <section class="dish-needs" aria-labelledby="needs">
+          <h2 id="needs">Ingredients</h2>
+          <div class="serves">
+            <NumberField label="Serves" value={asked ?? dish.serves} min={1} max={LIMITS.serves} steppers onInput={setAsked} />
+            {other && <LinkButton onClick={() => setAsked(null)}>{`Back to ${dish.serves}`}</LinkButton>}
+          </div>
+          <NewAmounts servings={dish.servings} />
+          {dish.ingredients.length > 0 ? <Ingredients dish={dish} /> : <p class="muted">None written down. <LinkButton size="inline" onClick={() => desk.editDish(id)}>Add them</LinkButton></p>}
+          {dish.unscaled && <p class="muted small">Lines with a number that could not be read stay as they were written.</p>}
+        </section>
+        <section class="dish-steps" aria-labelledby="steps">
+          <h2 id="steps">Steps</h2>
+          {dish.steps.length > 0 ? <Steps steps={dish.steps} /> : <p class="muted">None written down. <LinkButton size="inline" onClick={() => desk.editDish(id)}>Add them</LinkButton></p>}
+          {dish.notes && <div class="notes"><h2>Notes</h2><p dir="auto" class="words lines">{dish.notes}</p></div>}
+        </section>
+      </div>
+    </>
+  );
+}

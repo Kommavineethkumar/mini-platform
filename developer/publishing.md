@@ -25,7 +25,7 @@ Installing runs a **permission review** for every capability that is not granted
 ```text
 Capability Tour 0.1.0 by ? asks for:
   • Read and change files in ["${workspace}"] — Write a small file into your workspace folder
-  • Run programs on this Mac — Run echo to show how commands work
+  • Run programs on this computer — Run echo to show how commands work
   • Connect to ["127.0.0.1"] — Read Mini's own status page
   • Use your AI models — Ask your configured model a question
   • Run its own actions on a schedule while Mini is open — Run the counter on a timer
@@ -75,7 +75,7 @@ What happens next:
 | `not_a_zip`, `too_large` (50 MB), `too_large_unpacked` (200 MB), `too_many_files` (10,000), `unsafe_path`, `symlink`, `encrypted`, `bad_entry` | block | The archive cannot be trusted or unpacked |
 | `missing_manifest`, `invalid_manifest`, `missing_entry` | block | No valid manifest, or `entry` points at a file that is not there |
 | `invalid_org_settings` | block | Admins could not configure the app |
-| `net_fetch_wide` | warn | `net.fetch` may reach any host |
+| `net_fetch_wide` | warn | `net.fetch` may reach any host, or every site under an ending such as `*.com` or `*.co.uk` |
 | `sensitive_capability` | warn | `host.fs` read-write, `host.process`, `vault` or `portal.api` |
 | `native_code` | warn | The package contains binary or native files |
 | `icon_missing`, `icon_not_svg` | warn | The icon will not be shown |
@@ -98,7 +98,7 @@ Publish a higher `version`; the Library marks installed apps that have a newer a
 * **Name**: two words at most; what it is, not a slogan.
 * **Description**: one sentence saying what it does for the person, written like a button label would be.
 * **Category**: one of the catalog categories (`productivity`, `developer`, ...). Pick the nearest.
-* **Icon**: `icon.svg` on a 16-pixel grid, strokes only, `stroke="currentColor"` so it follows the theme. Test it on dark and light backgrounds.
+* **Icon**: `icon.svg` on a 16-pixel grid, strokes only, `stroke="currentColor"`: Mini draws it in white on a coloured tile of the app's own. An icon with its own colours is shown as it is; test that one on dark and light backgrounds.
 * **Reasons** for each capability, as above.
 * **`listing/listing.json`** (optional) carries what the Library shows before anyone installs: `summary`, `keywords`, `homepage`, `support`, `license`, `whatsNew` and `screenshots`. The packer and the host check it the same way.
 * **`needs`**: the programs on the person's computer your app runs, such as `"needs": ["python3", "npx"]`. List what you start through the `host.process` capability, so people find out before the install, not after the first failure. A name is lower case with no path (`python3`, not `/usr/bin/python3`), at most 8, none twice; a bad one fails the pack. The Library checks the person's computer when they go to install and says which are missing. It is information only: it never blocks the install, and the list changes nothing about what your app may do, so it still needs the capability.

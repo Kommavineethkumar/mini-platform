@@ -3,7 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { ChatPanel, type CanvasChat } from "../src/ChatPanel";
-import { encodeMentions } from "../src/chat";
+import { encodeMentions, upsert } from "../src/chat";
 import type { ChatMessage } from "@mini/types";
 
 const root = document.createElement("div");
@@ -56,6 +56,61 @@ it("keeps earlier Canvas chat reading position and does not mark an unseen teamm
   expect(chat.send).not.toHaveBeenCalled();
 });
 
+it.each(["peer behind pending tail", "pending tail removed"] as const)("shows only confirmed new teammate activity while reading earlier (%s)", async change => {
+  const peerMessage = (seq: number): ChatMessage => ({
+    id: `peer-${seq}`, seq, conversation: "fixture", from: "user:usr_reviewer",
+    body: `Teammate message ${seq}`, mentions: [], hops: 0, at: seq,
+  });
+  const older = [1, 2, 3, 4, 5].map(peerMessage);
+  const pending: ChatMessage = { pending: true, clientId: "mine-pending", conversation: "fixture", from: "user:usr_me", body: "My pending note", at: 10 };
+  const withPending = upsert(older, pending);
+  const markRead = vi.fn<(seq: number) => void>();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me", unread: 0,
+    send: vi.fn(async () => undefined), async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const paint = (items: ChatMessage[]) => render(<ChatPanel chat={{ ...chat, items, markRead: () => {
+    markRead(items.reduce((max, m) => m.pending ? max : Math.max(max, m.seq), 0));
+  } }} peers={[]} onClose={() => {}} />, root);
+  document.body.append(root);
+  await act(() => paint(withPending));
+  expect(markRead.mock.calls).toEqual([[5]]);
+  const list = root.querySelector<HTMLOListElement>('[role="log"] ol');
+  if (!list) throw new Error("Missing rendered conversation");
+  let top = 110;
+  Object.defineProperties(list, {
+    clientHeight: { get: () => 200 },
+    scrollHeight: { get: () => list.children.length * 100 },
+    scrollTop: { get: () => top, set: value => { top = Math.min(list.scrollHeight - 200, Math.max(0, value)); } },
+    scrollTo: { value: (o: ScrollToOptions) => { if (o.top !== undefined) list.scrollTop = o.top; } },
+  });
+  list.dispatchEvent(new Event("scroll"));
+  const cue = () => root.querySelector<HTMLButtonElement>(".chat-new");
+  expect(cue()).toBeNull();
+
+  const next = change === "peer behind pending tail" ? upsert(withPending, peerMessage(6)) : older;
+  await act(() => paint(next));
+  expect(list.scrollTop).toBe(110);
+  expect(markRead.mock.calls).toEqual([[5]]);
+  expect(chat.send).not.toHaveBeenCalled();
+  if (change === "pending tail removed") {
+    expect(cue(), "revealing an old known row is not a new message").toBeNull();
+    await act(() => paint(upsert(older, peerMessage(6))));
+  } else {
+    expect(list.lastElementChild?.textContent).toContain("My pending note");
+    expect(list.textContent).toContain("Teammate message 6");
+  }
+  const newest = cue();
+  expect(newest?.textContent?.trim()).toBe("New messages");
+  expect(list.scrollTop).toBe(110);
+  expect(markRead.mock.calls).toEqual([[5]]);
+  await act(() => newest?.click());
+  expect(markRead.mock.calls).toEqual([[5], [6]]);
+  expect(cue()).toBeNull();
+  expect(chat.send).not.toHaveBeenCalled();
+});
+
 // BoardView folds the shell's parked state into readingVisible: a parked pane keeps a visible document.
 it("does not mark Canvas chat read while the reading view is not shown, and marks it once when shown again", async () => {
   const messages = (n: number): ChatMessage[] => Array.from({ length: n }, (_, i) => ({
@@ -84,6 +139,66 @@ it("does not mark Canvas chat read while the reading view is not shown, and mark
   await act(() => paint(6, true));
   expect(markRead.mock.calls, "shown again while following the latest message: read once").toEqual([[5], [6]]);
 });
+
+it.each(["same chat", "different chat", "old messages", "my own message"] as const)(
+  "keeps the earlier reader's exact new teammate cue after parking: %s", async (change) => {
+    const message = (seq: number, from: "user:usr_me" | "user:usr_reviewer" = "user:usr_reviewer"): ChatMessage => ({
+      id: `peer-${seq}`, seq, conversation: "fixture", from,
+      body: `Teammate message ${seq}`, mentions: [], hops: 0, at: seq,
+    });
+    const initial = [1, 2, 3, 4, 5].map(seq => message(seq));
+    const markRead = vi.fn<(seq: number) => void>();
+    const chat: CanvasChat = {
+      identity: "fixture", status: "ready", error: null, conversation: null, canWrite: false,
+      items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me",
+      unread: 0, send: vi.fn(async () => undefined), async readSendReceipt() { return undefined; }, markRead() {},
+    };
+    const paint = (items: ChatMessage[], shown: boolean, identity = chat.identity) => render(
+      <ChatPanel chat={{ ...chat, identity, items, markRead: () => markRead(items.length) }} peers={[]}
+        readingVisible={shown} onClose={() => {}} />,
+      root,
+    );
+    document.body.append(root);
+    await act(() => paint(initial, true));
+    const list = root.querySelector<HTMLOListElement>('[role="log"] ol');
+    if (!list) throw new Error("Missing rendered conversation");
+    let top = 110;
+    Object.defineProperties(list, {
+      clientHeight: { get: () => 200 },
+      scrollHeight: { get: () => list.children.length * 100 },
+      scrollTop: { get: () => top, set: value => { top = Math.min(list.scrollHeight - 200, Math.max(0, value)); } },
+      scrollTo: { value: (o: ScrollToOptions) => { if (o.top !== undefined) list.scrollTop = o.top; } },
+    });
+    list.dispatchEvent(new Event("scroll"));
+    await act(() => paint(initial, false));
+    const newest = (seq: number): ChatMessage => change === "my own message"
+      ? message(seq, "user:usr_me")
+      : message(seq);
+    const updated = change === "old messages" ? [...initial] : [...initial, newest(6), newest(7)];
+    const identity = change === "different chat" ? "other fixture" : chat.identity;
+    await act(() => paint(updated, false, identity));
+    const cue = () => root.querySelector<HTMLButtonElement>(".chat-new");
+    expect(cue()).toBeNull();
+    expect(markRead.mock.calls).toEqual([[5]]);
+    await act(() => paint(updated, true, identity));
+    if (change === "same chat") {
+      expect(cue()?.textContent?.trim()).toBe("New messages");
+      expect(list.scrollTop).toBe(110);
+      expect(markRead.mock.calls).toEqual([[5]]);
+      await act(() => cue()?.click());
+      expect(markRead.mock.calls).toEqual([[5], [7]]);
+      expect(list.scrollTop).toBe(list.scrollHeight - list.clientHeight);
+      expect(cue()).toBeNull();
+    } else {
+      expect(cue()).toBeNull();
+      if (change !== "different chat") {
+        expect(list.scrollTop).toBe(110);
+        expect(markRead.mock.calls).toEqual([[5]]);
+      }
+    }
+    expect(chat.send).not.toHaveBeenCalled();
+  },
+);
 
 it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas composer after %s before repaint", async (edit) => {
   const send = vi.fn(async () => undefined);
@@ -546,6 +661,47 @@ it.each(["Tab", "Enter"])("leaves Shift+%s to the browser while Canvas mentions 
   expect(send).toHaveBeenCalledExactlyOnceWith("Second ask @{user:usr_tester}", undefined);
 });
 
+it("leaves modified vertical arrows to the Canvas Chat text field without choosing a teammate", async () => {
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: { "user:usr_rhea": "Rhea", "user:usr_rita": "Rita" }, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  if (!field) throw new Error("Missing chat composer");
+  const draft = "Earlier line.\nReady for @R";
+  field.focus();
+  await act(() => {
+    field.value = draft;
+    field.setSelectionRange(draft.length, draft.length);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const selected = () => root.querySelector('[role="option"][aria-selected="true"]')?.textContent;
+  expect(selected()).toBe("Rhea");
+  const press = async (key: string, modifiers: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers });
+    await act(() => { field.dispatchEvent(event); });
+    return event;
+  };
+  for (const modifiers of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+    for (const arrow of ["ArrowUp", "ArrowDown"]) {
+      expect((await press(arrow, modifiers)).defaultPrevented).toBe(false);
+      expect(selected()).toBe("Rhea");
+    }
+  }
+  expect(field.value).toBe(draft);
+  expect(document.activeElement).toBe(field);
+  expect((await press("ArrowDown")).defaultPrevented).toBe(true);
+  expect(selected()).toBe("Rita");
+  expect((await press("Enter")).defaultPrevented).toBe(true);
+  expect(field.value).toBe("Earlier line.\nReady for @Rita ");
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("keeps Canvas room chat open when Escape repeats after dismissing mentions", async () => {
   const send = vi.fn(async () => undefined);
   const close = vi.fn();
@@ -702,3 +858,53 @@ it.each(["reordered", "removed with remaining suggestions", "removed with no sug
     expect(send).not.toHaveBeenCalled();
   }
 );
+
+it.each(["retry control", "outside control"] as const)("keeps Canvas draft retry focus owned by the %s without sending", async owner => {
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me",
+    unread: 0, send, async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const saved = { v: 1 as const, id: "retry-fixture", text: "Private draft still unsent", picked: [] };
+  let release!: (value: typeof saved) => void;
+  const pending = new Promise<typeof saved>(resolve => { release = resolve; });
+  const read = vi.fn()
+    .mockRejectedValueOnce(new Error("Draft unavailable"))
+    .mockResolvedValueOnce(undefined)
+    .mockReturnValueOnce(pending);
+  const set = vi.fn(async () => undefined), remove = vi.fn(async () => undefined);
+  const exchange = vi.fn(async () => true);
+  const kv: import("@mini/sdk").Kv = { get: read, set, delete: remove, compareExchange: exchange, list: async () => [] };
+  document.body.append(root);
+  await act(() => render(<>
+    <input aria-label="Outside control" />
+    <ChatPanel chat={chat} peers={[]} onClose={() => {}}
+      draftStorage={{ kv, key: "draft", workspace: "fixture-workspace" }} />
+  </>, root));
+  const retry = await vi.waitFor(() => {
+    const button = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Retry reading draft");
+    if (!button) throw new Error("Missing Canvas draft retry button");
+    return button;
+  });
+  const outside = root.querySelector<HTMLInputElement>('[aria-label="Outside control"]');
+  const title = root.querySelector<HTMLElement>('[role="heading"][aria-level="2"]');
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  if (!outside || !title || !field) throw new Error("Missing Canvas chat recovery controls");
+  (owner === "retry control" ? retry : outside).focus();
+  await act(() => retry.click());
+  expect(retry.isConnected).toBe(false);
+  expect(field.disabled).toBe(true);
+  expect(document.activeElement).toBe(owner === "retry control" ? title : outside);
+
+  outside.focus();
+  await act(() => release(saved));
+  await vi.waitFor(() => expect(field.value).toBe(saved.text));
+  expect(document.activeElement).toBe(outside);
+  expect(field.disabled).toBe(false);
+  expect(read.mock.calls).toEqual([["draft:sending", "fixture-workspace"], ["draft:sending", "fixture-workspace"], ["draft", "fixture-workspace"]]);
+  expect(send).not.toHaveBeenCalled();
+  expect(set).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+  expect(exchange).not.toHaveBeenCalled();
+});

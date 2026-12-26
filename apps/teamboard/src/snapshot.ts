@@ -1,5 +1,7 @@
 // Sharing the board as it is on screen: the payload for `POST /orgs/{org}/snapshots` (docs/PORTAL_API.md § Shared snapshots). Pure.
 import { explain } from "./core";
+import { dueWords } from "./dueAhead";
+import type { DueOn } from "./dueAhead";
 import type { Board, Filter, Milestone, Task } from "./core";
 import type { KindFilter } from "./decisions";
 import { QUICK_FILTERS } from "./triage";
@@ -15,6 +17,16 @@ export interface SnapshotFilter {
   quick: Quick[];
   field: { name: string; value: string } | null;
   kind?: Exclude<KindFilter, "all">;
+  /** Gone quiet (Labs) is on: started cards with no change for this many days. */
+  quiet?: number;
+  /** Since you last looked (Labs) is on: tasks that changed since the sharer's last visit. */
+  since?: true;
+  /** Following is on: the tasks the sharer follows. */
+  following?: true;
+  /** Requests is on: the tasks that came from a request form. */
+  requests?: true;
+  /** A day pressed on Due dates ahead (Labs): that day, or "past" for tasks past their date. */
+  due?: DueOn;
   milestone?: "none" | Pick<Milestone, "id" | "title">;
 }
 export interface SnapshotInput {
@@ -46,6 +58,11 @@ export function describeFilter(f: SnapshotFilter): string {
   if (f.milestone === "none") parts.push("No milestone");
   else if (f.milestone) parts.push(`Milestone: ${f.milestone.title}`);
   for (const q of QUICK_FILTERS) if (f.quick.includes(q.id)) parts.push(q.label);
+  if (f.quiet) parts.push(`Gone quiet for ${f.quiet} days`);
+  if (f.since) parts.push("Changed since the last visit");
+  if (f.following) parts.push("Followed by the sharer");
+  if (f.requests) parts.push("Asked for with a form");
+  if (f.due) parts.push(dueWords(f.due));
   if (f.field?.value) parts.push(`${f.field.name}: ${f.field.value}`);
   if (f.query.trim()) parts.push(`“${f.query.trim()}”`);
   return parts.join(", ");
@@ -84,6 +101,11 @@ export function buildSnapshot(i: SnapshotInput): SnapshotRequest {
     filter: {
       who: i.filter.who, query: i.filter.query.trim(), quick: i.filter.quick, field: i.filter.field?.value ? i.filter.field : null,
       ...(i.filter.kind ? { kind: i.filter.kind } : {}),
+      ...(i.filter.quiet ? { quiet: i.filter.quiet } : {}),
+      ...(i.filter.since ? { since: true } : {}),
+      ...(i.filter.following ? { following: true } : {}),
+      ...(i.filter.requests ? { requests: true } : {}),
+      ...(i.filter.due ? { due: i.filter.due } : {}),
       ...(i.filter.milestone ? { milestone: i.filter.milestone } : {}),
     },
     counts: { shown: i.shown.length, total: i.total },
@@ -104,7 +126,7 @@ export function buildSnapshot(i: SnapshotInput): SnapshotRequest {
 /** The `body.tasks[n].notes` paths of a `400 secret_detected`, or null when the error is something else. */
 export function secretPaths(e: unknown): string[] | null {
   const d = (e as { detail?: { reason?: string; paths?: unknown } } | null)?.detail;
-  if (!d || d.reason !== "secret_detected") return null;
+  if (d?.reason !== "secret_detected") return null;
   return Array.isArray(d.paths) ? d.paths.map(String) : [];
 }
 

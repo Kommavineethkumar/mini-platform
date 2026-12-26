@@ -4,7 +4,8 @@
 // command leaves the presentation before it does anything else.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, reducedMotion } from "@mini/kit";
+import { Button, reducedMotion, useKeepAllClear } from "@mini/kit";
+import { mini } from "@mini/sdk";
 
 export interface PresentationProps {
   page: number;
@@ -60,6 +61,8 @@ export function Presentation({ page, pages, onGo, onExit, children }: Presentati
   const pokeRef = useRef(poke);
   pokeRef.current = poke;
 
+  // The whole view is the show: a widget the person keeps on screen goes away until it ends (docs/CONTRACT.md § 5).
+  useKeepAllClear(() => mini.ui);
   useEffect(() => {
     const el = root.current!;
     const bar = controls.current!;

@@ -12,6 +12,7 @@ import { plainWords, switchedOff, touchAreas, type TouchLine } from "../common/t
 import { api, type InstallReview } from "../../api/client";
 import { InstallFlow } from "../library/InstallFlow";
 import { labTouch, resetLabsForTest } from "../../state/labs";
+import { hereWords } from "../common/hereWords";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); resetLabsForTest(); });
@@ -36,7 +37,7 @@ describe("plainWords", () => {
   it("says what the app could do with each lit tile, in map order, and nothing for off or dim tiles", () => {
     const l = plainWords(areas, "review", "Terminal Buddy");
     expect(l.map((x) => x.id)).toEqual(["storage.kv", "host.pty", "net.fetch", "model", "vault"]);
-    expect(l.find((x) => x.id === "host.pty")).toMatchObject({ text: "Terminal Buddy could open terminal sessions on this Mac.", reason: "Run your build.", notes: ["Sensitive"], amber: true });
+    expect(l.find((x) => x.id === "host.pty")).toMatchObject({ text: "Terminal Buddy could open terminal sessions on this computer.", reason: "Run your build.", notes: ["Sensitive"], amber: true });
     expect(l.find((x) => x.id === "net.fetch")?.text).toBe("Terminal Buddy could send and receive data with api.example.com.");
     expect(l.find((x) => x.id === "storage.kv")?.notes).toEqual(["Automatic"]);
     expect(l.find((x) => x.id === "vault")).toMatchObject({ isNew: true, notes: ["Sensitive", "New in this update", "Asks you each time"] });
@@ -47,7 +48,7 @@ describe("plainWords", () => {
     expect(m.reason).toBeUndefined();
   });
   it("says can for an installed app, and marks access an update widens", () => {
-    expect(plainWords(areas, "installed", "Notes")[1]?.text).toBe("Notes can open terminal sessions on this Mac.");
+    expect(plainWords(areas, "installed", "Notes")[1]?.text).toBe("Notes can open terminal sessions on this computer.");
     const wider = plainWords(touchAreas([{ id: "net.fetch", on: true, isNew: true, change: "wider" }]), "review");
     expect(wider[0]?.notes).toEqual(["Sensitive", "Reaches further in this update"]);
   });
@@ -64,12 +65,12 @@ describe("In plain words, beside the map", () => {
     expect(list.querySelector(".cmap-says-h")?.textContent).toBe("In plain words");
     expect(list.getAttribute("aria-labelledby")).toBe(list.querySelector(".cmap-says-h")?.id);
     expect(list.querySelectorAll("[data-says]").length).toBe(5);
-    expect(line("host.pty").textContent).toBe("Terminal Buddy could open terminal sessions on this Mac.Its reason: Run your build.Sensitive");
+    expect(line("host.pty").textContent).toBe(hereWords("Terminal Buddy could open terminal sessions on this computer.Its reason: Run your build.Sensitive"));
     expect(line("vault").querySelector(".cmap-dot")?.hasAttribute("data-new")).toBe(true);
     expect(line("host.pty").querySelector(".cmap-dot")?.hasAttribute("data-amber")).toBe(true);
     expect(list.querySelector("[data-says-off]")?.textContent).toBe("Switched off: Git. It won't get this.");
     // The tiles still carry their own sentence for screen readers and hover.
-    expect(tile("host.pty").textContent).toBe("TerminalOpen terminal sessions on this Mac. Sensitive. Why: Run your build.");
+    expect(tile("host.pty").textContent).toBe(hereWords("TerminalOpen terminal sessions on this computer. Sensitive. Why: Run your build."));
   });
 
   it("follows the review: a tile switched off leaves the list", () => {
@@ -124,7 +125,7 @@ describe("In plain words, beside the map", () => {
 
   it("says can on an installed app's page", () => {
     mount({ lines: [{ id: "host.pty", on: true }], onRevoke: () => {}, appName: "Terminal Buddy" });
-    expect(line("host.pty").textContent).toContain("Terminal Buddy can open terminal sessions on this Mac.");
+    expect(line("host.pty").textContent).toContain(hereWords("Terminal Buddy can open terminal sessions on this computer."));
     expect(says()?.querySelector("[data-says-off]")).toBeNull();
   });
 });
@@ -157,7 +158,7 @@ describe("in the install review", () => {
     await act(async () => { cont.click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const at = (id: string) => document.body.querySelector<HTMLElement>(`[data-says="${id}"]`);
-    expect(at("host.pty")?.textContent).toContain("Terminal Buddy could open terminal sessions on this Mac.");
+    expect(at("host.pty")?.textContent).toContain(hereWords("Terminal Buddy could open terminal sessions on this computer."));
     expect(at("host.pty")?.textContent).toContain("Its reason: Run your build.");
     act(() => document.body.querySelector<HTMLButtonElement>('.cmap-tile[data-cap="host.pty"]')!.click());
     expect(at("host.pty")).toBeNull();

@@ -23,6 +23,7 @@ import { computed, effect, signal } from "@preact/signals";
 import type { GlassPanelReport } from "./bridgeMsg";
 import { effectiveLook, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, liquidBlocked, setGlassSupported, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
 import { probeGlassMachine, setLowPowerMode } from "./glassCapability";
+import { painted } from "./painted";
 import { chromeRatio, foggedAlpha, hostility, parseBackdrop, regionTone, withTint, type Backdrop, type Size } from "./glassFog";
 import { isDesktop, postDesktop } from "./occlusion";
 import { sameRect, shellZoom, toWindowRect, type Rect } from "../frame/rect";
@@ -240,7 +241,7 @@ export function parseCssRgb(css: string): Rgb | null {
 export function wallpaperPath(p: string | null): string | null {
   if (typeof p !== "string" || !p.startsWith("/") || new TextEncoder().encode(p).length > MAX_PATH) return null;
   // eslint-disable-next-line no-control-regex
-  return /[\u0000-\u001f\u007f-\u009f]/.test(p) ? null : p;
+  return /\p{Cc}/u.test(p) ? null : p;
 }
 
 const clampTo = (n: number, max: number) => (Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0);
@@ -432,17 +433,6 @@ function remeasureShell(zoom: number, restyle = false): Measured[] | null {
 }
 
 /**
- * False for an element that is laid out but draws nothing: hidden, or under an ancestor at opacity 0. The Island app's
- * frame is laid out that way while it measures itself (IslandHost's probe box), and glass under it would be a panel
- * with nothing on it.
- */
-function painted(el: Element): boolean {
-  if (getComputedStyle(el).visibility === "hidden") return false;
-  for (let n: Element | null = el; n; n = n.parentElement) if (getComputedStyle(n).opacity === "0") return false;
-  return true;
-}
-
-/**
  * Every app frame's panels, placed in the window. A frame that is hidden, detached or not painted contributes none.
  * `scrolled`: only a scroll happened since the last call, so a frame's painted check (a style read up its ancestors) is
  * reused rather than read again.
@@ -576,7 +566,7 @@ function request(pass: number) {
 /** Every field the desktop is told about, compared one by one: cheaper than serialising both lists. */
 const sameSize = (a: Size | null, b: Size | null) => a === b || (!!a && !!b && a.w === b.w && a.h === b.h);
 function sameRects(a: readonly Rect[], b: readonly Rect[]): boolean {
-  return a.length === b.length && a.every((r, i) => sameRect(r, b[i]!));
+  return a.length === b.length && a.every((r, i) => sameRect(r, b[i]));
 }
 function sameMeasured(a: readonly Measured[], b: readonly Measured[]): boolean {
   if (a.length !== b.length) return false;

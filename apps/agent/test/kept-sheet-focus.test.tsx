@@ -40,18 +40,18 @@ describe("the Memory sheet opened at a note", () => {
 
   it("shows the tab that lists the note and marks its row", async () => {
     await act(() => render(ui("m_task"), root));
-    expect(selected()).toBe("Episodes · 1");
+    expect(selected()).toBe("Past tasks · 1");
     expect(marked()).toEqual(["Drafted the release notes"]);
     expect(root.querySelector(".mem-item.focus")?.getAttribute("aria-current")).toBe("true");
   });
 
-  it("an Items note opens on Items; no focus, or an id it does not have, marks nothing", async () => {
+  it("a kept note opens on Notes; no focus, or an id it does not have, marks nothing", async () => {
     await act(() => render(ui("m_how"), root));
-    expect(selected()).toBe("Items · 2");
+    expect(selected()).toBe("Notes · 2");
     expect(marked()).toEqual(["Month-end: export the CSV first"]);
     render(null, root);
     await act(() => render(ui("m_nope"), root));
-    expect(selected()).toBe("Items · 2");
+    expect(selected()).toBe("Notes · 2");
     expect(marked()).toEqual([]);
   });
 });

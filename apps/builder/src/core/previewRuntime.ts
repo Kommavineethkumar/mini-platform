@@ -78,19 +78,19 @@ export function createPreviewRuntime(cfg: PreviewConfig, env: PreviewEnv, execut
   async function cap(id: string, op: string, a?: any): Promise<any> {
     a = a || {};
     if (cfg.caps.indexOf(id) < 0) {
-      note("denied", id + "." + op);
-      throw mkErr("capability_not_declared", "This app did not ask for " + id + ". Add it under Permissions.");
+      note("denied", `${id}.${op}`);
+      throw mkErr("capability_not_declared", `This app did not ask for ${id}. Add it under Permissions.`);
     }
     switch (id) {
       case "storage.kv":
-        note("cap", "storage.kv." + op, a.key);
+        note("cap", `storage.kv.${op}`, a.key);
         if (op === "get") return { value: kvStore.has(a.key) ? kvStore.get(a.key) : null };
         if (op === "set") { kvStore.set(a.key, JSON.parse(JSON.stringify(a.value === undefined ? null : a.value))); return {}; }
         if (op === "delete") { kvStore.delete(a.key); return {}; }
         if (op === "list") return { keys: [...kvStore.keys()].filter((k) => k.startsWith(a.prefix || "")) };
         break;
       case "host.fs":
-        note("cap", "host.fs." + op, a.path);
+        note("cap", `host.fs.${op}`, a.path);
         if (op === "read") { if (!fsStore.has(relPath(a.path))) throw mkErr("not_found", "No such file."); return { content: fsStore.get(relPath(a.path)) }; }
         if (op === "list") return { entries: [...fsStore.keys()].map((name) => ({ name, kind: "file", size: fsStore.get(name)!.length, mtime: 0 })) };
         if (op === "stat") { if (!fsStore.has(relPath(a.path))) throw mkErr("not_found", "No such file."); return { kind: "file", size: fsStore.get(relPath(a.path))!.length, mtime: 0 }; }
@@ -100,40 +100,40 @@ export function createPreviewRuntime(cfg: PreviewConfig, env: PreviewEnv, execut
         if (op === "remove") { fsStore.delete(relPath(a.path)); return {}; }
         break;
       case "net.fetch":
-        note("cap", "net.fetch." + op, a.url);
+        note("cap", `net.fetch.${op}`, a.url);
         if (!hostOk(String(a.url))) throw mkErr("forbidden", "That host is not on the list this app may reach.");
         return cfg.endpointUp ? { status: 200, headers: {}, body: "ok" } : { status: 503, headers: {}, body: "unavailable" };
       case "notify":
-        note("cap", "notify." + op, a.text);
+        note("cap", `notify.${op}`, a.text);
         post({ type: "toast", text: String(a.text ?? "") });
         return {};
       case "schedule":
-        note("cap", "schedule." + op, a.id);
+        note("cap", `schedule.${op}`, a.id);
         if (op === "set") { schedules.set(String(a.id), a); return {}; }
         if (op === "delete") { schedules.delete(String(a.id)); return {}; }
         if (op === "list") return { schedules: [...schedules.entries()].map(([id, s]) => ({ id, describe: String(s.every || s.daily || "scheduled"), nextAt: null })) };
         break;
       default:
-        note("cap", id + "." + op, a);
+        note("cap", `${id}.${op}`, a);
         return {};
     }
-    throw mkErr("not_found", id + " has no operation " + op + ".");
+    throw mkErr("not_found", `${id} has no operation ${op}.`);
   }
 
   async function run(action: string, input: unknown, from?: string): Promise<unknown> {
-    if (cfg.externalActions?.includes(action)) { note("ui", "Simulated connected action: " + action, input); return {sample:true,message:"Simulated data. Installed Mini will call the connected app."}; }
+    if (cfg.externalActions?.includes(action)) { note("ui", `Simulated connected action: ${action}`, input); return {sample:true,message:"Simulated data. Installed Mini will call the connected app."}; }
     const kind = cfg.handlers[action];
-    if (!kind) throw mkErr("not_found", "This app has no action " + action + ".");
+    if (!kind) throw mkErr("not_found", `This app has no action ${action}.`);
     post({ type: "action", action, from: from || "preview", input });
     try {
       let out: unknown;
       if (kind === "ui") {
         const h = uiHandlers.get(action);
-        if (!h) throw mkErr("not_found", "The view does not handle " + action + " yet. Open the main view first.");
+        if (!h) throw mkErr("not_found", `The view does not handle ${action} yet. Open the main view first.`);
         out = await h(input, { actor: { kind: "user" }, context: cfg.context, policy: {} });
       } else {
         const fn = workerTable?.[action];
-        if (typeof fn !== "function") throw mkErr("not_found", "The worker has no handler for " + action + ".");
+        if (typeof fn !== "function") throw mkErr("not_found", `The worker has no handler for ${action}.`);
         const ctx = {
           actor: { kind: "user" }, context: cfg.context, settings: {}, cap,
           invoke: (a: string, i: unknown) => run(a, i, "worker"),
@@ -206,7 +206,7 @@ export function createPreviewRuntime(cfg: PreviewConfig, env: PreviewEnv, execut
       .replace(/^[ \t]*import\s*["'][^"']+["'];?/gm, "")
       .replace(/\bexport\s+default\s+/, "const __default = ")
       .replace(/^[ \t]*export\s+/gm, "");
-  const exec = (code: string, ret: string) => execute(strip(code) + "\n;return " + ret + ";", scope);
+  const exec = (code: string, ret: string) => execute(`${strip(code)}\n;return ${ret};`, scope);
   const explain = (where: string, e: any) => {
     const m = String((e && e.message) || e);
     const hint = e instanceof SyntaxError ? " The preview runs plain JavaScript: take type annotations out of the preview copy, or check it in your build." : "";

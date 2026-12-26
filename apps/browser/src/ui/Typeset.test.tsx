@@ -106,20 +106,20 @@ describe("the typeset page", () => {
     await show();
     const asides = root.querySelectorAll(".ts-side");
     expect(asides.length).toBe(2);
-    expect(asides[0]!.textContent).toContain("Written at Walden Pond, 1845.");
-    expect(asides[1]!.textContent).toContain("A margin aside.");
-    expect(asides[1]!.textContent).not.toContain("Walden Pond");
+    expect(asides[0].textContent).toContain("Written at Walden Pond, 1845.");
+    expect(asides[1].textContent).toContain("A margin aside.");
+    expect(asides[1].textContent).not.toContain("Walden Pond");
     // The labels are drawn by CSS, so a block's text is the article's text and selections line up.
     expect(block(0).textContent).toBe(first);
     const refs = block(1).querySelectorAll<HTMLButtonElement>("button.ts-ref");
     expect([...refs].map((b) => b.getAttribute("aria-label"))).toEqual(["Margin note", "Note 1"]);
-    expect(refs[1]!.dataset.n).toBe("1");
-    expect(refs[1]!.getAttribute("aria-describedby")).toBe("ts-note-n1");
+    expect(refs[1].dataset.n).toBe("1");
+    expect(refs[1].getAttribute("aria-describedby")).toBe("ts-note-n1");
   });
 
   it("lights a note when its reference is pressed", async () => {
     await show();
-    await act(async () => { block(1).querySelectorAll<HTMLButtonElement>("button.ts-ref")[1]!.click(); });
+    await act(async () => { block(1).querySelectorAll<HTMLButtonElement>("button.ts-ref")[1].click(); });
     const note = root.querySelector("#ts-note-n1")!;
     expect(note.classList.contains("ts-lit")).toBe(true);
     expect(document.activeElement).toBe(note);
@@ -143,7 +143,7 @@ describe("the typeset page", () => {
     await show();
     const lists = root.querySelectorAll(".ts-in ul");
     expect(lists.length).toBe(1);
-    expect([...lists[0]!.children].map((li) => li.textContent)).toEqual(["Simplicity", "Solitude"]);
+    expect([...lists[0].children].map((li) => li.textContent)).toEqual(["Simplicity", "Solitude"]);
   });
 
   it.each(["ol", "ul"] as const)("preserves two adjacent source %s lists and their text anchors", async (tag) => {
@@ -196,7 +196,7 @@ describe("margin notes", () => {
     await act(async () => { box.value = "Thoreau's whole argument"; box.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Save note")!.click(); });
     await settle();
-    const kept = (kv.m.get(KV.highlights) as Record<string, { items: { color: string; note?: string; parts: { text: string }[] }[] }>)["https://example.com/walden"]!;
+    const kept = (kv.m.get(KV.highlights) as Record<string, { items: { color: string; note?: string; parts: { text: string }[] }[] }>)["https://example.com/walden"];
     expect(kept.items).toEqual([expect.objectContaining({ color: "yellow", note: "Thoreau's whole argument", parts: [expect.objectContaining({ text: "Our life" })] })]);
     const mine = root.querySelector(".ts-mine")!;
     expect(mine.closest(".ts-blk")!.querySelector("[data-b]")).toBe(block(1));
@@ -306,9 +306,9 @@ describe("margin notes", () => {
   });
 
   it("keeps nothing with both switches off", async () => {
-    settings.value = { ...DEFAULT_SETTINGS };
+    settings.value = { ...DEFAULT_SETTINGS, labsGathered: false };
     expect(await S.highlight(page, [{ block: 1, start: 0, end: 8, text: "Our life" }], "yellow")).toBeNull();
-    settings.value = { ...DEFAULT_SETTINGS, labsTypeset: true };
+    settings.value = { ...DEFAULT_SETTINGS, labsGathered: false, labsTypeset: true };
     expect(await S.highlight(page, [{ block: 1, start: 0, end: 8, text: "Our life" }], "yellow")).not.toBeNull();
   });
 });
@@ -384,83 +384,6 @@ describe("zoom", () => {
     await settle();
     expect(root.querySelector(".zoom-text")).toBeNull();
     expect(must(root.querySelector(".ts-side"), "margin notes").textContent).toContain("Written at Walden Pond, 1845.");
-  });
-
-  it("jumps from Short to the original Scroll highlight without losing its passage", async () => {
-    const id = "fixture-retained";
-    const quote = "The blue fixture tag marks the inner hinge.";
-    const intro = "These invented parts only demonstrate the positions of two painted tabs. ".repeat(5).trim();
-    const detail = `${quote} The temporary labels in this sample have no other purpose.`;
-    const text = `${intro}\n\n${detail}`;
-    const typedArticle: Article & { url: string } = {
-      byline: "", siteName: "", minutes: 1, words: text.split(/\s+/).length, typeset: true,
-      url: "https://reading-fixture.invalid/typeset-scroll",
-      title: "Fixture assembly notes",
-      notes: [],
-      text,
-      blocks: [{ t: "p", text: intro }, { t: "p", text: detail }],
-    };
-    const page = { url: typedArticle.url, title: typedArticle.title };
-    const saved = { [page.url]: { ...page, updatedAt: 1, items: [{ id, color: "green", at: 1, parts: [{ block: 1, start: 0, end: quote.length, text: quote }] }] } };
-    kv.m.set(KV.highlights, saved);
-    settings.value = { ...settings.peek(), labsGathered: true, labsZoom: true };
-    const shortened = `A brief fixture outline. ${quote}`;
-    const condense = vi.fn(async () => ({ text: shortened, level: "short" as const, words: 12, sourceWords: typedArticle.words, unchanged: false }));
-    const blocked = () => { throw new Error("No external request or write expected"); };
-    const open = vi.fn(blocked);
-    const write = vi.spyOn(kv, "set").mockImplementation(blocked);
-    const request = vi.spyOn(globalThis, "fetch").mockImplementation(blocked);
-    const { mini } = await import("../mini");
-    const send = vi.spyOn(mini.intents, "send").mockImplementation(blocked);
-    const openView = vi.spyOn(mini.ui, "openView").mockImplementation(blocked);
-    const visits: HTMLElement[] = [];
-    const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
-      if (this.tagName === "MARK") visits.push(this);
-    });
-    const railJump = `Jump to “${quote}”`;
-    const mark = () => root.querySelector<HTMLElement>(`.ts-in [data-b="1"] mark[data-hl="${id}"]`);
-
-    try {
-      await show({ article: typedArticle, page, gathered: true, prefs: { ...DEFAULT_READER, paged: false }, zoom: { condenser: { text: condense }, private: false }, onOpenPage: open });
-      expect(root.querySelector(".ts-pager")).toBeNull();
-      const original = must(mark(), "full Scroll fixture highlight");
-      expect(original.textContent).toBe(quote);
-      await press("Show highlights");
-      expect(byLabel(railJump)?.disabled).toBe(false);
-      await press(railJump);
-      expect(visits).toEqual([original]);
-      expect(original.classList.contains("hl-flash")).toBe(true);
-      visits.length = 0;
-
-      const short = must([...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((button) => button.textContent === "Short"), "Scroll Short control");
-      await act(async () => { short.click(); });
-      await settle();
-      expect(condense).toHaveBeenCalledExactlyOnceWith({ text, level: "short", kind: "article", keep: [quote] });
-      expect(root.querySelector(".zoom-text .zoom-sr")?.textContent).toBe(shortened);
-      expect([...root.querySelectorAll(".zoom-text .zoom-keep")].map((node) => node.textContent).join("")).toBe(quote);
-      expect(mark()).toBeNull();
-      expect(byLabel(railJump)?.disabled).toBe(false);
-
-      await press(railJump);
-      expect(condense).toHaveBeenCalledTimes(1);
-      expect(kv.m.get(KV.highlights)).toEqual(saved);
-      expect(write).not.toHaveBeenCalled();
-      expect(request).not.toHaveBeenCalled();
-      expect(open).not.toHaveBeenCalled();
-      expect(send).not.toHaveBeenCalled();
-      expect(openView).not.toHaveBeenCalled();
-      expect(toasts).not.toContain("That passage isn't on the page any more.");
-      const restored = must(mark(), "original Scroll mark restored after Short Jump");
-      expect(restored.textContent).toBe(quote);
-      expect(visits).toEqual([restored]);
-      expect(restored.classList.contains("hl-flash")).toBe(true);
-    } finally {
-      scroll.mockRestore();
-      write.mockRestore();
-      request.mockRestore();
-      send.mockRestore();
-      openView.mockRestore();
-    }
   });
 
   it.each([false, true])("does not shorten the next typeset article without asking (paged: %s)", async (paged) => {

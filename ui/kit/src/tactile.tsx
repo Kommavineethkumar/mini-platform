@@ -56,7 +56,9 @@ export function IconSwapButton(p: IconSwapButtonProps) {
   };
 
   const text = p.children !== undefined && p.children !== null && p.children !== false;
+  // The words said when it is done stand outside the button: what a button holds is only its name, so a status in there is never heard.
   return (
+    <>
     <button type="button" class={cx("mk-swap", text ? "btn" : "mk-swap-ib", p.kind, p.class)} data-state={active ? "active" : "idle"}
       aria-label={active && p.activeLabel ? p.activeLabel : p.label} title={p.label} disabled={p.disabled} onClick={press as any}>
       <span class="mk-swap-icons" aria-hidden="true" style={{ width: size, height: size }}>
@@ -64,8 +66,9 @@ export function IconSwapButton(p: IconSwapButtonProps) {
         <span class="mk-swap-icon" data-on={active ? "1" : "0"}><Icon name={p.activeIcon} size={size} /></span>
       </span>
       {text && <span class="mk-swap-text">{p.children}</span>}
-      <span class="mk-sr" role="status" aria-live="polite">{active ? p.activeLabel ?? "" : ""}</span>
     </button>
+    <span class="mk-sr" role="status" aria-live="polite">{active ? p.activeLabel ?? "" : ""}</span>
+    </>
   );
 }
 
@@ -127,7 +130,7 @@ export function ModelEffortSelector(p: ModelEffortSelectorProps) {
       : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
     if (n < 0) return;
     e.preventDefault();
-    if (n !== idx) p.onEffortChange(EFFORTS[n]!);
+    if (n !== idx) p.onEffortChange(EFFORTS[n]);
   };
 
   const groups = groupOptions(p.models);
@@ -147,7 +150,7 @@ export function ModelEffortSelector(p: ModelEffortSelectorProps) {
       : e.key === "Home" ? 0 : e.key === "End" ? len - 1 : -1;
     if (n < 0) return;
     e.preventDefault();
-    const next = selectable[n]!;
+    const next = selectable[n];
     p.onModelChange(next.id);
     const at = ordered.indexOf(next);
     requestAnimationFrame(() => chips.current?.querySelectorAll<HTMLElement>('[role="radio"]')[at]?.focus());
@@ -220,7 +223,6 @@ export function MetricExplainer(p: MetricExplainerProps) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const wrap = useRef<HTMLDivElement>(null);
-  const btn = useRef<HTMLButtonElement>(null);
   const parts = p.breakdown ?? [];
   const can = parts.length > 0;
 
@@ -243,15 +245,15 @@ export function MetricExplainer(p: MetricExplainerProps) {
   );
 
   return (
-    <div ref={wrap} class={cx("mk-metric", p.compact && "compact", open && "open")}
-      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); btn.current?.focus(); } }}>
+    <div ref={wrap} class={cx("mk-metric", p.compact && "compact", open && "open")}>
       {can ? (
-        <button ref={btn} type="button" class="mk-metric-pill" aria-expanded={open} aria-controls={`${id}-b`} onClick={() => setOpen(!open)}>{body}</button>
+        <button type="button" class="mk-metric-pill" aria-expanded={open} aria-controls={`${id}-b`} onClick={() => setOpen(!open)}
+          onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); e.currentTarget.focus(); } }}>{body}</button>
       ) : (
         <div class="mk-metric-pill static">{body}</div>
       )}
       {can && (
-        <div id={`${id}-b`} role="region" aria-label={`${p.label} breakdown`} class="mk-metric-pop" hidden={!open}>
+        <section id={`${id}-b`} aria-label={`${p.label} breakdown`} class="mk-metric-pop" hidden={!open}>
           <dl class="mk-metric-list">
             {parts.map((x) => (
               <div class="mk-metric-row">
@@ -264,7 +266,7 @@ export function MetricExplainer(p: MetricExplainerProps) {
             ))}
           </dl>
           {p.note && <div class="mk-metric-note">{p.note}</div>}
-        </div>
+        </section>
       )}
     </div>
   );
@@ -279,14 +281,15 @@ export interface RewindScrubberProps {
   /** Selected checkpoint (controlled). Defaults to the newest. */
   value?: string;
   onChange?: (id: string) => void;
-  onRestore: (id: string) => void;
+  /** Without it the checkpoints can only be looked at (a view-only person). */
+  onRestore?: (id: string) => void;
   label?: string;
   restoreLabel?: string;
   /** "Now" for relative times (tests). */
   now?: number;
 }
 
-const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /** A timeline of checkpoints with detent ticks: arrows/Home/End step, Restore brings one back. The newest is the current state. */
 export function RewindScrubber(p: RewindScrubberProps) {
@@ -334,9 +337,9 @@ export function RewindScrubber(p: RewindScrubberProps) {
           {cur.summary && <span class="mk-rewind-sum">{cur.summary}</span>}
         </div>
         <span class="mk-rewind-count num" aria-hidden="true">{idx + 1}/{items.length}</span>
-        <button type="button" class="btn sm" disabled={latest} onClick={() => p.onRestore(cur.id)}>
+        {p.onRestore && <button type="button" class="btn sm" disabled={latest} onClick={() => p.onRestore?.(cur.id)}>
           <Icon name="history" size={13} />{latest ? "Current" : p.restoreLabel ?? "Restore"}
-        </button>
+        </button>}
       </div>
     </div>
   );
@@ -390,7 +393,8 @@ export function SetupChecklistCard(p: SetupChecklistCardProps) {
           </button>
         )}
       </div>
-      <ul class="mk-setup-list">
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" class="mk-setup-list">
         {p.items.map((x) => (
           <li class={cx("mk-setup-item", x.done && "done")} data-id={x.id}>
             <span class="mk-setup-mark" aria-hidden="true">{x.done && <Icon name="check" size={11} stroke={1.8} />}</span>

@@ -20,6 +20,8 @@ describe("Editor takes open.url for file: links", () => {
   it("finds where a path may sit in the workspace folder, innermost first", () => {
     expect(relCandidates("/home/v/mini/apps/mini/src/main.rs", "mini")).toEqual(["src/main.rs", "apps/mini/src/main.rs"]);
     expect(relCandidates("/tmp/other/x.rs", "mini")).toEqual([]);
+    expect(relCandidates("c:\\users\\pat\\mini\\Src\\a.ts", "Mini")).toEqual(["Src/a.ts"]);
+    expect(relCandidates("/home/v/MINI/a.rs", "mini")).toEqual([]);
     expect(relCandidates("/home/v/mini/", "mini")).toEqual([]);
   });
 });

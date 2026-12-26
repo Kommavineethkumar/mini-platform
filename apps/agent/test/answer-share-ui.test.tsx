@@ -47,6 +47,39 @@ function fixtures() {
   };
 }
 
+it.each(["confirmed", "lost"] as const)("shows the first answer share awaiting its %s receipt", async outcome => {
+  const { request, draw } = fixtures();
+  let settle: (() => void) | undefined;
+  request.mockImplementation(async (_account, method, path) => {
+    if (path === "/me") return identity;
+    expect(method).toBe("POST");
+    return new Promise((resolve, reject) => {
+      settle = () => {
+        const key = path.split("/").at(-1);
+        if (outcome === "lost") reject(new Error("Fixture share reply lost"));
+        else resolve({ state: "shared", snapshotId: `snap_${sha256Hex(`agent-answer-v1\0author\0${key}`)}`,
+          projectId: scope.project, contentSha256: sha256Hex(answer.content) });
+      };
+    });
+  });
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+  const statuses = () => [...root.querySelectorAll('[role="status"]')].map(el => el.textContent);
+  try {
+    await draw(); await click("Share answer"); await shown("Share this answer");
+    await click("Share this answer");
+    await vi.waitFor(() => expect(settle).toBeDefined());
+    expect(statuses()).toContain("Waiting for Mini to confirm this share…");
+    expect(statuses()).not.toContain("Shared. Your teammates can open it under Shared snapshots.");
+    expect(button("Share this answer")?.disabled).toBe(true);
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]?.[3]).toEqual({ title: answer.title, content: answer.content });
+    await act(() => settle?.());
+    await has(outcome === "lost" ? "Portal did not confirm the share." : "Your teammates can open it");
+    expect(statuses()).not.toContain("Waiting for Mini to confirm this share…");
+    expect(posts()).toHaveLength(1);
+  } finally { settle?.(); }
+});
+
 describe("retrying the initial share review checks", () => {
   const retryName = "Retry project check";
   const attemptKey = `answer-share/v1/${sha256Hex(JSON.stringify([scope.account, scope.org, scope.workspace, scope.project, identity.user.id, answer.runId]))}`;
@@ -93,6 +126,9 @@ describe("retrying the initial share review checks", () => {
     expect(root.textContent).toContain("Could not check saved share state.");
     await click(retryName); await shown("Check Portal");
     expect(button("Share this answer")).toBeUndefined();
+    expect([...root.querySelectorAll('[role="status"]')].map(el => el.textContent))
+      .toContain("A previous share attempt still needs checking. Checking Portal will not send the answer again.");
+    expect(root.textContent).not.toContain("Your teammates can open it");
     expect(request.mock.calls).toEqual([getMe, getMe]);
     expect(get.mock.calls).toEqual([[attemptKey], [attemptKey]]);
     expect(swap).not.toHaveBeenCalled();

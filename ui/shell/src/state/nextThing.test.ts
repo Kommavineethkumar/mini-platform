@@ -24,7 +24,7 @@ const desk = (daysAgo: number, h: number, m = 0, o: Partial<DeskVisit> = {}): De
 });
 const tab = (o: Partial<NextTab> = {}): NextTab => ({ key: "dev.mini.browser:t1", appId: "dev.mini.browser", id: "t1", title: "Release dashboard", app: "Browser", weight: 6, lastVisit: NOW - 2 * HOUR, selected: false, ...o });
 const input = (o: Partial<NextInput> = {}): NextInput => ({
-  now: NOW, events: [], rooms: [], stones: [], desks: [], tabs: [], state: emptyNext(), miseNever: [],
+  now: NOW, events: [], rooms: [], stones: [], desks: [], tabs: [], state: emptyNext(), miseNever: [], miseSnoozed: {},
   available: () => true, onScreen: () => false, paneIds: new Set(), roomId: null, deskSig: "", time, maxCols: 3, ...o,
 });
 
@@ -84,7 +84,7 @@ describe("one suggestion, not a feed", () => {
 describe("the draft you left", () => {
   it("an editing pane left a while ago, not showing now, is picked up", () => {
     const t = nextThing(input({ stones: [stone()] }))!;
-    expect(t).toMatchObject({ kind: "draft", title: "Pick up Launch plan", because: "Because you left Launch plan in Notes at 7:40 and haven't been back to it.", act: { kind: "stone", stoneId: "st1" } });
+    expect(t).toMatchObject({ kind: "draft", title: "Continue Launch plan", because: "Because you left Launch plan in Notes at 7:40 and haven't been back to it.", act: { kind: "stone", stoneId: "st1" } });
   });
   it("not a reading pane, not one still on screen, not a stale draft; a kept stone lasts longer", () => {
     expect(nextThing(input({ stones: [stone({ kind: "read" })] }))).toBeNull();
@@ -109,7 +109,7 @@ describe("habits at this hour", () => {
   it("a desk from Tape and Journal kept at this hour, the same desk counted once per day across both", () => {
     const desks = [desk(1, 9, 30), desk(2, 9, 45, { ref: { kind: "journal", id: "jr_a" } }), desk(3, 9, 20), desk(3, 9, 25, { ref: { kind: "journal", id: "jr_b" } })];
     const t = nextThing(input({ desks }))!;
-    expect(t).toMatchObject({ kind: "desk", title: "Set out Editor beside Terminal", because: "Because you have Editor beside Terminal most days around 9:30.", act: { kind: "moment", momentId: "m1" } });
+    expect(t).toMatchObject({ kind: "desk", title: "Open Editor beside Terminal", because: "Because you have Editor beside Terminal most days around 9:30.", act: { kind: "moment", momentId: "m1" } });
     // Two days only (a different weekday each): not yet a habit.
     expect(nextThing(input({ desks: desks.slice(0, 2) }))).toBeNull();
     // Already on screen, or already had today near now: nothing.
@@ -227,6 +227,19 @@ describe("Not now, remembered on this device", () => {
   });
 });
 
+describe("what Mise en place's card already heard", () => {
+  it("a meeting or a room turned away there is not offered here, until that answer runs out", () => {
+    const events = [{ id: "e1", title: "Design review", start: NOW + 10 * MIN }];
+    const key = `event:e1:${NOW + 10 * MIN}`;
+    expect(nextThing(input({ events, miseSnoozed: { [key]: NOW + 25 * MIN } }))).toBeNull();
+    expect(nextThing(input({ events, miseSnoozed: { [key]: NOW - 1 } }))?.kind).toBe("meeting");
+    const rooms = [room("rm_w", "Writing", ["dev.mini.editor"], [at(7, 9, 40), at(14, 9, 40)])];
+    const offered = nextThing(input({ rooms }));
+    expect(offered?.kind).toBe("room");
+    expect(nextThing(input({ rooms, miseSnoozed: { [(offered?.key ?? "").replace("room:", "habit:")]: NOW + HOUR } }))).toBeNull();
+  });
+});
+
 describe("words on the card", () => {
   const name = (id: string) => ({ [SCHEDULE_APP]: "Schedule", [NOTES_APP]: "Notes", "dev.mini.browser": "Browser" }[id] ?? id);
   it("say what the press opens, and that nothing is sent or run", () => {
@@ -235,6 +248,7 @@ describe("words on the card", () => {
     expect(opensWords(nextThing(input({ tabs: [tab()] }))!, name)).toBe("Shows the tab in Browser. Nothing is sent or run.");
     expect(opensWords(nextThing(input({ stones: [stone()] }))!, name)).toBe("Reopens the pane where you left it. Nothing is sent or run.");
     expect(doWords(meeting)).toBe("Open");
-    expect(doWords({ kind: "draft" })).toBe("Pick it up");
+    expect(doWords({ kind: "draft" })).toBe("Continue");
+    expect(doWords({ kind: "desk" })).toBe("Open");
   });
 });

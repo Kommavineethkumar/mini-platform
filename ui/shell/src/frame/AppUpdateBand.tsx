@@ -19,7 +19,7 @@ export function appUpdateBandLabel(version: string): string {
 /** The sheet's first line: "Released Nov 2, 2026 · pre-release", or what is known of it. Pure, so the wording is tested. */
 export function appUpdateFacts(a: Pick<Available, "published" | "prerelease">): string {
   const d = a.published ? new Date(a.published) : undefined;
-  const when = d && !Number.isNaN(d.getTime()) ? `Released ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : "";
+  const when = d && !Number.isNaN(d.getTime()) ? `Released ${d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : "";
   return [when, a.prerelease ? "pre-release" : ""].filter(Boolean).join(" · ");
 }
 
@@ -33,9 +33,10 @@ export function appUpdatePage(a: Pick<Available, "url">): string {
 
 export function AppUpdateBand() {
   const next = appUpdate.value?.available;
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  // A sheet left open when the status cleared must not come back by itself with the next version.
-  useEffect(() => { if (!next) setAt(null); }, [next]);
+  const [anchor, setAt] = useState<{ x: number; y: number; version: string; url: string } | null>(null);
+  const at = next && anchor?.version === next.version && anchor.url === next.url ? anchor : null;
+  // A different release or destination needs its own deliberate open, even if the old release later reappears.
+  useEffect(() => { if (anchor && !at) setAt(current => current === anchor ? null : current); }, [anchor, at]);
   if (!next) return null;
   const close = () => setAt(null);
   const facts = appUpdateFacts(next);
@@ -46,7 +47,7 @@ export function AppUpdateBand() {
         onClick={(e: MouseEvent) => {
           if (at) { close(); return; }
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setAt({ x: r.right - 300, y: r.bottom + 6 });
+          setAt({ x: r.right - 300, y: r.bottom + 6, version: next.version, url: next.url });
         }} />
       {at && (
         <Popover x={at.x} y={at.y} width={300} role="dialog" label={`Mini ${next.version}`} onClose={close}>
@@ -54,11 +55,13 @@ export function AppUpdateBand() {
             <div style={{ fontWeight: "var(--fw-semibold)" }}>Mini {next.version}</div>
             {facts && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{facts}</div>}
             <div style={{ fontSize: "var(--fs-sm)" }}>{APP_UPDATE_HOW}</div>
-            <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <Button size="sm" kind="ghost" onClick={close}>Later</Button>
-              <Button size="sm" onClick={() => { close(); void openCore("settings", "", { section: "about" }); }}>Details</Button>
-              {page && <a class="btn primary sm" href={page} target="_blank" rel="noopener noreferrer" onClick={close}>Open release page</a>}
-            </div>
+            <fieldset aria-label="Update actions" style={{ minWidth: 0, margin: 0, padding: 0, border: 0 }}>
+              <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                <Button size="sm" kind="ghost" onClick={close}>Later</Button>
+                <Button size="sm" onClick={() => { close(); void openCore("settings", "", { section: "about" }); }}>Details</Button>
+                {page && <a class="btn primary sm" href={page} target="_blank" rel="noopener noreferrer" onClick={close}>Open release page</a>}
+              </div>
+            </fieldset>
           </div>
         </Popover>
       )}

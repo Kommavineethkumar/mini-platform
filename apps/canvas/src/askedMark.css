@@ -1,0 +1,8 @@
+/* Ask the board (Trail, Labs; AskedMark.tsx): the header of a question from Builder. Quiet, like "Changed in Builder" and the kit's
+   Trail chips: muted, the meta size, Builder's icon before the words. The thread fades in once when it arrives on screen. */
+.canvas-app .fb-asked { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .fb-asked > svg { flex: none; }
+.canvas-app [data-asked][data-arriving] { opacity: 1; transition: opacity var(--dur-slow) var(--ease); }
+@starting-style { .canvas-app [data-asked][data-arriving] { opacity: 0; } }
+:root[data-motion="reduced"] .canvas-app [data-asked][data-arriving], :root[data-frame-hidden] .canvas-app [data-asked][data-arriving] { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .canvas-app [data-asked][data-arriving] { transition: none; } }

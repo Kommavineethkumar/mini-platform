@@ -2,6 +2,7 @@
 // Pure: no DOM, no storage, no host calls. It only returns tab ids; closing and Undo belong to the caller (as for unpinnedToClose).
 import { CLOSED_CAP } from "./closed";
 import { normalisePageUrl } from "./lookAgain";
+import { keepsTime } from "./snooze";
 import type { Tab } from "./types";
 
 /** The tabs to close (oldest first, at most CLOSED_CAP, the size of the closed-tabs ring) and how many more twins did not fit. */
@@ -16,7 +17,7 @@ const routing = (url: string): string => {
 
 /** What makes two tabs the same page, or null when the tab can never be a twin: private, agent, peek, snoozed, blank, internal, not a web page, or a copy made on purpose (`forkedFrom`). */
 function pageKey(t: Tab): string | null {
-  if (t.private || t.agent || t.peek || t.snoozedUntil || t.forkedFrom) return null;
+  if (t.private || t.agent || t.peek || keepsTime(t) || t.forkedFrom) return null;
   const raw: unknown = t.url;
   if (typeof raw !== "string") return null;
   const page = normalisePageUrl(raw);

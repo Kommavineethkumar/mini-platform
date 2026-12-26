@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <clipPath id="tb-clip">
+      <path d="M20 0H44C53.6 0 58.4 0 61.2 2.8C64 5.6 64 10.4 64 20V44C64 53.6 64 58.4 61.2 61.2C58.4 64 53.6 64 44 64H20C10.4 64 5.6 64 2.8 61.2C0 58.4 0 53.6 0 44V20C0 10.4 0 5.6 2.8 2.8C5.6 0 10.4 0 20 0Z"/>
+    </clipPath>
+    <linearGradient id="tb-bg" x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1D8A55"/>
+      <stop offset="1" stop-color="#0F5C36"/>
+    </linearGradient>
+    <linearGradient id="tb-rim" x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity=".04"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#tb-clip)">
+    <path d="M0 0H64V64H0Z" fill="url(#tb-bg)"/>
+    <path d="M16 14H22A2.5 2.5 0 0 1 24.5 16.5V20.5A2.5 2.5 0 0 1 22 23H16A2.5 2.5 0 0 1 13.5 20.5V16.5A2.5 2.5 0 0 1 16 14ZM30 14H48A2.5 2.5 0 0 1 50.5 16.5V20.5A2.5 2.5 0 0 1 48 23H30A2.5 2.5 0 0 1 27.5 20.5V16.5A2.5 2.5 0 0 1 30 14Z" fill="#FFFFFF" fill-opacity=".42"/>
+    <path d="M16 41H22A2.5 2.5 0 0 1 24.5 43.5V47.5A2.5 2.5 0 0 1 22 50H16A2.5 2.5 0 0 1 13.5 47.5V43.5A2.5 2.5 0 0 1 16 41ZM30 41H48A2.5 2.5 0 0 1 50.5 43.5V47.5A2.5 2.5 0 0 1 48 50H30A2.5 2.5 0 0 1 27.5 47.5V43.5A2.5 2.5 0 0 1 30 41Z" fill="#FFFFFF" fill-opacity=".42"/>
+    <rect x="9.5" y="26.6" width="45" height="12.4" rx="4" fill="#000000" fill-opacity=".18"/>
+    <rect x="9.5" y="25.4" width="45" height="12.4" rx="4" fill="#FFFFFF"/>
+    <circle cx="19" cy="31.6" r="2.8" fill="#1D8A55"/>
+    <rect x="28" y="29.4" width="20" height="4.4" rx="2.2" fill="#0F5C36" fill-opacity=".75"/>
+    <path d="M20 0H44C53.6 0 58.4 0 61.2 2.8C64 5.6 64 10.4 64 20V44C64 53.6 64 58.4 61.2 61.2C58.4 64 53.6 64 44 64H20C10.4 64 5.6 64 2.8 61.2C0 58.4 0 53.6 0 44V20C0 10.4 0 5.6 2.8 2.8C5.6 0 10.4 0 20 0Z" stroke="url(#tb-rim)" stroke-width="2"/>
+  </g>
+</svg>

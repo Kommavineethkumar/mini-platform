@@ -12,12 +12,13 @@
 // and the two share one `picking` flag, so only one pick runs at a time.
 //
 // Loaded on demand (Main.tsx, viewHandoff.ts); the window flag and the path check every view needs live in elementView.ts.
+import { PATH_FN } from "./elementView";
 import { evalIn, pages } from "./pages";
 import { tabs } from "./state";
 import { wv, type WebviewEvent } from "./webview";
 import { openBrowserView } from "./mini";
 import { isWebUrl } from "./core/url";
-import { elementView, ID_PATH_STEP, MAX_SELECTOR, validSelector } from "./elementView";
+import { elementView, validSelector } from "./elementView";
 
 // The picker's own tests reach the shared pieces through this module.
 export { elementView, MAX_SELECTOR, validSelector } from "./elementView";
@@ -46,7 +47,7 @@ export const pickScript = (tip: string): string => `(function(){
   box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #3b82f6;background:rgba(59,130,246,.16);border-radius:4px;left:0;top:0;width:0;height:0;will-change:transform,width,height;transition:transform .06s,width .06s,height .06s";
   var tip = document.createElement("div");
   tip.textContent = ${JSON.stringify(tip)};
-  tip.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;left:50%;top:12px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(17,24,39,.92);color:#fff;font:12px/1.3 system-ui,sans-serif";
+  tip.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;left:50%;top:12px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(17,24,39,.92);color:#fff;font:12px/1.3 -webkit-system-font,system-ui,sans-serif";
   var root = document.documentElement;
   root.appendChild(box); root.appendChild(tip);
   var cur = null, raf = 0;
@@ -60,22 +61,7 @@ export const pickScript = (tip: string): string => `(function(){
     if (raf) return;
     raf = requestAnimationFrame(function(){ raf = 0; draw(); });
   }
-  function path(el){
-    var parts = [];
-    while (el && el.nodeType === 1 && el !== root) {
-      if (el.id) {
-        var byId = "#" + CSS.escape(el.id);
-        if (byId.length <= ${MAX_SELECTOR} && ${ID_PATH_STEP}.test(byId)) {
-          try { if (document.querySelectorAll(byId).length === 1) { parts.unshift(byId); break; } } catch (e) {}
-        }
-      }
-      var tag = el.localName, n = 1, s = el;
-      while ((s = s.previousElementSibling)) if (s.localName === tag) n++;
-      parts.unshift(CSS.escape(tag) + ":nth-of-type(" + n + ")");
-      el = el.parentElement;
-    }
-    return parts.join(" > ");
-  }
+  ${PATH_FN}
   function end(selector){
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     ["mousemove","click","mousedown","mouseup","pointerdown","pointerup","keydown"].forEach(function(t){ window.removeEventListener(t, on, true); });
@@ -207,6 +193,13 @@ export type PickOutcome = { state: "picked"; selector: string; url: string } | {
 export type PopOutcome = "opened" | "cancelled" | "unavailable";
 /** One pick at a time, whoever asked for it: popping a part out and pointing one out never run together. */
 let picking = false;
+/** Take the turn for another kind of pick (partsPicker.ts); call what it answers when done. Null while a pick is on. */
+export function claimPick(): (() => void) | null {
+  if (picking) return null;
+  picking = true;
+  let mine = true;
+  return () => { if (mine) { mine = false; picking = false; } };
+}
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 

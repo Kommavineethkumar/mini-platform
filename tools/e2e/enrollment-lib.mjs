@@ -206,8 +206,8 @@ export async function runEnrollment({ shellWalk }) {
       await click("Open Settings", settings);
       await click("Open Accounts and organisations", page.getByRole("navigation", { name: "Sections" })
         .getByRole("button", { name: "Accounts and organisations", exact: true }));
-      await click("Open Connect a portal", page.locator('[data-setting="connect-portal"]')
-        .getByRole("button", { name: "Connect a portal", exact: true }));
+      await click("Open Join an organisation", page.locator('[data-setting="connect-portal"]')
+        .getByRole("button", { name: "Join an organisation", exact: true }));
       const dialog = await visible("Wait for connection dialog", page.getByRole("dialog"));
       await fill("Portal address", report.url, dialog);
       await fill("Email", email, dialog);
@@ -237,7 +237,7 @@ export async function runEnrollment({ shellWalk }) {
       }
       try {
         await page.screenshot({ path: join(out, "failure.png"), fullPage: true, timeout: 10000,
-          mask: [page.getByLabel("Invite link or token"), page.locator('input[type="password"]')] });
+          mask: [page.getByLabel("Invite link or code"), page.locator('input[type="password"]')] });
       } catch (err) {
         report.screenshotError = redact(err.message.split("\n")[0]);
       }

@@ -36,6 +36,9 @@
   font: inherit;
   letter-spacing: inherit;
   white-space: normal;
+  /* A long label wraps evenly, and an unbroken run (a file name, a URL) breaks inside the box instead of spilling out. */
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
   vertical-align: baseline;
 }
 /* No flex gap in the inline size: the icons take margins on the side that faces the text, keyed on which icon they are
@@ -43,6 +46,11 @@
 .btn.mini-linkbtn.mini-linkbtn-inline > svg { display: inline; vertical-align: text-bottom; }
 .btn.mini-linkbtn.mini-linkbtn-inline.mini-linkbtn-lead > svg:first-child { margin-inline-end: var(--sp-1); }
 .btn.mini-linkbtn.mini-linkbtn-inline.mini-linkbtn-trail > svg:last-child { margin-inline-start: var(--sp-1); }
+
+/* A label longer than its place wraps inside it instead of running out over what stands beside it. In a table a short one stays on
+   its line: there a cell would rather break the words than widen its column. */
+.btn.mini-linkbtn { max-width: 100%; white-space: normal; overflow-wrap: break-word; }
+:is(td, th) > .btn.mini-linkbtn:not(.mini-linkbtn-inline) { white-space: nowrap; }
 
 /* Tones. */
 .btn.mini-linkbtn.mini-linkbtn-muted { color: var(--muted); }

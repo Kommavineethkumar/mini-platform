@@ -1,0 +1,5 @@
+/* "From your notes: Design review" under a decision's notes. */
+.from-notes { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.from-notes > button { display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.from-notes > button:hover { color: var(--ink); }
+.from-notes > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }

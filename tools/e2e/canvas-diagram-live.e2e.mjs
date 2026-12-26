@@ -156,7 +156,7 @@ try {
 
   const { page, frame } = await t.open(APP, { w: 1300, h: 800, shell: "Canvas" });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  const canvas = frame.getByRole("img", { name: /^Canvas with/ });
+  const canvas = frame.getByRole("application", { name: /^Canvas with/ });
   const label = async () => (await canvas.getAttribute("aria-label")) ?? "";
   const waitLabel = async (re) => {
     try { await frame.waitForFunction((src) => new RegExp(src).test(document.querySelector("canvas")?.getAttribute("aria-label") ?? ""), re.source, { timeout: 10000 }); }
@@ -230,7 +230,7 @@ try {
     const dialog = frame.getByRole("dialog", { name: TITLE[a.mode] });
     await dialog.waitFor();
     if (a.mode === "children") return dialog;
-    if (a.want && a.want !== "Auto") await dialog.getByRole("tab", { name: a.want, exact: true }).click();
+    if (a.want && a.want !== "Auto") await dialog.getByRole("radio", { name: a.want, exact: true }).click();
     await dialog.getByRole("textbox", { name: a.mode === "new" ? "Describe the diagram" : "What to change" }).fill(a.ask);
     await dialog.getByRole("button", { name: a.mode === "new" ? "Generate" : "Refine", exact: true }).click();
     return dialog;

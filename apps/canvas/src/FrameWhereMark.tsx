@@ -1,0 +1,95 @@
+// Where this frame went (Trail, Labs; frameWhere.ts, docs/design/trail.md "Where this frame went"). Under a frame a Builder app was
+// made from, a person could meet the made mark, the "Keeps 4 of 6 sketched parts" line and its list, the talk's progress inside
+// that list, and, nowhere at all, the review the sketch had in Creative before it was built. Now the mark is the frame's one way
+// in, once this device knows the frame went somewhere besides the app (a review or a talk): pressed, it opens one small panel,
+// the kit's Popover as a dialog named "Where this frame went". The focus moves to the first row's action and goes back to the
+// mark when it closes; Escape or a press outside closes it. One row per place, always in this order: the app (Open, where this
+// device knows it), the review of the sketch (Open), the talk (Open the talk; "3 of 5 cards done" once Creative says so, asked
+// once each time the panel opens, as the kept list asks), the saved sketch (Compare, which opens the existing kept list in its
+// place, so the list is never drawn twice).
+//
+// Nothing new under the frame: the mark is the same pill in the same place; only what it does changes, and only where there is
+// more than the app to go to. Where there is not, it opens the app or is words, exactly as before. The kept line stays beside
+// the mark, because it is the board's own news that the frame no longer shows what was drawn, and without it nobody would know
+// to look. The panel only reads and opens; it fades in as every kit pop-up does, and not with reduced motion.
+//
+// Live across apps (docs/design/trail.md "Live across apps"): while the mark is on the board and the board is on screen, it asks
+// Creative how many people are in the frame's talk right now (the kit's `useTrailLive`: at once, every 30 s, on focus, and when the
+// panel opens; nothing while hidden). With 1 or more, the mark gains a small dot in Creative's tint and "3 here" after its words, its
+// name says "Live in Creative · 3 here", and the talk's row in the panel says the same under its state. With no one there or no
+// answer, nothing changes: the mark never says that nobody is there.
+//
+// Live in the review too: the review of the sketch is asked the same way, by the sketch's key (`reviewLive`), and its row says its own
+// count. The mark keeps one dot and one count: the talk's when people are in it, else the review's (frameWhere.ts `liveOf`).
+// The story so far (docs/design/trail.md "The story so far"): under the rows, the kit's collapsible "How it got here" lists how the
+// frame got here (frameWhere.ts `frameStory`): the review, the app, the talk, and on top who is in it now, each with when it happened
+// where a record says so, and the same Open as its row.
+// One look (docs/design/trail.md "One look"): the panel and its rows are the kit's `TrailWhere`, the same panel as Creative's "Where
+// this session is" and Builder's "Where this app is": Tab stays in it, Up and Down move between rows, the rows arrive a beat apart.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon, TRAIL_APP_ICON, TrailLive, TrailWhere, trailWhereAt, useTrailLive, type TrailStoryStep, type TrailWhereRow } from "@mini/kit";
+import type { WorkTalk } from "@mini/sdk";
+import { frameStory, frameWhere, liveOf, madeWords, WHERE_TITLE, whereLabel, type FrameStoryInput, type WhereAct } from "./frameWhere";
+import "./frameWhere.css";
+
+export interface FrameWhereMarkProps {
+  /** What this device knows of the frame (no `going`: the panel asks for it). */
+  where: Omit<FrameStoryInput, "going" | "live" | "reviewLive">;
+  /** Ask Creative how the talk is going, once each time the panel opens; left out with no talk or no link. */
+  ask?: () => Promise<WorkTalk>;
+  /** A row's action was pressed; the panel has already closed (for Compare, before the kept list opens, so the focus goes on to it). */
+  onAct: (act: WhereAct) => void;
+  /** The mark is arriving on the board (MadeMark.tsx): it fades in once. */
+  arriving?: boolean;
+  /** Live across apps: the talk's key and how to ask Creative how many are in it now; left out with no talk or no link. */
+  live?: { key: string; ask: (key: string) => Promise<number | null> };
+  /** Live in the review too: how to ask Creative how many are in the review of the sketch now, by the sketch's key (`where.review.key`). */
+  reviewLive?: (sketch: string) => Promise<number | null>;
+}
+
+/** The made mark as the way in, and the panel it opens. */
+export function FrameWhereMark({ where, ask, onAct, arriving, live, reviewLive }: FrameWhereMarkProps) {
+  const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
+  const [going, setGoing] = useState<WorkTalk | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  // Each opening asks once; an answer for a panel closed since is dropped.
+  const asked = useRef(0);
+  useEffect(() => () => { asked.current++; }, []);
+  // Live across apps: asked only while the mark is mounted and the board is on screen, and again as the panel opens.
+  const now = useTrailLive(where.talked ? live?.key : null, live?.ask);
+  const inReview = useTrailLive(where.review?.key, reviewLive);
+  const counts = { live: now.here, reviewLive: inReview.here };
+  const here = liveOf({ ...where, going, ...counts });
+  const rows = frameWhere({ ...where, going, ...counts });
+  const open = () => {
+    const n = ++asked.current;
+    setGoing(null);
+    if (at) { setAt(null); return; }
+    setAt(trailWhereAt(btn.current));
+    if (where.talked && ask) void ask().then((g) => { if (asked.current === n) setGoing(g); }, () => {});
+    now.refresh();
+    inReview.refresh();
+  };
+  const close = () => { asked.current++; setAt(null); };
+  const press = (act: WhereAct) => { close(); onAct(act); };
+  const shown: TrailWhereRow[] = rows.map((r) => ({
+    key: r.place, place: r.place, app: r.app, name: r.name, state: r.state, ...(r.live === undefined ? {} : { live: r.live }),
+    action: r.action ? { text: r.action.label, label: r.action.title, class: "frame-where-act", onPress: () => { const a = r.action; if (a) press(a.act); } } : null,
+  }));
+  // The story so far: how the frame got here, from the same records, each step opening its place as its row does.
+  const story: TrailStoryStep[] = !at ? [] : frameStory({ ...where, going, ...counts }).map((s) => ({
+    ...s, action: s.action ? { text: s.action.label, label: s.action.title, onPress: () => { const a = s.action; if (a) press(a.act); } } : null,
+  }));
+  return (
+    <>
+      <button ref={btn} type="button" class="made-mark" aria-label={whereLabel(where.app, here)} aria-haspopup="dialog" aria-expanded={at ? "true" : "false"}
+        title="See where this frame went" data-arriving={arriving ? "" : undefined} onClick={open}
+        onAnimationEnd={(e) => { if (e.target === e.currentTarget) e.currentTarget.removeAttribute("data-arriving"); }}>
+        <Icon name={TRAIL_APP_ICON.builder} size={12} /><span>{madeWords(where.app)}</span>
+        {/* The button's name already says it in whole words; the pill shows the dot and the count. */}
+        <TrailLive here={here} short class="made-mark-live" />
+      </button>
+      {at && <TrailWhere title={WHERE_TITLE} rows={shown} x={at.x} y={at.y} width={at.width} class="frame-where" story={{ id: "frame", steps: story }} onClose={close} />}
+    </>
+  );
+}

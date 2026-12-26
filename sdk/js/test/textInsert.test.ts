@@ -2,9 +2,9 @@
 // Putting a snippet or symbol at the cursor (flow SRC-11, CONTRACT § 5 "Inserting text at the cursor"): the shell's
 // `text.insert {text}` is answered by the SDK itself for every app. The text goes at the caret of the focused typing field,
 // never into a password, read-only or disabled one, never on a run's call, and an app's own handler wins.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TEXT_INSERT_MAX, focusedIn, insertAtCaret, isTypingField, parseTextInsertAnswer, parseTextInsertRequest } from "@mini/types/textInsert";
-import { insertText } from "../src/textInsert";
+import { insertText, noteField } from "../src/textInsert";
 import { readyMini, tick } from "./harness";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
@@ -62,6 +62,29 @@ describe("inserting at the caret", () => {
     expect(seen).toEqual(["Ship 🚢 now"]);
   });
 
+  it("keeps the spaces and line breaks at the ends of what a changed selection replaces, when asked", () => {
+    const put = (keep?: "ends" | "breaks") => {
+      const el = add(document.createElement("textarea"));
+      el.value = "one\n two \nthree";
+      el.setSelectionRange(3, 10); // "\n two \n"
+      expect(insertAtCaret(el, "TWO", undefined, keep)).toBe(true);
+      return el.value;
+    };
+    expect(put()).toBe("oneTWOthree");
+    expect(put("ends")).toBe("one\n TWO \nthree");
+    expect(put("breaks")).toBe("one\nTWO\nthree");
+    const region = add(document.createElement("div"));
+    region.setAttribute("contenteditable", "true");
+    region.textContent = "one two three";
+    const r = document.createRange();
+    r.setStart(must(region.firstChild), 3); r.setEnd(must(region.firstChild), 8);
+    expect(insertAtCaret(region, "2", r, "ends")).toBe(true);
+    expect(region.textContent).toBe("one 2 three");
+    // A caret with nothing selected has no ends, and a request naming anything else is taken without it.
+    expect(parseTextInsertRequest({ text: "a", keep: "ends" })).toEqual({ text: "a", keep: "ends" });
+    expect(parseTextInsertRequest({ text: "a", keep: "all" })).toEqual({ text: "a" });
+  });
+
   it("uses the caret kept before focus left, not wherever it is now", () => {
     const el = add(document.createElement("textarea"));
     el.value = "a b";
@@ -110,6 +133,38 @@ describe("inserting at the caret", () => {
     shadow.append(inner);
     inner.focus();
     expect(focusedIn(document)).toBe(inner);
+  });
+
+  it("writes only over the text the new one was made from: another selection, or changed words, stay as they are", () => {
+    const el = input("one two one");
+    el.focus();
+    el.setSelectionRange(3, 8); // " two ", reported without its ends
+    expect(insertText(document, { text: "TWO", keep: "ends", was: "two" })).toEqual({ inserted: true });
+    expect(el.value).toBe("one TWO one");
+    el.setSelectionRange(0, 3); // the person went on to other words
+    expect(insertText(document, { text: "TWO", keep: "ends", was: "two" })).toEqual({ inserted: false });
+    el.value = "six TWO one"; el.setSelectionRange(0, 3); // the words under the selection changed
+    expect(insertText(document, { text: "ONE", was: "one" })).toEqual({ inserted: false });
+    el.setSelectionRange(3, 3); // nothing is selected any more
+    expect(insertText(document, { text: "ONE", was: "one" })).toEqual({ inserted: false });
+    expect(el.value).toBe("six TWO one");
+    // A shell that does not say what it was made from is taken as before.
+    el.setSelectionRange(0, 3);
+    expect(insertText(document, { text: "1" })).toEqual({ inserted: true });
+    expect(el.value).toBe("1 TWO one");
+  });
+
+  it("compares an editable region's words, not where its lines break", () => {
+    const region = add(document.createElement("div"));
+    region.setAttribute("contenteditable", "true"); region.tabIndex = 0;
+    region.innerHTML = "<p>one</p><p>two</p>";
+    const pick = () => { const r = document.createRange(); r.selectNodeContents(region); const s = must(document.getSelection()); s.removeAllRanges(); s.addRange(r); };
+    region.focus(); pick();
+    expect(insertText(document, { text: "x", was: "one\n\nthree" })).toEqual({ inserted: false });
+    expect(region.innerHTML).toBe("<p>one</p><p>two</p>");
+    pick();
+    expect(insertText(document, { text: "x", was: "one\n\ntwo" })).toEqual({ inserted: true });
+    expect(region.textContent).toBe("x");
   });
 
   it("answers not inserted with no focused typing field or malformed args", () => {
@@ -162,5 +217,59 @@ describe("text.insert over the bridge", () => {
     shell.send({ type: "command", name: "text.insert", id: "t3", args: { text: "x" } });
     await tick(20);
     expect(results(shell.fromApp)).toEqual([["t3", { inserted: true, by: "app" }, null]]);
+  });
+});
+
+// WebKit forgets a frame's focused element once the shell's own field has the keyboard, and gives nothing back with the frame.
+describe("the field the keyboard left the frame from", () => {
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  /** The keyboard goes from `el`, as WebKit does it: the element loses focus, and whether the frame still has the keyboard. */
+  async function leave(el: HTMLElement, frameKeeps = false) {
+    const has = vi.spyOn(document, "hasFocus").mockReturnValue(frameKeeps);
+    el.blur();
+    await settle();
+    has.mockRestore();
+  }
+
+  it("still takes the text, over what was selected in it", async () => {
+    const off = noteField(document);
+    const el = input("Ship it now");
+    el.focus(); el.setSelectionRange(5, 7);
+    await leave(el);
+    expect(insertText(document, { text: "this" })).toEqual({ inserted: true });
+    expect(el.value).toBe("Ship this now");
+    off();
+  });
+
+  it("takes nothing once it was let go on purpose, pressed away from, or left for something else in the frame", async () => {
+    const off = noteField(document);
+    const el = input("a"), other = add(document.createElement("button"));
+    el.focus();
+    await leave(el, true); // the app let go of it: the frame still has the keyboard
+    expect(insertText(document, { text: "x" })).toEqual({ inserted: false });
+    el.focus();
+    document.dispatchEvent(new Event("pointerdown"));
+    await leave(el);
+    expect(insertText(document, { text: "x" })).toEqual({ inserted: false });
+    el.focus();
+    await leave(el);
+    other.focus(); other.blur();
+    expect(insertText(document, { text: "x" })).toEqual({ inserted: false });
+    expect(el.value).toBe("a");
+    off();
+  });
+
+  it("never notes a password field, and forgets one that has gone from the page", async () => {
+    const off = noteField(document);
+    const pw = input("secret", "password");
+    pw.focus();
+    await leave(pw);
+    expect(insertText(document, { text: "x" })).toEqual({ inserted: false });
+    const el = input("a");
+    el.focus();
+    await leave(el);
+    el.remove();
+    expect(insertText(document, { text: "x" })).toEqual({ inserted: false });
+    off();
   });
 });

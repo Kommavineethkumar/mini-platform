@@ -1,4 +1,4 @@
-// Look again (Labs): which storage changes matter to every Browser view, and which pages went (core/lookAgainElsewhere.ts).
+// Look again: which storage changes matter to every Browser view, and which pages went (core/lookAgainElsewhere.ts).
 import { describe, expect, it } from "vitest";
 import { LOOK_KV, NEVER_KV_KEY, snapshotKey } from "./lookAgain";
 import { SIGNED_IN_KV_KEY } from "./lookAgainSignedIn";

@@ -3,8 +3,8 @@
 // one after a confirmation (as one undoable change, the board as it was kept first), copies picked shapes back, and
 // for someone who can only view plays back without offering either. The rooms are the SDK's real personal ones over
 // a fake kv.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render } from "preact";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
@@ -32,9 +32,14 @@ import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, momentId, readTimeline, recordEntries, thinStep, validMoment, type Moment, type Timeline } from "../src/history";
 import { HistoryMode } from "../src/HistoryMode";
+import { WayBar } from "../src/WayBar";
 import { validShape, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
 import { reach } from "./fixtures/boardMenus";
 import { historyRoomName, recordNow, requests, type HistoryRoom } from "../src/useBoardHistory";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -253,7 +258,7 @@ describe("opening the history view", () => {
     await closeMenu();
     expect(options()).toEqual([]);
     expect(view()).not.toBeNull();
-    for (const edit of ["Undo", "Redo", "Delete selection", "Duplicate selection", "Bring to front", "Send to back", "New mind map", "Paste as mind map", "Import Mermaid", "Rectangle tool", "Connector tool"]) {
+    for (const edit of ["Undo", "Redo", "Delete selection", "Duplicate selection", "Bring to front", "Send to back", "Tidy up", "Add a sticky note beside", "New mind map", "Paste as mind map", "Import Mermaid", "Rectangle tool", "Connector tool"]) {
       expect(listed.filter((o) => o.startsWith(edit))).toEqual([]);
     }
     // Whatever is offered, run: none of it writes to the board.
@@ -417,13 +422,28 @@ describe("the view by itself", () => {
     });
     return readTimeline(raw);
   };
-  const show = async (o: { readOnly?: boolean; playMs?: number; live?: Doc; onRestore?: () => void; onCopy?: () => void; paused?: boolean; timeline?: Timeline } = {}) => {
+  const show = async (o: { readOnly?: boolean; playMs?: number; live?: Doc; onRestore?: () => void; onCopy?: () => void; paused?: boolean; offline?: boolean; timeline?: Timeline; foot?: (m: { at: number }) => VNode; onExit?: () => void } = {}) => {
     await act(async () => {
-      render(<HistoryMode timeline={o.timeline ?? timelineOf([ONE, TWO, THREE])} state="ready" live={o.live ?? new Map()} readOnly={o.readOnly ?? false} paused={o.paused ?? false}
-        viewport={{ x: -40, y: -40, zoom: 1 }} zoom={{ min: 0.1, max: 8 }} playMs={o.playMs ?? 20} onRestore={o.onRestore ?? (() => {})} onCopy={o.onCopy ?? (() => {})} onExit={() => {}} />, el);
+      render(<HistoryMode timeline={o.timeline ?? timelineOf([ONE, TWO, THREE])} state="ready" live={o.live ?? new Map()} readOnly={o.readOnly ?? false} paused={o.paused ?? false} offline={o.offline ?? false}
+        viewport={{ x: -40, y: -40, zoom: 1 }} zoom={{ min: 0.1, max: 8 }} playMs={o.playMs ?? 20} onRestore={o.onRestore ?? (() => {})} onCopy={o.onCopy ?? (() => {})} onExit={o.onExit ?? (() => {})} {...(o.foot ? { foot: o.foot } : {})} />, el);
     });
     await tick(10);
   };
+
+  it("Escape in the box for another way closes the box and not the history, and arrows in it move no moment", async () => {
+    const onExit = vi.fn(), host = { board: "canvas.session.44444444-aaaa-4bbb-8ccc-000000000004", running: null, go: () => {}, tell: () => {}, call: async () => ({ moments: [{ id: "m", task: "r", at: 1, text: "Drew the board", open: true }] }) };
+    await show({ onExit, foot: (m) => <WayBar host={host} at={m.at} /> });
+    await click("Try another way from here");
+    const box = need(el.querySelector<HTMLInputElement>(".way-bar input"), "the box");
+    expect(document.activeElement).toBe(box);
+    const before = status();
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true })); });
+    expect(status()).toBe(before);
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(onExit).not.toHaveBeenCalled();
+    expect(el.querySelector(".way-bar input")).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Try another way from here");
+  });
 
   it.each(["appends a moment", "removes the reviewed moment"])("never retargets a restore when a teammate %s", async (change) => {
     const timeline = timelineOf([ONE, TWO]);
@@ -585,6 +605,38 @@ describe("the view by itself", () => {
     await show({ timeline: readTimeline([...mine, newer]) });
     expect(el.querySelector(".canvas-history-newer")?.textContent).toContain("recorded by a newer version of Canvas");
     expect(el.textContent).toContain("Moment 1 of 1");
+  });
+
+  it("does not report an empty history while a retained recorded moment is missing its base", async () => {
+    const complete = timelineOf([ONE, TWO]);
+    const latest = need(complete.moments.at(-1), "latest moment");
+    const partial = readTimeline([need(complete.entries.get(latest.id), "retained delta")]);
+    const empty = () => view()?.querySelector(".canvas-history-empty")?.textContent;
+    const onRestore = vi.fn(), onCopy = vi.fn();
+    await show({ timeline: readTimeline([]), onRestore, onCopy });
+    expect(empty()).toContain("No history yet.");
+    expect(partial.broken).toEqual([latest.id]);
+    await show({ timeline: partial, onRestore, onCopy });
+    expect(empty()).toBe("No moments are available to view here.");
+    expect(button("Restore this moment")).toBeNull();
+    expect(button("Copy to board")).toBeNull();
+
+    await show({ timeline: partial, offline: true, onRestore, onCopy });
+    expect(empty()).toBe("Reconnect to check this board’s history.");
+    await show({ timeline: complete, onRestore, onCopy });
+    expect(empty()).toBeUndefined();
+    expect(status()).toContain("Moment 2 of 2");
+    expect(onRestore).not.toHaveBeenCalled();
+    expect(onCopy).not.toHaveBeenCalled();
+  });
+
+  it("does not report an empty history when its only retained moment needs a newer Canvas", async () => {
+    const newer = { id: momentId(2_000_000, "t", 9), value: { v: 2, at: 2_000_000, by: ["Bo"], base: null, set: {}, del: [] } };
+    const timeline = readTimeline([newer]);
+    await show({ timeline });
+    expect(view()?.querySelector(".canvas-history-empty")?.textContent).toBe("No moments are available to view here.");
+    expect(view()?.querySelector(".canvas-history-newer")?.textContent).toContain("recorded by a newer version of Canvas");
+    expect(pastCanvas().getAttribute("aria-label")).toBe("No moment to show");
   });
 
   it("says when the history is full", async () => {

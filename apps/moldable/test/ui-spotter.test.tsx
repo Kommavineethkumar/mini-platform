@@ -10,7 +10,7 @@ import { Spotter } from "../src/ui/Spotter";
 import { Tools } from "../src/ui/Tools";
 import { makeProps, memoryWorkspace, wait } from "./surface-fixtures";
 import { key, mount, must, settle } from "./ui-helpers";
-import type { Services } from "../src/services";
+import type { DirEntry, Services } from "../src/services";
 
 let current: ReturnType<typeof mount> | undefined;
 afterEach(() => current?.unmount());
@@ -56,8 +56,8 @@ describe("Spotter", () => {
     expect(options()[0].querySelector("mark")!.textContent).toBe("O");
     expect(document.querySelector('[role="status"]')!.textContent).toMatch(/^\d+ results$/);
     await type("zzzzqq");
-    expect(document.querySelector('[role="status"]')!.textContent).toBe("No matches.");
-    expect(document.body.textContent).toContain("No matches.");
+    expect(document.querySelector('[role="status"]')!.textContent).toBe("Nothing matches “zzzzqq”");
+    expect(document.body.textContent).toContain("Nothing matches “zzzzqq”");
   });
 
   it("moves the active option with the arrows and wraps", async () => {
@@ -69,6 +69,35 @@ describe("Spotter", () => {
     await key(input(), "ArrowUp");
     await key(input(), "ArrowUp");
     expect(input().getAttribute("aria-activedescendant")).toBe(all[all.length - 1].id);
+  });
+
+  it("keeps the exact keyboard-picked action when files arrive before it", async () => {
+    let releaseFiles: (rows: DirEntry[]) => void = () => {};
+    const pendingFiles = new Promise<DirEntry[]>((resolve) => { releaseFiles = resolve; });
+    const workspace = { ...memoryWorkspace({}), list: vi.fn(() => pendingFiles) };
+    const first = { id: "calendar.report.v1", title: "Report", app: "Calendar" };
+    const wanted = { id: "notes.report.v1", title: "Report", app: "Notes" };
+    const listActions = vi.fn(async () => [first, wanted]);
+    const t = await open({ workspace, listActions });
+    await type("report");
+    expect(options().map((o) => o.textContent)).toEqual(["ReportCalendar", "ReportNotes"]);
+    await key(input(), "ArrowDown");
+    const selected = () => must(options().find((o) => o.getAttribute("aria-selected") === "true"), "the active option");
+    expect(selected().textContent).toBe("ReportNotes");
+
+    await act(async () => {
+      releaseFiles([{ name: "Report-A.md", kind: "file", size: 0 }, { name: "Report-B.md", kind: "file", size: 0 }]);
+    });
+    await settle();
+    expect(options().map((o) => o.textContent)).toEqual(["Report-A.md", "Report-B.md", "ReportCalendar", "ReportNotes"]);
+    const active = selected();
+    expect(input().getAttribute("aria-activedescendant")).toBe(active.id);
+    await key(input(), "Enter");
+    expect({ chosen: active.textContent, inspected: t.inspect.mock.calls, opened: t.onOpenSurface.mock.calls })
+      .toEqual({ chosen: "ReportNotes", inspected: [[wanted, "Report"]], opened: [] });
+    expect(t.onClose).toHaveBeenCalledOnce();
+    expect(workspace.list).toHaveBeenCalledOnce();
+    expect(listActions).toHaveBeenCalledOnce();
   });
 
   it("opens a page in the Notebook", async () => {

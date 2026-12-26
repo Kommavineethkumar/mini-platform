@@ -4,7 +4,7 @@
 // the time and counts only, never what they are, until you press I'm back. The model is state/glanceSafe.ts.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, MenuItem, MenuSep, Popover, useOverlayHold } from "@mini/kit";
+import { Icon, MenuItem, MenuSep, Popover, useOverlayHold, useLeaving } from "@mini/kit";
 import { AUDIENCES, AUDIENCE_LABEL, awayLine, type Audience } from "../state/glanceSafe";
 import { glanceAudience, glanceManual, glanceState, setGlanceAudience, tapGlance } from "../state/glanceSafeStore";
 import { labGlance } from "../state/labSignals";
@@ -53,7 +53,7 @@ function AudienceChip() {
             <div class="gl-menu-why" key={r.kind}><span class="gl-why-tag">{r.detected ? "Noticed" : "You set"}</span>{r.text}</div>
           ))}
           <MenuSep />
-          <MenuItem icon="gear" onClick={() => { setAt(null); navigate("settings/privacy"); }}>Glance-safe settings…</MenuItem>
+          <MenuItem icon="gear" onClick={() => { setAt(null); navigate("settings/privacy"); }}>Settings for hiding details…</MenuItem>
         </Popover>
       )}
     </span>
@@ -67,6 +67,7 @@ function clock(now: Date): string {
 function AwayCard() {
   useOverlayHold("glance");
   const back = useRef<HTMLButtonElement>(null);
+  const leaving = useLeaving<HTMLDivElement>();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const previous = focusOrigin();
@@ -85,7 +86,7 @@ function AwayCard() {
   }, []);
   const line = awayLine({ requests: livePending.value.length, notices: toasts.value.length });
   return (
-    <div class="gl-away" role="dialog" aria-modal="true" aria-label="Mini is set to away" data-testid="glance-away"
+    <div ref={leaving} class="gl-away" role="dialog" aria-modal="true" aria-label="Mini is set to away" data-testid="glance-away"
       onKeyDown={(e) => { if (e.key === "Tab") { e.preventDefault(); back.current?.focus(); } else if (e.key === "Escape") { e.preventDefault(); setGlanceAudience("you"); } }}>
       <div class="gl-away-card">
         <span class="gl-away-time num">{clock(now)}</span>

@@ -1,17 +1,42 @@
 # Mini for Linux
 
-These x86-64 packages target Ubuntu 24.04. The desktop window uses GTK 3 and WebKitGTK 4.1. See the [download page](https://mini-platform-downloads.web.app/) for releases and verification instructions.
+Mini puts a browser, an AI agent, a terminal and your notes in one window. These packages are for x86-64 computers with Ubuntu 24.04 or a system as new as that (glibc 2.39, WebKitGTK 4.1). The [download page](https://mini-platform-downloads.web.app/) has the releases and explains how to verify a file.
 
-## Install and run
+## Install
 
-- **Debian package** — From the download directory, run `sudo apt install ./FILENAME.deb` with the downloaded filename. APT installs the required libraries.
-- **Tarball** — Extract the archive and run `./install.sh` in the extracted directory. It installs Mini under `~/.local`. Keep the extracted directory for uninstall.
-- **AppImage** — Give the downloaded file execute permission and run it. The AppImage and tarball use the system libraries from `libgtk-3-0t64` and `libwebkit2gtk-4.1-0`.
+| Package | What to do | Good to know |
+| --- | --- | --- |
+| `.deb` (Ubuntu, Debian) | In the download folder: `sudo apt install ./FILENAME.deb` | Installs the libraries Mini needs. |
+| `.tar.gz` (any distribution) | Extract it, then run `./install.sh` in the folder | Installs into your home folder, without `sudo`. With `sudo` it installs for everyone. |
+| `.AppImage` | Allow it to run (`chmod +x FILENAME.AppImage`), then open it | One file, no install. It adds no menu entry and does not open `mini://` links. |
 
-Open Mini from the applications menu after installing the Debian package or tarball. Run `mini --version` to check the installed version, or `mini serve` to start a local host and open its printed address in a browser.
+The tarball and the AppImage use your system's WebKitGTK 4.1 and GTK 3. If they are missing:
+
+| System | Command |
+| --- | --- |
+| Ubuntu, Debian | `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0` |
+| Fedora | `sudo dnf install webkit2gtk4.1 gtk3` |
+| Arch | `sudo pacman -S --needed webkit2gtk-4.1 gtk3` |
+| openSUSE | `sudo zypper install libwebkit2gtk-4_1-0 libgtk-3-0` |
+
+## Open
+
+Open Mini from your applications menu, or type `mini`. If it is not in the menu right after a tarball install, log out and in once. `man mini` lists the commands.
+
+The `.deb` also installs `dev.mini.Mini.policy`, so Mini can ask for your computer password before it opens again after Lock now, or shows or uses a saved secret (Settings, Privacy and data). The AppImage and the tarball cannot install it, so that setting is not shown there.
+
+## Update
+
+Install the newer package the same way. If Mini is open, quit it and open it again.
 
 ## Uninstall
 
-Run `sudo apt remove mini` for the Debian package, run `./install.sh --uninstall` from the extracted tarball, or delete the AppImage. Your profile stays in `~/.local/share/mini` by default.
+- `.deb`: `sudo apt remove mini`
+- `.tar.gz`: `./install.sh --uninstall` in the extracted folder, with the same `sudo` or `--prefix` you installed with
+- `.AppImage`: delete the file
 
-Report problems with the package format, Mini version, and Ubuntu version in the [public issue tracker](https://github.com/Kommavineethkumar/mini-releases/issues).
+Your notes, tabs and settings stay in `~/.local/share/mini`. Delete that folder to remove them too.
+
+## If something is wrong
+
+Run `mini doctor`, and `mini logs` for the last lines of the log (secrets are removed). Then report the problem in the [public issue tracker](https://github.com/Kommavineethkumar/mini-releases/issues) with the package you used, the output of `mini --version`, and your distribution and desktop.

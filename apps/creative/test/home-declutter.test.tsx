@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CollabRoomState } from "@mini/kit";
 import { Home } from "../src/Home";
-import { KIND_LABEL, KINDS, type SessionInfo } from "../src/model";
+import { KIND_LABEL, KINDS, type Opening, type SessionInfo } from "../src/model";
 import type { Room } from "../src/rooms";
 
 vi.mock("@mini/sdk", async original => ({ ...(await original<object>()), mini: { ui: {} } }));
@@ -21,10 +21,17 @@ let update: ReturnType<typeof vi.fn>;
 beforeEach(() => { localStorage.clear(); root = document.body.appendChild(document.createElement("div")); update = vi.fn(async () => {}); });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); });
 
-function show(props: { error?: string | null; refused?: boolean; rows?: typeof entries } = {}) {
-  const room = { scope: { kind: "personal", key: "k", label: { workspace: "k" } }, status: "ready", update, remove: vi.fn(async () => {}) } as unknown as Room<SessionInfo>;
-  const state = { entries: props.rows ?? entries, peers: [], status: "ready", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>;
-  return act(() => render(<Home room={room} state={state} error={props.error ?? null} now={Date.now()} refused={props.refused} onOpen={() => {}} />, root));
+function show(props: { error?: string | null; refused?: boolean; rows?: readonly { id: string; value: SessionInfo }[]; back?: string; backTo?: "title";
+  revealCappedReturn?: boolean; pending?: boolean; status?: "offline" | "live"; readOnly?: boolean; onOpen?(opening: Opening): void } = {}) {
+  const rows = props.rows ?? entries, status = props.status ?? "ready";
+  const room = { scope: { kind: "personal", key: "k", label: { workspace: "k" } }, status, update, remove: vi.fn(async () => {}),
+    get(id: string) {
+      const row = rows.find(row => row.id === id);
+      return row && { ...row, seq: 1, pending: props.pending };
+    } } as unknown as Room<SessionInfo>;
+  const state = { entries: rows, peers: [], status, readOnly: props.readOnly ?? false } as unknown as CollabRoomState<SessionInfo, unknown>;
+  return act(() => render(<Home room={room} state={state} error={props.error ?? null} now={Date.now()} refused={props.refused}
+    back={props.back} backTo={props.backTo} revealCappedReturn={props.revealCappedReturn} onOpen={props.onOpen ?? (() => {})} />, root));
 }
 
 const earlier = () => root.querySelector('section[aria-label="Earlier"]') as HTMLElement;
@@ -36,15 +43,15 @@ it("chooses the kind of session with one row of choices", async () => {
   expect(form.querySelector("select")).toBeNull();
   const group = form.querySelector('[role="radiogroup"][aria-label="Kind of session"]') as HTMLElement;
   expect(group).not.toBeNull();
-  expect([...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((o) => o.labels?.[0]?.textContent)).toEqual(KINDS.map((k) => KIND_LABEL[k]));
-  expect(group.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.labels?.[0]?.textContent).toBe("Brainstorm");
+  expect([...group.querySelectorAll('[role="radio"]')].map((o) => o.textContent)).toEqual(KINDS.map((k) => KIND_LABEL[k]));
+  expect(group.querySelector('[aria-checked="true"]')?.textContent).toBe("Brainstorm");
   expect(root.querySelector("[role=tab]")).toBeNull();
 });
 
 it("starts a session of the kind chosen", async () => {
   await show();
-  const title = root.querySelector('form.new input:not([type="radio"])') as HTMLInputElement;
-  const review = root.querySelector('form input[type="radio"][data-kind="review"]') as HTMLInputElement;
+  const title = root.querySelector('form.new input') as HTMLInputElement;
+  const review = root.querySelector('form [role="radio"][data-kind="review"]') as HTMLButtonElement;
   await act(() => { title.value = "Design crit"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => { review.click(); });
   await act(async () => { (root.querySelector("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
@@ -61,15 +68,57 @@ it("shows the first eight rows of a long section and the rest on request", async
   expect(button("Show 3 more")).toBeUndefined();
 });
 
-it("keeps each row quiet: the author in the tooltip, remove in the row's tools", async () => {
+it.each([false, true])("restores only the exact older listed session after return (readOnly=%s)", async (readOnly) => {
+  const now = Date.now();
+  const rows = [
+    ...entries.map(row => ({ ...row, value: { ...row.value, title: "Same shared review" } })),
+    ...Array.from({ length: 10 }, (_, i) => ({ id: `later${i}`,
+      value: { title: `Upcoming ${i}`, kind: "review", by: { id: "ben", name: "Ben" },
+        at: now, starts: now + (i + 1) * 60_000, ends: now + (i + 2) * 60_000 } satisfies SessionInfo })),
+  ];
+  const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  try {
+    const onOpen = vi.fn();
+    await show({ rows, back: "s00", revealCappedReturn: true, status: "live", readOnly, onOpen });
+    const exact = earlier().querySelector<HTMLButtonElement>('[data-session="s00"] .session-open');
+    expect(exact).not.toBeNull();
+    expect(document.activeElement).toBe(exact);
+    expect(root.querySelectorAll('section[aria-label="Coming up"] li')).toHaveLength(8);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    await act(() => { exact?.click(); });
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ session: "s00" }));
+  } finally { foreground.mockRestore(); }
+});
+
+it.each(["removed", "pending", "offline", "form", "offered", "outside"] as const)(
+  "does not expand the older session section when the return is %s", async (reason) => {
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      if (reason === "outside") outside.focus();
+      const onOpen = vi.fn();
+      await show({ rows: reason === "removed" ? entries.slice(1) : entries, back: "s00", onOpen,
+        backTo: reason === "form" ? "title" : undefined, status: reason === "offline" ? "offline" : "live",
+        pending: reason === "pending", revealCappedReturn: reason !== "offered" });
+      expect(earlier().querySelectorAll("li")).toHaveLength(8);
+      expect(earlier().querySelector('[data-session="s00"]')).toBeNull();
+      expect(onOpen).not.toHaveBeenCalled();
+      if (reason === "outside") expect(document.activeElement).toBe(outside);
+      if (reason === "form") expect(document.activeElement).toBe(root.querySelector("form.new input"));
+    } finally { foreground.mockRestore(); outside.remove(); }
+  },
+);
+
+it("keeps each row quiet: the author in the tooltip, and everything else in the row's one menu", async () => {
   await show();
   const row = earlier().querySelector(".session-row") as HTMLElement;
   const open = row.querySelector(".session-open") as HTMLElement;
   expect(open.getAttribute("title")).toBe("Started by Amy Lee");
   expect(row.querySelector(".session-meta")?.textContent).not.toContain("Amy Lee");
   expect(row.querySelector(".session-title svg")).toBeNull();
-  const remove = row.querySelector(".row-tools button") as HTMLElement;
-  expect(remove.getAttribute("aria-label")).toBe(`Remove ${open.querySelector(".t")?.textContent} from this list`);
+  const title = open.querySelector(".t")?.textContent;
+  expect([...row.querySelectorAll(".row-tools button")].map((b) => b.getAttribute("aria-label"))).toEqual([`More for ${title}`]);
 });
 
 it("says one thing at a time, and still says a refused link when it is the only news", async () => {

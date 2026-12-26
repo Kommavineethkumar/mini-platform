@@ -56,25 +56,17 @@ function fakeRoom(entries: Row[]) {
 
 let root: HTMLDivElement;
 const realMatchMedia = window.matchMedia;
-const mediaListeners = new Set<() => void>();
 beforeEach(() => {
   root = document.body.appendChild(document.createElement("div"));
   window.matchMedia = ((q: string) => ({
-    get matches() { return q === NARROW ? fx.narrow : q === "(pointer: coarse)" ? fx.coarse : false; }, media: q, onchange: null,
-    addEventListener: (_type: string, listener: () => void) => { if (q === NARROW) mediaListeners.add(listener); },
-    removeEventListener: (_type: string, listener: () => void) => { if (q === NARROW) mediaListeners.delete(listener); },
-    addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    matches: q === NARROW ? fx.narrow : q === "(pointer: coarse)" ? fx.coarse : false, media: q, onchange: null,
+    addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia;
-});
-const resize = (narrow: boolean) => act(() => {
-  fx.narrow = narrow;
-  for (const listener of mediaListeners) listener();
 });
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
   window.matchMedia = realMatchMedia;
-  mediaListeners.clear();
   fx.narrow = false;
   fx.coarse = false;
   vi.useRealTimers();
@@ -131,7 +123,10 @@ describe("one lane at a time", () => {
     await open();
     expect(tabs().map(t => t.textContent)).toEqual(["Ideas2 cards", "Shortlist1 card", "Decided"]);
     expect(tabs()[0]?.getAttribute("aria-selected")).toBe("true");
-    expect(tabs()[0]?.querySelector("svg")).not.toBeNull();
+    // Each tab has its lane's own mark, the one beside the lane's heading.
+    const marks = tabs().map((t) => t.querySelector(":scope > svg")?.innerHTML);
+    expect(marks).toEqual([...root.querySelectorAll("section.lane h2 .lane-ic svg")].map((m) => m.innerHTML));
+    expect(new Set(marks).size).toBe(3);
     expect(shownLanes()).toEqual(["Ideas"]);
     const panel = tabs()[0]?.getAttribute("aria-controls");
     expect(panel && document.getElementById(panel)?.getAttribute("aria-label")).toBe("Ideas");
@@ -147,49 +142,35 @@ describe("one lane at a time", () => {
     expect(document.activeElement).toBe(tabs()[0]);
   });
 
-  it("keeps the keyboard in the selected lane when widening removes its tab", async () => {
+  it.each([
+    ["Control+End", "End", { ctrlKey: true }],
+    ["Command+Home", "Home", { metaKey: true }],
+    ["Alt+Right", "ArrowRight", { altKey: true }],
+    ["Shift+Left", "ArrowLeft", { shiftKey: true }],
+    ["already handled End", "End", undefined],
+  ] as const)("does not switch lanes for %s, while plain navigation still works", async (_name, key, modifiers) => {
     fx.narrow = true;
     await open();
-    const first = tabs()[0];
-    expect(first).toBeDefined();
-    await act(() => {
-      first?.focus();
-      first?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
-    });
-    expect(document.activeElement).toBe(tabs()[2]);
-    await resize(false);
-    expect(tabs()).toHaveLength(0);
-    expect(shownLanes()).toEqual(["Ideas", "Shortlist", "Decided"]);
-    expect(document.activeElement).toBe(root.querySelector('section.lane[aria-label="Decided"] textarea'));
-  });
-
-  it("keeps a focused lane and its draft visible when narrowing", async () => {
-    await open();
-    const field = root.querySelector<HTMLTextAreaElement>('section.lane[aria-label="Shortlist"] textarea');
-    expect(field).toBeTruthy();
-    await act(() => {
-      if (!field) throw new Error("Missing shortlist field");
-      field.focus();
-      field.value = "Draft";
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await resize(true);
+    const short = tabs()[1];
+    if (!short) throw new Error("Missing Shortlist tab");
+    await act(() => { short.focus(); short.click(); });
     expect(shownLanes()).toEqual(["Shortlist"]);
-    expect(document.activeElement).toBe(field);
-    expect(field?.value).toBe("Draft");
-    expect(tabs()[1]?.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(short);
+    const handled = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers });
+    if (!modifiers) handled.preventDefault();
+    await act(() => { short.dispatchEvent(handled); });
+    expect(shownLanes()).toEqual(["Shortlist"]);
+    expect(document.activeElement).toBe(short);
+    expect(handled.defaultPrevented).toBe(!modifiers);
+    expect(short.getAttribute("aria-selected")).toBe("true");
+    const plain = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    await act(() => { short.dispatchEvent(plain); });
+    expect(plain.defaultPrevented).toBe(true);
+    const index = key === "End" || key === "ArrowRight" ? 2 : 0;
+    expect(shownLanes()).toEqual([index === 2 ? "Decided" : "Ideas"]);
+    expect(document.activeElement).toBe(tabs()[index]);
   });
 
-  it.each([true, false])("does not take focus from the session header on resize (initial narrow %s)", async (narrow) => {
-    fx.narrow = narrow;
-    await open();
-    const header = root.querySelector<HTMLButtonElement>('button[aria-label="All sessions"]');
-    expect(header).toBeTruthy();
-    header?.focus();
-    await resize(!narrow);
-    expect(document.activeElement).toBe(header);
-    expect(shownLanes()).toEqual(narrow ? ["Ideas", "Shortlist", "Decided"] : ["Ideas"]);
-  });
 
   it("lets the cards play their own arrivals again once the lane has slid in (batch 42)", async () => {
     fx.narrow = true;

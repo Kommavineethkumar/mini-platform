@@ -9,6 +9,12 @@
 // network), which only sets style properties on its own page. Pure helpers below; `bootLook` is serialised into the preview
 // document by `buildAppDoc` when the lab is on.
 
+import { accentSoft, applyStyle, attrsOf, isHex, isMarked, onAccent, readStyle, styleElements, type Hex } from "./app/look";
+import { BRIDGE_ATTR } from "./app/sanitize";
+
+// The colour helpers live with the app's style (app/look.ts), which also writes a person's own accent.
+export { accentSoft, isHex, onAccent };
+
 /** The Builder setting that turns the lab on. */
 export const LOOK_SETTING = "labsLook";
 
@@ -41,21 +47,6 @@ export const TYPES: readonly Swatch[] = [
 /** A change of look: a colour as #rrggbb, a typeface from TYPES. Either may be left out. */
 export interface Look { accent?: string; font?: string }
 
-export const isHex = (s: unknown): s is string => typeof s === "string" && /^#[0-9a-f]{6}$/i.test(s);
-
-/** Text colour for a filled accent button: white unless the accent is light enough that dark text reads better. */
-export function onAccent(hex: string): string {
-  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  // Contrast with white is (1.05)/(lum+.05); with near-black (#18181b, lum ~.009) it is (lum+.05)/.059. White stays while it
-  // reads well (4.5:1, as Builder's apps are drawn), so a mid colour keeps the look the app was made with.
-  const white = 1.05 / (lum + 0.05);
-  return white >= 4.5 || white >= (lum + 0.05) / 0.059 ? "#ffffff" : "#18181b"; // style-ok: a colour for the generated app, not Mini
-}
-
-/** The softer accent used for focus rings and chosen rows. */
-export const accentSoft = (hex: string) => `color-mix(in srgb, ${hex} 12%, transparent)`;
 
 /** The CSS variables a look sets: what the frame shows at once and what Keep writes. */
 export function lookVars(look: Look): Record<string, string> {
@@ -63,19 +54,18 @@ export function lookVars(look: Look): Record<string, string> {
   return { "--accent": look.accent, "--accent-soft": accentSoft(look.accent), "--on-accent": onAccent(look.accent) };
 }
 
-/** Each `<style>` body of the page (not scripts or comments), as [start, end] offsets into the html. */
-function styles(html: string): [number, number][] {
-  const out: [number, number][] = [];
-  const open = /<!--[\s\S]*?-->|<script\b[\s\S]*?<\/script\s*>|<style\b[^>]*>/gi;
-  for (let m = open.exec(html); m; m = open.exec(html)) {
-    if (!/^<style/i.test(m[0])) continue;
-    const start = m.index + m[0].length;
-    const close = html.toLowerCase().indexOf("</style", start);
-    const end = close < 0 ? html.length : close;
-    out.push([start, end]);
-    open.lastIndex = end;
-  }
-  return out;
+/**
+ * Each `<style>` body of the page (not scripts or comments), as [start, end] offsets into the html, found by the same reader
+ * the sanitizer uses (app/look.ts `styleElements`). `onlyApp` leaves out the elements code writes again on every sanitizer
+ * run (a new app's style element and the theme bridge), where a value written would be thrown away.
+ */
+function styles(html: string, onlyApp = false): [number, number][] {
+  return styleElements(html)
+    .filter((el) => !onlyApp || !(isMarked(el.attrs) || attrsOf(el.attrs).has(BRIDGE_ATTR)))
+    .map((el) => {
+      const start = el.start + "<style".length + el.attrs.length + 1;
+      return [start, start + el.css.length];
+    });
 }
 
 const ACCENT = /(--accent\s*:\s*)([^;}]+)/g;
@@ -83,13 +73,40 @@ const SOFT = /(--accent-soft\s*:\s*)([^;}]+)/g;
 const ON = /(--on-accent\s*:\s*)([^;}]+)/g;
 const FONT = /((?<![\w-])font-family\s*:\s*)([^;}]+)/g;
 
+/**
+ * A typeface the person chose, for an app the theme bridge holds to Mini's own (`body{font-family:var(--font)!important}`): one
+ * rule in the app's own style that outranks the bridge's and the one for headings. The sanitizer keeps it, and System takes it
+ * away again.
+ */
+const EVERY = "html body, html body h1, html body h2, html body h3";
+const CHOSEN = /\n?html body, html body h1, html body h2, html body h3\s*\{\s*font-family\s*:\s*([^;}!]+?)\s*!important\s*;?\s*\}/;
+const chosen = (font: string) => `\n${EVERY} { font-family: ${font} !important; }`;
+
+const bridged = (html: string) => styleElements(html).some((el) => attrsOf(el.attrs).has(BRIDGE_ATTR));
+
+/** Writes the chosen typeface into the app's own last style, or into one of its own when it has none. */
+function chooseFont(html: string, font: string): string {
+  const own = styles(html, true);
+  const was = own.find(([a, b]) => CHOSEN.test(html.slice(a, b)));
+  let page = html;
+  if (was) page = html.slice(0, was[0]) + html.slice(was[0], was[1]).replace(CHOSEN, "") + html.slice(was[1]);
+  if (squash(font) === squash(TYPES[0].value)) return page;
+  const at = styles(page, true).pop()?.[1];
+  if (at !== undefined) return page.slice(0, at) + chosen(font) + page.slice(at);
+  const bridge = styleElements(page).find((el) => attrsOf(el.attrs).has(BRIDGE_ATTR))?.start ?? 0;
+  return `${page.slice(0, bridge)}<style>${chosen(font)}\n</style>\n${page.slice(bridge)}`;
+}
+
 const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 /** The app's accent and typeface as its style says now, named when they are one of the choices here. */
 export function readLook(html: string): { accent: string | null; font: string | null; type: string | null } {
   const css = styles(html).map(([a, b]) => html.slice(a, b)).join("\n");
-  const accent = new RegExp(ACCENT.source).exec(css)?.[2].trim() ?? null;
-  const font = new RegExp(FONT.source).exec(css)?.[2].trim() ?? null;
+  // A new app writes its colour a little lighter or darker where that reads better, so what the person chose is in its marker.
+  const picked = readStyle(html)?.accent;
+  const accent = isHex(picked) ? picked : new RegExp(ACCENT.source).exec(css)?.[2].trim() ?? null;
+  // A bridged app shows Mini's own typeface whatever its body asks for, unless the person chose one here.
+  const font = bridged(html) ? CHOSEN.exec(css)?.[1].trim() ?? null : new RegExp(FONT.source).exec(css)?.[2].trim() ?? null;
   const type = font ? TYPES.find((t) => squash(t.value) === squash(font))?.name ?? (/system-ui/i.test(font) ? "System" : null) : null;
   return { accent: accent && isHex(accent) ? accent.toLowerCase() : accent, font, type };
 }
@@ -100,35 +117,44 @@ export type LookResult = { html: string } | { miss: ("accent" | "font")[] };
  * Writes a look into the page's own style: every `--accent` (light and dark alike) takes the new colour, `--accent-soft` and
  * `--on-accent` follow it, and every `font-family` that says what the base one says takes the new typeface (so code set in a
  * monospace font stays monospace). Says which part it could not find instead of guessing.
+ *
+ * A new app's colours come from its STYLE marker, which the sanitizer writes again on every run, so a value put into that
+ * element's text would be thrown away: there the accent goes into the marker as one checked hex and code writes the element
+ * again (app/look.ts `applyStyle`), and the typeface is looked for in the app's own styles only.
  */
 export function applyLook(html: string, look: Look): LookResult {
-  const blocks = styles(html);
+  const style = readStyle(html);
+  const blocks = styles(html, true);
   const css = blocks.map(([a, b]) => html.slice(a, b)).join("\n");
   const miss: ("accent" | "font")[] = [];
   const wantAccent = look.accent !== undefined && isHex(look.accent);
   const base = new RegExp(FONT.source).exec(css)?.[2].trim();
   const wantFont = look.font !== undefined && TYPES.some((t) => t.value === look.font);
-  if (wantAccent && !new RegExp(ACCENT.source).test(css)) miss.push("accent");
-  if (wantFont && !base) miss.push("font");
+  if (wantAccent && !style && !new RegExp(ACCENT.source).test(css)) miss.push("accent");
+  // The theme bridge sets the typeface of the page, so changing the app's own words for it would show nothing.
+  const overBridge = wantFont && bridged(html);
+  if (wantFont && !base && !overBridge) miss.push("font");
   if (miss.length) return { miss };
   let out = "";
   let at = 0;
   for (const [a, b] of blocks) {
     let part = html.slice(a, b);
-    if (wantAccent && look.accent) {
+    if (wantAccent && look.accent && !style) {
       const hex = look.accent.toLowerCase();
       part = part.replace(ACCENT, (_m, k: string) => `${k}${hex}`)
         .replace(SOFT, (_m, k: string) => `${k}${accentSoft(hex)}`)
         .replace(ON, (_m, k: string) => `${k}${onAccent(hex)}`);
     }
-    if (wantFont && look.font && base) {
+    if (wantFont && look.font && base && !overBridge) {
       const font = look.font;
       part = part.replace(FONT, (m, k: string, v: string) => (squash(v) === squash(base) ? `${k}${font}` : m));
     }
     out += html.slice(at, a) + part;
     at = b;
   }
-  return { html: out + html.slice(at) };
+  const written = out + html.slice(at);
+  const page = overBridge && look.font ? chooseFont(written, look.font) : written;
+  return { html: style && wantAccent && isHex(look.accent) ? applyStyle(page, { ...style, accent: look.accent.toLowerCase() as Hex }) : page };
 }
 
 const nameOf = (list: readonly Swatch[], value: string | undefined) =>
@@ -155,35 +181,32 @@ export const LOOK_SAY = "Changed the style in place.";
 
 /**
  * Serialised into an html app's preview (`buildAppDoc` with `look`): listens for `look` with `vars` (CSS variables to set on the
- * page's root) and `font` (a typeface for the body), or with neither to put the app's own style back. It posts nothing. It must
+ * page's root) and `font` (a typeface for the page's text), or with neither to put the app's own style back. It posts nothing. It must
  * not close over anything: it runs from its source text inside the frame.
  */
 export function bootLook(win: Window, cfg: { channel: string }) {
   const doc = win.document;
-  let set: { style: CSSStyleDeclaration; key: string; before: string; priority: string; applied: string; appliedPriority: string }[] = [];
-  const put = (style: CSSStyleDeclaration, key: string, value: string) => {
-    const before = style.getPropertyValue(key), priority = style.getPropertyPriority(key);
-    style.setProperty(key, value);
-    set.push({ style, key, before, priority, applied: style.getPropertyValue(key), appliedPriority: style.getPropertyPriority(key) });
-  };
+  let set: string[] = [];
+  let font: HTMLStyleElement | null = null;
   win.addEventListener("message", (e: MessageEvent) => {
     const d = e.data;
     if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel || d.type !== "look") return;
     const root = doc.documentElement;
-    for (const { style, key, before, priority, applied, appliedPriority } of set) {
-      // Clear only the preview's override; the app may have updated its own declaration meanwhile.
-      if (style.getPropertyValue(key) !== applied || style.getPropertyPriority(key) !== appliedPriority) continue;
-      if (before || priority) style.setProperty(key, before, priority);
-      else style.removeProperty(key);
-    }
+    for (const k of set) root.style.removeProperty(k);
     set = [];
+    font?.remove();
+    font = null;
     const vars = d.vars && typeof d.vars === "object" ? (d.vars as Record<string, unknown>) : {};
     for (const [k, v] of Object.entries(vars)) {
       if (!/^--[\w-]+$/.test(k) || typeof v !== "string" || v.length > 80 || /[;{}<>]/.test(v)) continue;
-      put(root.style, k, v);
+      root.style.setProperty(k, v);
+      set.push(k);
     }
-    if (typeof d.font === "string" && d.font.length <= 120 && !/[;{}<>]/.test(d.font) && doc.body) {
-      put(doc.body.style, "font-family", d.font);
+    if (typeof d.font === "string" && d.font.length <= 120 && !/[;{}<>]/.test(d.font) && doc.head) {
+      // The same rule Keep writes: it outranks the theme bridge's own for the body, and headings follow it.
+      font = doc.createElement("style");
+      font.textContent = `html body, html body h1, html body h2, html body h3 { font-family: ${d.font} !important; }`;
+      doc.head.append(font);
     }
   });
 }

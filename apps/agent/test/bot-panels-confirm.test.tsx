@@ -478,3 +478,24 @@ it("does not start a Bot action after Cancel even before the review rerenders", 
   expect(cancel).toHaveBeenCalledTimes(1);
   expect(confirm).not.toHaveBeenCalled();
 });
+
+describe("a bot on an outside agent", () => {
+  const kase: BotTestCase = { id: "case1", label: "Quick check", event: "a" };
+  const models = [{ id: "opus", name: "Claude Code", provider: "agent", providerKind: "local_agent" }, { id: "small", name: "Small", provider: "api", providerKind: "openai" }];
+  const bench = (botModel: string) => mount(<TestBench c={C} s={{ ...S, models } as unknown as UiState} conv={{ ...conv([kase]), botModel } as Conversation} />);
+
+  it("says why it cannot be tested, and nothing can be started", async () => {
+    bench("agent::opus");
+    expect(document.querySelector('[role="note"]')?.textContent).toBe("Scout runs on Claude Code, which works with its own tools. Mini can't hold those back in a test. Choose another model for Scout to test it.");
+    expect(buttonText("Run sandbox test").disabled).toBe(true);
+    await click(byLabel("Run test case: Quick check"));
+    await click(buttonText("Run sandbox test"));
+    expect(mocked.runSandbox).not.toHaveBeenCalled();
+  });
+
+  it("can be tested on an ordinary model", () => {
+    bench("api::small");
+    expect(document.querySelector('[role="note"]')).toBeNull();
+    expect(buttonText("Run sandbox test").disabled).toBe(false);
+  });
+});

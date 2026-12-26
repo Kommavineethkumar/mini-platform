@@ -160,10 +160,10 @@ export function receiptText(r: Receipt, o: { device: string; locale?: string } =
   out.push(tear);
   const t = totals(r.lines);
   out.push(row("Lines", String(t.lines)));
-  out.push(row("You can forget here", String(t.forgettable)));
+  out.push(row("You can delete here", String(t.forgettable)));
   if (t.keptByApps) out.push(row("Kept by apps", String(t.keptByApps)));
   if (r.failed.length) out.push(`Mini could not read ${r.failed.length === 1 ? "one line" : `${r.failed.length} lines`} just now.`);
-  out.push(tear, "Thank you for using a browser that tells you.");
+  out.push(tear);
   return out.join("\n");
 }
 

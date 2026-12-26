@@ -123,7 +123,7 @@ fn private_ranges() {
 }
 
 /// A one-connection-per-request HTTP server on 127.0.0.1. `handler(request_text) -> raw response bytes`.
-fn serve(handler: impl Fn(&str) -> Vec<u8> + Send + 'static) -> (u16, Arc<Mutex<Vec<String>>>) {
+pub(super) fn serve(handler: impl Fn(&str) -> Vec<u8> + Send + 'static) -> (u16, Arc<Mutex<Vec<String>>>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -161,7 +161,7 @@ fn serve(handler: impl Fn(&str) -> Vec<u8> + Send + 'static) -> (u16, Arc<Mutex<
     (port, seen)
 }
 
-fn http(status: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
+pub(super) fn http(status: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
     let mut out = format!(
         "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n",
         body.len()
@@ -490,4 +490,27 @@ fn resolver_guard_blocks_names_that_resolve_inward() {
         )
         .unwrap();
     assert_eq!(ok.len(), 1);
+}
+
+#[test]
+fn public_only_holds_an_exact_entry_to_public_addresses() {
+    use Verdict::*;
+    assert_eq!(narrow_public(Explicit { local: true }), Denied);
+    assert_eq!(narrow_public(Explicit { local: false }), Public); // the guarded resolver then applies
+    assert_eq!(narrow_public(Public), Public);
+    assert_eq!(narrow_public(Denied), Denied);
+}
+
+#[tokio::test]
+async fn public_only_refuses_a_listed_loopback_server() {
+    let (port, seen) = serve(|_| http("200 OK", &[], b"hi"));
+    let env = FakeEnv::temp();
+    let url = format!("http://127.0.0.1:{port}/");
+    let e = call_cap(&env, &NetCap, Some("dev.net"), "local:ws_1", "request", json!({"url": url}), json!({"hosts": ["127.0.0.1"], "publicOnly": true}))
+        .await
+        .unwrap_err();
+    assert!(e.message.contains("local or private"), "{}", e.message);
+    assert!(seen.lock().unwrap().is_empty(), "nothing was sent");
+    // Without the flag the same grant still reaches it, as before.
+    assert!(fetch(json!(["127.0.0.1"]), json!({"url": format!("http://127.0.0.1:{port}/")})).await.is_ok());
 }

@@ -106,10 +106,10 @@ describe("the cable's list", () => {
       expect(undo).toBeTruthy();
       await act(async () => { undo!.click(); await Promise.resolve(); await Promise.resolve(); });
       expect(calls[1]).toMatchObject({ item: "a1", name: "cable.undo" });
-      expect(crossings.value[0]!.state).toBe("undone");
+      expect(crossings.value[0].state).toBe("undone");
       // The list stays open after an Undo, now saying it was taken back.
       expect([...document.querySelectorAll('[role="menuitem"]')].some((b) => b.textContent?.includes("taken back"))).toBe(true);
-      const unplug = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Unplug");
+      const unplug = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Disconnect");
       await press(unplug!);
       expect(cables.value).toEqual([]);
       expect(q(".cable-line")).toBeNull();
@@ -117,20 +117,20 @@ describe("the cable's list", () => {
   });
 });
 
-describe("Settings › Labs, Cables now", () => {
+describe("Settings › Advanced › Labs, Cables now", () => {
   it("lists each cable, live or parked, with Hold and Unplug, and says what is supported", async () => {
     await press(q('[data-cable-port="b1:selection"]'));
     await press(q('[data-cable-port="n1:note-line"]'));
     const box = document.createElement("div"); document.body.append(box);
     await act(async () => { render(h(CablesNow, null), box); });
-    expect(box.textContent).toMatch(/Selected text → .* · New line: plugged in/);
+    expect(box.textContent).toMatch(/Selected text → .* · New line: connected/);
     expect(box.textContent).toContain("Supported now");
     await act(async () => { visibleFrames.value = new Set(["b1", "a1"]); });
-    expect(box.textContent).toContain("parked until both panes are on screen");
-    const unplug = [...box.querySelectorAll("button")].find((b) => b.textContent === "Unplug")!;
+    expect(box.textContent).toContain("waiting until both panes are on screen");
+    const unplug = [...box.querySelectorAll("button")].find((b) => b.textContent === "Disconnect")!;
     await act(async () => { unplug.click(); });
     expect(cables.value).toEqual([]);
-    expect(box.textContent).toContain("No cable is plugged in");
+    expect(box.textContent).toContain("Nothing is connected");
     await act(async () => { render(null, box); }); box.remove();
   });
 });

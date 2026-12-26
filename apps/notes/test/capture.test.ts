@@ -20,6 +20,7 @@ function must<T>(v: T | null | undefined): T {
 }
 
 const BROWSER = "dev.mini.browser";
+const AGENT_APP = "dev.mini.agent";
 const URL_A = "https://github.com/acme/ring";
 const direct = (capture: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ capture, ...extra });
 
@@ -40,7 +41,7 @@ describe("parseCapture", () => {
 
   it("offers only what the payload supports", () => {
     const text = must(parseCapture({ intent: "share.text", data: { text: "just words" }, from: "dev.acme.pad" }));
-    expect(captureModes(text)).toEqual(["clip"]);
+    expect(captureModes(text)).toEqual(["page"]);
     expect(sourceLine(text)).toBe("");
     const link = must(parseCapture({ intent: "share.url", data: { url: URL_A }, from: "dev.acme.pad" }));
     expect(captureModes(link)).toEqual(["bookmark"]);
@@ -84,7 +85,7 @@ describe("parseCapture", () => {
   it("drops an address that is not a web page and keeps the text", () => {
     const c = must(parseCapture({ intent: "share.text", data: { text: "words", url: "javascript:alert(1)" } }));
     expect(c.url).toBeUndefined();
-    expect(captureModes(c)).toEqual(["clip"]);
+    expect(captureModes(c)).toEqual(["page"]);
     expect(parseCapture(direct({ selection: "words", url: "https://a.example/<script>" }))?.url).toBeUndefined();
   });
 
@@ -121,11 +122,27 @@ describe("what a choice writes", () => {
   it("text with no web address is a plain note", () => {
     const t = must(parseCapture({ intent: "share.text", data: { text: "just words" } }));
     // With no title and no address, the note is named by the start of the text (as Lasso's old silent save named it).
-    expect(createInput(t, "clip", "")).toEqual({ text: "just words\n\n> just words", kind: "note" });
+    expect(createInput(t, "page", "")).toEqual({ text: "just words", kind: "note" });
     const long = parseCapture({ intent: "share.text", data: { text: `> ${"word ".repeat(30)}\nmore` } });
     const named = long ? captureTitle(long) : "";
     expect(named).toBe(`${"word ".repeat(12).trim()}…`);
     expect(named.length).toBeLessThanOrEqual(60);
+  });
+  it("keeps what another app made as readable text, and only words from a page or a PDF as a quote", () => {
+    const note = (data: Record<string, unknown>, from?: string) => { const got = must(parseCapture({ intent: "share.text", data, ...(from ? { from } : {}) })); return createInput(got, defaultMode(got), "").text; };
+    const list = "- [ ] Book the train\n- [x] Passport";
+    expect(note({ title: "Trip", text: list }, AGENT_APP)).toBe(`Trip\n\n${list}`);
+    expect(note({ title: "Trip", text: `# Trip\n\n${list}` }, AGENT_APP)).toBe(`# Trip\n\n${list}`);
+    // A list or code with no name of its own is not called by its first item.
+    expect(note({ text: list })).toBe(`Checklist\n\n${list}`);
+    expect(note({ text: "- a\n- b" })).toBe("List\n\n- a\n- b");
+    // Lines and columns stay as they were printed.
+    expect(note({ text: "\n  PID  CPU\n    7  1.0\n" }, "dev.mini.terminal")).toBe("Terminal output\n\n```\n  PID  CPU\n    7  1.0\n```");
+    expect(note({ title: "Build", text: "```\nok\n```" }, "dev.mini.terminal")).toBe("Build\n\n```\nok\n```");
+    expect(note({ text: "let a = 1;", path: "src/a.ts" }, "dev.mini.editor")).toContain("```ts\nlet a = 1;\n```");
+    expect(note({ text: "Some words.", path: "docs/a.md" }, "dev.mini.editor")).toContain("\n\nSome words.\n\n");
+    expect(note({ title: "Walden", text: "live deliberately", url: "https://example.org/w" }, AGENT_APP)).toContain("> live deliberately");
+    expect(note({ title: "Attention", text: "all you need", path: "papers/a.pdf", page: 3 }, "dev.acme.pad")).toContain("> all you need");
   });
   it("cuts the person's line to one line of a fixed length", () => {
     const text = createInput(c, "bookmark", "x".repeat(MAX_LINE + 20)).text;

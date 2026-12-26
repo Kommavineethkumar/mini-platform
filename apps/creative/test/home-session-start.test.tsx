@@ -51,3 +51,64 @@ it.each(["refusal", "scope change"] as const)("starts one Creative session and h
     root.remove();
   }
 });
+
+it.each(["Search sessions", "Search then leave its field", "a parked frame", "the original start button"] as const)("handles a delayed start refusal with focus on %s", async nextFocus => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let finish!: (error: Error) => void;
+  const gate = new Promise<void>((_, reject) => { finish = error => reject(error); });
+  const update = vi.fn(() => gate);
+  const room = { scope: { kind: "personal", key: "fixture", label: { workspace: "fixture" } }, status: "live", update } as unknown as Room<SessionInfo>;
+  const now = 1_800_000_000_000;
+  const entries = Array.from({ length: 20 }, (_, i) => ({
+    id: `session-${i}`, seq: i + 1, by: "me", at: now - 2000 - i,
+    value: { title: `Weekly plans ${i}`, kind: "brainstorm" as const, by: { id: "me", name: "Inez" }, at: now - 2000 - i },
+  }));
+  const state: CollabRoomState<SessionInfo, unknown> = { entries, arrangement: {}, peers: [], status: "live", readOnly: false };
+  const onOpen = vi.fn();
+  try {
+    await act(() => render(<Home room={room} state={state} error={null} now={now} onOpen={onOpen} />, root));
+    const title = root.querySelector<HTMLInputElement>("form.new input");
+    const start = root.querySelector<HTMLButtonElement>("form.new button.start-go");
+    const search = root.querySelector<HTMLInputElement>("search.session-search input");
+    if (!title || !start || !search) throw new Error("Missing mounted Home form/search");
+    await act(() => {
+      title.value = "Outing draft";
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => {
+      start.focus();
+      root.querySelector("form.new")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ title: "Outing draft" }));
+    expect(start.disabled).toBe(true);
+
+    if (nextFocus === "Search sessions" || nextFocus === "Search then leave its field") {
+      await act(() => {
+        search.focus();
+        search.value = "Weekly";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        search.setSelectionRange(1, 3);
+      });
+      expect(document.activeElement).toBe(search);
+      if (nextFocus === "Search then leave its field") await act(() => search.blur());
+    } else if (nextFocus === "a parked frame") {
+      document.documentElement.setAttribute("data-frame-hidden", "");
+    }
+    const active = document.activeElement;
+    await act(async () => { finish(new Error("Fixture declined to start")); await gate.catch(() => {}); });
+    expect(root.textContent).toContain("Could not start. Try again.");
+    expect(title.value).toBe("Outing draft");
+    expect(start.disabled).toBe(false);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledOnce();
+    if (nextFocus === "Search sessions" || nextFocus === "Search then leave its field") expect(search.value).toBe("Weekly");
+    if (nextFocus === "Search sessions") expect([search.selectionStart, search.selectionEnd]).toEqual([1, 3]);
+    expect(document.activeElement).toBe(nextFocus === "the original start button" ? title : active);
+  } finally {
+    document.documentElement.removeAttribute("data-frame-hidden");
+    finish(new Error("fixture completed"));
+    await gate.catch(() => {});
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

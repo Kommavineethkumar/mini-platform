@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
-import { explain } from "./core";
+import { dayString, daysUntil, explain } from "./core";
 import type { Milestone, Task } from "./core";
 import type { BoardApi, MilestonePatch } from "./portal";
 import { isDay, milestoneProgress, orderMilestones, shortDay } from "./plan";
@@ -17,6 +17,23 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   onClose: () => void; onChanged: () => void; onOpenTask: (t: Task) => void;
 }) {
   const [editing, setEditing] = useState<string | "new" | null>(focus ?? null);
+  // Back put the keyboard on the first milestone, whichever one was looked at.
+  const last = useRef(focus ?? null);
+  if (editing) last.current = editing;
+  // Going between the list and a milestone is a step inside one sheet: the sheet stays where it is and what it holds
+  // settles (styles.css, .mini-sheet[data-step]). The marker sits just before the sheet, to find it by.
+  const at = useRef<HTMLSpanElement>(null);
+  const marker = <span ref={at} hidden />;
+  const stepped = useRef(false);
+  const go = (to: string | "new" | null) => {
+    stepped.current = true;
+    at.current?.nextElementSibling?.setAttribute("data-step", "out");
+    setEditing(to);
+  };
+  useLayoutEffect(() => {
+    if (stepped.current) at.current?.nextElementSibling?.setAttribute("data-step", "in");
+    stepped.current = false;
+  }, [editing]);
   const current = editing && editing !== "new" ? milestones.find((m) => m.id === editing) ?? null : null;
   const opened = useRef<{ id: string; api: BoardApi }>();
   const missing = !current && !!opened.current && opened.current.id === editing && opened.current.api === api;
@@ -26,40 +43,42 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   }, [api, current, missing]);
   if (editing && (editing === "new" || current || missing)) {
     return (
-      <MilestoneForm key={editing} milestone={current} missing={missing} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={canWrite}
-        onBack={() => setEditing(null)} onClose={onClose} onChanged={onChanged} onOpenTask={onOpenTask} />
+      <>{marker}<MilestoneForm key={editing} milestone={current} missing={missing} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={canWrite}
+        onBack={() => go(null)} onClose={onClose} onChanged={onChanged} onOpenTask={onOpenTask} /></>
     );
   }
   const list = orderMilestones(milestones);
   return (
-    <Sheet label="Milestones" title="Milestones" sub="Group tasks by what they are for, with a target date." width={440} onClose={onClose}
-      footer={<><span class="grow" />{canWrite && <Button icon="plus" onClick={() => setEditing("new")}>New milestone</Button>}<Button onClick={onClose}>Close</Button></>}>
+    <>{marker}<Sheet label="Milestones" title="Milestones" sub="Group tasks by what they are for, with a target date." width={440} onClose={onClose}
+      footer={<>{canWrite && <Button icon="plus" onClick={() => go("new")}>New milestone</Button>}<span class="grow" /><Button onClick={onClose}>Close</Button></>}>
       <div class="sheet-body">
         {readError && <div>
           <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${readError}`} />
           {onRetry && <Button size="sm" disabled={retrying} onClick={onRetry}>{retrying ? "Checking milestones…" : "Retry milestones"}</Button>}
         </div>}
-        {!readError && list.length === 0 && <EmptyPanel size="compact" icon={null} title="No milestones yet." body={canWrite ? "Add one to group tasks and see how far along they are." : undefined} />}
+        {!readError && list.length === 0 && <EmptyPanel size="compact" icon={null} title="No milestones yet" body={canWrite ? "Add one to group tasks and see how far along they are." : undefined} />}
         <ul class="ms-list">
           {list.map((m) => {
             const p = milestoneProgress(m, tasks, doneColumn);
+            const late = m.status !== "closed" && (p.total === 0 || p.done < p.total) ? -(daysUntil(m.dueDate ?? null, dayString(new Date())) ?? 0) : 0;
             return (
               <li key={m.id}>
-                <button type="button" class="ms-row" onClick={() => setEditing(m.id)}>
+                {/* biome-ignore lint/a11y/noAutofocus: Back goes to the milestone that was left, not to the first. */}
+                <button type="button" class="ms-row" autoFocus={m.id === last.current} onClick={() => go(m.id)}>
                   <span class="ms-main">
-                    <span class="ms-name ell">{m.title}</span>
-                    <span class="ms-meta muted">{isDay(m.dueDate) ? `Target ${shortDay(m.dueDate)}` : "No target date"}</span>
+                    <span class="ms-name">{m.title}</span>
+                    <span class="ms-meta muted">{isDay(m.dueDate) ? `Target ${shortDay(m.dueDate)}` : "No target date"}{late > 0 && <span class="ms-late"> · {late} {late === 1 ? "day" : "days"} late</span>}</span>
                   </span>
                   {m.status === "closed" && <Pill kind="ok" icon="check">Closed</Pill>}
                   <ProgressMark done={p.done} total={p.total} />
-                  <Icon name="right" size={13} />
+                  <Icon name="right" size={14} />
                 </button>
               </li>
             );
           })}
         </ul>
       </div>
-    </Sheet>
+    </Sheet></>
   );
 }
 
@@ -238,7 +257,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
         if (saved?.id !== milestone.id || (patch.title !== undefined && saved.title !== patch.title) ||
           !savedDescription || (patch.dueDate !== undefined && saved.dueDate !== patch.dueDate) ||
           (patch.status !== undefined && saved.status !== patch.status)) {
-          if (active.current) setError("Team Board could not confirm this save. Your draft is still here. Check the milestone before saving again.");
+          if (active.current) setError("Board could not confirm this save. Your draft is still here. Check the milestone before saving again.");
           return;
         }
       } else {
@@ -248,7 +267,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
         const matchesDescription = echoed == null ? !details : typeof echoed === "string" && echoed.trim() === details;
         if (!saved || typeof saved.id !== "string" || !saved.id.trim() || saved.title !== name ||
           saved.dueDate !== (due || null) || saved.status !== "open" || !matchesDescription) {
-          if (active.current) setError("Team Board could not confirm milestone creation. Your draft is still here. Check the milestone list before trying again.");
+          if (active.current) setError("Board could not confirm milestone creation. Your draft is still here. Check the milestone list before trying again.");
           return;
         }
       }
@@ -267,7 +286,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
     try {
       const reply = await api.deleteMilestone(milestone.id);
       if (!reply || typeof reply !== "object" || !("ok" in reply) || reply.ok !== true) {
-        throw new Error("Team Board could not confirm this milestone deletion. Your draft is still here. Check the milestones before trying again.");
+        throw new Error("Board could not confirm this milestone deletion. Your draft is still here. Check the milestones before trying again.");
       }
       finish();
     } catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
@@ -291,6 +310,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
             <label for="ms-title">Title</label>
             <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={fieldsLocked} placeholder="Release 1.4" ref={milestone || missing ? undefined : focusOnMount}
               onInput={(e) => edit({ title: e.currentTarget.value })} onCompositionStart={() => startComposition("title")}
+              onKeyDown={(e) => { if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return; e.preventDefault(); if (!e.repeat && ready) void save(); }}
               onCompositionEnd={(e) => finishComposition("title", e.currentTarget.value)} />
             <span class="k">Target date</span>
             <div class="due-row">
@@ -331,7 +351,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
           {milestone && (
             <div class="blockers">
               <div class="cap">Tasks on this board · {mine.length}</div>
-              {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet." body="Set the milestone in a task to add it." />}
+              {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet" body="Set the milestone in a task to add it." />}
               <ul class="ms-tasks">{mine.map((t) => (
                 <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`}
                   disabled={saving || !!confirmDelete || !!discard} onClick={() => openLinked(t)}>{t.title}</button></li>

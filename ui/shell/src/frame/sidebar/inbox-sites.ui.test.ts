@@ -2,11 +2,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, sessions } from "../../state/store";
-import { chosenSite, folded, now, sidebarEntries } from "../../state/sidebar";
+import { apps, focusedId, layout, sessions } from "../../state/store";
+import { now, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { InboxList } from "./Inbox";
-import { SitesList } from "./Sites";
 import { sidebarCommand } from "./commands";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
@@ -15,7 +14,7 @@ let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   apps.value = [{ id: "browser", enabled: true, manifest: { name: "Browser", capabilities: [] } } as never];
-  sidebarEntries.value = []; sessions.value = []; chosenSite.value = null; now.value = 100; folded.value = new Set();
+  sidebarEntries.value = []; sessions.value = []; now.value = 100;
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.clearAllMocks(); });
 
@@ -34,79 +33,13 @@ it("opens and snoozes inbox entries without closing anything", () => {
   expect(sidebarCommand).not.toHaveBeenCalledWith(expect.anything(), "close");
 });
 
-it("selects real sites and keeps hostless entries accessible", () => {
-  sidebarEntries.value = [entry("First", { url: "https://a.example/" }), entry("Second", { url: "https://b.example/" }), entry("Blank")];
-  act(() => render(h(SitesList, { onMenu: vi.fn() }), root));
-  expect(root.textContent).toContain("First");
-  expect(root.textContent).toContain("Blank");
-  act(() => { [...root.querySelectorAll(".sb-site")].find((b) => b.textContent?.includes("b.example"))!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
-  expect(chosenSite.value).toBe("b.example");
-  expect(root.textContent).toContain("Second");
-  expect(root.textContent).toContain("First");
-  expect(root.textContent).toContain("Everything else");
-});
-
-
-it("collapses the chosen site to its heading and count, then opens it again", () => {
-  sidebarEntries.value = [entry("First", { url: "https://a.example/" }), entry("Other", { url: "https://a.example/x" })];
-  act(() => render(h(SitesList, { onMenu: vi.fn() }), root));
-  const head = () => root.querySelector<HTMLButtonElement>("button.sb-sites-heading")!;
-  expect(head().getAttribute("aria-expanded")).toBe("true");
-  act(() => head().click());
-  expect(head().getAttribute("aria-expanded")).toBe("false");
-  expect(head().textContent).toContain("2 tabs");
-  expect(root.textContent).not.toContain("First");
-  act(() => head().click());
-  expect(head().getAttribute("aria-expanded")).toBe("true");
-  expect(root.textContent).toContain("First");
-});
-
-it("draws every site as its own group, the chosen one first, and folds each on its own", () => {
-  sidebarEntries.value = [entry("A1", { url: "https://a.example/" }), entry("B1", { url: "https://b.example/" }), entry("B2", { url: "https://b.example/2" }), entry("Loose")];
-  chosenSite.value = "b.example";
-  act(() => render(h(SitesList, { onMenu: vi.fn() }), root));
-  const heads = () => [...root.querySelectorAll<HTMLButtonElement>("button.sb-sites-heading")];
-  expect(heads().map((b) => b.textContent)).toEqual(["b.example 2 tabs", "a.example 1 tab"]);
-  const a = (): HTMLButtonElement => { const b = heads()[1]; if (!b) throw new Error("no a.example heading"); return b; };
-  expect(a().getAttribute("aria-controls")).toBe(root.querySelector('[data-site="a.example"] .sb-site-rows')?.id);
-  expect(a().getAttribute("aria-controls")).toBeTruthy();
-  act(() => a().click());
-  expect(a().getAttribute("aria-expanded")).toBe("false");
-  expect(a().getAttribute("aria-label")).toBe("a.example, 1 tab");
-  expect(a().hasAttribute("aria-controls")).toBe(false);
-  expect(root.textContent).not.toContain("A1");
-  // The other site stays open, and rows without a site stay under Everything else.
-  expect(heads()[0]?.getAttribute("aria-expanded")).toBe("true");
-  expect(root.textContent).toContain("B2");
-  expect(root.textContent).toContain("Loose");
-  // Remembered per site in the sidebar's fold store.
-  expect([...folded.value]).toEqual(["site:a.example"]);
-  expect(JSON.parse(localStorage.getItem("mini.sidebar.folded") ?? "[]")).toContain("site:a.example");
-});
-
-it("folds with the Left arrow and unfolds with the Right arrow, and only then", () => {
-  sidebarEntries.value = [entry("A1", { url: "https://a.example/" })];
-  act(() => render(h(SitesList, { onMenu: vi.fn() }), root));
-  const head = (): HTMLButtonElement => { const b = root.querySelector<HTMLButtonElement>("button.sb-sites-heading"); if (!b) throw new Error("no heading"); return b; };
-  const key = (k: string) => act(() => { head().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
-  key("ArrowRight");
-  expect(head().getAttribute("aria-expanded")).toBe("true");
-  key("ArrowLeft");
-  expect(head().getAttribute("aria-expanded")).toBe("false");
-  expect(root.textContent).toContain("1 tab");
-  key("ArrowLeft");
-  expect(head().getAttribute("aria-expanded")).toBe("false");
-  key("ArrowRight");
-  expect(head().getAttribute("aria-expanded")).toBe("true");
-  expect(root.textContent).toContain("A1");
-});
-
-it("keeps a site folded across a new draw", () => {
-  folded.value = new Set(["site:a.example"]);
-  sidebarEntries.value = [entry("A1", { url: "https://a.example/" })];
-  act(() => render(h(SitesList, { onMenu: vi.fn() }), root));
-  expect(root.querySelector("button.sb-sites-heading")?.getAttribute("aria-expanded")).toBe("false");
-  expect(root.textContent).not.toContain("A1");
+it("is called what the layout is called, and a cut title can be read in its tip", () => {
+  sidebarEntries.value = [entry("t", { title: "How tides work, and why the bay fills twice a day", url: "https://science.example/tides" })];
+  act(() => render(h(InboxList, { onMenu: vi.fn() }), root));
+  expect(root.querySelector(".sb-inbox-title")?.textContent).toBe("To do 1");
+  expect(root.querySelector('[role="group"]')?.getAttribute("aria-label")).toBe("To do list");
+  expect(root.textContent).not.toContain("Inbox");
+  expect(root.querySelector<HTMLElement>(".sb-inbox-open")?.title).toBe("How tides work, and why the bay fills twice a day\nscience.example");
 });
 
 it("offers direct Done only for supported open entries", () => {
@@ -123,13 +56,25 @@ it("offers direct Done only for supported open entries", () => {
   expect(root.querySelector('[aria-label="Done Later tab (close)"]')).toBeNull();
 });
 
-
 it("keeps redacted and synthetic entries safe", () => {
-  sidebarEntries.value = [entry("Private item", { redacted: true, url: "https://secret.example/" })];
+  // A redacted row reaches a list without its address (`redactedRow` in sdk/types/sidebarPrivacy.ts).
+  sidebarEntries.value = [entry("Private item", { redacted: true })];
   sessions.value = [{ appId: "browser", id: "one", title: "Synthetic session" } as never];
-  act(() => render(h(SitesList, { onMenu: vi.fn() }), root));
-  expect(root.textContent).toContain("Private item");
-  expect(root.textContent).not.toContain("secret.example");
   act(() => render(h(InboxList, { onMenu: vi.fn() }), root));
+  expect(root.textContent).toContain("Private item");
   expect(root.querySelector('[aria-label="Done Synthetic session (close)"]')).toBeNull();
+});
+
+it("brings the row in use into sight when it is drawn and when another one takes over", () => {
+  const seen: (string | undefined)[] = [];
+  const spy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) { seen.push((this as HTMLElement).dataset.entry?.split("\u001f")[1]); });
+  layout.value = { mode: 1, items: [{ id: "b", appId: "browser", viewId: "main", slot: "pane" }] } as never;
+  focusedId.value = "b";
+  const list = (on: string) => Array.from({ length: 60 }, (_, i) => entry(`t${i}`, { state: { active: `t${i}` === on } }));
+  sidebarEntries.value = list("t40");
+  act(() => render(h(InboxList, { onMenu: vi.fn() }), root));
+  expect(seen).toEqual(["t40"]);
+  act(() => { sidebarEntries.value = list("t5"); });
+  expect(seen).toEqual(["t40", "t5"]);
+  spy.mockRestore();
 });

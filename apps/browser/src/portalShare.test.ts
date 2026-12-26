@@ -4,13 +4,13 @@ import { closeManagedPacket, lookupManagedPacketOutcome, lookupPacketPreparation
 
 describe("portalShare", () => {
   it("lists the projects a person belongs to, with where each lives", async () => {
-    const api: PortalApi = { request: async (a, m, p) => { expect([a, m, p]).toEqual(["acct", "GET", "/me"]); return { orgs: [{ id: "o1", name: "Acme", workspaces: [{ id: "w1", name: "Research", projects: [{ id: "p1", name: "Atlas" }] }, { id: "w2", name: "Empty" }] }] } as any; } };
+    const api: PortalApi = { request: async (a, m, p) => { expect([a, m, p]).toEqual(["acct", "GET", "/me"]); return { orgs: [{ id: "o1", name: "Acme", workspaces: [{ id: "w1", name: "Research", projects: [{ id: "p1", name: "Atlas" }] }, { id: "w2", name: "Empty" }] }] } as never; } };
     expect(await projectChoices(api, "acct")).toEqual([{ orgId: "o1", orgName: "Acme", workspaceId: "w1", workspaceName: "Research", projectId: "p1", projectName: "Atlas" }]);
   });
 
-  it("posts the packet as a project-scoped snapshot and returns the link", async () => {
+  it("posts the pack as a project-scoped snapshot and returns the link", async () => {
     const calls: unknown[][] = [];
-    const api: PortalApi = { request: async (...a: any[]) => { calls.push(a); return { snapshot: { id: "s1", expiresAt: 9 }, path: "/portal/v1/snapshots/tok", url: null } as any; } };
+    const api: PortalApi = { request: async (...a: unknown[]) => { calls.push(a); return { snapshot: { id: "s1", expiresAt: 9 }, path: "/portal/v1/snapshots/tok", url: null } as never; } };
     const s = packetShare([{ url: "https://a.example/", title: "A" }], { projectId: "p1", projectName: "Atlas" })!;
     expect(await sendPacket(api, "acct", "o 1", s.request)).toEqual({ id: "s1", path: "/portal/v1/snapshots/tok", url: null, expiresAt: 9 });
     expect(calls).toEqual([["acct", "POST", "/orgs/o%201/snapshots", s.request]]);
@@ -22,7 +22,7 @@ const address = { ...review, submissionId: "r1.portal-issued-identifier" };
 const packetPath = "/projects/p%2F1/research-packets/packet-client-uuid-a";
 const outcomePath = `${packetPath}/submissions/${address.submissionId}`;
 
-it("enables managed packets only for the explicit complete feature version", async () => {
+it("enables managed packs only for the explicit complete feature version", async () => {
   const request = vi.fn();
   const api: PortalApi = { request };
   const me = { user: { id: "author" }, orgs: [{ id: "org", name: "Org", workspaces: [
@@ -41,14 +41,14 @@ it("enables managed packets only for the explicit complete feature version", asy
   expect((await projectChoices(api, "acct"))[0]?.recoverablePacketPrepare).toBe(true);
 });
 
-it("reserves exactly the reviewed base without posting the packet contents", async () => {
+it("reserves exactly the reviewed base without posting the pack contents", async () => {
   const request = vi.fn().mockResolvedValueOnce({ ...address, expiresAt: 900 });
   const api: PortalApi = { request };
   expect(await reserveReviewedPacket(api, "acct", review)).toEqual({ address, expiresAt: 900 });
   expect(request.mock.calls).toEqual([["acct", "POST", `${packetPath}/reservations`, { baseRevision: 2 }]]);
   for (const changed of [{ projectId: "other" }, { baseRevision: 1 }, { submissionId: "legacy-submission-key" }, { expiresAt: -1 }]) {
     request.mockResolvedValueOnce({ ...address, expiresAt: 900, ...changed });
-    await expect(reserveReviewedPacket(api, "acct", review)).rejects.toThrow(/exact packet review/);
+    await expect(reserveReviewedPacket(api, "acct", review)).rejects.toThrow(/exact pack review/);
   }
 });
 
@@ -63,7 +63,7 @@ it("reads and closes only the matching managed outcome without falling back", as
   for (const invalid of [{ projectId: "other" }, { submissionId: "r1.wrong-submission-id" }, { baseRevision: 1 },
     { closedAt: Infinity }, { state: "missing" }, { receipt: published.receipt }]) {
     request.mockResolvedValueOnce({ ...closed, ...invalid });
-    await expect(lookupManagedPacketOutcome(api, "acct", address)).rejects.toThrow(/exact packet send/);
+    await expect(lookupManagedPacketOutcome(api, "acct", address)).rejects.toThrow(/exact pack send/);
   }
   request.mockClear();
   const missing = Object.assign(new Error("Not found."), { status: 404 });
@@ -85,6 +85,6 @@ it("recovers a named preparation with a read and never retries an unconfirmed re
   expect(request.mock.calls).toEqual([["acct", "POST", `${packetPath}/reservations`, { baseRevision: review.baseRevision, prepareKey }],
     ["acct", "GET", `${packetPath}/reservations/${prepareKey}`]]);
   request.mockResolvedValueOnce({ ...receipt, prepareKey: "different-prepare-identity" });
-  await expect(lookupPacketPreparation(api, "acct", draftReview)).rejects.toThrow(/exact packet preparation/);
+  await expect(lookupPacketPreparation(api, "acct", draftReview)).rejects.toThrow(/exact pack preparation/);
   expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });

@@ -1,7 +1,9 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Field, Pill, Section, Select, Stat, Table, TextArea, ago, textPx } from "@mini/kit";
+import { Button, Card, Field, Pill, Section, Select, Stat, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, PageHead, confirmDialog, run, useBusy, useResource } from "../kitx";
+import { FitTable } from "../fitTable";
+import { Async, confirmDialog, CopyButton, EmptyState, Failed, Note, Page, PageHead, run, useBusy, useResource } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { mini, toPortalError } from "../host";
@@ -10,8 +12,9 @@ import {
   newComputeSubmission, retryComputeSubmission, type PendingComputeSubmission,
 } from "../computeReceipt";
 import { bare, plural } from "../util";
+import "./admin.css";
 import {
-  SUMMARIZE_OPS, computeSummary, grantBody, jobBody, jobIsOpen, jobStateLine, retryAfterSeconds, runnerState, shareFull, shareLine, unallocated,
+  OP_NAME, SUMMARIZE_OPS, computeSummary, grantBody, jobBody, jobIsOpen, jobStateLine, kindName, resultWords, retryAfterSeconds, runnerState, shareFull, shareLine, unallocated,
   type ComputeJob, type ComputePools, type ComputeSummary, type GrantedPool, type JobDraft, type OwnedPool, type SummarizeOp,
 } from "../compute";
 
@@ -52,15 +55,15 @@ function ScopedCompute({ account, person, workspace, org, owner, teamName }: { a
   const empty = (p: ComputePools) => p.owned.length === 0 && p.granted.length === 0 && !owner;
   return (
     <Page>
-      <PageHead title="Shared compute" sub="Capacity another team runs for you, or that you run for others. Each job gets only its own input." />
+      <PageHead title="Shared compute" sub="Capacity another team runs for you, or that you run for others. Each job gets only its own input."
+        right={<>{jobs.loading && <span role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{jobs.data === undefined ? "Checking job status…" : "Checking job status. Showing the last confirmed results."}</span>}
+          <Button size="sm" icon="refresh" disabled={jobs.loading} onClick={refreshJobs}>Refresh job status</Button></>} />
       <Note icon="lock">
         Shared compute takes number summaries and test prompts only. It never takes remote shells, private repositories, private memories, credentials or personal hosts, and a job that cannot run here waits. It is never moved to another host.
       </Note>
-      <div style={{ display:"flex", alignItems:"center", gap:"var(--sp-2)" }}>
-        <Button size="sm" disabled={jobs.loading} onClick={refreshJobs}>Refresh job status</Button>
-        {jobs.loading && <span role="status">{jobs.data === undefined ? "Checking job status…" : "Checking job status. Showing the last confirmed results."}</span>}
-        {jobs.error && <span role="status">{jobs.data === undefined ? "Could not check job status." : "Could not refresh job status. Showing the last confirmed results."}</span>}
-      </div>
+      {jobs.error && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
+        <span role="status">{jobs.data === undefined ? "Could not check job status." : "Could not refresh job status. Showing the last confirmed results."}</span>
+      </div>}
       <Async res={pools} isEmpty={empty} empty={<EmptyState icon="cpu" title="No shared compute yet" sub="When another organisation gives yours a share of a pool, it appears here." />}>
         {(p) => (
           <div style={{ display: "flex", flexDirection: "column", gap: 22, marginTop: "var(--sp-35)" }}>
@@ -261,23 +264,23 @@ function GrantedCard({ account, person, workspace, isCurrent, pool, org, jobs, j
           <span class="muted"> · {pool.queueDepth} waiting across all teams</span>
         </div>
         {full && <Note icon="clock">Your team's waiting share is full. This only depends on your team's own jobs, so another team's burst cannot cause it.</Note>}
-        <div class="muted" style={{ fontSize: textPx(12.5) }}>
+        <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>
           Runners: {pool.runners.length === 0 ? "none yet. Jobs wait until one is added." : pool.runners.map((r) => `${r.name} (${runnerState({ status: r.status, online: r.online }).label.toLowerCase()})`).join(", ")}
         </div>
         <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <Select label="Kind" value={draft.kind} onChange={(v) => setDraft(v === "mock.complete" ? { kind: "mock.complete", prompt: "" } : { kind: "data.summarize", values: "", op: "sum" })}
-            options={pool.accepts.map((k) => ({ value: k.kind, label: `${k.kind}: ${k.does}` }))} />
+            options={pool.accepts.map((k) => ({ value: k.kind, label: k.does ? `${kindName(k.kind)}: ${k.does}` : kindName(k.kind) }))} />
           {draft.kind === "data.summarize" ? (
             <>
               <TextArea label="Numbers" rows={2} mono value={draft.values} placeholder="3, 5, 8.5" onInput={(v) => setDraft({ ...draft, values: v })} />
-              <Select label="Summary" value={draft.op} onChange={(v) => setDraft({ ...draft, op: v as SummarizeOp })} options={SUMMARIZE_OPS.map((o) => ({ value: o, label: o }))} />
+              <Select label="Summary" value={draft.op} onChange={(v) => setDraft({ ...draft, op: v as SummarizeOp })} options={SUMMARIZE_OPS.map((o) => ({ value: o, label: OP_NAME[o] }))} />
             </>
           ) : (
             <TextArea label="Test prompt" hint="A stand-in model answers, not a real one. Use it to check that jobs run." rows={3} value={draft.prompt} onInput={(v) => setDraft({ ...draft, prompt: v })} />
           )}
-          {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+          <Failed error={error} />
           {receiptNote && <p role="status">{receiptNote}</p>}
-          {pending.error && numeric && <div role="alert">{pending.error.message} <Button size="sm" onClick={() => void pending.reload()}>Check local storage again</Button></div>}
+          {pending.error && numeric && <Failed error={pending.error.message}><Button size="sm" onClick={() => void pending.reload()}>Check local storage again</Button></Failed>}
           {pending.data && <Button disabled={busy} onClick={check}>Check saved submission</Button>}
           {pending.data && pending.data.id === closableId && <Button disabled={busy} onClick={reviewClose}>Review closing submission</Button>}
           {pending.data?.v === 2 && pending.data.id === unconfirmedId && numeric && !review && (
@@ -300,16 +303,25 @@ function GrantedCard({ account, person, workspace, isCurrent, pool, org, jobs, j
 }
 
 function JobTable({ jobs, stale, onCancel }: { jobs: ComputeJob[]; stale: boolean; onCancel: (j: ComputeJob) => void }) {
-  if (jobs.length === 0) return <div class="muted" style={{ fontSize: textPx(12.5) }}>{stale ? "No jobs in the last confirmed check." : "No jobs from your team yet."}</div>;
+  if (jobs.length === 0) return <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{stale ? "No jobs in the last confirmed check." : "No jobs from your team yet."}</div>;
   return (
-    <Table rows={jobs} columns={[
-      { key: "k", title: "Kind", width: 130, render: (j) => <span class="mono">{j.kind}</span> },
-      { key: "s", title: "State", render: (j) => <span>{stale && "Last confirmed: "}{jobStateLine(j)}</span> },
-      { key: "r", title: "Result", render: (j) => j.result === null || j.result === undefined ? <span class="muted">-</span> : <span class="mono">{JSON.stringify(j.result)}</span> },
+    <FitTable label="Jobs" rows={jobs} columns={[
+      { key: "k", title: "Kind", width: 130, render: (j) => <span title={j.kind}>{kindName(j.kind)}</span> },
+      { key: "s", title: "State", narrow: "bare", render: (j) => <span>{stale && "Last confirmed: "}{jobStateLine(j)}</span> },
+      { key: "r", title: "Result", blank: (j) => j.result === null || j.result === undefined, render: (j) => j.result === null || j.result === undefined ? <span class="muted">-</span> : <JobResult result={j.result} /> },
       { key: "t", title: "Submitted", width: 100, render: (j) => <span class="muted">{ago(j.createdAt)}</span> },
-      { key: "a", title: "", width: 90, align: "right" as const, render: (j) => jobIsOpen(j) ? <Button size="sm" disabled={stale} onClick={() => onCancel(j)}>Cancel</Button> : null },
+      { key: "a", narrow: "keep", title: <span class="sr-only">Actions</span>, width: 90, align: "right" as const, render: (j) => jobIsOpen(j) ? <Button size="sm" disabled={stale} onClick={() => onCancel(j)}>Cancel</Button> : null },
     ]} />
   );
+}
+
+/** The result in words, and the record itself for whoever needs it. */
+function JobResult({ result }: { result: unknown }) {
+  const words = resultWords(result);
+  return <div style={{ minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}>
+    {words ?? <span class="muted">In a form Mini cannot show in words.</span>}
+    <details class="adm-tech"><summary>Technical details</summary><div class="mono" style={{ fontSize: "var(--fs-sm)" }}>{JSON.stringify(result)}</div></details>
+  </div>;
 }
 
 // ---------------------------------------------------------------- a pool this org runs
@@ -345,46 +357,52 @@ function OwnedCard({ account, isCurrent, pool, onChange }: { account: string; is
           {draining && <> · <Pill kind="warn" dot>Finishing up: no new jobs, waiting jobs still run</Pill></>}
         </div>
         <Note icon="eye">You see counts for each team, never a team's inputs or results.</Note>
-        <Table rows={pool.teams} columns={[
+        {pool.teams.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No team can use this pool yet. Give one a share below.</div> : <FitTable label="Teams" rows={pool.teams} columns={[
           { key: "n", title: "Team", render: (t) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{t.name}</b> },
           { key: "c", title: "Running", width: 110, render: (t) => `${t.counts.running} of ${t.maxConcurrent}` },
           { key: "q", title: "Waiting", width: 110, render: (t) => `${t.counts.queued} of ${t.maxQueued}` },
           { key: "d", title: "Done / failed", width: 120, render: (t) => `${t.counts.done} / ${t.counts.failed}` },
-          { key: "a", title: "", width: 90, align: "right" as const, render: (t) => <Button size="sm" onClick={() => take(t.id, t.name)}>Remove</Button> },
-        ]} />
-        <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-          <b style={{ fontSize: "var(--fs-body)" }}>Give a team a share</b>
+          { key: "a", narrow: "keep", title: <span class="sr-only">Actions</span>, width: 90, align: "right" as const, render: (t) => <Button size="sm" onClick={() => take(t.id, t.name)}>Remove</Button> },
+        ]} />}
+        <AddTo what="Give a team a share" open={pool.teams.length === 0}>
           <Field label="Team" hint="The organisation's name in links (its slug)." value={g.team} onInput={(v) => setG({ ...g, team: v })} />
           <div style={{ display: "flex", gap: "var(--sp-25)" }}>
             <Field label="Running at once" value={g.maxConcurrent} onInput={(v) => setG({ ...g, maxConcurrent: v })} />
             <Field label="Waiting at most" value={g.maxQueued} onInput={(v) => setG({ ...g, maxQueued: v })} />
           </div>
-          {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
-          <div><Button kind="primary" disabled={busy} onClick={grant}>Save share</Button></div>
-        </Card>
-        <Table rows={pool.runners} columns={[
+          <Failed error={error} />
+          <div><Button disabled={busy} onClick={grant}>Save share</Button></div>
+        </AddTo>
+        {pool.runners.length > 0 && <FitTable label="Runners" rows={pool.runners} columns={[
           { key: "n", title: "Runner", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b> },
-          { key: "s", title: "State", width: 130, render: (r) => { const st = runnerState(r); return <Pill kind={st.tone} dot>{st.label}</Pill>; } },
+          { key: "s", title: "State", width: 130, narrow: "bare", render: (r) => { const st = runnerState(r); return <Pill kind={st.tone} dot>{st.label}</Pill>; } },
           { key: "k", title: "Accepts", render: (r) => r.accepts.map((a) => a.kind).join(", ") || "nothing" },
           { key: "x", title: "Never accepts", render: (r) => <span class="muted">{r.refuses.join(", ")}</span> },
           { key: "l", title: "Seen", width: 90, render: (r) => <span class="muted">{r.lastSeen ? ago(r.lastSeen) : "never"}</span> },
-          { key: "a", title: "", width: 90, align: "right" as const, render: (r) => r.status === "ready" ? <Button size="sm" onClick={() => run({ done: "Runner draining" }, () => api.drainComputeRunner(account, pool.id, r.id), onChange)}>Drain</Button> : null },
-        ]} />
-        {pool.runners.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>No runners yet. Jobs wait until one is added.</div>}
-        <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-          <b style={{ fontSize: "var(--fs-body)" }}>Add a runner</b>
+          { key: "a", narrow: "keep", title: <span class="sr-only">Actions</span>, width: 170, align: "right" as const, render: (r) => r.status === "ready" ? <Button size="sm" label={`Stop taking new jobs on ${r.name}`} onClick={() => run({ done: `${r.name} finishes the job it has and takes no new ones` }, () => api.drainComputeRunner(account, pool.id, r.id), onChange)}>Stop taking new jobs</Button> : null },
+        ]} />}
+        {pool.runners.length === 0 && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No runners yet. Jobs wait until one is added.</div>}
+        <AddTo what="Add a runner" open={pool.runners.length === 0 || token !== null}>
           <Field label="Name" value={runnerName} onInput={setRunnerName} />
-          <div><Button kind="primary" disabled={busy || !runnerName.trim()} onClick={addRunner}>Add runner</Button></div>
+          <div><Button disabled={busy || !runnerName.trim()} onClick={addRunner}>Add runner</Button></div>
           {token && (
             <Note icon="key">
               Runner token, shown once: <span class="mono">{token}</span> <CopyButton text={token} />
               <div>It opens only this pool's claim and clean-up calls. Keep it with the runner.</div>
             </Note>
           )}
-        </Card>
+        </AddTo>
       </div>
     </Section>
   );
+}
+
+/** A form under the list it adds to: open while that list is empty, one press away after. */
+function AddTo({ what, open, children }: { what: string; open: boolean; children: ComponentChildren }) {
+  return <details class="adm-addto" open={open}>
+    <summary>{what}</summary>
+    <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>{children}</Card>
+  </details>;
 }
 
 function NewPool({ account, org, onChange }: { account: string; org: string; onChange: () => Promise<void> }) {
@@ -408,7 +426,7 @@ function NewPool({ account, org, onChange }: { account: string; org: string; onC
     <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       <b style={{ fontSize: "var(--fs-body)" }}>Start a pool</b>
       <Field label="Pool name" value={name} disabled={busy} onInput={next => { if (!creating.current) editName(next); }} />
-      <div><Button disabled={busy || !name.trim()} onClick={create}>Create pool</Button></div>
+      <div><Button disabled={busy || !name.trim()} title={name.trim() ? undefined : "Name the pool first"} onClick={create}>Create pool</Button></div>
     </Card>
   );
 }

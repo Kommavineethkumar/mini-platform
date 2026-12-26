@@ -58,7 +58,7 @@ export interface WorkHost {
    * One run of the bot on the task, in the task's own chat (core/work.ts `workChat`), held to Ask, memory off. `signal` aborts
    * it when this device no longer holds the task.
    */
-  run(bot: Conversation, prompt: string, trigger: WorkTrigger, signal: AbortSignal): Promise<WorkRunResult>;
+  run(bot: Conversation, prompt: string, trigger: WorkTrigger, signal: AbortSignal, task: WorkTask): Promise<WorkRunResult>;
   now?(): number;
   /** Tests: how often the claim is renewed (default `RENEW_EVERY_MS`). */
   renewEveryMs?: number;
@@ -140,7 +140,7 @@ export function reviewColumn(t: Pick<WorkTask, "column" | "columns">): string | 
   const i = cols.findIndex((c) => c.id === "review" || /\breview\b/i.test(c.name));
   if (i < 0) return null;
   const at = cols.findIndex((c) => c.id === t.column);
-  return at >= 0 && at >= i ? null : cols[i]!.id;
+  return at >= 0 && at >= i ? null : cols[i].id;
 }
 
 /** The work done with its report, in one step the portal takes only from `from` as it holds it; then to review. */
@@ -201,7 +201,7 @@ function keepClaim(h: WorkHost, taskId: string, host: string, ac: AbortControlle
 }
 
 const LOST = "This device could no longer confirm its claim on the task. No report was posted.";
-const NOT_ACCEPTED = "Your rules for this bot say it never takes work like this (Bot Studio, Work rules).";
+const NOT_ACCEPTED = "Your rules for this bot say it never takes work like this (Bot settings, Work rules).";
 
 /**
  * Run a task this device claimed (`claimed` with `host`). `started`: the owner pressed Start, so work someone else gave the
@@ -264,7 +264,7 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   // The bot's own limits hold for tasks as for mail and triggers: an open circuit fails the task (its owner resets the bot and
   // tries again); over its runs per hour, the claim goes back to the queue, deferred until the bot may run again, so no host
   // takes it again at once.
-  if (bot.botHealth?.circuitOpen && !o.started) return fail("circuit_open", "The bot stopped running by itself after repeated failures. Reset it in Bot Studio, then try again.", move);
+  if (bot.botHealth?.circuitOpen && !o.started) return fail("circuit_open", "The bot stopped running by itself after repeated failures. Reset it in the bot's settings, then try again.", move);
   const rate = await checkBotRateLimit(h.kv, bot, at(), { consume: true });
   if (!rate.allowed) {
     const deferUntil = at() + Math.min(MAX_DEFER_MS, Math.max(MIN_DEFER_MS, rate.retryAfterMs ?? MIN_DEFER_MS));
@@ -298,7 +298,7 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   const release = registerLease(trigger, () => !claim.lost);
   let r: WorkRunResult;
   try {
-    r = await h.run(bot, taskPrompt(now, address, bot.botMayAssign ? { assignTool: TASK_ASSIGN_TOOL } : {}), trigger, ac.signal);
+    r = await h.run(bot, taskPrompt(now, address, bot.botMayAssign ? { assignTool: TASK_ASSIGN_TOOL } : {}), trigger, ac.signal, now);
   } catch (e) {
     if (claim.lost) return { outcome: "skipped", reason: LOST };
     return fail("not_started", `The run could not start: ${errText(e)}`, running, undefined, () => claim.lost);

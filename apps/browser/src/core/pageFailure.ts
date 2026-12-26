@@ -14,8 +14,8 @@
 // The raw words stay behind Details. Pure: no preact, no SDK.
 
 export type PageFailureKind =
-  | "dns" | "offline" | "refused" | "timeout" | "reset" | "cert" | "tls" | "proxy" | "redirects" | "blocked" | "invalid"
-  | "crash" | "stopped" | "closed" | "engine" | "grant" | "other";
+  | "dns" | "youStopped" | "offline" | "interrupted" | "refused" | "timeout" | "reset" | "cert" | "tls" | "proxy" | "redirects" | "blocked" | "invalid"
+  | "crash" | "stopped" | "closed" | "engine" | "grant" | "app" | "other";
 
 /** What a button does. Each runs only on the person's press. */
 export type PageFix = "retry" | "reload" | "builtin";
@@ -37,7 +37,7 @@ export interface PageFailure {
   secondary?: PageFailureButton;
   /** The engine's own words, behind Details. */
   details?: string;
-  tone: "error" | "warn" | "blocked";
+  tone: "error" | "warn" | "info" | "blocked";
 }
 
 export interface PageFailureInput {
@@ -68,7 +68,8 @@ export function hostOf(url?: string): string | undefined {
 // The engines' own words. Chromium says "net::ERR_…" (CDP's errorText, wrapped by the host as "Could not open <url>: …");
 // WebKit (macOS) and WebKitGTK say a sentence, matched only by these fixed starts.
 const DNS = /\bERR_NAME_NOT_RESOLVED\b|\bERR_NAME_RESOLUTION_FAILED\b|hostname could not be found|Error resolving\b|Name or service not known|nodename nor servname/i;
-const OFFLINE = /\bERR_INTERNET_DISCONNECTED\b|\bERR_NETWORK_CHANGED\b|\bERR_NETWORK_IO_SUSPENDED\b|appears to be offline|Network is unreachable/i;
+const OFFLINE = /\bERR_INTERNET_DISCONNECTED\b|appears to be offline|Network is unreachable/i;
+const NETWORK_INTERRUPTED = /^(?:Could not open \S+: )?(?:net::)?ERR_(?:NETWORK_CHANGED|NETWORK_IO_SUSPENDED)$/i;
 const REFUSED = /\bERR_CONNECTION_REFUSED\b|\bERR_ADDRESS_UNREACHABLE\b|Could not connect to the server|Connection refused/i;
 const TIMEOUT = /\bERR_(?:CONNECTION_)?TIMED_OUT\b|request timed out|Connection timed out/i;
 const RESET = /\bERR_CONNECTION_(?:RESET|CLOSED|ABORTED)\b|\bERR_EMPTY_RESPONSE\b|network connection was lost|Connection reset/i;
@@ -79,6 +80,8 @@ const REDIRECTS = /\bERR_TOO_MANY_REDIRECTS\b|too many redirects/i;
 const BLOCKED = /\bERR_BLOCKED_BY_(?:CLIENT|ADMINISTRATOR|RESPONSE)\b/;
 const INVALID = /\bERR_(?:INVALID_URL|UNKNOWN_URL_SCHEME|DISALLOWED_URL_SCHEME|ADDRESS_INVALID|FILE_NOT_FOUND|INVALID_REDIRECT)\b|unsupported URL/i;
 
+/** A private, agent or project tab where Mini runs without its desktop app (pages.ts `iframeIsolationError`). */
+const NEEDS_APP = /only in the Mini desktop app/;
 /** The Browser's own sentence for a missing grant (pages.ts GRANT_HINT). */
 const GRANT = /^Mini hasn't allowed the Browser to show web pages\b/;
 /** The advice engineFailureText (engines/model.ts) puts after an engine's failure; the card gives it as buttons instead. */
@@ -99,6 +102,8 @@ const sentence = (s: string) => { const t = s.trim(); return /[.!?”"]$/.test(t
 
 /** Engine reasons the host gives a page that closed (crates/mini-host/src/engines/chromium.rs `closed`). */
 export const CRASHED = "crashed";
+/** The person pressed Stop before the site answered (pages.ts `control`). */
+export const STOPPED_BY_YOU = "You stopped it before the site answered.";
 const STOPPED = "engine_stopped", TARGET_CLOSED = "target_closed";
 
 /** What a `loadError` leaves in PageInfo.failed. When the engine went away under the page (CEF's `helper_restarted`,
@@ -170,9 +175,26 @@ export function pageFailure(input: PageFailureInput): PageFailure {
     };
   }
 
+  if (raw === STOPPED_BY_YOU) {
+    return {
+      kind: "youStopped", tone: "info", title: "You stopped this page",
+      happened: `${Site} had not answered yet, so there is nothing to show.`,
+      todo: "Try again, or go to another address.",
+      action: retry,
+    };
+  }
+
   const code = codeOf(raw);
   const withCode = (d?: string) => (code && d && !d.includes(code) ? `${d} (${code})` : d);
 
+  if (NETWORK_INTERRUPTED.test(raw)) {
+    return {
+      kind: "interrupted", tone: "warn", title: "The page load was interrupted",
+      happened: "A change or pause in the network kept the page from loading.",
+      todo: "Check your connection, then try again.",
+      action: retry, details: withCode(details),
+    };
+  }
   if (OFFLINE.test(raw) || (input.online === false && (DNS.test(raw) || REFUSED.test(raw) || TIMEOUT.test(raw)))) {
     return {
       kind: "offline", tone: "warn", title: "This computer is offline",
@@ -185,7 +207,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
   if (DNS.test(raw)) {
     return {
       kind: "dns", tone: "error", title: `${Site} can’t be found`,
-      happened: `Mini could not look up the address of ${site}, so the page did not open.`,
+      happened: `Mini could not find a site at the address ${site}, so the page did not open.`,
       safe: nothingSent,
       todo: "Check the spelling of the address, or try again once your connection is back.",
       action: retry, details: withCode(details),
@@ -274,11 +296,19 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       details: withCode(details),
     };
   }
+  if (NEEDS_APP.test(raw)) {
+    return {
+      kind: "app", tone: "blocked", title: "This tab needs the Mini desktop app",
+      happened: raw,
+      safe: nothingSent,
+      todo: input.url ? "Open this page in the Mini desktop app, or in an ordinary tab here." : "Open the Mini desktop app.",
+    };
+  }
   if (GRANT.test(raw)) {
     return {
       kind: "grant", tone: "blocked", title: "The Browser can’t show web pages yet",
       happened: "Mini hasn’t allowed the Browser to show web pages.",
-      todo: "Open Settings, then Apps, then Browser, and allow “Show web pages”. Then try again.",
+      todo: "Open Library › Installed › Browser and allow “Show web pages”. Then try again.",
       action: retry,
     };
   }
@@ -287,7 +317,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
     return {
       kind: "engine", tone: "error", title: `${input.engineName ?? "This engine"} could not open this page`,
       happened: plain(said) ? sentence(said) : `${engine} could not open this page.`,
-      todo: "Open this tab in Built-in, or try again. Settings › Browser engine can switch every tab back to Built-in.",
+      todo: "Open this tab in Built-in, or try again. Settings › Advanced › Browser engine can switch every tab back to Built-in.",
       action: toBuiltIn, secondary: retry,
       details: plain(said) ? undefined : details,
     };

@@ -21,7 +21,7 @@ const install = async (name) => {
   await page.getByPlaceholder("Search library").waitFor();
   await page.getByPlaceholder("Search library").fill(name);
   await page.waitForTimeout(500);
-  await page.locator(`button[aria-label="Get ${name}"]`).first().click();
+  await page.locator(`button[aria-label="Install ${name}"]`).first().click();
   await installForMe(page);
   await page.getByRole("button", { name: "Done", exact: true }).click();
 };
@@ -40,7 +40,7 @@ try {
 
   // 2. ON
   await openLabs(page);
-  await setLab(page, "Cairn", true);
+  await setLab(page, "A note when you leave a pane", true);
   await shot(page, "cairn-2-labs-on");
   await page.clock.install();
   await closePal();
@@ -83,7 +83,7 @@ try {
 
   // 4. OFF again
   await openLabs(page);
-  await setLab(page, "Cairn", false);
+  await setLab(page, "A note when you leave a pane", false);
   await page.keyboard.press("Escape");
   await palette("Stones");
   log("OFF-again palette rows:", JSON.stringify(await rows()));
@@ -111,14 +111,14 @@ try {
   log("OFF Settings has Hand-off entry:", hoNav ? "FAIL (present)" : "PASS (absent)");
   await shot(page, "cairn-11-off-settings");
   await nav(/Privacy/); const pr = await text();
-  log("OFF Privacy receipt Cairn line:", /Cairn stones/i.test(pr) ? "FAIL (shown)" : "PASS (absent)");
+  log("OFF Privacy receipt Cairn line:", /Pane notes/i.test(pr) ? "FAIL (shown)" : "PASS (absent)");
   await shot(page, "cairn-12-off-privacy");
   await page.keyboard.press("Escape"); await page.waitForTimeout(300);
   await openLabs(page);
-  await setLab(page, "Cairn", true);
+  await setLab(page, "A note when you leave a pane", true);
   await page.keyboard.press("Escape");
   await palette("Stones"); await page.keyboard.press("Enter"); await page.waitForTimeout(700);
   const back = (await page.locator("[role=dialog]").first().allInnerTexts())[0] ?? "(none)";
-  log("ON-again dialog:", back.replace(/\n/g, " | ").slice(0, 300), "=>", /Come back|Put the stone back/.test(back) ? "PASS stored stones return (a reopened one as Put the stone back)" : "FAIL");
+  log("ON-again dialog:", back.replace(/\n/g, " | ").slice(0, 300), "=>", /Come back|Put the note back/.test(back) ? "PASS stored stones return (a reopened one as Put the note back)" : "FAIL");
   await shot(page, "cairn-13-on-again-stones");
 } finally { await s.close(); }

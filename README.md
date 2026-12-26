@@ -4,6 +4,8 @@ Mini is a small desktop app with a browser, an AI agent, a terminal and notes, a
 
 Mini is in beta for macOS, Windows and Linux. [Install Mini](#install), then [try the demo](#try-the-demo).
 
+**New to Mini?** Read [a simple guide to Mini](docs/GETTING_STARTED.md). It takes a few minutes and needs no technical knowledge.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/shell-dark.png">
   <img src="docs/assets/readme/shell-home.png" alt="The Mini window: a sidebar of apps on the left and the Notes app open on the right">
@@ -50,7 +52,7 @@ Mini comes with a made-up company, Acme, so you can see an organisation workspac
    ```sh
    target/release/mini
    ```
-3. In Mini, open **Settings › Accounts › Connect a portal**. Enter `http://127.0.0.1:7421`, `admin@acme.test` and the password from step 1.
+3. In Mini, open **Settings › Accounts › Join an organisation**. Enter `http://127.0.0.1:7421`, `admin@acme.test` and the password from step 1.
 4. Use the workspace switcher in the sidebar to move between **Personal** and **Acme › Engineering › Mini 1.4**. ("Mini 1.4" is a demo project name, not the app version.)
 
 When you are done, press Ctrl-C in the portal terminal to stop it.
@@ -61,7 +63,20 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 
 ![A short recording of Mini: Notes, a terminal and the sidebar](docs/assets/readme/demo.gif)
 
+**Widgets: see and do things without opening an app.** A widget is a small live card from an app.
+
+* **Add one.** Press **+** beside Widgets in the sidebar. The Widget gallery opens with ready-made sets, such as Plan my day, and every single widget.
+* **Use it.** Press a card to open it. Tick something off, press its button or type a line in its box. Most of these have Undo.
+* **Change it.** Its **⋯** menu moves it, shows one card at a time, changes how it looks or removes it.
+* **Other places.** Widgets also go to the top bar, the Dashboard and the menu bar (Settings › Appearance › Menu bar).
+* **With the keyboard.** Press ⌘K (Ctrl+K on Windows and Linux) and type "widget", or a widget's name.
+* **All at once.** Turn on Widgets at a glance in Settings › Advanced › Labs, then press ⇧⌘' (Ctrl+Shift+').
+
+**The command bar: find and do anything.** Press ⌘K (Ctrl+K on Windows and Linux) and type a name, a sentence or a question. Type `?` to see examples. The [command bar guide](docs/apps/launcher.md) shows everything it does.
+
 **Library and apps.** Every app ships inside the `mini` binary. You find them in the Library and install or turn them on there.
+
+**What's new.** [docs/WHATS_NEW.md](docs/WHATS_NEW.md) lists what you can now do in each app, and which features are in Labs.
 
 ![The Library, where you find and install apps](docs/assets/readme/library.png)
 
@@ -87,7 +102,7 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 | Terminal | Real shells with tabs, split panes and profiles. |
 | Editor | A small code editor for your workspace folder. |
 | Notes | Markdown notes with checklists, #tags and [[links]]. |
-| Files, Reader, Vault | Browse and preview files, read PDFs, manage vault items and 2FA codes. |
+| Files, Reader, Tables, Vault | Browse and preview files, read PDFs, open and change CSV and Excel files, manage vault items and 2FA codes. |
 | Recipes, Voice, Builder | Reusable tasks, talking to the agent with a shortcut, making your own app from a blueprint. |
 | Portal, Board, Schedule, Check-ins, Canvas, Creative | Team tools: organisations, a shared task board, the team week, project check-ins, a sketch board and brainstorm sessions. |
 | Dashboard, Island, Remote, System Monitor | Your start page, a live activity strip at the top of the window, a remote control, and how much memory, CPU and disk Mini uses. |
@@ -152,7 +167,7 @@ The first time, the agent appears in **Requests** as a guest. Approve it with **
 <details>
 <summary>More about external agents</summary>
 
-- With many apps installed, add `--compact`. The agent then gets five tools (`mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request` and `mini_call`) instead of one tool per action.
+- With many apps installed, add `--compact`. The agent then gets six tools (`mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_capabilities`, `mini_wait_request` and `mini_call`) instead of one tool per action.
 - Clients that speak HTTP can use `http://127.0.0.1:7410/mcp` with a bearer token. See the doc above for setup.
 - From a script: `mini call <action> '{"json":"input"}' --as-agent NAME`. Exit status 0 means done, 1 an error and 2 waiting for your approval in Mini.
 - `mini requests` lists what waits for you. `mini approve <id>` and `mini deny <id>` answer from the command line.
@@ -184,7 +199,7 @@ Mini keeps your data on your computer, in one folder, and its logs in another:
 | Windows | `%APPDATA%\Mini` | `%LOCALAPPDATA%\Mini\logs\` |
 | Linux | `$XDG_DATA_HOME/mini` or `~/.local/share/mini` | `$XDG_STATE_HOME/mini/logs/` or `~/.local/state/mini/logs/` |
 
-Set `MINI_HOME` to use another data folder. The host listens only on `127.0.0.1`. Secrets stay in the vault and never reach apps or models. In the app, Settings › Diagnostics has the log actions.
+Set `MINI_HOME` to use another data folder. The host listens only on `127.0.0.1`. Secrets stay in the vault and never reach apps or models. In the app, Settings › Advanced › Diagnostics has the log actions.
 
 ## Layout
 
@@ -197,8 +212,8 @@ crates/     Rust workspace (12): mini (the one binary) · mini-host · mini-desk
             · mini-assets (embedded shell and bundled apps) · mini-seal (data at rest) · mini-trust (release verification)
 ui/         kit (tokens, components) · shell (the core UI) · genui
 sdk/        js (@mini/sdk) · types (@mini/types)
-apps/       26 apps: agent, browser, terminal, editor, notes, portal, … (each with a manifest.json)
-packages/   catalog.json; built .minipkg files go in packages/.local (not in git) and are embedded into the binary
+apps/       Mini's own apps: agent, browser, terminal, editor, notes, portal, … (each with a manifest.json)
+packages/   built .minipkg files and their catalog.json go in packages/.local (not in git) and are embedded into the binary
 developer/  docs for people building apps for Mini
 docs/       ARCHITECTURE · CONTRACT · HOST_API · PORTAL_API · APPS · EXTERNAL_AGENTS · research/ · dev/ (contributor guides)
 tools/      build, test, lint and release helpers: pack-apps.mjs · e2e-demo.py · shell-shots.mjs · gate.sh · dev-host/

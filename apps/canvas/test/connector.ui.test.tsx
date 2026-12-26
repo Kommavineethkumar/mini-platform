@@ -7,9 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown, labsPorts: false, labsGaps: false, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
-type TestSettings = { labsPorts: boolean; labsGaps?: boolean };
-const settingsListeners = vi.hoisted(() => new Set<(settings: TestSettings) => void>());
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -17,12 +15,8 @@ vi.mock("@mini/sdk", async (actual) => {
   return {
     ...real,
     mini: {
-      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, get settings() { return { labsPorts: mocks.labsPorts, labsGaps: mocks.labsGaps }; },
-      view: { get params() { return mocks.params; } }, on: (name: string, fn: (settings: TestSettings) => void) => {
-        if (name !== "settings") return () => {};
-        settingsListeners.add(fn);
-        return () => settingsListeners.delete(fn);
-      }, handle, duplicate: real.makeDuplicate(handle),
+      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
+      view: { get params() { return mocks.params; } }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
       ui: { setTitle: (...a: unknown[]) => mocks.setTitle(...a), toast: vi.fn() },
       activeInterval: () => () => {},
     },
@@ -56,19 +50,7 @@ const rect = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: {
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
   Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
 }
-let paint = { frame: 0, targets: [] as number[][], dashes: [] as number[][], labels: [] as string[], segments: [] as number[][] };
-HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, {
-  get: (_t, k) => {
-    if (k === "measureText") return () => ({ width: 7 });
-    if (k === "clearRect") return () => { paint = { frame: paint.frame + 1, targets: [], dashes: [], labels: [], segments: [] }; };
-    if (k === "fillText") return (text: string) => { paint.labels.push(text); };
-    if (k === "lineTo") return (...at: number[]) => { paint.segments.push(at); };
-    if (k === "strokeRect") return (...rect: number[]) => { paint.targets.push(rect); };
-    if (k === "setLineDash") return (pattern: number[]) => { paint.dashes.push(pattern); };
-    return () => {};
-  },
-  set: () => true,
-})) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 7 }) : () => {}), set: () => true })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
 const scope: CollabScope = personalCollabScope("local:ws_1", { workspace: "My space" });
@@ -108,56 +90,9 @@ beforeEach(async () => {
   await shared.batch([{ op: "set", id: "me1:1", value: rect() }, { op: "set", id: "me1:2", value: rect({ x: 200, parent: { id: "root", pos: "b" } }) }]);
   shared.close();
 });
-afterEach(() => { render(null, el); handlers.clear(); settingsListeners.clear(); mocks.labsPorts = false; mocks.labsGaps = false; });
+afterEach(() => { render(null, el); handlers.clear(); });
 
 describe("Connectors on the canvas", () => {
-  it.each([false, true])("stores only an aimed side when Side dots is %s", async (on) => {
-    mocks.labsPorts = on;
-    await mount();
-    await key("l");
-    await drag([51, 2], [250, 50]);
-    const board = await stored();
-    expect(lines(board)).toEqual([expect.objectContaining({
-      from: { shape: "me1:1", side: on ? "top" : "auto" }, to: { shape: "me1:2", side: "auto" },
-    })]);
-  });
-
-  it.each([
-    { name: "outside the box", x: 190, restore: false, to: { x: 190, y: 50 } },
-    { name: "inside the box", x: 207, restore: false, to: { shape: "me1:2", side: "auto" } },
-    { name: "outside the box with Side Dots turned back on", x: 190, restore: true, to: { shape: "me1:2", side: "left" } },
-  ])("refreshes the held connector preview $name without moving the pointer", async ({ x, restore, to }) => {
-    const outlined = () => paint.targets.some((r) => r.join(",") === "196,-4,108,108");
-    const setSideDots = async (on: boolean) => {
-      expect(settingsListeners.size).toBeGreaterThan(0);
-      const before = paint.frame;
-      await act(async () => {
-        mocks.labsPorts = on;
-        for (const listener of settingsListeners) listener({ labsPorts: on });
-      });
-      await vi.waitFor(() => expect(paint.frame).toBeGreaterThan(before));
-      expect(paint.dashes).toContainEqual([4, 4]); // The connector draft remains drawn.
-      expect(lines(await stored())).toEqual([]);
-    };
-    mocks.labsPorts = true;
-    await mount();
-    await key("l");
-    await pointer("pointerdown", 50, 50);
-    await pointer("pointermove", x, 50);
-    await vi.waitFor(() => expect(outlined()).toBe(true));
-
-    await setSideDots(false);
-    expect(outlined()).toBe(x > 200);
-    if (restore) {
-      await setSideDots(true);
-      expect(outlined()).toBe(true);
-    }
-    await pointer("pointerup", x, 50);
-    await vi.waitFor(async () => expect(lines(await stored())).toEqual([
-      expect.objectContaining({ from: { shape: "me1:1", side: "auto" }, to }),
-    ]));
-  });
-
   it("draws a connector from one shape to another with the connector tool, stored as one more shape of the board", async () => {
     await mount();
     expect(label()).toBe("Canvas with 2 shapes");
@@ -203,6 +138,63 @@ describe("Connectors on the canvas", () => {
     ]));
     await key("z", { ctrlKey: true });
     expect(lines(await stored())).toEqual([]);
+  });
+
+  it("types a line's label where it was double-clicked, keeps it there, and starts in the middle again once it was emptied", async () => {
+    const shared = await room();
+    const line: Connector = { kind: "connector", parent: { id: "root", pos: "Z" }, from: { x: 0, y: 200 }, to: { x: 400, y: 200 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent" };
+    await shared.batch([{ op: "set", id: "me1:9", value: line }]);
+    shared.close();
+    const kept = async () => { const r = await room(), c = r.entries().find((e) => e.id === "me1:9")?.value as Connector; r.close(); return c; };
+    await mount();
+    const field = () => el.querySelector<HTMLTextAreaElement>("textarea.text-edit");
+    const type = async (words: string) => {
+      const f = field();
+      if (!f) throw new Error("nothing to type in");
+      await act(async () => { f.value = words; f.dispatchEvent(new InputEvent("input", { bubbles: true })); });
+      await act(async () => { f.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    };
+    const twice = (x: number) => act(async () => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: x + 40, clientY: 240, bubbles: true })); });
+    await twice(100);
+    await vi.waitFor(() => expect(field()).not.toBeNull());
+    const at = Number.parseFloat(field()?.style.left ?? "") + Number.parseFloat(field()?.style.width ?? "") / 2;
+    expect(at).toBeCloseTo(140, 0);
+    await type("yes");
+    await vi.waitFor(async () => expect(await kept()).toMatchObject({ text: "yes", labelAt: 0.25 }));
+    // Pressed anywhere, the label it has is the one that opens, and it stays put.
+    await twice(100);
+    await vi.waitFor(() => expect(field()?.value).toBe("yes"));
+    await type("");
+    await vi.waitFor(async () => expect(await kept()).not.toHaveProperty("labelAt"));
+  });
+
+  it("slides a line's label along it, rests it in the middle, and opens it with a double-click", async () => {
+    const shared = await room();
+    const line: Connector = { kind: "connector", parent: { id: "root", pos: "Z" }, from: { x: 0, y: 200 }, to: { x: 400, y: 200 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent", text: "yes" };
+    await shared.batch([{ op: "set", id: "me1:9", value: line }]);
+    shared.close();
+    const kept = async () => { const r = await room(), c = r.entries().find((e) => e.id === "me1:9")?.value as Connector; r.close(); return c; };
+    await mount();
+    // Pressed a little above the line, on the words: they stay under the hand and nothing else moves.
+    await pointer("pointermove", 200, 193);
+    expect(canvas().style.cursor).toBe("grab");
+    await drag([200, 193], [100, 150]);
+    await vi.waitFor(async () => expect(await kept()).toEqual({ ...line, labelAt: 0.25 }));
+    // Let go near the middle, it goes to the middle; one undo step puts it back.
+    await drag([100, 200], [195, 200]);
+    await vi.waitFor(async () => expect(await kept()).toEqual(line));
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(async () => expect((await kept()).labelAt).toBe(0.25));
+    // Escape leaves it where it was, and a press alone only selects the line.
+    await pointer("pointerdown", 100, 200);
+    await pointer("pointermove", 300, 200);
+    await key("Escape");
+    await pointer("pointerup", 300, 200);
+    await click(100, 193);
+    expect(label()).toBe("Canvas with 3 shapes, 1 selected");
+    expect((await kept()).labelAt).toBe(0.25);
+    await act(async () => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 140, clientY: 233, bubbles: true })); });
+    await vi.waitFor(() => expect(el.querySelector<HTMLTextAreaElement>("textarea.text-edit")?.value).toBe("yes"));
   });
 
   it("saves a reattached connector at its actual release and leaves a click or cancel alone", async () => {
@@ -304,68 +296,5 @@ describe("Connectors on the canvas", () => {
     // A plain arrow still nudges, and writes no connector.
     await key("ArrowRight");
     expect((await stored()).size).toBe(4);
-  });
-});
-
-describe("Even Gaps on the canvas", () => {
-  beforeEach(async () => {
-    const seeded = await room();
-    try {
-      await seeded.batch([
-        { op: "set", id: "me1:2", value: rect({ x: 150, parent: { id: "root", pos: "W" } }) },
-        { op: "set", id: "me1:3", value: rect({ y: 400, parent: { id: "root", pos: "X" } }) },
-      ]);
-    } finally { seeded.close(); }
-  });
-
-  const gapsShown = () => paint.labels.filter(text => text === "50").length;
-  const ordinaryGuide = () => paint.segments.some(([x, y]) => x === 400 && y === 50);
-  const hold = async () => {
-    await vi.waitFor(() => expect(label()).toBe("Canvas with 3 shapes"));
-    await pointer("pointerdown", 50, 450);
-    await pointer("pointermove", 353, 50);
-  };
-  const release = async (x: number) => {
-    await pointer("pointerup", 353, 50);
-    await vi.waitFor(async () => {
-      const board = await stored();
-      expect(board.get("me1:1")).toMatchObject({ x: 0, y: 0 });
-      expect(board.get("me1:2")).toMatchObject({ x: 150, y: 0 });
-      expect(board.get("me1:3")).toMatchObject({ x, y: 0 });
-      expect(board.size).toBe(3);
-    });
-  };
-
-  it("hides only gap labels when turned off during a held drag and keeps the stationary release geometry", async () => {
-    mocks.labsGaps = true;
-    await mount();
-    await hold();
-    await vi.waitFor(() => {
-      expect(gapsShown()).toBe(2);
-      expect(ordinaryGuide()).toBe(true);
-    });
-    const frame = paint.frame;
-    const before = await stored();
-    await act(() => {
-      mocks.labsGaps = false;
-      for (const listener of settingsListeners) listener({ labsPorts: false, labsGaps: false });
-    });
-    await vi.waitFor(() => {
-      expect(paint.frame).toBeGreaterThan(frame);
-      expect(gapsShown()).toBe(0);
-      expect(ordinaryGuide()).toBe(true);
-    });
-    expect(await stored()).toEqual(before); // Changing display during the hold does not itself save.
-    await release(300);
-  });
-
-  it("uses standard grid snapping on a fresh drag started with Even Gaps off", async () => {
-    mocks.labsGaps = false;
-    await mount();
-    await hold();
-    // No no-label assertion until a paint has proven the gesture is active.
-    await vi.waitFor(() => expect(paint.segments.some(([x, y]) => x === 404 && y === 50)).toBe(true));
-    expect(gapsShown()).toBe(0);
-    await release(304);
   });
 });

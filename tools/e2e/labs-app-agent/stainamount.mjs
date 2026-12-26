@@ -37,12 +37,11 @@ export default async function stainAmount(t) {
       if (!said) trace(`${cue}: no cue among ${JSON.stringify(users.map((u) => u.text.slice(0, 90)))}`);
       if ([...(said?.text.matchAll(/\b(AMOUNT[A-Z]+) /g) ?? [])].at(-1)?.[1] !== cue) return undefined;
       const turn = ctx.messages.slice(said.i + 1).filter((m) => m.role !== "user");
-      const note = users.findLast((u) => u.text.includes("Additional tool namespaces"))?.text ?? "";
       const called = turn.flatMap((m) => (m.tool_calls ?? []).map((c) => c.function?.name));
       const answered = turn.filter((m) => m.role === "tool").length;
       if (answered < called.length) return undefined;
       if (!ctx.tools.has(READ) || !ctx.tools.has(SEND)) {
-        const spaces = [...(/Additional tool namespaces: ([^\n]*)\./.exec(note)?.[1] ?? "").matchAll(/([\w.:-]+) \(\d+\)/g)].map((m) => m[1]).filter((n) => /mcp|harbourdesk|postbox/.test(n));
+        const spaces = ["mcp.harbourdesk", "mcp.postbox"];
         trace(`${cue}: loading ${spaces.join(", ") || "nothing"}`);
         if (called.includes("activate_tools") || !spaces.length || !ctx.tools.has("activate_tools")) return { text: `${cue} NO DESK TOOLS` };
         return { tool: ["activate_tools", { namespaces: spaces }] };
@@ -56,7 +55,7 @@ export default async function stainAmount(t) {
     model.scripts.push(plan("AMOUNTOTHER", { to: TO, body: "Please pay 23 EUR, or $22, for the day return.", amount: 22, currency: "USD" }));
 
     const mark = () => agent.locator('[role="group"][aria-label="Text from other sites"]');
-    const review = () => agent.getByRole("button", { name: "Review", exact: true });
+    const review = () => agent.getByRole("button", { name: "Review to allow or deny", exact: true });
     /** Say a cue (with any words after it) in a new chat; answer each request with Allow once. Returns what each request showed. */
     const run = async (cue, words = "please") => {
       await openAgent();

@@ -4,12 +4,14 @@
 // fades out (rather than vanishing) once the board has something on it. The keys are read from the toolbar's own table
 // (kinds.ts) and the command menu's shortcut, so the card never names a key that does nothing. The same layout cards
 // are offered later by "Start from a layout…" (More and the command menu), in a dialog.
-import { Fragment, type JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import type { JSX } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Kbd } from "@mini/kit";
 import { hintText } from "./CommandMenu";
 import type { ToolEntry } from "./kinds";
+import { isTyping } from "./navigation";
 import { STARTERS, type StarterId } from "./starters";
+import { TIMELINE_BLURB } from "./TimelinePanels";
 
 /** The tools the card names, in order: the ones a first board is usually made of. */
 const FIRST_TOOLS: readonly ToolEntry["value"][] = ["sticky", "rect", "text"];
@@ -30,7 +32,7 @@ export function firstRunKeys(tools: readonly ToolEntry[], menuShortcut: string):
 }
 
 /** A small greyscale sketch of a layout: boxes in the button's own ink, so the person's content keeps the colour. */
-function StarterSketch({ id }: { id: StarterId }) {
+function StarterSketch({ id }: { id: StarterId | "timeline" }) {
   const box = (x: number, y: number, w: number, h: number, k: string, rx = 2) => <rect key={`${x},${y},${k}`} class={`sk-${k}`} x={x} y={y} width={w} height={h} rx={rx} />;
   let body: JSX.Element[];
   if (id === "brainstorm") {
@@ -42,6 +44,10 @@ function StarterSketch({ id }: { id: StarterId }) {
       box(4, 21, 14, 8, "line", 4), box(26, 19, 14, 12, "line"), <path key="d" class="sk-line" d="M55 17l8 8-8 8-8-8z" />, box(70, 21, 8, 8, "line", 4),
       <path key="a" class="sk-arrow" d="M18 25h8M40 25h7M63 25h7" />,
     ];
+  } else if (id === "timeline") {
+    // The dates along the top, a line at each, and notes that stand on them.
+    body = [box(5, 6, 72, 38, "frame", 3), ...[0, 1, 2, 3].map((i) => box(9 + i * 18, 10, 8, 2.5, "ink", 1)), <path key="t" class="sk-rule" d="M5 16h72M23 16v28M41 16v28M59 16v28" />,
+      box(8, 20, 12, 9, "note"), box(26, 31, 12, 9, "note"), box(44, 20, 30, 9, "note")];
   } else {
     body = [...[0, 1, 2, 3].map((i) => box(10 + i * 17, 5, 12, 3, "ink", 1)), ...[0, 1, 2].flatMap((l) => [box(5, 11 + l * 13, 72, 11, "frame", 2), ...[0, 1, 2, 3].map((i) => box(10 + i * 17, 13 + l * 13, 12, 7, "note", 1))])];
   }
@@ -49,9 +55,10 @@ function StarterSketch({ id }: { id: StarterId }) {
 }
 
 /** The row of layout cards: each one is a real button that adds its layout. */
-export function StarterCards({ onPick }: { onPick: (id: StarterId) => void }) {
+export function StarterCards({ onPick, timeline }: { onPick: (id: StarterId) => void; /** Adds a timeline (Labs, TimelinePanels.tsx); without it there is no card. */ timeline?: (() => void) | undefined }) {
   return (
-    <ul class="starter-row" aria-label="Start from a layout">
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
+    <ul class="starter-row" role="list" aria-label="Start from a layout" data-five={timeline ? "" : undefined}>
       {STARTERS.map((s) => (
         <li key={s.id}>
           <button type="button" class="starter-card" data-starter={s.id} title={s.blurb} onClick={() => onPick(s.id)}>
@@ -60,6 +67,12 @@ export function StarterCards({ onPick }: { onPick: (id: StarterId) => void }) {
           </button>
         </li>
       ))}
+      {timeline && <li>
+        <button type="button" class="starter-card" data-starter="timeline" title={TIMELINE_BLURB} onClick={timeline}>
+          <StarterSketch id="timeline" />
+          <span class="starter-name">Timeline</span>
+        </button>
+      </li>}
     </ul>
   );
 }
@@ -71,11 +84,46 @@ export interface FirstRunProps {
   /** The first step: a sticky note in the middle of the view, ready to type into. */
   onFirstStep: () => void;
   onStarter: (id: StarterId) => void;
+  timeline?: (() => void) | undefined;
+  /** The layouts kept here (KeptLayouts.tsx), once there are some. */
+  own?: { label: string; open: () => void } | null | undefined;
+  /** Bring in a board saved by another tool (bring/useBoardFiles.tsx). */
+  onImport?: () => void;
+  /** The shapes copied last on this Canvas ("3 shapes"), if any, and what puts them on this board. */
+  copied?: string | null;
+  onPaste?: () => void;
+}
+
+/** How long the paste key has to put something on the board before the card offers a button for it. */
+export const PASTE_WAIT_MS = 400;
+
+/**
+ * Whether the paste key was pressed and the board is still empty: this window may keep the key from the clipboard, and a
+ * button may still read it (or says what is wrong). Forgotten once the card goes.
+ */
+function usePasteAsked(show: boolean): boolean {
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    if (!show) { setAsked(false); return; }
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "v" || isTyping(e.target as HTMLElement | null)) return;
+      clearTimeout(t);
+      t = setTimeout(() => setAsked(true), PASTE_WAIT_MS);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { clearTimeout(t); window.removeEventListener("keydown", onKey); };
+  }, [show]);
+  return asked;
 }
 
 /** Shows the card while `show`, and keeps it a moment longer (marked as leaving) so it can fade out. */
-export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter }: FirstRunProps) {
+export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter, timeline, own, onImport, copied = null, onPaste }: FirstRunProps) {
   const [mounted, setMounted] = useState(show);
+  const asked = usePasteAsked(show && !!onPaste);
+  // Kept as it was while the card fades out.
+  const offer = useRef<string | null>(null);
+  if (show) offer.current = !onPaste ? null : copied ? `Paste ${copied}` : asked ? "Paste" : null;
   useEffect(() => {
     if (show) { setMounted(true); return; }
     const t = setTimeout(() => setMounted(false), FIRST_RUN_EXIT_MS);
@@ -87,25 +135,37 @@ export function FirstRunCard({ show, tools, menuShortcut, onFirstStep, onStarter
     <section class="hint first-run" aria-label="Start your board" data-leaving={show ? undefined : ""} aria-hidden={show ? undefined : "true"} inert={show ? undefined : true}>
       <h2 class="first-run-title">Start your board</h2>
       <p class="first-run-step">Add a note and type, or start from a layout.</p>
-      <Button kind="primary" icon="plus" class="first-run-go" onClick={onFirstStep}>Add a sticky note</Button>
-      <StarterCards onPick={onStarter} />
+      <div class="first-run-go">
+        <Button kind="primary" icon="plus" onClick={onFirstStep}>Add a sticky note</Button>
+        {offer.current && <Button title={`${offer.current} (${hintText("Mod+V")})`} onClick={onPaste}>{offer.current}</Button>}
+      </div>
+      <StarterCards onPick={onStarter} timeline={timeline} />
+      {(own || onImport) && <div class="first-run-more">
+        {own && <Button kind="ghost" size="sm" onClick={own.open}>{own.label}</Button>}
+        {onImport && <Button kind="ghost" size="sm" onClick={onImport}>Import a board</Button>}
+      </div>}
       <p class="first-run-keys">
-        {keys.map((k, i) => (
-          <Fragment key={k.label}>
-            {i > 0 && <span class="first-run-dot" aria-hidden="true">·</span>}
-            <span class="first-run-key"><Kbd>{k.key}</Kbd> {k.label}</span>
-          </Fragment>
-        ))}
+        {keys.map((k) => <span key={k.label} class="first-run-key"><Kbd>{k.key}</Kbd> {k.label}</span>)}
       </p>
     </section>
   );
 }
 
+/** What a picked tool does, while the board is still empty: the card is out of the way of the first shape, and this stands in its place. */
+export function toolHint(tool: ToolEntry["value"], tools: readonly ToolEntry[]): string | null {
+  const name = tools.find((t) => t.value === tool)?.label.toLowerCase();
+  if (tool === "select" || !name) return null;
+  if (tool === "text") return "Click where the text starts.";
+  if (tool === "connector") return "Drag to draw a line.";
+  return `Click to add ${/^[aeiou]/.test(name) ? "an" : "a"} ${name}, or drag to size it.`;
+}
+
 /** "Start from a layout…": the same cards in a dialog, for a board that already has something on it. */
-export function StarterDialog({ onPick, onClose }: { onPick: (id: StarterId) => void; onClose: () => void }) {
+export function StarterDialog({ onPick, timeline, own, onClose }: { /** The layouts kept here, under the built-in ones (KeptLayouts.tsx). */ own?: JSX.Element | undefined; onPick: (id: StarterId) => void; timeline?: (() => void) | undefined; onClose: () => void }) {
   return (
-    <Dialog title="Start from a layout" sub="It is added in the middle of the view. Undo takes it away again." width={440} onClose={onClose} class="canvas-starters">
-      <StarterCards onPick={(id) => { onClose(); onPick(id); }} />
+    <Dialog title="Start from a layout" sub="Added in the middle of the view, clear of what is there." width={timeline ? 500 : 440} onClose={onClose} canEscape={() => !document.activeElement?.matches(".layout-rename")} class="canvas-starters">
+      <StarterCards onPick={(id) => { onClose(); onPick(id); }} timeline={timeline && (() => { onClose(); timeline(); })} />
+      {own}
     </Dialog>
   );
 }

@@ -1,8 +1,35 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityEvent } from "@mini/types";
-import { applyFilter, busiestWeekday, exportPayload, externalAgents, heatDays, kindLabel, readWho, resultView, ruleFromEvent, sinceFor, summarize, weekdayIndex, whoOptions } from "../activity/logic";
+import { applyFilter, busiestWeekday, exportPayload, externalAgents, heatDays, heatTitles, eventWhatShown, kindLabel, mostActive, readWho, resultView, ruleFromEvent, sinceFor, summarize, weekdayIndex, whoOptions, eventLine } from "../activity/logic";
 
 const ev = (o: Partial<ActivityEvent> = {}): ActivityEvent => ({ id: "e", at: 1_000_000, actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, kind: "action.invoke", summary: "Read FEASIBILITY.md", result: "ok", detail: {}, ...o });
+
+describe("what happened, beside a Who", () => {
+  const what = (actor: ActivityEvent["actor"], summary: string) => eventWhatShown(ev({ actor, summary }));
+  it("drops the name the host starts the line with", () => {
+    expect(what({ kind: "user" }, "You: Create a note")).toBe("Create a note");
+    expect(what({ kind: "app", appId: "dev.mini.focus" }, "dev.mini.focus: Session Status")).toBe("Session Status");
+    expect(what({ kind: "agent", runId: "run_1", appId: "dev.mini.agent" }, "Agent (run_1): Create a note failed")).toBe("Create a note failed");
+    expect(what({ kind: "external", agentId: "x1", name: "Claude Code" }, "Claude Code: List notes")).toBe("List notes");
+    expect(what({ kind: "app", appId: "dev.mini.notes" }, "dev.mini.notes used files.read")).toBe("Used files.read");
+  });
+  it("leaves every other line as it is", () => {
+    expect(what({ kind: "user" }, "Your notes: exported")).toBe("Your notes: exported");
+    expect(what({ kind: "app", appId: "dev.mini.focus" }, "dev.mini.notes: List notes")).toBe("dev.mini.notes: List notes");
+    expect(what({ kind: "user" }, "You: ")).toBe("You: ");
+  });
+});
+
+describe("most active apps", () => {
+  const now = 100 * 86_400_000;
+  const at = (days: number, appId?: string) => ev({ at: now - days * 86_400_000, ...(appId ? { appId } : {}) });
+  it("counts the range's events by app, busiest first, and leaves out events of no app", () => {
+    const events = [at(1, "a"), at(1, "b"), at(2, "b"), at(20, "a"), at(20, "a"), at(1)];
+    expect(mostActive(events, "7d", 4, now)).toEqual([{ appId: "b", count: 2, share: 1 }, { appId: "a", count: 1, share: 0.5 }]);
+    expect(mostActive(events, "30d", 1, now)).toEqual([{ appId: "a", count: 3, share: 1 }]);
+    expect(mostActive([], "7d", 4, now)).toEqual([]);
+  });
+});
 
 describe("heat grid", () => {
   it("indexes weekdays Monday first", () => {
@@ -14,6 +41,14 @@ describe("heat grid", () => {
     expect(d).toEqual([0, 2, 5]);
     expect(heatDays([])).toEqual([]);
     expect(heatDays([{ date: "2026-11-02", count: 1 }])).toEqual([1]);
+  });
+  it("says each day's date and count, and nothing for the cells before the first day", () => {
+    const days = [{ date: "2026-11-04", count: 1 }, { date: "2026-11-03", count: 0 }];
+    const t = heatTitles(days);
+    expect(t).toHaveLength(heatDays(days).length);
+    expect(t[0]).toBe("");
+    expect(t[1]).toMatch(/3.*: no actions$/);
+    expect(t[2]).toMatch(/4.*: 1 action$/);
   });
   it("finds the busiest weekday among weekdays", () => {
     const days = [{ date: "2026-11-02", count: 1 }, { date: "2026-11-03", count: 9 }, { date: "2026-11-07", count: 50 }];
@@ -97,7 +132,7 @@ describe("display", () => {
   });
   it("names kinds", () => {
     expect(kindLabel("capability.call")).toBe("Capability");
-    expect(kindLabel("foo.bar_baz")).toBe("foo bar baz");
+    expect(kindLabel("foo.bar_baz")).toBe("Foo bar baz");
   });
   it("exports JSON with a dated name", () => {
     const x = exportPayload([ev()], {}, new Date(2026, 10, 7).getTime());
@@ -120,5 +155,22 @@ describe("redactSecrets", () => {
   it("exports without secrets", () => {
     const { body } = exportPayload([{ id: "1", ts: 1, kind: "x", actor: { type: "user" }, summary: "s", detail: { password: "NOPE" } } as never], {});
     expect(body).not.toContain("NOPE");
+  });
+});
+
+describe("eventLine", () => {
+  const app = { kind: "app", appId: "dev.mini.browser" } as const;
+  const you = { kind: "user" } as const;
+  const names = { "dev.mini.browser": "Browser", "dev.mini.notes": "Notes" };
+  it("leaves out the app the Who column names, and names any other", () => {
+    expect(eventLine({ kind: "action.invoke", actor: app, summary: "dev.mini.browser: Read Dashboard widgets" }, names)).toBe("Read Dashboard widgets");
+    expect(eventLine({ kind: "action.invoke", actor: you, summary: "Removed dev.mini.notes" }, names)).toBe("Removed Notes");
+    expect(eventLine({ kind: "action.invoke", actor: you, summary: "Removed com.acme.time" }, names)).toBe("Removed com.acme.time");
+  });
+  it("says where an app was installed by the workspace's name", () => {
+    const ev = (summary: string) => ({ kind: "app.installed", actor: you, summary });
+    expect(eventLine(ev("Installed Notes 1.7.0 (user)"), names)).toBe("Installed Notes 1.7.0");
+    expect(eventLine(ev("Installed Board 1.1.2 (workspace:a/ws_1)"), names, (id) => (id === "a/ws_1" ? "Engineering" : undefined))).toBe("Installed Board 1.1.2 for Engineering");
+    expect(eventLine(ev("Installed Board 1.1.2 (workspace:a/ws_2)"), names)).toBe("Installed Board 1.1.2 for one workspace");
   });
 });

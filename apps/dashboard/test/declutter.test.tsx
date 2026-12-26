@@ -15,7 +15,7 @@ import { cards } from "../src/ui/Suggested";
 import { StoreCtx, catalogDrag, editing, modal } from "../src/ui/ctx";
 import { DOC_KEY } from "../src/core/doc";
 import { SETUP_DISMISSED_KEY } from "../src/core/setup";
-import type { HostApi } from "../src/client";
+import type { HostApi, HostWidget } from "../src/client";
 import type { CustomWidget, Doc, Instance, WidgetDecl } from "../src/core/types";
 
 const root = document.createElement("div");
@@ -195,6 +195,35 @@ describe("app lists", () => {
     expect(root.querySelector('[aria-label="Search widgets"]')).not.toBeNull();
     s.dispose();
   });
+
+  it("gallery: a search previews and adds what it found, and Escape empties it before it closes the window", async () => {
+    const s = await withDecls([decl("dev.mini.notes", "pinned"), decl("dev.mini.agent", "runs")], "gallery");
+    modal.value = { t: "gallery" };
+    const search = () => root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]') as HTMLInputElement;
+    const look = async (words: string) => { await act(async () => { search().value = words; search().dispatchEvent(new Event("input", { bubbles: true })); }); };
+    const rest = () => act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    const preview = () => root.querySelector('[aria-label="Preview"] .pv-head b')?.textContent;
+    const first = preview();
+    expect(first).toBeTruthy();
+    await look("runs widget");
+    expect(btn("Add to dashboard")?.disabled).toBe(true); // what was previewed is not in the list any more
+    await rest();
+    expect(preview()).toBe("runs widget");
+    expect(btn("Add to dashboard")?.disabled).toBe(false);
+    await look("runs");
+    expect(preview()).toBe("runs widget");
+    await look("no such thing"); await rest();
+    expect(btn("Add to dashboard")?.disabled).toBe(true);
+    search().focus();
+    await act(async () => { search().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(search().value).toBe("");
+    await rest();
+    expect(preview()).toBe(first);
+    expect(modal.value).toBeTruthy();
+    await act(async () => { search().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(modal.value).toBeNull();
+    s.dispose();
+  });
 });
 
 describe("the builder's form", () => {
@@ -215,6 +244,26 @@ describe("the builder's form", () => {
     expect(root.querySelector<HTMLDetailsElement>("details.raw")?.open).toBe(false);
     const fold = [...root.querySelectorAll(".map .mini-disc-head")].find((h) => h.textContent?.includes("More fields"));
     expect(fold).toBeDefined();
+    s.dispose();
+  });
+
+  it("asks before what was typed is lost, and closes at once while nothing was", async () => {
+    const s = new Store({ host: host({ actions: async () => [] }), kv: { async get() { return null; }, async set() {} } });
+    await s.load();
+    const open = async () => { modal.value = { t: "builder" }; await act(async () => { render(<StoreCtx.Provider value={s}><Builder /></StoreCtx.Provider>, root); }); await settle(); };
+    const pressEscape = async () => { await act(async () => { document.querySelector('[role="dialog"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+    const asks = () => document.body.textContent?.includes("Leave without saving?");
+    await open(); await pressEscape();
+    expect([asks(), modal.value]).toEqual([false, null]);
+    render(null, root);
+    await open();
+    await press("Ask the agent to build this widget");
+    const box = root.querySelector<HTMLTextAreaElement>("textarea");
+    await act(async () => { if (box) { box.value = "My bills this week"; box.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await pressEscape();
+    expect([asks(), modal.value]).toEqual([true, { t: "builder" }]);
+    await press("Keep editing");
+    expect([asks(), box?.value]).toEqual([false, "My bills this week"]);
     s.dispose();
   });
 });
@@ -249,4 +298,59 @@ describe("widgets at rest", () => {
     expect(root.textContent).not.toContain("j/k");
     s.dispose();
   });
+});
+
+
+it("retires a selected widget when the refreshed catalogue no longer offers it", async () => {
+  const notes = decl("dev.mini.notes", "pinned", { appName: "Notes", title: "Up next", description: "From Notes" });
+  const schedule = decl("dev.mini.schedule", "next", { appName: "Schedule", title: "Up next", description: "From Schedule" });
+  let decls = [notes, schedule];
+  const noteReceipt: HostWidget = { status: "ok", data: { kind: "list", items: [{ title: "Old note preview" }] }, updatedAt: 1 };
+  let finishNotes: (r: HostWidget) => void = () => {};
+  const waiting = new Promise<HostWidget>((resolve) => { finishNotes = resolve; });
+  const widgetRead = vi.fn(async (app: string, _widget: string) => app === notes.appId ? waiting :
+    { status: "ok" as const, data: { kind: "list", items: [{ title: "Current schedule preview" }] }, updatedAt: 2 });
+  const widgets = vi.fn(async () => ({ decls, source: "widgets" as const }));
+  const s = new Store({ host: host({ widgets, widgetRead }), kv: { async get(k) { return k === DOC_KEY ? { v: 1, items: [], customs: {}, edited: true, seeded: [] } : null; }, async set() {} } });
+  try {
+    await s.load();
+    await act(async () => { render(<StoreCtx.Provider value={s}><Gallery /></StoreCtx.Provider>, root); });
+    await settle();
+    const choose = async (which: string) => {
+      const row = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) => b.textContent?.includes(which));
+      expect(row).toBeDefined();
+      await act(async () => row?.click());
+      await settle();
+    };
+    const preview = () => document.querySelector('[aria-label="Preview"]');
+    await choose("From Notes");
+    expect(preview()?.textContent).toContain("Notes");
+    expect(btn("Add to dashboard")?.disabled).toBe(false);
+    expect(widgetRead).toHaveBeenCalledTimes(1);
+    decls = [schedule];
+    await act(async () => { await s.refreshDecls(); });
+    await settle();
+    expect(document.querySelector('[role="listbox"]')?.textContent).not.toContain("From Notes");
+    expect({ canAdd: !btn("Add to dashboard")?.disabled, preview: preview()?.textContent?.includes("Notes") }).toEqual({ canAdd: false, preview: false });
+    // Reappearing in the catalogue is not another choice or preview request.
+    decls = [notes, schedule];
+    await act(async () => { await s.refreshDecls(); });
+    await settle();
+    expect(document.querySelector('[role="listbox"]')?.textContent).toContain("From Notes");
+    expect(btn("Add to dashboard")?.disabled).toBe(true);
+    expect(widgetRead).toHaveBeenCalledTimes(1);
+    await choose("From Schedule");
+    await act(async () => { finishNotes(noteReceipt); await waiting; });
+    await settle();
+    expect(preview()?.textContent).not.toContain("Old note preview");
+    expect(preview()?.textContent).toContain("Current schedule preview");
+    expect(btn("Add to dashboard")?.disabled).toBe(false);
+    expect(widgetRead.mock.calls.map(([app, widget]) => [app, widget])).toEqual([[notes.appId, notes.id], [schedule.appId, schedule.id]]);
+    expect(widgets).toHaveBeenCalledTimes(3);
+    expect(s.doc.value?.items).toEqual([]);
+  } finally {
+    finishNotes(noteReceipt);
+    render(null, root);
+    s.dispose();
+  }
 });

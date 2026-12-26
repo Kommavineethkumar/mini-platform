@@ -5,7 +5,7 @@
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import { easeInOutCubic, easeOutCubic, SLIDE_EASE_MS } from "../src/motion";
 import { useNavigation, type NavigationHost } from "../src/navigation";
@@ -13,20 +13,21 @@ import { COUNTER_IDLE_MS, PresentMode } from "../src/PresentMode";
 import { Layout } from "../src/spatial";
 import type { Viewport } from "../src/tools";
 import { useViewport, type EaseHow, type ViewportApi } from "../src/useViewport";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const F1 = "p1:1" as ShapeId, F2 = "p1:2" as ShapeId, F3 = "p1:3" as ShapeId;
 const frame = (pos: string, x: number): BoxShape => ({ kind: "frame", parent: { id: "root", pos }, x, y: 0, w: 400, h: 300, rot: 0, fill: "accent", stroke: "accent" } as BoxShape);
-const stage = { clientWidth: 800, clientHeight: 600, closest: () => null } as unknown as HTMLDivElement;
+/** The stage starts 40 px down, under the toolbar, and at the top while a presentation hides it. */
+const stage = { clientWidth: 800, clientHeight: 600, closest: () => null, getBoundingClientRect: () => ({ top: document.querySelector(".canvas-present") ? 0 : 40 }) } as unknown as HTMLDivElement;
 
 let el: HTMLElement;
 let frames: Map<number, () => void>;
 let clock = 0;
 /** Run the animation frames asked for so far, `ms` later. */
 const step = (ms = 16) => { clock += ms; const due = [...frames.values()]; frames.clear(); act(() => { for (const cb of due) cb(); }); };
-const requireElement = <T extends Element>(node: T | null, label: string): T => {
-  assert(node, `Expected ${label}`);
-  return node;
-};
 const key = (k: string) => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 
 beforeEach(() => {
@@ -69,7 +70,7 @@ describe("the slide glide", () => {
       setSelection: noop, commit: () => false, zoom: { min: 0.1, max: 8 },
       commitConfirmed: async () => "not-started", skipStillPending: () => false,
       board: null, place: () => null, linkCopyTarget: () => null, boardOnDevice: async () => false, openBoard: noop, settle: noop, frameName: (id) => id,
-      toast: noop, say: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
+      toast: noop, say: noop, done: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
       removeSelection: noop, duplicateSelection: noop, reorderSelection: noop, zoomBy: noop, fit: noop, panels: [],
     };
     const nav = useNavigation(host);
@@ -82,7 +83,7 @@ describe("the slide glide", () => {
     let api!: ViewportApi, eased!: EaseHow[];
     act(() => render(<Board doc={doc} onApi={(a, e) => { api = a; eased = e; }} />, el));
     act(() => api.setViewport({ x: 0, y: 0, zoom: 1 }, true));
-    act(() => requireElement(el.querySelector("button"), "the Present button").click());
+    act(() => el.querySelector("button")!.click());
     // Into the show: the first slide glides in too. Let it land.
     step(SLIDE_EASE_MS);
     step(SLIDE_EASE_MS);
@@ -155,6 +156,29 @@ describe("the slide glide", () => {
     expect(api().shownRef.current).toBe(api().vpRef.current);
   });
 
+  it("Escape glides back to where the board stood before the show", () => {
+    const { api } = mountBoard();
+    key("ArrowRight");
+    step(SLIDE_EASE_MS * 2);
+    const slide = api().shownRef.current;
+    key("Escape");
+    // The board is there at once for whatever reads it; the picture travels, from where it was seen: the toolbar is back
+    // and has pushed the stage down by its height.
+    expect(api().vpRef.current).toEqual({ x: 0, y: 0, zoom: 1 });
+    expect(api().shownRef.current).toEqual({ ...slide, y: slide.y + 40 / slide.zoom });
+    step(SLIDE_EASE_MS / 2);
+    expect(centre(api().shownRef.current)).toBeLessThan(centre(slide));
+    step(SLIDE_EASE_MS);
+    expect(api().shownRef.current).toEqual({ x: 0, y: 0, zoom: 1 });
+    expect(frames.size).toBe(0);
+  });
+
+  it("sets off for the first slide from where the board was seen, not from where the stage carries it", () => {
+    const { eased } = mountBoard();
+    expect(eased()[0]?.stageBy).toBe(-40);
+    expect(eased().slice(1).every((how) => !how.stageBy)).toBe(true);
+  });
+
   it("with reduced motion the slide changes at once, and Escape gives the view back", () => {
     const { api } = mountBoard();
     document.documentElement.setAttribute("data-motion", "reduced");
@@ -170,39 +194,36 @@ describe("the slide glide", () => {
 });
 
 describe("the slide counter", () => {
-  const counter = () => requireElement(el.querySelector<HTMLElement>(".canvas-present-counter"), "the slide counter");
-  const status = () => requireElement(el.querySelector(".canvas-present [role='status']"), "the slide announcement").textContent;
-  const pointerMove = () => act(() => {
-    requireElement(el.querySelector(".canvas-present"), "the presentation").dispatchEvent(new Event("pointermove", { bubbles: true }));
-  });
+  const counter = () => el.querySelector<HTMLElement>(".canvas-present-counter");
+  const status = () => el.querySelector(".canvas-present [role='status']")!.textContent;
 
   it("says Slide 1 of 3 in the corner, shows on a key press or a mouse move, and fades after a rest", () => {
     vi.useFakeTimers();
     act(() => render(<PresentMode order={[F1, F2, F3]} skipped={new Set()} name={(id) => id} onSlide={() => {}} onExit={() => {}} />, el));
-    const pill = counter();
+    const pill = counter()!;
     expect(pill.textContent).toBe("Slide 1 of 3");
     expect(pill.getAttribute("aria-hidden")).toBe("true");
     expect(pill.hasAttribute("data-awake")).toBe(true);
     act(() => { vi.advanceTimersByTime(COUNTER_IDLE_MS - 1); });
-    expect(counter().hasAttribute("data-awake")).toBe(true);
+    expect(counter()!.hasAttribute("data-awake")).toBe(true);
     act(() => { vi.advanceTimersByTime(1); });
-    expect(counter().hasAttribute("data-awake")).toBe(false);
+    expect(counter()!.hasAttribute("data-awake")).toBe(false);
 
     key("ArrowRight");
-    expect(counter().textContent).toBe("Slide 2 of 3");
-    expect(counter().hasAttribute("data-awake")).toBe(true);
+    expect(counter()!.textContent).toBe("Slide 2 of 3");
+    expect(counter()!.hasAttribute("data-awake")).toBe(true);
     act(() => { vi.advanceTimersByTime(COUNTER_IDLE_MS); });
-    expect(counter().hasAttribute("data-awake")).toBe(false);
+    expect(counter()!.hasAttribute("data-awake")).toBe(false);
 
-    pointerMove();
-    expect(counter().hasAttribute("data-awake")).toBe(true);
+    act(() => { el.querySelector(".canvas-present")!.dispatchEvent(new Event("pointermove", { bubbles: true })); });
+    expect(counter()!.hasAttribute("data-awake")).toBe(true);
     // Moving on keeps it up: the rest starts again from the last move.
     act(() => { vi.advanceTimersByTime(COUNTER_IDLE_MS - 500); });
-    pointerMove();
+    act(() => { el.querySelector(".canvas-present")!.dispatchEvent(new Event("pointermove", { bubbles: true })); });
     act(() => { vi.advanceTimersByTime(COUNTER_IDLE_MS - 500); });
-    expect(counter().hasAttribute("data-awake")).toBe(true);
+    expect(counter()!.hasAttribute("data-awake")).toBe(true);
     act(() => { vi.advanceTimersByTime(500); });
-    expect(counter().hasAttribute("data-awake")).toBe(false);
+    expect(counter()!.hasAttribute("data-awake")).toBe(false);
   });
 
   it("the status line changes once per slide, not on every move", () => {
@@ -211,7 +232,7 @@ describe("the slide counter", () => {
     // What the status line says after each thing the person does; a repeat is no new announcement.
     const said = [status()];
     const note = () => { if (status() !== said.at(-1)) said.push(status()); };
-    pointerMove();
+    act(() => { el.querySelector(".canvas-present")!.dispatchEvent(new Event("pointermove", { bubbles: true })); });
     note();
     act(() => { vi.advanceTimersByTime(COUNTER_IDLE_MS); });
     note();
@@ -230,5 +251,69 @@ describe("the slide counter", () => {
     act(() => render(<PresentMode order={[F1]} skipped={new Set()} name={(id) => id} onSlide={() => {}} onExit={() => {}} />, el));
     act(() => render(null, el));
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("presentation focus at the ends of the deck", () => {
+  const find = <T extends HTMLElement>(selector: string) => {
+    const control = el.querySelector<T>(selector);
+    if (!control) throw new Error(`Missing ${selector}`);
+    return control;
+  };
+  const previous = () => find<HTMLButtonElement>('button[aria-label="Previous slide"]');
+  const next = () => find<HTMLButtonElement>('button[aria-label="Next slide"]');
+  const region = () => find<HTMLElement>('[aria-label="Presentation"]');
+  const showDeck = (order: readonly ShapeId[]) => act(() => render(<PresentMode order={order} skipped={new Set()} name={id => id} onSlide={() => {}} onExit={() => {}} />, el));
+
+  it.each(["first", "last"] as const)("moves focus to the show when the focused button disables on the %s slide", (which) => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    showDeck([F1, F2, F3]);
+    next().focus();
+    act(() => next().click());
+    expect(document.activeElement).toBe(next());
+    const action = which === "first" ? previous() : next();
+    action.focus();
+    act(() => action.click());
+    expect(action.disabled).toBe(true);
+    expect(document.activeElement).toBe(region());
+  });
+
+  it.each(["other control", "parked document"] as const)("does not move focus on a deck change with focus on %s", (which) => {
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    showDeck([F1, F2, F3]);
+    act(() => next().click());
+    const old = next();
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      if (which === "other control") outside.focus();
+      else { old.focus(); focused.mockReturnValue(false); }
+      const target = document.activeElement;
+      showDeck([F1, F2]);
+      expect(next().disabled).toBe(true);
+      if (which === "other control") expect(document.activeElement).toBe(target);
+      else expect(document.activeElement).not.toBe(region());
+    } finally { outside.remove(); }
+  });
+});
+
+describe("the Slides chooser", () => {
+  it("distinguishes same-title frames by their board numbers without changing slide titles or the target", () => {
+    const skip = vi.fn();
+    const names = new Map([[F1, "Layout"], [F2, "Layout"], [F3, "Confirm"]]);
+    const number = new Map([[F1, "Frame 1"], [F2, "Frame 4"], [F3, "Frame 7"]]);
+    act(() => render(<PresentMode order={[F1, F2, F3]} skipped={new Set()} onSkip={skip}
+      name={id => names.get(id) ?? ""} deckFrameName={id => number.get(id) ?? ""} onSlide={() => {}} onExit={() => {}} />, el));
+    const toggle = el.querySelector<HTMLButtonElement>('button[aria-label="Slides"]');
+    if (!toggle) throw new Error("Missing Slides chooser");
+    act(() => toggle.click());
+    const inputs = [...el.querySelectorAll<HTMLInputElement>("input[data-slide]")];
+    expect(inputs.map(row => row.getAttribute("aria-label"))).toEqual(["Show Frame 1: Layout", "Show Frame 4: Layout", "Show Confirm"]);
+    expect(inputs.map(row => row.closest("label")?.textContent?.trim())).toEqual(["Frame 1 · Layout", "Frame 4 · Layout", "Confirm"]);
+    expect(el.querySelector(".canvas-present-bar .canvas-present-title")?.textContent).toBe("Layout");
+    const target = inputs.find(row => row.dataset.slide === F2);
+    if (!target) throw new Error("Missing exact second frame");
+    act(() => target.click());
+    expect(skip).toHaveBeenCalledExactlyOnceWith(F2, true);
   });
 });

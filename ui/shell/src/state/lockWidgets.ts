@@ -5,6 +5,7 @@
 // full on a locked screen anyway (a `public` widget, or the person chose "Show everything" for private ones). The lock screen then
 // draws through the shared redaction function's rules again (`viewLockWidget`), so it can only ever show less than it was given.
 import { signal } from "@preact/signals";
+import { countedDown, countsDownTo } from "@mini/kit";
 import { redactWidgetOutput, widgetLevel, widgetPrivacyOf, type AudienceContext, type RedactedWidget, type WidgetPrivacy, type WidgetsWhenLocked } from "@mini/types";
 
 export interface LockWidgetIn {
@@ -29,6 +30,24 @@ export interface LockWidget {
   raw?: unknown;
   redacted: RedactedWidget;
   glance: RedactedWidget;
+  /** When the time left that one of these forms says is up (`WidgetData.endsAt`). Kept only when one says it, so it tells nothing new. */
+  endsAt?: number;
+}
+
+/** The end that `form` counts down to, given the widget's own: null when no words left in it say a time left. */
+const endOf = (form: RedactedWidget, endsAt: unknown): number | null => countsDownTo({ ...form.data, glance: form.glance ?? form.data?.glance, endsAt });
+
+/** A form as it reads at `now`: the same words, with the time left they say kept right. */
+function counted(form: RedactedWidget, endsAt: number | undefined, now: number): RedactedWidget {
+  if (endsAt === undefined) return form;
+  const out = { ...form };
+  if (form.glance) out.glance = countedDown<{ glance: typeof form.glance; endsAt: number }>({ glance: form.glance, endsAt }, now).glance;
+  if (form.data) {
+    // The lock screen draws a figure without the words beside it, so seconds would read as minutes: such a one stays at its last minute.
+    const bare = typeof form.data.value === "number" && form.data.unit === undefined && now < endsAt;
+    out.data = countedDown({ ...form.data, endsAt }, bare ? Math.min(now, endsAt - 60_000) : now);
+  }
+  return out;
 }
 
 /** At most this many widgets are kept for the lock screen. */
@@ -49,6 +68,9 @@ export function publishLockWidget(i: LockWidgetIn, whenLocked: WidgetsWhenLocked
     redacted: redactWidgetOutput(i.data, privacy, { presenting: true, policy: { presenting: "redacted" } }),
     glance: redactWidgetOutput(i.data, privacy, { surface: "island" }),
   };
+  const ends = (i.data as { endsAt?: unknown } | null | undefined)?.endsAt;
+  const end = endOf(entry.redacted, ends) ?? endOf(entry.glance, ends) ?? (mayShowFull ? countsDownTo(i.data) : null);
+  if (end !== null) entry.endsAt = end;
   const cur = lockFeed.value;
   if (!(i.key in cur) && Object.keys(cur).length >= LOCK_WIDGETS_MAX) return;
   lockFeed.value = { ...cur, [i.key]: entry };
@@ -68,20 +90,21 @@ export function scrubLockFeed(ctx: AudienceContext): void {
   const next: Record<string, LockWidget> = {};
   for (const [k, w] of Object.entries(lockFeed.value)) {
     const keep = w.raw !== undefined && widgetLevel(w.privacy, lockedCtx(ctx)).level === "full";
-    const { raw: _raw, ...rest } = w;
-    next[k] = keep ? w : rest;
+    const { raw: _raw, endsAt, ...rest } = w;
+    const said = endsAt !== undefined && (endOf(w.redacted, endsAt) ?? endOf(w.glance, endsAt)) !== null;
+    next[k] = keep ? w : { ...rest, ...(said ? { endsAt } : {}) };
   }
   lockFeed.value = next;
 }
 
 /** What the lock screen may draw for one kept widget under the current settings: never more than the level allows, never more than was kept. */
-export function viewLockWidget(w: LockWidget, ctx: AudienceContext): RedactedWidget {
+export function viewLockWidget(w: LockWidget, ctx: AudienceContext, now = Date.now()): RedactedWidget {
   const c = lockedCtx(ctx);
   const d = widgetLevel(w.privacy, c);
   if (d.level === "hidden") return { level: "hidden", interactive: false, limitedBy: d.limitedBy };
-  if (d.level === "full" && w.raw !== undefined) return redactWidgetOutput(w.raw, w.privacy, c);
+  if (d.level === "full" && w.raw !== undefined) return counted(redactWidgetOutput(w.raw, w.privacy, c), w.endsAt, now);
   const stored = d.level === "glance" || w.redacted.level !== "redacted" ? w.glance : w.redacted;
-  return { ...stored, level: stored.level, interactive: false, limitedBy: d.limitedBy ?? "locked" };
+  return { ...counted(stored, w.endsAt, now), level: stored.level, interactive: false, limitedBy: d.limitedBy ?? "locked" };
 }
 
 type Item = { title?: string; subtitle?: string; icon?: string; redacted?: boolean };

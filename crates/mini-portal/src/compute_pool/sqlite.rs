@@ -1,7 +1,7 @@
 //! SQLite side of [`PoolTx`]. Included from `store/sqlite.rs` as a child module (`#[path]`), so it uses that module's
 //! private `SqliteTx` helpers without widening their visibility.
 
-use super::store::{ClosedSubmission, GrantRow, JobRow, PoolRow, PoolTx, RunnerRow, SubmissionReceipt};
+use super::store::{ClosedSubmission, GrantRow, JobRow, PoolRow, RunnerRow, SubmissionReceipt};
 use crate::store::sqlite::SqliteTx;
 use mini_contract::MiniResult;
 use rusqlite::{params, Row};
@@ -109,47 +109,47 @@ fn job_row(r: &Row) -> rusqlite::Result<JobRow> {
     })
 }
 
-impl PoolTx for SqliteTx<'_> {
-    fn pool_insert(&mut self, p: &PoolRow) -> MiniResult<()> {
+impl SqliteTx<'_> {
+    pub fn pool_insert(&mut self, p: &PoolRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO compute_pools({POOL_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)"),
             params![p.id, p.owner_org_id, p.name, p.status, p.max_queue, p.lease_ms, p.tick, p.created_at],
         )?;
         Ok(())
     }
-    fn pool_get(&mut self, id: &str) -> MiniResult<Option<PoolRow>> {
+    pub fn pool_get(&mut self, id: &str) -> MiniResult<Option<PoolRow>> {
         self.one(&format!("SELECT {POOL_COLS} FROM compute_pools WHERE id = ?1"), [id], pool_row)
     }
-    fn pools_owned_by(&mut self, org_id: &str) -> MiniResult<Vec<PoolRow>> {
+    pub fn pools_owned_by(&mut self, org_id: &str) -> MiniResult<Vec<PoolRow>> {
         self.many(&format!("SELECT {POOL_COLS} FROM compute_pools WHERE owner_org_id = ?1 ORDER BY created_at, id"), [org_id], pool_row)
     }
-    fn fixture_pool_choices(&mut self, org: &str, limit: i64) -> MiniResult<Vec<(String, String)>> {
+    pub fn fixture_pool_choices(&mut self, org: &str, limit: i64) -> MiniResult<Vec<(String, String)>> {
         self.many(
             "SELECT p.id,p.name FROM compute_pools p JOIN compute_grants g ON g.pool_id=p.id
              WHERE p.owner_org_id=?1 AND g.team_org_id=?1 AND p.status='open'
              ORDER BY p.name,p.id LIMIT ?2", params![org,limit], |r| Ok((r.get(0)?, r.get(1)?)))
     }
-    fn pools_granted_to(&mut self, team_org_id: &str) -> MiniResult<Vec<PoolRow>> {
+    pub fn pools_granted_to(&mut self, team_org_id: &str) -> MiniResult<Vec<PoolRow>> {
         self.many(
             &format!("SELECT {POOL_COLS} FROM compute_pools WHERE id IN (SELECT pool_id FROM compute_grants WHERE team_org_id = ?1) ORDER BY created_at, id"),
             [team_org_id],
             pool_row,
         )
     }
-    fn pool_set_status(&mut self, id: &str, status: &str) -> MiniResult<()> {
+    pub fn pool_set_status(&mut self, id: &str, status: &str) -> MiniResult<()> {
         self.exec("UPDATE compute_pools SET status = ?2 WHERE id = ?1", params![id, status])?;
         Ok(())
     }
-    fn pool_next_tick(&mut self, id: &str) -> MiniResult<i64> {
+    pub fn pool_next_tick(&mut self, id: &str) -> MiniResult<i64> {
         self.exec("UPDATE compute_pools SET tick = tick + 1 WHERE id = ?1", [id])?;
         Ok(self.one("SELECT tick FROM compute_pools WHERE id = ?1", [id], |r| r.get(0))?.unwrap_or(0))
     }
-    fn pool_next_seq(&mut self, id: &str) -> MiniResult<i64> {
+    pub fn pool_next_seq(&mut self, id: &str) -> MiniResult<i64> {
         self.exec("UPDATE compute_pools SET seq = seq + 1 WHERE id = ?1", [id])?;
         Ok(self.one("SELECT seq FROM compute_pools WHERE id = ?1", [id], |r| r.get(0))?.unwrap_or(0))
     }
 
-    fn grant_put(&mut self, g: &GrantRow) -> MiniResult<()> {
+    pub fn grant_put(&mut self, g: &GrantRow) -> MiniResult<()> {
         self.exec(
             "INSERT INTO compute_grants(pool_id, team_org_id, max_concurrent, max_queued, terms_ref, last_served_tick, created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7)
@@ -158,37 +158,37 @@ impl PoolTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn grant_get(&mut self, pool_id: &str, team_org_id: &str) -> MiniResult<Option<GrantRow>> {
+    pub fn grant_get(&mut self, pool_id: &str, team_org_id: &str) -> MiniResult<Option<GrantRow>> {
         self.one(&format!("SELECT {GRANT_COLS} FROM compute_grants WHERE pool_id = ?1 AND team_org_id = ?2"), params![pool_id, team_org_id], grant_row)
     }
-    fn grants_for_pool(&mut self, pool_id: &str) -> MiniResult<Vec<GrantRow>> {
+    pub fn grants_for_pool(&mut self, pool_id: &str) -> MiniResult<Vec<GrantRow>> {
         self.many(&format!("SELECT {GRANT_COLS} FROM compute_grants WHERE pool_id = ?1 ORDER BY created_at, team_org_id"), [pool_id], grant_row)
     }
-    fn grant_delete(&mut self, pool_id: &str, team_org_id: &str) -> MiniResult<bool> {
+    pub fn grant_delete(&mut self, pool_id: &str, team_org_id: &str) -> MiniResult<bool> {
         Ok(self.exec("DELETE FROM compute_grants WHERE pool_id = ?1 AND team_org_id = ?2", params![pool_id, team_org_id])? > 0)
     }
-    fn grant_serve(&mut self, pool_id: &str, team_org_id: &str, tick: i64) -> MiniResult<()> {
+    pub fn grant_serve(&mut self, pool_id: &str, team_org_id: &str, tick: i64) -> MiniResult<()> {
         self.exec("UPDATE compute_grants SET last_served_tick = ?3 WHERE pool_id = ?1 AND team_org_id = ?2", params![pool_id, team_org_id, tick])?;
         Ok(())
     }
 
-    fn runner_insert(&mut self, r: &RunnerRow) -> MiniResult<()> {
+    pub fn runner_insert(&mut self, r: &RunnerRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO compute_runners({RUNNER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"),
             params![r.id, r.pool_id, r.name, r.token_hash, r.status, serde_json::to_string(&r.kinds).unwrap_or_else(|_| "[]".into()), r.dirty_job_id, r.last_seen, r.created_at],
         )?;
         Ok(())
     }
-    fn runner_get(&mut self, id: &str) -> MiniResult<Option<RunnerRow>> {
+    pub fn runner_get(&mut self, id: &str) -> MiniResult<Option<RunnerRow>> {
         self.one(&format!("SELECT {RUNNER_COLS} FROM compute_runners WHERE id = ?1"), [id], runner_row)
     }
-    fn runner_by_token_hash(&mut self, hash: &str) -> MiniResult<Option<RunnerRow>> {
+    pub fn runner_by_token_hash(&mut self, hash: &str) -> MiniResult<Option<RunnerRow>> {
         self.one(&format!("SELECT {RUNNER_COLS} FROM compute_runners WHERE token_hash = ?1"), [hash], runner_row)
     }
-    fn runners_for_pool(&mut self, pool_id: &str) -> MiniResult<Vec<RunnerRow>> {
+    pub fn runners_for_pool(&mut self, pool_id: &str) -> MiniResult<Vec<RunnerRow>> {
         self.many(&format!("SELECT {RUNNER_COLS} FROM compute_runners WHERE pool_id = ?1 ORDER BY created_at, id"), [pool_id], runner_row)
     }
-    fn runner_update(&mut self, r: &RunnerRow) -> MiniResult<()> {
+    pub fn runner_update(&mut self, r: &RunnerRow) -> MiniResult<()> {
         self.exec(
             "UPDATE compute_runners SET status = ?2, kinds = ?3, dirty_job_id = ?4, last_seen = ?5 WHERE id = ?1",
             params![r.id, r.status, serde_json::to_string(&r.kinds).unwrap_or_else(|_| "[]".into()), r.dirty_job_id, r.last_seen],
@@ -196,26 +196,26 @@ impl PoolTx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn submission_receipt(&mut self, actor: &str, id: &str, now: i64) -> MiniResult<Option<SubmissionReceipt>> {
+    pub fn submission_receipt(&mut self, actor: &str, id: &str, now: i64) -> MiniResult<Option<SubmissionReceipt>> {
         self.one("SELECT pool_id,team_org_id,request_hash,job_id,admitted_at FROM compute_submission_receipts
             WHERE actor_id=?1 AND submission_id=?2 AND expires_at>?3", params![actor, id, now],
             |r| Ok(SubmissionReceipt { pool_id: r.get(0)?, team_org_id: r.get(1)?, request_hash: r.get(2)?, job_id: r.get(3)?, admitted_at: r.get(4)? }))
     }
 
-    fn closed_submission(&mut self, actor: &str, id: &str, now: i64) -> MiniResult<Option<ClosedSubmission>> {
+    pub fn closed_submission(&mut self, actor: &str, id: &str, now: i64) -> MiniResult<Option<ClosedSubmission>> {
         self.one("SELECT pool_id,team_org_id,closed_at FROM compute_submission_closures
             WHERE actor_id=?1 AND submission_id=?2 AND expires_at>?3", params![actor, id, now],
             |r| Ok(ClosedSubmission { pool_id: r.get(0)?, team_org_id: r.get(1)?, closed_at: r.get(2)? }))
     }
 
-    fn insert_closed_submission(&mut self, actor: &str, id: &str, closed: &ClosedSubmission, expires_at: i64) -> MiniResult<()> {
+    pub fn insert_closed_submission(&mut self, actor: &str, id: &str, closed: &ClosedSubmission, expires_at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO compute_submission_closures(pool_id,team_org_id,actor_id,submission_id,closed_at,expires_at)
             VALUES (?1,?2,?3,?4,?5,?6)",
             params![closed.pool_id, closed.team_org_id, actor, id, closed.closed_at, expires_at])?;
         Ok(())
     }
 
-    fn prune_and_count_submission_receipts(&mut self, pool: &str, team: &str, actor: &str, now: i64) -> MiniResult<i64> {
+    pub fn prune_and_count_submission_receipts(&mut self, pool: &str, team: &str, actor: &str, now: i64) -> MiniResult<i64> {
         self.exec("DELETE FROM compute_submission_receipts WHERE pool_id=?1 AND team_org_id=?2 AND actor_id=?3 AND expires_at<=?4",
             params![pool, team, actor, now])?;
         self.exec("DELETE FROM compute_submission_closures WHERE pool_id=?1 AND team_org_id=?2 AND actor_id=?3 AND expires_at<=?4",
@@ -226,14 +226,14 @@ impl PoolTx for SqliteTx<'_> {
             params![pool, team, actor], |r| r.get(0))?.unwrap_or(0))
     }
 
-    fn insert_submission_receipt(&mut self, actor: &str, id: &str, receipt: &SubmissionReceipt, expires_at: i64) -> MiniResult<()> {
+    pub fn insert_submission_receipt(&mut self, actor: &str, id: &str, receipt: &SubmissionReceipt, expires_at: i64) -> MiniResult<()> {
         self.exec("INSERT INTO compute_submission_receipts(pool_id,team_org_id,actor_id,submission_id,request_hash,job_id,admitted_at,expires_at)
             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             params![receipt.pool_id, receipt.team_org_id, actor, id, receipt.request_hash, receipt.job_id, receipt.admitted_at, expires_at])?;
         Ok(())
     }
 
-    fn job_insert(&mut self, j: &JobRow) -> MiniResult<()> {
+    pub fn job_insert(&mut self, j: &JobRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO compute_jobs({JOB_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)"),
             params![
@@ -243,10 +243,10 @@ impl PoolTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn job_get(&mut self, id: &str) -> MiniResult<Option<JobRow>> {
+    pub fn job_get(&mut self, id: &str) -> MiniResult<Option<JobRow>> {
         self.one(&format!("SELECT {JOB_COLS} FROM compute_jobs WHERE id = ?1"), [id], job_row)
     }
-    fn job_update(&mut self, j: &JobRow) -> MiniResult<()> {
+    pub fn job_update(&mut self, j: &JobRow) -> MiniResult<()> {
         self.exec(
             "UPDATE compute_jobs SET state = ?2, runner_id = ?3, lease_hash = ?4, lease_expires_at = ?5, attempts = ?6, result = ?7, error = ?8,
                cleaned_at = ?9, started_at = ?10, finished_at = ?11 WHERE id = ?1",
@@ -254,41 +254,41 @@ impl PoolTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn jobs_for_team(&mut self, team_org_id: &str, pool_id: Option<&str>, limit: i64) -> MiniResult<Vec<JobRow>> {
+    pub fn jobs_for_team(&mut self, team_org_id: &str, pool_id: Option<&str>, limit: i64) -> MiniResult<Vec<JobRow>> {
         self.many(
             &format!("SELECT {JOB_COLS} FROM compute_jobs WHERE team_org_id = ?1 AND (?2 IS NULL OR pool_id = ?2) AND NOT EXISTS (SELECT 1 FROM p107_fixture_dispatches WHERE job_id = compute_jobs.id) ORDER BY seq DESC, created_at DESC LIMIT ?3"),
             params![team_org_id, pool_id, limit],
             job_row,
         )
     }
-    fn jobs_in_state(&mut self, pool_id: &str, state: &str) -> MiniResult<Vec<JobRow>> {
+    pub fn jobs_in_state(&mut self, pool_id: &str, state: &str) -> MiniResult<Vec<JobRow>> {
         self.many(&format!("SELECT {JOB_COLS} FROM compute_jobs WHERE pool_id = ?1 AND state = ?2 ORDER BY seq"), params![pool_id, state], job_row)
     }
-    fn queued_count(&mut self, pool_id: &str) -> MiniResult<i64> {
+    pub fn queued_count(&mut self, pool_id: &str) -> MiniResult<i64> {
         Ok(self.one("SELECT COUNT(*) FROM compute_jobs WHERE pool_id = ?1 AND state = 'queued'", [pool_id], |r| r.get(0))?.unwrap_or(0))
     }
-    fn queued_before(&mut self, pool_id: &str, team_org_id: &str, seq: i64) -> MiniResult<i64> {
+    pub fn queued_before(&mut self, pool_id: &str, team_org_id: &str, seq: i64) -> MiniResult<i64> {
         Ok(self.one(
             "SELECT COUNT(*) FROM compute_jobs WHERE pool_id = ?1 AND state = 'queued' AND team_org_id = ?2 AND seq < ?3",
             params![pool_id, team_org_id, seq], |r| r.get(0),
         )?.unwrap_or(0))
     }
-    fn job_count(&mut self, pool_id: &str, team_org_id: &str, state: &str) -> MiniResult<i64> {
+    pub fn job_count(&mut self, pool_id: &str, team_org_id: &str, state: &str) -> MiniResult<i64> {
         Ok(self
             .one("SELECT COUNT(*) FROM compute_jobs WHERE pool_id = ?1 AND team_org_id = ?2 AND state = ?3", params![pool_id, team_org_id, state], |r| r.get(0))?
             .unwrap_or(0))
     }
-    fn jobs_with_expired_lease(&mut self, now: i64) -> MiniResult<Vec<JobRow>> {
+    pub fn jobs_with_expired_lease(&mut self, now: i64) -> MiniResult<Vec<JobRow>> {
         self.many(&format!("SELECT {JOB_COLS} FROM compute_jobs WHERE state = 'leased' AND lease_expires_at < ?1 ORDER BY seq"), [now], job_row)
     }
-    fn leased_runner_ids(&mut self, pool_id: &str) -> MiniResult<Vec<String>> {
+    pub fn leased_runner_ids(&mut self, pool_id: &str) -> MiniResult<Vec<String>> {
         self.many(
             "SELECT DISTINCT runner_id FROM compute_jobs WHERE pool_id=?1 AND state='leased' AND runner_id IS NOT NULL",
             params![pool_id], |r| r.get(0),
         )
     }
 
-    fn job_leased_by(&mut self, runner_id: &str) -> MiniResult<Option<JobRow>> {
+    pub fn job_leased_by(&mut self, runner_id: &str) -> MiniResult<Option<JobRow>> {
         self.one(&format!("SELECT {JOB_COLS} FROM compute_jobs WHERE state = 'leased' AND runner_id = ?1 LIMIT 1"), [runner_id], job_row)
     }
 }

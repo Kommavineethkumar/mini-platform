@@ -215,7 +215,7 @@ describe("TaskGraphCard as node boxes", () => {
     expect(box(read.id).querySelector("details")?.textContent ?? "").toContain("Attempt 2 (current): interrupted");
     expect(box(apply.id).querySelector("details")).toBeNull();
     expect(buttons("Retry", box(apply.id))).toHaveLength(0);
-    expect(box(apply.id).textContent).toContain("outcome unknown");
+    expect(box(apply.id).textContent).toContain("Outcome unknown");
 
     retryNode(graph, read.id);
     show(<TaskGraphCard graph={{ ...graph }} />);
@@ -234,7 +234,7 @@ describe("TaskGraphCard as node boxes", () => {
     expect([...root.querySelectorAll(".tg-link")].every((l) => l.getAttribute("aria-hidden") === "true")).toBe(true);
     expect(box("read").getAttribute("aria-label")).toBe("Read data: done");
     expect(box("read").dataset.tone).toBe("ok");
-    expect(box("review").textContent).toContain("needs your decision");
+    expect(box("review").textContent).toContain("Needs your decision");
     expect(box("draft").querySelector(".tg-node-waits")?.textContent).toBe("Waits on “Review: figures”");
     expect(box("read").querySelector(".tg-node-waits")).toBeNull();
   });
@@ -261,6 +261,17 @@ describe("TaskGraphCard as node boxes", () => {
     // A wait on a person's decision says so beside the Waits line.
     expect(box("apply").textContent).toContain("Waits on “Review the change”");
     expect(box("apply").textContent).toContain("Waiting on your decision: “Review the change”.");
+  });
+
+  it("lets the keyboard into a long result, whose arrow keys scroll it and stay in it", () => {
+    const g = graphOf(VISION);
+    Object.assign(need(g.nodes[0], "the first step"), { status: "done", result: "Row\n".repeat(200) });
+    show(<TaskGraphCard graph={g} />);
+    const result = need(box("read").querySelector<HTMLElement>('[role="group"][aria-label="Result of Read data"]'), "the result");
+    expect(result.tabIndex).toBe(0);
+    act(() => result.focus());
+    key(result, "ArrowRight");
+    expect(document.activeElement).toBe(result);
   });
 
   it("is one tab stop, and the arrow keys move between boxes", () => {
@@ -436,7 +447,7 @@ it("does not describe a known saved plan as absent before or after an inconclusi
 
     state.conv = { ...need(state.conv, "saved chat"), activeGraphId: undefined };
     await view();
-    expect(status()).toContain("No plan in this chat.");
+    expect(status()).toContain("No plan in this chat");
     expect(switchToPlan()).toBeDefined();
     expect(read).toHaveBeenCalledExactlyOnceWith(existing, { readOnly: true });
     expect(run).not.toHaveBeenCalled();

@@ -35,7 +35,7 @@ vi.mock("../mini", async (importOriginal) => ({
   mini: { kv, on, app: { id: "dev.mini.browser" }, context: { workspace: "ws_1" } },
 }));
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("./common", () => ({ Popup: ({ children }: { children: preact.ComponentChildren }) => h("div", {}, children) }));
 vi.mock("./PageActions", () => ({ PageActions: () => null }));
 vi.mock("../live", () => ({ quietToast }));
@@ -112,6 +112,25 @@ describe("the Agent storage view", () => {
     expect(document.body.querySelector("meter")).toBeTruthy();
   });
 
+  it("searches keys, pages and values once there are a few entries, with a count, and says when nothing matches", async () => {
+    const now = Date.now();
+    data.set(KEY, { site: { cart: { value: "two items", at: now }, theme: { value: "dark", at: now } }, pages: { "/cart": { note: { value: "ask before paying", at: now } } } });
+    await show({ url: "https://shop.example/cart" });
+    const box = document.body.querySelector<HTMLInputElement>('input[aria-label="Search what agents saved for shop.example"]');
+    if (!box) throw new Error("no search box");
+    expect(box.type === "search" || box.getAttribute("role") === "searchbox").toBe(true);
+    expect(box.getAttribute("aria-label")).toBe("Search what agents saved for shop.example");
+    const type = async (v: string) => { await act(async () => { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); }); };
+    await type("paying");
+    expect(text()).toContain("1 of 3 entries");
+    expect(button("Remove note for /cart")).toBeTruthy();
+    expect(button("Remove theme")).toBeUndefined();
+    await type("nothing-here");
+    expect(text()).toContain("Nothing saved matches");
+    await type("");
+    expect(button("Remove theme")).toBeTruthy();
+  });
+
   it("removes one entry and leaves the rest", async () => {
     data.set(KEY, saved());
     await show({ url: "https://shop.example/cart" });
@@ -138,6 +157,35 @@ describe("the Agent storage view", () => {
     expect(data.has(KEY)).toBe(false);
     expect(text()).toContain("Nothing is saved for this site yet.");
     expect(button("Clear all for shop.example…")).toBeUndefined();
+  });
+
+  it("keeps the keyboard on the next entry after one is removed, and on Close after the last or after Clear everything", async () => {
+    const now = Date.now(), three = () => ({ site: { a: { value: 1, at: now }, b: { value: 2, at: now }, c: { value: 3, at: now } }, pages: {} });
+    const pressed = async (name: string) => {
+      const b = button(name);
+      if (!b) throw new Error(`no ${name}`);
+      await act(async () => { b.focus(); b.click(); });
+      await flush();
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    };
+    const at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+    const names = () => buttons().map((b) => b.getAttribute("aria-label")).filter((n) => n?.startsWith("Remove "));
+    data.set(KEY, three());
+    await show({ url: "https://shop.example/cart" });
+    const [first, second, third] = names();
+    await pressed(second ?? "");
+    expect(at()).toBe(third);
+    await pressed(third ?? "");
+    expect(at()).toBe(first);
+    await pressed(first ?? "");
+    expect(names()).toEqual([]);
+    expect(document.activeElement).toBe(buttons().find((b) => b.textContent === "Close"));
+    render(null, root);
+    data.set(KEY, three());
+    await show({ url: "https://shop.example/cart" });
+    await pressed("Clear all for shop.example…");
+    await pressed("Clear everything");
+    expect(document.activeElement).toBe(buttons().find((b) => b.textContent === "Close"));
   });
 
   it("says plainly that nothing is saved, with no clear button", async () => {

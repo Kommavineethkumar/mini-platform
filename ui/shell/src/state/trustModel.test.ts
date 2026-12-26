@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
-  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
+  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, inPlace, isNetAsk, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindLabel, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
   offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, stainSwapsOf, stainValueLines, stainValueRows, statusOf, ownAddressesOf, swapRefusalText, swapsOnMiniCard, visibleControls, type ActionKind, type ApprovalCard,
   type Offer, type OfferOpts,
 } from "./trustModel";
@@ -154,8 +154,23 @@ describe("the card", () => {
     const c = cardFor(req({ action: "mail.send.v1", task: "t1", detail: { input: { to: ["accounts@northwind.example", "b@x.example"] } } }));
     expect(c.risk).toBe("medium");
     expect(c.where.text).toBe("Mail · accounts@northwind.example +1 others");
-    expect(c.undo).toMatchObject({ state: "no", sub: "It leaves your Mac" });
+    expect(c.undo).toMatchObject({ state: "no", sub: "It leaves your computer" });
     expect(c.offers.map((o) => o.id)).toEqual(["deny", "once"]);
+  });
+
+  it("shows a web search as a search, not a site that is missing", () => {
+    const c = cardFor(req({ action: "browser.search.v1", summary: "Search the web", detail: { input: { query: "node lts" } } }));
+    expect(c.kind).toBe("site");
+    expect(c.where).toMatchObject({ text: "Browser · your search engine" });
+    expect(c.where.unknown).toBeFalsy();
+    expect(kindLabel(c)).toBe("Search the web");
+    const nav = cardFor(req({ action: "browser.navigate.v1" }));
+    expect(nav.where.text).toBe("Browser · site not shown");
+    expect(kindLabel(nav)).toBe("Open site");
+    // Only the verb counts, not an app that is named "search".
+    const named = cardFor(req({ action: "search.navigate.v1" }));
+    expect(named.where.text).toBe("Browser · site not shown");
+    expect(kindLabel(named)).toBe("Open site");
   });
 
   it("binds a site's task yes to the site the host names", () => {
@@ -195,10 +210,22 @@ describe("the card", () => {
     expect(cardFor(req({ kind: "credential", task: "t1", detail: { host: "northwind.example", bind: { kind: "site", value: "northwind.example" } } })).offers.map((o) => o.id)).toEqual(["deny", "once"]);
   });
 
-  it("binds a medium run or edit to the folder the host names", () => {
-    const run = cardFor(req({ action: "terminal.run.v1", task: "t1", detail: { input: { command: "pnpm test", cwd: "~/p" }, bind: { kind: "path", value: "~/p" } } }));
+  it("asks once per kind of small change, and never widens anything that leaves, deletes, sends or lets someone in", () => {
+    const kind = (action: string, risk: Risk = "low") => cardFor(req({ action, risk, task: "t1", detail: { input: { name: "x" } } }));
+    for (const id of ["spending.add.v1", "habits.tick.v1", "bills.paid.v1", "trips.packing.add.v1"]) expect(kind(id).offers.find((o) => o.primary)?.label, id).toBe("Allow for this task");
+    expect(kind("spending.add.v1", "medium").offers.map((o) => o.id)).toEqual(["deny", "once"]);
+    for (const id of ["team.member.add.v1", "sharedcosts.cost.add.v1", "bills.cancel.v1", "recipes.routine.resume.v1", "people.merge.v1", "vault.password.add.v1", "bills.delete.v1", "mail.send.v1"]) {
+      expect(kind(id).offers.some((o) => o.id === "task" || o.id === "always"), id).toBe(false);
+    }
+  });
+
+  it("binds a medium run to the command the host names, and an edit to its folder", () => {
+    const run = cardFor(req({ action: "terminal.run.v1", task: "t1", detail: { input: { command: "pnpm test", cwd: "~/p" }, bind: { kind: "command", value: "pnpm test in ~/p" } } }));
     expect(run.risk).toBe("medium");
-    expect(run.offers.find((o) => o.id === "task")).toMatchObject({ decision: "allow_task_where", label: "Allow for this task, ~/p only" });
+    expect(run.offers.find((o) => o.id === "task")).toMatchObject({ decision: "allow_task_where", label: "Allow for this task, pnpm test in ~/p only" });
+    // An older host bound it to the folder, which would cover every other command there.
+    const folder = cardFor(req({ action: "terminal.run.v1", task: "t1", detail: { input: { command: "pnpm test", cwd: "~/p" }, bind: { kind: "path", value: "~/p" } } }));
+    expect(folder.offers.map((o) => o.id)).toEqual(["deny", "once"]);
     const noBind = cardFor(req({ action: "terminal.run.v1", task: "t1", detail: { input: { command: "pnpm test", cwd: "~/p" } } }));
     expect(noBind.offers.map((o) => o.id)).toEqual(["deny", "once"]);
     const edit = cardFor(req({ action: "editor.write.v1", task: "t1", risk: "medium", detail: { input: { path: "~/p/a.md" }, bind: { kind: "path", value: "~/p/a.md" } } }));
@@ -266,7 +293,7 @@ describe("the card", () => {
 
   it("speaks the four cells in order", () => {
     const c = cardFor(req({ action: "mail.send.v1", detail: { input: { to: "a@b.example" } } }));
-    expect(spokenCells(c)).toMatch(/^What: .*\. Where: Mail · a@b\.example\. Cost: Free\. Undo: Can't be undone, It leaves your Mac\.$/);
+    expect(spokenCells(c)).toMatch(/^What: .*\. Where: Mail · a@b\.example\. Cost: Free\. Undo: Can't be undone, It leaves your computer\.$/);
   });
 });
 
@@ -391,7 +418,7 @@ describe("the host's card (TRUST-HOST.md Part 2, spec 5.2)", () => {
     what: { text: "Send 1 email, 86 words", source: "mini" },
     where: { text: "Mail · accounts@northwind.example", sub: "Outside Halden Studio", source: "mini" },
     cost: { text: "Free", source: "mini" },
-    undo: { text: "Can't be undone", sub: "It leaves your Mac", state: "no", source: "mini" },
+    undo: { text: "Can't be undone", sub: "It leaves your computer", state: "no", source: "mini" },
     preview: { kind: "text", text: "Subject: Over budget\n\nHi, the Q3 print run is over budget by £240." },
     offers: [
       { id: "deny", decision: "deny", label: "Don't allow" },
@@ -490,6 +517,13 @@ describe("copy helpers", () => {
     expect(s.length).toBe(40);
     expect(s.endsWith("budget.test.js")).toBe(true);
   });
+  it("cuts between words, and never past the length", () => {
+    const s = middleEllipsis("Move the shared workspace Quarterly planning into a folder with everything older than May", 60);
+    expect(s).toBe("Move the shared…with everything older than May");
+    expect(middleEllipsis("a".repeat(80), 60).length).toBe(60);
+    expect(middleEllipsis("/Users/me/Documents/billing/cards/•••• 4242/statement.pdf", 40)).toContain("•••• 4242"); // hidden numbers keep their dots
+    for (let max = 8; max < 88; max++) expect(middleEllipsis("Move the shared workspace Quarterly planning into a folder with everything older than May", max).length).toBeLessThanOrEqual(max);
+  });
   it("shows control characters", () => {
     expect(visibleControls("a\x1b[2Jb")).toBe("a␛[2Jb");
   });
@@ -561,7 +595,7 @@ describe("a refused decision (TRUST-HOST.md Decide, Part 2)", () => {
   it("knows the host's reasons and nothing else", () => {
     expect(decideRefusal(refusal("blocked"))?.keep).toEqual(["deny"]);
     expect(decideRefusal(refusal("stained"))?.keep).toEqual(["deny", "once"]);
-    expect(decideRefusal(refusal("lasting_needs_ledger"))?.text).toMatch(/made in Settings/);
+    expect(decideRefusal(refusal("lasting_needs_ledger"))?.text).toMatch(/added in Settings/);
     // The surface refusals (TRUST-HOST "Surfaces"): from the menu bar, island, phone or Dashboard only once or not at all.
     expect(decideRefusal(refusal("once_only_here"))).toMatchObject({ keep: ["deny", "once"], text: "From here this can be allowed once or not at all. A longer yes is made in Mini's main window." });
     expect(decideRefusal(refusal("needs_full_card"))).toMatchObject({ keep: ["deny"], text: "Open this in Mini to see what it does before you allow it." });
@@ -652,5 +686,45 @@ describe("guests (TRUST-HOST.md Part 5, spec 5.6 External agent enters a pane)",
     expect(waitLeft(65_000, 0)).toBe("1:05 left");
     expect(waitLeft(2 * 3_600_000 + 5 * 60_000, 0)).toBe("2 h 5 min left");
     expect(waitLeft(0, 1)).toBe("Ended");
+  });
+});
+
+describe("one own-network address, or one saved key to one server (net.fetch)", () => {
+  const cell = (text: string) => ({ text, source: "mini" });
+  const ask = (capability: string, kind: "credential" | "capability", offers: unknown[]): ApprovalRequest => req({
+    kind, capability, action: `cap:${capability}`, risk: "high", actor: { kind: "app", appId: "dev.mini.testing" },
+    detail: {
+      appName: "Tests", where: "api.stripe.com", whereKind: "address",
+      card: {
+        v: 1, kind: kind === "credential" ? "credential" : "other", risk: "high", title: "t", who: { kind: "app", name: "Tests" }, what: cell("Send"), where: cell("api.stripe.com"),
+        cost: cell("Free"), undo: { ...cell("Can't be undone"), state: "no" }, offers, flags: [], routedTo: "user", expiresAt: 1,
+      },
+    },
+  });
+  const offers = [
+    { id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true },
+    { id: "always", decision: "allow_always", label: "Always allow" },
+  ];
+
+  it("keeps the host's Always, though a saved key is high risk", () => {
+    const r = ask("vault.send", "credential", offers);
+    expect(isNetAsk(r)).toBe(true);
+    expect(cardFor(r).offers.map((o) => o.id)).toEqual(["deny", "once", "always"]);
+    // The same card on any other vault call is narrowed as ever, and a stained one is only ever once.
+    expect(cardFor({ ...r, capability: "vault", action: "cap:vault.fill" }).offers.map((o) => o.id)).toEqual(["deny", "once"]);
+    expect(isNetAsk({ capability: "vault.send", action: "cap:vault.fill" })).toBe(false);
+  });
+
+  it("shows the full card where the lasting yes leads, and not Allow once in place", () => {
+    const card = (always: boolean) => ({ ...cardFor(ask("net.fetch.local", "capability", offers)), risk: "medium" as const, offers: offers.map((o) => ({ id: o.id, decision: o.decision, label: o.label, ...(o.id === (always ? "always" : "once") ? { primary: true } : {}) })) }) as ReturnType<typeof cardFor>;
+    expect([inPlace(card(true)), inPlace(card(false))]).toEqual([false, true]);
+  });
+
+  it("says what a lasting yes covers, in words", () => {
+    const line = (action: string, whereLabel: string, decision: "allow" | "deny" = "allow") => sentenceFor({ decision, who: "Tests", kind: "credential", action, whereLabel });
+    expect(line("cap:vault.send", "api.stripe.com (“Stripe test”)")).toBe("Let Tests send your saved “Stripe test” to api.stripe.com");
+    expect(line("cap:vault.send", "api.stripe.com")).toBe("Let Tests send a saved key or password to api.stripe.com");
+    expect(line("cap:net.fetch.local", "10.0.0.5:8080")).toBe("Let Tests reach 10.0.0.5:8080 on your own network");
+    expect(line("cap:vault.send", "Anywhere", "deny")).toBe("Never let Tests send a saved key or password");
   });
 });

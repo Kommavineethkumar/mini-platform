@@ -167,7 +167,8 @@ export function rehearsalFor(id: StepId, s: Scene, keys?: string): Rehearsal {
     case "look": {
       const w = clampW(s.window.w * 0.24, 240, 320);
       const panel: Box = { x: s.window.w - w - 16, y: 56, w, h: clampW(s.window.h * 0.5, 220, 360) };
-      const sw: Box = { x: panel.x + 16, y: panel.y + 56, w: panel.w - 32, h: 32 };
+      // Under the panel's three lines (rehearse.css draws them from 36 to 80), so the switch never lands on top of them.
+      const sw: Box = { x: panel.x + 16, y: panel.y + 100, w: panel.w - 32, h: 32 };
       return { path: [], keys, ghosts: [{ kind: "panel", box: panel, label: "Look", rows: 3, delay: 0 }, { kind: "switch", box: sw, label: "Accent", delay: 0.22 }] };
     }
     case "agent": {
@@ -180,7 +181,7 @@ export function rehearsalFor(id: StepId, s: Scene, keys?: string): Rehearsal {
     case "labs": {
       const card: Box = { x: st.x + st.w / 2 - 170, y: st.y + st.h / 2 - 60, w: 340, h: 120 };
       const sw: Box = { x: card.x + 20, y: card.y + 58, w: card.w - 40, h: 36 };
-      return { path: [s.from, { x: sw.x + sw.w - 22, y: sw.y + sw.h / 2 }], ghosts: [{ kind: "panel", box: card, label: "Settings › Labs", delay: 0 }, { kind: "switch", box: sw, label: "A new idea", delay: 0.16 }] };
+      return { path: [s.from, { x: sw.x + sw.w - 22, y: sw.y + sw.h / 2 }], ghosts: [{ kind: "panel", box: card, label: "Settings › Advanced › Labs", delay: 0 }, { kind: "switch", box: sw, label: "A new idea", delay: 0.16 }] };
     }
   }
 }
@@ -192,6 +193,6 @@ export function rehearsalWords(id: StepId, keys?: string): string {
     case "split": return "Showing a second app beside the one in front. Nothing has changed.";
     case "look": return `Showing the Look panel${keys ? `, ${keys}` : ""}. Nothing has changed.`;
     case "agent": return "Showing the Agent opening beside your work. Nothing has changed.";
-    case "labs": return "Showing a switch in Settings, Labs. Nothing has changed.";
+    case "labs": return "Showing a switch in Settings › Advanced › Labs. Nothing has changed.";
   }
 }

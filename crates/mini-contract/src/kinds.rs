@@ -103,9 +103,14 @@ pub const PALETTE_COMMANDS_VERSION: &str = "1.0.0";
 pub const PALETTE_COMMANDS_MAX: usize = 12;
 pub const COMMAND_TITLE_MAX: usize = 60;
 pub const COMMAND_DESCRIPTION_MAX: usize = 160;
+/// The slots an app can declare for one of its extension points, and the limits of the list (mirror of sdk/types/extensionPoints.ts).
+pub const POINT_SLOTS: &[&str] = &["context-menu"];
+pub const EXTENSION_POINTS_MAX: usize = 16;
+pub const POINT_TITLE_MAX: usize = 60;
 
 // Messages are shared with `sdk/types/kinds.ts` and the fixture `kinds.cases.json`; do not reword one side only.
 pub const MSG_PLUGIN_SCREEN: &str = "A plugin has no screen of its own. Split it into an app and a plugin.";
+pub const MSG_POINTS_APP: &str = "Only an app can declare extensionPoints: add-ons attach to something a person opens.";
 pub const MSG_NOTHING: &str = "This package contributes nothing. Add a view (an app), a worker or actions (a service), extends (a plugin), a pack block or a webExtension block.";
 pub const MSG_SKILLS_ONLY: &str = "A package with only skills must be a pack: add \"pack\": { \"type\": \"skills\" }.";
 pub const MSG_PACK_WORKER: &str = "A pack has no code of its own: remove entry.worker (the host reads a pack's data and runs its helper programs).";
@@ -177,6 +182,7 @@ impl Manifest {
             None => None,
         };
         self.validate_extends()?;
+        self.validate_extension_points()?;
         self.validate_pack()?;
         {
             let (name, v) = ("webExtension", &self.web_extension);
@@ -185,6 +191,9 @@ impl Manifest {
             }
         }
         let (derived, reason) = self.derive_kind()?;
+        if self.extension_points.is_some() && derived != AppKind::App {
+            return Err(MiniError::invalid(MSG_POINTS_APP));
+        }
         if let Some(d) = declared.filter(|d| *d != derived) {
             return Err(MiniError::invalid(format!(
                 "kind is \"{d}\", but this manifest is {} {derived}: {reason}. Remove \"kind\" or change the manifest.",
@@ -254,6 +263,36 @@ impl Manifest {
                 if !d.as_str().is_some_and(|d| d.trim().encode_utf16().count() <= COMMAND_DESCRIPTION_MAX) {
                     return Err(MiniError::invalid(format!("{at}[{j}].description must be text of at most {COMMAND_DESCRIPTION_MAX} characters")));
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// The points an app offers to add-ons (D25): a well-formed id, a full version, a title a person can read and a known slot.
+    /// What an add-on adds is checked against the point by the shell, which knows both packages.
+    fn validate_extension_points(&self) -> MiniResult<()> {
+        let Some(raw) = &self.extension_points else { return Ok(()) };
+        let Some(list) = raw.as_array().filter(|l| l.len() <= EXTENSION_POINTS_MAX) else {
+            return Err(MiniError::invalid(format!("extensionPoints must be a list of at most {EXTENSION_POINTS_MAX} points")));
+        };
+        let mut ids = std::collections::HashSet::new();
+        for (i, p) in list.iter().enumerate() {
+            let text = |k: &str| p.get(k).and_then(Value::as_str);
+            let title = text("title").map(str::trim).unwrap_or("");
+            let version = text("version").and_then(|v| semver::Version::parse(v).ok()).is_some_and(|v| v.pre.is_empty() && v.build.is_empty());
+            let shaped = text("id").is_some_and(link_id_ok) && version && !title.is_empty() && title.encode_utf16().count() <= POINT_TITLE_MAX && !title.contains(['\r', '\n']);
+            if !shaped {
+                return Err(MiniError::invalid(format!(
+                    "extensionPoints[{i}] needs an id like editor.command (lowercase, dotted, at most 64 characters), a full version like 1.0.0 and a one-line title of at most {POINT_TITLE_MAX} characters"
+                )));
+            }
+            let slot = p.get("ui").and_then(|u| u.get("slot")).and_then(Value::as_str);
+            if !slot.is_some_and(|s| POINT_SLOTS.contains(&s)) {
+                return Err(MiniError::invalid(format!("extensionPoints[{i}].ui.slot must be {}", POINT_SLOTS.join(" or "))));
+            }
+            let id = text("id").unwrap_or("");
+            if !ids.insert(id) {
+                return Err(MiniError::invalid(format!("extensionPoints[{i}] repeats the id {id}")));
             }
         }
         Ok(())

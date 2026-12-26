@@ -5,10 +5,12 @@
 //   import { LogActions } from "./LogActions";   ...   <LogActions />
 // It needs no props and calls the shell-only routes in crates/mini-host/src/logs_api.rs.
 import { useState } from "preact/hooks";
-import { Button, ErrorNote } from "@mini/kit";
+import { Button, ErrorNote, platformKind, tidyPath } from "@mini/kit";
 import { hostUrl, shellToken } from "../../api/client";
+import { tildePath } from "./pathWords";
+import "./settingsPages.css";
 import { useAction } from "../common/hooks";
-import { copiedMessage, copyText, parseLogs } from "./logActionsModel";
+import { copiedMessage, copyText, NOT_COPIED, parseLogs } from "./logActionsModel";
 
 async function call(method: "GET" | "POST", path: string): Promise<unknown> {
   const r = await fetch(`${hostUrl()}${path}`, { method, headers: { Authorization: `Bearer ${shellToken()}` } });
@@ -22,28 +24,32 @@ export function LogActions() {
   const [note, setNote] = useState("");
   const [dir, setDir] = useState("");
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Log files</div>
-          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Mini keeps the last 7 days of logs on this computer. Passwords, keys and private text are removed before they are written.{dir ? ` Folder: ${dir}` : ""}</div>
+    <>
+      <div class="set-row" data-setting="log-files">
+        <div class="tx">
+          <div class="ti">Log files</div>
+          <div class="su">Mini keeps the last 7 days of logs on this computer. Passwords, keys and private text are removed before they are written.{dir ? ` Folder: ${tildePath(tidyPath(dir))}` : ""}</div>
         </div>
+        <div class="set-acts">
         <Button icon="folder" disabled={act.busy} onClick={async () => {
           setNote("");
           const r = await act.run(async () => parseLogs(await call("POST", "/api/v1/diagnostics/logs/reveal")));
           if (r) setDir(r.dir);
-        }}>Reveal log folder</Button>
+        }}>{platformKind() === "windows" ? "Open log folder" : "Reveal log folder"}</Button>
         <Button icon="copy" disabled={act.busy} onClick={async () => {
           setNote("");
           const r = await act.run(async () => parseLogs(await call("GET", "/api/v1/diagnostics/logs?tail=200")));
           if (!r) return;
           setDir(r.dir);
-          if (r.lines.length > 0) await navigator.clipboard.writeText(copyText(r));
-          setNote(copiedMessage(r));
+          try {
+            if (r.lines.length > 0) await navigator.clipboard.writeText(copyText(r));
+            setNote(copiedMessage(r));
+          } catch { setNote(NOT_COPIED); }
         }}>Copy last 200 lines</Button>
+        </div>
       </div>
-      {note ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{note}</div> : null}
+      {note ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{note}</div> : null}
       <ErrorNote error={act.error} />
-    </div>
+    </>
   );
 }

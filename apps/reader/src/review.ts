@@ -16,7 +16,7 @@ export interface OnLatest { revision: number; state: "current" | "same_page" | "
 export interface Cites { revision: number; contentHash: string; page: number; quote: string | null; text: string }
 export interface Reply { id: string; body: string; author: { id: string; name: string }; createdAt: number; cites: Cites }
 export interface Note { id: string; revision: number; contentHash: string; anchor: Anchor; body: string; author: { id: string; name: string }; createdAt: number; outdated: boolean; onLatest: OnLatest; cites: Cites; reference: ReviewRef; replies: Reply[] }
-export interface ReviewView { review: { id: string; title: string; orgId?: string; workspaceId?: string; projectId: string; latestRevision: number; canRevise: boolean }; revisions: RevisionMeta[]; comments: Note[]; commentReceipts?: number; replyReceipts?: number }
+export interface ReviewView { review: { id: string; title: string; orgId?: string; workspaceId?: string; projectId: string; latestRevision: number; canRevise: boolean; createdBy?: { id: string; name: string } }; revisions: RevisionMeta[]; comments: Note[]; commentReceipts?: number; replyReceipts?: number }
 export interface CommentReceipt { requestId: string; commentId: string; revision: number; contentHash: string; page: number }
 export interface ReplyReceipt extends CommentReceipt { replyId: string }
 export interface RevisionPages { revision: RevisionMeta; textLayer: boolean; pages: { page: number; text: string; hasText: boolean }[]; pdf?: string }
@@ -42,6 +42,18 @@ export function reviewTarget(raw: unknown): ReviewRef | null {
   // A note cue uses the whole ID. Invalid optional metadata still opens the PDF, without selecting a note.
   const commentId = typeof r.commentId === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(r.commentId) ? r.commentId : undefined;
   return { reviewId: id, revision, page, ...(quote ? { quote } : {}), ...(commentId ? { commentId } : {}) };
+}
+
+const KEY = /^([A-Za-z0-9_-]{1,80})(?:~([A-Za-z0-9_-]{1,80}))?$/;
+/** What a review is called as a shared item (`mini.shared`): its id, and `~` and a comment's id for a link to one comment. Null for one no link can name. */
+export function reviewKey(reviewId: string, commentId?: string): string | null {
+  const key = commentId === undefined ? reviewId : `${reviewId}~${commentId}`;
+  return key.length <= 120 && KEY.test(key) ? key : null;
+}
+/** The review, and the comment in it, that a key from a teammate names; null for anything else. */
+export function parseReviewKey(key: string): { reviewId: string; commentId?: string } | null {
+  const m = KEY.exec(key);
+  return m?.[1] ? { reviewId: m[1], ...(m[2] ? { commentId: m[2] } : {}) } : null;
 }
 
 /** What another app sends to open the Reader at a note: the same shape `reviewTarget` reads. */
@@ -152,7 +164,9 @@ export function noteStatus(n: Pick<Note, "revision" | "anchor" | "onLatest">, la
 
 export class ReviewClient {
   constructor(private api: PortalApi, readonly account: string) {}
-  list = (projectId: string) => this.api.request<{ reviews: { id: string; title: string; latestRevision: number; comments: number; onOlderRevisions: number }[] }>(this.account, "GET", `/projects/${enc(projectId)}/document-reviews`);
+  list = (projectId: string) => this.api.request<{ reviews: { id: string; title: string; latestRevision: number; comments: number; onOlderRevisions: number; createdBy?: { id: string; name: string } }[] }>(this.account, "GET", `/projects/${enc(projectId)}/document-reviews`);
+  /** The members the Portal lists for a project, a workspace or an organisation. */
+  members = (of: "projects" | "workspaces" | "orgs", id: string) => this.api.request<unknown>(this.account, "GET", `/${of}/${enc(id)}/members`);
   view = (id: string) => this.api.request<ReviewView>(this.account, "GET", `/document-reviews/${enc(id)}`);
   revision = (id: string, n: number, pdf = false) => this.api.request<RevisionPages>(this.account, "GET", `/document-reviews/${enc(id)}/revisions/${n}${pdf ? "?pdf=1" : ""}`);
   share = (projectId: string, title: string, body: ReturnType<typeof uploadBody>) => this.api.request<ReviewView>(this.account, "POST", `/projects/${enc(projectId)}/document-reviews`, { title, ...body });

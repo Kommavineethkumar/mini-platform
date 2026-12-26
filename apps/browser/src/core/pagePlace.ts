@@ -30,11 +30,11 @@ const canPlace = (t: Tab | undefined): t is Tab => !!t && !t.private && !t.agent
 export function pagePlaceItems(t: Tab | undefined, selection = ""): PagePlaceItem[] {
   if (!canPlace(t)) return [];
   const sel = selection.trim() !== "";
-  if (!t.pinned) return [{ action: "pin", label: sel ? "Pin this place, with the selected words" : "Pin this place" }];
+  if (!t.pinned) return [{ action: "pin", label: sel ? "Pin this place with the selection" : "Pin this place" }];
   if (isAway(t)) return [{ action: "home", label: `Back to ${placeName(t)}` }, { action: "rehome", label: "Pin this page instead" }];
   if (!atPlace(t)) return [];
   // No spot yet (the page could not be read when it was pinned), or the kept one is no longer on the page: keep this one.
-  if (!hasSpot(t) || isMoved(t)) return [{ action: "spot", label: sel ? "Pin this place, with the selected words" : "Pin this place" }];
+  if (!hasSpot(t) || isMoved(t)) return [{ action: "spot", label: sel ? "Pin this place with the selection" : "Pin this place" }];
   const out: PagePlaceItem[] = [];
   if (canAddPlace(t)) out.push({ action: "addPlace", label: "Pin this place too" });
   out.push({ action: "spot", label: "Move your spot here" });

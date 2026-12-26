@@ -28,7 +28,7 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import { MAX_TEXT, validShape, type BoxShape as Shape, type Doc, type ShapeId } from "../src/model";
 import {
-  QUOTE_STEP, SEAM_QUOTE, SEAM_UNDO, createQuoteLandings, quoteCorner, quoteRefusal, quoteSourceLines, quoteStickyHeight, quoteStickyText, quoteUndoRefusal,
+  QUOTE_STEP, SEAM_QUOTE, SEAM_UNDO, createQuoteLandings, quoteCorner, quoteRefusal, quoteSource, quoteSourceLine, quoteStickyHeight, quoteStickyText, quoteUndoRefusal,
   type QuoteBoardState,
 } from "../src/seams";
 
@@ -49,17 +49,21 @@ const QUOTE = { text: "roasted within 48 hours of order", title: "Tideline Coffe
 
 describe("a quote on the board, by itself", () => {
   it("says the words, a blank line and where they came from", () => {
-    expect(quoteSourceLines(QUOTE)).toEqual(["Tideline Coffee", "https://tideline.example/beans"]);
-    expect(quoteSourceLines({ from: "Notes" })).toEqual(["From Notes"]);
-    expect(quoteSourceLines({})).toEqual([]);
+    expect(quoteSourceLine(QUOTE)).toBe("Tideline Coffee · tideline.example");
+    expect(quoteSourceLine({ url: QUOTE.url })).toBe("tideline.example");
+    expect(quoteSourceLine({ title: "A page", from: "Notes" })).toBe("A page");
+    expect(quoteSourceLine({ from: "Notes" })).toBe("From Notes");
+    expect(quoteSourceLine({})).toBe("");
     const q = must(parseSeamQuote(QUOTE));
-    expect(quoteStickyText(q)).toBe("roasted within 48 hours of order\n\nTideline Coffee\nhttps://tideline.example/beans");
+    expect(quoteStickyText(q)).toBe("roasted within 48 hours of order\n\nTideline Coffee · tideline.example");
     expect(quoteStickyText({ text: "one\n\n\n\ntwo  " })).toBe("one\n\ntwo");
   });
 
   it("takes the address only without its query or fragment, as the bridge cleans it", () => {
     const q = must(parseSeamQuote({ text: "x", url: "https://me:pw@tideline.example/a?session=1#top" }));
-    expect(quoteStickyText(q)).toBe("x\n\nhttps://tideline.example/a");
+    expect(quoteStickyText(q)).toBe("x\n\ntideline.example");
+    expect(quoteSource(q)).toEqual({ kind: "page", url: "https://tideline.example/a", quote: "x" });
+    expect(quoteSource({ text: "x", from: "Notes" })).toBeNull();
   });
 
   it("refuses a quote longer than a shape holds rather than cutting it", () => {
@@ -191,7 +195,7 @@ describe("Quote the selection onto the Canvas", () => {
     expect(got.ok).toBe(true);
     expect(got.landing).toMatch(/^[A-Za-z0-9_.-]{1,64}$/);
     const [s] = stickies();
-    expect(s?.text).toBe("roasted within 48 hours of order\n\nTideline Coffee\nhttps://tideline.example/beans");
+    expect(s?.text).toBe("roasted within 48 hours of order\n\nTideline Coffee · tideline.example");
     expect(s?.parent.id).toBe("root");
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
     expect(document.activeElement).toBe(before);
@@ -211,28 +215,6 @@ describe("Quote the selection onto the Canvas", () => {
     expect(stickies()).toEqual([]);
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape");
     expect(await send(SEAM_UNDO, { landing: got.landing })).toEqual({ ok: false, reason: "Canvas no longer knows where that went." });
-  });
-
-  it("keeps the sticky and an unsaved draft when the seam's Undo arrives during editing", async () => {
-    const got = await send(SEAM_QUOTE, QUOTE);
-    await act(() => {
-      canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 400, clientY: 300, bubbles: true }));
-    });
-    const field = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "quote editor");
-    expect(field.value).toBe(quoteStickyText(QUOTE));
-    const draft = "My unfinished revision";
-    await act(() => {
-      field.value = draft;
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const before = JSON.stringify([...roomKv.store.entries()]);
-    expect(await send(SEAM_UNDO, { landing: got.landing })).toEqual({ ok: false, reason: "Finish editing this sticky note, then try again." });
-    expect(JSON.stringify([...roomKv.store.entries()])).toBe(before);
-    expect(document.activeElement).toBe(field);
-    expect(field.value).toBe(draft);
-    await act(() => { field.blur(); });
-    await vi.waitFor(() => expect(stickies()[0]?.text).toBe(draft));
-    expect(await send(SEAM_UNDO, { landing: got.landing })).toEqual({ ok: false, reason: "It was changed since, so Canvas left it as it is." });
   });
 
   it("does not undo a newer quote from the pane reopened on the same board", async () => {

@@ -166,21 +166,21 @@ function standAsKept(): void {
 /** Reset: forget how the cards stand here, and stand them as at first (an Arc, facing the focused pane). */
 export function resetCommons(): void {
   saveKept(withoutKept(commonsKept.peek(), placeNow()));
-  if (!commonsOpen.peek()) { announce("The Commons will stand as at first here: an Arc, facing the focused pane."); return; }
+  if (!commonsOpen.peek()) { announce("The panes around you will stand as at first here: an Arc, facing the focused pane."); return; }
   batch(() => {
     commonsArrangement.value = "arc";
     commonsYaw.value = focusedAngle() ?? 0;
   });
   if (focusedAngle() === null) settleCommons();
   saveKept(withoutKept(commonsKept.peek(), placeNow())); // settling keeps nothing new here
-  announce("The Commons stands as at first here: an Arc, facing the focused pane.");
+  announce("The panes around you stand as at first here: an Arc, facing the focused pane.");
 }
 
 /** Why the view cannot open now, or null. */
 export function commonsProblem(): string | null {
-  if (!labCommons.peek()) return "Standing in the Commons is off.";
+  if (!labCommons.peek()) return "“Panes standing around you” is off.";
   if (lockedNow.peek()) return "Mini is locked.";
-  if (layoutMode.peek() !== "shell") return "The Commons shows the whole workspace. Leave the focused mode first.";
+  if (layoutMode.peek() !== "shell") return "Panes standing around you shows the whole workspace. Leave the focused mode first.";
   return null;
 }
 
@@ -198,7 +198,7 @@ export function openCommons(): boolean {
   // focused is what is focused.
   if (focusedAngle() === null) settleCommons();
   const n = commonsCards.peek().length;
-  announce(`In the Commons: ${n} ${n === 1 ? "pane" : "panes"} around you. Left and Right turn to the next card, Escape goes back to the panes.`);
+  announce(`Standing around you: ${n} ${n === 1 ? "pane" : "panes"}. Left and Right turn to the next card, Escape goes back to the panes.`);
   return true;
 }
 /** Back to the panes, exactly as they were, with the pane you last faced still focused. */

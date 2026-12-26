@@ -21,7 +21,7 @@ pub struct OfferIn {
     reviewed_task_revision: String,
 }
 
-fn task_scope(tx: &mut dyn Tx, user: &User, task_id: &str) -> MiniResult<(TaskRow, Target)> {
+fn task_scope(tx: &mut Tx<'_>, user: &User, task_id: &str) -> MiniResult<(TaskRow, Target)> {
     let missing = || MiniError::not_found("Task review not found.");
     let task = tx.task_by_id(task_id)?.ok_or_else(missing)?;
     let project = task.project_id.as_ref().ok_or_else(missing)?;
@@ -32,7 +32,7 @@ fn task_scope(tx: &mut dyn Tx, user: &User, task_id: &str) -> MiniResult<(TaskRo
     Ok((task, target))
 }
 
-fn workflow(tx: &mut dyn Tx, task: &TaskRow) -> MiniResult<Option<ReviewWorkflow>> {
+fn workflow(tx: &mut Tx<'_>, task: &TaskRow) -> MiniResult<Option<ReviewWorkflow>> {
     let cfg = boardcfg::load_board_config(tx, &task.org_id, &task.workspace_id, task.project_id.as_deref())?;
     Ok(cfg.review_workflow.filter(|rule| rule.require_exact_review && task.column_id == rule.review_column))
 }
@@ -44,7 +44,7 @@ pub(crate) struct ReviewBinding {
     pub active_reviewer: Option<String>,
 }
 
-pub(crate) fn binding(tx: &mut dyn Tx, task: &TaskRow, workflow: Option<&ReviewWorkflow>) -> MiniResult<Option<ReviewBinding>> {
+pub(crate) fn binding(tx: &mut Tx<'_>, task: &TaskRow, workflow: Option<&ReviewWorkflow>) -> MiniResult<Option<ReviewBinding>> {
     let (Some(rule), Some(project)) = (workflow.filter(|rule| rule.require_exact_review), &task.project_id) else {
         return Ok(None);
     };
@@ -63,7 +63,7 @@ pub(crate) fn binding(tx: &mut dyn Tx, task: &TaskRow, workflow: Option<&ReviewW
     Ok(Some(ReviewBinding { offer_id: row.id, active_reviewer }))
 }
 
-fn can_offer(tx: &mut dyn Tx, user: &User, task: &TaskRow, target: &Target, rule: &ReviewWorkflow) -> MiniResult<bool> {
+fn can_offer(tx: &mut Tx<'_>, user: &User, task: &TaskRow, target: &Target, rule: &ReviewWorkflow) -> MiniResult<bool> {
     Ok(tx.org_member(&task.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active)
         && perm::can(tx, user, Perm::WriteTasks, target)?
         && (user.id == rule.reviewer_id || perm::can(tx, user, Perm::ManageProject, target)?))
@@ -79,7 +79,7 @@ fn view(row: &ReviewCoverage, now: i64) -> Value {
         "workflowRevision":row.workflow_revision,"offeredAt":row.offered_at,"expiresAt":row.expires_at,"status":state})
 }
 
-pub fn read(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn read(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let (task, target) = task_scope(tx, user, id)?;
     let now = now_ms();
     let mut offer = None;
@@ -100,7 +100,7 @@ fn valid_request_id(id: &str) -> bool {
 
 /// Look up the sender's one immutable submission, including after the offer stops being active.
 /// Only this response contains the sender's reviewed task proof; the ordinary offer view stays unchanged.
-pub fn read_request(tx: &mut dyn Tx, user: &User, id: &str, request: &str) -> MiniResult<Value> {
+pub fn read_request(tx: &mut Tx<'_>, user: &User, id: &str, request: &str) -> MiniResult<Value> {
     let (task, _) = task_scope(tx, user, id)?;
     let missing = || MiniError::not_found("Review coverage request not found.");
     if !valid_request_id(request) {
@@ -111,7 +111,7 @@ pub fn read_request(tx: &mut dyn Tx, user: &User, id: &str, request: &str) -> Mi
         "offer":exact_view(tx, &task, &row, now_ms())?}))
 }
 
-pub fn offer(tx: &mut dyn Tx, user: &User, id: &str, body: OfferIn) -> MiniResult<Value> {
+pub fn offer(tx: &mut Tx<'_>, user: &User, id: &str, body: OfferIn) -> MiniResult<Value> {
     let (task, target) = task_scope(tx, user, id)?;
     if !valid_request_id(&body.request_id) {
         return Err(MiniError::invalid("Provide a stable request ID for this offer."));
@@ -153,7 +153,7 @@ pub fn offer(tx: &mut dyn Tx, user: &User, id: &str, body: OfferIn) -> MiniResul
     Ok(json!({"offer":view(&row, now),"created":true}))
 }
 
-fn exact_view(tx: &mut dyn Tx, task: &TaskRow, row: &ReviewCoverage, now: i64) -> MiniResult<Value> {
+fn exact_view(tx: &mut Tx<'_>, task: &TaskRow, row: &ReviewCoverage, now: i64) -> MiniResult<Value> {
     let mut current = view(row, now);
     if matches!(current["status"].as_str(), Some("offered" | "accepted"))
         && !workflow(tx, task)?.is_some_and(|rule| rule.revision == row.workflow_revision) {
@@ -162,7 +162,7 @@ fn exact_view(tx: &mut dyn Tx, task: &TaskRow, row: &ReviewCoverage, now: i64) -
     Ok(current)
 }
 
-fn readable_offer(tx: &mut dyn Tx, user: &User, task: &str, offer: &str) -> MiniResult<(TaskRow, Target, ReviewCoverage)> {
+fn readable_offer(tx: &mut Tx<'_>, user: &User, task: &str, offer: &str) -> MiniResult<(TaskRow, Target, ReviewCoverage)> {
     let (scope, target) = task_scope(tx, user, task)?;
     let missing = || MiniError::not_found("Review coverage offer not found.");
     let row = tx.review_coverage_by_id(task, offer)?.ok_or_else(missing)?;
@@ -172,7 +172,7 @@ fn readable_offer(tx: &mut dyn Tx, user: &User, task: &str, offer: &str) -> Mini
     Ok((scope, target, row))
 }
 
-pub fn read_exact(tx: &mut dyn Tx, user: &User, task: &str, offer: &str) -> MiniResult<Value> {
+pub fn read_exact(tx: &mut Tx<'_>, user: &User, task: &str, offer: &str) -> MiniResult<Value> {
     let (scope, _, row) = readable_offer(tx, user, task, offer)?;
     Ok(json!({"offer":exact_view(tx, &scope, &row, now_ms())?}))
 }
@@ -181,7 +181,7 @@ pub fn read_exact(tx: &mut dyn Tx, user: &User, task: &str, offer: &str) -> Mini
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AcceptIn { reviewed_task_revision: String }
 
-pub fn accept(tx: &mut dyn Tx, user: &User, task: &str, offer: &str, body: AcceptIn) -> MiniResult<Value> {
+pub fn accept(tx: &mut Tx<'_>, user: &User, task: &str, offer: &str, body: AcceptIn) -> MiniResult<Value> {
     let (scope, target, mut row) = readable_offer(tx, user, task, offer)?;
     if row.to_user != user.id
         || !tx.org_member(&scope.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active) {
@@ -230,7 +230,7 @@ enum Disposition { Decline, Withdraw }
 #[serde(deny_unknown_fields)]
 pub struct DispositionIn { decision: Disposition }
 
-pub fn disposition(tx: &mut dyn Tx, user: &User, task: &str, offer: &str, body: DispositionIn) -> MiniResult<Value> {
+pub fn disposition(tx: &mut Tx<'_>, user: &User, task: &str, offer: &str, body: DispositionIn) -> MiniResult<Value> {
     let (scope, target, mut row) = readable_offer(tx, user, task, offer)?;
     perm::require(tx, user, Perm::WriteTasks, &target)?;
     let (status, action) = match body.decision {

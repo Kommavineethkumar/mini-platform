@@ -8,6 +8,8 @@ import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { SessionProvider, type Session } from "./session";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { publishLive } from "./live";
+import { createCollabRoom } from "../../../sdk/js/src/collab";
+import { fakeCollabDriver, fakeCollabHost, teamScope } from "../../../sdk/js/test/harness";
 
 function need<T>(v: T | null | undefined, what: string): T {
 	if (v == null) throw new Error(`missing ${what}`);
@@ -15,6 +17,7 @@ function need<T>(v: T | null | undefined, what: string): T {
 }
 
 const world = vi.hoisted(() => ({
+  presence: undefined as undefined | { room: (name: string) => Promise<unknown>; onScope: (cb: () => void) => () => void },
   request: vi.fn(),
   fresh: vi.fn(),
   openBoard: vi.fn(),
@@ -31,6 +34,7 @@ vi.mock("./host", async (original) => ({
   } },
 }));
 vi.mock("@mini/sdk", async (original) => ({ ...await original<typeof import("@mini/sdk")>(), mini: {
+  get collab() { return world.presence; },
   on(type: string, listener: (event: unknown) => void) {
     const handlers = world.listeners.get(type) ?? new Set();
     handlers.add(listener);
@@ -39,7 +43,13 @@ vi.mock("@mini/sdk", async (original) => ({ ...await original<typeof import("@mi
   },
 } }));
 vi.mock("./sections/Projects", () => ({ openBoard: world.openBoard }));
-vi.mock("./sections/BlockedEscalation", () => ({ BlockedEscalation: () => null }));
+vi.mock("./sections/BlockedEscalation", async () => {
+  const { useLayoutEffect } = await import("preact/hooks");
+  return { BlockedEscalation: ({ onSummary }: { onSummary?: (s: { count: number; check: "settled" }) => void }) => {
+    useLayoutEffect(() => { onSummary?.({ count: 0, check: "settled" }); }, [onSummary]);
+    return null;
+  } };
+});
 
 const row = (title: string): OrgNotification => ({
   id: `notice-${title}`, title, body: title, kind: "task", taskId: `task-${title}`, commentId: "comment",
@@ -78,12 +88,50 @@ beforeEach(() => {
   world.openView.mockReset();
   go.mockClear();
   world.listeners.clear();
+  world.presence = undefined;
   root = document.createElement("div");
   document.body.append(root);
 });
 afterEach(() => { render(null, root); root.remove(); });
 
-it("clears the old organization inbox immediately on switch, with no false caught-up state", async () => {
+it.each(["open", "unavailable"])("retires closed Home presence while a replacement room is opening (%s)", async outcome => {
+  // Use the real SDK lifecycle, with in-memory transports and no heartbeat or network.
+  const oldScope = teamScope("member", { projectId: "research", self: false }), newScope = teamScope("member", { projectId: "systems", self: false });
+  const oldHost = fakeCollabHost(oldScope), oldDriver = fakeCollabDriver();
+  const newHost = fakeCollabHost(newScope), newDriver = fakeCollabDriver();
+  const first = await createCollabRoom(oldHost.host, "portal", { driver: oldDriver.factory, presenceMs: 20_000 });
+  const next = await createCollabRoom(newHost.host, "portal", { driver: newDriver.factory, presenceMs: 20_000 });
+  oldDriver.push({ k: "presence", peer: { id: "asha", session: "asha-session", name: "Asha", role: "member", at: 1 } });
+  newDriver.push({ k: "presence", peer: { id: "ben", session: "ben-session", name: "Ben", role: "member", at: 1 } });
+  try {
+    let currentScope: (() => void) | undefined;
+    let finish!: (value: typeof next) => void;
+    let fail!: (reason: unknown) => void;
+    const held = new Promise<typeof next>((resolve, reject) => { finish = resolve; fail = reject; });
+    const getRoom = vi.fn().mockResolvedValueOnce(first).mockReturnValueOnce(held);
+    world.presence = { room: getRoom, onScope: cb => { currentScope = cb; return () => { currentScope = undefined; }; } };
+    world.request.mockResolvedValue({ notifications: [row("Org-wide task")] });
+    await mount("member", "team");
+    const peer = (name: string) => root.querySelector(`[aria-label="${name} (member)"]`);
+    await vi.waitFor(() => expect(peer("Asha")).not.toBeNull());
+    await act(() => oldDriver.push({ k: "status", status: "offline" }));
+    expect(peer("Asha")).not.toBeNull(); // transient offline in the same room is not a scope change
+    await act(() => { currentScope?.(); oldHost.setScope(newScope); });
+    expect(first.status).toBe("closed");
+    expect(root.querySelector(".pt-need-presence"), "the inactive room no longer describes who is here").toBeNull();
+    expect(root.textContent).toContain("Org-wide task");
+    await act(async () => { if (outcome === "open") finish(next); else fail(new Error("Room not available")); });
+    if (outcome === "open") await vi.waitFor(() => expect(peer("Ben")).not.toBeNull());
+    else expect(root.querySelector(".pt-need-presence")).toBeNull();
+    expect(peer("Asha")).toBeNull();
+    expect(root.textContent).toContain("Org-wide task");
+    expect(getRoom.mock.calls).toEqual([["portal"], ["portal"]]);
+    expect(world.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+    expect(oldDriver.sends).toEqual([]); expect(newDriver.sends).toEqual([]);
+  } finally { first.close(); next.close(); }
+});
+
+it("clears the old organisation inbox immediately on switch, with no false caught-up state", async () => {
   const newer = deferred();
   world.request.mockResolvedValueOnce({ notifications: [row("First-team-only")] }).mockReturnValueOnce(newer.promise);
   await mount("alpha", "one");
@@ -96,7 +144,7 @@ it("clears the old organization inbox immediately on switch, with no false caugh
   expect(root.textContent).toContain("Second-team-only");
 });
 
-it("loads for the new account even when the organization ID matches, ignoring an old completion", async () => {
+it("loads for the new account even when the organisation ID matches, ignoring an old completion", async () => {
   const old = deferred();
   world.request.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ notifications: [row("New-account-only")] });
   await mount("alpha", "same-id");
@@ -376,7 +424,7 @@ it.each([
     ["alpha", "GET", "/orgs/one/notifications", undefined],
   ]);
   expect(launchFor("Other owner").closest("li")?.querySelector('[aria-label="Unread"]')).not.toBeNull();
-  expect(label).toBe("Open in Team Board");
+  expect(label).toBe("Open in Board");
 });
 
 it("updates the open inbox from a burst of messages in the shown account and opens the exact mention", async () => {
@@ -535,7 +583,7 @@ it("opens exact Agent feedback read-only and ignores mismatched and late replies
   expect(root.textContent).not.toContain(note);
 });
 
-it("previews only the exact published revision without recording a review or marking it read", async () => {
+it("previews only the exact published version without recording a review or marking it read", async () => {
   const data: OrgNotification = {...row("Published plan"),kind:"assigned_plan_revision_ready",body:"",taskId:"exact-task"};
   const reply = {kind:"assigned-plan-revision-preview",version:2,notificationId:data.id,orgId:"one",reviewerId:"reviewer",
     taskId:data.taskId,workspaceId:data.workspaceId,projectId:data.projectId,text:"Second plan. Fixture rollback checklist."};

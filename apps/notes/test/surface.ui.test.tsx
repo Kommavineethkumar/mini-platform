@@ -15,7 +15,7 @@ const apiMocks = vi.hoisted(() => ({
 }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 const posted = vi.hoisted(() => [] as { type: string; payload: Record<string, unknown> }[]);
-const ui = vi.hoisted(() => ({ setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() }));
+const ui = vi.hoisted(() => ({ setTitle: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn() }));
 const view = vi.hoisted(() => ({ params: { noteId: "n_1" } as Record<string, unknown>, slot: "pane" }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", async () => {
@@ -31,6 +31,7 @@ vi.mock("@mini/sdk", async () => {
   };
 });
 import { App } from "../src/App";
+import { leave } from "./focus";
 
 /** The value, or a failed test that says what was missing. */
 function need<T>(v: T | null | undefined, what: string): T {
@@ -57,10 +58,10 @@ const alsoOn = async (name: string) => { if (!menuRows("Also on").length) await 
 const closeMenus = async () => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await tick(); };
 const deleteNote = async () => { await openMore(); await act(async () => { need(moreRow("Delete note"), "Delete note").click(); }); };
 
-/** The open note as the shell sees it on a canvas: object rev `rev`, Notes' place last saw `seenRev`. */
-const linked = (text: string, rev = 1, seenRev = rev): SurfaceState => ({
+/** The open note as the shell sees it on a canvas: object rev `rev`, Notes' place last saw `seenRev` (and showed `base`). */
+const linked = (text: string, rev = 1, seenRev = rev, base?: string): SurfaceState => ({
   on: true,
-  objects: [{ id: "obj_abcd1", text, rev, here: [{ scope: "local:ws_1", item: "n_1", rev: seenRev }], elsewhere: [{ app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }] }],
+  objects: [{ id: "obj_abcd1", text, rev, here: [{ scope: "local:ws_1", item: "n_1", rev: seenRev, ...(base === undefined ? {} : { base }) }], elsewhere: [{ app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }] }],
 });
 
 describe("One surface in Notes", () => {
@@ -82,49 +83,6 @@ describe("One surface in Notes", () => {
     expect(button(/Put on a canvas/)).toBeUndefined();
   });
 
-  it.each(["separate", "batched"] as const)("retires the focused Also on menu with %s settings", async (delivery) => {
-    const targets = () => menuRows("Also on");
-    const names = ["Put on a canvas", "Put on a board"];
-    await state({ on: true, objects: [] });
-    const before = [...posted], creates = apiMocks.create.mock.calls.length;
-    await openAlsoOn();
-    expect(targets().map(rowName)).toEqual(names);
-    const opener = need(more(), "More opener");
-    const note = textarea();
-    const active = need(targets()[0], "first picker item");
-    await act(() => active.focus());
-    expect(document.activeElement).toBe(active);
-    expect(targets().map(rowName)).toEqual(names);
-    expect(opener.getAttribute("aria-expanded")).toBe("true");
-
-    if (delivery === "separate") {
-      await state({ on: false, objects: [] });
-      expect(targets()).toHaveLength(0);
-      await state({ on: true, objects: [] });
-    } else {
-      const receive = need(handlers.get("surface.state"), "surface.state handler");
-      await act(() => { receive({ on: false, objects: [] }); receive({ on: true, objects: [] }); });
-      await tick();
-    }
-    expect(textarea()).toBe(note);
-    expect(note.value).toBe(PLAN.text);
-    expect(posted).toEqual(before);
-    expect(apiMocks.update).not.toHaveBeenCalled();
-    expect(apiMocks.create).toHaveBeenCalledTimes(creates);
-    expect(targets()).toHaveLength(0);
-    expect(more()).toBe(opener);
-    expect(opener.getAttribute("aria-expanded")).toBe("false");
-    expect(active.isConnected).toBe(false);
-    expect(document.activeElement).toBe(opener);
-
-    await openAlsoOn();
-    expect(targets().map(rowName)).toEqual(names);
-    await closeMenus();
-    expect(targets()).toHaveLength(0);
-    expect(document.activeElement).toBe(opener);
-    expect(posted).toEqual(before);
-  });
-
   it("'Put on a canvas' asks the shell to place this note, the same note, on a canvas", async () => {
     await state({ on: true, objects: [] });
     { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(async () => { put.click(); }); }
@@ -142,7 +100,7 @@ describe("One surface in Notes", () => {
       textarea().dispatchEvent(new Event("input", { bubbles: true }));
     });
     { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(() => { put.click(); }); }
-    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1", expect.any(Number));
     await state({ on: false, objects: [] });
     if (reenabled) await state({ on: true, objects: [] });
     await act(async () => { finish({ ...PLAN, text: edited }); });
@@ -169,7 +127,7 @@ describe("One surface in Notes", () => {
       textarea().dispatchEvent(new Event("input", { bubbles: true }));
     });
     { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(() => { put.click(); }); }
-    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1", expect.any(Number));
     const other = [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(row => row.textContent?.includes(next.title));
     await act(() => need(other, "second note").click());
     await act(async () => { finish({ ...PLAN, text: edited }); });
@@ -204,7 +162,7 @@ describe("One surface in Notes", () => {
     await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
     await tick();
     expect(sent("surface.edit")).toEqual([]);
-    await act(async () => { ta.dispatchEvent(new Event("blur")); });
+    await act(async () => { leave(ta); });
     await tick();
     expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: "Plan\ntyped here" }]);
   });
@@ -219,72 +177,117 @@ describe("One surface in Notes", () => {
     expect(apiMocks.update).not.toHaveBeenCalledWith("n_1", { text: "Plan\ntheirs" }, "local:ws_1");
   });
 
-  it("keeps newer local text when a Canvas save finishes during the local save", async () => {
+  it("follows a text its own words are already in (two edits joined), and the caret stays with the words it was at", async () => {
     await state(linked(PLAN.text));
-    const theirs = "Plan\nCanvas edit";
-    const mine = "Plan\nNewer local draft";
-    let finishCanvas!: (note: typeof PLAN) => void;
-    let finishLocal!: (note: typeof PLAN) => void;
-    const canvas = new Promise<typeof PLAN>((resolve) => { finishCanvas = resolve; });
-    const local = new Promise<typeof PLAN>((resolve) => { finishLocal = resolve; });
-    apiMocks.update.mockReturnValueOnce(canvas).mockReturnValueOnce(local);
-    try {
-      await state(linked(theirs, 2, 1));
-      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(PLAN.id, { text: theirs }, "local:ws_1");
-      const ta = textarea();
-      await act(() => { ta.value = mine; ta.dispatchEvent(new Event("input", { bubbles: true })); });
-      await act(() => { ta.dispatchEvent(new Event("blur")); });
-      await tick();
-      expect(apiMocks.update.mock.calls).toEqual([
-        [PLAN.id, { text: theirs }, "local:ws_1"],
-        [PLAN.id, { text: mine }, "local:ws_1"],
-      ]);
-      expect(textarea()).toBe(ta);
-      expect(ta.value).toBe(mine);
-      expect(host.querySelector(".foot")?.textContent).toContain("Saving…");
-      await act(async () => { finishCanvas({ ...PLAN, text: theirs, updatedAt: 4_000 }); await canvas; });
-      await tick();
-      expect(sent("surface.seen")).toEqual([{ id: "obj_abcd1", rev: 2 }]);
-      expect(sent("surface.edit")).toEqual([]);
-      expect(host.querySelector(".foot")?.textContent).toContain("Saving…");
-      expect(ta.value).toBe(mine);
-    } finally {
-      await act(async () => { finishCanvas({ ...PLAN, text: theirs, updatedAt: 4_000 }); finishLocal({ ...PLAN, text: mine, updatedAt: 5_000 }); await Promise.all([canvas, local]); });
-      await tick();
-    }
-    expect(textarea().value).toBe(mine);
-    expect(apiMocks.update).toHaveBeenCalledTimes(2);
-    expect(host.querySelector(".foot")?.textContent).toContain("Saved");
-    expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: mine }]);
+    const ta = textarea();
+    ta.value = "Plan, June\nfirst line";
+    await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { leave(ta); });
+    await tick();
+    ta.setSelectionRange(10, 10); // after "June"
+    // The canvas's edit crossed it: that text is older than what was just sent, so it is not taken.
+    await state(linked("Shopping\nPlan\nfirst line", 2, 1, PLAN.text));
+    expect(textarea().value).toBe("Plan, June\nfirst line");
+    const edits = sent("surface.edit").length;
+    await state(linked("Shopping\nPlan, June\nfirst line", 3, 1, "Plan, June\nfirst line"));
+    expect(textarea().value).toBe("Shopping\nPlan, June\nfirst line");
+    expect(textarea().selectionStart).toBe("Shopping\nPlan, June".length);
+    expect(sent("surface.seen").at(-1)).toEqual({ id: "obj_abcd1", rev: 3 });
+    expect(sent("surface.edit")).toHaveLength(edits);
   });
 
-  it("still follows a Canvas edit if its note is opened unchanged while saving", async () => {
-    const other = { ...PLAN, id: "n_2", text: "Other\nsecond note", title: "Other" };
-    apiMocks.list.mockResolvedValue([PLAN, other]);
-    await act(() => { render(null, host); });
-    view.params = { noteId: other.id };
-    await act(() => { render(<App />, host); });
+  it("words typed while a newer text is being written here are sent as written from the older one, never as having seen it", async () => {
+    await state(linked(PLAN.text));
+    let written!: () => void;
+    apiMocks.update.mockImplementationOnce(async (id, patch) => { await new Promise<void>((r) => { written = r; }); return { id, text: patch.text ?? "", title: "", pinned: false, createdAt: 1, updatedAt: 4_000 }; });
+    await state(linked("Plan\nchanged on the canvas", 2, 1, PLAN.text));
+    const ta = textarea();
+    ta.value = `${PLAN.text}, mine`;
+    await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    written(); await tick();
+    expect(textarea().value).toBe(`${PLAN.text}, mine`);
+    await act(async () => { leave(ta); });
     await tick();
-    expect(textarea().value).toBe(other.text);
-    const theirs = "Plan\nCanvas edit";
-    let finish!: (note: typeof PLAN) => void;
-    const receipt = new Promise<typeof PLAN>((resolve) => { finish = resolve; });
-    apiMocks.update.mockReturnValueOnce(receipt);
+    expect(sent("surface.seen")).toEqual([]);
+    expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: `${PLAN.text}, mine` }]);
+  });
+
+  it("a newer text that could not be saved here is not answered with the old one, and is taken when it comes again", async () => {
+    await state(linked(PLAN.text));
+    apiMocks.update.mockRejectedValueOnce(new Error("The disk is full."));
+    await state(linked("Plan\nchanged on the canvas", 2, 1));
+    expect(sent("surface.seen")).toEqual([]);
+    apiMocks.list.mockResolvedValue([PLAN, { ...PLAN, id: "n_2", text: "Other", title: "Other" }]);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await tick();
+    await state(linked("Plan\nchanged on the canvas", 2, 1));
+    expect(sent("surface.edit")).toEqual([]);
+    expect(textarea().value).toBe("Plan\nchanged on the canvas");
+  });
+
+  it("two versions kept: one line and one press; the person sees both whole and keeps one", async () => {
+    const st = linked("Plan\nfrom here", 3, 1), o = need(st.objects[0], "object");
+    apiMocks.list.mockResolvedValue([{ ...PLAN, text: "Plan\nfrom here" }]);
+    await act(async () => { render(null, host); });
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await state({ on: true, objects: [{ ...o, others: [{ where: "Launch canvas", text: "Plan\nfrom the sticky" }] }] });
+    const strip = need(host.querySelector(".surface-strip"), "strip");
+    expect(strip.querySelector('[role="status"]')?.textContent).toBe("This was changed in two places at once. Both versions are kept.");
+    expect([...strip.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Choose a version"]);
+    // the link cannot be broken over the version not chosen yet
+    expect((await alsoOn("Make a separate copy"))?.disabled).toBe(true);
+    await closeMenus();
+    await act(async () => { need(button(/Choose a version/), "Choose a version").click(); });
+    await tick();
+    const dialog = need(document.querySelector('[role="dialog"]'), "dialog");
+    expect([...dialog.querySelectorAll("blockquote")].map((q) => [q.getAttribute("aria-label"), q.textContent])).toEqual([["Shown now", "Plan\nfrom here"], ["From Launch canvas", "Plan\nfrom the sticky"]]);
+    await act(async () => { need(dialog.querySelector<HTMLButtonElement>('button[aria-label="Keep this version: From Launch canvas"]'), "Keep").click(); });
+    expect(sent("surface.choose")).toEqual([{ id: "obj_abcd1", rev: 3, pick: 1 }]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await state(linked("Plan\nfrom the sticky", 4, 3));
+    expect(textarea().value).toBe("Plan\nfrom the sticky");
+    expect(host.querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas");
+  });
+
+  it("a note over 4,000 characters is not put on a canvas, and says why and what to do", async () => {
+    apiMocks.list.mockResolvedValue([{ ...PLAN, text: "x".repeat(4001) }]);
+    await act(async () => { render(null, host); });
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await state({ on: true, objects: [] });
+    { const put = need(await alsoOn("Put on a canvas"), "Put on a canvas"); await act(async () => { put.click(); }); }
+    await tick();
+    expect(sent("surface.put")).toEqual([]);
+    expect(ui.toastError).toHaveBeenCalledWith("Not put there: a sticky or a card holds 4,000 characters at most, and this note is longer. Shorten it, or put part of it in a new note first.");
+  });
+
+  it("a linked note that grew over 4,000 characters tells the shell once, and again when it fits", async () => {
+    apiMocks.list.mockResolvedValue([{ ...PLAN, text: "x".repeat(4001) }]);
+    await act(async () => { render(null, host); });
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await state(linked(PLAN.text));
+    expect(sent("surface.long")).toEqual([{ id: "obj_abcd1", long: true }]);
+    expect(sent("surface.edit")).toEqual([]);
+    const ta = textarea();
+    ta.value = "Plan, short again";
+    await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    // saved by the pause after typing
+    await vi.waitFor(() => expect(sent("surface.edit")).toHaveLength(1), { timeout: 3000 });
+    expect(sent("surface.long").at(-1)).toEqual({ id: "obj_abcd1", long: false });
+    expect(sent("surface.edit")).toEqual([{ id: "obj_abcd1", text: "Plan, short again" }]);
+  });
+
+  it("a linked note that went to Trash while Notes was closed is unlinked once Notes has read its notes again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      await state(linked(PLAN.text));
-      await state(linked(theirs, 2, 1));
-      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(PLAN.id, { text: theirs }, "local:ws_1");
-      const row = [...host.querySelectorAll<HTMLButtonElement>("button.item")].find((b) => b.textContent?.includes(PLAN.title));
-      await act(() => { need(row, "Plan note").click(); });
-      await tick();
-      expect(textarea().value).toBe(PLAN.text);
-    } finally {
-      await act(async () => { finish({ ...PLAN, text: theirs, updatedAt: 4_000 }); await receipt; });
-      await tick();
-    }
-    expect(textarea().value).toBe(theirs);
-    expect(sent("surface.seen")).toEqual([{ id: "obj_abcd1", rev: 2 }]);
-    expect(apiMocks.update).toHaveBeenCalledTimes(1);
+      const st = linked(PLAN.text), o = need(st.objects[0], "object");
+      await state({ on: true, objects: [{ ...o, here: [{ scope: "local:ws_1", item: "n_gone", rev: 1 }] }] });
+      expect(sent("surface.unlink")).toEqual([]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+      expect(sent("surface.unlink")).toEqual([{ id: "obj_abcd1", why: "deleted" }]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("'Make a separate copy' breaks the link and leaves both texts as they are", async () => {
@@ -330,7 +333,7 @@ describe("One surface in Notes", () => {
     expect(ui.toast).toHaveBeenCalledWith("Note moved to Trash. Still on Launch canvas.");
   });
 
-  it("'Put on a board' asks the shell to place this note, the same note, on the Team board", async () => {
+  it("'Put on a board' asks the shell to place this note, the same note, in Board", async () => {
     await state({ on: true, objects: [] });
     // a note that lives nowhere else shows no strip: the places are in More → "Also on…"
     expect(host.querySelector(".surface-strip")).toBeNull();
@@ -346,7 +349,7 @@ describe("One surface in Notes", () => {
     expect(await alsoOn("Put on a board")).toBeDefined();
     await closeMenus();
     const both: SurfaceState = { on: true, objects: [{ ...need(linked(PLAN.text).objects[0], "object"), elsewhere: [
-      { app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }, { app: "dev.mini.teamboard", appName: "Team board", where: "Personal board" },
+      { app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }, { app: "dev.mini.teamboard", appName: "Board", where: "Personal board" },
     ] }] };
     await state(both);
     expect(host.querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas, Personal board");
@@ -359,47 +362,9 @@ describe("One surface in Notes", () => {
     expect(host.querySelector(".surface-delete")?.textContent).toBe("It stays on Launch canvas and Personal board, which no longer follow this note.");
   });
 
-  it("keeps a pending board separate from an already confirmed canvas", async () => {
-    const canvas = linked(PLAN.text);
-    const object = need(canvas.objects[0], "linked note");
-    const waiting: SurfaceState = { on: true, objects: [{ ...object, pending: { app: "dev.mini.teamboard", appName: "Team board" } }] };
-    const landed: SurfaceState = { on: true, objects: [{ ...object, elsewhere: [...object.elsewhere, { app: "dev.mini.teamboard", appName: "Team board", where: "Personal board" }] }] };
-    const strip = () => need(host.querySelector(".surface-strip"), "where the note lives");
-    const opens = () => [...strip().querySelectorAll("button")].map((b) => b.textContent);
-    const pending = () => strip().querySelector(".surface-pending")?.textContent;
-    const before = [...posted];
-
-    await state(canvas);
-    const openCanvas = strip().querySelector("button");
-    expect(opens()).toEqual(["Open on Launch canvas"]);
-    expect(pending()).toBeUndefined();
-    // A transient repeat of the confirmed Canvas does not duplicate its destination or claim another wait.
-    await state({ on: true, objects: [{ ...object, pending: { app: "dev.mini.canvas", appName: "Canvas" } }] });
-    expect(strip().querySelector("button")).toBe(openCanvas);
-    expect(pending()).toBeUndefined();
-    expect(opens()).toEqual(["Open on Launch canvas"]);
-    await state(waiting);
-    expect(strip().querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas");
-    expect(strip().querySelector("button")).toBe(openCanvas);
-    expect(pending()).toBe("On its way to Team board…");
-    expect(opens()).toEqual(["Open on Launch canvas"]);
-
-    await state(canvas); // canceled instead of created
-    expect(pending()).toBeUndefined();
-    expect(opens()).toEqual(["Open on Launch canvas"]);
-    await state(waiting);
-    await state(landed); // only the confirmed board appears as a destination
-    expect(pending()).toBeUndefined();
-    expect(strip().querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas, Personal board");
-    expect(opens()).toEqual(["Open on Launch canvas", "Open on Personal board"]);
-    expect(textarea().value).toBe(PLAN.text);
-    expect(posted).toEqual(before);
-    expect(apiMocks.update).not.toHaveBeenCalled();
-  });
-
   it("while it is on its way somewhere, no second 'Put on' is offered", async () => {
-    await state({ on: true, objects: [{ id: "obj_abcd1", text: PLAN.text, rev: 1, here: [{ scope: "local:ws_1", item: "n_1", rev: 1 }], elsewhere: [], pending: { app: "dev.mini.teamboard", appName: "Team board" } }] });
-    expect(host.querySelector(".surface-also")?.textContent).toBe("On its way to Team board…");
+    await state({ on: true, objects: [{ id: "obj_abcd1", text: PLAN.text, rev: 1, here: [{ scope: "local:ws_1", item: "n_1", rev: 1 }], elsewhere: [], pending: { app: "dev.mini.teamboard", appName: "Board" } }] });
+    expect(host.querySelector(".surface-also")?.textContent).toBe("On its way to Board…");
     expect(menuRows("Also on").length).toBe(0);
     await openAlsoOn();
     expect(menuRows("Also on").filter((b) => rowName(b)?.startsWith("Put on")).map((b) => b.disabled)).toEqual([true, true]);

@@ -1,4 +1,4 @@
-// Look again (Labs) on Mini's own lists of pages (browse.html#look-again, "every visited link ... wears '2 changes since Tue', and
+// Look again on Mini's own lists of pages (browse.html#look-again, "every visited link ... wears '2 changes since Tue', and
 // Enter or a click opens the page at the change"): the new tab's Bookmarks and Recently visited tiles, and the rows of the
 // Bookmarks page. These are the pages a person reads every day, so a tile for one whose kept reading holds changes not looked at yet
 // wears the address bar's chip, and a plain click opens it at the change (the diff and the marks); Option-click opens it as it is now.
@@ -12,7 +12,7 @@ import { barCount, barKey, type BarChange } from "./core/lookAgainBar";
 import { historyLookups } from "./core/lookAgainHistory";
 import type { Tab } from "./core/types";
 import { readChange } from "./lookAgainBar";
-import { lookAgainListeners, lookAgainOn, neverHosts } from "./lookAgain";
+import { lookAgainOn, neverHosts } from "./lookAgain";
 
 /** The tab a list of tiles is shown in; with none (no tab at all) no tile wears a chip. */
 export type TileViewer = Pick<Tab, "private" | "agent" | "profile"> | null | undefined;
@@ -23,23 +23,7 @@ export const TILE_LOOKUPS = 60;
 /** What each looked-up page found, by `barKey` (address and profile): its unseen changes, or null for none. */
 const found = signal<Record<string, BarChange | null>>({});
 const pending = new Map<string, Promise<BarChange | null | undefined>>();
-const owners = new Map<string, { url: string; profile?: string }>();
 let round = 0;
-
-lookAgainListeners.add({
-  forgot(match) {
-    const prior = found.peek();
-    let next: Record<string, BarChange | null> | undefined;
-    for (const [key, page] of owners) {
-      if (!match(page.url, page.profile)) continue;
-      pending.delete(key); // The existing Promise identity check discards any answer that was already on its way.
-      if (prior[key] === null) continue;
-      next ??= { ...prior };
-      next[key] = null; // This showing no longer has a confirmed reading; don't schedule another read here.
-    }
-    if (next) found.value = next;
-  },
-});
 
 const viewerMay = (v: TileViewer): v is NonNullable<TileViewer> => !!v && !v.private && !v.agent;
 
@@ -51,7 +35,6 @@ const lookups = (urls: readonly string[], v: NonNullable<TileViewer>, never: rea
 export function resetTileChanges(): void {
   round++;
   pending.clear();
-  owners.clear();
   if (Object.keys(found.peek()).length) found.value = {};
 }
 
@@ -66,7 +49,6 @@ export async function lookUpTileChanges(urls: readonly string[], viewer: TileVie
     const key = barKey(page.url, page.profile);
     let read = pending.get(key);
     if (!read) {
-      owners.set(key, page);
       read = readChange(page.url, page.profile).catch(() => undefined);
       pending.set(key, read);
     }

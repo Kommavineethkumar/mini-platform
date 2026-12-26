@@ -1,58 +1,8 @@
 // End-to-end check of Check-ins against the real host: real built package (packages/.local/dev.mini.checkin.minipkg), real worker.js,
 // real storage.kv, sandboxed iframe, CSP. Run: node tools/e2e/checkin.e2e.mjs --binary target/release/mini
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { check, done, setup, snap } from "./lib.mjs";
-
-const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
-/** A real `mini portal` on loopback (the binary the host is), with Alice, her organisation, a workspace and a project, and the
- *  host's account connected to it. Returns what the org checks need and a `stop`. */
-async function startOrg(host) {
-  const dir = mkdtempSync(join(tmpdir(), "mini-checkin-org-"));
-  mkdirSync(join(dir, "home"), { recursive: true });
-  const port = await freePort(), url = `http://127.0.0.1:${port}`;
-  let log = "";
-  const p = spawn(host.binary, ["portal", "--data", join(dir, "data"), "--listen", `127.0.0.1:${port}`], { env: { ...process.env, HOME: join(dir, "home"), MINI_PORTAL_RATE_LIMIT: "off" }, stdio: ["ignore", "pipe", "pipe"] });
-  p.stdout.on("data", (d) => { log += d; }); p.stderr.on("data", (d) => { log += d; });
-  const stop = async () => { if (p.exitCode === null) { p.kill("SIGTERM"); await new Promise((r) => { p.once("exit", r); setTimeout(r, 5000); }); } rmSync(dir, { recursive: true, force: true }); };
-  try {
-    for (const deadline = Date.now() + 20000; !/Mini portal running at/.test(log); await new Promise((r) => setTimeout(r, 100))) if (p.exitCode !== null || Date.now() > deadline) throw new Error(`mini portal did not start:\n${log.slice(-1500)}`);
-    const pcall = async (method, path, token, body) => {
-      const r = await fetch(`${url}/portal/v1${path}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-      const text = await r.text(); if (!r.ok) throw new Error(`portal ${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
-      return JSON.parse(text);
-    };
-    const run = Date.now().toString(36);
-    const code = /Setup code:\s*([A-Z0-9-]{20,})/.exec(log)?.[1];
-    if (code) await pcall("POST", "/auth/register", null, { email: `op-${run}@checkin-e2e.test`, name: "Operator", password: randomBytes(12).toString("base64url"), setupCode: code });
-    const alice = { email: `alice-${run}@checkin-e2e.test`, name: "Alice", password: randomBytes(12).toString("base64url") };
-    const reg = await pcall("POST", "/auth/register", null, alice);
-    const A = (method, path, body) => pcall(method, path, reg.token, body);
-    const org = (await A("POST", "/orgs", { name: `acme-${run}`, slug: `acme-${run}` })).org.id;
-    const workspace = (await A("POST", `/orgs/${org}/workspaces`, { name: "Research" })).workspace.id;
-    const project = (await A("POST", `/workspaces/${workspace}/projects`, { name: `Atlas ${run}` })).project.id;
-    const hcall = async (method, path, body) => {
-      const r = await fetch(host.url + path, { method, headers: { Authorization: `Bearer ${host.shellToken}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-      const text = await r.text(); if (!r.ok) throw new Error(`host ${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
-      return JSON.parse(text);
-    };
-    const acct = await hcall("POST", "/api/v1/accounts", { portalUrl: url, ...alice });
-    const wsId = `${acct.id}/${workspace}`;
-    for (const deadline = Date.now() + 30000; ; await new Promise((r) => setTimeout(r, 300))) {
-      const ctx = await hcall("GET", "/api/v1/contexts");
-      const a = ctx.accounts.find((x) => x.id === acct.id);
-      if (a?.status === "online" && a.orgs.some((o) => o.id === org && o.workspaces.some((w) => w.id === wsId))) break;
-      if (Date.now() > deadline) throw new Error("Alice's account did not come online with the workspace");
-    }
-    await hcall("PUT", "/api/v1/contexts/active", { account: acct.id, org, workspace: wsId, project });
-    return { A, context: { account: acct.id, org, workspace: wsId, project }, workspace, project, stop };
-  } catch (e) { await stop(); throw e; }
-}
+import { startOrg } from "./org-rig.mjs";
 
 const t = await setup();
 const bad = [];
@@ -102,39 +52,38 @@ try {
   await check("Draft from my tasks without Team board installed says so, instead of failing silently", async () => {
     await frame.getByRole("button", { name: "Draft from my tasks" }).click();
     await frame.waitForFunction(() => document.querySelector('[role="alert"], .banner, .notice, [role="status"]')?.textContent?.trim(), null, { timeout: 15000 });
-    assert.match(await body(), /No installed app provides teamboard\.tasks\.list\.v1/);
+    assert.match(await body(), /Board tasks aren’t available here/);
   });
 
   await check("Release gates: local milestone, sign-offs add/tick/persist", async () => {
-    await frame.getByRole("tab", { name: "Release gates" }).click();
+    await frame.getByRole("tab", { name: "Milestones" }).click();
     await snap(page, "checkin-gates");
-    await frame.getByLabel("Local milestone").fill("Beta");
+    await frame.getByRole("textbox", { name: "Local milestone" }).fill("Beta");
     await frame.getByRole("button", { name: "Add milestone" }).click();
-    await frame.getByText("Sign-offs").waitFor({ timeout: 10000 });
+    await frame.getByRole("heading", { name: "Sign-offs" }).waitFor({ timeout: 10000 });
     const add = frame.getByRole("button", { name: "Add sign-off" });
     assert.equal(await add.isDisabled(), true, "nothing to add yet");
-    await frame.getByPlaceholder("QA smoke pass").fill("QA smoke pass");
+    await frame.getByPlaceholder("Checked on a phone").fill("Checked on a phone");
     await add.click();
-    await frame.getByText("QA smoke pass").first().waitFor({ timeout: 10000 });
-    assert.equal(await frame.getByPlaceholder("QA smoke pass").inputValue(), "");
-    await frame.getByRole("checkbox", { name: /QA smoke pass/ }).click();
+    await frame.getByText("Checked on a phone").first().waitFor({ timeout: 10000 });
+    assert.equal(await frame.getByPlaceholder("Checked on a phone").inputValue(), "");
+    await frame.getByRole("checkbox", { name: /Checked on a phone/ }).click();
     await frame.getByText(/Reviewed by/).first().waitFor({ timeout: 10000 });
-    await frame.getByText("Not ready").waitFor({ timeout: 10000 });
+    // Without the Board nobody can say whether its tasks are done, so the signed-off milestone is not called ready or not ready.
+    await frame.getByText("Readiness not confirmed").waitFor({ timeout: 10000 });
   });
 
   await check("milestone and sign-off survive a reload", async () => {
     await page.reload();
     frame = await (await page.waitForSelector("#frame", { timeout: 30000 })).contentFrame();
-    await frame.getByRole("tab", { name: "Release gates" }).click();
+    await frame.getByRole("tab", { name: "Milestones" }).click();
     await frame.getByLabel("Milestone").first().waitFor({ timeout: 15000 });
-    await frame.getByText("QA smoke pass").first().waitFor({ timeout: 15000 });
-    assert.equal(await frame.getByRole("checkbox", { name: /QA smoke pass/ }).isChecked(), true);
+    await frame.getByText("Checked on a phone").first().waitFor({ timeout: 15000 });
+    assert.equal(await frame.getByRole("checkbox", { name: /Checked on a phone/ }).isChecked(), true);
   });
 
-  await check("Weekly check in a personal workspace explains that it needs a project in an organisation", async () => {
-    await frame.getByRole("tab", { name: "Weekly check" }).click();
-    await frame.getByText(/needs a project in an organisation workspace/).waitFor({ timeout: 10000 });
-    await snap(page, "checkin-weekly");
+  await check("a personal workspace has no Weekly check, which needs a project in an organisation", async () => {
+    assert.equal(await frame.getByRole("tab", { name: "Weekly check" }).count(), 0);
   });
 
   // An organisation workspace with a project: a real portal, Alice signed in on the host, the project's own check-in feed,
@@ -143,7 +92,7 @@ try {
   try {
     org = await startOrg(t.host);
     const ctx = org.context;
-    const w = await t.open("dev.mini.checkin", { w: 900, h: 900, context: ctx, fresh: true });
+    const w = await t.open("dev.mini.checkin", { w: 900, h: 900, context: ctx, collab: org.collab, fresh: true });
     let of = w.frame;
     w.page.on("response", (r) => { if (r.status() >= 400) void r.text().then((b) => bad.push(`${r.status()} ${r.url()} ${(r.request().postData() ?? "").slice(0, 200)} -> ${b.slice(0, 300)}`)).catch(() => bad.push(`${r.status()} ${r.url()}`)); });
     const reopen = async () => { await w.page.reload(); of = await (await w.page.waitForSelector("#frame", { timeout: 30000 })).contentFrame(); };
@@ -156,19 +105,18 @@ try {
       await reopen();
       await of.getByText("Shipped the exporter").first().waitFor({ timeout: 20000 });
     });
-    await check("Release gates list the project's milestones, and a sign-off ticks and survives a reload", async () => {
+    await check("Release gates list the project's milestones, and a sign-off on the shared checklist survives a reload", async () => {
       await org.A("POST", `/projects/${org.project}/milestones`, { title: "Beta", dueDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) });
       await reopen();
-      await of.getByRole("tab", { name: "Release gates" }).click();
+      await of.getByRole("tab", { name: "Milestones" }).click();
       await of.getByText("Beta").first().waitFor({ timeout: 20000 });
-      await of.getByPlaceholder("QA smoke pass").fill("QA smoke pass");
-      await of.getByRole("button", { name: "Add sign-off" }).click();
-      await of.getByRole("checkbox", { name: /QA smoke pass/ }).waitFor({ timeout: 15000 });
-      await of.getByRole("checkbox", { name: /QA smoke pass/ }).click();
-      await of.getByText(/Reviewed by/).first().waitFor({ timeout: 15000 });
+      await of.getByPlaceholder("Checked on a phone").fill("Checked on a phone");
+      await of.getByRole("button", { name: "Add to the checklist" }).click();
+      await of.getByRole("button", { name: "Sign off “Checked on a phone”" }).click({ timeout: 15000 });
+      await of.getByText(/^You signed, /).first().waitFor({ timeout: 15000 });
       await reopen();
       await of.getByRole("tab", { name: "Release gates" }).click();
-      assert.equal(await of.getByRole("checkbox", { name: /QA smoke pass/ }).isChecked(), true);
+      await of.getByRole("button", { name: "Take back your word on “Checked on a phone”" }).waitFor({ timeout: 20000 });
     });
     await check("Weekly check previews, schedules, runs and publishes only on approval", async () => {
       await of.getByRole("tab", { name: "Weekly check" }).click();

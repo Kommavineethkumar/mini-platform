@@ -120,8 +120,8 @@ describe("palette entries for the workspace flow", () => {
     const names = paletteCommands().filter((c) => c.available()).map((c) => c.name);
     expect(names).toEqual(expect.arrayContaining(["workspaceSearch", "saveRecipe", "workspace:ws-b"]));
     expect(names).not.toContain("workspace:ws-a");
-    const recipe = savedLayouts.value[0]!;
-    expect(paletteCommands().find((c) => c.name === `savedLayout:${recipe.id}`)?.title).toBe("New workspace from recipe: PR review");
+    const recipe = savedLayouts.value[0];
+    expect(paletteCommands().find((c) => c.name === `savedLayout:${recipe.id}`)?.title).toBe("New workspace from template: PR review");
   });
 
   it("each runs the same function the visible UI does", async () => {
@@ -134,7 +134,7 @@ describe("palette entries for the workspace flow", () => {
     expect(api.setActive).toHaveBeenCalledWith({ workspace: "ws-b" });
     expect(contexts.value?.active?.workspace).toBe("ws-b");
 
-    // Save as recipe asks for the name first (flow ACC-14): the command opens the name dialog and saves nothing yet.
+    // Save as template asks for the name first (flow ACC-14): the command opens the name dialog and saves nothing yet.
     const before = savedLayouts.value.length;
     expect(runCommand("saveRecipe")).toBe(true);
     expect(recipeSaveOpen.value).toBe(true);
@@ -200,6 +200,36 @@ describe("keyboard only", () => {
     expect(api.setActive).not.toHaveBeenCalled();
   });
 
+  it.each(["isComposing", "legacy IME keyCode"])("keeps composing selection in search (%s) until a deliberate Enter", async (signal) => {
+    const go = "dev.mini.fixture-go";
+    const gopher = "dev.mini.fixture-gopher";
+    apps.value = [app(go, "Go"), app(gopher, "Gopher")];
+    await cmdK();
+    await typeText("Go");
+    expect(selected()?.id).toBe(`pal-app:${go}`);
+    expect(options().some((item) => item.id === `pal-app:${gopher}`)).toBe(true);
+    const input = field();
+    if (!input) throw new Error("The palette search input is not mounted");
+    for (const key of ["ArrowDown", "Enter"]) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing: signal === "isComposing" });
+      if (signal === "legacy IME keyCode") Object.defineProperty(event, "keyCode", { value: 229 });
+      act(() => { input.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(false);
+      expect(selected()?.id).toBe(`pal-app:${go}`);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe("Go");
+      expect(layout.value.items.some((item) => item.appId === go || item.appId === gopher)).toBe(false);
+    }
+    await press("ArrowDown");
+    expect(selected()?.id).toBe(`pal-app:${gopher}`);
+    await press("ArrowUp");
+    await press("Enter");
+    await flush();
+    expect(field()).toBeNull();
+    expect(layout.value.items.filter((item) => item.appId === go)).toHaveLength(1);
+    expect(layout.value.items.some((item) => item.appId === gopher)).toBe(false);
+  });
+
   it("search → open: the selection is visible, Enter opens the tab and focus lands in its app", async () => {
     await cmdK();
     await typeText("release");
@@ -221,7 +251,7 @@ describe("keyboard only", () => {
     await flush();
     expect(api.setActive).toHaveBeenCalledWith({ workspace: "ws-b" });
     await frames();
-    const front = layout.value.items[0]!;
+    const front = layout.value.items[0];
     expect(document.activeElement).toBe(root.querySelector(`iframe[data-item="${front.id}"]`));
   });
 
@@ -241,7 +271,7 @@ describe("keyboard only", () => {
   it("a recipe launch stops at the confirm step; Escape there creates nothing and returns focus", async () => {
     await cmdK();
     await typeText("recipe pr review");
-    await arrowTo("New workspace from recipe: PR review");
+    await arrowTo("New workspace from template: PR review");
     await press("Enter");
     await flush();
     expect(field()).toBeNull();
@@ -252,7 +282,7 @@ describe("keyboard only", () => {
     await flush();
     // The confirm step: focus moves onto its Launch button (not Back, which comes first in the footer, and not the
     // page), and nothing has been created.
-    expect(dialog()?.getAttribute("aria-label")).toBe("Launch “PR review”?");
+    expect(dialog()?.getAttribute("aria-label")).toBe("Start from “PR review”?");
     expect((document.activeElement as HTMLElement).textContent).toBe("Launch");
     expect(dialog()!.contains(document.activeElement)).toBe(true);
     expect(api.createLocalWorkspace).not.toHaveBeenCalled();
@@ -267,7 +297,7 @@ describe("keyboard only", () => {
   it("a recipe launch completes from the keyboard only through the confirm step, into the new workspace's app", async () => {
     await cmdK();
     await typeText("recipe pr review");
-    await arrowTo("New workspace from recipe: PR review");
+    await arrowTo("New workspace from template: PR review");
     await press("Enter");
     await flush();
     await typeText("Review PR 1234");
@@ -290,7 +320,7 @@ describe("keyboard only", () => {
     expect(api.setActive).toHaveBeenCalledWith({ workspace: "ws-new" });
     expect(dialog()).toBeUndefined();
     await frames();
-    expect(document.activeElement).toBe(root.querySelector(`iframe[data-item="${layout.value.items[0]!.id}"]`));
+    expect(document.activeElement).toBe(root.querySelector(`iframe[data-item="${layout.value.items[0].id}"]`));
   });
 });
 
@@ -302,7 +332,7 @@ async function arrowFocus(label: string) {
     const at = f.indexOf(document.activeElement as HTMLElement);
     await press("Tab");
     // happy-dom does not move focus on Tab; the dialog's trap only wraps at the ends. Move it as the browser would.
-    if (document.activeElement === f[at] || at < 0) (f[(at + 1) % f.length] ?? f[0])!.focus();
+    if (document.activeElement === f[at] || at < 0) (f[(at + 1) % f.length] ?? f[0]).focus();
   }
   expect((document.activeElement as HTMLElement).textContent?.trim()).toBe(label);
 }
@@ -322,11 +352,11 @@ describe("no chord collisions", () => {
     const palette = PALETTE_COMMANDS.flatMap((c) => (c.shortcut ? [c.shortcut] : []));
     expect(new Set(palette).size).toBe(palette.length);
     for (const s of palette) expect(elsewhere).not.toContain(s);
-    expect(sheet.sort()).toEqual(["Esc", "Mod+,", "Mod+/", "Mod+1", "Mod+2", "Mod+3", "Mod+K", "Mod+Shift+A", "Mod+Shift+E", "Mod+Shift+L", "Mod+W", "Mod+\\", "Mod+Shift+\\", "Mod+Alt+\\", "Ctrl+Shift+[", "Ctrl+Shift+]"].sort());
+    expect(sheet.sort()).toEqual(["Esc", "Mod+,", "Mod+/", "Mod+1", "Mod+2", "Mod+3", "Mod+K", "Mod+Shift+A", "Mod+Shift+E", "Mod+Shift+L", "Mod+W", "Mod+\\", "Mod+Shift+\\", "Mod+Alt+\\", "Mod+;", "Mod+Shift+;", "Ctrl+Shift+[", "Ctrl+Shift+]"].sort());
   });
 
   it("the ⌘/ sheet says how to reach each new command", () => {
     const rows = SHORTCUTS.find(([g]) => g === "Workspace")?.[1].map(([n]) => n) ?? [];
-    expect(rows).toEqual(expect.arrayContaining(["Search this workspace", "Switch to a workspace by name", "Launch a recipe", "Save this workspace as a recipe"]));
+    expect(rows).toEqual(expect.arrayContaining(["Search this workspace", "Switch to a workspace by name", "Start a workspace from a template", "Save this workspace as a template"]));
   });
 });

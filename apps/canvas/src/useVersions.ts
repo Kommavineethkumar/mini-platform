@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import type { CanvasRoom } from "./collab";
 import type { EditConfirmation } from "./edits";
+import { besideBoard } from "./teamBoards";
 import { newReply, noteId, type Author, type Note, type ReviewRevision, type ThreadId } from "./feedback";
 import { isBox, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 import {
@@ -29,7 +30,7 @@ export function useVersionsRoom(collab: MiniCollab | undefined, canvas: CanvasRo
     if (!source) return;
     let live = true, opened: VersionsRoom | null = null;
     const current = () => live && active.current === source;
-    source.collab.room<Version, never>(VERSIONS_ROOM, { validate: validVersion, presenceMs: 0, notifySetConfirmation: true }).then(
+    source.collab.room<Version, never>(besideBoard(VERSIONS_ROOM, source.canvas.name), { validate: validVersion, presenceMs: 0, notifySetConfirmation: true }).then(
       (r) => { if (current()) { opened = r; setResult({ source, room: r, error: null }); } else r.close(); },
       (e) => { if (current()) setResult({ source, room: null, error: `Versions could not be opened: ${explain(e)}` }); },
     );
@@ -90,8 +91,8 @@ export function useNextVersion(call: (action: string, input: unknown) => Promise
   const paint = () => redraw(n => n + 1);
   const reviewedGeneration = session.generation;
   const current = () => active.current === session && session.generation === reviewedGeneration;
-  const start = (brief: Brief, read: () => Doc) => {
-    if (!current() || session.ask || session.placing) return;
+  const start = (brief: Brief, read: () => Doc): boolean => {
+    if (!current() || session.ask || session.placing) return false;
     const request = {};
     session.ask = request;
     session.draft = { frame: brief.frame, status: "drafting" };
@@ -102,6 +103,7 @@ export function useNextVersion(call: (action: string, input: unknown) => Promise
       session.draft = d;
       paint();
     });
+    return true;
   };
   const clear = () => {
     session.ask = null;

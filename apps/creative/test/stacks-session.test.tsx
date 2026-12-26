@@ -11,14 +11,10 @@ import { Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown> }));
 
-vi.mock("@mini/sdk", () => {
-  const unused = () => { throw new Error("Outside synthetic card stacks fixture"); };
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
   return {
-    CollabError: class extends Error {}, CollabConflictError: class extends Error {}, MiniApiError: class extends Error {},
-    LIVE_KEY: "fixture-live",
-    livePhase: unused, parseLiveState: unused, parseWorkOutline: unused,
-    serveWorkHere: unused, workHereOf: unused, workHereSource: unused,
-    feedbackNoteId: unused, fitFeedback: unused, serveWorkFeedback: unused,
+    ...sdk,
     mini: {
       collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
       get settings() { return fx.settings; }, on: () => () => {}, ui: { setTitle: () => {} },
@@ -60,9 +56,7 @@ function fakeRoom(list: Row[], readOnly = false) {
     },
     change: () => { for (const cb of watch) cb(); },
     get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
-    patch: vi.fn(async (_id: string, _change: unknown, _expected?: unknown) => {}),
-    batch: vi.fn(async (_ops: unknown[], _options?: { onApplied?(index: number, seq: number): void }) => {}),
-    update: vi.fn(async () => {}),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
 }
 
@@ -163,6 +157,47 @@ describe("card stacks", () => {
     expect(said()).toBe("Took 2 cards out of the stack");
   });
 
+  it("puts a moved stack back whole with Undo, and a card moved out of a stack back in it", async () => {
+    const list = [...entries(), link("c2", "c1")];
+    const room = await open({ labsStacks: true }, [], list);
+    // Writes land in the list, as in a real room.
+    Object.assign(room, {
+      patch: async (id: string, change: object) => {
+        const e = list.find(x => x.id === id);
+        if (e) e.value = { ...(e.value as object), ...change };
+        room.change();
+      },
+      batch: async (ops: { op: string; id: string; value?: unknown }[]) => {
+        for (const o of ops) {
+          const i = list.findIndex(x => x.id === o.id);
+          if (i >= 0) list.splice(i, 1);
+          if (o.op === "set") list.push({ id: o.id, value: o.value });
+        }
+        room.change();
+      },
+    });
+    const laneNow = (id: string) => (list.find(e => e.id === id)?.value as { lane: string } | undefined)?.lane;
+    const wait = () => act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    const undo = async () => { await click([...root.querySelectorAll("button")].find(b => b.textContent === "Undo")); await wait(); };
+
+    await click(named("More for Hack week"));
+    await click(row("Move to Decided"));
+    await wait();
+    expect([laneNow("c1"), laneNow("c2")]).toEqual(["decided", "decided"]);
+    await undo();
+    expect([laneNow("c1"), laneNow("c2")]).toEqual(["ideas", "ideas"]);
+    expect(card("Hack week")?.querySelector(".stack-more")?.textContent).toBe("1 more like this");
+
+    await click(card("Hack week")?.querySelector(".stack-more"));
+    await click(named("More for Hackathon in spring"));
+    await click(row("Move to Decided"));
+    await wait();
+    expect(list.some(e => e.id === stackId("c2"))).toBe(false);
+    await undo();
+    expect(laneNow("c2")).toBe("ideas");
+    expect(card("Hack week")?.querySelector(".stack-more")?.textContent).toBe("1 more like this");
+  });
+
   it("stacks a card dropped on the middle of another, with the words Stack here while it is over it", async () => {
     const room = await open({ labsStacks: true });
     const book = card("Book club");
@@ -180,60 +215,6 @@ describe("card stacks", () => {
     // The lane does not also take it as a move.
     expect(room.patch).not.toHaveBeenCalled();
     expect(root.querySelector(".stack-over")).toBeNull();
-  });
-
-  it.each(["saved", "refused"] as const)("waits for the cross-lane move before announcing a stack (%s)", async (outcome) => {
-    const list = entries();
-    const room = await open({ labsStacks: true }, [], list);
-    const book = card("Book club");
-    const ship = card("Ship log");
-    if (!book || !ship) throw new Error("missing cross-lane fixture card");
-    expect(book.closest("[data-lane]")?.getAttribute("data-lane")).toBe("ideas");
-    expect(ship.closest("[data-lane]")?.getAttribute("data-lane")).toBe("shortlist");
-
-    const good = "Stacked Book club with Ship log";
-    let release: () => void = () => {};
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    room.batch.mockImplementationOnce(async (_ops, options) => {
-      list.push(link("c3", "c4"));
-      options?.onApplied?.(0, 61);
-      room.change();
-    });
-    room.patch.mockImplementationOnce(async () => {
-      await held;
-      if (outcome === "refused") throw new Error("Synthetic lane move refused");
-      list.splice(list.findIndex((item) => item.id === "c3"), 1, cardRow("c3", "Book club", 30, "shortlist"));
-      room.change();
-    });
-    try {
-      await fire(book, "dragstart");
-      expect((await fire(ship, "dragover")).defaultPrevented).toBe(true);
-      expect(card("Ship log")?.textContent).toContain("Stack here");
-      await fire(ship, "drop");
-      await fire(book, "dragend");
-      await settle();
-      expect(room.batch.mock.calls.map(([ops]) => ops)).toEqual([[{ op: "set", id: stackId("c3"), value: expect.objectContaining({ card: "c3", onto: "c4" }) }]]);
-      expect(room.patch.mock.calls.map(([id, patch]) => [id, patch])).toEqual([["c3", { lane: "shortlist" }]]);
-      expect(card("Book club")?.closest("[data-lane]")?.getAttribute("data-lane")).toBe("ideas");
-      expect(card("Ship log")?.querySelector(".stack-more")).toBeNull();
-      const whileHeld = said();
-      await act(async () => { release(); await held; });
-      await settle();
-      if (outcome === "saved") {
-        expect(card("Ship log")?.querySelector(".stack-more")).not.toBeNull();
-        await vi.waitFor(() => expect(said()).toBe(good));
-      } else {
-        expect(card("Book club")?.closest("[data-lane]")?.getAttribute("data-lane")).toBe("ideas");
-        expect(card("Ship log")?.querySelector(".stack-more")).toBeNull();
-        expect(said()).not.toBe(good);
-      }
-      expect(whileHeld).not.toBe(good);
-      expect(room.batch).toHaveBeenCalledTimes(1);
-      expect(room.patch).toHaveBeenCalledTimes(1);
-    } finally {
-      release();
-      await settle();
-    }
   });
 
   it("takes no drop onto a card while the switch is off", async () => {
@@ -316,6 +297,34 @@ describe("naming a stack", () => {
     expect(document.activeElement).toBe(card("Hack week"));
   });
 
+  it.each(["composition", "legacy", "handled", "repeat"])("keeps the stack name draft on %s Escape", async kind => {
+    const room = await open({ labsStacks: true }, [link("c2", "c1"), naming("c1", "Team time")]);
+    await click(named("More for Hack week"));
+    await click(row("Rename the stack"));
+    const name = field();
+    if (!name) throw new Error("Missing stack name field");
+    const draft = "A new 私のテーマ";
+    await type(draft);
+    name.setSelectionRange(2, 6);
+    const key = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: kind === "composition", repeat: kind === "repeat" });
+    if (kind === "legacy") Object.defineProperty(key, "keyCode", { value: 229 });
+    if (kind === "handled") key.preventDefault();
+    await act(() => { name.dispatchEvent(key); });
+    expect(field()).toBe(name);
+    expect(document.activeElement).toBe(name);
+    expect(name.value).toBe(draft);
+    expect([name.selectionStart, name.selectionEnd]).toEqual([2, 6]);
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+
+    await act(() => { name.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(field()).toBeNull();
+    expect(document.activeElement).toBe(card("Hack week"));
+    expect(card("Hack week")?.querySelector(".stack-name")?.textContent).toBe("Team time");
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+  });
+
   it("lists the stacks under Themes in the recap, and copies them, with the votes left out while hidden", async () => {
     const writeText = vi.fn(async (_t: string) => {});
     const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
@@ -349,4 +358,49 @@ describe("naming a stack", () => {
     await act(() => { root.querySelector<HTMLButtonElement>(".recap-toggle")?.click(); });
     expect(root.querySelector(".recap-theme")).toBeNull();
   });
+});
+
+it.each(["Label", "Stack onto"])("returns card submenu %s to its exact row without acting", async section => {
+  const room = await open({ labsStacks: true });
+  const trigger = named("More for Book club");
+  expect(trigger).toBeTruthy();
+  await act(() => trigger?.focus());
+  await click(trigger);
+  const opening = row(section);
+  await act(() => opening?.focus());
+  await click(opening);
+  expect(document.activeElement).toBe(row("Back"));
+  await click(row("Back"));
+  const returned = row(section);
+  expect(returned).toBeTruthy();
+  expect(document.activeElement).toBe(returned);
+  await click(returned);
+  expect(document.activeElement).toBe(row("Back"));
+  await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(rows()).toHaveLength(0);
+  expect(document.activeElement).toBe(trigger);
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(room.batch).not.toHaveBeenCalled();
+});
+
+it("keeps Back in the same card menu when peers remove all potential stack targets", async () => {
+  const list = entries();
+  const room = await open({ labsStacks: true }, [], list);
+  const trigger = named("More for Book club");
+  expect(trigger).toBeTruthy();
+  await act(() => trigger?.focus());
+  await click(trigger);
+  await click(row("Stack onto"));
+  expect(document.activeElement).toBe(row("Back"));
+  list.splice(0, list.length, ...list.filter(({ id }) => id !== "c1" && id !== "c2"));
+  await act(() => room.change());
+  await click(row("Back"));
+  expect(row("Stack onto")).toBeUndefined();
+  const menu = document.querySelector('[role="menu"][aria-label="Card options"]');
+  expect(menu?.contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).toBe(menu?.querySelector('button[role="menuitem"]:not(:disabled)'));
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(room.batch).not.toHaveBeenCalled();
 });

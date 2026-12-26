@@ -4,7 +4,7 @@
 //! prompt carries a [`Responder`] closure made by the platform code, which finishes the prompt on the engine.
 
 use crate::automation::{err, normalize_origin, Answer, AnswerArgs, CookiePolicy, PromptKind};
-use crate::autostate::{parse_hook_message, HookEvent, NetEntry, PermStore, Prompts, Unanswerable};
+use crate::autostate::{parse_hook_message, HookEvent, NetEntry, PageKey, PermStore, Prompts, Unanswerable};
 use crate::events::{Emitter, EventSink};
 use crate::ops::Store;
 use crate::registry::Registry;
@@ -32,6 +32,8 @@ pub struct Shared {
     /// Whether a shell shortcut pressed in a Browser page goes to the shell. Not in the macOS window: its menu's key
     /// equivalents catch those chords before the page does, and there Ctrl+K and the like are the page's own keys.
     forward_shell_keys: bool,
+    /// The run keys the person moved, by the window whose shell told them: what that window's Browser pages listen for.
+    page_keys: RefCell<HashMap<String, Vec<PageKey>>>,
 }
 
 /// What a page-hook message asks of the native side beyond the logs and the app's events.
@@ -42,6 +44,18 @@ pub struct HookOutcome {
     /// The person pressed one of the shell's shortcuts in a visible Browser page: run
     /// [`crate::scripts::shell_key_script`] with the combo in that window's shell.
     pub shell_key: Option<ShellKeyPress>,
+    /// The person pressed Ctrl+Tab (or Control coming up, or Escape) with the Browser's recent-tabs list in play, or one of
+    /// the shell's run keys, in a visible Browser page: run this script in that window's shell. Unlike `shell_key` it is
+    /// not left to the macOS menu, which has no key for either.
+    pub shell_call: Option<ShellCall>,
+}
+
+/// A call into the shell of the window a page belongs to: [`crate::scripts::recent_tabs_script`] or
+/// [`crate::scripts::shell_run_script`], already built from one of the fixed names.
+#[derive(Debug, PartialEq)]
+pub struct ShellCall {
+    pub window: String,
+    pub script: String,
 }
 
 /// A shell shortcut a page handed over, and the window whose shell acts on it.
@@ -66,7 +80,22 @@ impl Shared {
             registry,
             sink,
             forward_shell_keys: !cfg!(target_os = "macos"),
+            page_keys: RefCell::new(HashMap::new()),
         })
+    }
+
+    /// The shell of `window` says which run keys the person has moved (`{type:"pageKeys"}`). True when that is news.
+    pub fn set_page_keys(&self, window: &str, keys: Vec<PageKey>) -> bool {
+        if self.page_keys(window) == keys {
+            return false;
+        }
+        self.page_keys.borrow_mut().insert(window.to_string(), keys);
+        true
+    }
+
+    /// The moved run keys the Browser pages of `window` listen for.
+    pub fn page_keys(&self, window: &str) -> Vec<PageKey> {
+        self.page_keys.borrow().get(window).cloned().unwrap_or_default()
     }
 
     /// An emitter for the app that owns `page`, if the page is still open.
@@ -186,6 +215,7 @@ impl Shared {
 
     /// A message from the page hooks (console and, where the engine has no feed of its own, network; presses).
     /// Returns whether the message reported a press in the page; [`Shared::hook_outcome`] says the rest.
+    #[cfg(test)]
     pub fn hook(&self, page: &str, body: &str, nonce: &str) -> bool {
         self.hook_outcome(page, body, nonce).pressed
     }
@@ -204,6 +234,8 @@ impl Shared {
         let mut mark = false;
         let mut peek = None;
         let mut shell_key = None;
+        let mut shell_call = None;
+        let mut shell_chord = None;
         self.registry.with_logs(page, |logs| {
             for ev in events {
                 match ev {
@@ -223,6 +255,12 @@ impl Shared {
                     HookEvent::PeekLink(url) => peek = Some(("peekLink", json!({ "url": url }))),
                     HookEvent::PeekDismiss => peek = Some(("peekDismiss", json!({}))),
                     HookEvent::ShellKey(combo) => shell_key = Some(combo),
+                    HookEvent::RecentTabs(act) => shell_call = Some(crate::scripts::recent_tabs_script(act)),
+                    HookEvent::ShellRun(key) => shell_call = Some(crate::scripts::shell_run_script(key)),
+                    // The macOS menu has these, as it has the shell's shortcuts.
+                    HookEvent::BrowserKey(key) if self.forward_shell_keys => shell_call = Some(crate::scripts::browser_key_script(key)),
+                    HookEvent::BrowserKey(_) => {}
+                    HookEvent::ShellChord(key) => shell_chord = Some(key),
                 }
             }
         });
@@ -237,6 +275,11 @@ impl Shared {
         let shell_key = shell_key
             .filter(|_| self.forward_shell_keys)
             .and_then(|combo| person_page().map(|owner| ShellKeyPress { window: owner.window, combo }));
+        let shell_call = shell_call.and_then(|script| person_page().map(|owner| ShellCall { window: owner.window, script })).or_else(|| {
+            let (key, owner) = (shell_chord?, person_page()?);
+            let told = self.page_keys.borrow().get(&owner.window).is_some_and(|keys| keys.iter().any(|k| k.key == key));
+            told.then(|| ShellCall { script: crate::scripts::shell_run_script(&key), window: owner.window })
+        });
         if dom {
             // A pending wait checks again at once (the Browser's `browser.wait_for`).
             if let Some(em) = self.emitter(page) {
@@ -255,7 +298,7 @@ impl Shared {
                 em.emit("marksPressed", json!({}));
             }
         }
-        HookOutcome { pressed, shell_key }
+        HookOutcome { pressed, shell_key, shell_call }
     }
 
     /// A console entry from the engine's own feed.
@@ -440,7 +483,7 @@ mod tests {
         reg.insert("agent", agent).unwrap();
         let key = r#"{"n":"secret","b":[{"k":"shellKey","combo":"Mod+K"}]}"#;
         let press = Some(ShellKeyPress { window: "win_2".into(), combo: "Mod+K" });
-        assert_eq!(s.hook_outcome("web", key, "secret"), HookOutcome { pressed: false, shell_key: press });
+        assert_eq!(s.hook_outcome("web", key, "secret"), HookOutcome { pressed: false, shell_key: press, shell_call: None });
         assert_eq!(s.hook_outcome("web", key, "wrong"), HookOutcome::default(), "needs the nonce");
         assert_eq!(s.hook_outcome("web", r#"{"n":"secret","b":[{"k":"shellKey","combo":"Mod+W"}]}"#, "secret"), HookOutcome::default());
         assert_eq!(s.hook_outcome("wv_1", key, "secret"), HookOutcome::default(), "only the Browser's pages");
@@ -451,6 +494,82 @@ mod tests {
         Rc::get_mut(&mut s).unwrap().forward_shell_keys = false;
         assert_eq!(s.hook_outcome("web", key, "secret"), HookOutcome::default(), "the macOS menu has these keys");
         assert!(sink.0.lock().unwrap().is_empty(), "the app hears nothing of it");
+    }
+
+    #[test]
+    fn a_recent_tabs_step_and_a_run_key_go_to_the_shell_of_a_visible_browser_pages_window_on_every_platform() {
+        let (mut s, sink, reg) = shared();
+        // The macOS menu has no key for either, so the switch that mutes shell keys there does not mute these.
+        Rc::get_mut(&mut s).unwrap().forward_shell_keys = false;
+        let mut web = entry("dev.mini.browser", "v");
+        web.window = "win_2".into();
+        reg.insert("web", web).unwrap();
+        let mut agent = entry("dev.mini.browser", "agent");
+        agent.store = Store::Agent;
+        reg.insert("agent", agent).unwrap();
+        let run = crate::autostate::PAGE_RUN_KEYS[2];
+        let steps = r#"{"n":"secret","b":[{"k":"recentTabs","act":"next"}]}"#;
+        let jump = format!(r#"{{"n":"secret","b":[{{"k":"shellRun","key":"{run}"}}]}}"#);
+        let call = |script: String| HookOutcome { shell_call: Some(ShellCall { window: "win_2".into(), script }), ..Default::default() };
+        assert_eq!(s.hook_outcome("web", steps, "secret"), call(crate::scripts::recent_tabs_script("next")));
+        assert_eq!(s.hook_outcome("web", &jump, "secret"), call(crate::scripts::shell_run_script(run)));
+        assert_eq!(s.hook_outcome("web", steps, "wrong"), HookOutcome::default(), "needs the nonce");
+        assert_eq!(s.hook_outcome("wv_1", steps, "secret"), HookOutcome::default(), "only the Browser's pages");
+        assert_eq!(s.hook_outcome("agent", steps, "secret"), HookOutcome::default(), "never the agent's");
+        assert_eq!(s.hook_outcome("agent", &jump, "secret"), HookOutcome::default(), "never the agent's");
+        reg.set_visible("web", false);
+        assert_eq!(s.hook_outcome("web", steps, "secret"), HookOutcome::default(), "only a page the person sees");
+        assert!(sink.0.lock().unwrap().is_empty(), "the app hears nothing of it");
+    }
+
+    #[test]
+    fn a_browser_key_goes_to_the_shell_of_a_visible_browser_pages_window_where_no_menu_has_it() {
+        let (mut s, _, reg) = shared();
+        Rc::get_mut(&mut s).unwrap().forward_shell_keys = true;
+        let mut web = entry("dev.mini.browser", "v");
+        web.window = "win_2".into();
+        reg.insert("web", web).unwrap();
+        let mut agent = entry("dev.mini.browser", "agent");
+        agent.store = Store::Agent;
+        reg.insert("agent", agent).unwrap();
+        let find = r#"{"n":"secret","b":[{"k":"browserKey","key":"find"}]}"#;
+        let call = HookOutcome { shell_call: Some(ShellCall { window: "win_2".into(), script: crate::scripts::browser_key_script("find") }), ..Default::default() };
+        assert_eq!(s.hook_outcome("web", find, "secret"), call);
+        assert_eq!(s.hook_outcome("web", find, "wrong"), HookOutcome::default(), "needs the nonce");
+        assert_eq!(s.hook_outcome("wv_1", find, "secret"), HookOutcome::default(), "only the Browser's pages");
+        assert_eq!(s.hook_outcome("agent", find, "secret"), HookOutcome::default(), "never the agent's");
+        reg.set_visible("web", false);
+        assert_eq!(s.hook_outcome("web", find, "secret"), HookOutcome::default(), "only a page the person sees");
+        reg.set_visible("web", true);
+        Rc::get_mut(&mut s).unwrap().forward_shell_keys = false;
+        assert_eq!(s.hook_outcome("web", find, "secret"), HookOutcome::default(), "the macOS menu has it");
+    }
+
+    #[test]
+    fn a_moved_run_key_goes_to_the_shell_only_by_a_name_that_pages_window_was_told() {
+        let (s, _, reg) = shared();
+        let mut web = entry("dev.mini.browser", "v");
+        web.window = "win_2".into();
+        reg.insert("web", web).unwrap();
+        let mut agent = entry("dev.mini.browser", "agent");
+        agent.window = "win_2".into();
+        agent.store = Store::Agent;
+        reg.insert("agent", agent).unwrap();
+        let key = PageKey { key: "Mod+Alt+Y".into(), code: "KeyY".into(), ctrl: true, alt: true, shift: false, meta: false };
+        let press = |name: &str| format!(r#"{{"n":"secret","b":[{{"k":"shellChord","key":"{name}"}}]}}"#);
+        assert_eq!(s.hook_outcome("web", &press("Mod+Alt+Y"), "secret"), HookOutcome::default(), "no shell told it yet");
+        assert!(s.set_page_keys("main", vec![key.clone()]));
+        assert_eq!(s.hook_outcome("web", &press("Mod+Alt+Y"), "secret"), HookOutcome::default(), "another window's shell did");
+        assert!(s.set_page_keys("win_2", vec![key.clone()]));
+        assert!(!s.set_page_keys("win_2", vec![key]), "the same keys are no news");
+        let call = HookOutcome { shell_call: Some(ShellCall { window: "win_2".into(), script: crate::scripts::shell_run_script("Mod+Alt+Y") }), ..Default::default() };
+        assert_eq!(s.hook_outcome("web", &press("Mod+Alt+Y"), "secret"), call);
+        assert_eq!(s.hook_outcome("web", &press("Mod+Alt+Y"), "wrong"), HookOutcome::default(), "needs the nonce");
+        assert_eq!(s.hook_outcome("web", &press("Mod+Alt+U"), "secret"), HookOutcome::default(), "a name nobody told");
+        assert_eq!(s.hook_outcome("agent", &press("Mod+Alt+Y"), "secret"), HookOutcome::default(), "never the agent's");
+        reg.set_visible("web", false);
+        assert_eq!(s.hook_outcome("web", &press("Mod+Alt+Y"), "secret"), HookOutcome::default(), "only a page the person sees");
+        assert!(s.set_page_keys("win_2", vec![]), "moved back to its default");
     }
 
     #[test]

@@ -1,6 +1,9 @@
 import { Segmented } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Weekly } from "./core";
+import { categoryName, type Row, type Weekly } from "./core";
+import { bestTimeOfDay, categoryShares, lastWeekCount, streakDays, streakLabel, vsLastWeekLabel, weekSummaryText } from "./patternsMath";
+import "./patterns-compare.css";
+import "./patterns.css";
 import { PlainSentences } from "./PlainSentences";
 import { sentenceRows, type Sentence } from "./sentences";
 import { NARROW_MAX_PX, NARROW_QUERY, readWordsView, saveWordsView, WORDS_VIEWS, wordsLayout, type WordsView } from "./wordsView";
@@ -25,8 +28,24 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-export function PatternsView({weekly, sentences}: {weekly: Weekly; sentences?: Sentence[] | null}) {
-  const max = Math.max(weekly.count, 1);
+export function PatternsView({weekly, sentences, hours, onToday, quiet}: {weekly: Weekly; /** Something else on the page has the main button. */ quiet?: boolean; sentences?: Sentence[] | null; hours?: Row[]; /** Go to Today, where hours are planned and closed. */ onToday?: () => void}) {
+  // This week against the 7 days before it, read from every hour the App holds (absent: no comparison shown).
+  const prev = hours && weekly.days.length ? lastWeekCount(hours, weekly.days[0].date) : null;
+  const best = bestTimeOfDay(weekly.timeBands);
+  const shares = categoryShares(weekly.categoryCounts);
+  const streak = streakDays(weekly.days);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+  const copySummary = () => {
+    const text = weekSummaryText({ count: weekly.count, prev, shares, streak, seen: weekly.days.length });
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 1500);
+    }, () => {});
+  };
+  const copyButton = <><button type="button" class="pt-copy" onClick={copySummary}>{copied ? "Copied" : "Copy week summary"}</button><span class="sr-only" role="status">{copied ? "Week summary copied." : ""}</span></>;
   const dayMax = Math.max(1, ...weekly.days.map((d) => d.hours));
   // Capital in plain sentences: the rows lit by a pressed number (one) or a selected sentence (all it was built from).
   const [lit, setLit] = useState<string[]>([]);
@@ -64,29 +83,61 @@ export function PatternsView({weekly, sentences}: {weekly: Weekly; sentences?: S
   const split = (label: string, value: number, r: string) => value === 0 ? null : <li {...ref(r)}>{label} <b>{value}</b></li>;
   const { human, agent, oversight } = weekly.modes;
   const { morning, afternoon, evening } = weekly.timeBands;
+  const unused = shares.filter(s => s.hours === 0);
   const kpi = (r: string) => `kpi${on(r) ? " cw-lit" : ""}`;
-  const numbers = <>
-    <p>{weekly.recommendation}</p>
+  const of = (n: string) => <span class="pt-of"> {n}</span>;
+  // Nothing closed: one line on how this page fills, not a page of zeros. The sentences (Labs) rest on the numbers, so they keep them.
+  const nothing = weekly.count === 0 && !words;
+  const numbers = nothing ? <div class="pt-empty">
+    <p>No hours closed in the last 7 days.{prev ? ` In the 7 days before, ${prev} ${prev === 1 ? "was" : "were"}.` : ""}</p>
+    <p class="quiet">When an hour is over, close it out on Today. This page then shows where your time went and what it was worth.</p>
+    {onToday && <button type="button" class={quiet ? undefined : "primary"} onClick={onToday}>Go to Today</button>}
+  </div> : <>
+    {weekly.recommendation && <p>{weekly.recommendation}</p>}
     <dl class="kpis" aria-label="This week">
-      <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd></div>
-      <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue?.toFixed(1) ?? "—"}</dd></div>
-      <div class={kpi("outputs")} data-ref="outputs"><dt class="kpi-l">Outputs</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.outputCount}</dd></div>
+      <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd>{prev !== null && <dd class={`pt-vs${weekly.count > prev ? " pt-up" : weekly.count < prev ? " pt-down" : ""}`}>{vsLastWeekLabel(weekly.count, prev)}</dd>}</div>
+      <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue != null ? <>{weekly.averageValue.toFixed(1)}{of("of 5")}</> : <><span aria-hidden="true">—</span><span class="sr-only">No value yet</span></>}</dd></div>
+      <div class={kpi("outputs")} data-ref="outputs"><dt class="kpi-l">With an output</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.outputCount}{weekly.count > 0 && of(`of ${weekly.count}`)}</dd></div>
       <div class={kpi("interruptions")} data-ref="interruptions"><dt class="kpi-l">Interruptions</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.interruptions}</dd></div>
+      {best && <div class="kpi pt-best"><dt class="kpi-l">Busiest time</dt><dd class="kpi-v" style={{ margin: 0 }}>{best}</dd></div>}
+      {streak > 0 && <div class="kpi pt-streak"><dt class="kpi-l">Days in a row</dt><dd class="kpi-v" style={{ margin: 0 }}>{streakLabel(streak, weekly.days.length)}</dd></div>}
     </dl>
+    {weekly.days.some((d) => d.hours > 0) && <ol class="pt-strip" aria-label="Closed hours, last 7 days">
+      {weekly.days.map((d, i) => {
+        const at = new Date(`${d.date}T00:00:00Z`);
+        const long = at.toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" });
+        const short = at.toLocaleDateString(undefined, { weekday: "narrow", timeZone: "UTC" });
+        const today = i === weekly.days.length - 1;
+        return <li key={d.date} class={`${d.hours ? "" : "pt-none"}${today ? " pt-today" : ""}`.trim() || undefined}>
+          <span class="pt-col" aria-hidden="true"><span style={{ height: `${d.hours ? Math.max(12, Math.round((d.hours / dayMax) * 100)) : 0}%` }} /></span>
+          <span class="pt-day" aria-hidden="true">{short}</span>
+          <span class="sr-only">{`${today ? "Today" : long}: ${d.hours} closed ${d.hours === 1 ? "hour" : "hours"}`}</span>
+        </li>;
+      })}
+    </ol>}
     {weekly.days.some((d) => d.hours > 0) && <>
-    <h3>Weekly leverage</h3>
-    <ul class="leverage" aria-label="Closed hours per day, and how many compound">
-      {weekly.days.map((d) => {
+    <h3>Hours you gave a value of 4 or 5</h3>
+    <ul class="leverage" aria-label="Closed hours per day, and how many had a value of 4 or 5">
+      {weekly.days.filter((d) => d.hours > 0 || words).map((d) => {
         const name = new Date(`${d.date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" });
-        return <li key={d.date} {...ref(`day:${d.date}`)}><span>{name}</span><progress max={dayMax} value={d.leverage} aria-label={`${name}: ${d.leverage} of ${d.hours} closed ${d.hours === 1 ? "hour" : "hours"} compound`} /><span class="cat-n">{d.hours} h</span></li>;
+        return <li key={d.date} {...ref(`day:${d.date}`)}><span>{name}</span><progress max={Math.max(1, d.hours)} value={d.leverage} aria-label={`${name}, hours worth 4 or 5`} aria-valuetext={`${d.leverage} of ${d.hours} closed ${d.hours === 1 ? "hour" : "hours"}`} /><span class="cat-n">{d.hours > 0 ? `${d.leverage} of ${d.hours}` : "None"}</span></li>;
       })}
     </ul>
     </>}
-    {Object.keys(weekly.categoryCounts).length > 0 && <h3>Categories</h3>}
-    {Object.entries(weekly.categoryCounts).map(([k, v]) => <p key={k} data-ref={`cat:${k}`} class={`cat${on(`cat:${k}`) ? " cw-lit" : ""}`}><span>{k}</span><span class="cat-n">{v}</span><progress max={max} value={v} aria-label={`${k}: ${v} of ${weekly.count} closed hours`} /></p>)}
+    {shares.length > 0 && <>
+    <h3>Categories</h3>
+    <ul class="pt-cats" aria-label="Closed hours by category">
+      {shares.filter(s => s.hours > 0).map(({ name, hours, share }) => <li key={name} data-ref={`cat:${name}`} class={`cat${on(`cat:${name}`) ? " cw-lit" : ""}`}>
+        <span>{categoryName(name)}</span>
+        <span class="pt-cat-nums"><span class="cat-n">{hours}</span><span class="pt-unit"> h</span><span class="pt-share">{share}%</span></span>
+        <span class="pt-bar" aria-hidden="true"><span style={{ width: `${hours ? Math.max(share, 2) : 0}%` }} /></span>
+      </li>)}
+    </ul>
+    {unused.length > 0 && <p class="pt-rest">No closed hours in {unused.map(s => categoryName(s.name)).join(", ")}.</p>}
+    </>}
     {human + agent + oversight > 0 && <>
-    <h3>Work modes</h3>
-    <ul class="splits">{split("Human", human, "mode:human")}{split("Agent", agent, "mode:agent")}{split("Oversight", oversight, "mode:oversight")}</ul>
+    <h3>Who did it</h3>
+    <ul class="splits">{split("Me", human, "mode:human")}{split("Agent", agent, "mode:agent")}{split("Agent, and I checked it", oversight, "mode:oversight")}</ul>
     </>}
     {morning + afternoon + evening > 0 && <>
     <h3>Time of day</h3>
@@ -95,8 +146,8 @@ export function PatternsView({weekly, sentences}: {weekly: Weekly; sentences?: S
   </>;
   return <section class={`patterns${words && narrow ? " cw-narrow" : ""}`} ref={root}>
     {words
-      ? <div class="cw-top"><h2>7-day patterns</h2><div class="cw-view"><Segmented<WordsView> label="Show" items={WORDS_VIEWS} value={view} onChange={setView} /></div></div>
-      : <h2>7-day patterns</h2>}
+      ? <div class="cw-top"><h2>7-day patterns</h2><div class="cw-view">{copyButton}<Segmented<WordsView> kind="choice" label="Show" items={WORDS_VIEWS} value={view} onChange={setView} /></div></div>
+      : <div class="cw-top"><h2>7-day patterns</h2>{!nothing && copyButton}</div>}
     {words && sentences && layout.sentences && <PlainSentences sentences={sentences} onShow={onShow}
       selected={selected} onSelect={layout.rowsReachable ? onSelect : undefined} />}
     {layout.numbers === "shown" && numbers}

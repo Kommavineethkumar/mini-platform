@@ -1,0 +1,1 @@
+minor: The list of dishes says when each is planned and can start with what was not planned lately, a dish that is not found can be added from there, a week is planned day after day in one window, and a finished dish asks for a note

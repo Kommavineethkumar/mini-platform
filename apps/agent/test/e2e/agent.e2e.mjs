@@ -10,7 +10,7 @@
 //    waits for the answer, and screenshots the chat, the side panel and the run inspector.
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -159,7 +159,10 @@ try {
     await f.getByText("Make a note: buy oat milk").first().waitFor({ timeout: 10000 });
     await f.getByRole("button", { name: "New chat" }).first().click();
     await f.locator("#ag-input").fill("Make a note: book the dentist for Friday");
-    await f.locator("#ag-input").press("Enter");
+    // A click on Send leaves the cursor in the box, so the next words can be typed at once.
+    await f.getByRole("button", { name: "Send", exact: true }).click();
+    await sleep(200);
+    assert(await f.locator("#ag-input").evaluate((el) => el.ownerDocument.activeElement === el), "focus stays in the message box after a click on Send");
     // queue a follow-up while it works
     await sleep(300);
     await f.locator("#ag-input").fill("Then say hi");
@@ -167,7 +170,7 @@ try {
     await f.getByText("Queued:").waitFor({ timeout: 5000 });
     // waiting for you: the request card appears before the approver allows it
     process.env.APPROVE_DELAY_MS = "2500";
-    await f.getByRole("button", { name: "Review" }).waitFor({ timeout: 20000 }).catch(() => log("(request card not seen; approver may have been quicker)"));
+    await f.getByRole("button", { name: "Review to allow or deny" }).waitFor({ timeout: 20000 }).catch(() => log("(request card not seen; approver may have been quicker)"));
     await page.screenshot({ path: join(out, "agent-chat-waiting.png") });
     await f.getByText("Saved it as a new note").waitFor({ timeout: 30000 });
     await f.getByText("Hello! I'm Mini's agent").waitFor({ timeout: 30000 });

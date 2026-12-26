@@ -106,6 +106,8 @@ describe("Backspace and Delete are two keys", () => {
     expect(shortcutLabel("Ctrl+Backspace", "windows")).toBe("Ctrl+Backspace");
     expect(shortcutLabel("Ctrl+Delete", "windows")).toBe("Ctrl+Delete");
     expect(shortcutLabel("Ctrl+Backspace", "linux")).toBe("Ctrl+Backspace");
+    expect(shortcutLabel("Ctrl+Enter", "linux")).toBe("Ctrl+Enter"); // "Return" is a Mac's word for the key
+    expect(shortcutLabel("Ctrl+Enter", "mac")).toBe("⌃Return");
     expect(shortcutLabel("Super+Backspace", "mac")).toBe("⌘Delete");
     expect(shortcutLabel("Super+Delete", "mac")).toBe("⌘⌦");
   });

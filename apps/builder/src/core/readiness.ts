@@ -1,7 +1,7 @@
 // Readiness and least privilege: one score and a short list of checks that say whether the app asks for no more than it uses,
 // classifies every action, backs every widget with a handler, and takes its colours from the kit. Pure, like validate.ts.
 import { blueprint, partsOf } from "./blueprints";
-import { review, usedCapabilities, writesFiles } from "./capabilities";
+import { capabilityName, review, usedCapabilities, writesFiles } from "./capabilities";
 import { hardcodedColors } from "./css";
 import { draftToManifest } from "./generate";
 import type { CapDraft, Draft, Fix } from "./types";
@@ -27,12 +27,12 @@ export const SIDE_EFFECTS = ["none", "local", "external", "destructive"] as cons
 
 /** The action ids the worker has a handler for: the quoted keys of its `defineWorker({ … })` table. */
 export function workerHandlers(worker: string): string[] {
-  return [...new Set([...worker.matchAll(/["'`]([A-Za-z0-9_.-]+\.v\d+)["'`]\s*(?=\(|:)/g)].map((m) => m[1]!))];
+  return [...new Set([...worker.matchAll(/["'`]([A-Za-z0-9_.-]+\.v\d+)["'`]\s*(?=\(|:)/g)].map((m) => m[1]))];
 }
 
 /** The text of one handler: from its key to the next handler's key. Enough to ask "does it return a kind?". */
 function handlerBody(worker: string, id: string): string {
-  const at = worker.search(new RegExp("[\"'`]" + id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\"'`]\\s*(?:\\(|:)"));
+  const at = worker.search(new RegExp(`["'\`]${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'\`]\\s*(?:\\(|:)`));
   if (at < 0) return "";
   const rest = worker.slice(at + id.length + 2);
   const next = rest.search(/["'`][A-Za-z0-9_.-]+\.v\d+["'`]\s*(?:\(|:)/);
@@ -57,15 +57,15 @@ export function checkReadiness(i: ReadinessInput): Readiness {
   const checks: ReadinessCheck[] = [];
   const add = (id: ReadinessCheck["id"], title: string, fails: string[], warns: string[], pass: string, fix?: Fix) => {
     const items = [...fails, ...warns];
-    checks.push({ id, title, status: fails.length ? "fail" : warns.length ? "warn" : "pass", detail: items.length === 0 ? pass : items.length === 1 ? items[0]! : `${items.length} things to look at.`, items: items.length > 1 ? items : [], ...(fix && items.length ? { fix } : {}) });
+    checks.push({ id, title, status: fails.length ? "fail" : warns.length ? "warn" : "pass", detail: items.length === 0 ? pass : items.length === 1 ? items[0] : `${items.length} things to look at.`, items: items.length > 1 ? items : [], ...(fix && items.length ? { fix } : {}) });
   };
 
   // ---- least privilege
   const used = usedCapabilities(...code);
   const unused = i.capabilities.filter((c) => !used.includes(c.id));
-  add("caps.unused", "Asks only for what the code uses", [], unused.map((c) => `${c.id} is asked for, but the code never uses it.`),
+  add("caps.unused", "Asks only for what the code uses", [], unused.map((c) => `${capabilityName(c.id)} is asked for, but the code never uses it.`),
     i.capabilities.length ? "Every permission is used by the code." : "It asks for no permissions.",
-    unused[0] ? { kind: "removeCapability", id: unused[0].id, label: `Remove ${unused[0].id}` } : undefined);
+    unused[0] ? { kind: "removeCapability", id: unused[0].id, label: `Remove ${capabilityName(unused[0].id)}` } : undefined);
 
   const wideFail: string[] = [], wideWarn: string[] = [];
   let wideFix: Fix | undefined;

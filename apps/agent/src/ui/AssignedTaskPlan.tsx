@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Empty, Section, Select, Spinner, TextArea } from "@mini/kit";
 import { MiniApiError, type Mini } from "@mini/sdk";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { stableStringify } from "../core/stall";
 import { AssignedPlanRevision } from "./AssignedPlanRevision";
 
@@ -17,7 +18,7 @@ const key = (mini: Pick<Mini, "context">) => {
   const { account, org, project, workspace } = mini.context ?? {};
   return JSON.stringify([account, org, project, workspace]);
 };
-const reopen = "Reopen the current card from Team Board to review its assignment.";
+const reopen = "Reopen the current card from Board to review its assignment.";
 
 function assignedRef(mini: Pick<Mini, "context">, params: unknown): Assignment {
   const raw = params && typeof params === "object" && "assignment" in params ? params.assignment : null;
@@ -28,7 +29,7 @@ function assignedRef(mini: Pick<Mini, "context">, params: unknown): Assignment {
   if (!validId(account) || !validId(orgId) || !validId(workspaceId) || !validId(boardId) || !validId(taskId)
     || !validId(assigneeId) || (projectId !== null && !validId(projectId))
     || typeof reviewedRevision !== "string" || !/^[0-9a-f]{64}$/.test(reviewedRevision)
-    || !ctx?.workspace || ctx.workspace.startsWith("local:") || typeof hostWorkspace !== "string"
+    || !isTeamWorkspace(ctx) || typeof hostWorkspace !== "string"
     || ctx.account !== account || ctx.workspace !== hostWorkspace || bare(ctx.workspace) !== workspaceId
     || bare(ctx.org) !== orgId || (bare(ctx.project) ?? null) !== projectId) throw new Error(reopen);
   return { account, hostWorkspace, orgId, workspaceId, projectId, boardId, taskId, assigneeId, reviewedRevision };
@@ -181,7 +182,7 @@ async function reserveReviewSend(
 async function recoveryOwner(mini: CheckMini) {
   const ctx = mini.context;
   const account = ctx?.account, hostWorkspace = ctx?.workspace, orgId = bare(ctx?.org);
-  if (!validId(account) || !hostWorkspace || hostWorkspace.startsWith("local:") || !validId(orgId)) return;
+  if (!isTeamWorkspace(ctx) || !validId(account) || !hostWorkspace || !validId(orgId)) return;
   const me = await mini.portal.request<{ user?: { id?: string } }>(account, "GET", "/me");
   if (!validId(me?.user?.id)) throw new Error("Sign in to Portal to open private checks.");
   return { account, hostWorkspace, orgId, projectId: bare(ctx?.project) ?? null, assigneeId: me.user.id };
@@ -328,7 +329,7 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
     } finally { busy.current = false; if (live()) setChecking(undefined); }
   }
 
-  return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
+  return <div class="ag-main ag-doc" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Agent send checks">
       <p>Check sends from this workspace and project without generating or sending another plan.</p>
       {(listState === "loading" || listState === "retrying") && <p role="status">Looking for saved checks…</p>}
@@ -753,12 +754,12 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       {revisionEditor}
     </fieldset>}
   </>;
-  if (!state.card && pending?.reviewSend) return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
+  if (!state.card && pending?.reviewSend) return <div class="ag-main ag-doc" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Plan review receipt">{hold && <p role="status">{hold}</p>}{receiptAction}{sentStatus}</Section>
   </div>;
-  if (!state.card && pending?.planSave) return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
+  if (!state.card && pending?.planSave) return <div class="ag-main ag-doc" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Recover saved private plan">
-      <p>Read-only. Mini could not verify the current assignment. Reopen the card from Team Board to draft or share a plan.</p>
+      <p>Read-only. Mini could not verify the current assignment. Reopen the card from Board to draft or share a plan.</p>
       {hold && <p role="alert">{hold}</p>}
       {result && <div role="status" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{result}</div>}
       {!savedPlan && <Button disabled={busy} onClick={() => void checkPlan()}>{busy ? "Checking…" : "Check saved plan"}</Button>}
@@ -766,8 +767,8 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
   </div>;
   if (state.error) return <Empty icon="agent" title="Assignment unavailable" sub={state.error}
     action={state.retryAssignment ? <Button onClick={state.retryAssignment}>Retry assignment check</Button> : undefined} />;
-  if (!state.card) return <div role="status"><Spinner size={16} /> Checking the reviewed assignment…</div>;
-  return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)", gap: "var(--sp-3)" }}>
+  if (!state.card) return <div role="status" style={{ padding: "var(--sp-4)" }}><Spinner size={16} /> Checking the reviewed assignment…</div>;
+  return <div class="ag-main ag-doc" style={{ overflow: "auto", padding: "var(--sp-4)", gap: "var(--sp-3)" }}>
     <Section title="Plan an assigned task">
       <h2>{state.card.title}</h2>
       {state.card.notes && <p style={{ whiteSpace: "pre-wrap" }}>{state.card.notes}</p>}

@@ -11,7 +11,8 @@ export const HISTORY_LIMIT = 200;
 const MAX_LINE = 2000;
 
 const NAMES = "TOKEN|PASSWORD|PASSWD|SECRET|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL";
-const SECRET_ASSIGN = new RegExp(`[A-Za-z0-9_.-]*(?:${NAMES})[A-Za-z0-9_.-]*\\s*=`, "i");
+// Nothing before the name: a run of name characters there says nothing more, and made a line of such words take seconds to read.
+const SECRET_ASSIGN = new RegExp(`(?:${NAMES})[A-Za-z0-9_.-]*\\s*=`, "i");
 const SECRET_FLAG = /(?:^|\s)--(?:password|passwd|token|secret|api-?key)(?:[=\s]|$)/i;
 const SECRET_HEADER = /\bauthorization\s*:|\bbearer\s/i;
 const URL_CREDS = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i;
@@ -42,7 +43,16 @@ export class CommandHistory {
     return true;
   }
 
+  /** Take a line out. The shell's own history is not touched. */
+  remove(line: string): boolean {
+    const i = this.items.indexOf(line);
+    if (i >= 0) this.items.splice(i, 1);
+    return i >= 0;
+  }
+
   list(): string[] { return [...this.items].reverse(); }
+  /** The line is kept: what is noted beside it (desk/ran.ts) goes when it goes. */
+  has(line: string): boolean { return this.items.includes(line); }
 
   search(query: string): string[] {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);

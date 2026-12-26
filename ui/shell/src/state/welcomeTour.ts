@@ -9,6 +9,10 @@
 import { signal } from "@preact/signals";
 import { formatShortcut } from "@mini/kit";
 import { FLOWS, type Step } from "../pages/onboarding/logic";
+import { sectionPath } from "../pages/settings/nav";
+
+/** Where a setting lives, as the Settings page itself names it, so a card cannot send anyone to a name that has moved. */
+const where = (section: string) => `Settings › ${sectionPath(section) ?? section}`.replaceAll(" ›", "\u00a0›"); // the › never starts a line
 
 /** One card of the tour: a first-run step, said as what it set and where it lives now. */
 export interface TourCard {
@@ -24,31 +28,27 @@ export const TOUR_CARDS: Partial<Record<Step, TourCard>> = {
   welcome: {
     title: "Welcome to Mini",
     line: `One window for your apps, the web and the agent. ${formatShortcut("Mod+K")} opens the command bar from anywhere, to find, open or ask.`,
-    anchors: ['[aria-label="Search, open or ask"]'],
+    // A button, by how its name starts (its key is said after it): the command bar's own field has the same name.
+    anchors: ['button[aria-label^="Search, open or ask"]'],
   },
   workspace: {
     title: "Your workspace",
-    line: "Everything you open lives in a workspace. Its name sits at the top of the sidebar; Settings › Workspaces renames it.",
+    line: `Everything you open lives in a workspace. Its name sits at the top of the sidebar; ${where("workspaces")} renames it.`,
     anchors: [".ctx-btn", '[data-mini-region="shell.sidebar.header"]'],
-  },
-  team: {
-    title: "Working with a team",
-    line: "Mini works on its own. To join your organisation's portal later, use Settings › Accounts and organisations.",
-    anchors: [],
   },
   engine: {
     title: "The browser engine",
-    line: "Web pages open in the engine picked at first run. Settings › Browser engine can change it.",
+    line: `Web pages open in the engine picked at first run. ${where("engine")} can change it.`,
     anchors: [],
   },
   apps: {
     title: "Your apps",
-    line: "Apps live in the sidebar. The Library adds more; this tour installs nothing.",
-    anchors: ['[data-mini-region="shell.sidebar.apps"]', '[data-mini-region="shell.sidebar"]'],
+    line: "Apps live in the sidebar. The Library adds more.",
+    anchors: ['[data-mini-region="shell.sidebar.apps"]', '[data-mini-region="shell.sidebar.pins"]', '[data-mini-region="shell.sidebar"]'],
   },
   model: {
     title: "The agent",
-    line: "The agent's button opens it beside what you are doing. Settings › Models shows the model it uses.",
+    line: `The agent's button opens it beside what you are doing. ${where("models")} shows the model it uses.`,
     anchors: ['[aria-label="Open agent panel"]', '[aria-label="Close agent panel"]', '.sidebar [aria-label="Agent"]'],
   },
 };

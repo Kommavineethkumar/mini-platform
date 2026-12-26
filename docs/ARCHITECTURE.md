@@ -50,20 +50,20 @@ tools/            pack-apps.mjs, create-app.mjs, e2e-demo.py, shell-shots.mjs, e
 
 ## Process and data model
 
-* **Host** runs in the desktop process (or `mini serve`). It listens on `127.0.0.1:<port>` (default 7410, next free port if taken) and writes `<profile>/runtime.json` with `{port, pid, shellToken, cliToken}` (file mode 0600) so the CLI and `mini mcp` can find it.
+* **Host** runs in the desktop process (or `mini serve`). It listens on `127.0.0.1:<port>` (default 7410, next free port if taken; a profile then keeps its first port, in `<profile>/port`, because the window's own storage belongs to its address) and writes `<profile>/runtime.json` with `{port, pid, shellToken, cliToken}` (file mode 0600) so the CLI and `mini mcp` can find it.
 * **Profile dir**: `$MINI_HOME` or `~/Library/Application Support/Mini` (macOS) / `~/.local/share/mini` (Linux). Contains `mini.db` (SQLite, WAL), `packages/<app_id>/<version>/` (unpacked), `blobs/`, `vault.key` handling (see vault), `logs/`.
 * **Portal** keeps its own `portal.db` and `blobs/` under its data dir. A host connects to zero or more portals (accounts).
 
 ## Context: portal → organization → workspace → project
 
-* The sidebar's context switcher (S1, PM4) lists **Local** workspaces (personal, never leave the Mac) and, per connected portal account, its organizations → workspaces → projects.
+* The sidebar's context switcher (S1, PM4) lists **Personal** workspaces (the person's own, never leave the computer) and, per connected portal account, its organizations → **team** workspaces → projects. These two kinds are the whole model: [design/workspaces.md](design/workspaces.md) (D86).
 * The **active context** is `{account?, org?, workspace, project?}`. Apps visible in a context = personal installs (scope `user`) ∪ apps installed for the active workspace ∪ org-required apps (templates) ∪ apps for the active project.
 * Catalog visibility inherits downward: a project sees public + org + workspace + project listings; a workspace sees public + org + workspace; etc.
 
 ## Apps
 
 * A package (`.minipkg`, zip) has `manifest.json`, `ui/` (static web bundle), optional `worker.js`, `icon.svg`, `README.md`.
-* **UI** runs in a sandboxed iframe in the shell (`sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"`, no same-origin). It talks to the shell through `postMessage` and to the host through HTTP with its own **app token** (CORS allowed for the opaque origin). See CONTRACT.md § Bridge.
+* **UI** runs in a sandboxed iframe in the shell (`sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"`, no same-origin; no `allow-popups` for an app that did not come with Mini). It talks to the shell through `postMessage` and to the host through HTTP with its own **app token** (CORS allowed for the opaque origin). See CONTRACT.md § Bridge.
 * **Worker** (`worker.js`) runs headless in the host (QuickJS) to implement actions, so agents, the CLI and external agents can call app actions without any window.
 * **Actions** are typed, versioned (`notes.create.v1`) and carry a side-effect class. People, the built-in agent, external agents and the CLI all call the same actions through one dispatcher, which checks grants and raises **requests** when needed (A3).
 * **Capabilities** are host services an app may use only after it declares them in its manifest and they are granted (install review L2, runtime requests A3).
@@ -99,7 +99,7 @@ Terminal's setting "Keep terminals after quitting Mini" (`off`, `ask`, `on`; def
 
 ## External agents
 
-* `mini mcp` (stdio) and the host's `/mcp` endpoint (streamable HTTP, mounted by the `mini` binary) expose every invocable action as an MCP tool plus four core tools (`mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request`). A new external agent must be approved once in the shell (a request of kind `agent_connect`); it then gets an agent token and acts as `external:<id>` under the same rules. Views are opened with `POST /api/v1/views/open`, which also accepts `appId: "core"` for Mini's own pages (`settings`, `library`, `requests`, `activity`, `onboarding`, `map`, `vault`).
+* `mini mcp` (stdio) and the host's `/mcp` endpoint (streamable HTTP, mounted by the `mini` binary) expose every invocable action as an MCP tool plus five core tools (`mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_capabilities`, `mini_wait_request`) and a few prompts about the person's team (`crates/mini-mcp/src/prompts.rs`). A new external agent must be approved once in the shell (a request of kind `agent_connect`); it then gets an agent token and acts as `external:<id>` under the same rules. Views are opened with `POST /api/v1/views/open`, which also accepts `appId: "core"` for Mini's own pages (`settings`, `library`, `requests`, `activity`, `onboarding`, `map`, `reminders`, `vault`).
 
 ## Channels
 

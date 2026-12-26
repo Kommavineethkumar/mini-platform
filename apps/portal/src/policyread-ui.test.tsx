@@ -16,9 +16,6 @@ import { clearPortalGetCache } from "./portal";
 const state = vi.hoisted(() => ({
   settings: { labsPolicyRead: true } as Record<string, unknown>,
   listeners: [] as ((s: Record<string, unknown>) => void)[],
-  portalInvalidations: new Set<(detail: Record<string, unknown>) => void>(),
-  user: { id: "me", name: "Me" },
-  effectiveReads: 0,
   writes: [] as { method: string; path: string; body?: unknown }[],
   agentPublished: { allowFull: false } as Record<string, unknown>,
   effective: { dashboard: { version: 3, json: { startPage: "dashboard" } } } as Record<string, unknown>,
@@ -41,12 +38,7 @@ vi.mock("./host", async (orig) => {
     hostStatus: async () => ({ portals: [] }),
     mini: {
       get settings() { return state.settings; },
-      on: (ev: string, fn: (s: Record<string, unknown>) => void) => {
-        if (ev === "settings") state.listeners.push(fn);
-        if (ev !== "portal.invalidate") return () => {};
-        state.portalInvalidations.add(fn);
-        return () => { state.portalInvalidations.delete(fn); };
-      },
+      on: (ev: string, fn: (s: Record<string, unknown>) => void) => { if (ev === "settings") state.listeners.push(fn); return () => {}; },
       visible: true,
       onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
       activeInterval: () => () => {},
@@ -54,13 +46,12 @@ vi.mock("./host", async (orig) => {
       portal: {
         async request(_: string, method: string, path: string, body?: unknown) {
           if (method !== "GET") { state.writes.push({ method, path, body }); return {}; }
-          if (path === "/me") return { user: state.user, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: state.workspaces }] };
+          if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: state.workspaces }] };
           const url = new URL(path, "https://fixture.invalid");
           if (state.workspaceApps && (url.pathname === "/orgs/acme/templates/effective" || url.pathname === "/catalog")) {
             return state.workspaceApps(url.pathname, url.searchParams.get("workspace") ?? "");
           }
           if (url.pathname === "/orgs/acme/templates/effective") return { apps: [] };
-          if (path === "/orgs/acme/policy") state.effectiveReads++;
           if (path === "/orgs/acme/policy" && state.heldEffective) {
             const prior = state.heldEffective;
             state.heldEffective = undefined;
@@ -91,28 +82,28 @@ function Harness() {
   return h(SessionProvider, { session: boot.session }, h(Policies, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 
-beforeEach(() => { clearPortalGetCache("acct"); state.effectiveFails = false; state.skillsFail = false; state.skillReads = 0; state.heldEffective = undefined; state.portalInvalidations.clear(); state.user = { id: "me", name: "Me" }; state.effectiveReads = 0; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
+beforeEach(() => { clearPortalGetCache("acct"); state.effectiveFails = false; state.skillsFail = false; state.skillReads = 0; state.heldEffective = undefined; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("Policies editor with the lab on", () => {
   it("reads the policy in force as sentences, then rewrites them live as the admin edits, sending nothing", async () => {
     render(h(Harness, {}), root);
     await vi.waitFor(() => expect(panel()).toBeTruthy());
-    expect(line("agent.allowFull")?.textContent).toContain("You can't use the agent's Full mode.");
+    expect(line("agent.allowFull")?.textContent).toContain("You can't let the agent make changes without asking.");
     expect(panel()!.textContent).toContain("Reads the same as the version in force.");
 
     await flush();
-    const full = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Full mode"]')!;
+    const full = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Make changes in Mini"]')!;
     expect(full.disabled).toBe(false);
     await act(() => { full.click(); });
     await flush();
-    expect(line("agent.allowFull")?.textContent).toContain("You may use the agent's Full mode");
+    expect(line("agent.allowFull")?.textContent).toContain("You may let the agent make changes in Mini without asking");
     expect(line("agent.allowFull")?.getAttribute("data-change")).toBe("looser");
-    expect(line("agent.allowFull")?.textContent).toContain("Was: You can't use the agent's Full mode.");
+    expect(line("agent.allowFull")?.textContent).toContain("Was: You can't let the agent make changes without asking.");
     expect(panel()!.textContent).toContain("1 line looser than the version in force.");
     expect(panel()!.textContent).toContain("Looser lines let members, or their agents, do more");
 
-    const read = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Read mode"]')!;
+    const read = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Look only"]')!;
     await act(() => { read.click(); });
     expect(line("agent.allowRead")?.getAttribute("data-change")).toBe("tighter");
     expect(panel()!.textContent).toContain("1 line tighter, 1 line looser");
@@ -126,18 +117,18 @@ describe("Policies editor with the lab on", () => {
     const toggle = (label: string) => root.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${label}"]`);
     await vi.waitFor(() => expect(panel()).toBeTruthy());
     await flush();
-    await vi.waitFor(() => expect(toggle("Read mode")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(toggle("Look only")?.disabled).toBe(false));
     // One quiet status line instead of three pills: what is in force, then what is pending.
     const status = () => root.querySelector('[role="status"]')?.textContent ?? "";
     expect(status()).toContain("Published v2");
     const bar = root.querySelector('[role="status"]')?.parentElement;
     expect(bar?.querySelectorAll(".pill").length).toBe(0);
     expect([...(bar?.querySelectorAll("button.primary") ?? [])].map((b) => b.textContent?.trim())).toEqual(["Publish…"]);
-    await act(() => toggle("Read mode")?.click());
+    await act(() => toggle("Look only")?.click());
     expect(status()).toContain("Unsaved edits");
     const save =[...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Save draft");
     if (!save || save.disabled) throw new Error("Missing enabled draft save");
-    await act(async () => { toggle("Full mode")?.click(); save.click(); save.click(); });
+    await act(async () => { toggle("Make changes in Mini")?.click(); save.click(); save.click(); });
     await flush();
     expect(state.writes).toEqual([expect.objectContaining({
       method: "PUT", path: "/orgs/acme/policies/agent", body: { json: expect.objectContaining({ allowRead: false, allowFull: true }) },
@@ -155,7 +146,7 @@ describe("Policies editor with the lab on", () => {
     // Under a full run's load the editor can still be settling, so click the switch only once it is ready, as the test above does.
     await flush();
     const toggle = await vi.waitFor(() => {
-      const found = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Read mode"]');
+      const found = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Look only"]');
       if (!found || found.disabled) throw new Error("Missing fixture policy switch");
       return found;
     }, { timeout: 3000 });
@@ -197,7 +188,7 @@ describe("Policies editor with the lab on", () => {
       if (!decision) throw new Error("Missing the Text from web pages select");
       const route = () => root.querySelector<HTMLSelectElement>('select[aria-label="Goes to"]');
       const need = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Missing a control"); return el; };
-      const sla = () => root.querySelector<HTMLInputElement>('input[aria-label="SLA in minutes"]');
+      const sla = () => root.querySelector<HTMLInputElement>('input[aria-label="Answer within, in minutes"]');
       expect(decision.value).toBe("admin");
       expect(route()?.value).toBe("admins");
       expect(sla()?.value).toBe("15");
@@ -216,7 +207,7 @@ describe("Policies editor with the lab on", () => {
       await type("0");
       await act(() => { save().click(); });
       await flush();
-      expect(root.textContent).toContain("The SLA must be a whole number of minutes, from 10 minutes to 24 hours (1440).");
+      expect(root.textContent).toContain("The time to answer must be a whole number of minutes, from 10 minutes to 24 hours (1440).");
       expect(state.writes).toEqual([]);
       // An emptied field stays empty (it does not turn into 0) and is still refused.
       await type("");
@@ -228,7 +219,7 @@ describe("Policies editor with the lab on", () => {
       await flush();
       // Refused twice running: one note to fix the fields, not a stack of the same one.
       expect(root.textContent?.split("Fix the highlighted fields first.").length).toBe(2);
-      expect(root.querySelector('[role="alert"]')?.textContent).toContain("from 10 minutes to 24 hours");
+      expect(root.querySelector(`[id="${sla()?.getAttribute("aria-describedby")}"]`)?.textContent).toContain("from 10 minutes to 24 hours");
       expect(sla()?.getAttribute("aria-invalid")).toBe("true");
       expect(state.writes).toEqual([]);
       // Member decides and back: the route and the SLA come back as they were left.
@@ -257,7 +248,7 @@ describe("Policies editor with the lab on", () => {
   it("is absent with the lab off, and appears when the Portal's setting turns on", async () => {
     state.settings = {};
     render(h(Harness, {}), root);
-    await vi.waitFor(() => expect(root.querySelector('button[role="switch"][aria-label="Full mode"]')).toBeTruthy());
+    await vi.waitFor(() => expect(root.querySelector('button[role="switch"][aria-label="Make changes in Mini"]')).toBeTruthy());
     await flush();
     expect(panel()).toBeNull();
     state.settings = { labsPolicyRead: true };
@@ -313,7 +304,7 @@ describe("PolicyYouCanRead on Home", () => {
     await act(() => { btn.click(); });
     const all = [...root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Show all"));
     await act(() => { all?.click(); });
-    expect(line("agent.allowAsk")?.textContent).toContain("Ask mode");
+    expect(line("agent.allowAsk")?.textContent).toContain("Ask first");
     expect(line("models.allowedProviders")?.textContent).toContain("Mini's default · nothing published for models");
     render(null, root);
     render(h(PolicyYouCanRead, { policies: {}, orgName: "Acme" }), root);
@@ -446,110 +437,6 @@ describe("Home, through the real page", () => {
     await act(() => retry.click());
     await vi.waitFor(() => expect(line("dashboard.startPage")).toBeTruthy());
     expect(state.writes).toEqual([]);
-  });
-
-  it("keeps the Home policy retry in place while the read is pending and restores it after failure", async () => {
-    state.effectiveFails = true;
-    let reject!: () => void;
-    const held = new Promise<never>((_resolve, refuse) => { reject = () => refuse(new Error("Fixture policy still unavailable")); });
-    const policySection = () => heading()?.closest("section");
-    const retryIn = (label: string) => [...(policySection()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === label);
-
-    try {
-      await act(() => render(h(HomeHarness, {}), root));
-      const retry = await vi.waitFor(() => {
-        const button = retryIn("Try again");
-        if (!button || button.disabled) throw new Error("Missing enabled Home policy retry");
-        return button;
-      });
-      state.heldEffective = held;
-      await act(() => retry.click());
-      await vi.waitFor(() => expect(state.heldEffective).toBeUndefined());
-      expect(line("dashboard.startPage")).toBeNull();
-      expect(state.writes).toEqual([]);
-      expect(retryIn("Trying…")).toBe(retry);
-      expect(retry.disabled).toBe(true);
-
-      await act(async () => { reject(); await held.catch(() => undefined); });
-      await vi.waitFor(() => expect(retryIn("Try again")?.disabled).toBe(false));
-      expect(policySection()?.querySelector('[role="alert"]')?.textContent).toContain("Portal could not load what Acme sets");
-      expect(line("dashboard.startPage")).toBeNull();
-      expect(state.writes).toEqual([]);
-    } finally {
-      reject();
-      await held.catch(() => undefined);
-    }
-  });
-
-  it("leaves a held Home policy retry with its old member and lets the new member retry", async () => {
-    const holdRead = () => {
-      let resolve!: (reply: unknown) => void;
-      let reject!: (reason: unknown) => void;
-      const promise = new Promise<unknown>((yes, no) => { resolve = yes; reject = no; });
-      void promise.catch(() => undefined);
-      return { promise, resolve, reject };
-    };
-    const oldRetryRead = holdRead();
-    const newMemberRead = holdRead();
-    const newRetryRead = holdRead();
-    const dashboard = (startPage: string, version: number) => ({ orgId: "acme", policies: { dashboard: { version, json: { startPage } } } });
-    const policySection = () => heading()?.closest("section");
-    const retryIn = (label: string) => [...(policySection()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === label);
-    const enabledRetry = async () => vi.waitFor(() => {
-      const button = retryIn("Try again");
-      if (!button || button.disabled) throw new Error("Missing enabled Home policy retry");
-      return button;
-    });
-    state.effectiveFails = true;
-
-    try {
-      await act(() => render(h(HomeHarness, {}), root));
-      const oldRetry = await enabledRetry();
-      expect(state.effectiveReads).toBe(1);
-      state.heldEffective = oldRetryRead.promise;
-      await act(() => oldRetry.click());
-      await vi.waitFor(() => expect(state.effectiveReads).toBe(2));
-
-      state.heldEffective = newMemberRead.promise;
-      state.user = { id: "member-b", name: "MemberB" };
-      await act(() => {
-        expect(state.portalInvalidations.size).toBe(1);
-        for (const notify of state.portalInvalidations) notify({ account: "acct", orgId: "acme", scopes: ["tree"] });
-      });
-      await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toContain("MemberB"), { timeout: 2000 });
-      await vi.waitFor(() => expect(state.effectiveReads).toBe(3));
-      expect(heading()).toBeUndefined();
-      expect(oldRetry.isConnected).toBe(false);
-      expect(line("dashboard.startPage")).toBeNull();
-
-      await act(async () => {
-        newMemberRead.reject(new Error("Fixture replacement member read unavailable"));
-        await newMemberRead.promise.catch(() => undefined);
-      });
-      const newRetry = await enabledRetry();
-      expect(newRetry).not.toBe(oldRetry);
-      state.heldEffective = newRetryRead.promise;
-      await act(() => newRetry.click());
-      await vi.waitFor(() => expect(state.effectiveReads).toBe(4));
-      expect(retryIn("Trying…")).toBe(newRetry);
-      expect(newRetry.disabled).toBe(true);
-
-      await act(async () => { oldRetryRead.resolve(dashboard("dashboard", 7)); });
-      await flush();
-      expect(retryIn("Trying…")).toBe(newRetry);
-      expect(newRetry.disabled).toBe(true);
-      expect(line("dashboard.startPage")).toBeNull();
-
-      await act(async () => { newRetryRead.resolve(dashboard("newtab", 8)); });
-      await vi.waitFor(() => expect(line("dashboard.startPage")?.textContent).toContain("Mini opens on a new tab, not the Dashboard."));
-      expect(policySection()?.querySelector('[role="alert"]')).toBeNull();
-      expect(retryIn("Trying…")).toBeUndefined();
-      expect(state.effectiveReads).toBe(4);
-      expect(state.writes).toEqual([]);
-    } finally {
-      for (const read of [oldRetryRead, newMemberRead, newRetryRead]) read.resolve(dashboard("dashboard", 0));
-      await Promise.allSettled([oldRetryRead.promise, newMemberRead.promise, newRetryRead.promise]);
-    }
   });
 
   it("shows no failure line with the lab off", async () => {

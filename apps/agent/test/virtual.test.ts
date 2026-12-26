@@ -17,8 +17,8 @@ describe("todo (H19)", () => {
     const p = new FakePlatform({ script: [[tool("t1", "todo", { items }), done("tool_use")], [text("On it."), done()]] });
     const r = await runTurn(p, { text: "Do three things", options: opts() });
     expect(p.invocations).toEqual([]);
-    expect(r.run.todo).toEqual(items);
-    expect(r.conversation.todo).toEqual(items);
+    expect(r.run.todo).toMatchObject(items); // How the plan went adds times to each item (core/todoTimes.ts)
+    expect(r.conversation.todo).toMatchObject(items);
     expect(result(p.requests[1].messages.at(-1)!).content).toBe("Checklist saved: 1 of 3 done; now: Summarize them.");
     expect(toolNames(p)).toContain("todo");
     // the saved record has it too, so a reload shows the list above the composer
@@ -32,7 +32,8 @@ describe("todo (H19)", () => {
     const r1 = await runTurn(p, { text: "start", options: opts() });
     const r2 = await runTurn(p, { text: "go on", conversationId: r1.conversation.id, options: opts() });
     expect(p.requests[0].system).toBe(p.requests[2].system);
-    expect(JSON.stringify(p.requests[2].messages.at(-1)?.content)).toContain("Your checklist from earlier in this chat");
+    expect(p.requests[2].tail).toContain("Your checklist from earlier in this chat");
+    expect(JSON.stringify(p.requests[2].messages)).not.toContain("Your checklist from earlier in this chat");
     expect(JSON.stringify(r2.conversation.history)).not.toContain("Your checklist from earlier in this chat");
   });
 

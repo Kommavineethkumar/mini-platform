@@ -63,7 +63,7 @@ fn milestone_manager_perm(m: &Milestone) -> Perm {
 use tasks::clean_due as clean_date;
 
 fn task_last_columns<'a>(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     rows: impl IntoIterator<Item = &'a TaskRow>,
 ) -> MiniResult<HashMap<String, String>> {
     let mut last = HashMap::new();
@@ -114,160 +114,113 @@ fn milestone_json(m: &Milestone, counts: &HashMap<String, (i64, i64)>) -> Value 
     })
 }
 
-pub fn list_workspace_milestones(
-    tx: &mut dyn Tx,
-    user: &User,
-    workspace_id: &str,
-) -> MiniResult<Value> {
-    let workspace = find_workspace(tx, workspace_id)?;
-    perm::require(
+fn clean_milestone_description(description: &str, allow_whitespace_controls: bool) -> MiniResult<String> {
+    let trimmed = description.trim();
+    let bad = if allow_whitespace_controls {
+        description.chars().count() > 10_000
+            || description.chars().any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
+    } else {
+        trimmed.chars().count() > 10_000 || trimmed.chars().any(char::is_control)
+    };
+    if bad {
+        return Err(MiniError::invalid(if allow_whitespace_controls {
+            "description must be at most 10,000 characters and contain no other control characters."
+        } else {
+            "description must be at most 10,000 characters and contain no control characters."
+        }));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn audit_milestone(tx: &mut Tx<'_>, user: &User, action: &str, m: &Milestone) -> MiniResult<()> {
+    audit(
         tx,
-        user,
-        Perm::ViewWorkspace,
-        &Target::Workspace(workspace.id.clone()),
-    )?;
+        Some(&m.org_id),
+        Some(user),
+        action,
+        "milestone",
+        &m.id,
+        json!({"workspaceId": m.workspace_id, "projectId": m.project_id, "title": m.title}),
+    )
+}
+
+fn milestones_response(tx: &mut Tx<'_>, milestones: &[Milestone], rows: &[TaskRow]) -> MiniResult<Value> {
+    let columns = task_last_columns(tx, rows)?;
+    let counts = progress(rows, &columns);
+    Ok(json!({"milestones": milestones.iter().map(|m| milestone_json(m, &counts)).collect::<Vec<_>>() }))
+}
+
+fn create_milestone_in_scope(
+    tx: &mut Tx<'_>,
+    user: &User,
+    org_id: String,
+    workspace_id: String,
+    project_id: Option<String>,
+    input: MilestoneIn,
+    allow_whitespace_controls: bool,
+) -> MiniResult<Value> {
+    let title = clean_name(&input.title, "Milestone title")?;
+    let description = clean_milestone_description(&input.description, allow_whitespace_controls)?;
+    let due_date = input.due_date.as_deref().map(clean_date).transpose()?.flatten();
+    let now = now_ms();
+    let milestone = Milestone {
+        id: new_id("ms"),
+        org_id,
+        workspace_id,
+        project_id,
+        title,
+        description,
+        due_date,
+        status: MilestoneStatus::Open,
+        created_by: user.id.clone(),
+        created_at: now,
+        updated_at: now,
+    };
+    tx.insert_milestone(&milestone)?;
+    audit_milestone(tx, user, "milestone.create", &milestone)?;
+    Ok(json!({"milestone": milestone_json(&milestone, &HashMap::new())}))
+}
+
+pub fn list_workspace_milestones(tx: &mut Tx<'_>, user: &User, workspace_id: &str) -> MiniResult<Value> {
+    let workspace = find_workspace(tx, workspace_id)?;
+    perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(workspace.id.clone()))?;
     let milestones = tx.milestones_for_workspace(&workspace.id)?;
     let rows = tx.tasks_for_workspace(&workspace.id)?;
-    let columns = task_last_columns(tx, &rows)?;
-    let counts = progress(&rows, &columns);
-    Ok(
-        json!({"milestones": milestones.iter().map(|m| milestone_json(m, &counts)).collect::<Vec<_>>() }),
-    )
+    milestones_response(tx, &milestones, &rows)
 }
 
 pub fn create_workspace_milestone(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     workspace_id: &str,
     input: MilestoneIn,
 ) -> MiniResult<Value> {
     let workspace = find_workspace(tx, workspace_id)?;
-    perm::require(
-        tx,
-        user,
-        Perm::ManageWorkspace,
-        &Target::Workspace(workspace.id.clone()),
-    )?;
-    let title = clean_name(&input.title, "Milestone title")?;
-    let description = input.description.trim().to_string();
-    if description.chars().count() > 10_000
-        || description
-            .chars()
-            .any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
-    {
-        return Err(MiniError::invalid(
-            "description must be at most 10,000 characters and contain no other control characters.",
-        ));
-    }
-    let due_date = input
-        .due_date
-        .as_deref()
-        .map(clean_date)
-        .transpose()?
-        .flatten();
-    let now = now_ms();
-    let milestone = Milestone {
-        id: new_id("ms"),
-        org_id: workspace.org_id.clone(),
-        workspace_id: workspace.id.clone(),
-        project_id: None,
-        title,
-        description,
-        due_date,
-        status: MilestoneStatus::Open,
-        created_by: user.id.clone(),
-        created_at: now,
-        updated_at: now,
-    };
-    tx.insert_milestone(&milestone)?;
-    audit(
-        tx,
-        Some(&milestone.org_id),
-        Some(user),
-        "milestone.create",
-        "milestone",
-        &milestone.id,
-        json!({"workspaceId": milestone.workspace_id, "projectId": null, "title": milestone.title}),
-    )?;
-    Ok(json!({"milestone": milestone_json(&milestone, &HashMap::new())}))
+    perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(workspace.id.clone()))?;
+    create_milestone_in_scope(tx, user, workspace.org_id, workspace.id, None, input, true)
 }
 
-pub fn list_project_milestones(
-    tx: &mut dyn Tx,
-    user: &User,
-    project_id: &str,
-) -> MiniResult<Value> {
+pub fn list_project_milestones(tx: &mut Tx<'_>, user: &User, project_id: &str) -> MiniResult<Value> {
     let project = find_project(tx, project_id)?;
-    perm::require(
-        tx,
-        user,
-        Perm::ViewProject,
-        &Target::Project(project.id.clone()),
-    )?;
+    perm::require(tx, user, Perm::ViewProject, &Target::Project(project.id.clone()))?;
     let milestones = tx.milestones_for_project(&project.id)?;
     let rows = tx.tasks_for_project(&project.id)?;
-    let columns = task_last_columns(tx, &rows)?;
-    let counts = progress(&rows, &columns);
-    Ok(
-        json!({"milestones": milestones.iter().map(|m| milestone_json(m, &counts)).collect::<Vec<_>>() }),
-    )
+    milestones_response(tx, &milestones, &rows)
 }
 
 pub fn create_project_milestone(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
     input: MilestoneIn,
 ) -> MiniResult<Value> {
     let project = find_project(tx, project_id)?;
-    perm::require(
-        tx,
-        user,
-        Perm::ManageProject,
-        &Target::Project(project.id.clone()),
-    )?;
-    let title = clean_name(&input.title, "Milestone title")?;
-    let description = input.description.trim().to_string();
-    if description.chars().count() > 10_000 || description.chars().any(char::is_control) {
-        return Err(MiniError::invalid(
-            "description must be at most 10,000 characters and contain no control characters.",
-        ));
-    }
-    let due_date = input
-        .due_date
-        .as_deref()
-        .map(clean_date)
-        .transpose()?
-        .flatten();
-    let now = now_ms();
-    let milestone = Milestone {
-        id: new_id("ms"),
-        org_id: project.org_id.clone(),
-        workspace_id: project.workspace_id.clone(),
-        project_id: Some(project.id.clone()),
-        title,
-        description,
-        due_date,
-        status: MilestoneStatus::Open,
-        created_by: user.id.clone(),
-        created_at: now,
-        updated_at: now,
-    };
-    tx.insert_milestone(&milestone)?;
-    audit(
-        tx,
-        Some(&milestone.org_id),
-        Some(user),
-        "milestone.create",
-        "milestone",
-        &milestone.id,
-        json!({"workspaceId": milestone.workspace_id, "projectId": milestone.project_id, "title": milestone.title}),
-    )?;
-    Ok(json!({"milestone": milestone_json(&milestone, &HashMap::new())}))
+    perm::require(tx, user, Perm::ManageProject, &Target::Project(project.id.clone()))?;
+    create_milestone_in_scope(tx, user, project.org_id, project.workspace_id, Some(project.id), input, false)
 }
 
 pub fn patch_milestone(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     id: &str,
     patch: MilestonePatch,
@@ -281,16 +234,7 @@ pub fn patch_milestone(
         milestone.title = clean_name(&title, "Milestone title")?;
     }
     if let Some(description) = patch.description {
-        if description.chars().count() > 10_000
-            || description
-                .chars()
-                .any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
-        {
-            return Err(MiniError::invalid(
-                "description must be at most 10,000 characters and contain no other control characters.",
-            ));
-        }
-        milestone.description = description.trim().to_string();
+        milestone.description = clean_milestone_description(&description, true)?;
     }
     if let Some(due_date) = patch.due_date {
         milestone.due_date = due_date.map(|d| clean_date(&d)).transpose()?.flatten();
@@ -300,21 +244,13 @@ pub fn patch_milestone(
     }
     milestone.updated_at = now_ms();
     tx.update_milestone(&milestone)?;
-    audit(
-        tx,
-        Some(&milestone.org_id),
-        Some(user),
-        "milestone.update",
-        "milestone",
-        &milestone.id,
-        json!({"workspaceId": milestone.workspace_id, "projectId": milestone.project_id, "title": milestone.title}),
-    )?;
+    audit_milestone(tx, user, "milestone.update", &milestone)?;
     let rows = tx.tasks_for_workspace(&milestone.workspace_id)?;
     let columns = task_last_columns(tx, &rows)?;
     Ok(json!({"milestone": milestone_json(&milestone, &progress(&rows, &columns))}))
 }
 
-pub fn delete_milestone(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn delete_milestone(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let milestone = tx
         .milestone_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Milestone not found."))?;
@@ -325,26 +261,18 @@ pub fn delete_milestone(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Va
         &milestone_target(&milestone),
     )?;
     tx.delete_milestone(&milestone.id)?;
-    audit(
-        tx,
-        Some(&milestone.org_id),
-        Some(user),
-        "milestone.delete",
-        "milestone",
-        &milestone.id,
-        json!({"workspaceId": milestone.workspace_id, "projectId": milestone.project_id, "title": milestone.title}),
-    )?;
+    audit_milestone(tx, user, "milestone.delete", &milestone)?;
     Ok(json!({"ok": true}))
 }
 
-fn author_json(tx: &mut dyn Tx, author_id: &str) -> MiniResult<Value> {
+fn author_json(tx: &mut Tx<'_>, author_id: &str) -> MiniResult<Value> {
     Ok(match tx.user_by_id(author_id)? {
         Some(u) => json!({"id": u.id, "name": u.name, "email": u.email}),
         None => json!({"id": author_id, "name": "Unknown", "email": ""}),
     })
 }
 
-pub(crate) fn update_json(tx: &mut dyn Tx, update: &ProjectUpdate) -> MiniResult<Value> {
+pub(crate) fn update_json(tx: &mut Tx<'_>, update: &ProjectUpdate) -> MiniResult<Value> {
     Ok(
         json!({"id": update.id, "projectId": update.project_id, "health": update.health, "title": update.title,
         "body": update.body, "author": author_json(tx, &update.author_id)?, "createdAt": update.created_at}),
@@ -368,7 +296,7 @@ fn secret_error(title_hits: &[redact::Finding], body_hits: &[redact::Finding]) -
 }
 
 pub fn list_project_updates(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
     limit: Option<i64>,
@@ -389,7 +317,7 @@ pub fn list_project_updates(
 }
 
 pub fn create_project_update(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
     input: ProjectUpdateIn,
@@ -405,7 +333,7 @@ pub fn create_project_update(
     Ok(json!({"update": update_json(tx, &update)?}))
 }
 
-fn insert_project_update(tx: &mut dyn Tx, user: &User, project: Project, input: ProjectUpdateIn) -> MiniResult<ProjectUpdate> {
+fn insert_project_update(tx: &mut Tx<'_>, user: &User, project: Project, input: ProjectUpdateIn) -> MiniResult<ProjectUpdate> {
     let health = ProjectHealth::parse(&input.health)?;
     let title = input
         .title
@@ -472,7 +400,7 @@ pub struct CheckinOperationIn {
     pub expected_workspace_id: String,
 }
 
-fn checkin_project(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str) -> MiniResult<Project> {
+fn checkin_project(tx: &mut Tx<'_>, user: &User, project_id: &str, operation: &str) -> MiniResult<Project> {
     if !(16..=128).contains(&operation.len())
         || !operation.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
     {
@@ -485,7 +413,7 @@ fn checkin_project(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &s
     Ok(project)
 }
 
-fn checkin_receipt(tx: &mut dyn Tx, project: &Project, operation: &str, state: &str, update: Option<&ProjectUpdate>) -> MiniResult<Value> {
+fn checkin_receipt(tx: &mut Tx<'_>, project: &Project, operation: &str, state: &str, update: Option<&ProjectUpdate>) -> MiniResult<Value> {
     let mut receipt = json!({
         "state": state, "operationId": operation, "orgId": project.org_id, "workspaceId": project.workspace_id, "projectId": project.id
     });
@@ -495,13 +423,13 @@ fn checkin_receipt(tx: &mut dyn Tx, project: &Project, operation: &str, state: &
     Ok(receipt)
 }
 
-fn recorded_checkin(tx: &mut dyn Tx, project: &Project, author: &str, update_id: &str) -> MiniResult<ProjectUpdate> {
+fn recorded_checkin(tx: &mut Tx<'_>, project: &Project, author: &str, update_id: &str) -> MiniResult<ProjectUpdate> {
     tx.project_update_by_id(update_id)?
         .filter(|u| u.org_id == project.org_id && u.project_id == project.id && u.author_id == author)
         .ok_or_else(|| MiniError::not_found("Recorded check-in is unavailable."))
 }
 
-pub fn read_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str) -> MiniResult<Value> {
+pub fn read_checkin_operation(tx: &mut Tx<'_>, user: &User, project_id: &str, operation: &str) -> MiniResult<Value> {
     let project = checkin_project(tx, user, project_id, operation)?;
     match tx.checkin_operation(&project.org_id, &project.id, &user.id, operation)? {
         None => checkin_receipt(tx, &project, operation, "not_recorded", None),
@@ -513,7 +441,7 @@ pub fn read_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, op
     }
 }
 
-pub fn write_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str, input: CheckinOperationIn) -> MiniResult<Value> {
+pub fn write_checkin_operation(tx: &mut Tx<'_>, user: &User, project_id: &str, operation: &str, input: CheckinOperationIn) -> MiniResult<Value> {
     let project = checkin_project(tx, user, project_id, operation)?;
     if input.expected_author_id != user.id {
         return Err(MiniError::forbidden("The signed-in author changed. Review the check-in again."));
@@ -540,7 +468,7 @@ pub fn write_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, o
     }
 }
 
-pub fn delete_project_update(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn delete_project_update(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let update = tx
         .project_update_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Project update not found."))?;
@@ -592,7 +520,7 @@ struct RollupData {
 }
 
 fn rollup_tasks(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     workspace_id: &str,
     project_id: Option<&str>,
 ) -> MiniResult<RollupData> {
@@ -638,7 +566,7 @@ fn rollup_tasks(
     Ok(data)
 }
 
-fn rollup_data(tx: &mut dyn Tx, workspace: &Workspace) -> MiniResult<RollupData> {
+fn rollup_data(tx: &mut Tx<'_>, workspace: &Workspace) -> MiniResult<RollupData> {
     let mut data = rollup_tasks(tx, &workspace.id, None)?;
     data.member_counts = tx
         .project_member_counts_for_workspace(&workspace.id)?
@@ -665,7 +593,7 @@ fn rollup_data(tx: &mut dyn Tx, workspace: &Workspace) -> MiniResult<RollupData>
 }
 
 fn project_summary(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project: &Project,
     data: &RollupData,
@@ -743,7 +671,7 @@ fn project_summary(
 }
 
 pub fn workspace_project_summaries(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     workspace_id: &str,
 ) -> MiniResult<Value> {
@@ -771,7 +699,7 @@ pub fn workspace_project_summaries(
     Ok(json!({"projects": summaries}))
 }
 
-fn rollup_data_for_project(tx: &mut dyn Tx, project: &Project) -> MiniResult<RollupData> {
+fn rollup_data_for_project(tx: &mut Tx<'_>, project: &Project) -> MiniResult<RollupData> {
     let mut data = rollup_tasks(tx, &project.workspace_id, Some(&project.id))?;
     data.member_counts = tx
         .project_member_counts_for_workspace(&project.workspace_id)?
@@ -789,7 +717,7 @@ fn rollup_data_for_project(tx: &mut dyn Tx, project: &Project) -> MiniResult<Rol
     Ok(data)
 }
 
-pub fn project_summary_by_id(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Value> {
+pub fn project_summary_by_id(tx: &mut Tx<'_>, user: &User, project_id: &str) -> MiniResult<Value> {
     let project = find_project(tx, project_id)?;
     perm::require(
         tx,

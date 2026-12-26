@@ -1,18 +1,31 @@
 // The Agent view's state, as the controller keeps it and the views read it: chats, runs, sessions, the Tasks view, the
 // memory sheet, the open bot's responsibilities. Types and pure helpers only (the controller re-exports them).
+import type { IdeasState } from "./controllerIdeas";
+import type { KeptAnswer } from "../core/kept-answers";
 import type { FollowUp, Queued, SessionState } from "../core/session";
 import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
-import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
-import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunOwnerView, RunSummary, SkillInfo, Thinking } from "../core/types";
+import type { Commit, MemoryContext, MemoryFile, MemoryItem, MemoryUndo } from "../core/memory";
+import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, ErrorClass, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunOwnerView, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
 import type { IssueView } from "../core/run-health-view";
 import type { DigestDropped } from "../core/background-digest";
 import type { NoModelReason } from "../core/background-model";
+import type { LookOutcome } from "../core/bot-look-run";
+import type { BotJob } from "../core/bot-jobs";
+import type { BotUpdate } from "../core/bot-updates";
+import type { Diagnosis, DiagnoseSends, InstructionPatch } from "../core/diagnose";
 import type { BackgroundModelView } from "./backgroundWords";
+import type { PanelShown } from "./work/panelActions";
+import type { Setup } from "../core/setups";
+import type { CheckSide, CheckVerdict, NoCheck } from "../core/chat-test";
+import type { BotMatch, BotProposal } from "../core/bot-offer";
+import type { TeamBotOffer } from "../core/team-bot-offer";
 import type { SkillDraft } from "../core/skillDraft";
+import type { SkillInput } from "../core/skillSteps";
+import type { UsageAdvice } from "../core/usage-advice";
 import type { BotRoutine, BotStatus } from "./bot";
 import { OWNER_TIMEOUT_MS } from "../core/resume";
 
@@ -40,6 +53,28 @@ export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBot
 /** Run health's Issues as last read. `unread` is set only when the first read of the book failed: the tab then shows no list text. */
 export interface HealthViewState { loading: boolean; on: boolean; issues: IssueView[]; unread?: true }
 
+/** One bot's updates and its last look, as this view read them. */
+export interface BotLookView {
+  updates: BotUpdate[];
+  /** The longer jobs it carries, those still going first (core/bot-jobs.ts). */
+  jobs?: BotJob[];
+  state?: { day: string; looks: number; usd: number; lastAt: number; last: LookOutcome; why?: NoModelReason };
+}
+/** A model a bot may look with, and the most each of its two calls can cost. */
+export interface LookModel { key: string; label: string; askUsd: number; runUsd: number }
+export interface BotLooksView {
+  byId: Record<string, BotLookView>;
+  models: LookModel[];
+  /** The model a new Start offers. */
+  suggested?: string;
+  /** The day's limit all background AI shares, and what is used of it (absent: it could not be read). */
+  capUsd: number;
+  usedUsd?: number;
+  /** The bots looking now because the person asked in this view. */
+  looking: string[];
+  loaded?: boolean;
+}
+
 /** What the Issues tab shows of the digest a background read would send. */
 export type BackgroundPreview =
   | { state: "ready"; text: string; approxTokens: number; dropped: DigestDropped }
@@ -63,6 +98,76 @@ export interface BackgroundViewState {
   failed?: "save";
 }
 
+/** A model "What went wrong?" would ask, with what one question costs at most (USD). */
+export interface DiagnoseModel { key: string; label: string; rates: string; usd: number }
+/** What is said beside the button after a try, or instead of one. */
+export type DiagnoseNote = "changed" | "price_changed" | "turned_off" | "cap_off" | "cap_twice" | "spend_unread" | "refused" | "failed" | "slow" | "stopped" | "unreadable" | "not_saved";
+/** The "What went wrong?" sheet (controllerDiagnose.ts). Kept in memory only. */
+export interface DiagnoseState {
+  runId: string;
+  title?: string;
+  convId?: string;
+  /** Set when the run is a bot's. */
+  bot?: { id: string; name: string };
+  phase: "loading" | "unavailable" | "ready" | "turning_on" | "asking" | "answered";
+  none?: "gone" | "unread" | "health_off" | "not_finished" | "not_shareable" | "not_eligible";
+  /** Exactly what a question sends. */
+  sends?: DiagnoseSends;
+  /** Background AI is on and the person has agreed to this model with its price. */
+  on: boolean;
+  model?: DiagnoseModel;
+  /** What to pick from while none is chosen, cheapest first. */
+  options: DiagnoseModel[];
+  problem?: NoModelReason;
+  capUsd: number;
+  /** Whether one question fits today: in the limit, only past it ("Run anyway"), not at all, the limit is $0, or the spend could not be read. */
+  room: "fits" | "over" | "none" | "off" | "unknown";
+  note?: DiagnoseNote;
+  /** With `failed`. */
+  error?: ErrorClass;
+  answer?: Diagnosis;
+  answeredBy?: string;
+  answeredUsd?: number;
+  /** A bot's suggested change, as the lines it changes. Absent when there is none that fits. */
+  change?: { before: string; after: string };
+  unfit?: "unfit" | "gone";
+  /** The steps the answer points at. */
+  looked?: { action?: string; failed: boolean }[];
+}
+
+/** One message run again on both settings (core/chat-test.ts). */
+export interface ModelCheckRow { itemId: string; text: string; now?: CheckSide; next?: CheckSide; verdict?: CheckVerdict; skipped?: string }
+/** The "Move to another model" sheet (controllerModelCheck.ts). `uses` are the other places on the old model, `also` the ticked ones. */
+export interface ModelCheckState {
+  convId?: string;
+  now: { model: string; effort: EffortLevel };
+  next: { model: string; effort: EffortLevel };
+  phase: "choose" | "checking" | "compared" | "switching";
+  rows: ModelCheckRow[];
+  uses?: { kind: "default" | "setup" | "bot"; id: string; name: string }[];
+  also: string[];
+  /** How many messages a check runs, and what it may cost. */
+  count?: number;
+  cost?: { usd: number; estimated: boolean };
+  /** Why this chat cannot be checked; `outside`: one of the two models is an outside agent. */
+  refused?: NoCheck;
+  outside?: boolean;
+  done?: number;
+  stopped?: boolean;
+  error?: string;
+}
+
+/**
+ * The card above the composer that asks for a skill's values before it starts. The message itself stays in the box, unsent:
+ * `how` is the choice it was sent with (steer or queue), kept for when the values are in.
+ */
+export interface SkillAsk {
+  convId?: string;
+  name: string;
+  inputs: SkillInput[];
+  how?: "queue" | "steer";
+}
+
 /**
  * The card above the composer that offers to save a task typed again and again as a skill (`Controller.acceptSkillOffer`).
  * `runIds` are the runs behind the offer, newest first. `draft` is there from `preview` on; `error` says why a save was
@@ -74,9 +179,18 @@ export interface SkillOfferUi {
   title: string;
   count: number;
   runIds: string[];
-  phase: "offer" | "drafting" | "preview" | "saving" | "saved";
+  phase: "offer" | "drafting" | "preview" | "saving" | "saved" | "meet" | "admitting";
   draft?: SkillDraft;
+  /** Written from this chat (`Controller.saveChatAsSkill`): its steps are open to read, and `leftOut` says what was kept out of them. */
+  fromChat?: boolean;
+  leftOut?: import("../core/skillFromChat").LeftOut[];
   error?: string;
+  /** A bot that could do this on its own, or one of theirs that already does (core/bot-offer.ts). It exists only once admitted. */
+  bot?: BotProposal | BotMatch;
+  /** A bot their team published that does this work: introduced in place of `bot`, which stays the way to have their own. Another person's text. */
+  team?: TeamBotOffer;
+  /** False: skills cannot be saved here, so only the bot is offered. */
+  canSkill?: boolean;
 }
 
 export interface AttachSource {
@@ -84,7 +198,11 @@ export interface AttachSource {
   label: string;
   icon: string;
   action: string;
+  /** The plain line shown under the row's name: what it will take, never an action id. */
+  hint: string;
   needsPath?: boolean;
+  /** Reads the PDF the Reader has open, with no path to give. */
+  openPdf?: boolean;
 }
 
 /**
@@ -171,7 +289,8 @@ export interface MemorySheetState {
   /** A refusal or an outcome worth saying ("Saved to this workspace instead"). */
   notice?: string;
   /** The last change that can be undone. */
-  undo?: { id: string; text: string };
+  /** `id`: a change in the notes' own log. `back`: what the notes said before, held here only and dropped when the sheet closes. */
+  undo?: { id?: string; text: string; back?: MemoryUndo };
   /** The same notes as a folder of files, as the agent reads them. */
   files: MemoryFile[];
   /** What changed and when, newest first. */
@@ -180,8 +299,14 @@ export interface MemorySheetState {
   tidying?: boolean;
   /** The note the sheet was opened at (a row from Notes' shelf): shown on its tab and brought into view. */
   focus?: string;
-  /** Which open request owns this automatic note selection. */
-  focusVisit?: number;
+  /** Whether the agent remembers in this workspace and in the open chat's project, as last read. Unset until read. */
+  here?: { workspace: boolean; project: boolean };
+  /** The switches could not be read. Memory counts as off until they can. */
+  hereFailed?: boolean;
+  /** The "Import" form (paste notes from another assistant) is showing in the sheet. */
+  importing?: boolean;
+  /** An import is running; the form is held and a second press does nothing. */
+  importBusy?: boolean;
 }
 
 /** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */
@@ -250,6 +375,8 @@ export interface TasksState {
   queued: QueuedTask[];
   days: DayUsage[];
   totals: { runs: number; input: number; output: number };
+  /** Where the last 7 days' tokens went and what would use fewer (core/usage-advice.ts); absent in a light week. */
+  advice?: UsageAdvice;
   /** Runs the person asked to pause that have not reached their next step yet: shown as "Pausing…", not "Paused" (H3). */
   pausing: string[];
 }
@@ -262,12 +389,69 @@ export interface SearchHit {
 
 export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
 /** Which chats the navigator lists. */
-export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread";
+/** `kept` lists the kept answers (core/kept-answers.ts) in place of chats. */
+export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread" | "kept";
 /** The inspector's tabs: the open run, the sub-agents it started, the plan, changed files, what is in the context, the open bot. */
 export type InspectorTab = "run" | "agents" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "issues" | "bot";
 /** A sub-agent picked out for the Agents tab: the run that started the family, and the piece opened in it. */
 export interface AgentFocus { runId: string; id?: string }
 /** Bot Studio's tabs. */
+/** The Skills sheet: `page` is the tab being viewed (set only when the Browser can list it), `trying` the skill being started. */
+export interface SkillsSheetState {
+  open: boolean;
+  loading: boolean;
+  page?: { id: string; title: string };
+  usePage: boolean;
+  trying?: string;
+  error?: string;
+  /** Whether the host would take a saved change (`skills.write` granted, a personal workspace); Edit shows only then. */
+  canEdit?: boolean;
+  /** The skill being changed: `origin` says where its Save writes (see `editOrigin`). */
+  edit?: SkillEditState;
+  /** A starter skill's copy being put back: asked first, then `working`. */
+  reset?: { name: string; phase: "confirm" | "working" };
+  /** One skill's words on screen, to read. `orders`: parts of them read like orders to an AI. */
+  read?: { id: string; name: string; skill?: import("../core/types").SkillBody; orders?: boolean; working?: boolean };
+  /** One of the person's own being removed: asked first, then `working`. */
+  remove?: { name: string; phase: "confirm" | "working" };
+  /** What Remove just took away, for Undo beside the notice. */
+  removed?: SkillDraft;
+  /** A skill being added from a file: read, then shown for review (`controllerSkillAdd.ts`). */
+  add?: SkillAddState;
+  /** The skill a file just added, listed first so it can be tried at once. */
+  added?: string;
+  /** What the last Save, Reset or Add did, in a line. */
+  notice?: string;
+}
+
+/** A skill read from a file and not saved yet. `clash` is a name of the person's own skill that Save would write over. */
+export interface SkillAddState {
+  /** `choose`: a package held several skills, and the person picks the one to read. */
+  phase: "reading" | "choose" | "preview" | "saving";
+  /** Every skill of that package, kept while one is read, so Back can show them again. */
+  choices?: import("../core/skillPackage").PackedSkill[];
+  draft?: SkillDraft;
+  /** Header lines the file had that Mini does not use. */
+  ignored?: string[];
+  /** Its folder, or its package (`packed`), held other files: only the instructions are taken. */
+  others?: boolean;
+  packed?: boolean;
+  clash?: string | undefined;
+  error?: string | undefined;
+}
+
+/** The editor of one skill in the Skills sheet: `loading` while its steps are read, `saving` while the host writes. */
+export interface SkillEditState {
+  name: string;
+  origin: import("../core/skills").EditOrigin;
+  phase: "loading" | "editing" | "saving";
+  description: string;
+  steps: string;
+  /** The most characters Save takes, for a skill that was already longer than one written here may be. */
+  max?: number;
+  error?: string;
+}
+
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs" | "memory";
 
 /** The composer's context review (Prompt 35, `controllerContextReview.ts`): what a run of the typed message would read. */
@@ -320,8 +504,10 @@ export interface UiState {
    * still on `to` with `items` items (no message sent, no other switch).
    */
   replayPeekBack?: { convId: string; from: string; fromLabel: string; to: string; toLabel: string; items: number; n: number };
-  /** AGT-22: the open chat's checkpoint picker is shown (its turns, "Rewind to here", "Add a checkpoint"). */
+  /** The list of the open chat's messages to go back to, and the points the person saved, is shown (ui/Checkpoints.tsx). */
   checkpointsOpen?: boolean;
+  /** Going back to before this message is being asked about (ui/GoBack.tsx); nothing has changed yet. */
+  goBack?: { convId: string; itemId: string; /** The saved point it was picked from. */ label?: string };
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
@@ -362,7 +548,9 @@ export interface UiState {
   research: boolean;
   attachments: ContextAttachment[];
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
-  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string };
+  /** When the person asked, from the palette or the key, to start or stop dictating (the message box acts on a fresh one only). */
+  dictateAsk?: number;
+  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string; /** Words Mini put there for the same command before: these take their place when nobody touched them. */ instead?: string; /** Handed over to be sent, but there was no model: it is held in the box and goes once there is one (NoModel.tsx). */ send?: boolean };
   /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
    *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
   takeBack?: { text: string; n: number; put?: string; tidy?: boolean };
@@ -390,6 +578,9 @@ export interface UiState {
   imageLoss?: number;
   recoveredDraftModel?: { original: string; chosen?: string };
   attaching?: string;
+  /** Tabs that could not be read for the message and are worth another try, with the error line that told it: "Try again"
+   *  shows only while `error` still holds that line, so a later, different error never offers a retry that is not its own. */
+  attachRetry?: { tabs: { id: string; title: string }[]; error: string };
   error?: string;
   /** A short result line ("Summarized 12 earlier messages."), cleared by the next send. */
   info?: string;
@@ -399,11 +590,29 @@ export interface UiState {
   effort: EffortLevel;
   skills: SkillInfo[];
   compacting: boolean;
-  /** A run reached its token budget and waits for the person. */
+  /** A run reached its token or cost budget and waits for the person. */
   budgetAsk?: BudgetQuestion;
   /** A task typed again and again may become a skill: the offer, its draft and its preview. Cleared by the next send. */
   skillOffer?: SkillOfferUi;
+  /** A skill run by name that asks for values before it starts (`{{client}}` in its text, core/skillSteps.ts). */
+  skillAsk?: SkillAsk;
   memory: MemorySheetState;
+  /** The Skills sheet (command bar "Browse skills", the Agent's ⌘K): the skills to try, and the page a Try would hand over. */
+  skillsSheet: SkillsSheetState;
+  /** What the Agent can do: the sheet, what fits today and what was put away (controllerIdeas.ts). */
+  ideas?: IdeasState;
+  /** The saved setups (core/setups.ts), the one the open chat has, and the sheet that lists them. */
+  setups: Setup[];
+  setup?: Setup;
+  /** The work panel of the chat on screen (work/panelActions.ts), when its setup says how to work. */
+  workPanel?: PanelShown;
+  /** The project folder picked for the new chat on screen; a chat that exists has its own (`Conversation.projectFolder`). */
+  projectFolder?: string;
+  setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string; /** Setups that apps bring, or why one cannot be used. */ offers?: { app: string; name: string; setup: Setup | { error: string } }[] };
+  /** The Your rules sheet is open (ui/Hooks.tsx). It reads its own lists. */
+  hooksOpen?: boolean;
+  /** Words brought into the box of Your rules from a message or a note; the sheet takes them when it opens. */
+  ruleDraft?: string;
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop
@@ -480,11 +689,13 @@ export interface UiState {
   stainCopiesAll?: Record<string, true>;
   /** Customs (labs): whether the shell tells this window a Room (or the hallway), which it does only while the lab is on. The run page's "It carries" panel shows only then. */
   customsLab?: boolean;
-  /** Live board (labs): what the person chose for the next message's run (the composer's "Draw this on a board" and the
+  /** Live board (labs): what the person chose for the next message's run (the "Chat | Canvas" switch and the
    *  board picker). Cleared once that message is sent. */
   boardChoice?: import("./boardModel").BoardChoice;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
+  /** How many workspaces the host lists, and how many projects the current workspace has, before the picker's filtering. Unset until loaded. */
+  contextCounts?: { workspaces: number; projects: number };
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
   ensemble: boolean;
   /** The open bot's lock and deletion claims, as last checked (the recovery banner reads them). */
@@ -495,6 +706,8 @@ export interface UiState {
   suggestionDismissed?: string[];
   // ---- v2: modes, navigation, the queue behind a run, templates, Bot Studio
   /** What the next message does: act, plan first, or review (the open chat's, or the setting for a new chat). */
+  /** "Plan before big jobs" as chosen for the new chat, before it has a chat to keep it. Another new chat starts without. */
+  newChatPlan?: boolean;
   interactionMode: InteractionMode;
   /** The open chat's task graph (Prompt 23, `Conversation.activeGraphId`), and whether this window is running it. */
   taskGraph?: TaskGraph;
@@ -510,6 +723,10 @@ export interface UiState {
   agentFocus?: AgentFocus;
   /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
   worktreeDialog?: boolean;
+  /** The "Import or export chats" window is open. */
+  importChats?: boolean;
+  /** The export it was opened with, from Mini's "Bring something in". */
+  broughtChats?: import("@mini/bring/drop").BroughtFile[];
   /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */
   branchCompare?: boolean;
   studioOpen: boolean;
@@ -522,6 +739,12 @@ export interface UiState {
   queuedMessages: Record<string, QueuedMessage[]>;
   /** Prompt templates: the person's saved ones first, then the built-in ones. */
   templates: PromptTemplate[];
+  /** The answers the person kept, newest first (core/kept-answers.ts). Absent until read. */
+  keptAnswers?: KeptAnswer[];
+  /** A kept answer the thread is to scroll to once its chat is on screen. */
+  keptOpen?: { chat: string; item: string };
+  /** What was just removed, with the way to put it back (UndoNote.tsx). */
+  undoNote?: { id: number; text: string; /** May answer with what to say after it. */ undo: () => Promise<string | void> };
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
   /** Why the last read of `deadLetters` failed, so a list that could not be read is not shown as an empty one. */
@@ -542,6 +765,14 @@ export interface UiState {
   health?: HealthViewState;
   /** The Background AI block of the Issues tab, as last read. Absent until the tab first asks. */
   background?: BackgroundViewState;
+  /** What the bots brought and when they looked (controllerLooks.ts); absent until it is first read. */
+  botLooks?: BotLooksView;
+  /** The "Move to another model" sheet, while it is open. */
+  modelCheck?: ModelCheckState;
+  /** The "What went wrong?" sheet, while it is open. */
+  diagnose?: DiagnoseState;
+  /** A suggested change to a bot's instructions on its way into Bot Studio's unsaved draft (bots/SuggestedFix.tsx takes it). */
+  studioFix?: InstructionPatch & { botId: string };
   /**
    * Dead letters an older version kept and not yet imported, over the whole workspace (every bot), counted on their own:
    * `deadLetters` is capped and may be one bot's, so it cannot say whether there is anything to import.

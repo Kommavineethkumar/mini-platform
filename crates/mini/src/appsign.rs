@@ -124,6 +124,16 @@ pub fn sign_package(package: Vec<u8>, key_id: &str, key: &SigningKey) -> Result<
     Ok(Signed { bytes, id: parsed.manifest.id.clone(), version: parsed.manifest.version.clone(), content_digest: content.digest })
 }
 
+pub fn read_key(key_path: &std::path::Path) -> Result<SigningKey> {
+    // Only the path is ever named in a message: the file's text and the key stay out of every line this prints.
+    let mut raw = std::fs::read(key_path).map_err(|e| anyhow!("cannot read the key file {}: {}", key_path.display(), e.kind()))?;
+    // A file that is not text is no PEM: the same refusal, with no copy of its bytes made.
+    let key = signing_key(std::str::from_utf8(&raw).unwrap_or_default());
+    wipe(&mut raw);
+    let key = key.with_context(|| format!("{} cannot be used to sign", key_path.display()))?;
+    Ok(key)
+}
+
 const USAGE: &str = "usage: mini app sign <file.minipkg> --key FILE [--key-id ID] [--out FILE]";
 
 pub fn run(mut p: lexopt::Parser) -> Result<()> {
@@ -142,18 +152,17 @@ pub fn run(mut p: lexopt::Parser) -> Result<()> {
     }
     let file = file.ok_or_else(|| anyhow!("missing <file.minipkg>\n\n{USAGE}"))?;
     let key_path = key_path.ok_or_else(|| anyhow!("missing --key FILE: the Ed25519 private key to sign with, in PEM form\n\n{USAGE}"))?;
-    // Only the path is ever named in a message: the file's text and the key stay out of every line this prints.
-    let mut raw = std::fs::read(&key_path).map_err(|e| anyhow!("cannot read the key file {}: {}", key_path.display(), e.kind()))?;
-    // A file that is not text is no PEM: the same refusal, with no copy of its bytes made.
-    let key = signing_key(std::str::from_utf8(&raw).unwrap_or_default());
-    wipe(&mut raw);
-    let key = key.with_context(|| format!("{} cannot be used to sign", key_path.display()))?;
+    let key = read_key(&key_path)?;
     let key_id = key_id.unwrap_or_else(|| default_key_id(&key));
     let package = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
+    if out.is_none() && mini_host::apps::release_signature::inspect_package_content(package.clone())
+        .is_ok_and(|content| content.detached.is_some()) {
+        bail!("This package is already signed. Choose a new --out file.");
+    }
     let signed = sign_package(package, &key_id, &key).with_context(|| format!("{} was not signed", file.display()))?;
-    let path = out.unwrap_or_else(|| file.clone());
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    std::fs::write(&tmp, &signed.bytes).and_then(|_| std::fs::rename(&tmp, &path)).with_context(|| format!("cannot write {}", path.display()))?;
+    let in_place = out.is_none();
+    let path = out.unwrap_or(file);
+    crate::appdev::write_package(&path, &signed.bytes, in_place)?;
     println!(
         "Signed {} {} with key {key_id}\npublic key {}\ncontent sha256 {}\n-> {}",
         signed.id,

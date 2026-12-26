@@ -105,13 +105,14 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `iconLayers?` | `string[]` | Layered icon: 1 to 12 `.svg` files inside the package, back to front, for example `["icon/1-back.svg", "icon/2-body.svg"]`. |
 | `category?` | `string` | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin`, `other`. |
 | `audience?` | `"any" \| "person"` |  |
-| `entry` | `{ ui?: string; worker?: string; }` | Package paths of the UI entry and the worker. |
+| `entry` | `{ ui?: string; worker?: string; widgetWorker?: string; }` | Package paths of the UI entry and the worker. `widgetWorker` is a second, small worker with only the actions the app's own widgets read (developer/widgets.md, "Budgets"). |
 | `views` | `ViewDef[]` | The screens of the app; the first is the main view. |
 | `actions` | `ActionDef[]` | The typed functions the app offers. |
 | `capabilities` | `CapabilityRequest[]` | What the app needs, each with a reason. |
 | `settings?` | `SettingDef[]` | Per-person options. |
 | `roles?` | `string[]` | `desktop`, `server`. Recorded; not enforced yet. |
 | `needsComputer?` | `boolean` | The app needs a computer: a large screen and a keyboard. Leave it out (or `false`) unless the app plainly cannot work on a small screen. With the shell at phone widths (`labs.phoneshell`) on, its panes are left out of stepping there, with a line saying why and that a wider window shows them; at other widths, or with the lab off, it changes nothing. CONTRACT § 2. |
+| `requires?` | `string[]` | The app's own capabilities it cannot do its job without, for example `["host.pty"]` for a terminal. Each one is also listed in `capabilities`. It grants nothing: the Library says before an install that this computer lacks one. List only what the app has no fallback for; use `missingHere(ids, await mini.capabilities())` for the rest. An older Mini refuses a package with a field it does not know, so set `minHost` too. CONTRACT § 2 "Requires". |
 | `minHost?` | `string` | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. |
 | `maxHost?` | `string` | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. |
 | `dataVersion?` | `number` | The shape of the app's `storage.kv` data this version reads, a whole number (default 0). Raising it makes the host call the worker's `migrateData` export with `{ from, to }` once per workspace before the new version opens; needs `entry.worker`. The data is shared by every place the app is installed, so it is migrated once per app. A version with a lower number than the data is in is refused, and an older install elsewhere does not open until updated. See developer/manifest.md § Moving your data to a new shape. |
@@ -125,14 +126,17 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `retention?` | `RetentionDecl[]` | How long the app's own `storage.kv` data may be kept, per data class (CONTRACT § 2 "Retention"). |
 | `kind?` | `AppKind` | Optional declared kind. The kind is derived from the rest of the manifest (`deriveKind`); a kind that disagrees is an install error. Old hosts ignore it. |
 | `extends?` | `Extends[]` | Plugins and packs: the host app extension points this package attaches to. |
-| `contributes?` | `Record<string, unknown>` | Plugins: what the package adds to each extension point, keyed by point id (validated against the point by AK2). |
+| `extensionPoints?` | `ExtensionPoint[]` | Apps: where add-ons may add something (`./extensionPoints`). An add-on names one of these points in its own `extends`. |
+| `contributes?` | `Record<string, unknown>` | Plugins: what the package adds to each extension point, keyed by point id. The shell checks it against the point. |
 | `webExtension?` | `Record<string, unknown>` | Extensions: the WebExtension that runs inside a browser engine (shape settled by AK12). |
 | `pack?` | `PackBlock` | Packs: `{type, engine \| languagePack \| theme}`. A pack never has `entry.worker`. |
 | `background?` | `BackgroundBlock` | Services and background work: triggers, budgets, consent (AK11; `./background`). |
 | `surfaces?` | `SurfaceDef[]` | Where the app shows up (status line, settings page, ...) and what each place may use (AK7; `./surfaces`). |
 | `topbar?` | `TopbarBlock` | Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). |
+| `launcher?` | `LauncherBlock` | Commands this package adds to the launcher (CONTRACT § 2 "Launcher commands"; `./launcher`). |
 | `intro?` | `IntroBlock` | A short note shown once to each person the first time they open this version (Labs: First look; plain text only). |
-| `engine?` | `Record<string, unknown>` | Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
+| `devKeys?` | `string[]` | Public Ed25519 keys allowed to patch this install, or ["*"] for everyone. |
+| `engine?` | `EngineBlock` | Engine packs, the older way: the engine block at the top level (CONTRACT § 3.6). New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
 <!-- sdk:end -->
 
 | Field | Required | Rules |
@@ -146,7 +150,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `icon` | no | Path of an SVG inside the package, normally `icon.svg`: a 16-pixel grid, `stroke="currentColor"`, no fills |
 | `iconLayers` | no | 1 to 12 paths of SVG layers inside the package, back to front; the host serves layer n at `/api/v1/apps/{id}/icon/{n}`. See [App icons](app-icons.md) |
 | `category` | no | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin` or `other` (default `other`) |
-| `entry` | apps, services, plugins | `{ui?, worker?}`: package paths such as `ui/index.html` and `worker.js`. Views need `entry.ui`; worker actions need `entry.worker`. Packs and extensions leave it out (a pack must not have a worker) |
+| `entry` | apps, services, plugins | `{ui?, worker?, widgetWorker?}`: package paths such as `ui/index.html` and `worker.js`. `widgetWorker` (**New**, optional) is a second, small worker for what the app's own widgets read: see [widgets](widgets.md). Views need `entry.ui`; worker actions need `entry.worker`. Packs and extensions leave it out (a pack must not have a worker) |
 | `roles` | no | Where the app can run: `desktop`, `server`. Default `["desktop"]`. Recorded today; the host does not refuse on it yet |
 | `minHost` | no | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install and the update: "Name (id) needs Mini X or newer…". |
 | `maxHost` | no | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install and the update: "Name (id) works with Mini X or older…". Plain versions, not ranges; a value that is not a version, or a `minHost` above the `maxHost`, is a manifest error. Pre-release versions sort below their release and build metadata is ignored. |
@@ -257,6 +261,7 @@ the installed copy stays and the history says why.
 | `timeoutMs?` | `number` | Per-call timeout for worker handlers (default 30000, at most 600000). |
 | `view?` | `string` | The view that answers a `handler: "ui"` action (a view id; CONTRACT § 5). The shell asks that view's frame first. |
 | `reads?` | `"sealed"` | `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). |
+| `asks?` | `"every-time"` | `"every-time"`: the person is asked before every single run Mini's Agent starts, whatever a rule, a mode or an earlier yes says, and only from a chat they are in. Outside agents, other apps and runs with nobody there are refused. The worker's `describeCall` handler says what the run will do (CONTRACT § 4.2). |
 | `card?` | `ActionCardHint` | Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. |
 | `preview?` | `ActionPreviewText` | What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed (never by running the app). Optional; invalid ones are ignored. See `./actionPreview` and CONTRACT § 3 "Action previews". |
 <!-- sdk:end -->
@@ -272,7 +277,7 @@ the installed copy stays and the history says why.
 <!-- sdk:begin type:CapabilityRequest -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write"` | One of the capability ids. |
+| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher" \| "web.pdf" \| "net.listen"` | One of the capability ids. |
 | `reason?` | `string` | Plain words for the install review. |
 <!-- sdk:end -->
 
@@ -284,7 +289,7 @@ the installed copy stays and the history says why.
 | `host.fs` | `roots`: folders (`${workspace}`, `${home}`, `~`, absolute paths); `mode`: `"r"` (default) or `"rw"` | Install review |
 | `host.pty` | none | Install review |
 | `host.process` | `commands`: exact command names allowed | Install review |
-| `net.fetch` | `hosts`: `example.com`, `*.example.com`, `127.0.0.1` | Install review |
+| `net.fetch` | `hosts`: `example.com`, `*.example.com`, `127.0.0.1`; `askLocal`: `true` asks the person about other addresses on their own network | Install review |
 | `host.webview` | none (desktop only) | Install review |
 | `host.service` | `commands`: names on `PATH`, absolute paths or `${dataDir}/...` | Install review |
 | `vault` | none | Install review, then a request on every use |
@@ -294,6 +299,8 @@ the installed copy stays and the history says why.
 | `schedule` | none | Install review (the label reads "Run its own actions on a schedule while Mini is open") |
 | `shell.sidebar` | none | Automatically once declared |
 | `shell.views` | none | Install review: lets the app open other apps' views |
+| `shell.launcher` | none | Install review: lets the app read and change the person's launcher |
+| `shell.settings` | none | First-party apps |
 | `activity.read` | none | Install review |
 | `device.microphone` | none | Install review |
 | `portal.api` | none | First-party Portal and Team board apps, or by admin rule |
@@ -310,22 +317,27 @@ Settings are per-person options that Mini shows in the app's settings page and t
 | Field | Type | Notes |
 | --- | --- | --- |
 | `key` | `string` | Setting key. |
-| `type` | `"string" \| "number" \| "boolean" \| "enum" \| "secret"` | `string`, `number`, `boolean`, `enum` or `secret`. |
+| `type` | `"string" \| "number" \| "boolean" \| "enum" \| "secret" \| "json"` | `string`, `number`, `boolean`, `enum`, `secret` or `json`. |
 | `title` | `string` | Label in the settings page. |
 | `description?` | `string` | Help text. |
 | `options?` | `string[]` | Enum choices. |
 | `default?` | `unknown` | Used until the person changes it. |
+| `min?` | `number` | Lowest value of a `number`, itself allowed. |
+| `max?` | `number` | Highest value of a `number`, itself allowed. |
 <!-- sdk:end -->
 
 | `type` | Value | Notes |
 | --- | --- | --- |
 | `string` | text | |
-| `number` | number | |
+| `number` | number | `min` and `max` are optional, and each is itself allowed. A `default` outside them is refused at install |
 | `boolean` | true or false | |
 | `enum` | one of `options` | `options` is a list of strings |
+| `json` | any JSON value | For a small structure no other type fits, like a list of templates. 64 KB of JSON text at most. The person edits it as JSON text, so prefer a few plain settings where you can |
 | `secret` | text | Read back to views as `{set: true}`; workers read the real value from `ctx.settings` |
 
-A value of the wrong type, or a key you did not declare, is refused. See [Storage and settings](storage-and-settings.md).
+A value of the wrong type, a number outside its range, a `json` value over 64 KB, or a key you did not declare, is refused. See [Storage and settings](storage-and-settings.md).
+
+The box for a `json` setting and the range beside a number (`2 to 60`) show once the person turns on "JSON and number ranges in app settings" in Settings › Advanced › Labs. The host checks both either way. A Mini from before these existed installs the app too, but does not check a number's range or the size of a `json` value, so keep reading settings carefully.
 
 ## orgSettings
 
@@ -335,7 +347,7 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 | Field | Type | Notes |
 | --- | --- | --- |
 | `key` | `string` | Setting key. |
-| `type` | `"string" \| "number" \| "boolean" \| "enum" \| "text" \| "integer" \| "json"` | `string`, `text`, `number`, `integer`, `boolean`, `enum` or `json`. |
+| `type` | `"string" \| "number" \| "boolean" \| "enum" \| "json" \| "text" \| "integer"` | `string`, `text`, `number`, `integer`, `boolean`, `enum` or `json`. |
 | `title` | `string` | Label in the Portal. |
 | `description?` | `string` | Help text. |
 | `options?` | `(string \| { value: string; label?: string; })[]` | Enum choices: strings or `{value, label}`. |
@@ -381,12 +393,14 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 | `detail?` | `WidgetDetail` | Or a view of the app to open on a click. |
 | `source?` | `WidgetSource` | Where the data comes from when it is not simply `action`: one of your actions, another app's action, a key of your storage, or a URL on a host you declared. Exactly one of `action` and `source` gives the data. |
 | `needs?` | `string[]` | Capabilities the widget's runs may use: fewer than the app has, never more. |
+| `options?` | `WidgetOption[]` | What a person may choose about it where they put it ("Choose what it shows…"): at most 4. The answers are the `input` of its runs. |
 <!-- sdk:end -->
 
 - `action` must be an action of this app with `sideEffect: "none"`.
 - `sizes` are grid cells: `s` is 1x1, `m` 2x1, `l` 2x2, `xl` 4x2.
 - `refreshSec` is at least 30; the Dashboard also refreshes on focus and on demand.
 - `input` is a JSON Schema for per-instance settings; the Dashboard shows a small form for it and passes the values as the action's input.
+- `options` is what a person may choose about the widget where they put it (which note, how many days): see [Let people choose what it shows](widgets.md#let-people-choose-what-it-shows).
 - `placements` (`topbar`, `sidebar`, `dashboard`; default `dashboard`), `preview`, `detail` or `detailAction`, `source` and `needs` are explained in [Widgets: where they go and what they cost](widgets.md).
 
 ## topbar and widget privacy
@@ -395,9 +409,13 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 
 `topbar.activities` (AK18) declares up to 8 alerts that Mini starts from a trigger (your app's own event, one of its schedules, or an allowed host event) under the person's consent, Do Not Disturb, mute and rate limits. The guide is [Alerts in the top bar](activities.md).
 
+## launcher
+
+**New** (CONTRACT § 2 "Launcher commands", § 5 "Launcher screens"; the guide is [Commands and screens in the launcher](launcher.md)). `launcher.commands` adds up to 20 rows to Mini's launcher. Each runs one of your actions (`mode: "run"`), opens one of your views (`"open"`), or asks one of your actions for a list or a detail that Mini draws in the launcher (`"screen"`).
+
 ## intro (Labs: First look)
 
-**Labs, off by default.** An app can introduce itself, or what changed, with a short note that each person sees once, the first time they open each new version: a small blue card over the app's pane with a badge, a bold title, one line of text and **Got it**. People see it only with **Labs › First look** turned on (Builder's `labsFirstLook` setting, also in Settings › Labs); with it off nothing is drawn and the field is ignored.
+**Labs, off by default.** An app can introduce itself, or what changed, with a short note that each person sees once, the first time they open each new version: a small blue card over the app's pane with a badge, a bold title, one line of text and **Got it**. People see it only with **Labs › First look** turned on (Builder's `labsFirstLook` setting, also in Settings › Advanced › Labs); with it off nothing is drawn and the field is ignored.
 
 ```json
 "intro": {
@@ -462,6 +480,7 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 | `action?` | `string` | Run this own action headless; `data` is its input (renamed by `map`). |
 | `view?` | `string` | Or open this own view with `params: {intent, data}`. |
 | `map?` | `Record<string, unknown>` | Input key → "$.path" into data, a template "{$.title}\n{$.url}", or a literal. |
+| `result?` | `{ view: string; params?: Record<string, unknown>; }` | Only with action: which own view shows what the action made. `params` values are "$.path" or templates into the action's OUTPUT. After a send the shell then offers "Open". |
 | `schemes?` | `string[]` | Only for data with a url: the URL schemes taken (["file"]). Empty: any. |
 | `types?` | `string[]` |  |
 | `extensions?` | `string[]` |  |
@@ -474,7 +493,7 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 ]
 ```
 
-Each intent points at exactly one of your own **actions** (run headless; the intent data is the action's input, reshaped with `map`) or your own **views** (opened with `params: {intent, data}`). Delivery goes through the dispatcher **as the sending app**, so your rules and approvals apply. The standard intents and their data are in [Integrating with Mini](integrating.md#intents-send-to).
+Each intent points at exactly one of your own **actions** (run headless; the intent data is the action's input, reshaped with `map`) or your own **views** (opened with `params: {intent, data}`). Delivery goes through the dispatcher **as the sending app**, so your rules and approvals apply. With an action, `result` names the view that shows what it made (`{"view": "main", "params": {"noteId": "$.id"}}`, read from the action's output), so Mini can offer **Open** after the send. The standard intents and their data are in [Integrating with Mini](integrating.md#intents-send-to).
 
 ## skills
 

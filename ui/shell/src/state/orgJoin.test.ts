@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogEntry } from "@mini/types";
 import {
-  choiceOf, inviteCard, joinedLine, parseTemplateEvent, readOffered, resultFor, sameWorkspace, sidebarSummary, suggestedApps, templateLine, withOffered,
+  appIdName, choiceOf, inviteCard, joinedLine, parseTemplateEvent, readOffered, resultFor, sameWorkspace, sidebarSummary, suggestedApps, templateLine, withOffered,
   type SuggestableEntry,
 } from "./orgJoin";
 import { kitVersionText, nextKitVersion, type KitSummary } from "./kitActions";
@@ -14,7 +14,7 @@ const entry = (packageId: string, name: string, extra: Partial<SuggestableEntry>
   packageId, name, version: "1.0.0", publisher: "Acme", description: `${name} app`, category: "tools", scopeKind: "org",
   availability: "available", installed: false, updateAvailable: false, source: "portal:acct_1", ...extra,
 } as CatalogEntry & { suggested?: boolean });
-const names: Record<string, string> = { "dev.mini.agent": "Agent", "dev.mini.teamboard": "Team board", "dev.mini.notes": "Notes" };
+const names: Record<string, string> = { "dev.mini.agent": "Agent", "dev.mini.teamboard": "Board", "dev.mini.notes": "Notes" };
 const nameOf = (id: string) => names[id] ?? id;
 
 describe("invite card (ACC-03)", () => {
@@ -59,7 +59,7 @@ describe("what joining did (ACC-03, ACC-06)", () => {
   });
   it("reports recorded installs and distinguishes silence from a zero-install report", () => {
     const r = { workspace: "w", installed: ["dev.mini.agent", "dev.mini.teamboard"], suggested: [], at: 1 };
-    expect(templateLine(r, nameOf, false)).toBe("Your organisation's template installed Agent and Team board.");
+    expect(templateLine(r, nameOf, false)).toBe("Your organisation's template installed Agent and Board.");
     expect(templateLine({ ...r, installed: [] }, nameOf, false)).toBe("The template reported no new app installs.");
     expect(templateLine(undefined, nameOf, true)).toMatch(/Applying/);
     expect(templateLine(undefined, nameOf, false)).toBe("Mini has not received the template's install report.");
@@ -67,7 +67,7 @@ describe("what joining did (ACC-03, ACC-06)", () => {
 });
 
 describe("suggested apps (ACC-04, ACC-06)", () => {
-  it("offers the suggested apps not on this Mac, once each, by name", () => {
+  it("offers the suggested apps not on this computer, once each, by name", () => {
     const cat = [
       entry("dev.mini.terminal", "Terminal", { suggested: true }),
       entry("dev.mini.notes", "Notes", { suggested: true }),
@@ -85,7 +85,7 @@ describe("suggested apps (ACC-04, ACC-06)", () => {
     expect(choiceOf({ "dev.mini.notes": "added" }, "dev.mini.notes")).toBe("added");
   });
   it("counts what the sidebar gained: the template's installs and the apps added", () => {
-    expect(sidebarSummary(["dev.mini.agent", "dev.mini.teamboard"], ["dev.mini.notes"], nameOf)).toBe("Sidebar updated: 3 apps added (Agent, Team board and Notes).");
+    expect(sidebarSummary(["dev.mini.agent", "dev.mini.teamboard"], ["dev.mini.notes"], nameOf)).toBe("Sidebar updated: 3 apps added (Agent, Board and Notes).");
     expect(sidebarSummary([], ["dev.mini.notes"], nameOf)).toBe("Sidebar updated: 1 app added (Notes).");
     expect(sidebarSummary(["dev.mini.agent"], ["dev.mini.agent"], nameOf)).toBe("Sidebar updated: 1 app added (Agent).");
     expect(sidebarSummary([], [], nameOf)).toBe("Sidebar: no additions reported.");
@@ -116,4 +116,10 @@ describe("team kit version (ACC-11)", () => {
     expect(kitVersionText(undefined, true).value).toBe("Assigned by Portal");
     expect(kitVersionText(undefined, false).value).toBe("Reading…");
   });
+});
+
+it("names an app before its real name is read, never by its id", () => {
+  expect(appIdName("dev.mini.teamboard")).toBe("Board");
+  expect(appIdName("dev.mini.notes")).toBe("Notes");
+  expect(appIdName("dev.acme.time-sheet")).toBe("Time sheet");
 });

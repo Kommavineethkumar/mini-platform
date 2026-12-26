@@ -11,6 +11,7 @@
 //
 // This file imports nothing from the store or the kit (the store imports it, and the store's tests run without a DOM):
 // everything here is a pure function or a small bridge.
+import { postWindowOp } from "./windowOps";
 
 /** The largest `params` (JSON text) that travels in a new window's address. The desktop enforces the same limit. */
 export const MAX_PARAMS_JSON = 6000;
@@ -52,20 +53,23 @@ export type WindowMode =
   | { kind: "palette" }
   | { kind: "menubar" }
   | { kind: "island" }
-  | { kind: "runtime"; seed?: { appId: string; viewId: string }; runtimeId?: string };
+  /** A live card in a window of its own (Labs, `labs.sitecards`; pages/livecard). */
+  | { kind: "livecard" }
+  | { kind: "runtime"; seed?: { appId: string; viewId: string }; runtimeId?: string; /** Fledge (Labs): a satellite's one app, alone in its own window (`&standalone=1`, docs/design/fledge.md). */ standalone?: true };
 export function parseWindowMode(search: string): WindowMode {
   let q: URLSearchParams;
   try { q = new URLSearchParams(search); } catch { return { kind: "main" }; }
   if (q.get("palette") === "1") return { kind: "palette" };
   if (q.get("menubar") === "1") return { kind: "menubar" };
   if (q.get("island") === "1") return { kind: "island" };
+  if (q.get("livecard") === "1") return { kind: "livecard" };
   const rt = q.get("runtime");
   const runtimeId = rt && /^rt_[a-z0-9]{10}$/.test(rt) ? rt : undefined;
   const p = q.get("pop");
   if (p) {
     let appId = "", viewId = "";
     try { [appId = "", viewId = ""] = p.split("/").map(decodeURIComponent); } catch { /* a broken escape: not a seed */ }
-    if (appId && viewId) return { kind: "runtime", seed: { appId, viewId }, ...(runtimeId ? { runtimeId } : {}) };
+    if (appId && viewId) return { kind: "runtime", seed: { appId, viewId }, ...(runtimeId ? { runtimeId } : {}), ...(q.get("standalone") === "1" ? { standalone: true as const } : {}) };
   }
   return runtimeId ? { kind: "runtime", runtimeId } : { kind: "main" };
 }
@@ -518,8 +522,13 @@ export function requestWindows() { postDesktop({ type: "windows" }); }
 
 /** Close this window (and so its view). */
 export function closeThisWindow() {
-  if (isDesktop()) postDesktop({ type: "window", op: "close" });
-  else window.close();
+  // Mini's desktop, or a Fledge standalone window's satellite (state/windowOps.ts); a browser popup closes itself.
+  if (!postWindowOp("close")) window.close();
+}
+
+/** Whether this is Mini's own window on Linux, where the desktop draws a title bar with the window's title in it. */
+export function onLinuxDesktop(): boolean {
+  return isDesktop() && (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "linux";
 }
 
 /** Tell the desktop the window's title (the native title bar and the Window menu follow it). */

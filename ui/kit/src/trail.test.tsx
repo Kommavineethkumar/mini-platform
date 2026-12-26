@@ -99,6 +99,29 @@ describe("Trail", () => {
     expect(items[1]?.querySelector("button")).toBeNull();
   });
 
+  it("the last chip is a button only when it opens a panel about where the work is now, and says whether that is open", () => {
+    const press = vi.fn();
+    const el = mount(<Trail stops={[{ app: "Canvas", title: "Launch board", onOpen: () => {} }]}
+      here={{ app: "Builder", title: "Tally", open: { label: "Where Tally is", expanded: false, onPress: press } }} />);
+    const chip = el.querySelector<HTMLButtonElement>("li:last-child button.mini-trail-chip");
+    expect(chip?.getAttribute("aria-label")).toBe("Where Tally is");
+    expect(chip?.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(chip?.getAttribute("aria-expanded")).toBe("false");
+    expect(chip?.hasAttribute("data-here")).toBe(true);
+    expect(chip?.closest("li")?.getAttribute("aria-current")).toBe("location");
+    act(() => chip?.click());
+    expect(press).toHaveBeenCalledWith(chip);
+    // The arrow keys reach it like the other chips.
+    const first = el.querySelector<HTMLButtonElement>("li:first-child button");
+    first?.focus();
+    act(() => { first?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
+    expect(document.activeElement).toBe(chip);
+    // Without `open` it stays plain words.
+    act(() => render(null, el)); el.remove();
+    const plain = mount(<Trail stops={[]} here={{ app: "Builder", title: "Tally" }} />);
+    expect(plain.querySelector("button")).toBeNull();
+  });
+
   it("says a repeated name once, and moves between chips with the arrow keys", () => {
     expect(trailWords([{ app: "Creative", title: "Spring launch" }, { app: "Canvas", title: "spring launch" }])).toEqual([{ app: "Creative", title: "Spring launch" }, { app: "Canvas", title: null }]);
     const el = mount(<Trail stops={[{ app: "Creative", title: "A", onOpen: () => {} }, { app: "Canvas", title: "B", onOpen: () => {} }]} here={{ app: "Builder", title: "B" }} />);

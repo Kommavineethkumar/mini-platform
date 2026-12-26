@@ -6,7 +6,7 @@
 // if that needs an approval. Nothing on a card approves anything. The pure part is ../runcard.ts.
 //
 // This is the Companion's web version of the card; the native Live Activity and ongoing notification need a native host.
-import { useLayoutEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { RemoteCommandResult } from "../protocol";
 import {
@@ -28,9 +28,9 @@ export interface RunCardsProps {
 export function RunCards({ digest, online, send, haptic, newId = newCmdId }: RunCardsProps) {
   if (!digest || digest.runs.length === 0) return null;
   return (
-    <section class="rc" aria-label="Agent runs on your Mac">
+    <section class="rc" aria-label="Agent runs on your computer">
       {digest.runs.map((c) => (
-        <Card key={c.id} card={c} online={online} haptic={haptic} last={digest.last} newId={newId}
+        <Card key={c.id} card={c} online={online} haptic={haptic} last={digest.last?.run === c.id ? digest.last : null} newId={newId}
           send={(kind, cmd, chip) => send({ runcard: 1, kind, run: c.id, cmd, ...(chip ? { chip } : {}) })} />
       ))}
     </section>
@@ -44,47 +44,32 @@ function Card({ card, online, haptic, last, newId, send }: {
   send(kind: RunCardWire["kind"], cmd: string, chip?: ChipId): Promise<RemoteCommandResult>;
 }) {
   const [panel, setPanel] = useState<Panel>("none");
-  // Both transport replies and the Mac's digest belong to the newest press from this phone.
-  const [feedback, setFeedback] = useState<{ cmd: string; note: string; answer: RunCardDigest["last"] }>({ cmd: "", note: "", answer: null });
+  const [note, setNote] = useState("");
+  // This card's newest press from this phone: the Mac's answer shows only for it.
+  const [mine, setMine] = useState("");
   const pct = percent(card);
   const stopping = card.state === "stopping";
-  const visiblePanel = stopping || (panel === "steer" && !card.steer) ? "none" : panel;
-  // A host update can invalidate the open panel. If controls return, require a fresh press.
-  useLayoutEffect(() => {
-    if (visiblePanel !== panel) setPanel(visiblePanel);
-  }, [panel, visiblePanel]);
   const go = (kind: RunCardWire["kind"], chip?: ChipId) => {
-    if (!online || stopping || (kind === "steer" && !card.steer)) return;
+    if (!online) return;
     haptic?.();
     setPanel("none");
+    setNote(kind === "stop" ? "Asking your computer to stop the run…" : "Sending to your computer…");
     const cmd = newId();
-    setFeedback({ cmd, note: kind === "stop" ? "Asking the Mac to stop the run…" : "Sending to the Mac…", answer: null });
-    const settle = (note: string) => setFeedback((current) => current.cmd === cmd ? { ...current, note } : current);
+    setMine(cmd);
     void send(kind, cmd, chip).then(
-      (r) => settle(r.ok ? "" : r.error?.message ?? "The Mac did not take that."),
-      () => settle("The Mac did not take that. Try again."),
+      (r) => setNote(r.ok ? "" : r.error?.message ?? "Your computer did not take that."),
+      () => setNote("Your computer did not take that. Try again."),
     );
   };
-  const open = (p: Panel) => { haptic?.(); setFeedback((current) => ({ ...current, note: "" })); setPanel(p); };
-  const observed = feedback.cmd && last?.run === card.id && last.cmd === feedback.cmd ? last : null;
-  const mayRemember = !!last && !card.private;
-  // The host digest carries one global answer. A reply for another press must not blank the answer this card saw.
-  useLayoutEffect(() => {
-    if (!mayRemember) {
-      setFeedback((current) => current.answer ? { ...current, answer: null } : current);
-    } else if (observed) {
-      setFeedback((current) => current.cmd !== observed.cmd || (current.answer?.state === observed.state && current.answer.say === observed.say)
-        ? current : { ...current, answer: observed });
-    }
-  }, [mayRemember, observed]);
-  const answer = observed ?? (mayRemember ? feedback.answer : null);
-  const said = answer ? lastLine(answer) : feedback.note;
+  const open = (p: Panel) => { haptic?.(); setNote(""); setPanel(p); };
+  const answer = last && mine && last.cmd === mine ? last : null;
+  const said = answer ? lastLine(answer) : note;
   return (
     <article class={`deck-sec rc-card st-${card.state}`} aria-label={`Agent run: ${card.title || headline(card)}`}>
       <div class="rc-head">
         <Icon name="agent" size={14} />
         <span class="rc-where">{card.where ? `Agent · ${card.where}` : "Agent"}</span>
-        <span class="rc-pct num">{pct} %</span>
+        <span class="rc-pct num">{pct}%</span>
       </div>
       <strong class="rc-title">{headline(card)}</strong>
       <div class="rc-bar" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><i style={{ width: `${pct}%` }} /></div>
@@ -93,20 +78,20 @@ function Card({ card, online, haptic, last, newId, send }: {
         <ol class="rc-steps" aria-label="Plan">
           {card.steps.map((s, i) => (
             <li class={`rc-step ${s.state}`} aria-current={i === card.current ? "step" : undefined}>
-              <span class="rc-mark" aria-hidden="true">{s.state === "done" ? "✓" : i === card.current ? "›" : "·"}</span>
+              <span class="rc-mark" aria-hidden="true">{s.state === "done" ? <Icon name="check" size={12} /> : i === card.current ? <Icon name="right" size={12} /> : "·"}</span>
               <span>{s.title || `Step ${i + 1}`}</span>
             </li>
           ))}
         </ol>
       )}
 
-      {visiblePanel === "none" && !stopping && (
+      {panel === "none" && !stopping && (
         <div class="rc-acts">
           {card.steer && <button type="button" class="tb-btn" disabled={!online} onClick={() => open("steer")}>Steer</button>}
-          <button type="button" class="tb-btn danger" disabled={!online} onClick={() => open("stop")}><Icon name="stop" size={13} />Stop</button>
+          <button type="button" class="tb-btn danger" disabled={!online} onClick={() => open("stop")}><Icon name="stop" size={14} />Stop</button>
         </div>
       )}
-      {visiblePanel === "steer" && (
+      {panel === "steer" && (
         <fieldset class="rc-panel">
           <legend class="sl-note">Steer this run</legend>
           <div class="rc-chips">
@@ -116,7 +101,7 @@ function Card({ card, online, haptic, last, newId, send }: {
           <button type="button" class="tb-btn" onClick={() => setPanel("none")}>Close</button>
         </fieldset>
       )}
-      {visiblePanel === "stop" && (
+      {panel === "stop" && (
         <div class="rc-panel" role="alertdialog" aria-label={stopQuestion(card)}>
           <strong>{stopQuestion(card)}</strong>
           <p class="rc-status">{STOP_BODY}</p>

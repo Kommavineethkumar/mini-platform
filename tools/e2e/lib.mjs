@@ -110,6 +110,11 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
       rmSync(dir, { recursive: true, force: true });
     },
     stop: end,
+    /** The process is gone at once, as in a crash or a power cut: nothing is written on the way out. `restart()` opens it again. */
+    crash: async () => {
+      const gone = new Promise((r) => proc.once("exit", r));
+      if (!exited()) { proc.kill("SIGKILL"); await gone; }
+    },
     restart: async () => {
       await end();
       if (!exited()) throw new Error(`restart refused: the previous mini serve (pid ${proc.pid}) is still running`);
@@ -129,8 +134,9 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
 }
 
 /** The dev host's shell page, pointed at the real workspace, or given a whole `context` (account, org, workspace) when one is passed.
- *  `settings`: the app's saved settings the shell hands the app in `init`, as Mini's shell does (the fake shell otherwise sends `{}`). */
-export function shellPage(context, workspaceId, settings) {
+ *  `settings`: the app's saved settings the shell hands the app in `init`, as Mini's shell does (the fake shell otherwise sends what it keeps).
+ *  `collab`: the scope its shared rooms are in, for an app that opens some. */
+export function shellPage(context, workspaceId, settings, collab) {
   let html = readFileSync(join(here, "../dev-host/shell.html"), "utf8");
   // Each swap must find its marker exactly once: a shell.html edit that moves one must fail here, not run the app unpointed.
   const swap = (marker, value) => {
@@ -138,7 +144,7 @@ export function shellPage(context, workspaceId, settings) {
     if (n !== 1) throw new Error(`tools/dev-host/shell.html: expected the marker ${JSON.stringify(marker)} once, found it ${n} times`);
     html = html.replace(marker, value);
   };
-  if (settings) swap("settings: {} })", `settings: ${JSON.stringify(settings)} })`);
+  if (settings || collab) swap("settings: saved })", `settings: ${JSON.stringify(settings ?? {})}${collab ? `, collab: ${JSON.stringify(collab)}` : ""} })`);
   if (context) swap('context: { workspace: "local:dev" }', `context: ${JSON.stringify(context)}`);
   else swap('workspace: "local:dev"', `workspace: ${JSON.stringify(workspaceId)}`);
   return html;
@@ -161,7 +167,8 @@ export async function openSettingsTab(page, section, name) {
 /** Wait for the saved switch values, not the disabled placeholders. Kin is a core lab even on hosts with no apps. */
 export async function openLabsTab(page) {
   await openSettingsTab(page, "Advanced", "Labs");
-  await page.locator('.set-layout:visible [data-setting="lab-kin"] [role=switch]:enabled').waitFor();
+  // The row is inside its group, closed until openLabsMore opens it, so wait for it to be there and not for it to be seen.
+  await page.locator('.set-layout:visible [data-setting="lab-kin"] [role=switch]:enabled').waitFor({ state: "attached" });
   await openLabsMore(page);
 }
 
@@ -185,13 +192,14 @@ async function openInShell(page, url, app, name, view) {
   }
 }
 
-export async function setup({ packageDir } = {}) {
+/** `chrome`: more switches for the browser, such as a microphone that plays a file. */
+export async function setup({ packageDir, chrome = [] } = {}) {
   const binary = argBinary();
   const host = binary ? await startRealHost(binary, packageDir) : await startDevHost({ port: 0 });
   host.workspaceId ??= "local:dev";
-  // The borrowed shell page (real host) is fulfilled by a route, which newer Chrome treats as a public page: let it reach 127.0.0.1.
+  // The borrowed shell page (real host, or `settings`) is fulfilled by a route, which newer Chrome treats as a public page: let it reach 127.0.0.1.
   const dsf = Number(process.env.MINI_DSF ?? 1);
-  const launch = () => chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), ...(binary ? ["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] : [])] });
+  const launch = () => chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...chrome, ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] });
   let browser;
   try {
     browser = await launch();
@@ -206,9 +214,10 @@ export async function setup({ packageDir } = {}) {
   /** `context`: the whole context the app is handed ({ account, org, workspace }) instead of just the real workspace; real host only. */
   /** `fresh`: give the view its own browser, for long scripts where one shared headless Chrome may not outlive the run. */
   /** `settings`: the app's saved settings, handed to it in `init` the way Mini's shell does. */
+  /** `collab`: the scope of its shared rooms, handed to it the same way. */
   /** `shell`: the name of the app's button; opens the view in Mini's own shell (the host's page) the way a person does, so
    *  what that shell mounts around it (the island, Voice's session view) is there too. Real host only. */
-  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage, fresh = false, context, settings, shell } = {}) {
+  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage, fresh = false, context, settings, collab, shell } = {}) {
     if (shell && !host.install) throw new Error(`open(${app}, { shell }) needs the real host: pass --binary`);
     if (host.install) await host.install(app);
     const owner = fresh ? await launch() : browser;
@@ -216,12 +225,27 @@ export async function setup({ packageDir } = {}) {
     const page = await owner.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
     page.setDefaultTimeout(8000);
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
-    page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
+    // The Browser asks the Dashboard for its widgets and Recipes which pages it waits for, and goes on without them when they are not
+    // installed, as in most scripts. Chrome writes each such refusal to the console by itself; these are the only messages left out,
+    // before or after the answer is seen here.
+    let left = 0;
+    const optional = /"(dashboard\.widgets\.read|recipes\.events\.wanted)\.v1"/;
+    const missing = `[${app}] error: Failed to load resource: the server responded with a status of 404 (Not Found)`;
+    page.on("response", (r) => {
+      if (r.status() !== 404 || !r.url().endsWith("/api/v1/actions/invoke") || !optional.test(r.request().postData() ?? "")) return;
+      const said = errors.indexOf(missing);
+      if (said >= 0) errors.splice(said, 1); else left++;
+    });
+    page.on("console", (m) => {
+      if (m.type() !== "error" && m.type() !== "warning") return;
+      const line = `[${app}] ${m.type()}: ${m.text()}`;
+      if (line === missing && left > 0) left--; else errors.push(line);
+    });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
     if (shell) return { page, frame: await openInShell(page, host.url, app, shell, view) };
     // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.
     // With `settings`, the dev host's own page is served the same way so the app gets them in `init` there too.
-    if (host.install || settings) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: shellPage(context, host.workspaceId, settings) }));
+    if (host.install || settings || collab) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: shellPage(context, host.workspaceId, settings, collab) }));
     const q = new URLSearchParams({ app, theme, slot, w, h, view, ...(params ? { params: JSON.stringify(params) } : {}) });
     await page.goto(`${host.url}/shell?${q}`);
     const handle = await page.waitForSelector("#frame");
@@ -342,11 +366,31 @@ export async function openLibrary(page) {
   await page.getByRole("dialog", { name: "All apps" }).getByRole("button", { name: "Library", exact: true }).click();
 }
 
-// Settings › Labs may keep its less-used switches behind a closed "More…"/"More options" fold (a `<details>`), and Playwright
-// cannot press a switch inside a closed one. Call this after opening Labs: it waits for the page's first lab row, then opens
-// every closed fold on the page. With no fold it does nothing, so a script that calls it works either way.
+// Settings › Labs keeps its switches in one closed group (a `<details>`) for each app and part of Mini, and Playwright cannot
+// press a switch inside a closed one. Call this after opening Labs: it waits for the page's first lab row, then opens every
+// closed group on the page, the outer ones first. With none closed it does nothing.
 export async function openLabsMore(page) {
   await page.locator('[data-setting^="lab-"]').first().waitFor({ state: "attached", timeout: 10000 });
   const closed = page.locator("details:not([open]):has([data-setting^='lab-']) > summary");
   for (let n = await closed.count(); n > 0; n--) await closed.first().click();
+}
+
+/**
+ * A row of the Browser's More menu, which is open already: `scope` is the page (the top bar's menu) or the app's frame (its own). A row
+ * that is not in sight waits behind "More…", and most of those in a named group (docs/design/browser-menus.md), so each group is opened
+ * in turn until the row is there. Answers undefined when the menu does not have it.
+ */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function browserMenuRow(scope, name) {
+  const row = scope.getByRole("menuitem", { name }), more = scope.getByRole("menuitem", { name: "More…", exact: true });
+  const there = async () => (await row.count()) > 0;
+  if (await there()) return row.first();
+  if (await more.count()) { await more.first().click(); await sleep(300); }
+  if (await there()) return row.first();
+  for (const id of await scope.locator("[data-menu-group]").evaluateAll((all) => all.map((g) => g.getAttribute("data-menu-group")))) {
+    const head = scope.locator(`[data-menu-group="${id}"] > [aria-expanded]`);
+    if ((await head.getAttribute("aria-expanded")) !== "true") { await head.click(); await sleep(150); }
+    if (await there()) return row.first();
+  }
+  return undefined;
 }

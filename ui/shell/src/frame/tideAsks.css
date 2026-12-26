@@ -3,11 +3,13 @@
 .tide-asks { display: flex; flex-direction: column; gap: var(--sp-1); padding-bottom: var(--sp-1); border-bottom: 1px solid var(--hair); }
 .tide-asks > .tide-title { padding: 0 var(--sp-05) 0 var(--sp-1); }
 .tide-ask {
-  display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-15);
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-15);
   border-radius: var(--r-md); background: var(--fill); box-shadow: inset 2px 0 0 var(--agent-ink); /* style-ok: a 2 px edge in the agent colour marks an ask, like the line itself */
 }
 .tide-ask .tide-ic { color: var(--agent-ink); padding-top: var(--sp-05); }
-.tide-ask-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
+/* What is asked keeps a readable width: when its answers do not fit beside that, they go under it. */
+.tide-ask .tide-body { flex: 1 1 150px; }
+.tide-ask-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
 .tide-asks-more { align-self: flex-start; color: var(--muted); }
 /* While a request waits the count speaks in the agent's colour (unless an error outranks it). */
 .tide[data-asks]:not([data-tone="warn"]) .tide-count { color: var(--agent-ink); }

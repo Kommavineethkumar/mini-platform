@@ -374,46 +374,70 @@ try {
     await idle();
   });
 
+  // --------------------------------------------------------------------------------------------------------- dictation
+  // A fake recogniser stands in for the device's (headless Chrome has no microphone): marks and capitals in the box, the
+  // listening line, Escape, and the key.
+  if (wanted("dictation")) await check("dictation: spoken marks, the listening line, Escape and Mod+Shift+J", async () => {
+    await setLab("shades", "labsShades", true);
+    await openAgent();
+    await agent.locator("body").evaluate(() => {
+      const w = window;
+      class Fake {
+        constructor() { this.lang = ""; w.__speech = this; }
+        start() { this.started = true; }
+        stop() { if (this.onend) this.onend(); }
+        abort() { if (this.onend) this.onend(); }
+      }
+      w.SpeechRecognition = Fake;
+      w.webkitSpeechRecognition = Fake;
+    });
+    await newChat();
+    const box = agent.locator("#ag-input");
+    const listening = agent.locator(".ag-shade-listen");
+    await agent.getByRole("button", { name: "Dictate", exact: true }).click();
+    await listening.waitFor();
+    assert.match(await text(listening), /Say something/, "listening: the line asks for words until some arrive");
+    await agent.locator("body").evaluate(() => {
+      window.__speech.onresult({ resultIndex: 0, results: [{ isFinal: false, 0: { transcript: "hello comma world question mark" } }] });
+    });
+    await delay(200);
+    assert.equal(await box.inputValue(), "Hello, world?", "the spoken marks and the capital are in the box");
+    assert.doesNotMatch(await text(listening), /Say something|Nothing heard yet/, "once words arrive the line stops asking");
+    await box.press("Escape");
+    await listening.waitFor({ state: "hidden" });
+    assert.equal(await box.inputValue(), "Hello, world?", "Escape ends listening and the words stay");
+    // The key starts and stops it while the box is here.
+    await box.click();
+    await page.keyboard.press("ControlOrMeta+Shift+J");
+    await listening.waitFor();
+    await page.keyboard.press("ControlOrMeta+Shift+J");
+    await listening.waitFor({ state: "hidden" });
+    await setLab("shades", "labsShades", false);
+    await openAgent();
+    assert.equal(await agent.locator(".ag-shade-mic").count(), 0, "off: no dictation button again");
+  });
+
   // ---------------------------------------------------------------------------------------------------------- porthole
-  if (wanted("porthole")) await check("porthole: a card for the run with its plan and a Stop that halts it", async () => {
+  if (wanted("porthole")) await check("porthole: no preview until the run is in an app, then one in the chat that stays, folded, after a stop", async () => {
+    await openAgent();
+    watch();
+    await setLab("porthole", "labsPorthole", true);
     await openAgent();
     await newChat();
     model.state.hold = true;
     await say("CHECKLIST please");
     await agent.getByText("Look at the harbour").first().waitFor();
-    assert.equal(await agent.locator('[data-mini-region="agent/porthole"]').count(), 0, "off: no run card");
-
-    watch();
-    await setLab("porthole", "labsPorthole", true);
-    await openAgent();
     const card = agent.locator('[data-mini-region="agent/porthole"]');
-    await card.waitFor();
-    assert.match(await text(card.locator(".ph-plan")), /Look at the harbour\s*in progress\s*Write it up\s*to do/, "on: the plan, with what is in progress and what is still to do");
-    assert.match(await text(card), /Not in an app yet/, "on: the window says the run is not in an app");
-    await snap(page, "labs-app-agent-porthole");
-    await card.getByRole("button", { name: /^Stop/ }).click();
+    assert.equal(await card.count(), 0, "a run that is in no app has no preview");
+    assert.equal(await agent.getByText("Not in an app yet").count(), 0, "and nothing says so");
+    await agent.getByRole("button", { name: /^Stop/ }).first().click();
     await idle();
-    await until("the card to say the run stopped", async () => /You stopped it/.test(await text(card)));
-    assert.equal(await card.getByRole("button", { name: /^Stop/ }).count(), 0, "a stopped run has no Stop left on its card");
-    // Halted, not only hidden: letting the model go on now adds nothing to the chat.
     model.release();
-    await delay(800);
-    assert.equal(await agent.getByText("The checklist run has finished.").count(), 0, "the stopped run wrote no more");
-
     await openShell();
     await labReads("porthole", true);
     await openAgent();
     quiet("porthole");
-
     await setLab("porthole", "labsPorthole", false);
-    await openAgent();
-    await newChat();
-    model.state.hold = true;
-    await say("CHECKLIST again");
-    await agent.getByText("Look at the harbour").first().waitFor();
-    assert.equal(await agent.locator('[data-mini-region="agent/porthole"]').count(), 0, "off again: no run card");
-    model.release();
-    await idle();
   });
 
   // -------------------------------------------------------------------------------------------------------------- crew

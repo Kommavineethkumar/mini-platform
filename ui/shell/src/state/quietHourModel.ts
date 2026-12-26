@@ -3,6 +3,7 @@
 // reason to: an answer to something you had just done, or a request that holds up a task that is running. When the hour ends
 // the account says what was held, from whom, what came through and why. Requests are never answered for you: a held request
 // is still waiting when you come back. Pure: state/quietHour.ts wires this to the store, Do Not Disturb and the host.
+import { askingApp } from "./askWords";
 import type { Actor, ApprovalRequest } from "@mini/types";
 
 /** The lengths offered in the Controls menu and the command bar. */
@@ -97,6 +98,7 @@ export function requestFrom(r: Pick<ApprovalRequest, "actor" | "appId">, appName
   if (a?.kind === "external") return a.name || "An outside agent";
   if (a?.kind === "user") return "You";
   if (a?.kind === "system") return "Mini";
+  if (a?.kind === "app") return askingApp(a.appId, appName(a.appId));
   const app = requestApp(r);
   return app ? appName(app) : "Mini";
 }

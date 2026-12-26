@@ -234,13 +234,24 @@ describe("AGT-09 · the Halted safely card in the thread", () => {
       expect(btn("Look at where it stopped", card)).toBeTruthy();
     });
 
-    it("does not offer Continue for budget, cost or no-progress stops", async () => {
+    it("does not offer Continue for a goal limit or a no-progress stop", async () => {
       const { c } = await setup();
       openChat(c);
-      for (const reason of ["budget", "max_cost", "no_progress"]) {
+      for (const reason of ["max_cost", "no_progress"]) {
         await act(() => render(<RunBody run={run({ reason: reason as never })} c={c} />, root));
         expect(root.querySelector(".halted-card"), reason).not.toBeNull();
         expect(btn("Continue", root), reason).toBeUndefined();
+      }
+    });
+
+    it("offers Continue first after a stop at the run's own spending or token limit, so nothing is paid for twice", async () => {
+      const { c } = await setup();
+      openChat(c);
+      for (const reason of ["cost_budget", "budget"]) {
+        await act(() => render(<RunBody run={run({ reason: reason as never, costBudgetUsd: 0.3 })} c={c} />, root));
+        const card = one(".halted-card");
+        expect(labels(card), reason).toEqual(["Continue", "Retry", "Look at where it stopped"]);
+        expect(need(btn("Continue", card), "Continue").classList.contains("primary"), reason).toBe(true);
       }
     });
 
@@ -420,7 +431,7 @@ describe("AGT-09 · the Tasks row menu", () => {
 describe("Retry without attachments", () => {
   const B64 = toBase64(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]));
   const REJECTED = "messages.0.content.0.image.source.base64: image exceeds 5 MB maximum";
-  const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1, scope: "project", scopeId: "p_alpha" };
+  const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1, hash: "h1", scope: "project", scopeId: "p_alpha" };
   const userItem = (id: string, text: string, attachments?: { kind: string; label: string; mediaType?: string; data?: string }[]): ConvItem =>
     ({ kind: "user", id, text, at: 1, ...(attachments ? { attachments } : {}) } as ConvItem);
   const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
@@ -478,12 +489,14 @@ describe("Retry without attachments", () => {
   it("still sends the skill of a /skill turn", async () => {
     const s = await setup([skill]);
     const { c } = s;
+    await c.mini.kv.set("skill-choices", { v: 1, off: [], read: { [skill.id]: "h1" } });
     await c.loadSkills();
     const text = "/report Q3";
     const history: ModelMessage[] = [{ role: "user", content: [{ type: "image", mediaType: "image/png", data: B64 },
       { type: "text", text: `<context kind="skill" label="report">\nSteps\n</context>\n\n${text}` }] }];
     await seed(c, chat([userItem("m1", text, [{ kind: "image", label: "shot.png", mediaType: "image/png", data: B64 }, { kind: "skill", label: "report" }]), runItem("i1", "r1")], history,
       { projectId: "p_alpha", projectWorkspace: "acct/ws_alpha" }), [failed("r1", REJECTED, { prompt: text })]);
+    await until(() => expect(c.state.skills[0]?.state).toBe("on")); // the project's list, read again when its chat opened
     expect(await retried(c, s, () => c.retryRun("r1", { withoutAttachments: true }))).toBe(true);
     expect(s.requests[0]).toContain("Read the board without editing it.");
     expect(s.requests[0]).not.toContain('"type":"image"');

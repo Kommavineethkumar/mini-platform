@@ -7,6 +7,7 @@ import type { ActionInfo, ActivityEvent, Rule } from "@mini/types";
 import { api, type ExternalAgent } from "../../api/client";
 import type { PageProps } from "../common/shell";
 import { Agents } from "./Agents";
+import { CORE_TOOLS } from "./mcp";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -43,10 +44,24 @@ const tab = (label: string) => [...root.querySelectorAll<HTMLButtonElement>('[ro
 const click = async (el: HTMLElement | null | undefined) => { act(() => { el?.click(); }); await settle(); };
 const codeText = () => [...root.querySelectorAll("pre")].map((p) => p.textContent).join("\n");
 
+describe("no agent connected yet", () => {
+  it("has a button that opens the steps", async () => {
+    vi.spyOn(api, "agents").mockResolvedValue([]);
+    vi.spyOn(api, "actions").mockResolvedValue([NOTES]);
+    act(() => { render(h(Agents, { navigate: () => {}, openApp: () => {}, toast: () => {}, params: {} } as unknown as PageProps), root); });
+    await settle();
+    const steps = () => root.querySelector<HTMLDetailsElement>('details[data-more="connect-more"]');
+    expect(steps()?.open).toBe(false);
+    expect(steps()?.querySelector("summary")?.textContent).toContain("Set up an agent");
+    await click([...root.querySelectorAll("button")].find((b) => b.textContent === "Set up an agent"));
+    expect(steps()?.open).toBe(true);
+  });
+});
+
 describe("Connect an agent, per client (AGT-53)", () => {
   it("has a tab per client, each with that client's own block", async () => {
     await mount();
-    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Claude Code", "Codex", "Cursor", "Any client"]);
+    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Claude Code", "Codex", "Cursor", "Another one"]);
     expect(codeText()).toContain('claude mcp add mini -- mini mcp --name "Claude Code"');
     expect(codeText()).toContain("Bearer <agent token>");
     await click(tab("Codex"));
@@ -55,14 +70,14 @@ describe("Connect an agent, per client (AGT-53)", () => {
     expect(codeText()).not.toContain("claude mcp add");
     await click(tab("Cursor"));
     expect(codeText()).toMatch(/"--name",\s+"Cursor"/);
-    await click(tab("Any client"));
+    await click(tab("Another one"));
     expect(root.querySelector('[data-setting="connect-mcp-stdio"]')).not.toBeNull();
     expect(codeText()).toMatch(/\/mcp$/m);
   });
 
   it("opens on the tab a settings search landed on", async () => {
     await mount({ row: "connect-mcp-http" });
-    expect(tab("Any client")?.getAttribute("aria-selected")).toBe("true");
+    expect(tab("Another one")?.getAttribute("aria-selected")).toBe("true");
     expect(root.querySelector('[data-setting="connect-mcp-http"]')).not.toBeNull();
   });
 
@@ -72,7 +87,7 @@ describe("Connect an agent, per client (AGT-53)", () => {
     const box = root.querySelector("[data-testid='connect-tools']") as HTMLElement;
     expect(box.textContent).toContain("mini_list_apps");
     expect(box.textContent).toContain("notes__create__v1");
-    expect(root.querySelector('[data-setting="connect-agent-tools"]')?.textContent).toContain("4 core tools, and 1 tool");
+    expect(root.querySelector('[data-setting="connect-agent-tools"]')?.textContent).toContain(`${CORE_TOOLS.length} core tools, and 1 tool`);
   });
 });
 
@@ -88,7 +103,7 @@ describe("A connected agent's detail (AGT-55)", () => {
     expect(document.querySelector("[data-testid='agent-token']")?.textContent).toContain("never shown");
     expect(document.querySelector("[data-testid='agent-scopes']")?.textContent).toContain("Notes");
     expect(document.querySelector("[data-testid='agent-scopes']")?.textContent).not.toContain("files");
-    expect(panel.textContent).toContain("4 core tools and 1 action");
+    expect(panel.textContent).toContain(`${CORE_TOOLS.length} core tools and 1 action`);
     expect(document.body.textContent).not.toContain(SECRET);
     expect(revoke).not.toHaveBeenCalled();
   });
@@ -112,4 +127,37 @@ describe("A connected agent's detail (AGT-55)", () => {
     expect(document.querySelector("[data-testid='agent-token']")?.textContent).toContain("stopped working");
     expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Disconnect…")).toBe(false);
   });
+});
+
+const allowedWithoutAsking = () => {
+  const panel = document.querySelector('[data-testid="agent-detail"]');
+  const key = [...(panel?.querySelectorAll("span.muted") ?? [])].find(el => el.textContent === "Allowed without asking");
+  return key?.nextElementSibling?.textContent;
+};
+const openCursor = () => click([...root.querySelectorAll<HTMLElement>("tbody tr")].find(r => r.textContent?.includes("Cursor")));
+
+it("keeps an unavailable pane-approval read distinct from a confirmed empty rule list", async () => {
+  const { rules, actions, activity, revoke } = await mount();
+  let refuse: (error: Error) => void = () => {};
+  const load = new Promise<Rule[]>((_ok, reject) => { refuse = reject; });
+  rules.mockReturnValueOnce(load).mockResolvedValueOnce([]);
+  await openCursor();
+  expect(allowedWithoutAsking()).toBe("Reading…");
+  expect(rules).toHaveBeenCalledTimes(1);
+  await act(async () => { refuse(new Error("fixture rules failure detail")); await load.catch(() => {}); });
+  await settle();
+  expect(allowedWithoutAsking()).toBe("Mini couldn’t check which panes this agent can use without asking.");
+  expect(document.querySelector('[data-testid="agent-scopes"]')).toBeNull();
+  expect(document.body.textContent).not.toContain("fixture rules failure detail");
+  expect(document.querySelector('[data-testid="agent-calls"]')?.textContent).toBe("2");
+  await act(async () => { window.dispatchEvent(new Event("online")); window.dispatchEvent(new Event("focus")); });
+  expect(rules).toHaveBeenCalledTimes(1);
+  await click(document.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]'));
+  expect(document.querySelector('[data-testid="agent-detail"]')).toBeNull();
+  await openCursor();
+  expect(allowedWithoutAsking()).toBe("No pane yet. Every call asks or follows your rules.");
+  expect(rules).toHaveBeenCalledTimes(2); // one read for each explicit visit
+  expect(actions).toHaveBeenCalledTimes(1);
+  expect(activity).toHaveBeenCalledTimes(2);
+  expect(revoke).not.toHaveBeenCalled();
 });

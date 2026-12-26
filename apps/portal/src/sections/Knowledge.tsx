@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Field, Icon, Pill, Section, Segmented, ago, textPx } from "@mini/kit";
+import { Button, Card, Field, Icon, Pill, Section, Segmented, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
-import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SearchBox, confirmDialog, run, useDebounced, useNow, useResource, type Resource } from "../kitx";
+import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SaysFound, SearchBox, confirmDialog, run, say, useDebounced, useNow, useResource, type Resource } from "../kitx";
 import {
   ACCESS_NOTE, SEARCH_MAX, SKIP_REASON, canSave, crumbs, entryFolderLabel, entryTags, mergeLabels, parentPath, repoBody, repoForm, safeLink, searchTerm, shouldPoll, staleNote, statusLine,
   refreshedLine, treeChanges,
@@ -13,6 +13,7 @@ import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { safeEntryPath } from "../kept";
+import { Panel } from "../moves";
 
 const FAULT_TEXT = "This folder's access file could not be read. Only organisation owners can open it.";
 const NOT_CONNECTED = "Your organisation has not connected a knowledge repository yet.";
@@ -37,6 +38,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
   const navEntry = () => (s.nav?.section === "knowledge" ? safeEntryPath(s.nav.params?.entry) : null);
   const [entryPath, setEntryPath] = useState<string | null>(navEntry);
   const [q, setQ] = useState("");
+  const searchBar = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
   const [labels, setLabels] = useState<Record<string, string>>({});
   const typed = useDebounced(q);
@@ -63,7 +65,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
     baseline.current = null;
     if (tree.error || !tree.data || tree.data === before) return;
     const changed = treeChanges(before, tree.data);
-    if (changed !== null) setRefreshed({ path: tree.data.path, text: refreshedLine(changed) });
+    if (changed !== null) { const text = refreshedLine(changed); setRefreshed({ path: tree.data.path, text }); say(text); }
   }, [tree.data, tree.loading, tree.error]);
 
   useEffect(() => { if (tree.data) setLabels((l) => mergeLabels(l, tree.data?.folders ?? [])); }, [tree.data]);
@@ -124,8 +126,21 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
     try { await tree.reload(); } finally { checkingConnection.current = false; }
   };
 
+  const backFromEntry = (event: MouseEvent) => {
+    const trigger = event.currentTarget;
+    if (term !== null && event.detail === 0 && trigger instanceof HTMLButtonElement && trigger.isConnected &&
+        document.hasFocus() && document.activeElement === trigger) {
+      // The retained search field still exists, even while the results remount.
+      searchBar.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus();
+    }
+    setEntryPath(null);
+  };
+
+  // What the page shows now: an entry, search results or a folder (once it is read). Another one settles into place.
+  const shows = entryPath !== null ? `entry ${entryPath}` : term !== null ? "search" : tree.data?.connected ? `folder ${tree.data.path}` : "";
+
   const body = () => {
-    if (entryPath !== null) return <EntryView key={entryPath} org={org} path={entryPath} tick={tick} now={now} onBack={() => setEntryPath(null)} onFolder={() => openFolder(parentPath(entryPath))} />;
+    if (entryPath !== null) return <EntryView key={entryPath} org={org} path={entryPath} tick={tick} now={now} onBack={backFromEntry} onFolder={() => openFolder(parentPath(entryPath))} />;
     if (term !== null) return <Results key={term} account={s.account} org={org} term={term} settling={searchTerm(q) !== term} tick={tick} now={now} labels={labels} onOpen={setEntryPath} />;
     return (
       <Async res={currentRead(tree)}>
@@ -147,7 +162,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
               {note && <Note icon="clock">{note}</Note>}
               {refreshed && refreshed.path === t.path && <Note icon="check" tone="ok">{refreshed.text}</Note>}
               {t.stamp.syncedAt !== null && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Last refresh from the repository {ago(t.stamp.syncedAt)}</div>}
-              {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty." /> : (
+              {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty" sub="Files added to it in the knowledge repository show up here after the next refresh." /> : (
                 <>
                   {t.folders.length > 0 && (
                     <ul class="portal-list" aria-label="Folders">
@@ -180,12 +195,12 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
     <Page>
       <PageHead title="Knowledge" sub={s.org.name} />
       {connected && (
-        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-          <SearchBox value={q} onInput={(v) => { setEntryPath(null); setQ(v.slice(0, SEARCH_MAX)); }} placeholder="Search knowledge" />
+        <div ref={searchBar} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
+          <SearchBox value={q} onInput={(v) => { setEntryPath(null); setQ(v.slice(0, SEARCH_MAX)); }} placeholder="Search knowledge" page />
           <Button icon="refresh" onClick={refreshNow}>Refresh</Button>
         </div>
       )}
-      {body()}
+      {entryPath === null && term === null && tree.data?.connected === false ? body() : <Panel shows={shows}>{body()}</Panel>}
       {manage && <RepoPanel org={org} status={status} now={now} onChanged={onChanged} onReset={reset} />}
     </Page>
   );
@@ -205,7 +220,7 @@ function EntryList({ entries, labels, onOpen, label }: { entries: (EntryHead & {
               </span>
               {e.snippet !== undefined && e.snippet !== "" && <span style={{ display: "block", fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e.snippet}</span>}
             </span>
-            {entryTags(e).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}
+            <span class="pt-row-tags">{entryTags(e).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}</span>
           </button>
         </li>
       ))}
@@ -217,8 +232,9 @@ function Results({ account, org, term, settling, tick, now, labels, onOpen }: { 
   const initialTick = useRef(tick).current;
   const res = useResource(() => tick === initialTick ? api.knowledgeSearch(org, term)
     : api.checkKnowledgeSearch(account, org, term), [account, org, term, tick]);
-  if (settling) return <p class="muted" role="status">Preparing your search…</p>;
-  return (
+  if (settling) return <><p class="muted" role="status">Preparing your search…</p><SaysFound text="" /></>;
+  const found = currentRead(res).data?.results.length;
+  return (<>
     <Async res={currentRead(res)} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
       {(r) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
@@ -227,10 +243,11 @@ function Results({ account, org, term, settling, tick, now, labels, onOpen }: { 
         </div>
       )}
     </Async>
-  );
+    <SaysFound text={found === undefined ? "" : found ? `${plural(found, "result")} found` : "No results"} />
+  </>);
 }
 
-function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: () => void; onFolder: () => void }) {
+function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: (event: MouseEvent) => void; onFolder: () => void }) {
   const res = useResource(async () => {
     const result = await api.withFreshPortalReads(() => api.knowledgeEntry(org, path));
     if (result.entry && result.entry.path !== path) throw new Error("Portal did not return the selected Knowledge entry.");
@@ -238,7 +255,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
   }, [org, path, tick]);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-      <div><Button icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
+      <div><Button class="pt-flush" icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
       <Async res={currentRead(res)}>
         {({ entry, stamp }) => {
           if (entry === null) return <EmptyState icon="doc" title="This entry is not available." action={<Button onClick={onFolder}>Back to its folder</Button>} />;
@@ -248,7 +265,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
               {note && <Note icon="clock">{note}</Note>}
               <div>
-                <h2 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650 }}>{entry.title}</h2>
+                <h2 style={{ margin: 0, fontSize: "var(--pt-fs-title)", lineHeight: "var(--lh-tight)", fontWeight: "var(--fw-semibold)" }}>{entry.title}</h2>
                 <div class="muted" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center", fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>
                   <Pill kind="neutral">{entry.kind}</Pill>
                   {entry.author && <span>{entry.author}</span>}
@@ -257,7 +274,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
                 </div>
               </div>
               {parentPath(entry.path) && <div>
-                <Button icon="folder" size="sm" kind="ghost" onClick={onFolder}>Open containing folder</Button>
+                <Button class="pt-flush" icon="folder" size="sm" kind="ghost" onClick={onFolder}>Open containing folder</Button>
               </div>}
               {entry.kind === "link" && entry.url && (
                 <div style={{ overflowWrap: "anywhere" }}>
@@ -337,8 +354,8 @@ function RepoPanel({ org, status, now, onChanged, onReset }: { org: string; stat
                       <Field label="User name" value={form.username} onInput={(v) => set("username", v)} placeholder="Optional" disabled={!usable} />
                     </div>
                     <fieldset disabled={!usable} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-                      <legend style={{ padding: 0, marginBottom: "var(--sp-15)", fontSize: textPx(12.5), fontWeight: "var(--fw-semibold)" }}>Sign-in</legend>
-                      <Segmented<RepoForm["auth"]> label="Sign-in" value={form.auth} onChange={(v) => setForm((f) => ({ ...f, auth: v, token: v === "token" ? f.token : "" }))}
+                      <legend style={{ padding: 0, marginBottom: "var(--sp-15)", fontSize: "var(--pt-fs-sm)", fontWeight: "var(--fw-semibold)" }}>Sign-in</legend>
+                      <Segmented<RepoForm["auth"]> kind="choice" label="Sign-in" value={form.auth} onChange={(v) => setForm((f) => ({ ...f, auth: v, token: v === "token" ? f.token : "" }))}
                         items={[{ value: "token", label: "Token" }, { value: "sshKey", label: "SSH key" }, { value: "none", label: "None" }]} />
                     </fieldset>
                     {form.auth === "token" && <Field label="Token" type="password" value={form.token} onInput={(v) => set("token", v)} placeholder={stored?.tokenSet ? (stored.tokenHint ?? "Saved") : "Access token"} hint={stored?.tokenSet ? "Leave empty to keep the saved token." : undefined} disabled={!usable} />}

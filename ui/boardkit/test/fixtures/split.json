@@ -1,0 +1,419 @@
+{
+ "board": {
+  "title": "Splitting the order file",
+  "goal": "Split the 9,000-line order file into eight modules, while the shop keeps doing exactly what it does now.",
+  "decision": {
+   "title": "One part at a time, bottom first",
+   "note": "A part moves only after everything it needs. The old names in order.js pass calls on to the new modules.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "Arrows point to the part that calls",
+   "parts": [
+    {
+     "id": "stock",
+     "kind": "part",
+     "title": "Stock",
+     "note": "Counts and reserves items. It needs nothing from the other parts.",
+     "facts": {
+      "Lines": "1,000",
+      "Calls to cut": "0"
+     },
+     "state": "done",
+     "object": {
+      "is": "boxes"
+     }
+    },
+    {
+     "id": "shipping",
+     "kind": "part",
+     "title": "Shipping",
+     "note": "Asks stock which warehouse has the items, then works out the cost.",
+     "facts": {
+      "Lines": "1,100",
+      "Calls to cut": "0"
+     },
+     "state": "done",
+     "object": {
+      "is": "belt"
+     }
+    },
+    {
+     "id": "pricing",
+     "kind": "part",
+     "title": "Pricing",
+     "note": "Finds the price of each line in an order. I am moving it now.",
+     "facts": {
+      "Lines": "1,300",
+      "Calls to cut": "3"
+     },
+     "state": "doing",
+     "object": {
+      "is": "coins"
+     }
+    },
+    {
+     "id": "discounts",
+     "kind": "part",
+     "title": "Discounts",
+     "note": "Takes vouchers and offers off the price.",
+     "facts": {
+      "Lines": "1,500",
+      "Calls to cut": "7"
+     },
+     "state": "todo",
+     "object": {
+      "is": "sign",
+      "text": "SALE"
+     }
+    },
+    {
+     "id": "tax",
+     "kind": "part",
+     "title": "Tax",
+     "note": "Works out tax on the discounted price.",
+     "facts": {
+      "Lines": "900",
+      "Calls to cut": "4"
+     },
+     "state": "todo",
+     "object": {
+      "is": "sign",
+      "text": "TAX"
+     }
+    },
+    {
+     "id": "invoices",
+     "kind": "part",
+     "title": "Invoices",
+     "note": "Adds tax and shipping, then writes the final total.",
+     "facts": {
+      "Lines": "1,000",
+      "Calls to cut": "5"
+     },
+     "state": "todo",
+     "object": {
+      "is": "page",
+      "pages": 2
+     }
+    },
+    {
+     "id": "refunds",
+     "kind": "part",
+     "title": "Refunds",
+     "note": "Reads the invoice, pays money back and returns items to stock.",
+     "facts": {
+      "Lines": "1,200",
+      "Calls to cut": "3"
+     },
+     "state": "todo",
+     "object": {
+      "is": "card"
+     }
+    },
+    {
+     "id": "api",
+     "kind": "part",
+     "title": "Public API",
+     "value": "14 routes stay the same",
+     "note": "The shop and partners call this. No other part calls it.",
+     "facts": {
+      "Lines": "1,000",
+      "Calls to cut": "0"
+     },
+     "state": "todo",
+     "object": {
+      "is": "globe"
+     }
+    }
+   ],
+   "links": [
+    [
+     "stock",
+     "shipping"
+    ],
+    [
+     "pricing",
+     "discounts"
+    ],
+    [
+     "discounts",
+     "tax"
+    ],
+    [
+     "tax",
+     "invoices"
+    ],
+    [
+     "shipping",
+     "invoices"
+    ],
+    [
+     "invoices",
+     "refunds"
+    ],
+    [
+     "stock",
+     "refunds",
+     "side"
+    ],
+    [
+     "invoices",
+     "api"
+    ],
+    [
+     "refunds",
+     "api"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "How I know nothing changed",
+   "items": [
+    {
+     "id": "replay",
+     "title": "Recorded orders give the same result",
+     "value": "2,400 of 2,400 match",
+     "note": "Run after each move, last after shipping. 180 of these orders include a refund.",
+     "source": "tests/replay/november.json",
+     "state": "pass",
+     "object": {
+      "is": "counter",
+      "a": "2,400",
+      "b": "2,400"
+     }
+    },
+    {
+     "id": "routes",
+     "title": "The public API answers the same",
+     "value": "14 of 14 routes match",
+     "note": "Compares every field and error code with the old replies. Last run after shipping.",
+     "state": "pass",
+     "object": {
+      "is": "counter",
+      "a": "14",
+      "b": "14"
+     }
+    },
+    {
+     "id": "extra",
+     "title": "Extra calls are cut",
+     "value": "0 left",
+     "note": "22 calls still go against the arrows, down from 34. Each move cuts its own.",
+     "state": "hold",
+     "object": {
+      "is": "counter",
+      "a": "22",
+      "b": "0"
+     }
+    },
+    {
+     "id": "speed",
+     "title": "Checkout stays fast",
+     "value": "At most 250 ms",
+     "note": "Now 212 ms. It was 205 ms before the first move.",
+     "state": "pass",
+     "object": {
+      "is": "dial",
+      "value": 212,
+      "limit": 250,
+      "was": 205,
+      "max": 400,
+      "unit": "ms"
+     }
+    },
+    {
+     "id": "refundtrial",
+     "title": "Moved refunds pay back the same",
+     "value": "180 of 180 match",
+     "note": "Not run yet. It uses the payment test account, just before refunds move.",
+     "state": "todo",
+     "object": {
+      "is": "checklist"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Record real orders",
+    "note": "2,400 orders from November, with every total and reply.",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Move stock",
+    "note": "1,000 lines moved and 5 extra calls cut.",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Move shipping",
+    "note": "1,100 lines moved and 7 extra calls cut.",
+    "state": "done"
+   },
+   {
+    "id": "s4",
+    "title": "Move pricing",
+    "note": "900 of 1,300 lines are moved.",
+    "state": "doing"
+   },
+   {
+    "id": "s5",
+    "title": "Move discounts, then tax",
+    "note": "Discounts go first, because tax works on the discounted price.",
+    "state": "todo"
+   },
+   {
+    "id": "s6",
+    "title": "Move invoices",
+    "note": "By then, tax and shipping are both in place.",
+    "state": "todo"
+   },
+   {
+    "id": "s7",
+    "title": "Move refunds",
+    "note": "I need your yes first, because refunds send real money.",
+    "state": "todo",
+    "asks": true
+   },
+   {
+    "id": "s8",
+    "title": "Move the public API, delete order.js",
+    "note": "The API goes last, because it calls the finished modules.",
+    "state": "todo"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "thought",
+    "title": "Why recorded orders?",
+    "note": "The file has few tests. What it did with real orders is the best description we have."
+   },
+   {
+    "id": "n2",
+    "kind": "noticed",
+    "title": "Two ways to round",
+    "note": "Pricing rounds each line, invoices round the total. Some differ by a cent. I left both alone."
+   },
+   {
+    "id": "n3",
+    "kind": "question",
+    "title": "May I move refunds in January?",
+    "note": "They send real money back. I can move them after invoices, or leave them where they are.",
+    "when": "2027-01-08"
+   }
+  ]
+ },
+ "change": {
+  "goal": "Move all but refunds out of the 9,000-line order file, while the shop keeps doing exactly what it does now.",
+  "decision": {
+   "note": "A part moves after everything it needs. Refunds are the exception: they stay, and the API calls them there.",
+   "why": "You asked to leave refunds untouched for now"
+  },
+  "picture": {
+   "parts": [
+    {
+     "id": "discounts",
+     "kind": "problem",
+     "tag": "In a circle",
+     "note": "Takes vouchers off the price with tax, so 4 of its 7 calls to cut ask tax for a rate.",
+     "why": "Discounts turned out to need tax"
+    },
+    {
+     "id": "tax",
+     "kind": "problem",
+     "tag": "In a circle",
+     "note": "Works on the discounted price, but discounts ask it for the tax rate.",
+     "why": "Tax and discounts need each other"
+    },
+    {
+     "id": "refunds",
+     "kind": "outside",
+     "state": null,
+     "note": "Stays in order.js as it is. Its calls reach the moved parts through the old names.",
+     "facts": {
+      "Calls to cut": null,
+      "Calls that stay": "3"
+     },
+     "why": "You asked to leave refunds untouched for now"
+    }
+   ],
+   "links": [
+    [
+     "tax",
+     "discounts",
+     "new"
+    ]
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "extra",
+     "value": "3 left, all in refunds",
+     "note": "22 are left, down from 34. 4 of them make the circle, and the 3 in refunds stay.",
+     "object": {
+      "b": "3"
+     },
+     "why": "Refunds keep their 3 extra calls"
+    },
+    {
+     "id": "refundtrial",
+     "remove": true
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s7",
+    "remove": true
+   },
+   {
+    "id": "s8",
+    "title": "Move the public API",
+    "note": "order.js then holds only refunds and the old names that refunds call.",
+    "why": "Refunds stay, so order.js can't be deleted yet"
+   },
+   {
+    "id": "s9",
+    "title": "Break the tax and discount circle",
+    "note": "Put the tax rates in a small module of their own, which both can read.",
+    "state": "todo",
+    "why": "Neither part can move first while the circle is there"
+   }
+  ],
+  "order": [
+   "s1",
+   "s2",
+   "s3",
+   "s4",
+   "s9",
+   "s5",
+   "s6",
+   "s8"
+  ],
+  "thinking": [
+   {
+    "id": "n3",
+    "answer": "Not for now. Refunds stay untouched."
+   },
+   {
+    "id": "n4",
+    "kind": "noticed",
+    "title": "Tax and discounts form a circle",
+    "note": "All 4 calls from discounts to tax only ask for a rate, so moving the rates out is enough."
+   },
+   {
+    "id": "n5",
+    "kind": "thought",
+    "title": "Why I dropped the refund trial",
+    "note": "It was for moving refunds. The 180 refunds in the recorded orders still run after each move."
+   }
+  ]
+ }
+}

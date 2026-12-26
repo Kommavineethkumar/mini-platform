@@ -2,7 +2,7 @@
 // in the Canvas (the board's chat, a comment, a shape's words being edited), by kind only, never the words. The board
 // itself takes no paste or drop yet, so only what lands in a field is reported. The shell records it as a seam only when
 // another Mini pane copied it or dragged it; a paste from another program is not one.
-import { mini, type SeamPlace, type SeamUi } from "@mini/sdk";
+import { mini, parseSource, sourceLabel, type SeamPlace, type SeamUi, type SourceRef } from "@mini/sdk";
 import type { SeamQuote } from "@mini/types/seam";
 import { MAX_TEXT, type Doc, type ShapeId } from "./model";
 import { boxed } from "./spatial";
@@ -80,26 +80,33 @@ export function seamShape(params: unknown, board: string | null): ShapeId | "els
 // With Living seams on, the Lasso card beside text selected in a pane next to this one offers "Quote into Canvas on the
 // right" (on the left, in the dock, above), and only the person's press of it sends this pane `seam.quote { text, title?,
 // url?, from? }`. The Canvas puts it on the board open here as a sticky note: the words, a blank line and where they came
-// from (the page's title and address, or the app), in the middle of what the pane shows, selected, as one step of the
+// from (the page's title and site, or the app), with the page as its source so it opens again at the words, in the middle of what the pane shows, selected, as one step of the
 // board's own Undo. It answers with a landing token, so the seam's ledger offers Undo too: that press takes the sticky back
 // off, only while it is on the same board with the words it landed with. Only on the person's own boards: a team board
 // would carry the words to the team without the press saying so. The words pass through the shell for that press only.
 
 export { parseSeamQuote, SEAM_QUOTE, SEAM_UNDO } from "@mini/types/seam";
 
-/** The lines that say where a quote came from: the page's title and its address, or the app's name; none when it has none. */
-export function quoteSourceLines(q: Pick<SeamQuote, "title" | "url" | "from">): string[] {
-  const lines = [q.title, q.url].filter((p): p is string => !!p && !!p.trim()).map((p) => p.trim());
-  if (lines.length) return lines;
-  return q.from?.trim() ? [`From ${q.from.trim()}`] : [];
+/** The page a quote came from, with the quoted words, for the sticky's way back (shapeSource.ts); null when the quote names no page. */
+export const quoteSource = (q: SeamQuote): SourceRef | null => (q.url ? parseSource({ kind: "page", url: q.url, title: q.title, quote: q.text }) : null);
+
+/**
+ * The line that says where a quote came from: the page's title and its site (the address itself is on the sticky's way back, not
+ * among its words), or the title alone, or the app's name; none when it has none.
+ */
+export function quoteSourceLine(q: Pick<SeamQuote, "title" | "url" | "from">): string {
+  const page = q.url ? parseSource({ kind: "page", url: q.url, title: q.title }) : null;
+  if (page) return sourceLabel(page);
+  if (q.title?.trim()) return q.title.trim();
+  return q.from?.trim() ? `From ${q.from.trim()}` : "";
 }
 
 /** What the sticky says: the quoted words, a blank line and the source; null when that is longer than a shape holds. */
 export function quoteStickyText(q: SeamQuote): string | null {
   const body = q.text.split("\n").map((l) => l.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   if (!body) return null;
-  const source = quoteSourceLines(q);
-  const text = source.length ? `${body}\n\n${source.join("\n")}` : body;
+  const source = quoteSourceLine(q);
+  const text = source ? `${body}\n\n${source}` : body;
   return text.length <= MAX_TEXT ? text : null;
 }
 

@@ -19,6 +19,9 @@ export const TIDY_ITEMS: readonly Item[] = [
   { action: { distribute: "vertical" }, label: "Distribute vertically", keys: "Alt+Shift+V", code: "KeyV", shift: true },
 ];
 
+/** The key that puts the selection in even rows (lineup.ts). */
+export const TIDY_UP_KEY = "Alt+G";
+
 /** How many top-level shapes the action needs. */
 export const needsFor = (a: TidyAction): number => ("align" in a ? ALIGN_MIN : DISTRIBUTE_MIN);
 

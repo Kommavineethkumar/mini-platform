@@ -45,7 +45,7 @@ describe("Kind failures off", () => {
 describe("Kind failures on", () => {
   beforeEach(() => { labKind.value = true; });
 
-  it("a full disk: plain words, the system's words behind Details, and See what uses space opens Settings › Diagnostics", () => {
+  it("a full disk: plain words, the system's words behind Details, and See what uses space opens Settings › Advanced › Diagnostics", () => {
     const run = vi.fn();
     setKindFixRunner(run);
     const retry = vi.fn();
@@ -97,7 +97,7 @@ describe("Kind failures on", () => {
     mount(h(ErrorState, { error: humanError(r), cause: r, onRetry: () => {} }));
     expect(one(".mini-error-card").getAttribute("data-tone")).toBe("blocked");
     expect(fact(1)).toBe("Never let the agent send mail.");
-    expect(buttons()).toContain("Open Agent and access");
+    expect(buttons()).toContain("Open agent access");
   });
 
   it("a refusal with nothing to mend offers no button: not permitted, and something this Mini cannot do", () => {

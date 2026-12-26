@@ -34,16 +34,12 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const headEl = useRef<HTMLHeadingElement>(null);
   const askForm = useRef<HTMLFormElement>(null);
   const changeFocus = useRef<{ from: HTMLButtonElement; tabId: string; article: Article }>();
-  const goalFocus = useRef<{ from: HTMLButtonElement; tabId: string; article: Article }>();
   const dropsList = useRef<HTMLUListElement>(null);
-  const previousView = useRef({ tabId, article, run: st?.run, status: st?.status, isPrivate });
+  const prevStatus = useRef(st?.status);
   const composingGoal = useSignal(false);
   useLayoutEffect(() => { composingGoal.value = false; }, [tabId, article]);
+  const [lit, setLit] = useState<{ key: string; ids: number[] } | null>(null);
   const rw = st?.rewrite;
-  // Source IDs and rendered keys start over in each result. A new view must not inherit an old hover or focus.
-  const sourceVisit = useMemo(() => Symbol(), [tabId, article, rw, st?.run, st?.status, st?.front, isPrivate]);
-  const [sourceLit, setLit] = useState<{ visit: symbol; key: string; ids: number[] } | null>(null);
-  const lit = sourceLit?.visit === sourceVisit ? sourceLit : null;
   const dropFocus = useRef<{ id: string; from: HTMLButtonElement; rewrite: typeof rw }>();
   const noText = !!rw && !rw.sentences.length;
   const emptyPlainer = rw?.engine === "local" && rw.ask.mode === "plainer" && !rw.paragraphs.length;
@@ -59,36 +55,22 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     const top = first.offsetTop - box.offsetTop;
     if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - first.offsetHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
   }, [lit]);
-  // Recover focus lost when the form went away, but do not treat another tab's already-ready view as a completion.
+  // Recover focus lost when the form went away without taking it from a control the person moved to.
   const status = st?.status;
-  const runId = st?.run;
   useEffect(() => {
-    const previous = previousView.current;
-    previousView.current = { tabId, article, run: runId, status, isPrivate };
-    if (previous.tabId === tabId && previous.article === article && previous.run === runId &&
-        !previous.isPrivate && !isPrivate && previous.status === "working" && status === "ready" &&
-        document.activeElement === document.body) headEl.current?.focus();
-  }, [tabId, article, runId, status, isPrivate]);
+    if (prevStatus.current === "working" && status === "ready" && document.activeElement === document.body) headEl.current?.focus();
+    prevStatus.current = status;
+  }, [status]);
   const askMode = st?.ask.mode;
   useLayoutEffect(() => {
-    const focus = changeFocus.current, goal = goalFocus.current;
-    changeFocus.current = undefined; goalFocus.current = undefined;
+    const focus = changeFocus.current;
+    changeFocus.current = undefined;
     const active = document.activeElement;
-    if (isPrivate || status !== "asking") return;
-    const field = askForm.current?.querySelector<HTMLInputElement>('input[type="text"]');
-    // The embedded Browser cannot use HTML autofocus. Only the user's freshly selected goal control may move focus to
-    // its field. Arrow-key roving starts at the previously selected tab and keeps the tab strip's own focus behavior.
-    if (goal && goal.tabId === tabId && goal.article === article && askMode === "goal" &&
-        goal.from.isConnected && active === goal.from) {
-      field?.focus({ preventScroll: true });
-      return;
-    }
-    if (!focus || focus.tabId !== tabId || focus.article !== article ||
+    if (!focus || focus.tabId !== tabId || focus.article !== article || status !== "asking" || askMode === "goal" ||
         focus.from.isConnected || (active !== document.body && active !== focus.from)) return;
-    // A focused Change button disappeared. Restore focus to its own goal field or selected mode, not a newer control.
-    const next = askMode === "goal" ? field : askForm.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
-    next?.focus({ preventScroll: true });
-  }, [tabId, article, status, askMode, isPrivate]);
+    // Goal already focuses its text field. In the other modes, resume at the selected mode.
+    askForm.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]')?.focus({ preventScroll: true });
+  }, [tabId, article, status, askMode]);
   useLayoutEffect(() => {
     const focus = dropFocus.current;
     dropFocus.current = undefined;
@@ -113,8 +95,8 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     if (current?.status !== "asking" || (current.ask.mode === "goal" && (composingGoal.peek() || !current.ask.goal?.trim()))) return;
     void runRewrite(tabId, article.blocks, condenser, isPrivate);
   };
-  const light = (key: string, ids: number[]) => setLit({ visit: sourceVisit, key, ids });
-  const unlight = (key?: string) => setLit((l) => (l?.visit === sourceVisit && (key === undefined || l.key === key) ? null : l));
+  const light = (key: string, ids: number[]) => setLit({ key, ids });
+  const unlight = (key: string) => setLit((l) => (l?.key === key ? null : l));
   // Hovering a sentence lights its source: the article listens once and finds the sentence by its data attributes. The keyboard
   // way is each sentence's mark, which lights the same passage on focus.
   const hover = (e: MouseEvent) => {
@@ -150,7 +132,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   return (
     <section class={`reader rw ${prefs.theme} ${prefs.font}`} aria-label="Rewritten for you">
       <div class="rw-bar">
-        <h2 class="rw-h">Rewritten for you</h2>
+        <h2 class="rw-h">{st.status === "ready" ? "Rewritten for you" : "Rewrite for me"}</h2>
         <span class="rw-by">{st.status === "ready" && rw ? (rw.engine === "model" ? "By your model" : "On this device") : ""}</span>
         <span class="rw-grow" />
         <Button size="sm" onClick={() => showOriginal(tabId)}>Show original</Button>
@@ -160,19 +142,12 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
       {st.status === "asking" && (
         <form ref={askForm} class="rw-ask" onSubmit={(e) => { e.preventDefault(); run(); }}>
           {st.preparationFailed && <p class="rw-note" role="alert">Couldn’t finish this rewrite. Your settings are still here. Try again.</p>}
-          <Segmented label="Rewrite it" value={st.ask.mode} items={MODES} onChange={(mode) => {
+          <Segmented kind="choice" label="Rewrite it" value={st.ask.mode} items={MODES} onChange={(mode) => {
             if (mode !== "goal") composingGoal.value = false;
-            else if (st.ask.mode !== "goal") {
-              const from = document.activeElement;
-              if (from instanceof HTMLButtonElement && from.matches('[role="tab"][aria-selected="false"]') &&
-                  askForm.current?.contains(from) && from.textContent?.trim() === MODES.find(m => m.value === mode)?.label) {
-                goalFocus.current = { from, tabId, article };
-              }
-            }
             setAsk(tabId, { ...st.ask, mode });
           }} />
           {st.ask.mode === "goal" && (
-            <Field key={tabId} label="Your goal" value={st.ask.goal ?? ""} placeholder="What do you want from this page?"
+            <Field key={tabId} label="Your goal" value={st.ask.goal ?? ""} placeholder="What do you want from this page?" autoFocus
               onInput={(goal) => { if (!composingGoal.peek()) updateGoal(goal); }} onCompositionStart={() => { composingGoal.value = true; }}
               onCompositionEnd={(goal) => { updateGoal(goal); composingGoal.value = false; }} />
           )}
@@ -222,7 +197,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
       {st.status === "ready" && rw && (
         <>
           <div class="rw-cols">
-            <article class="rw-out" style={{ fontSize: prefs.size }} aria-label={`${article.title}, rewritten`} onMouseMove={hover} onMouseLeave={() => unlight()}>
+            <article class="rw-out" style={{ fontSize: prefs.size }} aria-label={`${article.title}, rewritten`} onMouseMove={hover} onMouseLeave={() => setLit(null)}>
               <h1 class="rt" ref={headEl} tabIndex={-1}>{article.title}</h1>
               <div class="rm">
                 <span>{MODES.find((m) => m.value === rw.ask.mode)?.label}{rw.ask.mode === "goal" && rw.ask.goal ? `: ${clip(rw.ask.goal, 60)}` : ""}</span>
@@ -237,14 +212,15 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
                   ? <h3 key={`p${it.key}`}>{it.para.sentences.map((s, k) => sentence(s, `p${it.key}.${k}`))}</h3>
                   : <p key={`p${it.key}`}>{it.para.sentences.map((s, k) => sentence(s, `p${it.key}.${k}`))}</p>)}
               {rw.unchecked.length > 0 && (
-                <details key={`unchecked:${tabId}:${st.run}`} class="rw-unchecked">
+                <details class="rw-unchecked">
                   <summary class="rw-unchecked-sum">{rw.unchecked.length === 1 ? "1 sentence Mini couldn't find in the page" : `${rw.unchecked.length} sentences Mini couldn't find in the page`}</summary>
                   <p>Your model wrote {rw.unchecked.length === 1 ? "this" : "these"}, but Mini couldn't match {rw.unchecked.length === 1 ? "it" : "them"} to the page, so {rw.unchecked.length === 1 ? "it isn't" : "they aren't"} part of the rewrite. Don't take {rw.unchecked.length === 1 ? "it" : "them"} as what the page says.</p>
                   <ul class="rw-unchecked-list">{rw.unchecked.map((u, k) => <li key={k}><s class="rw-unchecked-s">{u.text}</s> <span class="rw-why">{u.why}</span></li>)}</ul>
                 </details>
               )}
             </article>
-            <aside ref={srcEl} class="rw-src" aria-label="The original">
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+            <aside ref={srcEl} class="rw-src" aria-label="The original" tabIndex={0}>
               <div class="rw-cap">The original</div>
               {article.blocks.map((b, bi) => {
                 const ss = rw.sentences.filter((s) => s.block === bi);

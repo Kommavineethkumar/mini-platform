@@ -6,8 +6,20 @@
 //      from its theme blocks, so the kit's values flow through (no alias cycle);
 //   3. the theme bridge (`BRIDGE_CSS`) maps the model's names onto the kit's, as the last <style>;
 //   4. `<meta http-equiv>` and `<base>` are removed.
+//   5. the app's style element (`<style data-mini-style>`, look.ts) is never trusted: only its four words are read,
+//      through `readStyle`, and `applyStyle` writes it again from them, once, before step 2, which then skips only
+//      an element that is byte for byte the one code just wrote. Whatever else a marked element held is gone, and any
+//      other style element, however it is spelled, goes through step 2. Every step finds style elements and reads their
+//      attributes with look.ts `styleElements` and `attrsOf`, which read tags as a browser does.
+//   6. a script gets the kit helpers it calls and does not declare (kit.ts `helpersFor`).
 // The kit's tokens.css is injected before the model's <style> by the preview/package step, not here.
+//   7. the app's pictures (draw/pictureArt.ts) are read as plain shapes and written again, so nothing else can be in that block.
 // Running `sanitize` on its own output changes nothing. Pure: no DOM, no Preact.
+
+import { applyArt } from "../draw/pictureArt";
+import { isPagelessType } from "./jobs";
+import { helpersFor } from "./kit";
+import { applyStyle, attrsOf, editStyles, readStyle, styleElement } from "./look";
 
 /** Names the kit defines; the model's declarations of them in theme blocks are removed. */
 export const KIT_OWNED_VARS = ["--muted", "--accent", "--danger", "--on-accent"] as const;
@@ -34,11 +46,43 @@ export function sanitize(input: string): Sanitized {
   // Scripts are set aside while the markup is edited, so a "<style>" inside a JavaScript string is never touched.
   // NUL is not valid in html and is the mask character below.
   let html = mergeScripts(input.replace(MASK_RE_ALL, ""), notes).replace(SCRIPT_RE, (whole) => `${MASK}${scripts.push(whole) - 1}${MASK}`);
-  html = replaceStyles(html, (css) => dropKitOwnedVars(css, notes));
+  // Read after scripts are masked, so the marker inside a JavaScript string does not count.
+  html = dropOldLooks(html, notes);
+  // A new app's style element is written again from its four words before the other styles are cleaned, so the only
+  // element left carrying the mark is code's own; any other the model marked, in whatever form, is already gone.
+  const style = readStyle(html);
+  if (style) html = applyStyle(html, style);
+  html = replaceStyles(html, (css) => dropKitOwnedVars(css, notes), style ? styleElement(style) : null);
+  // Helpers go to every app whose script calls one it does not declare: an edit to an app made before styles may call
+  // uid() too, and without it the call would fail.
+  for (let i = 0; i < scripts.length; i++) scripts[i] = withHelpers(scripts[i]);
   html = appendBridge(html, notes);
   html = stripHeadOverrides(html, notes);
   html = html.replace(MASK_RE, (_, i: string) => scripts[Number(i)] ?? "");
-  return { html, notes };
+  return { html: applyArt(html), notes };
+}
+
+/**
+ * A runnable inline script, or a scheduled job (jobs.ts), with the kit helpers it calls and does not declare (kit.ts `helpersFor`), added at
+ * its end so the model's line numbers stay as they were. Once added they are declared, so a second pass adds nothing.
+ */
+function withHelpers(script: string): string {
+  const m = /^<script\b([^>]*)>([\s\S]*?)(<\/script\s*>)$/i.exec(script);
+  if (!m || hasAttr(m[1] ?? "", "src") || !(JS_TYPES.has(scriptType(m[1] ?? "")) || isPagelessType(scriptType(m[1] ?? "")))) return script;
+  const helpers = helpersFor(m[2] ?? "");
+  if (helpers === "") return script;
+  return `<script${m[1]}>${(m[2] ?? "").replace(/\s*$/, "")}\n${helpers}\n${m[3]}`;
+}
+
+// The retired per-app look: a <style data-mini-look> the model writes is a second token sheet, which apps no longer
+// get. Every whole one is removed, and the attribute is taken off an open tag left without its closing tag.
+const OLD_LOOK_RE = /<style\b[^>]*\bdata-mini-look\b[^>]*>[\s\S]*?<\/style\s*>/gi;
+const OLD_LOOK_OPEN_RE = /(<style\b[^>]*?)\s*\bdata-mini-look\b(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*))?/gi;
+
+function dropOldLooks(html: string, notes: string[]): string {
+  const out = html.replace(OLD_LOOK_RE, "").replace(OLD_LOOK_OPEN_RE, "$1");
+  if (out !== html) notes.push("Removed a look stylesheet; the app uses Mini's styles and its style line.");
+  return out;
 }
 
 // A private-use character marks where a script was set aside; it never appears in real markup.
@@ -86,16 +130,17 @@ function mergeScripts(html: string, notes: string[]): string {
   return out;
 }
 
+// Attributes are read by look.ts `attrsOf`, the same reader that finds the style element.
 function attrValue(attrs: string, name: string): string | undefined {
-  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(attrs);
-  return m ? (m[1] ?? m[2] ?? m[3] ?? "") : undefined;
+  return attrsOf(attrs).get(name.toLowerCase());
 }
 
 function hasAttr(attrs: string, name: string): boolean {
-  return new RegExp(`(?:^|\\s)${name}(?:\\s*=|\\s|$)`, "i").test(attrs);
+  return attrsOf(attrs).has(name.toLowerCase());
 }
 
-function scriptType(attrs: string): string {
+/** The `type` of a `<script>` from its attribute text, read attribute by attribute as a browser does. Every reader of scripts uses this one. */
+export function scriptType(attrs: string): string {
   return (attrValue(attrs, "type") ?? "").trim().toLowerCase();
 }
 
@@ -124,14 +169,16 @@ export function runnableScript(html: string): RunnableScript | null {
 
 // ---- 2. kit-owned variables in theme blocks -----------------------------------------------------
 
-const STYLE_RE = /<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi;
 const THEME_SELECTOR = /:root|\.dark\b|\[data-theme\b/i;
 const KIT_OWNED_DECL = new RegExp(`(?<=^|[;{\\s])(${KIT_OWNED_VARS.join("|")})\\s*:[^;}]*;?`, "g");
 
-/** Runs `fix` on the text of every <style> except the bridge. */
-function replaceStyles(html: string, fix: (css: string) => string): string {
-  return html.replace(STYLE_RE, (whole, attrs: string, css: string) =>
-    hasAttr(attrs, BRIDGE_ATTR) ? whole : `<style${attrs}>${fix(css)}</style>`,
+/**
+ * Runs `fix` on the text of every <style> except a bridge (which `appendBridge` removes and writes again) and `own`, the
+ * element code just wrote, matched byte for byte: a marked element the model wrote is cleaned like any other.
+ */
+function replaceStyles(html: string, fix: (css: string) => string, own: string | null): string {
+  return editStyles(html, (el) =>
+    hasAttr(el.attrs, BRIDGE_ATTR) || (own !== null && html.slice(el.start, el.end) === own) ? null : `<style${el.attrs}>${fix(el.css)}</style>`,
   );
 }
 
@@ -230,7 +277,6 @@ function skipString(css: string, start: number): number {
 
 // ---- 3. theme bridge -------------------------------------------------------------------------
 
-const BRIDGE_RE = new RegExp(`<style\\b[^>]*\\b${BRIDGE_ATTR}\\b[^>]*>[\\s\\S]*?<\\/style\\s*>`, "gi");
 const BRIDGE_TAG = `<style ${BRIDGE_ATTR}>\n${BRIDGE_CSS}\n</style>`;
 
 /**
@@ -238,15 +284,17 @@ const BRIDGE_TAG = `<style ${BRIDGE_ATTR}>\n${BRIDGE_CSS}\n</style>`;
  * into <head> first, in order, so the bridge is also the document's last <style>.
  */
 function appendBridge(input: string, notes: string[]): string {
-  let html = input.replace(BRIDGE_RE, "");
+  // Every element carrying the bridge mark goes, whoever wrote it; only code's own is put back.
+  let html = editStyles(input, (el) => (hasAttr(el.attrs, BRIDGE_ATTR) ? "" : null));
   const headClose = html.search(/<\/head\s*>/i);
   // With no </head>, every style moves into the head this function makes.
   const from = Math.max(headClose, 0);
   const moved: string[] = [];
+  const tail = html.slice(from);
   html =
     html.slice(0, from) +
-    html.slice(from).replace(STYLE_RE, (whole) => {
-      moved.push(whole);
+    editStyles(tail, (el) => {
+      moved.push(tail.slice(el.start, el.end));
       return "";
     });
   if (moved.length > 0 && headClose >= 0) notes.push(`Moved ${moved.length === 1 ? "a style" : `${moved.length} styles`} into the head.`);

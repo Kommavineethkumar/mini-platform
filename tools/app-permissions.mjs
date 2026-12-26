@@ -5,11 +5,13 @@
 // added without a version bump strands every existing install on the old copy, silently: its new settings, views and Labs
 // switches answer "Unknown setting". See `refresh_one_with_sha` in crates/mini-host/src/apps.rs.
 //
-// `tools/app-permissions.lock.json` records each built-in app's version and permissions. Check: `node tools/app-permissions.mjs`.
-// After a version bump: `node tools/app-permissions.mjs --update` and commit the lock with the manifest.
+// `tools/app-permissions.lock.json` records each built-in app's permissions, and the version its manifest starts from.
+// Check: `node tools/app-permissions.mjs`. After you add a permission: `node tools/app-permissions.mjs --update`. It writes the
+// lock and raises the app's version (tools/app-version.mjs). Commit both with the manifest.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { builtInApps, raise } from './app-version.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const LOCK = path.join(ROOT, 'tools', 'app-permissions.lock.json');
@@ -37,18 +39,14 @@ export function grown(prev, next) {
   return Object.keys(next).filter((id) => !(id in prev) || JSON.stringify(prev[id]) !== JSON.stringify(next[id]));
 }
 
-/** Every built-in app in `apps/`: `{ id: { version, permissions } }`. */
+/** Every built-in app in `apps/`: `{ id: { version, permissions } }`. The version is the manifest's own, without the changes since. */
 export function readApps(root = ROOT) {
-  const apps = {};
-  for (const dir of fs.readdirSync(path.join(root, 'apps')).sort()) {
-    const file = path.join(root, 'apps', dir, 'manifest.json');
-    if (!fs.existsSync(file)) continue;
-    const m = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (m.publisher?.id !== 'mini') continue;
-    apps[m.id] = { version: m.version, permissions: permissionsOf(m) };
-  }
-  return apps;
+  const byFolder = builtInApps(root).sort((a, b) => (a.dir < b.dir ? -1 : 1));
+  return Object.fromEntries(byFolder.map(({ dir, manifest }) => [manifest.id, { version: JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).version, permissions: permissionsOf(manifest) }]));
 }
+
+/** An app whose `version` was changed in its manifest: two branches that do that clash, so a file in `changes/` raises it. */
+const handRaised = (id, was, now) => `${id}: "version" in manifest.json is changed by hand (${was.version} -> ${now.version}). Put ${was.version} back and run: node tools/app-version.mjs raise <app> <major|minor|patch> "What changed" (docs/dev/MERGING.md)`;
 
 /** Problems between the lock and the apps as they are now. Empty when they agree. */
 export function check(lock, apps) {
@@ -59,15 +57,12 @@ export function check(lock, apps) {
       problems.push(`${id} is not in the lock. Run: node tools/app-permissions.mjs --update`);
       continue;
     }
-    if (was.version === now.version) {
-      const more = grown(was.permissions, now.permissions);
-      if (more.length) {
-        problems.push(`${id} asks for new or changed permissions (${more.join(', ')}) at the same version ${now.version}. Existing installs will never get this copy. Raise its version in manifest.json, then run: node tools/app-permissions.mjs --update`);
-      } else if (JSON.stringify(was.permissions) !== JSON.stringify(now.permissions)) {
-        problems.push(`${id} dropped a permission; the lock is out of date. Run: node tools/app-permissions.mjs --update`);
-      }
-    } else {
-      problems.push(`${id} is ${now.version} but the lock has ${was.version}. Run: node tools/app-permissions.mjs --update`);
+    if (was.version !== now.version) problems.push(handRaised(id, was, now));
+    const more = grown(was.permissions, now.permissions);
+    if (more.length) {
+      problems.push(`${id} asks for new or changed permissions (${more.join(', ')}). Existing installs only get them with a higher version. Run: node tools/app-permissions.mjs --update (it raises the version too)`);
+    } else if (JSON.stringify(was.permissions) !== JSON.stringify(now.permissions)) {
+      problems.push(`${id} dropped a permission; the lock is out of date. Run: node tools/app-permissions.mjs --update`);
     }
   }
   for (const id of Object.keys(lock)) if (!(id in apps)) problems.push(`${id} is in the lock but no longer in apps/. Run: node tools/app-permissions.mjs --update`);
@@ -75,28 +70,44 @@ export function check(lock, apps) {
 }
 
 /**
- * Rewrites the lock from the apps. Refuses when an app's permissions grew at an unchanged version, because writing the lock
- * then would hide exactly the mistake this guard exists for.
+ * What `--update` does: the new lock, the apps whose permissions grew (`raise`: id -> the permissions), whose version has to go up
+ * in the same step, and what stops it (`refused`).
  */
 export function update(lock, apps) {
-  const refused = [];
+  const refused = [], raise = {};
   for (const [id, now] of Object.entries(apps)) {
     const was = lock[id];
-    if (was && was.version === now.version && grown(was.permissions, now.permissions).length) refused.push(id);
+    if (!was) continue;
+    if (was.version !== now.version) refused.push(handRaised(id, was, now));
+    const more = grown(was.permissions, now.permissions);
+    if (more.length) raise[id] = more;
   }
-  return { refused, next: apps };
+  return { refused, raise, next: apps };
+}
+
+const readLock = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
+const writeLock = (file, apps) => fs.writeFileSync(file, `${JSON.stringify(apps, null, 2)}\n`);
+
+/** After `fold` (tools/app-version.mjs): the versions in the lock follow the manifests. Permissions are not touched here. */
+export function record(root = ROOT, lockFile = LOCK) {
+  const apps = readApps(root), lock = readLock(lockFile);
+  writeLock(lockFile, Object.fromEntries(Object.entries(lock).map(([id, was]) => [id, { ...was, version: apps[id]?.version ?? was.version }])));
 }
 
 export function main(argv = process.argv.slice(2), root = ROOT, lockFile = LOCK) {
-  const lock = fs.existsSync(lockFile) ? JSON.parse(fs.readFileSync(lockFile, 'utf8')) : {};
+  const lock = readLock(lockFile);
   const apps = readApps(root);
   if (argv.includes('--update')) {
-    const { refused, next } = update(lock, apps);
+    const { refused, raise: toRaise, next } = update(lock, apps);
     if (refused.length) {
-      console.error(`Not updated: ${refused.join(', ')} asks for more at an unchanged version. Raise the version first.`);
+      console.error(`Not updated.\n${refused.join('\n')}`);
       return 1;
     }
-    fs.writeFileSync(lockFile, `${JSON.stringify(next, null, 2)}\n`);
+    for (const { dir, manifest } of builtInApps(root)) {
+      const more = toRaise[manifest.id];
+      if (more) console.log(`Raised ${manifest.id}: ${path.relative(root, raise(dir, 'minor', `Asks for ${more.join(', ')}`))}`);
+    }
+    writeLock(lockFile, next);
     console.log(`Wrote ${path.relative(root, lockFile)} (${Object.keys(next).length} apps).`);
     return 0;
   }

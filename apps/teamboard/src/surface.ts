@@ -68,12 +68,14 @@ export const asCard = (text: string): string => textOfCard(cardOfText(text));
 /** The longest text a linked card carries. */
 export const tooLong = (c: CardText): boolean => textOfCard(c).length > SURFACE_TEXT_MAX;
 export const TOO_LONG_CARD = `Too long for a note that follows a card (${SURFACE_TEXT_MAX.toLocaleString("en")} characters at most). Shorten its notes first.`;
+/** The same limit, on a card that is linked already: the other places are behind until it is shorter. */
+export const TOO_LONG_HERE = `Too long to share (${SURFACE_TEXT_MAX.toLocaleString("en")} characters at most): the other places keep the last version that fit until this is shorter.`;
 
 export interface SurfaceBoardState { personal: boolean; loaded: boolean; canWrite: boolean }
 
 /** Why this board cannot hold or follow a linked card now, in words the shell shows, or null when it can. */
 export function surfaceRefusal(s: SurfaceBoardState): string | null {
-  if (!s.personal) return "This is your team's board, and a linked card stays on this device. Only your personal board, in a local workspace, can hold one.";
+  if (!s.personal) return "This is your team's board, and a linked card stays on this device. Only your personal board, in a personal workspace, can hold one.";
   if (!s.loaded) return "The board is not open yet.";
   if (!s.canWrite) return "This board is view only.";
   return null;

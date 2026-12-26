@@ -78,13 +78,22 @@ pub enum Target {
 }
 
 /// Org policy switches that affect permissions (published `publishing` policy).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OrgPolicy {
     pub approver_can_approve_org: bool,
     pub publish_requires_developer: bool,
     /// `reviewOwnPublish`: a publish into a project waits for someone else's review even when the
     /// publisher could approve it (P46-WS1).
     pub review_own_publish: bool,
+    /// `memberShare`: a member may let their own app into a workspace they work in without an admin (D26, D31). On unless the
+    /// org turns it off.
+    pub member_share: bool,
+}
+
+impl Default for OrgPolicy {
+    fn default() -> Self {
+        Self { approver_can_approve_org: false, publish_requires_developer: false, review_own_publish: false, member_share: true }
+    }
 }
 
 /// Everything [`allowed`] needs about one user and one target.
@@ -241,14 +250,14 @@ pub fn collab_role(r: &Roles) -> &'static str {
 }
 
 /// Resolves the caller's roles for `target` and checks `perm`.
-pub fn can(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniResult<bool> {
+pub fn can(tx: &mut Tx<'_>, user: &User, perm: Perm, target: &Target) -> MiniResult<bool> {
     let need_policy = matches!(perm, Perm::Publish | Perm::Approve);
     let roles = resolve_with(tx, user, target, need_policy, true)?;
     Ok(allowed(&roles, perm))
 }
 
 /// Like [`can`], returning resolved [`Roles`] on success or `forbidden`/`not_found` on failure.
-pub fn require_roles(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniResult<Roles> {
+pub fn require_roles(tx: &mut Tx<'_>, user: &User, perm: Perm, target: &Target) -> MiniResult<Roles> {
     let need_policy = matches!(perm, Perm::Publish | Perm::Approve);
     let roles = resolve_with(tx, user, target, need_policy, true)?;
     if allowed(&roles, perm) {
@@ -271,13 +280,13 @@ pub fn require_roles(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) 
 }
 
 /// Like [`can`], but returns `forbidden` (or `not_found` when the caller cannot even see it).
-pub fn require(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniResult<()> {
+pub fn require(tx: &mut Tx<'_>, user: &User, perm: Perm, target: &Target) -> MiniResult<()> {
     require_roles(tx, user, perm, target).map(|_| ())
 }
 
 /// `not_found`; for someone who was removed from it, with who removed them and when (`access_removed`). Only they have
 /// that notice, and they knew the project already, so nobody learns of a project they never had.
-fn hidden(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniError {
+fn hidden(tx: &mut Tx<'_>, user: &User, target: &Target) -> MiniError {
     match crate::service::project_access::removal_notice(tx, user, target) {
         Ok(Some(notice)) => MiniError::not_found(notice["message"].as_str().unwrap_or("Not found."))
             .with_detail(serde_json::json!({"code": "access_removed", "notice": notice})),
@@ -285,12 +294,12 @@ fn hidden(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniError {
     }
 }
 
-pub fn resolve(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniResult<Roles> {
+pub fn resolve(tx: &mut Tx<'_>, user: &User, target: &Target) -> MiniResult<Roles> {
     resolve_with(tx, user, target, true, false)
 }
 
 fn resolve_with(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     target: &Target,
     need_policy: bool,
@@ -336,7 +345,7 @@ fn resolve_with(
     if let Some(org_id) = &org_id {
         // Workspace and Project rows already reference a valid org via FK; only Org targets need an existence check.
         if kind == TargetKind::Org && tx.org_by_id(org_id)?.is_none() {
-            return Err(MiniError::not_found("Organization not found."));
+            return Err(MiniError::not_found("Organisation not found."));
         }
         if let Some(m) = tx.org_member(org_id, &user.id)? {
             if m.status == MemberStatus::Active {
@@ -364,7 +373,7 @@ fn resolve_with(
 }
 
 /// Reads the published `publishing` policy of an org.
-pub fn org_policy(tx: &mut dyn Tx, org_id: &str) -> MiniResult<OrgPolicy> {
+pub fn org_policy(tx: &mut Tx<'_>, org_id: &str) -> MiniResult<OrgPolicy> {
     let Some(p) = tx.policy_published(org_id, PolicyArea::Publishing)? else {
         return Ok(OrgPolicy::default());
     };
@@ -377,7 +386,22 @@ pub fn org_policy(tx: &mut dyn Tx, org_id: &str) -> MiniResult<OrgPolicy> {
         publish_requires_developer: p.json.get("publishRequires").and_then(|v| v.as_str())
             == Some("developer"),
         review_own_publish: p.json.get("reviewOwnPublish").and_then(|v| v.as_bool()).unwrap_or(false),
+        member_share: p.json.get("memberShare").and_then(|v| v.as_bool()).unwrap_or(true),
     })
+}
+
+/// Whether this person may share an app they made in this scope without anyone's yes: whoever may approve there, and, in a
+/// workspace, whoever may publish there while the org's `memberShare` is on. Guests and viewers may not publish at all.
+pub fn may_share_alone(tx: &mut Tx<'_>, user: &User, kind: ScopeKind, scope: &str) -> MiniResult<bool> {
+    let target = Target::Scope(kind, Some(scope.to_string()));
+    if can(tx, user, Perm::Approve, &target)? {
+        return Ok(true);
+    }
+    if kind != ScopeKind::Workspace || !can(tx, user, Perm::Publish, &target)? {
+        return Ok(false);
+    }
+    let Some(ws) = tx.workspace_by_id(scope)? else { return Ok(false) };
+    Ok(org_policy(tx, &ws.org_id)?.member_share)
 }
 
 #[cfg(test)]

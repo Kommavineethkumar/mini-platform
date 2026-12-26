@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 describe("the Seasons editor", () => {
-  it("is a lab: off, the page points to Settings, Labs", () => {
+  it("is a lab: off, the page points to Settings › Advanced › Labs", () => {
     draw();
     expect(root.textContent).toContain("Seasons is a lab");
     click(button("Open Labs"));

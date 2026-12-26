@@ -16,6 +16,8 @@ import { READ_ONLY_NOTE, RunBody, StepRow, childLine, fanoutChildState } from ".
 import type { FamilyView } from "../src/ui/agents/family";
 
 const NOW = Date.now();
+/** Holds the clock at NOW, so a time counted from it reads the same on a slow machine. */
+const atNow = () => { vi.useFakeTimers({ toFake: ["Date"], now: NOW }); };
 
 function must<T>(v: T | null | undefined, what = "value"): T {
   if (v === null || v === undefined) throw new Error(`Expected a ${what}, found none`);
@@ -195,6 +197,7 @@ let root: HTMLElement;
 const controllers: Controller[] = [];
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
 afterEach(async () => {
+  vi.useRealTimers();
   await act(() => render(null, root));
   root.remove();
   for (const c of controllers.splice(0)) c.dispose();
@@ -212,7 +215,7 @@ const one = <T extends Element = HTMLElement>(sel: string, within: ParentNode = 
 const maybe = (sel: string, within: ParentNode = root) => within.querySelector(sel);
 const all = (sel: string, within: ParentNode = root) => [...within.querySelectorAll(sel)];
 const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const reviewOf = (within: ParentNode) => must(all("button", within).find((b) => b.textContent?.trim() === "Review"), "Review button");
+const reviewOf = (within: ParentNode) => must(all("button", within).find((b) => b.textContent?.trim() === "Review to allow or deny"), "Review button");
 
 describe("a step whose sub-agent is held on the person", () => {
   it("stepHeldOnPerson: a going delegate whose child waits on a request, a parallel step with a child that asks", () => {
@@ -263,6 +266,7 @@ describe("a step whose sub-agent is held on the person", () => {
   });
 
   it("a delegate whose child works keeps its spinner and its time", async () => {
+    atNow();
     const { c } = await setup();
     const p = parent();
     await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child({ status: "running", startedAt: NOW - 4000, steps: [step("x", { status: "running", endedAt: undefined })] }) } }));
@@ -336,6 +340,7 @@ describe("a sub-agent's request in the full chat", () => {
   });
 
   it("names a sub-agent's state and time in the Agents list's words", async () => {
+    atNow();
     const { c } = await setup();
     const p = parent();
     await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child({ startedAt: NOW - 9000 }) } }));
@@ -365,7 +370,7 @@ describe("a sub-agent's request in the full chat", () => {
       render(<RunBody run={p} c={c} />, root);
     });
     const summary = (text: string) => {
-      expect(one(".fan-card").getAttribute("aria-label")).toBe(`Parallel sub-agents: ${text}`);
+      expect(one(".fan-card").getAttribute("aria-label")).toBe(`Helpers: ${text}`);
       expect(one(".fan-top .num").textContent).toBe(text);
     };
     await show(other);
@@ -401,7 +406,7 @@ describe("a sub-agent's request in the full chat", () => {
         c.set({ runs: { parent: p, ...(fault === "missing record" ? {} : { child: asking }) } });
         render(<RunBody run={p} c={c} />, root);
       });
-      expect(one(".fan-card").getAttribute("aria-label")).toBe("Parallel sub-agents: 1 unconfirmed");
+      expect(one(".fan-card").getAttribute("aria-label")).toBe("Helpers: 1 unconfirmed");
       expect(one(".fan-top .num").textContent).toBe("1 unconfirmed");
       // Missing sub-agent cards retain only their pre-existing attempt to load a run; the heading introduces none.
       expect(load).toHaveBeenCalledTimes(fault === "missing record" ? 1 : 0);
@@ -598,7 +603,7 @@ describe("what the person answered, as a line", () => {
     expect(answeredLine(approval({ status: "denied", error: "The person denied it: not now", resolvedBy: "person" }))).toBe("You declined: Create a note");
   });
 
-  it("names an organization admin when one decided", () => {
+  it("names an organisation admin when one decided", () => {
     expect(answeredLine(approval({ status: "ok", resolvedBy: "admin" }))).toBe("An admin allowed: Create a note");
     expect(answeredLine(approval({ status: "denied", error: "The person denied it.", resolvedBy: "admin" }))).toBe("An admin declined: Create a note");
   });
@@ -613,10 +618,10 @@ describe("what the person answered, as a line", () => {
   it("says nothing it cannot read from the record", () => {
     expect(answeredLine(approval())).toBeUndefined();
     expect(answeredLine(question())).toBeUndefined();
-    expect(answeredLine(approval({ status: "denied", error: "The request expired before anyone answered." }))).toBeUndefined();
+    expect(answeredLine(approval({ status: "denied", error: "The request expired before anyone answered." }))).toMatch(/^No answer in time, so not done: /);
     expect(answeredLine(approval({ status: "error", error: "Failed" }))).toBeUndefined();
     expect(answeredLine(approval({ status: "stopped" }))).toBeUndefined();
-    expect(answeredLine(question({ status: "error", error: "Nobody answered in time." }))).toBeUndefined();
+    expect(answeredLine(question({ status: "error", error: "Nobody answered in time." }))).toMatch(/^No answer in time: /);
     // A step that never asked: no request on it.
     expect(answeredLine(step("x", { status: "ok" }))).toBeUndefined();
     expect(answeredLine(step("x", { status: "denied", error: "Not allowed by a rule." }))).toBeUndefined();

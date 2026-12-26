@@ -86,8 +86,8 @@ export function cardOf(run: TailRun, info: AgentCard | null, where: string, o: C
 
 /** What the phone is told of a steer, from the Agent's answer. A steer that needs an approval approves nothing here. */
 export function steerOutcome(res: InvokeResponse): { state: Outcome; say: string } {
-  if (res.status === "pending") return { state: "approval", say: "That steer needs your approval first. Decide on the Mac; nothing was approved here." };
-  if (res.status === "denied") return { state: "denied", say: plain(res.error?.message, 160) || "That was not allowed on the Mac." };
+  if (res.status === "pending") return { state: "approval", say: "That steer needs your approval first. Decide on your computer; nothing was approved here." };
+  if (res.status === "denied") return { state: "denied", say: plain(res.error?.message, 160) || "That was not allowed on your computer." };
   if (isObj(res.output) && res.output.steered === false) return { state: "ended", say: "That run has already ended, so nothing was sent." };
   return { state: "steered", say: "Sent to the run. It takes it at its next step." };
 }

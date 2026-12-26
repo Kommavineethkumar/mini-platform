@@ -1,6 +1,6 @@
 // The chat header keeps the pages and the rarer tools as rows of its More menu (Chat.tsx `HeaderMore`). These helpers
 // reach a row by the name its button had, the way a person does: open More, and open its "More…" row when the row is
-// one of the rarer ones.
+// one of the rarer ones. Tasks, Bots and Shared chats are rows of the chat list while it is open, and of More while it is closed.
 import { act } from "preact/test-utils";
 
 const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="More"]');
@@ -8,8 +8,13 @@ const rows = () => [...(menu()?.querySelectorAll<HTMLButtonElement>('[role="menu
 const named = (label: string) => rows().find((b) => b.textContent?.trim() === label);
 const press = async (el: HTMLElement) => { await act(async () => { el.click(); await Promise.resolve(); }); };
 
-/** The More menu's row named `label`, with the menu left open; undefined when the header has no such row. */
+/** The chat list's own row for a page (Tasks, Bots, Shared chats), while the list is open. */
+export const placeRow = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".ag-places .mini-lr button.mini-lr-main, .ag-places button.mini-lr")].find((b) => b.querySelector(".mini-lr-title")?.textContent === label);
+
+/** The row named `label`: the chat list's, or the More menu's, with the menu left open; undefined when there is no such row. */
 export async function moreRow(label: string): Promise<HTMLButtonElement | undefined> {
+  const place = placeRow(label);
+  if (place) return place;
   if (!menu()) {
     const more = document.querySelector<HTMLButtonElement>('header button[aria-label="More"]');
     if (!more) return undefined;
@@ -30,7 +35,7 @@ export async function closeMore(): Promise<void> {
 /** Whether the row named `label` is checked (its page or tool is open), then closes the menu; undefined when there is no row. */
 export async function moreOn(label: string): Promise<boolean | undefined> {
   const row = await moreRow(label);
-  const on = row ? row.getAttribute("aria-current") === "true" : undefined;
+  const on = row ? ["true", "page"].includes(row.getAttribute("aria-current") ?? "") : undefined;
   await closeMore();
   return on;
 }

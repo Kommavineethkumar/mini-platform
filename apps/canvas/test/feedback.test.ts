@@ -79,14 +79,14 @@ describe("threads", () => {
       ["r:lostlostlost", newReply("t:nonenonenone", bo, "stray", 12)],
     ]), () => true);
     expect(views.map((v) => v.id)).toEqual([T1, T2]);
-    expect(views[0]!.replies.map((r) => r.value.text)).toEqual(["first", "second"]);
-    expect(views[1]!.replies).toEqual([]);
+    expect(views[0].replies.map((r) => r.value.text)).toEqual(["first", "second"]);
+    expect(views[1].replies).toEqual([]);
   });
 
   it("marks a thread whose frame is gone, and it comes back with the frame", () => {
     const list = entries([[T1, newThread(X, ann, "a", 1)]]);
-    expect(threads(list, () => false)[0]!.orphan).toBe(true);
-    expect(threads(list, (id) => id === X)[0]!.orphan).toBe(false);
+    expect(threads(list, () => false)[0].orphan).toBe(true);
+    expect(threads(list, (id) => id === X)[0].orphan).toBe(false);
   });
 
   it("tallies open and total threads per frame, leaving orphans out", () => {

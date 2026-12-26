@@ -5,11 +5,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { effect } from "@preact/signals";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, hiddenFrames, layout } from "../state/store";
+import { apps, hiddenFrames, layout, winH } from "../state/store";
 import { BAND_DOCK_H, bandDock, clearBandDock, foldBandDock, setBandDock, sizeBandDock } from "../state/bandDock";
 import { mountedFrames } from "../state/frames";
 import type { ViewItem } from "../state/layout";
-import { BandDock } from "./BandDock";
+import { BandDock, bandDockHeight } from "./BandDock";
 import { FrameLayer, FrameSlot } from "./layer/FrameLayer";
 
 const renders = vi.hoisted(() => ({ count: 0 }));
@@ -118,5 +118,31 @@ describe("the mounted frames", () => {
     expect(mountedFrames.value.has("h1")).toBe(false);
     expect(n.get().mountedChanges).toBe(2); // the hidden frame coming and going, not the resize between
     n.stop();
+  });
+});
+
+describe("keyboard resizing in a shorter window", () => {
+  it("resizes from the visible height and keeps the remembered size at a visible limit", () => {
+    const beforeHeight = bandDock.value?.height ?? BAND_DOCK_H;
+    const beforeWindow = winH.peek();
+    const key = (key: string) => act(() => { grip().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    try {
+      act(() => { sizeBandDock(500); winH.value = 520; });
+      grip().focus();
+      expect(bandDockHeight()).toBe(240);
+      expect(grip().getAttribute("aria-valuenow")).toBe("240");
+      expect(grip().getAttribute("aria-valuemax")).toBe("240");
+      key("ArrowDown"); key("End");
+      expect(stored()?.height).toBe(500);
+      key("ArrowUp");
+      expect(bandDockHeight()).toBe(224);
+      expect(grip().getAttribute("aria-valuenow")).toBe("224");
+      expect(document.activeElement).toBe(grip());
+      expect(stored()?.height).toBe(224);
+      key("End");
+      expect(stored()?.height).toBe(240);
+      key("Home");
+      expect(bandDockHeight()).toBe(120);
+    } finally { act(() => { winH.value = beforeWindow; sizeBandDock(beforeHeight); }); }
   });
 });

@@ -20,9 +20,10 @@ vi.mock("../state/seamQuote", async (orig) => {
   return { ...real, runQuote: (t: Parameters<typeof real.runQuote>[0]) => real.runQuote(t, { call: frames.call, toast: () => {} }) };
 });
 
+import { intentAsk } from "./IntentChooser";
 import { Lasso } from "./Lasso";
 import { labSeams, resetLabsForTest } from "../state/labs";
-import { closeLasso, lassoPrefs, lassoSelection, openLassoWith, setLassoSelection } from "../state/lasso";
+import { closeLasso, lassoPrefs, lassoRun, lassoSelection, openLassoWith, setLassoSelection } from "../state/lasso";
 import { DEFAULT_PREFS } from "../state/lassoActions";
 import { publishSeamLayout } from "../state/seamQuote";
 import { clearSeams, seamLog } from "../state/seamsSession";
@@ -89,4 +90,21 @@ it("offers the pane across the seam with the lab on, and quotes only on the pres
   expect(frames.call).toHaveBeenCalledTimes(1);
   expect(frames.call).toHaveBeenCalledWith("n", N, "seam.quote", { text: "roasted within 48 hours", title: "Tideline Coffee", from: "Browser" });
   expect(seamLog.value[0]).toMatchObject({ kind: "quote", content: "text", landing: "nq.1" });
+});
+
+it("goes when an app asks where to send the same words, and one that asked itself waits out of sight", () => {
+  const card = () => document.querySelector(".ls");
+  const ask = (on: boolean) => act(() => { intentAsk.value = on ? { intent: "share.text", data: {}, from: "Browser", handlers: [], noun: "text", done: () => {} } as never : null; });
+  open();
+  expect(card()).not.toBeNull();
+  ask(true);
+  expect(card()).toBeNull();
+  ask(false);
+  expect(card()).toBeNull();
+  open();
+  act(() => { lassoRun.value = { status: "running", label: "Save to Notes" }; });
+  ask(true);
+  expect(card()).toBeNull();
+  ask(false);
+  expect(card()).not.toBeNull();
 });

@@ -6,9 +6,14 @@
 //   - `surface.put` (the person pressed "Put on a canvas" or "Put on a board"): the object is on its way; a view of the other
 //     app that said hello is asked to `surface.take` it (a visible one first), and may ask the person first (the Team board asks
 //     which column). With none open, that app is opened beside, and asked once it says hello.
-//   - `surface.edit`, `surface.seen`, `surface.unlink`, `surface.restore` and `surface.open` change or open only the sender's
+//   - `surface.edit`, `surface.seen`, `surface.long`, `surface.choose`, `surface.unlink`, `surface.restore` and `surface.open`
+//     change or open only the sender's
 //     own places: the shell takes the app from the frame that sent it, never from the message. A place left by a delete is held
 //     for a while (oneSurface.ts HOLD_MS) so the person's Undo in that app (`surface.restore`) brings the item back linked.
+//   - An edit from a place that had not seen the newest text is joined with it when the two are clearly apart (oneSurface.ts), said
+//     in one toast whose Undo puts the choice between the two versions back. What it puts back is kept in memory only.
+//   - Places follow the workspaces there are (`contexts`): a renamed one renames its canvas in every "Also on", and a deleted one
+//     takes its notes and boards out, with the app closed too.
 // Nothing here sends anything off the device, and the Agent has no way in: these are shell messages and commands only, no action.
 // With the lab off every message is ignored and apps are told `{ on: false }`; turning it off forgets every link (the notes and
 // stickies stay as they are), so links made before can never overwrite an edit made while it was off.
@@ -20,15 +25,20 @@ import { announce } from "./announce";
 import { visibleFrames } from "./frames";
 import { labSurface, labsKnown } from "./labs";
 import { PREVIEW } from "./packPreview";
-import { appById, openView, toast } from "./store";
+import { appById, contexts, openView, toast } from "./store";
 import {
-  appsOf, edited, emptyBook, expire, leave, newSurfaceId, notTaken, parseBook, placeToOpen, putOn, restored, seen, taken, viewsFor, type SurfaceBook,
+  appsOf, choose, edited, emptyBook, expire, followWorkspaces, grown, joinWords, leave, newSurfaceId, notTaken, parseBook, placeToOpen, putOn, restored, sameJoin, seen, taken, unjoin, viewsFor, type Joined, type SurfaceBook,
 } from "./oneSurface";
 
 export const SURFACE_KEY = "mini.surface.v1";
 
 /** The links, as kept on this device. */
 export const surfaceBook = signal<SurfaceBook>(emptyBook());
+
+/** How long the toast that says two edits were joined stays, with its Undo. */
+const JOIN_UNDO_MS = 12_000;
+/** At most this many joins can still be undone; the oldest go first. */
+const JOINS_MAX = 20;
 
 /** A view the shell can talk to: its pane id, its app, and whether its document is up. */
 export interface SurfaceFrame { itemId: string; appId: string; ready: boolean }
@@ -41,9 +51,12 @@ export interface SurfaceDeps {
   open: (app: string, params?: Record<string, string>) => void;
   installed: (app: string) => boolean;
   nameOf: (app: string) => string;
-  toast: (text: string) => void;
+  /** One line, wherever the person is; with `undo`, a press beside it that runs that. */
+  toast: (text: string, undo?: () => void) => void;
   announce: (text: string) => void;
   now: () => number;
+  /** The workspaces there are, by id, with their names; null while the shell does not know them. Read inside an effect. */
+  workspaces: () => ReadonlyMap<string, string> | null;
   load: () => unknown;
   /** True only when this window's local write or clear succeeded. */
   save: (book: SurfaceBook | null) => boolean;
@@ -60,10 +73,15 @@ export const surfaceDeps: SurfaceDeps = {
   visible: () => visibleFrames.peek(),
   open: (app, params) => { openView({ appId: app, placement: "beside", ...(params ? { params } : {}) }); },
   installed: (app) => !!appById.peek().get(app)?.enabled,
-  nameOf: (app) => appById.peek().get(app)?.manifest.name ?? (app === "dev.mini.canvas" ? "Canvas" : app === "dev.mini.notes" ? "Notes" : app === "dev.mini.teamboard" ? "Team board" : app),
-  toast: (text) => { toast(text, { icon: "warn" }); },
+  nameOf: (app) => appById.peek().get(app)?.manifest.name ?? (app === "dev.mini.canvas" ? "Canvas" : app === "dev.mini.notes" ? "Notes" : app === "dev.mini.teamboard" ? "Board" : app),
+  toast: (text, undo) => { toast(text, undo ? { icon: "layers", action: "Undo", ttl: JOIN_UNDO_MS, undo: true, onAction: undo } : { icon: "warn" }); },
   announce: (text) => announce(text),
   now: () => Date.now(),
+  workspaces: () => {
+    const tree = contexts.value;
+    if (!tree) return null;
+    return new Map([...tree.local, ...tree.accounts.flatMap((a) => a.orgs.flatMap((o) => o.workspaces))].map((w) => [w.id, w.name]));
+  },
   load: () => { try { const v = ls()?.getItem(SURFACE_KEY); return v ? JSON.parse(v) : null; } catch { return null; } },
   save: (book) => {
     if (PREVIEW) return false; // a gallery preview shares the person's storage and writes none
@@ -92,6 +110,8 @@ const listening = new Map<string, string>();
 const taking = new Set<string>();
 /** Objects whose app this window already opened for them, so a second hello-less wait opens nothing more. */
 const openedFor = new Set<string>();
+/** Per object, the last join heard in this window: what its toast's Undo puts back. */
+const joins = new Map<string, Joined>();
 // Once this window forgets the links, an unconfirmed clear must not let the old storage book back in.
 let ignorePersistedLinks = false;
 
@@ -137,7 +157,7 @@ async function offer(id: string): Promise<void> {
   const before = surfaceBook.peek();
   const apps = appsOf(before, id);
   if (answer && "place" in answer) {
-    const after = taken(before, id, to, answer.place, rev);
+    const after = taken(before, id, to, answer.place, rev, o.text);
     openedFor.delete(id);
     if (after === before) {
       // Left or turned off elsewhere while the app was answering: what it made is its own now, and the person is told so.
@@ -157,6 +177,39 @@ async function offer(id: string): Promise<void> {
     deps.toast(`Not put on ${toName}: ${why}`);
   }
   push(apps);
+}
+
+/** The first words of a text, for a line that names it. */
+const nameOfText = (text: string): string => {
+  const line = text.split("\n").find((l) => l.trim())?.trim() ?? "";
+  return line.length > 40 ? `${line.slice(0, 39).trimEnd()}…` : line;
+};
+/** Two places changed before either had caught up: said once, wherever the person is; the item itself offers the choice. */
+const sayKept = (text: string): void => {
+  const name = nameOfText(text);
+  deps.toast(`${name ? `“${name}”` : "A linked note"} was changed in two places at once. Both versions are kept: open it to choose one.`);
+};
+
+/**
+ * Two edits were joined: said once. A place that keeps writing before it has followed the join only makes its version longer:
+ * the same join, so nothing is said again and the first toast's Undo puts back what both read by then.
+ */
+function sayJoined(before: SurfaceBook, id: string, j: Joined): void {
+  const same = sameJoin(before, id, joins.get(id), j);
+  joins.delete(id); joins.set(id, same ?? j);
+  for (const old of [...joins.keys()].slice(0, -JOINS_MAX)) joins.delete(old);
+  if (!same) deps.toast(joinWords(j), () => undoJoin(id));
+}
+/** The person pressed Undo on a join: both versions wait for a choice, as if they had not been joined. */
+function undoJoin(id: string): void {
+  const j = joins.get(id), book = surfaceBook.peek();
+  joins.delete(id);
+  if (!labSurface.peek()) return;
+  const next = j ? unjoin(book, id, j) : book;
+  if (next === book) { deps.toast(book.objects.some((o) => o.id === id) ? "It stays joined: it has other versions to choose from first." : "It stays joined: it is not in several places any more."); return; }
+  commit(next);
+  push(appsOf(next, id));
+  deps.announce("Both versions are back. Choose which one to keep.");
 }
 
 /** One message from a view of `app`, pane `itemId`. Ignored with the lab off or from an app that does not take part. */
@@ -180,21 +233,42 @@ export function onSurfaceMessage(itemId: string, app: string, msg: SurfaceMessag
       if (!deps.installed(msg.to)) { deps.toast(`Not put on ${toName}: ${toName} is not installed in this workspace.`); return; }
       const r = putOn(book, app, msg.place, msg.text, msg.to, now, toName, () => newSurfaceId(now), deps.nameOf);
       if (!r.ok) { deps.toast(r.reason); push([app]); return; }
+      const kept = (b: SurfaceBook) => b.objects.find((o) => o.id === r.id)?.others?.length ?? 0;
+      if (kept(r.book) > kept(book)) sayKept(msg.text);
+      if (r.joined) sayJoined(book, r.id, r.joined);
       commit(r.book);
-      push([app]);
+      push(appsOf(r.book, r.id));
       void offer(r.id);
       return;
     }
     case "surface.edit": {
       const r = edited(book, app, msg.id, msg.text);
+      if (r.behind) { if (r.book !== book) commit(r.book); push([app]); return; }
       if (r.book === book) return;
       commit(r.book);
       if (r.changed) push(appsOf(r.book, msg.id));
+      if (r.kept !== undefined) sayKept(msg.text);
+      if (r.joined) sayJoined(book, msg.id, r.joined);
       return;
     }
     case "surface.seen": {
       book = seen(book, app, msg.id, msg.rev);
       if (book !== surfaceBook.peek()) commit(book);
+      return;
+    }
+    case "surface.long": {
+      const next = grown(book, app, msg.id, msg.long);
+      if (next === book) return;
+      commit(next);
+      push(appsOf(next, msg.id));
+      return;
+    }
+    case "surface.choose": {
+      const apps = appsOf(book, msg.id);
+      const r = choose(book, app, msg.id, msg.rev, msg.pick);
+      if (!r.ok) { deps.toast(r.reason); push([app]); return; }
+      commit(r.book);
+      push(apps);
       return;
     }
     case "surface.unlink": {
@@ -226,7 +300,7 @@ let stops: (() => void) | null = null;
 /** Follow the lab and the messages. Idempotent. */
 export function wireSurface(): void {
   if (stops) return;
-  const types = ["surface.hello", "surface.put", "surface.edit", "surface.seen", "surface.unlink", "surface.open", "surface.restore"] as const;
+  const types = ["surface.hello", "surface.put", "surface.edit", "surface.seen", "surface.unlink", "surface.open", "surface.restore", "surface.long", "surface.choose"] as const;
   for (const t of types) handleCentrally(t, (ctx, msg) => onSurfaceMessage(ctx.itemId, ctx.appId, msg as SurfaceMessage));
   let was = false, swept = false;
   const onStorage = (e: StorageEvent) => {
@@ -248,18 +322,29 @@ export function wireSurface(): void {
       // Off forgets the links; the items stay as they are in their apps.
       ignorePersistedLinks = true;
       commit(emptyBook());
-      taking.clear(); openedFor.clear();
+      taking.clear(); openedFor.clear(); joins.clear();
     }
     if (on || was) untracked(() => push());
     was = on;
   });
-  stops = () => { stopLab(); if (typeof window !== "undefined") window.removeEventListener("storage", onStorage); };
+  // After the links are read: a workspace renamed or deleted (here, in another window, or while the lab's apps were closed).
+  const stopWorkspaces = effect(() => {
+    const names = labSurface.value ? deps.workspaces() : null;
+    if (!names) return;
+    untracked(() => {
+      const book = surfaceBook.peek(), next = followWorkspaces(book, names);
+      if (next === book) return;
+      commit(next);
+      push();
+    });
+  });
+  stops = () => { stopWorkspaces(); stopLab(); if (typeof window !== "undefined") window.removeEventListener("storage", onStorage); };
 }
 
 /** Test hook: stop following and forget everything in memory (storage is left to the test). */
 export function resetSurfaceForTest(): void {
   stops?.(); stops = null;
-  listening.clear(); taking.clear(); openedFor.clear();
+  listening.clear(); taking.clear(); openedFor.clear(); joins.clear();
   ignorePersistedLinks = false;
   surfaceBook.value = emptyBook();
 }

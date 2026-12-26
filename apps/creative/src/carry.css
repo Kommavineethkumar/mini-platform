@@ -1,0 +1,11 @@
+/* A session taken to another project (Labs, CarrySheet.tsx). The sheet is the starting sheet's own (styles.css, .creative-offer);
+   this is the line over the cards, a card's lane, and the cards settling in one after another. */
+.creative-carry .carry-from { margin: 0; color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; overflow-wrap: anywhere; }
+.creative-carry .carry-count { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-05) var(--sp-2); }
+.creative-carry .carry-card { overflow-wrap: anywhere; white-space: pre-line; }
+.creative-carry .offer-list li { animation: carry-in var(--dur-enter) var(--ease) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
+@keyframes carry-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+:root[data-motion="reduced"] .creative-carry .offer-list li { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-carry .offer-list li { animation: none; }
+}

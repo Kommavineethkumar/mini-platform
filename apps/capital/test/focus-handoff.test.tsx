@@ -59,7 +59,7 @@ it("passes the original workspace through the Focus manifest into the real worke
   };
   try {
     await act(() => render(<TodayView closeHourId={null} hours={[{ id: "reviewed-hour", intention: "Synthetic plan", startTime: "09:00", date }]}
-      act={async () => true} intention="" setIntention={noop} expectedOutput="" setExpected={noop} category="Work" setCategory={noop}
+      act={async () => true} actAll={async () => 1} intention="" setIntention={noop} expectedOutput="" setExpected={noop} category="Work" setCategory={noop}
       energy="Medium" setEnergy={noop} />, root));
     await act(async () => { start(); start(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Mini did not confirm"));

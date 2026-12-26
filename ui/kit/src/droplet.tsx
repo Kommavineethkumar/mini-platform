@@ -14,7 +14,8 @@
 // there. Reduced transparency and forced colours: opaque drops, no goo.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "./components";
-import { frameHidden, reducedMotion } from "./motion";
+import { focusFree } from "./focusPlace";
+import { reducedMotion } from "./motion";
 import { SPRINGS, springAnimator, type SpringAnimator } from "./spring";
 import {
   bloomRect, DROP, dropSetKey, guessWidth, iconBlur, moveKey, necks, restRow, sheetRect, splitRow, type DropRect,
@@ -99,7 +100,6 @@ export function Droplet(props: DropletProps) {
   const size: number = touch ? DROP.touch : DROP.size;
   const gooId = `droplet-goo-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const rootRef = useRef<HTMLDivElement>(null);
-  const rowRef = useRef<HTMLDivElement>(null);
   const beadRef = useRef<HTMLDivElement>(null);
   const beadBlob = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -209,24 +209,19 @@ export function Droplet(props: DropletProps) {
 
   // A new set of drops: pinch back in, then split again.
   const setKey = dropSetKey(items);
-  const retiringSheet = open ? sheetRef.current : null;
-  const priorOpener = retiringSheet && drops.current.find((drop) => drop?.getAttribute("aria-controls") === retiringSheet.id);
   useLayoutEffect(() => {
     if (first.current) return;
-    const { menuFor: id } = live.current;
-    if (id) {
-      const opener = drops.current[items.findIndex((item) => item.id === id)];
-      const doc = retiringSheet?.ownerDocument;
-      // Restore only this sheet's still-owned focus to its surviving opener.
-      const restore = !props.gathered && retiringSheet?.isConnected && retiringSheet === sheetRef.current
-        && opener?.isConnected && opener === priorOpener && !opener.disabled
-        && opener.getAttribute("aria-controls") === retiringSheet.id
-        && !opener.closest("[inert], [hidden]") && !!doc?.hasFocus() && retiringSheet.contains(doc.activeElement);
-      closeMenu(!!restore);
-    }
+    if (live.current.menuFor) closeMenu();
     if (props.gathered) return;
     anim.split.jump([Math.min(anim.split.values[0] ?? 1, 0.45)]);
     anim.split.to([1]);
+  }, [setKey]);
+
+  // A drop that ran and left with its set ("Group" became "Ungroup") hands the keyboard to the drop now in its place.
+  const hadFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!hadFocus.current || props.gathered || !focusFree()) return;
+    drops.current[Math.min(focusAt, items.length - 1)]?.focus({ preventScroll: true });
   }, [setKey]);
 
   // Gathered: into the bead. Back: split again where it now is.
@@ -270,25 +265,6 @@ export function Droplet(props: DropletProps) {
   // The roving stop stays on a drop that exists.
   const stop = Math.min(focusAt, Math.max(0, items.length - 1));
 
-  // A changing set can keep the same row while a focused drop disappears or shifts.
-  const rowBefore = rowRef.current;
-  const dropBefore = rowBefore?.ownerDocument.activeElement;
-  const rowButtons = (row: HTMLDivElement) => [...row.querySelectorAll<HTMLButtonElement>(":scope > button.droplet-drop")];
-  const oldIndex = rowBefore && dropBefore ? rowButtons(rowBefore).indexOf(dropBefore as HTMLButtonElement) : -1;
-  useLayoutEffect(() => {
-    if (oldIndex < 0 || !rowBefore?.isConnected || rowBefore !== rowRef.current || !dropBefore || props.gathered) return;
-    const doc = rowBefore.ownerDocument;
-    const buttons = rowButtons(rowBefore);
-    const activeIndex = buttons.indexOf(dropBefore as HTMLButtonElement);
-    if (activeIndex >= 0) {
-      if (doc.activeElement === dropBefore && activeIndex !== focusAt) setFocusAt(activeIndex);
-      return;
-    }
-    if (dropBefore.isConnected || doc.activeElement !== doc.body || !doc.hasFocus() ||
-      frameHidden(doc) || rowBefore.closest("[inert], [hidden]")) return;
-    buttons[Math.min(oldIndex, buttons.length - 1)]?.focus({ preventScroll: true });
-  });
-
   const press = (item: DropItem, i: number) => {
     setFocusAt(i);
     if (item.options?.length) {
@@ -326,24 +302,6 @@ export function Droplet(props: DropletProps) {
   const radio = options.length > 0 && options.every((o) => o.checked !== undefined);
   const menuId = `${gooId}-menu`;
 
-  // Recover only an option that vanished from the same open sheet, not focus on opening or closing it.
-  const committedMenu = useRef<{ id: string | null; open: boolean; setKey: string } | null>(null);
-  const previous = committedMenu.current;
-  const sheetBefore = sheetRef.current;
-  const focusedBefore = sheetBefore?.ownerDocument.activeElement;
-  const optionSelector = 'button[role^="menuitem"]';
-  const lostAt = open && !props.gathered && options.length && previous?.open && previous.id === menuFor
-    && previous.setKey === setKey && sheetBefore?.isConnected && focusedBefore
-    ? [...sheetBefore.querySelectorAll(optionSelector)].indexOf(focusedBefore) : -1;
-  useLayoutEffect(() => {
-    committedMenu.current = { id: menuFor, open, setKey };
-    if (lostAt < 0 || !sheetBefore?.isConnected || sheetBefore !== sheetRef.current || focusedBefore?.isConnected) return;
-    const doc = sheetBefore.ownerDocument;
-    if (doc.activeElement !== doc.body || !doc.hasFocus() || sheetBefore.closest("[inert], [hidden]")) return;
-    const rows = [...sheetBefore.querySelectorAll<HTMLButtonElement>(`${optionSelector}:not(:disabled):not([aria-disabled="true"])`)];
-    rows[Math.min(lostAt, rows.length - 1)]?.focus({ preventScroll: true });
-  });
-
   const sheetKey = (e: KeyboardEvent) => {
     const rows = [...(sheetRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
     const i = rows.indexOf(e.target as HTMLElement);
@@ -363,7 +321,9 @@ export function Droplet(props: DropletProps) {
 
   return (
     <div ref={rootRef} class={`droplet${props.class ? ` ${props.class}` : ""}`} data-gathered={props.gathered ? "" : undefined}
-      data-open={open ? "" : undefined} data-touch={touch ? "" : undefined}>
+      data-open={open ? "" : undefined} data-touch={touch ? "" : undefined}
+      onFocusIn={() => { hadFocus.current = true; }}
+      onFocusOut={(e) => { const was = e.target as HTMLElement; queueMicrotask(() => { if (was.isConnected && !rootRef.current?.contains(document.activeElement)) hadFocus.current = false; }); }}>
       <svg class="droplet-defs" width="0" height="0" aria-hidden="true" focusable="false">
         <filter id={gooId} filterUnits="userSpaceOnUse" x="-480" y="-640" width="1600" height="1400" color-interpolation-filters="sRGB">
           <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="soft" />
@@ -375,7 +335,7 @@ export function Droplet(props: DropletProps) {
         {items.map((item, i) => <div key={item.id} ref={(el) => { blobs.current[i] = el; }} class="droplet-blob" />)}
       </div>
       {title && <div ref={beadRef} class="droplet-bead" aria-hidden="true"><span>{title}</span></div>}
-      <div ref={rowRef} class="droplet-row" role="toolbar" aria-label={label} onKeyDown={rowKey}>
+      <div class="droplet-row" role="toolbar" aria-label={label} onKeyDown={rowKey}>
         {items.map((item, i) => {
           const hasMenu = !!item.options?.length;
           return (

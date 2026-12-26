@@ -15,7 +15,7 @@ function scope(mini: Services, value: unknown): Ref {
   const p = value as Partial<Ref> | undefined;
   if (!p || !c || c.account !== p.account || c.org !== p.org || c.project !== p.project ||
       typeof p.taskId !== "string" || !/^[A-Za-z0-9_-]{1,160}$/.test(p.taskId)) {
-    throw new Error("Open this task from Team Board in its original project.");
+    throw new Error("Open this task from Board in its original project.");
   }
   return { account: c.account, org: c.org, project: c.project, taskId: p.taskId };
 }
@@ -104,6 +104,20 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
   };
   const [alternative, paintAlternative] = useState<Draft>();
   const currentAlternative = useRef<Draft>();
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const choiceFocus = useRef<{ from: HTMLButtonElement; token: number; draft?: Draft }>();
+  useLayoutEffect(() => {
+    const request = choiceFocus.current;
+    choiceFocus.current = undefined;
+    if (!request || request.token !== issue.current || alternative || request.draft !== draft) return;
+    const { from } = request;
+    const doc = from.ownerDocument;
+    const heading = reviewHeading.current;
+    if (doc.hasFocus() && heading?.isConnected && heading.ownerDocument === doc &&
+        (doc.activeElement === from || (!from.isConnected && doc.activeElement === doc.body))) {
+      heading.focus({ preventScroll: true });
+    }
+  }, [alternative, draft]);
   const setAlternative = (next?: Draft) => {
     currentAlternative.current = next;
     paintAlternative(next);
@@ -150,7 +164,7 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
       issue.current++; retryRead.current = undefined; setReadFailed(false);
       setPublicationAttempted(); setStatus("");
       setReview(undefined); setDraft(undefined); setAlternative(undefined); setModels([]);
-      setError("The active project changed. Reopen this task from Team Board.");
+      setError("The active project changed. Reopen this task from Board.");
     });
     read();
     return () => { issue.current++; retryRead.current = undefined; off(); };
@@ -199,8 +213,12 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
     if (currentDraft.current) setAlternative(suggestion);
     else setDraft(suggestion);
   });
-  function decideAlternative(shown: Draft, useNew: boolean) {
+  function decideAlternative(shown: Draft, useNew: boolean, event: MouseEvent) {
     if (token !== issue.current || lock.current === token || currentAlternative.current !== shown) return;
+    const from = event.currentTarget;
+    if (event.detail === 0 && from instanceof HTMLButtonElement && from.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from) {
+      choiceFocus.current = { from, token, draft: useNew ? shown : currentDraft.current };
+    }
     setAlternative(undefined);
     if (useNew) setDraft(shown);
   }
@@ -227,7 +245,7 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
   const reviewing = busy || !!alternative;
   const sharingStatus = status || (review && publicationAttempted && busy && !error
     ? "Waiting for Portal to confirm proposal sharing…" : "");
-  return <main style={{ padding: "var(--sp-5)", overflow: "auto" }}>
+  return <main class="ag-doc" style={{ padding: "var(--sp-5)", overflow: "auto" }}>
     <Section title="Draft a task proposal" sub="Nothing runs or gets shared automatically." gap={10}>
       {!review && !error && <p role="status">Loading the reviewed task…</p>}
       {error && <p role="alert">{publicationAttempted && !publicationRefused && <strong>Share not confirmed. </strong>}{error}</p>}
@@ -247,11 +265,11 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
             <p role="status">Your current draft is unchanged. Choose whether to replace it.</p>
             <p><strong>Title:</strong> {alternative.title ?? "Omitted"}</p>
             <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><strong>Notes:</strong> {alternative.notes === "" ? "Clear notes" : alternative.notes ?? "Omitted"}</p>
-            <Button size="sm" disabled={busy} onClick={() => decideAlternative(alternative, false)}>Keep current draft</Button>
-            <Button size="sm" disabled={busy} onClick={() => decideAlternative(alternative, true)}>Use new draft</Button>
+            <Button size="sm" disabled={busy} onClick={event => decideAlternative(alternative, false, event)}>Keep current draft</Button>
+            <Button size="sm" disabled={busy} onClick={event => decideAlternative(alternative, true, event)}>Use new draft</Button>
           </section>}
           {draft && <div>
-            <h3>Review before sharing</h3>
+            <h3 ref={reviewHeading} tabIndex={-1}>Review before sharing</h3>
             {draft.title !== undefined && <>
               <div onCompositionStart={e => beginComposition("title", e)} onCompositionEnd={e => finishComposition("title", e)}>
                 <Field label="Proposed title" value={draft.title} disabled={reviewing} onInput={title => setDraft(d => ({ ...d, title }))} />

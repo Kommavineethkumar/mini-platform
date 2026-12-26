@@ -3,8 +3,13 @@
 import type { CollabOp, CollabRoom } from "@mini/sdk";
 import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
 import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
+import type { LiveView } from "./follow";
 import type { LiveLaser } from "./laser";
 import type { PresentState } from "./slides";
+import type { LiveSpot } from "./spotlight";
+import type { LiveCheer } from "./cheer";
+import type { LiveTimer } from "./timer";
+import type { LiveBallot, LiveVote } from "./vote";
 import { IDENTITY, localMatrix, multiply, type Mat } from "./transform";
 
 export const CANVAS_ROOM = "canvas";
@@ -143,15 +148,26 @@ export function livePresent(peer: Pick<CollabPeer, "live">): PresentState | null
  * This person's `live`. Presence replaces it whole (`setPresence({ live })`), so everything it carries is sent
  * together: an in-flight drag and a running presentation. Null when there is neither, which withdraws it.
  */
-export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined }): Record<string, unknown> | null {
-  const { drag, present, say, laser } = parts;
-  if (!drag && !present && !say && !laser) return null;
+export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined; spot?: LiveSpot | null | undefined; cheer?: LiveCheer | null | undefined; timer?: LiveTimer | null | undefined; vote?: LiveVote | null | undefined; ballot?: LiveBallot | null | undefined }): Record<string, unknown> | null {
+  const { drag, present, say, laser, view, spot, cheer, timer, vote, ballot } = parts;
+  if (!drag && !present && !say && !laser && !view && !spot && !cheer && !timer && !vote && !ballot) return null;
   return {
     ...(drag ? { drag } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}),
     // Cursor chat (Labs, cursorSay.ts): the words beside this person's pointer.
     ...(say ? { say: { text: say.text, done: say.done } } : {}),
     // Laser (Labs, laser.ts): the latest points of this person's trail, and the shapes a loop of theirs ringed.
     ...(laser ? { laser } : {}),
+    // Follow along (Labs, follow.ts): the middle of this person's view and their zoom, for anyone riding along.
+    ...(view ? { view: { cx: view.cx, cy: view.cy, zoom: view.zoom } } : {}),
+    // Spotlight (Labs, spotlight.ts): this person asks everyone to follow them, since `s`.
+    ...(spot ? { spot: { s: spot.s } } : {}),
+    // Quick reactions (Labs, cheer.ts): this person's latest reaction and where it rises from.
+    ...(cheer ? { cheer: { r: cheer.r, x: cheer.x, y: cheer.y, s: cheer.s } } : {}),
+    // Board timer (Labs, timer.ts): when this person's timer ends, by their clock, and how long it was set for.
+    ...(timer ? { timer: { end: timer.end, len: timer.len } } : {}),
+    // Dot vote (Labs, vote.ts): the vote this person started, and the shapes they gave their dots to.
+    ...(vote ? { vote: { s: vote.s, dots: vote.dots, shown: vote.shown } } : {}),
+    ...(ballot ? { ballot: { v: ballot.v, picks: [...ballot.picks] } } : {}),
   };
 }
 

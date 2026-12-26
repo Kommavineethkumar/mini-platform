@@ -8,11 +8,14 @@
  */
 import { contextItems, deniedItems, readBotSkills, selectMemory, NO_MEMORY, type ContextItem, type ContextPreview, type ContextProblem, type ContextReview, type ContextScope, type MemorySelection, type RunSources } from "./context-review";
 import { chatScope } from "./session";
+import { loadRules } from "./person-rules";
 import { loadProjectInstructions } from "./project-context";
 import { walledInstructions } from "./customs-instructions";
+import { withGuide } from "./team/guide";
 import { DEFAULT_MEMORY_CONFIG } from "./memory/config";
 import type { MemoryContext } from "./memory/types";
 import { roomFields, roomOfContext } from "./memory/rooms";
+import { memoryEnabled } from "./memory/switch";
 import { stricterMode } from "./guard";
 import { K } from "./store";
 import type { ActionInfo, AgentPlatform, ContextAttachment, Conversation, RunOptions } from "./types";
@@ -42,7 +45,7 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
   const mode = readOnly ? stricterMode(opts.mode, "read") : opts.mode;
 
   let memory: MemorySelection = NO_MEMORY;
-  if (scope.workspace === opts.context?.workspace && opts.memory !== false && !conv.memoryOff) {
+  if (scope.workspace === opts.context?.workspace && opts.memory !== false && !conv.memoryOff && (await memoryEnabled(p.store, { project: scope.project }))) {
     const cfg = opts.memoryConfig ?? DEFAULT_MEMORY_CONFIG;
     const ctx: MemoryContext = {
       workspace: opts.context?.workspace,
@@ -58,7 +61,7 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
     try { memory = await selectMemory(engine, ctx, input.text, cfg, false); } catch { /* memory never stops a run, nor its preview */ }
   }
   // Read in the chat's own workspace and project, as the run reads them.
-  const { skills, unverified } = await readBotSkills(p, opts.roleSpec?.skills ?? (conv.bot ? conv.botSkills : undefined), undefined, chatScope(conv, opts));
+  const { skills, unverified, waiting } = await readBotSkills(p, opts.roleSpec?.skills ?? (conv.bot ? conv.botSkills : undefined), undefined, chatScope(conv, opts));
   const projectScoped = !!(conv.projectId || opts.context?.project || opts.context?.workspace);
   let actions: ActionInfo[] = [];
   if (projectScoped) { try { actions = await p.listTools(); } catch { actions = []; } }
@@ -66,9 +69,10 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
   const room = roomOfContext(opts.context);
   const workspace = (opts.context as { workspace?: unknown } | undefined)?.workspace;
   const here = room ? { room, ...(typeof workspace === "string" && workspace ? { workspace } : {}) } : undefined;
-  const project = projectScoped
+  const files = projectScoped
     ? (await walledInstructions(p.store, await loadProjectInstructions(p, { conversation: conv, actions, task: "preview", mode, scope: chatScope(conv, opts), now }).catch(() => undefined), here, conv.worktree?.path)).info
     : undefined;
+  const project = await withGuide(p.store, files, conv, scope);
 
   const sources: RunSources = {
     scope,
@@ -80,7 +84,8 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
     memoryProfile: memory.profileItems,
     memoryPages: memory.profilePages,
     skills,
-    unverifiedSkills: unverified,
+    unverifiedSkills: [...unverified, ...waiting],
+    rules: (await loadRules(p).catch(() => [])).filter((r) => r.on),
   };
   return {
     scope,

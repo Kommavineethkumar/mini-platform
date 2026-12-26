@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
-import { bindShellHooks, appsStarting, paletteClosedOnly, watchNavigation } from "./menusCore";
+import { bindShellHooks, appsStarting, paletteClosedOnly, watchNavigation, onWindowFront } from "./menusCore";
 import { appMenu, finishAppMenu, showAppMenu } from "./appMenu";
 
 describe("menus end when the person goes somewhere else", () => {
@@ -48,6 +48,17 @@ describe("the desktop's hooks", () => {
     (w.__MINI_SHELL__!.nativeClick as () => void)();
     (w.__MINI_SHELL__!.windowBlur as () => void)();
     expect(close.mock.calls).toEqual([["native-click"], ["blur"]]);
+  });
+
+  it("windowFocus says the window came to the front, and closes nothing", () => {
+    const close = vi.fn(), front = vi.fn();
+    const hooks = bindShellHooks({}, close);
+    const stop = onWindowFront(front);
+    hooks.windowFocus?.();
+    stop();
+    hooks.windowFocus?.();
+    expect(front).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
   });
 
   it("keeps what the desktop installed and can be applied again after main.tsx replaces the object", () => {

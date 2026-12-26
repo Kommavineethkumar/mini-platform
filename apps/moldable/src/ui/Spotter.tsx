@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Dialog, Kbd } from "@mini/kit";
+import { Dialog, Kbd, formatShortcut } from "@mini/kit";
 import { rank, type Candidate, type Ranked } from "../core/spotter";
 import type { SurfaceProps } from "../services";
 import { useDebounced } from "./hooks";
@@ -23,14 +23,15 @@ export function Spotter(p: Props) {
 function SpotterDialog(p: Props) {
   const candidates = useCandidates(p.services);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const q = useDebounced(query, 120);
   const groups = useMemo(() => rank(q, candidates), [q, candidates]);
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const list = useRef<HTMLDivElement>(null);
-  const at = Math.min(active, flat.length - 1);
+  // Results arrive in groups. Keep the picked row even when an earlier group adds rows.
+  const at = Math.max(0, flat.findIndex((c) => c.id === activeId));
 
-  useEffect(() => setActive(0), [q]);
+  useEffect(() => setActiveId(null), [q]);
   useEffect(() => { list.current?.querySelector("[aria-selected='true']")?.scrollIntoView?.({ block: "nearest" }); }, [at, flat]);
 
   // Opening goes to the thing; Ctrl/Cmd+Enter inspects what it is instead.
@@ -40,9 +41,13 @@ function SpotterDialog(p: Props) {
     p.onClose();
   };
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return; // Enter and the arrows belong to the input method while it is open
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      if (flat.length) setActive((at + (e.key === "ArrowDown" ? 1 : flat.length - 1)) % flat.length);
+      if (flat.length) {
+        const next = flat[(at + (e.key === "ArrowDown" ? 1 : flat.length - 1)) % flat.length];
+        setActiveId(next?.id ?? null);
+      }
     } else if (e.key === "Enter" && flat[at]) {
       e.preventDefault();
       choose(flat[at], e.metaKey || e.ctrlKey);
@@ -56,7 +61,7 @@ function SpotterDialog(p: Props) {
         <input class="inp" role="combobox" aria-expanded={flat.length > 0} aria-controls="sf-spot-list" aria-autocomplete="list" aria-label="Search everything"
           aria-activedescendant={flat.length ? `sf-spot-${at}` : undefined} placeholder="Search pages, examples, views, files, actions."
           value={query} onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)} onKeyDown={onKeyDown} />
-        <p role="status" class="sf-sr">{q.trim() ? (flat.length ? `${flat.length} results` : "No matches.") : ""}</p>
+        <p role="status" class="sf-sr">{q.trim() ? (flat.length ? `${flat.length} results` : `Nothing matches “${q.trim()}”`) : ""}</p>
         <div ref={list} id="sf-spot-list" role="listbox" aria-label="Results" class="sf-spot-list">
           {groups.map((g) => (
             <div role="group" aria-labelledby={`sf-spot-g-${g.group}`}>
@@ -73,8 +78,8 @@ function SpotterDialog(p: Props) {
             </div>
           ))}
         </div>
-        {q.trim() && flat.length === 0 && <p class="sf-muted">No matches.</p>}
-        <p class="sf-muted sf-spot-keys"><Kbd>Enter</Kbd> opens <Kbd>Ctrl/Cmd+Enter</Kbd> inspects</p>
+        {q.trim() && flat.length === 0 && <p class="sf-muted">Nothing matches “{q.trim()}”</p>}
+        <p class="sf-muted sf-spot-keys"><Kbd>Enter</Kbd> opens <Kbd>{formatShortcut("Mod+Enter")}</Kbd> inspects</p>
       </div>
     </Dialog>
   );

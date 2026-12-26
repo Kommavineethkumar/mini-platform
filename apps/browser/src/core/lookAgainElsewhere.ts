@@ -1,4 +1,4 @@
-// Look again (Labs, browse.html#look-again): every Browser view agrees on what was forgotten. "To forget: this page's Forget
+// Look again (browse.html#look-again): every Browser view agrees on what was forgotten. "To forget: this page's Forget
 // button", and "one button forgets it all". The kept page text is one store for every Browser view (another pane, a popped-out
 // window, another Mini window), but what each view shows from it (change chips, the diff panel with the old text, marks, Look
 // again offers, linked-page rows) lived in that view's memory alone. So Forget what Mini saw, Never keep this site or a sign-in

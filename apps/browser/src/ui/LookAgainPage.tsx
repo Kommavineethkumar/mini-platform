@@ -1,4 +1,4 @@
-// Look again (Labs), forget one page (browse.html#look-again): in the site panel (the address's own button), what Mini kept of the
+// Look again, forget one page (browse.html#look-again): in the site panel (the address's own button), what Mini kept of the
 // page in front, in this tab's profile, with "Forget this page" (asked once more, since it can't be undone) and "Never keep this
 // site". Shown only with the switch on, in a tab that is neither private nor the Agent's, and only while this device keeps a copy of
 // the page or the local read fails: one local read when the panel opens, never a request to the site. The words are core/lookAgainForgetPage.ts; the
@@ -8,6 +8,7 @@ import { Button } from "@mini/kit";
 import { mayKeep, normalisePageUrl, siteOf } from "../core/lookAgain";
 import { FORGET_PAGE_PROBLEM, FORGOT_PAGE_TEXT, NEVER_SITE_PROBLEM, forgetPageQuestion, keptPageFacts, keptPageLine, type KeptPageFacts } from "../core/lookAgainForgetPage";
 import { forgetKeptPage, keptPages, lookAgainOn, neverHosts, neverKeepSite, snapshots } from "../lookAgain";
+import { pageWordsOn } from "../pageWordsLab";
 import { tabs } from "../state";
 
 type PanelTab = { id: string; url: string; private: boolean; agent: boolean; profile?: string };
@@ -129,8 +130,8 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
   const site = siteOf(tab.url);
 
   return (
-    <section ref={section} class="la-page" aria-label="Look again">
-      <div class="sec-title la-page-title">Look again</div>
+    <section ref={section} class="la-page" aria-label="What changed">
+      <div class="sec-title la-page-title">What changed</div>
       {readState && <>
         {readState === "failed"
           ? <span class="la-page-note" role="alert">Couldn’t check what Mini kept of this page.</span>
@@ -160,7 +161,8 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
                 setNote("");
                 setAsked(review);
               }}>Forget this page</Button>
-            {site && <Button size="sm" kind="ghost" icon="eyeoff" disabled={busy}
+            {/* Find pages by what they said (Labs) has the same choice just above, for the same list. */}
+            {site && !pageWordsOn.value && <Button size="sm" kind="ghost" icon="eyeoff" disabled={busy}
               title={`Mini stops keeping the text of pages from ${site} and forgets what it kept`}
               onClick={() => void never()}>Never keep this site</Button>}
           </span>)}

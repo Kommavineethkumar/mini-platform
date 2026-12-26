@@ -124,7 +124,12 @@ fn host_runs_the_personal_portal_and_a_killed_host_leaves_none_behind() {
         assert!(Instant::now() < deadline, "the host did not start the personal portal");
         thread::sleep(Duration::from_millis(100));
     };
-    assert!(profile.path().join("portal-personal").is_dir(), "the personal portal keeps its data under the profile");
+    // The process shows in the table from its start, a moment before it has made its folder.
+    while !profile.path().join("portal-personal").is_dir() {
+        assert!(alive(pid), "the personal portal ended before it made its folder");
+        assert!(Instant::now() < deadline, "the personal portal keeps its data under the profile");
+        thread::sleep(Duration::from_millis(50));
+    }
 
     // SIGKILL: the host gets no chance to stop the portal itself.
     host.0.kill().unwrap();
@@ -238,7 +243,11 @@ fn personal_orgs(profile: &Path, host: &mut Reaped) -> Vec<serde_json::Value> {
     loop {
         let (status, me) = host_api(profile, "GET", "portal/acct_personal/me");
         if let Some(orgs) = me["orgs"].as_array().filter(|orgs| status == 200 && !orgs.is_empty()) {
-            return orgs.clone();
+            // The portal answers for itself here. The host saves what it says a moment later, and until then a call that
+            // names no account finds no organization, so wait for the host's own view as well.
+            if host_api(profile, "GET", "messages/me").0 == 200 {
+                return orgs.clone();
+            }
         }
         assert!(host.0.try_wait().unwrap().is_none(), "host exited before its personal account was ready");
         assert!(Instant::now() < deadline, "the personal account was not ready: {status} {me}");
@@ -253,7 +262,7 @@ fn host_keeps_one_hidden_personal_account_across_restarts() {
     let mut host = serve(profile.path(), &stdout);
 
     let orgs = personal_orgs(profile.path(), &mut host);
-    assert_eq!(orgs.len(), 1, "one organization: {orgs:?}");
+    assert_eq!(orgs.len(), 1, "one organisation: {orgs:?}");
     assert_eq!(orgs[0]["name"], "Personal");
     let org = orgs[0]["id"].clone();
 
@@ -268,8 +277,8 @@ fn host_keeps_one_hidden_personal_account_across_restarts() {
     host.0.wait().unwrap();
     let mut host = serve(profile.path(), &stdout);
     let orgs = personal_orgs(profile.path(), &mut host);
-    assert_eq!(orgs.len(), 1, "no second organization after a restart: {orgs:?}");
-    assert_eq!(orgs[0]["id"], org, "the same organization after a restart");
+    assert_eq!(orgs.len(), 1, "no second organisation after a restart: {orgs:?}");
+    assert_eq!(orgs[0]["id"], org, "the same organisation after a restart");
 }
 
 #[test]

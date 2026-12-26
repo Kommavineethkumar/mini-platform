@@ -1,4 +1,4 @@
-// Look again (Labs, browse.html#look-again): a sign-in on the page's own form keeps the site out too. Round sixty put a site on the
+// Look again (browse.html#look-again): a sign-in on the page's own form keeps the site out too. Round sixty put a site on the
 // signed-in list (core/lookAgainSignedIn.ts) when the person signs in through Mini's own controls, and named the gap: "a page's own
 // sign-in form". Most sign-ins happen there, so pages behind them (an inbox at an ordinary address, a members-only article) were
 // still kept on the strength of the address and password-field guess alone.

@@ -7,7 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Run, Step } from "../src/core/types";
-import { REQUEST_NOTE, RequestCard, sameAsTitle } from "../src/ui/AskCard";
+import { heldByMini, REQUEST_NOTE, RequestCard, sameAsTitle } from "../src/ui/AskCard";
 import { Controller } from "../src/ui/controller";
 import { SECRET_HIDDEN, agentIdOf, fetchThreadCard, threadCardOf } from "../src/ui/threadCard";
 
@@ -18,11 +18,21 @@ const hostCard = (over: Record<string, unknown> = {}) => ({
   what: { text: "Send 1 email, 86 words", source: "mini" },
   where: { text: "Mail · accounts@northwind.example", sub: "Outside Halden Studio", source: "mini" },
   cost: { text: "Free", source: "mini" },
-  undo: { text: "Can't be undone", sub: "It leaves your Mac", state: "no", source: "mini" },
+  undo: { text: "Can't be undone", sub: "It leaves your computer", state: "no", source: "mini" },
   offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }],
   flags: [], routedTo: "user", expiresAt: 600_000, ...over,
 });
 const request = (card: unknown, over: Record<string, unknown> = {}) => ({ id: "req_1", kind: "action", risk: "medium", status: "pending", detail: card === undefined ? { input: {} } : { card }, ...over });
+
+describe("why a chat that may make changes is still asked", () => {
+  it("is Mini's own setting or a rule, only for a change inside Mini in such a chat", () => {
+    expect(heldByMini({ mode: "full" }, "write_local")).toBe(true);
+    expect(heldByMini({ mode: "ask" }, "write_local")).toBe(false);
+    for (const risk of ["write_external", "send_publish", "destructive"] as const) expect(heldByMini({ mode: "full" }, risk)).toBe(false);
+    expect(heldByMini({ mode: "full", guard: { flagged: true, reasons: [], downgradedFrom: "full", at: 1 } }, "write_local")).toBe(false);
+    expect(heldByMini(undefined, "write_local")).toBe(false);
+  });
+});
 
 describe("reading the host's card for the thread", () => {
   it("keeps the title, risk, What, Where and Undo, and drops the sub lines", () => {
@@ -30,6 +40,11 @@ describe("reading the host's card for the thread", () => {
       title: "Send an email to accounts@northwind.example", risk: "medium", riskClass: "send_publish", kind: "send",
       what: { text: "Send 1 email, 86 words" }, where: { text: "Mail · accounts@northwind.example" }, undo: { text: "Can't be undone", state: "no" },
     });
+  });
+
+  it("keeps a What that names the thing whole", () => {
+    const named = "Mark a bill as paid: 'Electricity and gas, flat 4'";
+    expect(threadCardOf(request(hostCard({ title: named, what: { text: named, source: "mini" } })))?.what.text).toBe(named);
   });
 
   it("is none for a legacy request or a card of another shape", () => {
@@ -147,9 +162,11 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(value("Undo")).toContain("Can't be undone");
     expect(cell("Undo")!.getAttribute("data-undo")).toBe("no");
     // Sub lines are dropped in the compact form; Cost is left to the review.
-    expect(card().textContent).not.toContain("It leaves your Mac");
+    expect(card().textContent).not.toContain("It leaves your computer");
     expect(cell("Cost")).toBeUndefined();
-    expect(buttons()).toEqual(["Review"]);
+    expect(buttons()).toEqual(["Review to allow or deny"]);
+    // The next step reads as one: it is the card's primary button.
+    expect(card().querySelector('[data-action="review"]')?.classList.contains("primary")).toBe(true);
     expect(card().textContent).not.toMatch(/Allow once|Allow for this task|Always for|Don't allow/);
     expect(calls).toEqual(["GET /api/v1/requests/req_1"]);
   });
@@ -168,7 +185,7 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(card().querySelector(".mini-approval-title")!.textContent).toBe("Send mail");
     expect(value("What")).toBe("Send mail · accounts");
     expect(value("Undo")).toContain("Can't be undone");
-    expect(buttons()).toEqual(["Review"]);
+    expect(buttons()).toEqual(["Review to allow or deny"]);
   });
 
   it("leaves out a What row that only repeats the title, and says in plain words where else the request is", async () => {
@@ -180,7 +197,7 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(card().dataset.risk).toBe("low");
     const note = card().querySelector(".mini-approval-note")?.textContent;
     expect(note).toBe(REQUEST_NOTE);
-    expect(note).toBe("This is also in Requests. You allow or deny it in the review.");
+    expect(note).toBe("This is also in Requests. If nobody answers in time, it is not done.");
     expect(note).not.toMatch(/island/i);
   });
 
@@ -206,7 +223,7 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(line?.getAttribute("title")).toBe("agent/dev.mini.agent");
     expect(line?.hasAttribute("data-outside")).toBe(false);
     expect(buttons()).toEqual(before);
-    expect(buttons()).toEqual(["Review"]);
+    expect(buttons()).toEqual(["Review to allow or deny"]);
     expect(calls.every((x) => x.startsWith("GET "))).toBe(true);
   });
 
@@ -217,7 +234,7 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     await setup(() => request(hostCard({ agentId: { text: "Signs in", server: 4, agent: "agent/x" } })));
     expect(card().dataset.card).toBe("host");
     expect(card().querySelector(".req-agent-id")).toBeNull();
-    expect(buttons()).toEqual(["Review"]);
+    expect(buttons()).toEqual(["Review to allow or deny"]);
   });
 
   it("does not take focus when it appears", async () => {

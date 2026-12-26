@@ -118,7 +118,7 @@ it("a section inside a nav item marks the item and shows its tabs; the bar names
   await mount(session(go, "devices", { badges: { approvals: 0, catalog: 0, devices: 2, members: 3, invited: 0 } } as Partial<Session>));
   expect(root.querySelector(".portal-topbar h1")?.textContent).toBe("People and access");
   expect(root.querySelector(".portal-navtabs [role='tablist']")?.getAttribute("aria-label")).toBe("People and access");
-  expect(tabs().map((t) => t.textContent)).toEqual(["Members3, 3 waiting", "Offboarding", "Groups and roles", "Devices2, 2 waiting"]);
+  expect(tabs().map((t) => t.textContent)).toEqual(["Members", "Offboarding", "Groups and roles", "Devices2, 2 waiting"]);
   expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toContain("Devices");
   expect(root.querySelector("main")?.getAttribute("aria-label")).toBe("Devices");
   expect(root.querySelector("main")?.textContent).toContain("devices body");
@@ -128,8 +128,24 @@ it("a section inside a nav item marks the item and shows its tabs; the bar names
   act(() => need(button("Back to all sections"), "Back").click());
   const current = need(root.querySelector("nav[aria-label='Portal sections'] [aria-current='page']"), "current row");
   expect(current.textContent).toContain("People and access");
-  expect(current.textContent).toContain("5");
+  expect(current.textContent).toContain("2");
   expect(root.querySelector(".portal-navtabs")?.closest("[hidden]")).toBeTruthy();
+});
+
+it("how many members there are is not something waiting: no count in the nav, and Admin stays closed", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", { badges: { approvals: 0, catalog: 0, devices: 0, members: 12, invited: 1 } } as Partial<Session>));
+  const admin = need([...root.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith("Admin")), "Admin row");
+  expect(admin.getAttribute("aria-expanded")).toBe("false");
+  expect(root.querySelector(".pt-count")).toBeNull();
+});
+
+it("the Admin row says what waits once: Approvals already counts the devices and catalog requests", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", { badges: { approvals: 5, catalog: 1, devices: 1, members: 0, invited: 0 } } as Partial<Session>));
+  const admin = need([...root.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith("Admin")), "Admin row");
+  await act(() => admin.click());
+  expect(admin.querySelector(".pt-count")?.textContent).toBe("5 waiting");
 });
 
 it("a nav item with one section has no tab strip", async () => {
@@ -241,4 +257,67 @@ it("the narrow list starts with Find a page", async () => {
   await mount(session());
   act(() => need(button("Back to all sections"), "Back").click());
   expect(root.querySelector("nav[aria-label='Portal sections'] input[aria-label='Find a page']")).toBeTruthy();
+});
+
+it("/ jumps to Find a page, but not while typing in another field", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", quiet));
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  expect(root.querySelector(".portal-find-key")?.textContent).toBe("/");
+  document.body.appendChild(root);
+  const other = document.createElement("input");
+  document.body.appendChild(other);
+  other.focus();
+  other.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+  expect(document.activeElement).toBe(other);
+  other.remove();
+  const press = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  document.body.dispatchEvent(press);
+  expect(press.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(field);
+  act(() => { field.value = "inv"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(root.querySelector(".portal-find-key")).toBeNull();
+  root.remove();
+});
+
+it("Down and Up walk the pages found from the field", async () => {
+  width.px = 900;
+  const go = vi.fn();
+  await mount(session(go, "home", quiet));
+  document.body.appendChild(root);
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  field.focus();
+  act(() => { field.value = "a"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const rows = [...root.querySelectorAll<HTMLButtonElement>("ul[aria-label='Pages found'] button")];
+  expect(rows.length).toBeGreaterThan(1);
+  const key = (k: string) => act(() => { (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  key("ArrowDown");
+  expect(document.activeElement).toBe(rows[0]);
+  key("ArrowDown");
+  expect(document.activeElement).toBe(rows[1]);
+  key("ArrowUp"); key("ArrowUp");
+  expect(document.activeElement).toBe(field);
+  key("ArrowDown");
+  act(() => rows[0].click());
+  expect(go).toHaveBeenCalled();
+  root.remove();
+});
+
+it("marks the part of a found page's name that matched", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", quiet));
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  act(() => { field.value = "MEMB"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const hit = need(root.querySelector("ul[aria-label='Pages found'] mark.portal-find-hit"), "marked match");
+  expect(hit.textContent?.toLowerCase()).toBe("memb");
+});
+
+it("offers plain words to try when no page matches", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", quiet));
+  const field = need(root.querySelector<HTMLInputElement>("input[aria-label='Find a page']"), "find field");
+  act(() => { field.value = "zzz"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const tip = need([...root.querySelectorAll<HTMLButtonElement>("button.portal-find-tip")].find((b) => b.textContent === "invite"), "invite tip");
+  act(() => tip.click());
+  expect(root.querySelector("ul[aria-label='Pages found']")?.textContent).toContain("Members");
 });

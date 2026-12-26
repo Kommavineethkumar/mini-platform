@@ -33,6 +33,11 @@ export interface HomeNote {
   at: number;
   /** Where it was written: its name there and, when Builder would open it, the way back, checked by Builder's own rule. */
   place: { title: string; back?: Back };
+  /** Ask the board and the session (core/ask.ts): the id of the question this note answers, as the board or the session gave it. */
+  answers?: string;
+  /** A note Builder makes itself (core/arrivedSketch.ts): its one action's words in place of "Change this", and what it puts in the box. */
+  act?: string;
+  ask?: string;
 }
 
 const NOTE_KEY = /^(canvas|creative):[A-Za-z0-9._:-]{1,64}$/;
@@ -62,13 +67,17 @@ export function homeNotes(back: Partial<WorkFeedbackBack>, hidden: ReadonlySet<s
       const key = `${from}:${n.id}`;
       if (n.resolved || (n.answered && !undone.has(key)) || hidden.has(key) || seen.has(key)) continue;
       seen.add(key);
-      out.push({ key, from, text: n.text, ...(n.part ? { part: n.part } : {}), at: n.at, place });
+      out.push({ key, from, text: n.text, ...(n.part ? { part: n.part } : {}), at: n.at, place, ...(n.answers ? { answers: n.answers } : {}) });
     }
   }
   return out.sort((a, b) => b.at - a.at);
 }
 
 const notes = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
+/** The count the strip under the app's name shows (ui/AroundThisApp.tsx): "4 notes", "1 note". */
+export const noteCount = (list: readonly unknown[]): string => notes(list.length);
+/** The strip's action when notes are what waits: it opens the list. */
+export const READ_WORDS = "Read";
 
 /** "4 notes came back: 3 from the board, 1 from the review session", or "1 note came back from the board". */
 export function feedbackLine(list: readonly Pick<HomeNote, "from">[]): string {
@@ -83,7 +92,8 @@ export function feedbackLine(list: readonly Pick<HomeNote, "from">[]): string {
  * The change request "Change this" puts in the chat box, plain enough for the person to read and edit before sending:
  * "On “Sign up”: make it say Join free" when the note is on a part, else where it came from.
  */
-export function changeRequest(n: Pick<HomeNote, "from" | "text" | "part">): string {
+export function changeRequest(n: Pick<HomeNote, "from" | "text" | "part" | "ask">): string {
+  if (n.ask) return n.ask;
   if (n.part) return `On “${n.part}”: ${n.text}`;
   return n.from === "canvas" ? `From the board: ${n.text}` : `From the review session: ${n.text}`;
 }

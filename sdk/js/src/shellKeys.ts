@@ -6,7 +6,7 @@
 // The app keeps first claim: the listener is on the window in the bubble phase, so the app's own element and document
 // listeners run first, and a key the app took (`defaultPrevented`) is left alone, as the native menu leaves it alone in
 // the macOS window. A forwarded key is `preventDefault`ed, which also keeps the native menu from running it a second time.
-import { ALT_TAP_MS, CHROME_TICK_MS, chromeActOfKey, hyperCodeOf, isGlideChord, labKeyOf, shellKeyOf, type LabKey } from "@mini/types/shellKeys";
+import { ALT_TAP_MS, CHROME_TICK_MS, TOAST_EVENT, chromeActOfKey, hyperCodeOf, isGlideChord, isRecentAct, labKeyOf, runChordMatches, runKeyOf, shellKeyOf, type LabKey, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import type { ShellKeyPoint } from "@mini/types/pointParts";
 
 export interface ShellKeysTransport { post(type: string, payload: Record<string, unknown>): void }
@@ -47,8 +47,8 @@ export function installShellKeys(t: ShellKeysTransport, doc: Document, opts: { m
 }
 
 /**
- * The shell's lab keys (@mini/types/shellKeys `LAB_KEYS`: ⌘⇧G for the cue sheet, ⌘⇧H for the Commons), only `keys`, the ones the
- * shell said it keeps in this frame (`shell.keys`). Installed only while that list has something in it and replaced when it
+ * The shell's lab keys (@mini/types/shellKeys `LAB_KEYS`: ⌘⇧G for the cue sheet, ⌘⇧H for the Commons, ⌘⇧D for the desk), only `keys`, the ones
+ * the shell said it keeps in this frame (`shell.keys`). Installed only while that list has something in it and replaced when it
  * changes, so with every such lab off, or in an app that keeps the key for itself, nothing here listens for it.
  *
  * The app keeps first claim, as with the reserved combos: the listener is on the window in the bubble phase, and a key the app
@@ -70,6 +70,57 @@ export function installLabKeys(t: ShellKeysTransport, doc: Document, keys: reado
   };
   win.addEventListener("keydown", onKey);
   return () => win.removeEventListener("keydown", onKey);
+}
+
+/**
+ * The shell's run keys (a workspace jump, Make a stack, full screen) pressed while this frame has the keyboard. Installed for
+ * exactly the list the shell kept (`shell.runkeys`), so with none kept, or in a shell that never sends it, they are the app's own.
+ * Same manners as the lab keys: bubble phase, the app keeps first claim, a held key is one press. Only the key's name leaves:
+ * `shell.run {key}`. A key the person moved comes as a chord in `opts.chords` and goes the same way.
+ */
+export function installRunKeys(t: ShellKeysTransport, doc: Document, keys: readonly RunKey[], opts: { mac?: boolean; chords?: readonly RunChord[] } = {}): () => void {
+  const win = doc.defaultView;
+  const chords = opts.chords ?? [];
+  if (!win || (!keys.length && !chords.length)) return () => {};
+  const mac = opts.mac ?? isMacPlatform(doc);
+  const kept = new Set<RunKey>(keys);
+  const onKey = (e: KeyboardEvent) => {
+    if (!e.isTrusted || e.defaultPrevented || e.isComposing) return;
+    // AltGr types a character on many keyboards (Windows reports it as Ctrl+Alt).
+    if (e.getModifierState?.("AltGraph")) return;
+    const named = runKeyOf(e, mac);
+    const chord = named && kept.has(named) ? undefined : chords.find((c) => runChordMatches(e, c));
+    const key = chord?.key ?? named;
+    if (!key || (!chord && !kept.has(key as RunKey))) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    // An app that shows a notification of its own has the nearer one: the shell hears of the key only when there is none here.
+    if (chord?.toast && !win.dispatchEvent(new (win as Window & typeof globalThis).CustomEvent(TOAST_EVENT, { cancelable: true }))) return;
+    t.post("shell.run", { key });
+  };
+  win.addEventListener("keydown", onKey);
+  return () => win.removeEventListener("keydown", onKey);
+}
+
+/**
+ * `shell.recents {act}`: replay what the person did to the Browser's recent-tabs list as the key events it already reads
+ * (Ctrl+Tab, Control coming up, Escape), on this frame's window. The frame decides what they mean; a frame with no such
+ * list ignores them. Returns the handler (`run`) the runtime calls for each message; an unknown act does nothing.
+ */
+export function installRecentsListener(doc: Document): { run(act: unknown): void } {
+  const win = doc.defaultView as (Window & typeof globalThis) | null;
+  return {
+    run(act: unknown) {
+      if (!win || !isRecentAct(act)) return;
+      const KE = win.KeyboardEvent;
+      const send = (type: "keydown" | "keyup", key: string, ctrlKey: boolean, shiftKey = false) =>
+        win.dispatchEvent(new KE(type, { key, code: key === "Tab" ? "Tab" : key === "Escape" ? "Escape" : "ControlLeft", ctrlKey, shiftKey, bubbles: true, cancelable: true }));
+      if (act === "next") send("keydown", "Tab", true);
+      else if (act === "back") send("keydown", "Tab", true, true);
+      else if (act === "release") send("keyup", "Control", false);
+      else send("keydown", "Escape", true);
+    },
+  };
 }
 
 /**

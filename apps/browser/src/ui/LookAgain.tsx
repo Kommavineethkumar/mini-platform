@@ -1,4 +1,4 @@
-// Look again (Labs, browse.html#look-again): the change chip in the address bar and its compact diff panel.
+// Look again (browse.html#look-again): the change chip in the address bar and its compact diff panel.
 // Nothing renders with the switch (`labsLookAgain`) off or on a page with no unseen changes. The chip is a button whose name is
 // the whole label ("Changed since Tue: 2 paragraphs added, 1 removed"); pressing it opens the panel, a named region that takes
 // focus, lists the added paragraphs (marked), the removed ones (struck) and the paragraphs whose price or fare changed (the new
@@ -41,9 +41,9 @@
 // stepping alone can settle a page. The removed text stays in Mini and never goes to the page. A page whose only changes are
 // removals has nothing to mark, yet it still offers Show in page (the pin reads "Show where text was removed"): it starts at the
 // first removed paragraph, so that page can be settled by stepping too.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton } from "@mini/kit";
-import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE, changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
+import { LOOK_AGAIN_LABEL, lookAgainTitle, changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
 import { markablePassages, stepLine } from "../core/lookAgainMarks";
 import { changeIds, rowsOnScreen } from "../core/lookAgainSeen";
 import { returnLabel, returnQuietText, returnTitle } from "../core/lookAgainPlace";
@@ -55,7 +55,7 @@ import {
   neverNotice, noteFor, openChanges, placeReturnFor, type ChangeNote, type LookingAgain, type PageMarks, type PlaceReturn,
 } from "../lookAgain";
 import { clearMarks, showMarks, stepMarks, unseenGapsOf } from "../lookAgainMarks";
-import { dismissLookAgain, reloadOrLookAgain, type PageForLookAgain } from "../lookAgainReload";
+import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
 import type { Tab } from "../core/types";
 import { tabs } from "../state";
 
@@ -72,17 +72,18 @@ export { LOOK_AGAIN_LABEL };
  * The toolbar's Reload control. Loading: Stop loading. On a page with a kept earlier reading (and the switch on): Look again, which
  * reloads and then shows what changed; Option-click only reloads. Otherwise plain Reload, as always.
  */
-export function ReloadControl({ tab, loading, disabled, reload, stop, onError, pageFor }: {
+export function ReloadControl({ tab, loading, disabled, reload, stop, onError }: {
   tab: ReloadTab; loading: boolean; disabled?: boolean;
-  pageFor?: PageForLookAgain;
   reload: (tabId: string) => Promise<unknown>; stop: (tabId: string) => Promise<unknown>; onError: (e: unknown) => void;
 }) {
-  if (loading) return <IconButton icon="x" label="Stop loading" onClick={() => { if (tab) stop(tab.id).catch(onError); }} disabled={disabled} />;
-  if (!tab || disabled || !hasKeptReading(tab)) return <IconButton icon="refresh" label="Reload" onClick={() => { if (tab) reload(tab.id).catch(onError); }} disabled={disabled} />;
+  // The three stand in one frame, so it is one button that changes and a press leaves the keyboard on it.
+  const plain = { style: { display: "inline-flex", flex: "none" } };
+  if (loading) return <span {...plain}><IconButton icon="x" label="Stop loading" onClick={() => { if (tab) stop(tab.id).catch(onError); }} disabled={disabled} /></span>;
+  if (!tab || disabled || !hasKeptReading(tab)) return <span {...plain}><IconButton icon="refresh" label="Reload" onClick={() => { if (tab) reload(tab.id).catch(onError); }} disabled={disabled} /></span>;
   return (
     <span class="la-rl">
-      <IconButton icon="refresh" label={LOOK_AGAIN_LABEL} title={LOOK_AGAIN_TITLE}
-        onClick={(e) => { reloadOrLookAgain(tab.id, reload, e.altKey, pageFor).catch(onError); }} />
+      <IconButton icon="refresh" label={LOOK_AGAIN_LABEL} title={lookAgainTitle()}
+        onClick={(e) => { reloadOrLookAgain(tab.id, reload, e.altKey).catch(onError); }} />
       <span class="la-rl-dot" aria-hidden="true" />
     </span>
   );
@@ -97,13 +98,16 @@ export function lookingText(look: LookingAgain, now: number): string {
     : "Mini couldn’t read this page again, so it can’t say what changed.";
 }
 
+/** A note in the address bar was put away: the keyboard goes from its button to the toolbar's More. */
+const toBar = () => document.querySelector<HTMLElement>('.br-bar button[aria-label="More"]')?.focus({ preventScroll: true });
+
 /** What a Look again says where the chip would be: reading, or why there is nothing to show. */
 function LookingStatus({ tabId, look, now }: { tabId: string; look: LookingAgain; now: number }) {
   const text = lookingText(look, now);
   return (
     <span class="la-done la-looking" role="status">
       <span class="la-done-t" title={text}>{text}</span>
-      {look.state !== "reading" && <IconButton icon="x" label="Dismiss" onClick={() => dismissLookAgain(tabId)} />}
+      {look.state !== "reading" && <IconButton icon="x" label="Dismiss" onClick={() => { toBar(); dismissLookAgain(tabId); }} />}
     </span>
   );
 }
@@ -114,7 +118,7 @@ function ReturnStatus({ tabId, ret, now }: { tabId: string; ret: PlaceReturn; no
   return (
     <span class="la-done la-looking la-return" role="status">
       <span class="la-done-t" title={text}>{text}</span>
-      <IconButton icon="x" label="Dismiss" onClick={() => dismissPlaceReturn(tabId)} />
+      <IconButton icon="x" label="Dismiss" onClick={() => { toBar(); dismissPlaceReturn(tabId); }} />
     </span>
   );
 }
@@ -262,26 +266,13 @@ function GapLine({ note, gap }: { note: ChangeNote; gap: GapStop }) {
  * to a removed paragraph shows it here too, with the switch off, since the text is not on the page.
  */
 function BeforeStrip({ tab, note }: { tab: NonNullable<PageTab>; note: ChangeNote }) {
-  const strip = useRef<HTMLElement>(null);
   const marks = marksFor(tab);
   if (!marks || marks.problem) return null;
   const on = showBefore.value;
   if (!on && !gapOf(marks)) return null;
-  const hide = () => {
-    if (!on) return;
-    const from = document.activeElement;
-    const target = strip.current?.contains(from)
-      ? document.querySelector<HTMLButtonElement>('.la-chip-wrap .la-steps button[aria-label="Show what it said before"]')
-      : null;
-    toggleBefore();
-    if (target) setTimeout(() => {
-      if (!showBefore.peek() && !changePanel.peek() && target.isConnected && ownsMarksFocus(tab.id, from)) {
-        target.focus({ preventScroll: true });
-      }
-    }, 0);
-  };
+  const hide = () => { if (on) toggleBefore(); setTimeout(() => chipOf()?.focus(), 0); };
   return (
-    <section ref={strip} class="la-before-band" aria-label={on ? "What it said before" : "What was removed here"}
+    <section class="la-before-band" aria-label={on ? "What it said before" : "What was removed here"}
       onKeyDown={(e) => { if (e.key === "Escape" && on) { e.preventDefault(); e.stopPropagation(); hide(); } }}>
       <Icon name="history" size={14} />
       <BeforeLine tabId={tab.id} note={note} marks={marks} />
@@ -325,8 +316,7 @@ function NeverDone({ notice }: { notice: NonNullable<ReturnType<typeof neverNoti
       <span class="la-done-t">Mini won’t keep pages from {host}.</span>
       <Button size="sm" kind="ghost" disabled={busy} label={`Undo: keep pages from ${host} again`}
         onClick={() => void undo()}>Undo</Button>
-      {notice.cleanupUnconfirmed?.value && <span class="la-done-t" title="Mini couldn’t confirm removal of pages it already kept.">Removal unconfirmed<span class="sr-only"> for pages Mini already kept.</span></span>}
-      {problem && <span role="alert">Browser couldn’t undo this preference. Try again.</span>}
+      {problem && <span class="la-done-e" role="alert">Browser couldn’t undo this preference. Try again.</span>}
     </span>
   );
 }
@@ -376,31 +366,20 @@ function Changed({ entry }: { entry: ChangedEntry }) {
   );
 }
 
-export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: () => number }) {
+export function LookAgainPanel({ tab, watch, now = Date.now }: { tab: PageTab; /** Have Mini check this page by itself from now on (../watchPages.ts), where it can. */ watch?: { label: string; open(): void }; now?: () => number }) {
   const note = noteFor(tab);
   const open = !!note && !!tab && changePanel.value === tab.id;
   const ref = useRef<HTMLElement>(null);
   const [problem, setProblem] = useState(false);
-  const preferenceVisit = useRef(0);
   // The changes already seen when this panel opened (on an earlier look): their rows say "Seen".
   const [earlier, setEarlier] = useState<ReadonlySet<string> | null>(null);
   const tabId = tab?.id;
   const at = note?.at;
   useEffect(() => { if (open) ref.current?.focus(); }, [open]);
-  // Save feedback belongs to the open panel visit, not a replacement panel.
-  useLayoutEffect(() => {
-    setProblem(false);
-    return () => { preferenceVisit.current += 1; };
-  }, [open, tabId, tab?.url, at, note?.profile]);
+  useEffect(() => { if (!open) setProblem(false); }, [open]);
   useEffect(() => { setEarlier(open ? new Set(note?.seenIds ?? []) : null); }, [open, tabId, at]);
   /** The rows on screen now count as seen. */
-  const scrollRaf = useRef<{ id: number } | null>(null);
-  // A pending scroll belongs to the panel projection that scheduled it, not the next tab's DOM.
-  useLayoutEffect(() => () => {
-    const pending = scrollRaf.current;
-    scrollRaf.current = null;
-    if (pending && typeof cancelAnimationFrame === "function") cancelAnimationFrame(pending.id);
-  }, [open, tabId, at, note?.url, note?.profile, note?.entries]);
+  const scrollRaf = useRef<number | null>(null);
   const look = () => {
     const box = ref.current;
     const n = tab ? noteFor(tab) : undefined;
@@ -413,13 +392,12 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const lookOnScroll = () => {
     if (typeof requestAnimationFrame !== "function") { look(); return; }
     if (scrollRaf.current !== null) return;
-    const pending = { id: requestAnimationFrame(() => {
-      if (scrollRaf.current !== pending) return;
+    scrollRaf.current = requestAnimationFrame(() => {
       scrollRaf.current = null;
-      if (changePanel.peek() === tabId) look();
-    }) };
-    scrollRaf.current = pending;
+      look();
+    });
   };
+  useEffect(() => () => { if (scrollRaf.current !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(scrollRaf.current); }, []);
   useEffect(() => { if (open) look(); }, [open, tabId, at]);
   // Closed: the strip with what the current mark said before, when that is on.
   if (!open || !note || !tab) return note && tab ? <BeforeStrip tab={tab} note={note} /> : null;
@@ -439,7 +417,6 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   };
   const site = siteOf(tab.url);
   const never = async () => {
-    const visit = preferenceVisit.current;
     const ownedFocus = ref.current?.contains(document.activeElement);
     try {
       const host = await neverKeepSite(tab.id, tab.url);
@@ -451,9 +428,7 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
             latest.tabs.find(t => t.id === tab.id)?.url !== tab.url) return;
         undoOf()?.focus({ preventScroll: true });
       }, 0);
-    } catch {
-      if (preferenceVisit.current === visit) setProblem(true);
-    }
+    } catch { setProblem(true); }
   };
   const shown = note.entries.slice(0, MAX_SHOWN);
   const more = note.entries.length - shown.length;
@@ -509,6 +484,7 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
       {more > 0 && <p class="la-more">And {more} more {more === 1 ? "change" : "changes"}.</p>}
       <div class="la-foot">
         <p class="la-foot-t">Timestamps, dates, counters and very short lines are left out. Text is kept on this device only.</p>
+        {watch && <Button size="sm" kind="ghost" icon="bell" class="la-watch" title="Mini checks this page by itself and tells you" onClick={watch.open}>{watch.label}</Button>}
         {unseen > 0 && <Button size="sm" kind="ghost" icon="check" class="la-all" title="Count every change as seen, so Mini remembers this version of the page" onClick={allSeen}>Mark all as seen</Button>}
         {site && <Button size="sm" kind="ghost" icon="eyeoff" class="la-never" title={`Mini stops keeping the text of pages from ${site} and forgets what it kept`} onClick={() => void never()}>Never keep this site</Button>}
       </div>

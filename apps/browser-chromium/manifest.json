@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.engine.chromium",
   "name": "Chromium · developer preview",
-  "version": "0.2.1",
+  "version": "0.3.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -58,7 +58,7 @@
       }
     },
     "minUpstream": "2026-12-17",
-    "minUpstreamSource": "Release date of Chrome 159.0.8154.112, the Stable build in Chrome for Testing (last-known-good-versions-with-downloads.json, updated 2026-12-23T22:10:49.410Z); date from chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Linux (published 2026-12-17T19:37:34Z). Checked 2026-12-24. Update it with every version bump.",
+    "minUpstreamSource": "Release date of Chrome 159.0.8154.112, the desktop Stable build for Linux, Mac and Windows; both the version and the date come from Google's announcement, chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop_01147941507.html (published 2026-12-17). The files are the Chrome for Testing builds of that version. Checked 2026-12-24. Update it with every version bump.",
     "pixels": [
       "screencast"
     ],
@@ -74,10 +74,7 @@
     }
   },
   "capabilities": [
-    {
-      "id": "shell.views",
-      "reason": "Open Browser when you choose to use the Chromium runtime"
-    }
+    { "id": "shell.views", "reason": "Open Browser when you choose to use the Chromium runtime" }
   ],
   "roles": [
     "desktop",

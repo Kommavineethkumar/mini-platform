@@ -1,6 +1,7 @@
 // Which resize handle the pointer is over, shared between pointer input (which hit-tests it) and the draw loop (which
 // grows it): both are handed the same mode ref by the board, so that ref is the key and the board needs no new wiring.
 // The same goes for whether the gesture in hand is a finger's, so the size beside it is drawn where the finger does not hide it.
+import type { ShapeId } from "./model";
 import type { Handle, Mode } from "./tools";
 
 /** The handle under the pointer and since when; and the one it last left, and since when, so it shrinks back. */
@@ -16,6 +17,18 @@ export function setHover(key: { current: Mode }, handle: Handle | null, t: numbe
   const was = hovers.get(key);
   if ((was?.on ?? null) === handle) return false;
   hovers.set(key, { on: handle, onSince: t, off: was?.on ?? null, offSince: t });
+  return true;
+}
+
+const shapes = new WeakMap<object, ShapeId | null>();
+
+/** The shape the pointer rests on, which a press would select (keyed by the board's mode ref); null over none. */
+export const shapeUnder = (key: { current: Mode }): ShapeId | null => shapes.get(key) ?? null;
+
+/** The pointer is now over shape `id` (null: over none). True when that changed. */
+export function setShapeUnder(key: { current: Mode }, id: ShapeId | null): boolean {
+  if (shapeUnder(key) === id) return false;
+  shapes.set(key, id);
   return true;
 }
 

@@ -37,7 +37,7 @@ export const chipById = (id: unknown): SteerChip | undefined => STEER_CHIPS.find
 /** What the phone says instead of a free-text box. */
 export const OWN_WORDS = "Open Mini to steer in your own words.";
 /** The second line of Stop's question. */
-export const STOP_BODY = "Edits so far stay on the Mac.";
+export const STOP_BODY = "Edits so far stay on your computer.";
 
 export type StepState = "done" | "now" | "next" | "blocked";
 export interface RunCardStep { title: string; state: StepState }
@@ -97,6 +97,15 @@ export function plain(raw: unknown, max: number): string {
   const one = out.replace(/\s+/g, " ").trim();
   return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
 }
+/** Words somebody wrote on the phone, for others to read: their lines, spaces and emoji stay, and only what hides or turns text around goes. */
+export function written(raw: unknown, max: number): string {
+  if (typeof raw !== "string") return "";
+  const kept = [...raw.replace(/\r\n?/g, "\n").replaceAll("\t", " ")].filter((ch) => {
+    const c = ch.codePointAt(0) ?? 0;
+    return c === 0x0a || !(c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x200b || c === 0x200e || c === 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0xfeff);
+  });
+  return kept.slice(0, max).join("").trim();
+}
 
 // ---------------------------------------------------------------- what the card says
 
@@ -114,8 +123,8 @@ export function headline(c: RunCard): string {
 /** The line under the bar: which step of how many, and what the run waits on. */
 export function statusLine(c: RunCard): string {
   const at = c.total > 0 ? `Step ${Math.min(c.done + 1, c.total)} of ${c.total}` : "Working";
-  if (c.state === "stopping") return "Stopping. Edits so far stay on the Mac.";
-  if (c.state === "waiting") return `${at} · Waiting for your approval on the Mac`;
+  if (c.state === "stopping") return "Stopping. Edits so far stay on your computer.";
+  if (c.state === "waiting") return `${at} · Waiting for your approval on your computer`;
   return at;
 }
 
@@ -127,11 +136,11 @@ export function lastLine(l: RunCardLast): string {
   if (l.say) return l.say;
   switch (l.state) {
     case "steered": return "Sent to the run. It takes it at its next step.";
-    case "stopping": return "Stopping. Edits so far stay on the Mac.";
-    case "approval": return "That steer needs your approval first. Decide on the Mac; nothing was approved here.";
-    case "denied": return "That was not allowed on the Mac.";
+    case "stopping": return "Stopping. Edits so far stay on your computer.";
+    case "approval": return "That steer needs your approval first. Decide on your computer; nothing was approved here.";
+    case "denied": return "That was not allowed on your computer.";
     case "ended": return "That run has already ended, so nothing was sent.";
-    default: return "The Mac could not do that. Try again, or open Mini.";
+    default: return "Your computer could not do that. Try again, or open Mini.";
   }
 }
 

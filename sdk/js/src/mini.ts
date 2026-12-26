@@ -1,5 +1,6 @@
-import type { Actor, AudienceContext, CapabilityAvailability, DesktopCapabilities, Context, RoomContext, RoomPanes, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
+import type { Actor, AudienceContext, CapabilityAvailability, DesktopCapabilities, Context, RoomContext, RoomPanes, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TeamLook, TrustStain, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
+import { nameShiftTab } from "@mini/types/shiftTab";
 import { Bridge, type BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, type CapCaller } from "./caps";
 import { makeCondense } from "./condense";
@@ -8,7 +9,8 @@ import { MiniApiError, toMiniError } from "./errors";
 import { type FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
 import { makeGit } from "./git";
-import { type Envelope, type InitInfo, type Material, SLOTS, type Theme, type WireLook, isRecord, parseAccentColor, parseContrast, parseDensity, parseLook, parsePackFrame, parsePackLayout, parsePackTokens, parseTextScale, parseTransparency } from "./protocol";
+import { makeDb } from "./db";
+import { type Envelope, type InitInfo, type Material, SLOTS, type Theme, type WireLook, isRecord, parseAccentColor, parseContrast, parseDensity, parseIconPack, parseLook, parsePackFrame, parsePackLayout, parsePackTokens, parseTextScale, parseTransparency } from "./protocol";
 import { LOOK_PROPS } from "./themeLook";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
@@ -20,10 +22,19 @@ import { makePoint, type MiniPoint } from "./pointParts";
 import { makeBar, type MiniBar } from "./barPreview";
 import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
+import { makePages } from "./pages";
+import { makeFiles } from "./fileDrop";
+import { makePhone } from "./phone";
+import { makeWords } from "./words";
+import { makePlaces } from "./places";
+import { makeShared } from "./shared";
+import { sharedKeyOf } from "@mini/types/sharedItem";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
 import { makeSurface } from "./oneSurface";
 import { type FrameRect, frameRect, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
+import { makeAddOns } from "./addOns";
+import { makeLinks } from "./links";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
 import { makeStatus } from "./status";
 import { makeActivities } from "./activities";
@@ -37,21 +48,34 @@ import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection, selectionPlace } from "./selection";
-import { installChromeWatch, installDismissWatch, installGlideKeys, installShellKeys, installLabKeys } from "./shellKeys";
-import { isLabKey } from "@mini/types/shellKeys";
+import { installFirstFocus } from "./firstFocus";
+import { installPaneFocus } from "./paneFocus";
+import { installHiddenFocus } from "./hiddenFocus";
+import { installChromeWatch, installDismissWatch, installGlideKeys, installRecentsListener, installRunKeys, installShellKeys, installLabKeys } from "./shellKeys";
+import { isLabKey, isRunChord, isRunKey } from "@mini/types/shellKeys";
 import { installSwipeWatch } from "./swipes";
+import { installNewWindowLinks } from "@mini/types/newWindowLinks";
 import { installInk } from "./ink";
 import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
+import { watchThrown } from "./thrown";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
 import { ACCESS_CHANGED, hearAccess, type AccessChange } from "./accessChange";
-import { insertText, TEXT_INSERT } from "./textInsert";
+import { insertText, noteField, TEXT_INSERT } from "./textInsert";
 import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./viewPosition";
+
+/** Which actions to list: those with these ids, and every action of these apps. Neither: all of them. */
+export interface ActionsWanted { ids?: readonly string[]; apps?: readonly string[] }
+
+export const actionsPath = (only?: ActionsWanted): string =>
+  `/api/v1/actions?context=current${(["ids", "apps"] as const).map((k) => (only?.[k]?.length ? `&${k}=${only[k].map(encodeURIComponent).join(",")}` : "")).join("")}`;
 
 export interface MiniEventMap {
   theme: Theme;
   context: Context;
+  /** The organisation of this team workspace changed its look, or the view moved to another workspace (CONTRACT § 5 `team`); `mini.team` has the current one. */
+  team: TeamLook | null;
   visibility: boolean;
   rect: FrameRect;
   settings: Record<string, unknown>;
@@ -86,7 +110,9 @@ export interface MiniEventMap {
 export interface ViewHandoff { id?: string; initial: boolean; resume: boolean; redelivered: boolean }
 export type ViewParamsListener = (params: Record<string, unknown>, handoff: ViewHandoff) => void | Promise<void>;
 
-const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "params", "intent", "slot", "token", "sidebar", "audience", "room", "access"]);
+/** How long a call the host refused for its token waits for a new one before it fails as it did. */
+const TOKEN_WAIT_MS = 10_000;
+const LOCAL_EVENTS = new Set(["theme", "context", "team", "visibility", "rect", "settings", "command", "params", "intent", "slot", "token", "sidebar", "audience", "room", "access"]);
 
 /** Second argument of a `mini.handle` function: who is calling and under which org policy (`policy` is fetched only when the function declares this parameter). */
 export interface UiHandlerCtx {
@@ -171,7 +197,7 @@ export interface MiniEnv {
   root?: {
     classList: { toggle(c: string, on?: boolean): unknown };
     dataset?: Record<string, string | undefined>;
-    style?: { setProperty(k: string, v: string): void; removeProperty(k: string): unknown };
+    style?: { setProperty(k: string, v: string): void; removeProperty(k: string): unknown; colorScheme?: string };
     setAttribute?(k: string, v: string): void;
     removeAttribute?(k: string): void;
   } | null;
@@ -217,6 +243,8 @@ function roomPanesOf(raw: unknown): RoomPanes[] | undefined {
 }
 
 export function createMini(envOverride?: Partial<MiniEnv>) {
+  if (!envOverride && typeof window !== "undefined") watchThrown(window); // before the app's code: what it throws later can be said
+  nameShiftTab(); // an app without the kit, too: Shift+Tab is "Tab" for every key listener it adds after this
   let env: MiniEnv | null = envOverride && envOverride.bridge && envOverride.fetch ? (envOverride as MiniEnv) : null;
   const getEnv = (): MiniEnv => (env ??= { ...defaultEnv(), ...envOverride } as MiniEnv);
   /** Living seams: `mini.seam`, and the drops the SDK reports by itself (`watchDrops`, installed with the handshake). */
@@ -238,10 +266,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopSeamLift: (() => void) | null = null;
   let stopSeamDrops: (() => void) | null = null;
   let stopShellKeys: (() => void) | null = null;
+  let stopLinks: (() => void) | null = null;
+  let firstFocusOn = false;
   let stopGlideKeys: (() => void) | null = null;
   let stopDismissWatch: (() => void) | null = null;
   let stopChromeWatch: (() => void) | null = null;
   let stopLabKeys: (() => void) | null = null;
+  let stopRunKeys: (() => void) | null = null;
   let stopSwipes: (() => void) | null = null;
   let stopInk: (() => void) | null = null;
   let stopTail: (() => void) | null = null;
@@ -267,10 +298,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let sidebarVisible = true;
   /** The Room the window is in (the Customs lab); null until the shell says, and always for apps it does not tell. */
   let room: RoomContext | null = null;
+  /** The organisation this team workspace belongs to; null in a personal one, and with a shell that does not say. */
+  let team: TeamLook | null = null;
   /** Who is looking at widgets (locked, presenting, ...). Not locked, not presenting until the shell says. */
   let audience: AudienceContext = {};
   /** Is this view on screen, as the shell last said (assumed so until it does). */
   let shown = true;
+  /** Hears each change of `shown` (hiddenFocus.ts). */
+  let tellFocus: (shown: boolean) => void = () => {};
   const emit = <K extends keyof MiniEventMap>(k: K, v: MiniEventMap[K]) => local.get(k)?.forEach((cb) => { try { cb(v); } catch (e) { console.error("[mini] listener failed", e); } });
 
   /** Liquid Glass sets `data-material="liquid"` on the root so an app's own CSS can follow; Classic removes it. */
@@ -278,6 +313,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const root = getEnv().root;
     root?.classList.toggle("mini", true);
     root?.classList.toggle("dark", t === "dark");
+    // The boot script wrote it on the root for the first frame (vite.ts), where the kit's own rule can't change it. Left as it was, a
+    // page whose theme changed keeps the old scheme: its see-through parts and native controls stay light in the dark.
+    if (root?.style?.colorScheme) root.style.colorScheme = t;
     if (!root?.dataset) return;
     if (material) root.dataset.material = material; else delete root.dataset.material;
   }
@@ -335,8 +373,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   }
 
   /**
-   * `shell.keys`: the lab keys the shell keeps in this frame right now (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H, each only while its
-   * lab is on and this app does not use the key itself). The listener is replaced by one for exactly that list; an empty or
+   * `shell.keys`: the lab keys the shell keeps in this frame right now (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H, the desk's ⌘⇧D, each only
+   * while its lab is on and this app does not use the key itself). The listener is replaced by one for exactly that list; an empty or
    * malformed list takes it off, so with those labs off, or in a shell that never sends this, the keys are the app's own.
    */
   function applyShellKeys(m: Envelope) {
@@ -345,6 +383,26 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const keys = Array.isArray(m.keys) ? [...new Set(m.keys.filter(isLabKey))] : [];
     if (!keys.length || !bridge || !doc?.defaultView) return;
     stopLabKeys = installLabKeys(bridge, doc, keys);
+  }
+
+  /**
+   * `shell.runkeys`: the shell's run keys (workspace jumps, Make a stack, full screen) it keeps in this frame right now. As with
+   * `shell.keys`, the listener is replaced by one for exactly that list and an empty or malformed list takes it off.
+   */
+  function applyShellRunKeys(m: Envelope) {
+    const doc = getEnv().document;
+    stopRunKeys?.(); stopRunKeys = null;
+    const keys = Array.isArray(m.keys) ? [...new Set(m.keys.filter(isRunKey))] : [];
+    // A key the person moved comes as a chord; at most as many as the shell has run keys, so a long list is malformed and ignored.
+    const chords = Array.isArray(m.chords) && m.chords.length <= 32 ? m.chords.filter(isRunChord) : [];
+    if ((!keys.length && !chords.length) || !bridge || !doc?.defaultView) return;
+    stopRunKeys = installRunKeys(bridge, doc, keys, { chords });
+  }
+
+  /** `shell.recents {act}`: the Browser's Ctrl+Tab list heard from the shell (the keyboard is in the shell or on a native page). */
+  function applyShellRecents(m: Envelope) {
+    const doc = getEnv().document;
+    if (doc?.defaultView) installRecentsListener(doc).run(m.act);
   }
 
   /**
@@ -391,7 +449,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   /**
    * Text size, density and Reduce transparency chosen in the shell (CONTRACT § 5 `appearance`): `textScale` is written as
    * `--text-scale` on the root (the kit's type tokens are multiples of it), `density: "compact"` as `data-density="compact"`
-   * and `transparency: "reduced"` or `"full"` as `data-transparency`, the attributes the kit reads; null removes each, so the
+   * and `transparency: "reduced"` or `"full"` as `data-transparency` and `iconPack: "classic"` as `data-icon-pack`, the attributes the kit reads; null removes each, so the
    * design size, comfortable density and the system's own transparency setting stand. A field that is absent or not one of
    * those values leaves what the root has.
    */
@@ -408,6 +466,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (d === "compact") root.setAttribute("data-density", "compact"); else if (d === null) root.removeAttribute("data-density");
     const t = parseTransparency(m.transparency);
     if (t === "reduced" || t === "full") root.setAttribute("data-transparency", t); else if (t === null) root.removeAttribute("data-transparency");
+    const icons = parseIconPack(m.iconPack);
+    if (icons === "classic") root.setAttribute("data-icon-pack", "classic"); else if (icons === null) root.removeAttribute("data-icon-pack");
   }
 
   /**
@@ -533,6 +593,17 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    * Takes a `room` payload: a Room with an id, the hallway (`hallway: true`, the lab on and no Room), or null. Returns
    * false, and changes nothing, when it is the same as before.
    */
+  function setTeam(t: unknown): boolean {
+    const next: TeamLook | null = !isRecord(t) || typeof t.name !== "string" || !t.name ? null : {
+      name: t.name,
+      ...(typeof t.color === "string" && /^#[0-9a-f]{6}$/i.test(t.color) ? { color: t.color } : {}),
+      ...(typeof t.logoSvg === "string" && /^\s*<(svg|\?xml)[\s/>]/.test(t.logoSvg) ? { logoSvg: t.logoSvg } : {}),
+    };
+    if (next?.name === team?.name && next?.color === team?.color && next?.logoSvg === team?.logoSvg) return false;
+    team = next;
+    return true;
+  }
+
   function setRoom(r: unknown): boolean {
     const base: RoomContext | null = !isRecord(r) ? null
       : typeof r.id === "string" && r.id ? { id: r.id, name: typeof r.name === "string" ? r.name : "" }
@@ -559,7 +630,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const hasContrast = "contrast" in m;
     const hasPack = "packTokens" in m;
     if (hasContrast) applyContrast(m, hasPack);
-    if ("textScale" in m || "density" in m || "transparency" in m) applyAppearance(m);
+    if ("textScale" in m || "density" in m || "transparency" in m || "iconPack" in m) applyAppearance(m);
     if (hasPack) applyPack({ ...m, tokens: m.packTokens, layout: m.packLayout, look: m.packLook }, false);
     // The kit reads these two attributes (`data-motion`, `data-frame-hidden`); it sets and clears them itself from `motion` and `visibility` messages.
     const root = getEnv().root;
@@ -578,8 +649,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       tell.push(() => emit("sidebar", { visible: sidebarVisible }));
     }
     if (setAudience(m.audience)) tell.push(() => emit("audience", audience));
+    if ("team" in m && setTeam(m.team)) tell.push(() => emit("team", team));
     if ("room" in m && setRoom(m.room)) tell.push(() => emit("room", room));
-    if (typeof m.visible === "boolean" && m.visible !== shown) { shown = m.visible; tell.push(() => emit("visibility", shown)); }
+    if (typeof m.visible === "boolean" && m.visible !== shown) { shown = m.visible; tellFocus(shown); tell.push(() => emit("visibility", shown)); }
     if (setLifecycle(m.lifecycle)) tell.push(notifyLifecycle);
     // Each one reads the state as it stands then, so a change the shell posts in between is not undone.
     if (tell.length > 0) setTimeout(() => { for (const f of tell) f(); }, 0);
@@ -613,11 +685,26 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       applyTheme(m.theme, s.material);
       emit("theme", m.theme);
     });
-    b.on("context", (m) => { if (isRecord(m.context)) { need().context = m.context as unknown as Context; kvApi.invalidate?.(); emit("context", need().context); } });
+    b.on("context", (m) => {
+      if (!isRecord(m.context)) return;
+      const next = m.context as unknown as Context;
+      const cur = need().context;
+      if (
+        cur &&
+        cur.workspace === next.workspace &&
+        cur.account === next.account &&
+        cur.org === next.org &&
+        cur.project === next.project
+      ) return;
+      need().context = next;
+      kvApi.invalidate?.();
+      emit("context", next);
+    });
     b.on("visibility", (m) => {
       const next = !!m.visible;
       if (next === shown) return;
       shown = next;
+      tellFocus(shown);
       if (shown) kvApi.invalidate?.();
       emit("visibility", shown);
     });
@@ -627,8 +714,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       emit("sidebar", { visible: m.visible });
     });
     b.on("audience", (m) => { if (setAudience(m.audience)) emit("audience", audience); });
+    b.on("team", (m) => { if (setTeam(m.team)) emit("team", team); });
     b.on("room", (m) => { if (setRoom(m.room)) emit("room", room); });
     b.on("rect", (m) => emit("rect", frameRect(m)));
+    b.on("shared.info", (m) => shared.heard(m));
+    b.on("phone.press", (m) => phone.heard(m));
+    b.on("words", (m) => words.heard(m));
     b.on("settings", (m) => { if (isRecord(m.settings)) { settingsRevision++; need().settings = m.settings; emit("settings", m.settings); } });
     b.on("command", (m) => void onCommand(b, m));
     b.on("slot", (m) => {
@@ -638,7 +729,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       need().view = { ...need().view, slot };
       emit("slot", slot);
     });
-    // Tokens last 24 h and the shell pushes a new one about an hour before the old one expires. A view that stays open
+    // Tokens last 24 h and the shell pushes a new one about an hour before the old one expires, or as soon as the computer is awake. A view that stays open
     // keeps its host access only if the new token replaces the old one for fetch and for every later WebSocket, and the
     // live events socket (opened with the old token) moves over.
     b.on("token", (m) => {
@@ -783,6 +874,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
   async function onCommand(b: Bridge, m: Envelope) {
     const name = String(m.name ?? "");
+    // Mini opens a shared item: `mini.shared.onOpen` hears it, and no other listener, which was not written for a teammate's word.
+    const sharedKey = name === "view.params" ? sharedKeyOf(paramsOf(m)) : null;
+    if (sharedKey !== null) {
+      shared.open(sharedKey);
+      if (m.id) b.reply(m.id, "commandResult", { output: { received: true, applied: true } });
+      return;
+    }
     emit("command", { name, args: m.args });
     const seq = name === "view.params" ? ++paramsArrived : 0;
     if (name === "view.params" && (heldParams.length || !consumesParams(m))) {
@@ -878,8 +976,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       bridge.on("pack", applyPack);
       // Glide's chord (the shell's lab `labs.glide`): listened for only while the shell says it keeps Control+Tab.
       bridge.on("shell.chords", applyShellChords);
-      // The cue sheet's and the Commons' keys (labs.cuesheet, labs.commons): forwarded only those the shell says it keeps here.
+      // The cue sheet's, the Commons' and the desk's keys (labs.cuesheet, labs.commons, labs.zoomout): forwarded only those the shell says it keeps here.
       bridge.on("shell.keys", applyShellKeys);
+      // The shell's run keys and the recent-tabs list's steps (./shellKeys `RUN_KEYS`, `RECENT_ACTS`).
+      bridge.on("shell.runkeys", applyShellRunKeys);
+      bridge.on("shell.recents", applyShellRecents);
       // Chrome on demand (the shell's lab `labs.chromeond`): activity kinds told only while the shell asks.
       bridge.on("shell.chrome", applyShellChrome);
       // Pane and room swipes over this page (labs.phoneshell, labs.tabletrooms): followed only while the shell asks, direction only.
@@ -895,7 +996,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       }
       // The Lasso panel (docs/superpowers/specs/2026-11-26-lasso-design.md) needs to know what is selected in any app frame.
       if (!opts.standalone && e.document?.defaultView && !stopSelection) {
-        stopSelection = installSelection(bridge, e.document);
+        const stopReport = installSelection(bridge, e.document), stopNoting = noteField(e.document);
+        stopSelection = () => { stopReport(); stopNoting(); };
         // Living seams: selected text says where it was made (the app's `mini.seam.place`, ids only), so a quote of it leads back there.
         selectionPlace(bridge, () => seam.placeNow());
       }
@@ -903,8 +1005,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document, () => seam.placeNow(), (how) => seam.sourceNow(how));
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
+      // The first key pressed in this frame reaches the field the app focused as it opened (WebKit refuses that call until then).
+      if (!opts.standalone && e.document?.defaultView && !firstFocusOn) { firstFocusOn = true; tellFocus = installHiddenFocus(e.document); tellFocus(shown); installFirstFocus(e.document); installPaneFocus(() => bridge?.post("focus"), e.document); }
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
       if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document, { pointHere: () => pointRt.here() });
+      // A link that opens outside Mini opens on macOS too, where the window's navigation rule cancels it as a plain link.
+      if (!opts.standalone && e.document?.defaultView && !stopLinks) stopLinks = installNewWindowLinks(e.document);
       // "Change it by pointing" on touch: a two-finger hold here tells the shell, which sees no touches inside a frame (once per document).
       if (!opts.standalone && e.document?.defaultView) pointRt.watchHold(e.document);
       // An uncaught error in the page after it loaded is reported to the shell, which can then offer a reload.
@@ -923,9 +1029,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
         });
       }
       state = init;
+      const sharedKey = sharedKeyOf(init.view.params);
+      if (sharedKey !== null) { shared.open(sharedKey); init.view.params = undefined; }
       initParams = init.view.params;
       claimedInstance = opts.standalone ? opts.standalone.view?.instance : init.view?.instance;
-      client = new HostClient(init.hostUrl, init.token, e.fetch, claimedInstance);
+      // A token can be over although the shell renews it in time: the computer slept. The shell sends the new one as `token` (`wire`) before it answers.
+      const shell = opts.standalone ? null : bridge;
+      client = new HostClient(init.hostUrl, init.token, e.fetch, claimedInstance, shell ? () => shell.request("token.refused", {}, TOKEN_WAIT_MS) : undefined);
       if (init.eventMux === true && bridge && !opts.standalone) {
         muxEvents = new MultiplexedEvents(bridge, init.app.id, () => http().wsUrl("/api/v1/events"), e.WebSocket);
         events = muxEvents;
@@ -943,13 +1053,18 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       wire(bridge);
       if (!opts.standalone && bridge.initMessage) applyInitBundle(bridge.initMessage);
       layoutEdit?.announce();
+      shared.connected();
+      pages.connected();
+      files.connected();
+      phone.connected();
+      words.connected();
       announceMode(); // a consumer that subscribed or left while the handshake was in flight
       for (const fn of awaitingInit.splice(0)) if (applyListeners.has(fn)) deliverInit(fn);
       markReady();
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopLinks?.(); stopLinks = null; stopGlideKeys?.(); stopGlideKeys = null; stopDismissWatch?.(); stopDismissWatch = null; stopLabKeys?.(); stopLabKeys = null; stopRunKeys?.(); stopRunKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopSwipes?.(); stopSwipes = null; stopInk?.(); stopInk = null; stopTail?.(); stopTail = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 
@@ -1065,13 +1180,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     // The shell's mux replays a hello to each new hello listener; a direct socket that is already open has sent its hello.
     let greeted = !muxEvents && !!events?.connected;
     const fire = () => { try { cb(); } catch (e) { console.error("[mini] listener failed", e); } };
-    const offLagged = on("events.lagged", fire);
+    const offLagged = on("events.lagged", (e: MiniEvent) => { if (!(e as { reconnected?: boolean }).reconnected) fire(); }); // the `hello` below says that one
     const offHello = on("hello", () => { if (greeted) fire(); else greeted = true; });
     return () => { offLagged(); offHello(); };
   }
 
   const callerBase: CapCaller = { cap, capStream, request: (m, p, b) => http().request(m, p, b), fetch: (p, init) => http().fetch(p, init) };
-  const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, cb); };
+  // The SDK's own listeners hear `hello` too, so a reconnect's `events.lagged` would make them read everything twice.
+  const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, t === "events.lagged" ? (e) => { if (!(e as { reconnected?: boolean }).reconnected) cb(e); } : cb); };
   let cachedUi: { bridge: Bridge; doc: Document | undefined; ui: MiniUi } | null = null;
   const ui = () => {
     const b = bridge ?? (() => { throw notReady(); })();
@@ -1083,17 +1199,26 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   };
   const captureArea = makeCaptureArea((name, fn) => mini.handle(name, fn));
   const uiProxy: MiniUi & CaptureAreaUi = new Proxy({} as MiniUi & CaptureAreaUi, { get: (_t, k) => (k === "onCaptureArea" ? captureArea.onCaptureArea : (ui() as unknown as Record<PropertyKey, unknown>)[k]) });
-  const sidebar = makeSidebar(callerBase, (name, fn) => mini.handle(name, fn));
+  const sidebar = makeSidebar(callerBase, (name, fn) => mini.handle(name, fn), (id) => bridge?.post("sidebar.shows", { id }), () => state?.view.instance);
   const status = makeStatus(callerBase, (name, fn) => mini.handle(name, fn));
   const activities = makeActivities(callerBase, (name, fn) => mini.handle(name, fn));
   const duplicate = makeDuplicate((name, fn) => mini.handle(name, fn));
+  const shared = makeShared({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; }, request: (type, payload, timeoutMs) => requestShell(type, payload, timeoutMs) });
+  const pages = makePages({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; }, handle: (name, fn) => mini.handle(name, fn) });
+  const phone = makePhone({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; } });
+  const words = makeWords({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; } });
   const actionDid = makeActionDid((type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; });
   const surface = makeSurface((type, payload) => bridge?.post(type, payload), (name, fn) => mini.handle(name, fn));
   const link = makeLink(() => bridge ?? (() => { throw notReady(); })(), (name, fn) => mini.handle(name, fn));
-  const intents = makeIntents(async (type, payload, timeoutMs) => {
+  const requestShell = async (type: string, payload: Record<string, unknown>, timeoutMs: number) => {
     const b = bridge ?? (() => { throw notReady(); })();
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
-  }, () => state?.view.params, () => seam.placeNow());
+  };
+  const files = makeFiles({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; }, request: requestShell, handle: (name, fn) => mini.handle(name, fn) });
+  const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
+  const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
+  const addOns = makeAddOns(requestShell);
+  const places = makePlaces(requestShell);
 
   const collab = makeCollabLazy(callerBase, {
     init: need,
@@ -1112,6 +1237,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     target: () => { const i = need(); return { account: i.context.account, org: i.context.org, self: i.collab?.self?.id }; },
     hostEvent,
     ready: () => readied,
+    waits: (count) => bridge?.post("collab.keeps", { room: "mini.messages", waiting: count }),
   }));
 
   // A parked iframe never sees `document.hidden` flip, so the frame is active only when the shell shows it too.
@@ -1160,6 +1286,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /** `true` once `ready()` has resolved. */
     get isReady() { return !!state; },
     get context(): Context { return need().context; },
+    /**
+     * The organisation this team workspace belongs to: its name, and its colour and logo when it chose them. Null in a personal
+     * workspace. For things that are the team's, like a report or slides; buttons and selections keep the person's accent.
+     */
+    get team(): TeamLook | null { return team; },
     get app() { return need().app; },
     get view() { return need().view; },
     get theme(): Theme { return need().theme; },
@@ -1261,17 +1392,20 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /**
      * Invocable actions visible to this app (`GET /api/v1/actions`), and `did`: tell a recipe being recorded that the person
      * just ran one of this app's own actions from its screen (`mini.actions.did(name, input)`). CONTRACT § 5, "Actions done in
-     * an app's own screen".
+     * an app's own screen". The whole list is a couple of megabytes: to know whether an action or an app is there, name it in
+     * `only`, and just those come back (an older host sends them all, so look for the one you want either way).
      */
-    actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current"), ...actionDid },
+    actions: { list: (only?: ActionsWanted) => http().request<any[]>("GET", actionsPath(only)), ...actionDid },
 
     kv: kvApi,
     fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),
-    /** `host.git`: status, diffs, branches, worktrees, staging and commits inside the granted folders. */
+    /** `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. */
     git: makeGit({ ...callerBase }),
+    /** `host.fs` looking inside a SQLite file, read only: tables, rows, a SELECT, and what changed since a mark. CONTRACT § 3.12.1. */
+    db: makeDb({ ...callerBase }),
     net: makeNet({ ...callerBase }),
     model: makeModel({ ...callerBase }),
-    /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`. Needs `condense`. HOST_API "condense". */
+    /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`, or translate it: `mini.condense.translate({ texts, to: "en" })`. Needs `condense`. HOST_API "condense". */
     condense: makeCondense({ ...callerBase }),
     vault: makeVault({ ...callerBase }),
     portal: makePortal({ ...callerBase }),
@@ -1291,6 +1425,18 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     bar: { onPreview: (h) => barRt.onPreview(h), onFill: (h) => barRt.onFill(h) } satisfies MiniBar,
     /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
     duplicate,
+    /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`, with `ownPresence: true` while the app draws who has it open itself. CONTRACT § 5, "Shared items". */
+    shared: shared.api,
+    /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there; with `{ rows: "any" }` or some apps' ids it takes the sidebar's other rows too. CONTRACT § 5, "Pages dropped on a view". */
+    pages: pages.api,
+    /** Files the person drags out of Files onto this view (Labs): `mini.files.take({ says: "note", accept, onFiles })`. CONTRACT § 5, "Files dropped on a view". */
+    files: files.api,
+    /** A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". */
+    phone: phone.api,
+    /** The words the team uses and what each means, to mark them where this app shows what people wrote: `useTeamWords(mini.words)` of `@mini/kit`. Empty outside a team workspace. CONTRACT § 5, "The team's words". */
+    words: words.api,
+    /** This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". */
+    places,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */
     surface,
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
@@ -1300,6 +1446,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     sidebar,
     /** Hand content to other apps: `mini.intents.send({intent: "share.url", data: {url}})`. CONTRACT § 3.8. */
     intents,
+    /** Where this app's own items went with "Send to…" (labs): `mini.links.of(back)`, each with `open()`. Empty in an older Mini or with the lab off. CONTRACT § 3.8, "Went to". */
+    links,
+    /** The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. */
+    addOns,
     /** One small item in the top band: `mini.status.set({icon: "download", text: "2"})`. CONTRACT § 5. */
     status,
     /** Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. */

@@ -37,11 +37,14 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
       if (viewer.current === view) setError({ message: "Could not check the current project. Nothing was sent.", retry: view });
     }
   };
-  const confirm = async () => {
+  const confirm = async (from: EventTarget | null) => {
     const view = viewer.current;
     if (!review || !view || view.ready !== review || confirming.current) return;
     view.ready = undefined;
-    confirming.current = true; setBusy(true);
+    confirming.current = true;
+    // Keep the keyboard inside this review when its confirmation becomes disabled or disappears.
+    if (from instanceof HTMLButtonElement && from.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from) details.current?.focus({ preventScroll: true });
+    setBusy(true);
     try {
       const ok = await c.prepareCurrentProjectDraft(review.destination);
       if (viewer.current !== view) return;
@@ -59,7 +62,7 @@ export function ProjectDraftChoice({ c }: { c: Pick<Controller, "reviewCurrentPr
     {open && <Dialog title="Use this project for the chat?" width={440} onClose={close}
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button>
         {error?.retry && <Button onClick={(event) => void preview(error.retry, event.currentTarget)}>Check project again</Button>}
-        {review && <Button kind="primary" disabled={busy} onClick={() => void confirm()}>Use this project</Button>}</>}>
+        {review && <Button kind="primary" disabled={busy} onClick={event => void confirm(event.currentTarget)}>Use this project</Button>}</>}>
       <fieldset ref={details} tabIndex={-1} aria-label="Project draft review" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
         {!review && !error && <p role="status">Checking the current project…</p>}
         {review && <>

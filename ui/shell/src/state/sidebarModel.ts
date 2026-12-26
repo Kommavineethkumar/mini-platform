@@ -12,24 +12,24 @@
 //
 // Times are local (Date), like the clock the person sees.
 
-import type { KinLink as PublishedKin } from "@mini/types";
-import { floatWaiting, floatWaitingEntries, waitsOnYou } from "./agentRow";
+import { homeHour12 } from "@mini/types/region";
+import type { KinLink as PublishedKin, SnoozeRepeat } from "@mini/types";
+import { floatWaiting, floatWaitingEntries, waitsOnYou, withoutCarriedRuns } from "./agentRow";
 
-export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites" | "journal" | "tape";
+export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "journal" | "tape";
 /** `aka`: the words a layout was called before, kept so a search for the old name still finds it. */
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string; aka?: readonly string[] }[] = [
-  { id: "thread", label: "Classic", hint: "Today's stacks on a timeline; Day, Stacks or Tabs in one tap", aka: ["Thread + Lens", "Lens"] },
+  { id: "thread", label: "Classic", hint: "Today's groups on a timeline; Day, Groups or Tabs in one tap", aka: ["Thread + Lens", "Lens"] },
   { id: "rooms", label: "Rooms", hint: "Your pane arrangements as tiny screens; one click puts a whole room back" },
-  { id: "browser", label: "Browser", hint: "Favourites, tabs and folders, then your apps' sections" },
+  { id: "browser", label: "Browser", hint: "Favourites, tabs and groups, then each app's items" },
   { id: "day", label: "Day", hint: "Today on a timeline, with snoozed items under Later" },
-  { id: "stacks", label: "Stacks", hint: "One pile on screen, the rest waiting with thumbnails" },
-  { id: "zero", label: "To do", hint: "Open and snoozed items in an inbox", aka: ["Tab Zero"] },
-  { id: "sites", label: "Sites", hint: "Browse tabs by site" },
+  { id: "stacks", label: "Groups", hint: "One group open, the others below it with small pictures", aka: ["Stacks"] },
+  { id: "zero", label: "To do", hint: "Everything open, to finish or snooze for later", aka: ["Tab Zero"] },
 ];
 /** Layouts behind a Labs switch: listed in the sidebar menu only while their lab is on (frame/Sidebar.tsx). */
 export const LAB_LAYOUTS: { id: SidebarLayout; label: string; hint: string; lab: "journal" | "tape" }[] = [
-  { id: "journal", label: "Journal", hint: "A diary of your day you can act on; drafts dissolve at midnight", lab: "journal" },
-  { id: "tape", label: "Tape", hint: "Your desk as a film: layout and addresses, never what was in the panes", lab: "tape" },
+  { id: "journal", label: "Journal", hint: "A diary of your day you can act on; drafts are deleted at midnight", lab: "journal" },
+  { id: "tape", label: "Desk history", hint: "Earlier moments of your desk: layout and addresses, never what was in the panes", lab: "tape" },
 ];
 export const isLayout = (v: unknown): v is SidebarLayout => LAYOUTS.some((layout) => layout.id === v) || LAB_LAYOUTS.some((layout) => layout.id === v);
 
@@ -43,6 +43,8 @@ export interface SbEntry {
   badge?: string;
   ownerInstance?: string;
   icon?: string;
+  /** The same icon as it moves (CONTRACT § 3.4 `iconMotion`): played on the selected row only. */
+  iconMotion?: string;
   /** Resolved by the host for package-path icons. */
   iconUrl?: string;
   url?: string;
@@ -52,12 +54,22 @@ export interface SbEntry {
   openedAt?: number;
   lastActiveAt?: number;
   snoozedUntil?: number;
-  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };
+  /** The row comes back again and again (CONTRACT § 3.4 `snoozeRepeat`): a snoozed page, or an open one that goes away until its next time when it is closed. */
+  snoozeRepeat?: SnoozeRepeat;
+  /** A snoozed page that comes back when it changes (CONTRACT § 3.4 `snoozeChange`); `latest`: at `snoozedUntil` at the latest. */
+  snoozeChange?: { latest: boolean };
+  /** When what the row stands for takes place; `state/rowTime.ts` says it in words. */
+  time?: { start: number; end: number };
+  /** What the thing came to, in its app's words. Not drawn on the row: search (state/liveSessions.ts) and the home page say it. */
+  about?: { line?: string; points?: string[] };
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };
   thumbnail?: string;
+  /** The page's colour as #rrggbb, given by the Browser for a pinned web tab; the selected pinned tile draws it (state/pinAccent.ts reads it). */
+  accent?: string;
   /** A live mini-chart on the row (§ 3.4): 2 to 60 numbers, the top of the box is `max` (default the largest). */
   spark?: { values: number[]; max?: number; tint?: "accent" | "ok" | "warn" | "danger"; label?: string };
   order?: number;
-  actions?: { id: string; label: string; destructive?: boolean }[];
+  actions?: { id: string; label: string; destructive?: boolean; hint?: string }[];
   /** The app marked this row private (or not); see `sidebarPrivacy`. */
   private?: boolean;
   /** Set by the shell when the row was replaced by a neutral placeholder (Presenting, locked). */
@@ -66,6 +78,8 @@ export interface SbEntry {
   selected?: boolean;
   /** Kin (CONTRACT § 3.4 `from`): where the entry came from, as the app published it. Drawn only by Rooms with the Kin lab on. */
   from?: PublishedKin[];
+  /** Set by the shell on an event a project is given: the team's project whose schedule it is on (state/projects.ts `ProjectItem.place`). */
+  place?: string;
 }
 
 /** A stable key across apps. */
@@ -76,11 +90,11 @@ export const isSnoozed = (e: SbEntry, now: number) => (e.snoozedUntil ?? 0) > no
 // Never cache full URLs here. Closed tabs can carry large query strings and private fragments.
 // Plain lowercase DNS names are already canonical. Leave ports, numeric hosts, IDNs and userinfo to URL.
 const plainSite = /^https?:\/\/([a-z0-9.-]+\.[a-z]+)(?:[/?#]|$)/;
-function siteHost(url: string, field: "host" | "hostname"): string {
+function siteHost(url: string): string {
   const plain = plainSite.exec(url)?.[1];
   if (plain && !plain.includes("xn--")) return plain;
   try {
-    return new URL(url)[field];
+    return new URL(url).hostname;
   } catch {
     return "";
   }
@@ -89,7 +103,7 @@ function siteHost(url: string, field: "host" | "hostname"): string {
 /** `https://www.example.com/x` → `example.com`. */
 export function domainOf(url?: string): string {
   if (!url) return "";
-  const host = siteHost(url, "hostname").toLowerCase();
+  const host = siteHost(url).toLowerCase();
   return host.startsWith("www.") ? host.slice(4) : host;
 }
 
@@ -112,31 +126,28 @@ export function foldCutoff(now: number): number {
 }
 const PART_NAME: Record<DayPart, string> = { night: "Last night", morning: "Morning", afternoon: "Afternoon", evening: "Evening" };
 
-/** `9 AM`, `1 PM`, `12 PM`. */
+/** `9 AM`, `1 PM`, `12 PM`; `09:00`, `13:00` on a 24-hour clock. */
 export function hourLabel(t: number): string {
   const h = new Date(t).getHours();
+  if (!homeHour12()) return `${String(h).padStart(2, "0")}:00`;
   return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
 }
-/** The Now line's clock: `3:42` (12-hour, no suffix, as in Calendar). */
+/** The Now line's clock: `3:42` (12-hour, no suffix, as in Calendar), or `15:42`. */
 export function nowLabel(t: number): string {
+  if (!homeHour12()) return clock(t);
   const d = new Date(t);
   const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
   return `${h}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const dayShort = (t: number): string => (DAYS[new Date(t).getDay()] ?? "").slice(0, 3);
-const monthShort = (t: number): string => (MONTHS[new Date(t).getMonth()] ?? "").slice(0, 3);
-/** `Saturday, October 24`. */
-export function dateLabel(t: number): string {
-  const d = new Date(t);
-  return `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
-}
-const clock = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
-const ampm = (t: number) => { const d = new Date(t); const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12; return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`; };
+/** `Saturday, October 24`, or `Saturday 24 October` where the day comes first. */
+export const dateLabel = (t: number): string => new Date(t).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+export const clock = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const ampm = (t: number) => { if (!homeHour12()) return clock(t); const d = new Date(t); const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12; return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`; };
 
 /**
- * When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12`. The bare
+ * When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12` (`12 Nov` where the day comes first). The bare
  * words stand for the menu's own times (Tonight 8 PM, a morning at 9:00); a time picked with "Pick a time…" (flow TAB-08)
  * says its clock too: `Tonight 18:30`, `Tomorrow 14:15`, `Nov 12 16:00`.
  */
@@ -152,7 +163,7 @@ export function snoozeLabel(until: number, now: number): string {
   }
   if (days === 1) return morning ? "Tomorrow" : `Tomorrow ${clock(until)}`;
   if (days < 7) return `${dayShort(until)} ${clock(until)}`;
-  return `${monthShort(until)} ${d.getDate()}${morning ? "" : ` ${clock(until)}`}`;
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}${morning ? "" : ` ${clock(until)}`}`;
 }
 
 export interface SnoozeChoice { id: "tonight" | "tomorrow" | "weekend" | "nextweek"; label: string; hint: string; icon: string; until: number }
@@ -213,6 +224,9 @@ export function present(entries: readonly SbEntry[], now: number): SbEntry[] {
   if (needSort) out.sort(compareOrder);
   return hasWaiting ? floatWaitingEntries(out) : out;
 }
+
+/** `present` for a list that does not nest: a run whose chat is listed is that chat's mark (state/agentRow.ts), not one more row. */
+export const presentFlat = (entries: readonly SbEntry[], now: number): SbEntry[] => withoutCarriedRuns(present(entries, now));
 
 export interface Node { entry: SbEntry; children: Node[] }
 
@@ -317,25 +331,97 @@ export const holdsOpen = (e: SbEntry): boolean => needsPerson(e) || e.kind === "
 export const SECTION_FRESH_MAX = 5;
 
 /**
- * The rows of a list of chats, tasks or sessions that fold into "Earlier": held rows never fold and take the first of the
- * `max` slots, a row without a time never folds, and every other row folds when it is older than `foldCutoff` or when the
- * slots are taken by held or newer rows (ties keep list order). `newest` is undefined for a row with no time.
+ * Did the person pin this row in its app (a note, a file, a board, a chat)? Every app that pins says so with an `unpin` action
+ * (CONTRACT § 3.4). What is pinned to the favourites (`pinned`: a tab) has its tile instead.
  */
-function foldsAway<T>(rows: readonly T[], held: (r: T) => boolean, newest: (r: T) => number | undefined, now: number, max = SECTION_FRESH_MAX): Set<T> {
+export const pinnedRow = (e: SbEntry): boolean => !e.redacted && !e.pinned && (e.kind === "item" || e.kind === "chat") && !!e.actions?.some((a) => a.id === "unpin");
+/** Beside pinned rows a list still shows this many of the newest others. */
+const FRESH_BESIDE_PINS = 2;
+
+/** Of the rows that are not `held`: the pinned ones that stay (the newest few), and how many of the others do. */
+function pinsInSight<T>(newestFirst: readonly T[], pinned: (r: T) => boolean, held: number, max: number): { pins: T[]; others: number } {
+  const pins = newestFirst.filter(pinned).slice(0, max);
+  const left = Math.max(0, max - held);
+  return { pins, others: pins.length ? Math.max(left - pins.length, Math.min(FRESH_BESIDE_PINS, left)) : left };
+}
+
+/**
+ * The rows of a list of chats, tasks or sessions that fold into "Earlier": held rows never fold and take the first of the
+ * `max` slots, then the pinned ones however old they are, a row without a time never folds, and every other row folds when it is
+ * older than `foldCutoff` or when the slots are taken by held or newer rows (ties keep list order). `newest` is undefined for a
+ * row with no time.
+ */
+function foldsAway<T>(rows: readonly T[], held: (r: T) => boolean, pinned: (r: T) => boolean, newest: (r: T) => number | undefined, now: number, max = SECTION_FRESH_MAX): Set<T> {
   const cutoff = foldCutoff(now);
   const away = new Set<T>();
-  const recent: { r: T; t: number }[] = [];
-  let slots = max;
+  const timed: { r: T; t: number }[] = [];
+  let holds = 0;
   for (const r of rows) {
-    if (held(r)) { slots--; continue; }
+    if (held(r)) { holds++; continue; }
     const t = newest(r);
-    if (t === undefined) continue;
-    if (t < cutoff) away.add(r);
-    else recent.push({ r, t });
+    if (t !== undefined) timed.push({ r, t });
   }
-  recent.sort((a, b) => b.t - a.t);
-  for (const { r } of recent.slice(Math.max(0, slots))) away.add(r);
+  timed.sort((a, b) => b.t - a.t);
+  const { pins, others } = pinsInSight(timed, (x) => pinned(x.r), holds, max);
+  const kept = new Set(pins);
+  let left = others;
+  for (const x of timed) {
+    if (kept.has(x)) continue;
+    if (x.t < cutoff || left <= 0) away.add(x.r);
+    else left--;
+  }
   return away;
+}
+
+/**
+ * The way to the rest of an app's list ("All notes"), when its rows end with one: a last row with no time, no words beside its name
+ * and nothing to do on it but open it, after rows that have a time. It is not one of the app's things, so it is not counted, comes
+ * after the fold, and has no place in a list that goes by time.
+ */
+function wayToRest(rows: readonly SbEntry[]): SbEntry | null {
+  const e = rows.length > 1 ? rows[rows.length - 1] : undefined;
+  return e && e.kind === "item" && timeOf(e) === undefined && !e.actions?.length && !e.subtitle && !e.state?.active && !e.ownerInstance && !e.redacted
+    && rows.some((r) => timeOf(r) !== undefined) ? e : null;
+}
+
+/**
+ * Which of an app's documents show: every one that needs the person, then the pinned ones, then the newest, up to `max` (a few of the
+ * newest always do). Unlike a list of chats nothing folds for being old: a board from last week is still the one to go back to.
+ * Order is kept. `all` is the way to the rest (`wayToRest`), in neither list.
+ */
+export function splitRecentNodes(nodes: readonly Node[], max = SECTION_FRESH_MAX): { fresh: Node[]; earlier: Node[]; all: SbEntry | null } {
+  const all = wayToRest(nodes.map((n) => n.entry));
+  const rows = all ? nodes.slice(0, -1) : [...nodes];
+  if (rows.length <= max + 1) return { fresh: rows, earlier: [], all };
+  const keep = new Set(rows.filter(holdsOpenNode));
+  const rest = rows.filter((n) => !keep.has(n)).sort((a, b) => (newestNode(b) ?? Infinity) - (newestNode(a) ?? Infinity));
+  const isPinned = (n: Node) => pinnedRow(n.entry);
+  const { pins, others } = pinsInSight(rest, isPinned, keep.size, max);
+  for (const n of pins) keep.add(n);
+  for (const n of rest.filter((n) => !isPinned(n)).slice(0, others)) keep.add(n);
+  // A fold that holds one row takes the room of that row.
+  if (rows.length - keep.size <= 1) return { fresh: rows, earlier: [], all };
+  return { fresh: rows.filter((n) => keep.has(n)), earlier: rows.filter((n) => !keep.has(n)), all };
+}
+
+/** `splitRecentNodes` for a flat list of one app's rows. */
+export function splitItems(rows: readonly SbEntry[], max = SECTION_FRESH_MAX): { fresh: SbEntry[]; earlier: SbEntry[]; all: SbEntry | null } {
+  const { fresh, earlier, all } = splitRecentNodes(rows.map((entry) => ({ entry, children: [] })), max);
+  return { fresh: fresh.map((n) => n.entry), earlier: earlier.map((n) => n.entry), all };
+}
+
+/** A list of everything that goes by time: of each app's items only what `splitItems` shows, and the others in `more`, both in the list's order. */
+export function splitMixed(entries: readonly SbEntry[], max = SECTION_FRESH_MAX): { shown: SbEntry[]; more: SbEntry[] } {
+  const byApp = new Map<string, SbEntry[]>();
+  for (const e of entries) if (e.kind === "item") { const own = byApp.get(e.appId); if (own) own.push(e); else byApp.set(e.appId, [e]); }
+  const away = new Set<SbEntry>(), out = new Set<SbEntry>();
+  for (const own of byApp.values()) {
+    const { earlier, all } = splitItems(own, max);
+    for (const e of earlier) away.add(e);
+    if (all) out.add(all);
+  }
+  if (!away.size && !out.size) return { shown: [...entries], more: [] };
+  return { shown: entries.filter((e) => !away.has(e) && !out.has(e)), more: entries.filter((e) => away.has(e)) };
 }
 
 const holdsOpenNode = (n: Node): boolean => holdsOpen(n.entry) || n.children.some(holdsOpenNode);
@@ -364,7 +450,7 @@ function splitBy<T>(rows: readonly T[], away: Set<T>, oldest: (r: T) => number, 
 
 /** `foldsAway` over top-level nodes: a row is held, or has no time, through anything in its subtree. */
 export const splitEarlierNodes = (nodes: readonly Node[], now: number, max = SECTION_FRESH_MAX) =>
-  splitBy(nodes, foldsAway(nodes, holdsOpenNode, newestNode, now, max), oldestNode, now);
+  splitBy(nodes, foldsAway(nodes, holdsOpenNode, (n) => pinnedRow(n.entry), newestNode, now, max), oldestNode, now);
 
 /**
  * `foldsAway` over a flat list, where a run is a row of its own beside its chat (Day's and Stacks' piles, the Tabs lens): as
@@ -382,7 +468,7 @@ export function foldsAwayFlat<T>(rows: readonly T[], entryOf: (r: T) => SbEntry,
     else own.push(r);
   }
   const held = (r: T) => { const e = entryOf(r); return holdsOpen(e) || parents.has(idOf(e)); };
-  return foldsAway(own, held, (r) => timeOf(entryOf(r)), now, max);
+  return foldsAway(own, held, (r) => pinnedRow(entryOf(r)), (r) => timeOf(entryOf(r)), now, max);
 }
 
 /** `foldsAwayFlat` over a pile's entries (Day's and Stacks' piles). */
@@ -393,8 +479,8 @@ export const splitEarlierEntries = (entries: readonly SbEntry[], now: number, ma
 
 export interface Folder { id: string; title: string; color?: string; nodes: Node[]; count: number }
 export type TabRow = { type: "tab"; node: Node } | { type: "folder"; folder: Folder };
-/** `earlier`: chats, tasks and sessions past the fold (`splitEarlierNodes`), counted in `count`; never an app's items. */
-export interface Section { id: string; title: string; nodes: Node[]; count: number; earlier: Node[]; earlierLabel: string }
+/** `earlier`: the rows past the fold (`splitEarlierNodes`, and `splitRecentNodes` for an app's items), counted in `count`; `all`: the way to the rest, which is not. */
+export interface Section { id: string; title: string; nodes: Node[]; count: number; earlier: Node[]; earlierLabel: string; all: SbEntry | null }
 export interface ArcModel {
   /** Pinned entries: the favourites grid. */
   pins: SbEntry[];
@@ -424,7 +510,27 @@ function folderRows(roots: readonly Node[]): TabRow[] {
   return rows;
 }
 
-export function buildArc(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a): ArcModel {
+/**
+ * The rows of each open app, for a list with a row per app: `of` holds one list per id of `open`, `rest` everything else. A tab a
+ * chat opened stays with its chat, as it does in "Chats and runs", unless the tab's own app has the row it came from.
+ */
+export function rowsByApp(entries: readonly SbEntry[], open: readonly string[]): { of: Map<string, SbEntry[]>; rest: SbEntry[] } {
+  const of = new Map<string, SbEntry[]>(open.map((id) => [id, []]));
+  const chats = new Map<string, string>();
+  const own = new Set<string>();
+  for (const e of entries) {
+    if (e.kind === "chat" || e.kind === "run") chats.set(e.id, e.appId);
+    else if (e.kind === "tab") own.add(keyOf(e));
+  }
+  const rest: SbEntry[] = [];
+  for (const e of entries) {
+    const chat = e.kind === "tab" && e.parentId && !own.has(keyOf({ appId: e.appId, id: e.parentId })) ? chats.get(e.parentId) : undefined;
+    (of.get(chat ?? e.appId) ?? rest).push(e);
+  }
+  return { of, rest };
+}
+
+export function buildArc(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a, foldItems = false): ArcModel {
   const live = present(entries, now);
   const pins: SbEntry[] = [];
   const tabs: SbEntry[] = [];
@@ -491,10 +597,11 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
   const sections: Section[] = [];
   const push = (id: string, title: string, all: Node[], folds = true) => {
     if (!all.length) return;
+    const split = folds ? { ...splitEarlierNodes(all, now), all: null } : { ...splitRecentNodes(all, foldItems ? undefined : Infinity), label: foldItems ? "More" : "" };
     let count = 0;
-    for (const node of all) count += countNodes(node);
-    const split = folds ? splitEarlierNodes(all, now) : { fresh: all, earlier: [], label: "" };
-    sections.push({ id, title, nodes: split.fresh, count, earlier: split.earlier, earlierLabel: split.label });
+    for (const node of split.fresh) count += countNodes(node);
+    for (const node of split.earlier) count += countNodes(node);
+    sections.push({ id, title, nodes: split.fresh, count, earlier: split.earlier, earlierLabel: split.label, all: split.all });
   };
   if (tasks.length) push("task", SECTION_TITLE_BY_KIND.task, tree(tasks));
   if (sessions.length) push("session", SECTION_TITLE_BY_KIND.session, tree(sessions));
@@ -503,7 +610,7 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
     const combined = chatKids.length ? [...chatsAndRuns, ...chatKids] : chatsAndRuns;
     push("chat", SECTION_TITLE_BY_KIND.chat, tree(combined, combined));
   }
-  for (const [appId, appItems] of itemsByApp) push(`item:${appId}`, appName(appId), tree(appItems), false);
+  for (const [appId, appItems] of itemsByApp) push(`item:${appId}`, itemsTitle(appId, appItems, appName), tree(appItems), false);
   return { pins, tabs: folderRows(fresh), earlier, earlierLabel: foldLabel(earliest, now), sections };
 }
 
@@ -520,6 +627,8 @@ export interface DayModel {
   now: { label: string };
   /** The current hour and entries with no time: below the Now line. */
   current: SbEntry[];
+  /** An app's items past the newest few (`splitMixed`), newest first: they are not on the spine. */
+  more: SbEntry[];
   /** Snoozed entries, soonest first. */
   later: { entry: SbEntry; label: string }[];
 }
@@ -538,7 +647,7 @@ export function laterOf(entries: readonly SbEntry[], now: number): { entry: SbEn
 export function buildDay(entries: readonly SbEntry[], now: number): DayModel {
   const later = laterOf(entries, now);
   // Pinned tabs stay in the favourites (they are kept every day); everything else sits on the spine.
-  const live = present(entries, now);
+  const { shown: live, more } = splitMixed(presentFlat(entries, now));
   const cutoff = foldCutoff(now);
   const dNow = new Date(now);
   dNow.setMinutes(0, 0, 0);
@@ -579,6 +688,7 @@ export function buildDay(entries: readonly SbEntry[], now: number): DayModel {
     slots: [...slots.entries()].sort((a, b) => a[0] - b[0]).map(([hour, list]) => ({ hour, label: hourLabel(hour), entries: list.sort(byTime) })),
     now: { label: nowLabel(now) },
     current,
+    more: more.sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)),
     later,
   };
 }
@@ -590,6 +700,8 @@ export interface Pile {
   id: string;
   title: string;
   entries: SbEntry[];
+  /** The way to the rest of an app's list (`wayToRest`), which is not one of `entries`. */
+  all?: SbEntry;
   /** Up to two sites or app names, for the pile's subtitle. */
   sites: string[];
   /** Up to three, front first: a thumbnail, else a coloured page with the entry's icon. */
@@ -611,6 +723,12 @@ export function colorOf(seed: string, named?: string): string {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
   return PILE_COLORS[h % PILE_COLORS.length] ?? "#5e6ad2";
+}
+
+/** What an app's items are listed under: the app's name, or the `group` title its rows all share ("Page updates"). */
+function itemsTitle(appId: string, items: readonly SbEntry[], appName: (a: string) => string): string {
+  const title = items[0]?.group?.title;
+  return title && items.every((e) => e.group?.title === title) ? title : appName(appId);
 }
 
 function pile(id: string, title: string, list: SbEntry[], noun: string, appName: (a: string) => string, color?: string): Pile {
@@ -653,7 +771,7 @@ function pile(id: string, title: string, list: SbEntry[], noun: string, appName:
 export function prettySite(domain: string): string {
   if (!domain) return "";
   const parts = domain.split(".");
-  const name = parts.length > 2 && parts[parts.length - 2]!.length <= 3 ? parts[parts.length - 3]! : parts[parts.length - 2] ?? parts[0]!;
+  const name = parts.length > 2 && parts[parts.length - 2].length <= 3 ? parts[parts.length - 3] : parts[parts.length - 2] ?? parts[0];
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
@@ -700,22 +818,38 @@ export function pilesOf(live: readonly SbEntry[], appName: (appId: string) => st
       }
     }
   }
-  for (const [k, list] of groups) piles.push(pile(k, list[0]!.group!.title, list, "tab", appName, list[0]!.group!.color));
+  for (const [k, list] of groups) piles.push(pile(k, list[0].group!.title, list, "tab", appName, list[0].group!.color));
   if (tasks.length) piles.push(pile("k:task", "Tasks", tasks, "task", appName));
   if (chats.length) {
     chats.sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
     piles.push(pile("k:chat", "Chats and runs", chats, "item", appName));
   }
   if (sessions.length) piles.push(pile("k:session", "Sessions", sessions, "session", appName));
-  for (const [appId, appItems] of itemsByApp) piles.push(pile(`i:${appId}`, appName(appId), appItems, "item", appName));
+  for (const [appId, appItems] of itemsByApp) {
+    const all = wayToRest(appItems);
+    piles.push({ ...pile(`i:${appId}`, itemsTitle(appId, appItems, appName), all ? appItems.slice(0, -1) : appItems, "item", appName), ...(all ? { all } : {}) });
+  }
   return { piles, loose };
+}
+
+/** The groups that keep their newest few rows in sight and fold the rest into "Earlier", by what one of their rows is called. */
+const FOLDING_PILES: Readonly<Partial<Record<string, string>>> = { "k:chat": "chat", "k:task": "task", "k:session": "session" };
+/**
+ * An open group's rows. Chats, tasks and sessions show the ones that need the person and the newest few, and fold the rest into
+ * "Earlier" (`splitEarlierEntries`), as the Browser layout's sections do. An app's files, documents and notes fold past the newest few
+ * too, as they do under an open app; not for being old. A group of tabs is listed whole. `noun` is what one of its rows is called.
+ */
+export function foldPile(p: Pile, now: number): { fresh: readonly SbEntry[]; earlier: readonly SbEntry[]; label: string; noun: string } {
+  if (p.id.startsWith("i:")) return { ...splitItems(p.entries), label: "More", noun: "item" };
+  const noun = FOLDING_PILES[p.id];
+  return noun ? { ...splitEarlierEntries(p.entries, now), noun } : { fresh: p.entries, earlier: [], label: "", noun: "tab" };
 }
 
 /**
  * The active pile is the one the person picked (`chosen`), else the one holding the active tab, else the first.
  */
 export function buildStacks(entries: readonly SbEntry[], now: number, chosen?: string | null, appName: (appId: string) => string = (a) => a): StacksModel {
-  const live = present(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
+  const live = presentFlat(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
   const { piles, loose } = pilesOf(live, appName);
   let active = (chosen && piles.find((p) => p.id === chosen)) || piles.find((p) => p.id.startsWith("g:") && p.entries.some((e) => e.state?.active)) || null;
   if (!active && !loose.some((e) => e.state?.active)) active = piles[0] ?? null;
@@ -734,32 +868,16 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
   const lines = loose.slice(0, 60).map((t) => `- ${t.title}${t.url ? ` (${t.url})` : ""} [tab id ${t.id}]`);
   const existing = piles.filter((p) => p.id.startsWith("g:")).map((p) => `"${p.title}"`);
   return [
-    `Tidy my loose browser tabs into piles by task. There ${loose.length === 1 ? "is 1 loose tab" : `are ${loose.length} loose tabs`}:`,
+    `Tidy my ungrouped browser tabs into groups by task. There ${loose.length === 1 ? "is 1 ungrouped tab" : `are ${loose.length} ungrouped tabs`}:`,
     ...lines,
-    existing.length ? `Existing piles: ${existing.join(", ")}. Put a tab into one of these when it fits; otherwise make a new pile with a short name.` : "Make a few piles with short names.",
+    existing.length ? `Existing groups: ${existing.join(", ")}. Put a tab into one of these when it fits; otherwise make a new group with a short name.` : "Make a few groups with short names.",
     "Use the Browser's actions to group the tabs. Do not close any tab.",
   ].join("\n");
 }
 
-// Group only by the exact published host: no guessed registrable domain or private URL.
-export function buildSites(entries: readonly SbEntry[], now: number) {
-  const sites = new Map<string, SbEntry[]>();
-  const other: SbEntry[] = [];
-  const live = present(entries, now);
-  for (const e of live) {
-    const host = e.kind === "tab" && !e.redacted && e.url ? siteHost(e.url, "host") : "";
-    if (!host) other.push(e);
-    else {
-      let arr = sites.get(host);
-      if (!arr) { arr = []; sites.set(host, arr); }
-      arr.push(e);
-    }
-  }
-  return { sites: [...sites].map(([host, list]) => ({ host, entries: list })), other };
-}
-
 export function buildInbox(entries: readonly SbEntry[], now: number) {
-  return { open: present(entries, now), later: entries.filter((e) => isSnoozed(e, now)).sort((a, b) => eTime(a) - eTime(b)) };
+  const { shown, more } = splitMixed(presentFlat(entries, now));
+  return { open: shown, more, later: entries.filter((e) => isSnoozed(e, now)).sort((a, b) => eTime(a) - eTime(b)) };
 }
 const eTime = (e: SbEntry) => e.snoozedUntil ?? 0;
 
@@ -928,16 +1046,10 @@ export function serializeWeights(weights: Weights): { v: 1; w: Record<string, [n
   return { v: 1, w };
 }
 
-/** The weight cue: 0 none, 1 light, 2 medium, 3 heavy. */
-export function weightLevel(w: number): 0 | 1 | 2 | 3 {
-  return w < GRAVITY.lift ? 0 : w < 2 ? 1 : w < 5 ? 2 : 3;
-}
-export const WEIGHT_WORD = ["", "light", "medium", "heavy"] as const;
-
 export type TabsSort = "recent" | "weight";
 export const TABS_SORTS: { id: TabsSort; label: string; hint: string }[] = [
   { id: "recent", label: "Recent", hint: "Newest first" },
-  { id: "weight", label: "By weight", hint: "Tabs you visit and stay on first" },
+  { id: "weight", label: "Most used", hint: "Tabs you open and stay on come first" },
 ];
 export const isTabsSort = (v: unknown): v is TabsSort => TABS_SORTS.some((s) => s.id === v);
 

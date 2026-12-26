@@ -21,6 +21,7 @@ const fixture = vi.hoisted(() => ({
   spawn: vi.fn(),
   update: vi.fn(async (_id: string, _meta: unknown) => ({})),
   trigger: vi.fn(async () => "sent"),
+  sent: vi.fn(async (_: unknown) => ({ ok: true })),
   sidebar: vi.fn(async (_entries: unknown[]) => {}),
   toast: vi.fn(),
 }));
@@ -36,7 +37,7 @@ vi.mock("@mini/sdk", () => ({
     kv: { get: async (key: string) => key === "agent-commands/v1" && fixture.agentCommandsRead ? fixture.agentCommandsRead : key === "profiles/v1" ? fixture.profileRead() : fixture.kv[key], set: async (key: string, value: unknown) => { if (key === "agent-commands/v1") await fixture.agentCommandsWrite(value);
       if (key === "profiles/v1") await fixture.profileWrite(value as Record<string, unknown>[]); }, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: vi.fn() },
-    activities: { trigger: fixture.trigger },
+    activities: { trigger: fixture.trigger }, intents: { send: fixture.sent },
     sidebar: { set: fixture.sidebar, on: () => () => {} },
     updateSettings: vi.fn(async () => {}),
   },
@@ -53,6 +54,7 @@ vi.mock("../src/live", async (actual) => {
     fullText() { return ""; }
     insert() {}
     type() {}
+    text() { return "> Fix the build\n\n⏺ On it.\n"; }
     focus() {}
     preloadFind() {}
     find() { return Promise.resolve(false); }
@@ -84,7 +86,7 @@ afterEach(async () => {
   fixture.agentCommandsWrite.mockReset();
   fixture.profileWrite.mockReset();
   fixture.profileRead.mockReset();
-  for (const f of [fixture.list, fixture.spawn, fixture.update, fixture.trigger, fixture.sidebar, fixture.toast]) f.mockClear();
+  for (const f of [fixture.list, fixture.spawn, fixture.update, fixture.trigger, fixture.sidebar, fixture.toast, fixture.sent]) f.mockClear();
 });
 
 const agent = (extra: Record<string, unknown> = {}) => ({ id: "claude", label: "Claude Code", status: "working", reason: null, title: null, tool: null, detail: null, error: null, rich: true, since: 5_000, startedAt: 1_000, ...extra });
@@ -145,7 +147,7 @@ it("the host's event is applied at once: waiting in a tab that is not in front a
   expect(stat.getAttribute("aria-label")).toBe("Claude Code is waiting for permission: Bash");
   expect(back.getAttribute("title")).toContain("Claude Code is waiting for permission: Bash · rm -rf build");
   expect(fixture.trigger).toHaveBeenCalledTimes(1);
-  expect(must(fixture.trigger.mock.calls[0], "an alert").slice(0, 2)).toEqual(["agent.waiting", { agent: "Claude Code", session: `zsh · ${backId}`, what: "Permission needed: Bash" }]);
+  expect(must(fixture.trigger.mock.calls[0], "an alert").slice(0, 2)).toEqual(["agent.waiting", { agent: "Claude Code", session: `zsh · ${backId}`, what: "Permission needed: Bash", sessionId: backId }]);
   expect(row(backId).state).toMatchObject({ agent: true, unread: true });
   expect(row(backId).badge).toBeUndefined();
   // The same state again (the poll catching up) is not a second alert.
@@ -389,7 +391,7 @@ it("does not offer an empty Terminal profile editor after saved profiles are unr
   fixture.profileRead.mockRejectedValueOnce(new Error("Fixture profile storage unavailable")).mockResolvedValueOnce([original]);
   await start([shell("one")]);
   await act(() => labelled("More").click());
-  await act(() => labelled("Terminal profiles…").click());
+  await act(() => manageProfiles().click());
   await vi.waitFor(() => expect(document.body.textContent).toContain("Mini couldn’t read your saved Terminal profiles"));
   expect(document.querySelector(".plist")).toBeNull();
   const retry = labelled("Retry profiles");
@@ -398,6 +400,21 @@ it("does not offer an empty Terminal profile editor after saved profiles are unr
   expect(fixture.profileRead).toHaveBeenCalledTimes(2);
   expect(fixture.profileWrite).not.toHaveBeenCalled();
   expect(fixture.spawn).not.toHaveBeenCalled();
+});
+
+it("keeps a profile it cannot read beside the ones that are changed", async () => {
+  const initial = { id: "fixture", name: "Original profile", shell: "", args: [], cwd: "", env: {}, scheme: "" }, odd = { id: "newer", title: "Build box", ssh: { host: "build" } };
+  fixture.kv["profiles/v1"] = [odd, initial];
+  await start([shell("one")]);
+  await act(() => labelled("New tab from a profile").click());
+  await act(() => labelled("Terminal profiles…").click());
+  await vi.waitFor(() => expect(document.querySelector(".plist")?.textContent).toContain("Original profile"));
+  await act(() => labelled("Edit").click());
+  const name = must(document.querySelector<HTMLInputElement>('input[placeholder="Node REPL"]'), "profile name");
+  await act(() => { name.value = "Saved profile"; name.dispatchEvent(new Event("input", { bubbles: true })); labelled("Keep").click(); });
+  await act(() => labelled("Save").click());
+  await vi.waitFor(() => expect(document.querySelector(".plist")).toBeNull());
+  expect(fixture.profileWrite).toHaveBeenCalledExactlyOnceWith([{ ...initial, name: "Saved profile" }, odd]);
 });
 
 it("recovers a Terminal profile save when the reply was lost after the exact write", async () => {
@@ -437,4 +454,99 @@ it("recovers a recorded agent command save without writing again after a lost re
   await vi.waitFor(() => expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "recorded-agent", agent: null }] }));
   await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull());
   expect(fixture.agentCommandsWrite).toHaveBeenCalledExactlyOnceWith([{ pattern: "recorded-agent", agent: null }]);
+});
+
+it("offers Terminal or Chat once an agent runs in the pane, and Chat draws over it", async () => {
+  await start([shell("one", { agent: agent({ title: "Fix the build" }) })]);
+  await vi.waitFor(() => expect(document.querySelector("[data-view-switch]")).toBeTruthy());
+  const chat = [...document.querySelectorAll<HTMLButtonElement>("[data-view-switch] button")].find((b) => b.textContent === "Chat")!;
+  expect(chat.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => { chat.click(); });
+  await vi.waitFor(() => expect(document.querySelector("[data-chat-view]")).toBeTruthy());
+  expect(chat.getAttribute("aria-pressed")).toBe("true");
+});
+
+const profileMenu = () => must(document.querySelector('[role="menu"][aria-label="More"]'), "profiles menu");
+const manageProfiles = () => must([...profileMenu().querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(row => row.textContent?.startsWith("Terminal profiles…")), "manage profiles");
+const hasProfilePicker = () => !!root.querySelector('[aria-label="New tab from a profile"]');
+
+it("profile status in More identifies an unread saved list and an in-progress retry without starting a shell", async () => {
+  const recovered = { id: "fixture", name: "Preserved profile", shell: "", args: [], cwd: "", env: {}, scheme: "" };
+  let resolveRetry: (items: unknown[]) => void = () => {};
+  const retryRead = new Promise<unknown[]>(resolve => { resolveRetry = resolve; });
+  fixture.profileRead.mockRejectedValueOnce(new Error("Fixture profile storage unavailable")).mockReturnValueOnce(retryRead);
+  await start([shell("one")]);
+
+  await act(() => labelled("More").click());
+  expect(hasProfilePicker()).toBe(false);
+  expect(newTab().disabled).toBe(false);
+  expect(manageProfiles().textContent).toContain("Couldn’t load saved profiles. Open to retry.");
+  expect(fixture.profileRead).toHaveBeenCalledTimes(1);
+
+  await act(() => manageProfiles().click());
+  await act(() => labelled("Retry profiles").click());
+  const close = must([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent?.trim() === "Close"), "close profile loading dialog");
+  await act(() => close.click());
+  await act(() => labelled("More").click());
+  expect(hasProfilePicker()).toBe(false);
+  expect(newTab().disabled).toBe(false);
+  expect(manageProfiles().textContent).toContain("Loading saved Terminal profiles…");
+
+  await act(async () => { resolveRetry([recovered]); await retryRead; });
+  await vi.waitFor(() => expect(hasProfilePicker()).toBe(true));
+  expect(manageProfiles().querySelector(".mi-sub")).toBeNull();
+  expect(fixture.profileRead).toHaveBeenCalledTimes(2);
+  expect(fixture.profileWrite).not.toHaveBeenCalled();
+  expect(fixture.spawn).not.toHaveBeenCalled();
+  expect(fixture.update).not.toHaveBeenCalled();
+});
+
+it("profile status in More keeps an explicitly empty saved list neutral", async () => {
+  fixture.profileRead.mockResolvedValueOnce([]);
+  await start([shell("one")]);
+  await act(() => labelled("More").click());
+  expect(hasProfilePicker()).toBe(false);
+  expect(newTab().disabled).toBe(false);
+  expect(manageProfiles().querySelector(".mi-sub")).toBeNull();
+  expect(fixture.profileRead).toHaveBeenCalledTimes(1);
+  expect(fixture.profileWrite).not.toHaveBeenCalled();
+  expect(fixture.spawn).not.toHaveBeenCalled();
+});
+
+// After a coding agent has worked: one quiet button in the bar until the person types, and a row in More.
+const seeButton = () => [...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "See what changed");
+const moreRow = async () => { await act(async () => { labelled("More").click(); }); const row = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.includes("See what changed")); if (!row) await act(async () => { labelled("More").click(); }); return row; };
+
+it("offers See what changed once an agent's turn ends, and opens the Editor's list; not while it works", async () => {
+  fixture.kv = { "workspace-folder/v1": "/w" };
+  await start([shell("one", { agent: agent() })]);
+  expect(seeButton()).toBeUndefined();
+  expect(await moreRow()).toBeUndefined();
+  await say("one", agent({ status: "done", since: 60_000 }));
+  await act(async () => { must(seeButton(), "See what changed").click(); });
+  expect(fixture.sent).toHaveBeenCalledWith({ intent: "show.changes", data: {} });
+  await say("one", agent({ status: "working", since: 70_000 }));
+  expect(seeButton()).toBeUndefined();
+  // Stopped or left in the middle of a turn: it may have changed something.
+  await say("one", null);
+  expect(seeButton()).toBeDefined();
+  must(await moreRow(), "the row in More").click();
+  expect(fixture.sent).toHaveBeenCalledTimes(2);
+});
+
+it("does not offer it in a folder outside the workspace, or where the workspace folder is not known", async () => {
+  fixture.kv = { "workspace-folder/v1": "/other" };
+  await start([shell("one", { agent: agent({ status: "done", since: 60_000 }) })]);
+  expect(seeButton()).toBeUndefined();
+  expect(await moreRow()).toBeUndefined();
+});
+
+it("learns the workspace folder from a terminal opened there", async () => {
+  await start([shell("one", { agent: agent({ status: "done", since: 60_000 }) })]);
+  expect(seeButton()).toBeUndefined();
+  fixture.spawn.mockImplementation(async () => { const s = shell("two", { cwd: "/w" }); fixture.sessions = [...fixture.sessions, s]; return s; });
+  await act(async () => { newTab().click(); });
+  await vi.waitFor(() => expect(tabs().length).toBe(2));
+  await act(async () => { tabOf("Claude Code").click(); });
+  expect(seeButton()).toBeDefined();
 });

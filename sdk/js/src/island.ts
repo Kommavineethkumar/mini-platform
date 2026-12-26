@@ -6,7 +6,7 @@
 //
 // This file has no dependency on the rest of the SDK except the bridge environment, so it can be unit-tested with a fake window.
 import { MiniApiError } from "./errors";
-import { BridgeEnv, windowEnv } from "./bridge";
+import { type BridgeEnv, windowEnv } from "./bridge";
 import { PROTOCOL, isRecord } from "./protocol";
 
 export type IslandMode = "rest" | "bar" | "stage";
@@ -36,6 +36,8 @@ export interface IslandModeEvent {
   stage: IslandRect;
   /** Pixels at the bar's left edge that the window's own controls (traffic lights) cover. */
   safeLeft: number;
+  /** Pixels at the bar's right edge that the window's own buttons cover (Windows; absent elsewhere). */
+  safeRight?: number;
   /** The shell draws "Mic in use" in the bar: keep `[right, right + width]` px from the bar's right edge free. */
   chip: { right: number; width: number };
   /** True when this message was not an answer to a request (`re` absent), e.g. the shell's sync after a reload. */
@@ -54,7 +56,7 @@ export function parseIslandModeEvent(m: Record<string, unknown>): IslandModeEven
   const chip = isRecord(m.chip) && finite(m.chip.right) && finite(m.chip.width) ? { right: m.chip.right as number, width: m.chip.width as number } : { right: 0, width: 0 };
   return {
     mode: m.mode, from: m.from, phase: m.phase, reason: typeof m.reason === "string" ? m.reason : undefined,
-    durationMs: Math.max(0, m.durationMs as number), reduceMotion: m.reduceMotion === true, bar, stage, safeLeft: m.safeLeft as number, chip,
+    durationMs: Math.max(0, m.durationMs as number), reduceMotion: m.reduceMotion === true, bar, stage, safeLeft: m.safeLeft as number, ...(finite(m.safeRight) && (m.safeRight as number) > 0 ? { safeRight: m.safeRight as number } : {}), chip,
     unsolicited: typeof m.re !== "string",
   };
 }
@@ -85,9 +87,13 @@ export interface PresentedActivity extends Activity {
 }
 /**
  * `hold`: a press and hold on the pill opens the shell's island control centre (the shell's lab `labs.islandcc`); while it is
- * false a press on the pill is only a click, as it always was.
+ * false a press on the pill is only a click, as it always was. `timers`: the shell starts a timer when it is told
+ * `act("action", ISLAND_TIMER.key, "<minutes>")`, one of `ISLAND_TIMER.minutes`, and a stopwatch when it is told
+ * `ISLAND_TIMER.stopwatch` instead; `act("open", ISLAND_TIMER.key)` shows the reminders.
  */
-export interface IslandStateEvent { v: 1; now: number; items: PresentedActivity[]; reduceMotion: boolean; hold: boolean }
+export interface IslandStateEvent { v: 1; now: number; items: PresentedActivity[]; reduceMotion: boolean; hold: boolean; timers: boolean }
+/** The entry that is not there yet: a timer the person starts from the island while nothing runs. */
+export const ISLAND_TIMER = { key: "core.timer/@new", minutes: [5, 10, 25], stopwatch: "stopwatch" } as const;
 export const DOCK_LIMITS = { maxW: 560, maxH: 440, pillH: 36 } as const;
 
 /**
@@ -104,7 +110,7 @@ const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) 
 export function parseIslandState(m: Record<string, unknown>): IslandStateEvent | null {
   if (m.v !== 1 || !Array.isArray(m.items) || m.items.length > 64) return null;
   const items = m.items.filter((a): a is PresentedActivity => isRecord(a) && typeof a.key === "string" && typeof a.appId === "string" && typeof a.title === "string");
-  return { v: 1, now: num(m.now, Date.now()), items, reduceMotion: m.reduceMotion === true, hold: m.hold === true };
+  return { v: 1, now: num(m.now, Date.now()), items, reduceMotion: m.reduceMotion === true, hold: m.hold === true, timers: m.timers === true };
 }
 
 export interface MiniIsland {

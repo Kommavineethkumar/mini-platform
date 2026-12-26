@@ -208,8 +208,8 @@ try {
     assert(left.length === 0, `the desk left keys on this device: ${left.join(", ")}`);
   });
 
-  if (want("rim")) await step("rim: lights the pane where something happens, keeps still when asked, and goes out with the lab", async () => {
-    assert(!lists(await search("ambient rim"), "Ambient rim"), "the palette offers the rim with the lab off");
+  if (want("rim")) await step("rim: lights the pane where something happens, keeps still, and goes out with the lab", async () => {
+    assert(!lists(await search("ambient rim"), "Light on busy panes"), "the palette offers the rim with the lab off");
     await closePalette();
     if (!await panes()) await openApp("Notes");
     const notes = frameOf("dev.mini.notes");
@@ -224,18 +224,14 @@ try {
     const before = await kept();
     await lab("rim", true);
     const rows = await search("ambient rim");
-    assert(lists(rows, "Ambient rim"), `the palette does not list the rim (${rows.slice(0, 3).join(" | ")})`);
+    assert(lists(rows, "Light on busy panes"), `the palette does not list the rim (${rows.slice(0, 3).join(" | ")})`);
     await closePalette();
     await say("working"); await sleep(600);
     assert(await kindNow() === "working", `Notes says it is working and its pane shows "${await kindNow()}"`);
     assert(await page.locator(".rim-glyph").count() >= 1, "the light carries no mark of its own");
-    assert(await moving(), "the working light does not breathe");
+    assert(!await moving(), "the light moves: it is a still line");
     await snapBoth("core-4-rim");
-    // Reduced motion: the same light, still.
-    await page.emulateMedia({ reducedMotion: "reduce" }); await sleep(300);
-    assert(!await moving(), "the light still moves with motion reduced");
-    await page.emulateMedia({ reducedMotion: "no-preference" }); await sleep(300);
-    // Waiting on you is steady, and replaces working.
+    // Waiting on you replaces working.
     await say("needs"); await sleep(600);
     assert(await kindNow() === "needs", `Notes waits on you and its pane shows "${await kindNow()}"`);
     assert(!await moving(), "the waiting light is not steady");
@@ -303,7 +299,7 @@ try {
     if (await panes() > 1) { await run("Restore default layout"); await sleep(500); }
     if (!await panes()) await openApp("Notes");
     await page.getByRole("button", { name: "2 panes", exact: true }).click(); await sleep(800);
-    await page.locator(".slot-empty .apps .btn", { hasText: "Agent" }).first().click(); await sleep(2500);
+    await page.locator(".slot-empty .home-app", { hasText: "Agent" }).first().click(); await sleep(2500);
     assert(await panes() === 2, `expected Notes beside Agent, found ${await panes()} pane(s)`);
     assert(await page.locator(".cable-port, .cable-svg").count() === 0, "ports or cables show with the lab off");
     const before = await kept();

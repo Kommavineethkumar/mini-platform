@@ -7,21 +7,21 @@
 
 .ink-prompt { position: fixed; left: 50%; bottom: var(--sp-6); transform: translateX(-50%); width: min(440px, calc(100vw - 2 * var(--sp-4)));
   z-index: 85; /* style-ok: above toasts (80) so the question is never hidden under one, below the ink trace (90) */
-  box-sizing: border-box; padding: var(--sp-3) var(--sp-4); border: var(--bw) solid var(--hair2); border-radius: var(--c-pop-r, var(--r-xl));
+  box-sizing: border-box; padding: var(--sp-3) var(--sp-4); border: var(--bw) solid transparent; border-radius: var(--c-pop-r, var(--r-xl));
   background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); animation: ink-prompt-in var(--dur-enter) var(--ease) both; }
 .ink-prompt[data-state="ask"], .ink-prompt[data-state="working"] { border-style: dashed; border-color: var(--sys-accent); }
 .ink-prompt:focus-within { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 2px; }
-.ink-prompt-kicker { margin: 0; font-size: var(--fs-micro); color: var(--muted); letter-spacing: 0.02em; }
-.ink-prompt-title { margin: var(--sp-05) 0 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; overflow-wrap: anywhere; }
-.ink-prompt-detail { margin: var(--sp-1) 0 0; font-size: var(--fs-body); color: var(--ink2); line-height: 1.4; overflow-wrap: anywhere; }
-.ink-prompt-twin { margin: var(--sp-1) 0 0; font-size: var(--fs-meta); color: var(--muted); line-height: 1.4; }
+.ink-prompt-kicker { margin: 0; font-size: var(--fs-meta); color: var(--muted); }
+.ink-prompt-title { margin: var(--sp-05) 0 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.ink-prompt-detail { margin: var(--sp-1) 0 0; font-size: var(--fs-body); color: var(--ink2); line-height: var(--lh); overflow-wrap: anywhere; }
+.ink-prompt-twin { margin: var(--sp-1) 0 0; font-size: var(--fs-meta); color: var(--muted); line-height: var(--lh); }
 .ink-prompt-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-top: var(--sp-25); }
 .ink-prompt-busy { font-size: var(--fs-meta); color: var(--muted); }
 /* A closed result's Undo, kept for a short while where the prompt was: small, and it never takes the keyboard. */
 .ink-undo { position: fixed; left: 50%; bottom: var(--sp-6); transform: translateX(-50%); max-width: min(440px, calc(100vw - 2 * var(--sp-4)));
   z-index: 85; /* style-ok: where the prompt sits (above toasts, 80), so the kept Undo is never hidden under one */
   box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
-  border: var(--bw) solid var(--hair2); border-radius: var(--r-pill); background: var(--sheet); box-shadow: var(--pop-shadow); color: var(--ink2); }
+  border: var(--bw) solid transparent; border-radius: var(--r-pill); background: var(--sheet); box-shadow: var(--pop-shadow); color: var(--ink2); }
 .ink-undo-what { font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @keyframes ink-prompt-in { from { opacity: 0; transform: translate(-50%, 4px); } to { opacity: 1; transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ink-prompt { animation: none; } }

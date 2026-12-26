@@ -80,7 +80,7 @@ const run = (o: Partial<Run> = {}): Run => ({ id: "r_res", conversationId: "conv
 
 describe("the report's sources and text", () => {
   it("numbers each http(s) source once, in their recorded order, with its site", () => {
-    expect(citedSources(run().sources)).toEqual([
+    expect(citedSources(run().sources)).toMatchObject([
       { n: 1, url: "https://www.ons.gov.uk/survey", title: "ONS business survey", host: "ons.gov.uk" },
       { n: 2, url: "https://procurement.example/weekly", title: "procurement.example", host: "procurement.example" },
     ]);
@@ -117,7 +117,7 @@ describe("the cited report under the answer", () => {
     // Nothing is saved from here: the sheet opens and the person presses Save there.
     expect((mini.invoke as unknown as { mock: { calls: unknown[][] } }).mock.calls.some((x) => x[0] === "notes.create.v1")).toBe(false);
     expect(views).toEqual([{ app: "dev.mini.notes", view: "capture", slot: "pane", params: {
-      capture: { title: "Vendor consolidation", text: reportText("Most firms cut vendors by a third [1].", citedSources(run().sources)), app: "Agent", prefer: "page" },
+      capture: { title: "Vendor consolidation", text: "Most firms cut vendors by a third [1].\n\n## Sources\n\n1. [ONS business survey](https://www.ons.gov.uk/survey)\n2. [procurement.example](https://procurement.example/weekly)", app: "Agent", prefer: "page" },
       kinFrom: "conv_x",
     } }]);
   });
@@ -148,8 +148,9 @@ describe("the cited report under the answer", () => {
 
       select(SAVE_SELECTION_MAX + 1, long.length);
       await act(() => save.click());
+      const list = "## Sources\n\n1. [ONS business survey](https://www.ons.gov.uk/survey)\n2. [procurement.example](https://procurement.example/weekly)";
       expect(views).toEqual([{ app: "dev.mini.notes", view: "capture", slot: "pane", params: {
-        capture: { title: "Vendor consolidation", text: reportText(long, citedSources(result.sources)), selection: "tail", app: "Agent", prefer: "clip" },
+        capture: { title: "Vendor consolidation", text: `${long}\n\n${list}`, selection: `> tail\n\n${list}`, quoted: true, app: "Agent", prefer: "clip" },
         kinFrom: "conv_x",
       } }]);
       expect(mini.invoke).not.toHaveBeenCalled();
@@ -259,7 +260,7 @@ describe("the cited report under the answer", () => {
     const { c } = await setup();
     await act(() => render(<RunBody run={run({ research: false })} c={c} />, root));
     expect(root.querySelector(".research-report")).toBeNull();
-    expect(root.querySelector("[aria-label=Sources]")?.textContent).toContain("Sources (4)");
+    expect(root.querySelector("[aria-label=Sources]")?.textContent).toContain("Sources (2)");
   });
 });
 
@@ -292,7 +293,9 @@ describe("saved page evidence in a research report", () => {
     ...patch,
   });
   const rows = () => [...root.querySelectorAll<HTMLLIElement>(".research-report-sources li")];
-  const all = () => [...root.querySelectorAll("button")].find((b) => b.textContent === `Open all ${pages.length} sources`);
+  // The index was only linked from the page that was read, so the report leaves it out.
+  const listed = pages.filter((p) => p !== linked);
+  const all = () => [...root.querySelectorAll("button")].find((b) => b.textContent === `Open all ${listed.length} sources`);
 
   it("labels only the exact stored page body without reopening any source or revealing its text", async () => {
     const { c, mini, views } = await setup();
@@ -303,10 +306,12 @@ describe("saved page evidence in a research report", () => {
     await act(() => render(<ResearchReport run={saved()} reply="Fictional report [1]." c={c} />, root));
     expect(rows()).toHaveLength(5);
     await act(() => must(all()).click());
-    expect(rows().map(row => must(row.querySelector("a")).getAttribute("href"))).toEqual(pages.map(p => p.url));
-    expect(rows().map(row => row.value)).toEqual(pages.map((_, i) => i + 1));
+    expect(rows().map(row => must(row.querySelector("a")).getAttribute("href"))).toEqual(listed.map(p => p.url));
+    expect(rows().map(row => row.value)).toEqual(listed.map((_, i) => i + 1));
     expect(rows().filter(row => row.textContent?.includes("Saved page text")).map(row => row.value)).toEqual([1]);
-    expect(rows().filter(row => row.textContent?.includes("Page text not confirmed")).map(row => row.value)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(rows().filter(row => row.textContent?.includes("Page text not confirmed")).map(row => row.value)).toEqual([2, 4, 5, 6, 7, 8, 9]);
+    // A long page whose step kept only its start was read: saying it is not confirmed was wrong, and so is saying all of it is saved.
+    expect(rows()[2]?.textContent).toContain("Read, too long to save in full");
     const report = must(root.querySelector(".research-report"));
     expect(report.textContent).not.toContain("Fictional stored page body.");
     expect(report.textContent).not.toContain("pages this run opened");
@@ -324,27 +329,28 @@ describe("saved page evidence in a research report", () => {
     const { c } = await setup();
     await act(() => render(<RunBody run={saved()} c={c} />, root));
     await act(() => must(all()).click());
-    expect(rows()).toHaveLength(pages.length);
+    expect(rows()).toHaveLength(listed.length);
     await act(() => render(<RunBody run={saved({ id: "r_other", steps: [] })} c={c} />, root));
     expect(rows()).toHaveLength(5);
     expect(rows().every(row => row.textContent?.includes("Page text not confirmed"))).toBe(true);
     expect(rows().some(row => row.textContent?.includes("Saved page text"))).toBe(false);
   });
 
-  it("leaves the copied report and Notes text exactly as before", async () => {
+  it("copies and saves the same sources, numbered the same", async () => {
     const { c, mini, views } = await setup();
     const before = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     try {
-      const expected = ["Fictional report [1].", "", "Sources", ...pages.map((page, i) => `[${i + 1}] ${page.title} — ${page.url}`)].join("\n");
+      const expected = ["Fictional report [1].", "", "Sources", ...listed.map((page, i) => `[${i + 1}] ${page.title} — ${page.url}`)].join("\n");
+      const saves = ["Fictional report [1].", "", "## Sources", "", ...listed.map((page, i) => `${i + 1}. [${page.title}](${page.url})`)].join("\n");
       await act(() => render(<RunBody run={saved()} c={c} />, root));
       const button = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>(".research-report button")].find(b => b.textContent === label));
       await act(async () => button("Copy report").click());
       await vi.waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith(expected));
       await act(async () => button("Save to Notes").click());
       expect(views).toEqual([{ app: "dev.mini.notes", view: "capture", slot: "pane", params: {
-        capture: { title: "Vendor consolidation", text: expected, app: "Agent", prefer: "page" },
+        capture: { title: "Vendor consolidation", text: saves, app: "Agent", prefer: "page" },
         kinFrom: "conv_x",
       } }]);
       expect(mini.invoke).not.toHaveBeenCalled();

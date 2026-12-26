@@ -202,11 +202,11 @@ it("keeps an unconfirmed reviewer decision locked across reopening and reads bac
   await reopen();
   await vi.waitFor(() => expect(evidence()?.textContent).toContain("Decision not confirmed"));
   expect(buttonInEvidence("Acknowledge")).toBe(false);
-  await click("Check exact rehearsal");
-  await vi.waitFor(() => expect(evidence()?.textContent).toContain("Dismiss local decision check"));
+  await click("Check whether the decision was saved");
+  await vi.waitFor(() => expect(evidence()?.textContent).toContain("Stop checking this decision"));
   expect(text()).toContain("The original request might still arrive.");
   recorded = true;
-  await click("Dismiss local decision check");
+  await click("Stop checking this decision");
   await vi.waitFor(() => expect(evidence()?.textContent).toContain("Changes requested"));
   expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(1);
   await vi.waitFor(() => expect(fx.receipts.size).toBe(0));
@@ -234,6 +234,63 @@ const loadFile = async (contents: string) => {
   }) } });
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles:true })); });
 };
+
+it.each(["late failure", "late success", "retired view"] as const)(
+  "shows local file progress for only the current rehearsal selection (%s)", async mode => {
+    const team = {id:"support", name:"Support"};
+    const service = ownerService("owner", "eng", [team]);
+    const contents = JSON.stringify({
+      kind: "mini.agent.shadow-rehearsal.v1", fixtureDigest: "a".repeat(64),
+      names: { current: "standard", candidate: "codex-wire" },
+      configs: { current: agentRehearsalConfig("standard"), candidate: agentRehearsalConfig("codex-wire") },
+      rows: suite.map(row => ({ id:row.id, team:row.team })),
+    });
+    const mutations = fx.kv.compareExchange.mock.calls.length;
+    let resolve!: (value: string) => void;
+    let reject!: (error: Error) => void;
+    const earlier = new Promise<string>((ok, fail) => { resolve = ok; reject = fail; });
+    const pick = async (name: string, read: () => Promise<string>) => {
+      const picker = need(root.querySelector<HTMLInputElement>('input[type=file]'), "local file picker");
+      const file = new File([contents], name, { type:"application/json" });
+      Object.defineProperty(file, "text", { value: read });
+      Object.defineProperty(picker, "files", { configurable:true, value:[file] });
+      await act(() => { picker.dispatchEvent(new Event("change", { bubbles:true })); });
+    };
+    const caption = () => root.querySelector(".mini-file-n")?.textContent;
+    await showPrepare("author", "owner", "eng", service, [team]);
+    expect(caption()).toBe("No file chosen");
+    await pick("private-first-comparison.json", () => earlier);
+    expect.soft(caption()).toBe("Reading file on this device…");
+    expect(text()).not.toContain("private-first-comparison.json");
+    expect(fx.request).not.toHaveBeenCalled();
+
+    if (mode === "late failure") {
+      let currentRead!: (value: string) => void;
+      const second = new Promise<string>(ok => { currentRead = ok; });
+      await pick("private-second-comparison.json", () => second);
+      expect.soft(caption()).toBe("Reading file on this device…");
+      await act(async () => { reject(new Error("Old local read failed")); await earlier.catch(() => {}); });
+      expect.soft(caption()).toBe("Reading file on this device…");
+      expect(text()).not.toContain("Old local read failed");
+      await act(async () => { currentRead(contents); await second; });
+      expect(caption()).toBe("Offline rehearsal loaded. Nothing shared.");
+    } else if (mode === "late success") {
+      await pick("private-invalid-comparison.json", () => Promise.resolve("not json"));
+      expect.soft(caption()).toBe("File not loaded");
+      await act(async () => { resolve(contents); await earlier; });
+      expect(caption()).toBe("File not loaded");
+      expect(text()).not.toContain("Offline rehearsal loaded. Nothing shared.");
+    } else {
+      await showPrepare("other", "another-owner", "another-team", ownerService("another-owner", "another-team", [team]), [team]);
+      await act(async () => { resolve(contents); await earlier; });
+      expect(caption()).toBe("No file chosen");
+      expect(text()).not.toContain("Offline rehearsal loaded. Nothing shared.");
+    }
+    expect(text()).not.toContain("private-second-comparison.json");
+    expect(fx.request).not.toHaveBeenCalled();
+    expect(fx.kv.compareExchange.mock.calls).toHaveLength(mutations);
+  },
+);
 
 it("never replaces the selected team's reviewers with a delayed earlier team response", async () => {
   const teams = [{id:"first",name:"First team"},{id:"second",name:"Second team"}];
@@ -461,8 +518,8 @@ if (base) it("keeps the preview private and shares once after exact confirmation
     await restartAuthor();
     expect(await marker()).toEqual(privateReceipt);
     await showPrepare(authorAccount,authorId,workspace,service,otherTeams);
-    await click("Check exact share");
-    await vi.waitFor(() => expect(text()).toContain("Shared with olga for revision 2"));
+    await click("Check whether it was shared");
+    await vi.waitFor(() => expect(text()).toContain("Shared with olga for version 2"));
     expect(await marker()).toBeUndefined();
     const newSent = await readSent();
     const newReceived = await readReceived();
@@ -490,10 +547,10 @@ if (base) it("keeps the preview private and shares once after exact confirmation
     await act(async () => { render(null, root); });
     await restartAuthor();
     await showPrepare(authorAccount,authorId,workspace,service,otherTeams);
-    await click("Check exact share");
+    await click("Check whether it was shared");
     await vi.waitFor(() => expect(text()).toContain("Portal has no receipt for this request yet"));
     expect(await marker()).toBeDefined();
-    await click("Dismiss local check");
+    await click("Stop checking this share");
     await vi.waitFor(async () => expect(await marker()).toBeUndefined());
     expect(await readReceived()).toEqual(newReceived);
     expect(fx.request.mock.calls.filter(call => call[1] === "POST" && String(call[2]).endsWith("/rehearsals"))).toHaveLength(2);
@@ -532,12 +589,12 @@ if (base) it("keeps the preview private and shares once after exact confirmation
       await click(new RegExp(shared.publication.id.slice(-8)));
       await vi.waitFor(() => expect(evidence()?.textContent).toContain("Decision not confirmed"));
       expect(buttonInEvidence("Acknowledge")).toBe(false);
-      await click("Check exact rehearsal");
+      await click("Check whether the decision was saved");
       await vi.waitFor(() => expect(text()).toContain("The original request might still arrive."));
       expect(await marker()).toEqual(exactMarker);
       expect(decisions).toBe(1);
       expect((await recipientRequest("GET", `/agent-service-rehearsals/${shared.publication.id}`)).decision).toBeNull();
-      await click("Dismiss local decision check");
+      await click("Stop checking this decision");
       await vi.waitFor(() => expect(buttonInEvidence("Acknowledge")).toBe(true));
       expect(await marker()).toBeUndefined();
       expect(decisions).toBe(1);
@@ -741,7 +798,7 @@ if (base) it("shows a failed review and its exact recovered decision to both tea
   await click("Confirm decision");
   await vi.waitFor(() => expect(evidence()?.textContent).toContain("Decision not confirmed"));
   expect(JSON.stringify([...fx.receipts.values()])).not.toContain(note);
-  await click("Check exact rehearsal");
+  await click("Check whether the decision was saved");
   await vi.waitFor(() => expect(evidence()?.textContent).toContain("Changes requested"));
   const reviewedDigest = evidence()?.querySelector("code")?.getAttribute("title");
   expect(reviewedDigest).toMatch(/^[a-f0-9]{64}$/);
@@ -941,7 +998,7 @@ if (process.env.MINI_P122_PORTAL && process.env.MINI_P122_FOLLOW_UP_FILE) {
     await openAuthor();
     await click(new RegExp(originalId.slice(-8)));
     await click("Prepare follow-up rehearsal");
-    await click("Check exact share");
+    await click("Check whether it was shared");
     await vi.waitFor(() => expect(text()).toContain("Find it in Sent rehearsals."));
     const after = await received();
     const priorIds = new Set(before.rehearsals.map((row: { id: string }) => row.id));
@@ -1152,7 +1209,7 @@ it.each([false, true])("retries the saved rehearsal share check without sending 
   await vi.waitFor(() => expect(fx.kv.get.mock.calls).toHaveLength(2));
   expect(fx.kv.get.mock.calls[1]).toEqual(fx.kv.get.mock.calls[0]);
   await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).toBeNull());
-  if (saved) await vi.waitFor(() => expect(text()).toContain("Check the exact share for revision 2."));
+  if (saved) await vi.waitFor(() => expect(text()).toContain("Mini could not tell whether your last share, for version 2, went through."));
   else expect(text()).toContain("Offline rehearsal loaded. Nothing shared.");
   expect(fx.request).not.toHaveBeenCalled();
   expect(fx.kv.compareExchange).not.toHaveBeenCalled();
@@ -1209,4 +1266,38 @@ it.each(["same row with feedback", "another row during composition", "Sent rehea
   else expect(target).toMatch(/\/asr_fixture_second$/);
   expect(fx.kv.compareExchange.mock.calls).toHaveLength(priorCAS);
   expect(editor()).toBeNull();
+});
+
+it("shows only the locally checked rehearsal profiles and score coverage before any Portal preview", async () => {
+  const team = { id: "support", name: "Support" };
+  const service = ownerService("owner", "eng", [team]);
+  const score = { passed: true, modelCalls: 1, policyDenials: 0, latencyMs: 10, failedChecks: [], usage: { label: "unknown" } };
+  const localReport = (candidate: "short-answer" | "codex-wire", present: number) => JSON.stringify({
+    kind: "mini.agent.shadow-rehearsal.v1", fixtureDigest: "b".repeat(64),
+    names: { current: "standard", candidate },
+    configs: { current: agentRehearsalConfig("standard"), candidate: agentRehearsalConfig(candidate) },
+    rows: suite.map((row, i) => ({ id: row.id, team: row.team, ...(i < present ? { current: score, candidate: score } : {}) })),
+  });
+  const summary = () => root.querySelector('[aria-label="Local comparison summary"]')?.textContent;
+  const pick = async (contents: string) => {
+    const input = need(root.querySelector<HTMLInputElement>('input[type="file"]'), "rehearsal chooser");
+    const file = new File([contents], "private-local.json", { type: "application/json" });
+    Object.defineProperty(file, "text", { value: async () => contents });
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+  const mutations = fx.kv.compareExchange.mock.calls.length;
+  await showPrepare("author", "owner", "eng", service, [team]);
+  expect(summary()).toBeUndefined();
+  await pick(localReport("short-answer", 1));
+  expect(summary()).toBe("Current: Standard replay · Candidate: Short-answer replay · Scored in both: 1 of 3 fixtures.");
+  await pick(localReport("codex-wire", 0));
+  expect(summary()).toBe("Current: Standard replay · Candidate: Codex wire replay · Scored in both: 0 of 3 fixtures.");
+  expect(text()).not.toContain("private-local.json");
+  expect(text()).not.toContain("bbbbbbbbbbbb");
+  expect(text()).toContain("Offline rehearsal loaded. Nothing shared.");
+  await pick("not json");
+  expect(summary()).toBeUndefined();
+  expect(fx.request).not.toHaveBeenCalled();
+  expect(fx.kv.compareExchange.mock.calls).toHaveLength(mutations);
 });

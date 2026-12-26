@@ -1,0 +1,2 @@
+/* The one choice above the Editor's keys (keys/ShortcutsDialog.tsx), in a portal, so not under .ed. The list is the kit's (keyList.css). */
+.ed-keys-tab { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(30px * var(--text-scale)); margin-bottom: var(--sp-2); font-size: var(--fs-body); }

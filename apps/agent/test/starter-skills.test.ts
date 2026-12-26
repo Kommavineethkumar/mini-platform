@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BUILTIN_COMMANDS, asSkills, promptSkills, skillsBlock, slashSuggestions } from "../src/core/skills";
+import { BUILTIN_COMMANDS, asSkills, isStarterSkill, promptSkills, skillsBlock, slashSuggestions } from "../src/core/skills";
+import { skillsForPalette } from "../src/core/paletteSkills";
 import { BUILTIN_TEMPLATES } from "../src/core/templates";
 
 // The starter skills the Agent ships (static/skills/<name>/SKILL.md, copied to dist as is). These cases check the
@@ -60,6 +61,18 @@ describe("the Agent ships starter skills", () => {
   it("keeps the set small and calm", () => {
     expect(folders.length).toBeGreaterThanOrEqual(3);
     expect(folders.length).toBeLessThanOrEqual(6);
+  });
+
+  it("ships the browsing recaps and the writing helper", () => {
+    for (const name of ["recap-my-browsing", "weekly-reading-digest", "improve-writing"]) expect(folders).toContain(name);
+  });
+
+  it("makes the history reads ask first, skip the agent's own visits and say private tabs are not recorded", () => {
+    for (const s of shipped.filter((x) => x.folder === "recap-my-browsing" || x.folder === "weekly-reading-digest")) {
+      expect(s.body).toMatch(/asked to allow/i);
+      expect(s.body).toMatch(/agent opened itself/i);
+      expect(s.body).toMatch(/private tabs are never recorded/i);
+    }
   });
 
   describe.each(shipped.map((x) => [x.folder, x] as const))("%s", (folder, s) => {
@@ -128,5 +141,21 @@ describe("starter skills in the Agent's lists", () => {
     expect(names("/draft")).toContain("draft-reply");
     expect(names("/summarize-page")).toContain("summarize-page");
     expect(names("/explain")).toContain("explain-error");
+  });
+});
+
+// The command bar and the Skills sheet list what "/" lists, so every starter skill can be found by its name and tried.
+describe("starter skills in the command bar and the Skills sheet", () => {
+  it("are all offered to the bar by name, marked as Mini's starter skills", () => {
+    const skills = asSkills({ skills: rows });
+    const offered = skillsForPalette(skills).skills;
+    expect(offered.map((x) => x.name).sort()).toEqual(folders);
+    for (const o of offered) expect(o.source).toBe("Mini's starter skills");
+    for (const k of skills) expect(isStarterSkill(k)).toBe(true);
+  });
+
+  it("have names the bar can match exactly: lower case, no spaces, so typing the name runs the skill", () => {
+    for (const name of folders) expect(name).toBe(name.trim().toLowerCase());
+    for (const name of folders) expect(name).not.toMatch(/\s/);
   });
 });

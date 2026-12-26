@@ -3,6 +3,7 @@
 // `agent.bot.import.v1` both write through here, each with its own way to reach a bot's record.
 
 import { BOT_IMPORT_FIELDS, applyImportedBot, type BotImportResult } from "./bot-pack";
+import { deepCopy } from "./copy";
 import type { Conversation } from "./types";
 
 /** How one caller reaches the bots' records. Each write may throw; `update` runs under whatever claim that caller uses. */
@@ -30,12 +31,12 @@ export class BotImportError extends Error {
 /** What an import writes on a bot that is already here; an undo puts back exactly these and nothing a run wrote since. */
 const WRITTEN = [...BOT_IMPORT_FIELDS, "title", "updatedAt"] as const satisfies readonly (keyof Conversation)[];
 
-type Snapshot = Partial<Record<(typeof WRITTEN)[number], unknown>>;
+export type Snapshot = Partial<Record<(typeof WRITTEN)[number], unknown>>;
 
-function snapshot(cur: Conversation): Snapshot {
+export function snapshot(cur: Conversation): Snapshot {
   const from = cur as unknown as Record<string, unknown>;
   // a copy: the import replaces these values on the same object right after
-  return structuredClone(Object.fromEntries(WRITTEN.filter((k) => from[k] !== undefined).map((k) => [k, from[k]])));
+  return deepCopy(Object.fromEntries(WRITTEN.filter((k) => from[k] !== undefined).map((k) => [k, from[k]])));
 }
 
 function restore(cur: Conversation, before: Snapshot): void {

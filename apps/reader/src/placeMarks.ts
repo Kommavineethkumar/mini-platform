@@ -8,18 +8,18 @@
 // the spot is, as a share in twentieths. Never the page number, the words, the zoom or how many pages it has. Once, with
 // nothing, when the lab goes off. Memory only on both sides; nothing is stored or published in the sidebar entry, and a press
 // does what it did.
+import {
+  GRAVITY_SPOTS,
+  MARK_STEPS,
+  MAX_PLACE_MARKS,
+  marksTeller,
+  type GravityWord,
+  type MarksTeller,
+  type PlaceMark,
+} from "@mini/sdk/gravity";
 import { docChanged, isSpot, pinnable, placeIdOk, type PdfSpot, type Places } from "./place";
 
-/** The message the shell reads (ui/shell/src/state/gravitySpotsMsg.ts `GRAVITY_SPOTS`). */
-export const GRAVITY_SPOTS = "gravity.spots";
-
-/** One kept spot: the PDF's row id, which of its places (null for the first), and how far through it (0 to 1). */
-export interface PlaceMark { row: string; place: string | null; at: number }
-
-/** How fine the share is: never finer than a twentieth of the document. */
-export const MARK_STEPS = 20;
-/** At most this many marks in one message (the shell reads no more). */
-export const MAX_PLACE_MARKS = 200;
+export { GRAVITY_SPOTS, MARK_STEPS, MAX_PLACE_MARKS, marksTeller, type GravityWord, type MarksTeller, type PlaceMark };
 
 /**
  * How far through its document a spot is, in twentieths: its page, and in the page view how far down that page the view's top
@@ -58,38 +58,4 @@ export function pdfMarks(places: Places, stampOf: (path: string) => Stamp | unde
     }
   }
   return out;
-}
-
-/** What the shell said of Gravity: on or off, and a way to hear it change (placeLight.ts `gravityLab`). */
-export interface GravityWord { readonly on: boolean; subscribe(fn: (on: boolean) => void): () => void }
-
-type Post = (msg: { type: string; marks: PlaceMark[] }) => void;
-const postToShell: Post = (msg) => { try { window.parent?.postMessage({ mini: 1, ...msg }, "*"); } catch { /* the shell is gone */ } };
-
-export interface MarksTeller {
-  /** The newest marks the Reader worked out (on each publish of its pinned PDFs). Told at once while the lab is on. */
-  set(marks: readonly PlaceMark[]): void;
-  /** Stop hearing the lab. */
-  stop(): void;
-}
-
-/**
- * Keep the shell told where the kept spots are while the lab is on: nothing said while it is off; when it goes on, the marks
- * known then; after that, only a change; once, with nothing, when it goes off.
- */
-export function marksTeller(lab: GravityWord, post: Post = postToShell): MarksTeller {
-  let marks: PlaceMark[] = [];
-  let last: string | null = null;
-  const tell = () => {
-    const now = lab.on ? marks : [];
-    const sig = JSON.stringify(now);
-    if (last === null ? !lab.on : sig === last) return;
-    last = sig;
-    post({ type: GRAVITY_SPOTS, marks: now });
-  };
-  const off = lab.subscribe(tell);
-  return {
-    set(next) { marks = next.slice(0, MAX_PLACE_MARKS); tell(); },
-    stop() { off(); },
-  };
 }

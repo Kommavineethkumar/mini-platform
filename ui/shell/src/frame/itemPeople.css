@@ -1,0 +1,11 @@
+/* The faces of who else has a pane's item open (ItemPeople.tsx): the top bar's stack, smaller, beside the comment count. A face comes in
+   with the kit's fade and moves nothing. */
+.ph-here { flex: none; display: inline-flex; align-items: center; min-width: var(--icon-hit); height: var(--icon-hit); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink2); font: inherit; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.ph-here:hover, .ph-here[aria-expanded="true"] { background: var(--hover); }
+.ph-here:active { background: var(--press); }
+.ph-here:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.ph-here .tb-presence-av { animation: mini-fade var(--dur-fast) var(--ease); }
+/* What lies under the faces here, and so the ring that parts two of them, is the header's own fill (panes' .phead), not the band's. */
+.pane > .phead .ph-here { --ground: color-mix(in srgb, var(--side) 78%, var(--raised)); }
+.ph-here-none { margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+.ph-here-list:focus { outline: none; }

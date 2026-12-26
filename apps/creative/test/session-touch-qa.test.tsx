@@ -32,7 +32,9 @@ describe("touch targets", () => {
   it("gives every button and icon button of Creative's own, and the card and session menu rows, 44 px", () => {
     expect(coarse).toContain('.creative-app :is(.btn, .ib), .mini-menu:is([aria-label="Card options"], [aria-label="Session options"]) .mi { min-height: 44px; }');
     expect(coarse).toContain(".creative-app .ib, .creative-app .live-bar .btn { min-width: 44px; }");
-    expect(coarse).toContain(".creative-app .kind-seg > .kind-option { min-height: max(44px, var(--seg-h)); }");
+    // The chips beside both searches (Home's kinds, a session's labels) are pressed with a finger too.
+    expect(coarse).toContain(".creative-app .filter-chip { min-height: 44px; }");
+    expect(coarse).toContain(".creative-app .kind-seg > button { min-height: max(44px, var(--seg-h)); }");
   });
 
   it("lets the title reach a finger-high target over its own clipping, without moving the header", () => {
@@ -61,7 +63,7 @@ describe("hover, short windows, notices and placeholders", () => {
       }
     }
     const hover = hovers.join("\n");
-    expect(hover).toContain(".creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }");
+    expect(hover).toContain(".creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--card-lift); }");
     expect(hover).toContain(".creative-app .card:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }");
     expect(hover).toContain(".creative-app .card.on:hover:not(.dragging)");
     // Nowhere else does a hover lift them.
@@ -79,7 +81,17 @@ describe("hover, short windows, notices and placeholders", () => {
   });
 
   it("keeps the Undo at the top of a long page, on an opaque ground", () => {
-    expect(css).toMatch(/\.creative-app > \.creative-undo-slot \{ position: sticky; top: 0; z-index: \d; \/\* style-ok:[^*]*\*\/ background: var\(--ground\); \}/);
+    expect(css).toMatch(/\.creative-app > \.creative-undo-slot \{ position: sticky; top: 0; z-index: \d; \/\* style-ok:[^*]*\*\/ background: var\(--cover\); \}/);
+  });
+
+  it("lays a session's Undo over the foot of the board without room of its own, in sight where the page scrolls as one", () => {
+    const place = css.match(/\.creative-undo-float \{[^}]*\}/)?.[0] ?? "";
+    for (const rule of ["position: sticky", "bottom: var(--safe-bottom, 0px)", "height: 0;", "flex: none", "pointer-events: none"]) expect(place).toContain(rule);
+    expect(css).toContain(".creative-undo-float > .creative-undo-slot { pointer-events: auto; }");
+  });
+
+  it("leaves the session's name to the header, and not to the live bar under it as well", () => {
+    expect(css).toContain(".creative-app.session > .live-bar .live-bar-title { display: none; }");
   });
 
   it("keeps a lane's hint on the field's one line", () => {

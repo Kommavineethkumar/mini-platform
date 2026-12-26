@@ -32,52 +32,47 @@ export function edgeSpot(p: Pt, w: number, h: number, inset = EDGE_INSET): { x: 
   return { x: cx + dx * ty, y: dy > 0 ? h - inset : inset, angle };
 }
 
-/** Moves tabs that would sit on top of each other apart, in order, so each can still be seen and pressed. */
+/** Find the nearest boundary of the blocked interval containing the preferred position. */
+function nearestSlot(at: number, min: number, max: number, blocked: [number, number][]): number {
+  if (!blocked.some(([a, b]) => a < at && at < b)) return at;
+  let lo = -Infinity, hi = -Infinity;
+  for (const [a, b] of blocked.sort(([x], [y]) => x - y)) {
+    if (a >= hi) {
+      if (lo < at && at < hi) break;
+      lo = a;
+      hi = b;
+    } else {
+      hi = Math.max(hi, b);
+    }
+  }
+  // If the edge is saturated, keep the true position and its keyboard target rather than move to another edge.
+  if (lo < min && hi > max) return at;
+  if (lo < min) return hi;
+  if (hi > max) return lo;
+  return at - lo < hi - at ? lo : hi;
+}
+
+/** The inset band used by placement: a near-corner horizontal mark can be spread vertically. */
+export function sideEdge(x: number, width: number): "left" | "right" | null {
+  if (x <= EDGE_INSET + 1 || x >= width - EDGE_INSET - 1) return x <= width / 2 ? "left" : "right";
+  return null;
+}
+
+/** Moves tabs along the same edge to the closest free slot, in input order. */
 export function spread<T extends { x: number; y: number }>(spots: T[], w: number, h: number, gap = EDGE_GAP): T[] {
   const placed: T[] = [];
   for (const s of spots) {
-    // edgeSpot puts the chosen edge exactly on its inset; a near-corner top/bottom tab still slides horizontally.
-    const onSide = s.x === EDGE_INSET || s.x === w - EDGE_INSET;
-    const start = onSide ? s.y : s.x, min = EDGE_INSET, max = (onSide ? h : w) - EDGE_INSET;
-    // Check the CSS pixel centers that EdgeTab actually renders.
-    const fixed = Math.round(onSide ? s.x : s.y);
-    const others = placed.map((o) => ({
-      along: Math.round(onSide ? o.y : o.x),
-      across: Math.abs(Math.round(onSide ? o.x : o.y) - fixed),
-    }));
-    const spaceAt = (v: number) => others.reduce((space, o) => Math.min(space, Math.hypot(Math.round(v) - o.along, o.across)), Infinity);
-    let at = start;
-    // Keep the usual increasing-axis placement when it can fit.
-    for (let tries = 0; tries < 8 && at < max && spaceAt(at) < gap; tries++) at = Math.min(max, at + gap);
-    if (spaceAt(at) < gap) {
-      // Merge blocked screen-pixel intervals rather than checking every candidate against every neighbor.
-      const end = Math.floor(max), target = Math.round(start);
-      const blocked: [number, number][] = [];
-      for (const o of others) {
-        if (o.across >= gap) continue;
-        const radius = Math.sqrt(gap * gap - o.across * o.across);
-        // Only distances strictly below gap are blocked; tangency is a legal center.
-        const low = Math.max(min, Math.floor(o.along - radius) + 1);
-        const high = Math.min(end, Math.ceil(o.along + radius) - 1);
-        if (low <= high) blocked.push([low, high]);
-      }
-      blocked.sort((a, b) => a[0] - b[0]);
-      let free = min, best: number | null = null;
-      const consider = (low: number, high: number) => {
-        if (low > high) return;
-        const next = Math.max(low, Math.min(target, high));
-        if (best === null || Math.abs(next - start) < Math.abs(best - start)) best = next;
-      };
-      for (const [low, high] of blocked) {
-        consider(free, low - 1);
-        free = Math.max(free, high + 1);
-        if (free > end) break;
-      }
-      consider(free, end);
-      // An overcrowded edge cannot fit a full gap: keep every mark at its deterministic bounded fallback.
-      if (best !== null) at = best;
+    const onSide = sideEdge(s.x, w) !== null;
+    const at = onSide ? s.y : s.x;
+    const blocked: [number, number][] = [];
+    for (const p of placed) {
+      const across = Math.abs(onSide ? p.x - s.x : p.y - s.y);
+      if (across >= gap) continue;
+      const along = onSide ? p.y : p.x, radius = Math.sqrt(gap * gap - across * across);
+      blocked.push([along - radius, along + radius]);
     }
-    placed.push({ ...s, x: onSide ? s.x : at, y: onSide ? at : s.y });
+    const next = nearestSlot(at, EDGE_INSET, (onSide ? h : w) - EDGE_INSET, blocked);
+    placed.push(onSide ? { ...s, y: next } : { ...s, x: next });
   }
   return placed;
 }

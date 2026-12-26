@@ -2,7 +2,9 @@
 // Visual pass at 390×800 and a third pane: Builder's tool row scrolled sideways and cut "Readiness" / "Bot" with no cue.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { markEdges, revealCurrent } from "../src/ui/edgeCue";
+import { createRef, h, render } from "preact";
+import { act } from "preact/test-utils";
+import { markEdges, revealCurrent, useEdgeCue } from "../src/ui/edgeCue";
 
 const strip = (scrollLeft: number, clientWidth: number, scrollWidth: number) => {
   const el = document.createElement("nav");
@@ -55,5 +57,21 @@ describe("Builder tool row keeps the current tool in view", () => {
   it("never scrolls past either end", () => {
     const t = rig(0, 5); revealCurrent(t.el); expect(t.left()).toBe(0);
     const u = rig(130, 500); revealCurrent(u.el); expect(u.left()).toBe(130);
+  });
+});
+
+describe("Builder tool row that comes on screen later", () => {
+  it("is marked once it shows, as when the code pages open from the chat", () => {
+    const ref = createRef<HTMLElement>();
+    const width = (name: "clientWidth" | "scrollWidth", px: number) => Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get: () => px });
+    const was = [Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth"), Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth")];
+    width("clientWidth", 300); width("scrollWidth", 520);
+    const View = ({ open }: { open: boolean }) => { useEdgeCue(ref, "code", open); return open ? h("nav", { ref }) : null; };
+    const root = document.createElement("div");
+    act(() => { render(h(View, { open: false }), root); });
+    act(() => { render(h(View, { open: true }), root); });
+    expect(root.querySelector("nav")?.hasAttribute("data-more-end")).toBe(true);
+    act(() => { render(null, root); });
+    (["clientWidth", "scrollWidth"] as const).forEach((n, i) => { const d = was[i]; if (d) Object.defineProperty(HTMLElement.prototype, n, d); else Reflect.deleteProperty(HTMLElement.prototype, n); });
   });
 });

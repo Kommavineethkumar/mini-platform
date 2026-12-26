@@ -45,6 +45,18 @@ pub fn parse_eval_reply(raw: &str) -> MiniResult<Value> {
     }
 }
 
+/// `create {startGround}`: the page stands behind this ground until its app has looked at it (or for a moment, if none does).
+/// `ground` is a `#rrggbb` checked by `ops.rs`.
+pub fn dark_start_script(ground: &str) -> String {
+    include_str!("../../../assets/automation/page-dark-start.js").replace("__MINI_GROUND__", ground)
+}
+
+/// `create {startHold}`: a page of one of these sites is not drawn until its app has looked at it (or for a moment, if none does).
+/// `hosts` were checked by `ops.rs`.
+pub fn hold_start_script(hosts: &[String]) -> String {
+    include_str!("../../../assets/automation/page-hold-start.js").replace("__MINI_HOSTS__", &json!(hosts).to_string())
+}
+
 /// `window.find` as a fallback for in-page search (Linux, or macOS before 11).
 pub fn find_script(text: &str, backwards: bool) -> String {
     eval_wrapper(&format!("window.find({}, false, {}, true, false, false, false)", js_string(text), backwards))
@@ -150,29 +162,25 @@ pub struct WindowInit<'a> {
 #[allow(clippy::too_many_arguments)]
 pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool, env: &EnvInit<'_>) -> String {
     let mut s = format!(
-        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {}, windowId: {}, windows: true, stageResize: true, runtimeId: {}, environment: Object.freeze({{ id: {}, name: {}, kind: {} }}) }});",
+        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {}, windowId: {}, windows: true, stageResize: true, liveCard: true, pickFolder: {}, runtimeId: {}, environment: Object.freeze({{ id: {}, name: {}, kind: {} }}) }});",
         js_string(token),
         js_string(host_url),
         js_string(platform),
         vibrant,
         js_string(win.window_id),
+        // A folder field offers the system's folder dialog only for a folder of this computer.
+        env.kind == "local",
         js_string(win.runtime_id),
         js_string(env.id),
         js_string(env.name),
         js_string(env.kind)
     );
-    // Class on <html> before the first paint, so a glass window never flashes an opaque sidebar. At document
-    // start the root element may not exist yet (WebView2): then it is added as soon as the parser creates it.
-    s.push_str(&format!(
-        "(function(c){{var add=function(){{var h=document.documentElement;if(!h)return false;h.classList.add.apply(h.classList,c);return true;}};if(!add()){{var o=new MutationObserver(function(){{if(add())o.disconnect();}});o.observe(document,{{childList:true}});}}}})([{}]);",
-        ["mini-desktop".to_string(), format!("mini-{platform}")]
-            .into_iter()
-            .chain(vibrant.then(|| "mini-vibrant".to_string()))
-            .chain(win.pop.then(|| "mini-pop".to_string()))
-            .map(|c| js_string(&c))
-            .collect::<Vec<_>>()
-            .join(",")
-    ));
+    let classes: Vec<String> = ["mini-desktop".to_string(), format!("mini-{platform}")]
+        .into_iter()
+        .chain(vibrant.then(|| "mini-vibrant".to_string()))
+        .chain(win.pop.then(|| "mini-pop".to_string()))
+        .collect();
+    s.push_str(&html_classes_script(&classes));
     s.push_str(&ipc_nonce_script_for(platform, ipc_nonce));
     if !dev {
         s.push_str(&context_menu_script(platform));
@@ -183,6 +191,16 @@ pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, 
         s = top_frame_only(&s);
     }
     s
+}
+
+/// Put `classes` on `<html>` before the first paint, so a glass window never flashes an opaque sidebar and the shell's
+/// platform styles apply from the first frame. At document start the root element may not exist yet (WebView2): then
+/// they are added as soon as the parser creates it. Every shell window's init script uses it (also Fledge's satellite).
+pub fn html_classes_script(classes: &[String]) -> String {
+    format!(
+        "(function(c){{var add=function(){{var h=document.documentElement;if(!h)return false;h.classList.add.apply(h.classList,c);return true;}};if(!add()){{var o=new MutationObserver(function(){{if(add())o.disconnect();}});o.observe(document,{{childList:true}});}}}})([{}]);",
+        classes.iter().map(|c| js_string(c)).collect::<Vec<_>>().join(",")
+    )
 }
 
 /// The shell's own `contextmenu` listener for release builds: the engine's default menu never shows over chrome. On
@@ -314,6 +332,12 @@ pub fn runtime_sent_script(msg: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.runtimeSent && window.__MINI_SHELL__.runtimeSent({})", js_json(msg))
 }
 
+/// A Browser tab this window holds was pressed in another window's sidebar (`runtime.showTab`):
+/// `window.__MINI_SHELL__.runtimeShowTab({id})`.
+pub fn runtime_show_tab_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.runtimeShowTab && window.__MINI_SHELL__.runtimeShowTab({})", js_json(msg))
+}
+
 /// Another window asked for everything this one holds (`runtime.pull`): `window.__MINI_SHELL__.runtimeSendAll({to, edge})`.
 /// The shell then sends its views with the normal `runtime.send`.
 pub fn runtime_send_all_script(msg: &Value) -> String {
@@ -342,6 +366,35 @@ pub fn shell_key_script(combo: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shellKey && window.__MINI_SHELL__.shellKey({})", js_string(combo))
 }
 
+/// The person pressed Ctrl+Tab (or let go of Control, or pressed Escape) while a native page had the keyboard:
+/// `window.__MINI_SHELL__.recentTabs(act)`, which passes the step to the Browser's recent-tabs list.
+pub fn recent_tabs_script(act: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.recentTabs && window.__MINI_SHELL__.recentTabs({})", js_string(act))
+}
+
+/// The person pressed one of the shell's run keys (a workspace jump, Make a stack, F11) while a native page had the keyboard:
+/// `window.__MINI_SHELL__.shellRun(key)`, which runs it as a key pressed in an app frame would.
+pub fn shell_run_script(key: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shellRun && window.__MINI_SHELL__.shellRun({})", js_string(key))
+}
+
+/// The person pressed one of the Browser's own keys while one of its pages had the keyboard (Windows, Linux):
+/// `window.__MINI_SHELL__.browserKey(key)`, which runs it in the Browser view that has the page.
+pub fn browser_key_script(key: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.browserKey && window.__MINI_SHELL__.browserKey({})", js_string(key))
+}
+
+/// Tell a Browser page that is already open which run keys the person has moved. `event` is the random name its own script
+/// listens for (`assets/automation/page-peek.js`); it is not the page's message nonce, and what it carries is no secret.
+pub fn page_keys_script(event: &str, keys: &[crate::autostate::PageKey]) -> String {
+    format!("window.dispatchEvent(new CustomEvent({}, {{ detail: {} }}))", js_string(event), page_keys_json(keys))
+}
+
+/// The keys as the page's script reads them, safe inside a script.
+pub fn page_keys_json(keys: &[crate::autostate::PageKey]) -> String {
+    serde_json::to_string(keys).unwrap_or_else(|_| "[]".into()).replace('<', "\\u003c")
+}
+
 /// Update the shell's selected view on every press. Only menu dismissal is debounced.
 pub fn native_page_press_script(instance: &str, dismiss: bool) -> String {
     let mut script = format!("window.__MINI_SHELL__?.nativePageFocus?.({})", js_string(instance));
@@ -355,6 +408,12 @@ pub fn native_page_press_script(instance: &str, dismiss: bool) -> String {
 /// The window lost the keyboard: `window.__MINI_SHELL__.windowBlur()` closes the shell's open pop-up menus.
 pub fn window_blur_script() -> String {
     hook_script("windowBlur")
+}
+
+/// The window came to the front: `window.__MINI_SHELL__.windowFocus()`. The shell's page gets no `focus` event of its own when
+/// the keyboard was inside an app's frame.
+pub fn window_focus_script() -> String {
+    hook_script("windowFocus")
 }
 
 /// `window.__MINI_SHELL__.<name>()`, guarded, with one debug line (visible with `MINI_WEBVIEW_CONSOLE=1`) so that
@@ -392,6 +451,11 @@ pub fn palette_dispatch_script(payload: &Value) -> String {
 /// Push clipboard history entries to the floating palette / shell: `window.__MINI_SHELL__.clipboardHistory(list)`.
 pub fn clipboard_history_script(entries: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.clipboardHistory && window.__MINI_SHELL__.clipboardHistory({})", js_json(entries))
+}
+
+/// Some pictures of installed OS applications, by path: `window.__MINI_SHELL__.systemAppIcons(icons)`.
+pub fn system_app_icons_script(icons: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.systemAppIcons && window.__MINI_SHELL__.systemAppIcons({})", js_json(icons))
 }
 
 /// Push installed OS applications list to the floating palette / shell: `window.__MINI_SHELL__.systemApps(list)`.
@@ -435,28 +499,72 @@ pub fn glance_watch_script(open: bool, resend: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
 }
 
+/// The menu bar window the person keeps open lost the keyboard: it is still on screen, and the person is elsewhere:
+/// `window.__MINI_SHELL__.glanceWatch({open: true, left: true})`.
+pub fn glance_watch_left_script() -> String {
+    let msg = json!({ "open": true, "left": true });
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
+}
+
 /// The window became key (`true`) or resigned key (`false`): `window.__MINI_SHELL__.windowKey(on)` dims or restores the
 /// shell's chrome (ui/shell/src/state/windowKey.ts).
 pub fn window_key_script(on: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey({on})")
 }
 
+/// The window was maximized (`true`) or restored (`false`), on Windows: `window.__MINI_SHELL__.maximized(on)`.
+pub fn maximized_script(on: bool) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.maximized && window.__MINI_SHELL__.maximized({on})")
+}
+
 /// The window entered (`true`) or left full screen: `window.__MINI_SHELL__.fullScreen(on)`.
+/// Linux: the desktop's accent colour (`#rrggbb`, or `null` when it has none), which the shell shows as its System accent.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn desktop_accent_script(hex: Option<&str>) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.desktopAccent && window.__MINI_SHELL__.desktopAccent({})", serde_json::json!(hex))
+}
+
 pub fn full_screen_script(on: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen({on})")
 }
 
-/// Tell the island page its shape: whether it sits in a notch, how tall the notch is, and whether it is expanded.
-/// `window.__MINI_SHELL__.islandShape({notch, safeTop, expanded})`.
-pub fn island_shape_script(notch: bool, safe_top: f64, expanded: bool) -> String {
-    let msg = json!({ "notch": notch, "safeTop": safe_top, "expanded": expanded });
+/// Tell the island page its shape: whether it sits in a notch, how tall the notch is, how wide it is at rest (the window
+/// is already bigger when the card opens), and whether it is expanded.
+/// `window.__MINI_SHELL__.islandShape({notch, safeTop, width, expanded})`.
+pub fn island_shape_script(notch: bool, safe_top: f64, width: f64, expanded: bool) -> String {
+    let msg = json!({ "notch": notch, "safeTop": safe_top, "width": width, "expanded": expanded });
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.islandShape && window.__MINI_SHELL__.islandShape({})", js_json(&msg))
 }
 
-/// Notify the menu bar popover of visibility and latest background glance snapshot.
-pub fn menubar_shown_script(shown: bool, snapshot: &Value) -> String {
-    let msg = json!({ "shown": shown, "snapshot": snapshot });
+/// Tell the menu bar window whether it is on screen, whether it stays open by itself (`kept`), the latest background snapshot, and
+/// the point it unfolds from (`crate::window_state::popover_origin`), if it is to; one that closes goes back into it.
+pub fn menubar_shown_script(shown: bool, kept: bool, snapshot: &Value, unfold: Option<(f64, bool)>) -> String {
+    let mut msg = json!({ "shown": shown, "kept": kept, "snapshot": snapshot });
+    if let Some((x, below)) = unfold {
+        msg["unfold"] = json!({ "x": x, "below": below });
+    }
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarShown && window.__MINI_SHELL__.menubarShown({})", js_json(&msg))
+}
+
+/// Tell the menu bar popover which pictures of the screen this computer can take (`crate::screen_picture::offered`), as a list of ids.
+pub fn menubar_pictures_script(offered: &[crate::screen_picture::Want]) -> String {
+    let ids: Vec<&str> = offered.iter().map(|w| w.id()).collect();
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarPictures && window.__MINI_SHELL__.menubarPictures({})", js_json(&json!(ids)))
+}
+
+/// Hand the menu bar popover one part of what the person picked in the file dialog (`crate::menubar_files::answers`).
+pub fn menubar_files_script(answer: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarFiles && window.__MINI_SHELL__.menubarFiles({})", js_json(answer))
+}
+
+/// The answer to `folder.pick`: `window.__MINI_SHELL__.folderPicked({id, path})`, with a null path when the person cancelled.
+pub fn folder_picked_script(id: &str, path: Option<&str>) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.folderPicked && window.__MINI_SHELL__.folderPicked({})", js_json(&json!({ "id": id, "path": path })))
+}
+
+/// Hand the menu bar popover the picture it asked for, or why there is none (`crate::screen_picture::answer`).
+pub fn menubar_picture_script(answer: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarPicture && window.__MINI_SHELL__.menubarPicture({})", js_json(answer))
 }
 
 /// Trigger a dynamic focused-app command from the native macOS App Menu.
@@ -893,8 +1001,25 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     }
 
     #[test]
+    fn a_start_ground_goes_into_the_page_once_and_lets_go_by_itself() {
+        let js = dark_start_script("#18181b");
+        assert!(js.contains("background:#18181b!important") && !js.contains("__MINI_GROUND__"));
+        assert!(js.contains("if(window!==window.top)return;"), "never in a frame");
+        assert!(js.contains("setTimeout(off,900)"), "a page nobody looks at shows by itself");
+        assert!(js.contains("(prefers-color-scheme: dark)"), "only while the look is dark");
+    }
+
+    #[test]
+    fn a_start_hold_names_its_sites_and_lets_go_by_itself() {
+        let js = hold_start_script(&["news.example".into(), "localhost:8080".into()]);
+        assert!(js.contains(r#"["news.example","localhost:8080"].includes(location.host"#) && !js.contains("__MINI_HOSTS__"));
+        assert!(js.contains("if(window!==window.top)return;"), "never in a frame");
+        assert!(js.contains("setTimeout(off,500)"), "a page nobody looks at shows by itself");
+    }
+
+    #[test]
     fn menu_hooks_are_guarded_calls_of_the_shells_hooks() {
-        for (script, name) in [(hook_script("nativeClick"), "nativeClick"), (window_blur_script(), "windowBlur")] {
+        for (script, name) in [(hook_script("nativeClick"), "nativeClick"), (window_blur_script(), "windowBlur"), (window_focus_script(), "windowFocus")] {
             assert!(script.starts_with(&format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.{name} && (")), "{script}");
             assert!(script.ends_with(&format!("window.__MINI_SHELL__.{name}())")), "{script}");
             assert_eq!(script.matches(&format!("{name}(")).count(), 1, "one call: {script}");
@@ -904,6 +1029,8 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     #[test]
     fn full_screen_is_a_guarded_call_with_a_boolean() {
         assert_eq!(full_screen_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(true)");
+        assert_eq!(maximized_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.maximized && window.__MINI_SHELL__.maximized(true)");
+        assert_eq!(maximized_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.maximized && window.__MINI_SHELL__.maximized(false)");
         assert_eq!(window_key_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(true)");
         assert_eq!(window_key_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(false)");
         assert_eq!(full_screen_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(false)");
@@ -968,7 +1095,7 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     #[test]
     fn shell_init_script_sets_the_global_and_gates_the_context_menu() {
         let prod = shell_init_script("msh_abc", "http://127.0.0.1:7410", "macos", false, "nonce123", true);
-        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true, windowId: \"main\", windows: true, stageResize: true, runtimeId: \"rt_main\", environment: Object.freeze({ id: \"local\", "));
+        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true, windowId: \"main\", windows: true, stageResize: true, liveCard: true, pickFolder: true, runtimeId: \"rt_main\", environment: Object.freeze({ id: \"local\", "));
         assert!(prod.contains(", kind: \"local\" }) });"));
         assert!(prod.contains("contextmenu"));
         assert!(prod.contains("mini-vibrant") && prod.contains("\"mini-macos\""));
@@ -1024,6 +1151,9 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert_eq!(shortcut_script("voice", "down"), "window.__MINI_SHELL__ && window.__MINI_SHELL__.shortcut && window.__MINI_SHELL__.shortcut(\"voice\", \"down\")");
         let r = shortcut_result_script(&json!({"name": "voice", "ok": false, "reason": "taken \u{2028}"}));
         assert!(r.contains("shortcutResult({") && r.contains("\"ok\":false") && !r.contains('\u{2028}'));
+        let folder = folder_picked_script("f_1", Some("/home/o'neil/a \"b\"\u{2028}"));
+        assert!(folder.contains("folderPicked({") && folder.contains(r#"a \"b\""#) && !folder.contains('\u{2028}'), "{folder}");
+        assert!(folder_picked_script("f_1", None).contains("\"path\":null"));
         assert!(global_shortcuts_script(&json!({"supported": false, "reason": "x"})).contains("globalShortcuts({"));
     }
 
@@ -1033,6 +1163,16 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
             shell_command_script("toggleSidebar"),
             "window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command(\"toggleSidebar\")"
         );
+    }
+
+    #[test]
+    fn a_recent_tabs_step_and_a_run_key_from_a_native_page_are_guarded_calls_with_a_plain_string() {
+        assert_eq!(
+            recent_tabs_script("next"),
+            r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.recentTabs && window.__MINI_SHELL__.recentTabs("next")"#
+        );
+        assert!(shell_run_script("Alt+3").ends_with(r#".shellRun("Alt+3")"#));
+        assert!(shell_run_script("Mod+Shift+S").starts_with("window.__MINI_SHELL__ && "));
     }
 
     #[test]
@@ -1056,7 +1196,7 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     #[test]
     fn pop_out_windows_get_their_own_id_class_and_nonce() {
         let pop = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true, runtime_id: "rt_0a1b2c3d4e" }, "msh_abc", "http://127.0.0.1:7410", "linux", false, "nonce-pop", false, &EnvInit::local());
-        assert!(pop.contains("windowId: \"win_2\", windows: true, stageResize: true, runtimeId: \"rt_0a1b2c3d4e\", environment: "));
+        assert!(pop.contains("windowId: \"win_2\", windows: true, stageResize: true, liveCard: true, pickFolder: true, runtimeId: \"rt_0a1b2c3d4e\", environment: "));
         assert!(pop.contains("\"mini-desktop\",\"mini-linux\",\"mini-pop\""));
         assert!(pop.contains("\"nonce-pop\"") && pop.contains("msh_abc"));
         let main = shell_init_script("msh_abc", "http://127.0.0.1:7410", "linux", false, "n", false);
@@ -1076,7 +1216,9 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(s.contains("token: \"wtok_remote\""), "{s}");
         assert!(s.contains("hostUrl: \"http://127.0.0.1:53111\""), "{s}");
         assert!(s.contains("environment: Object.freeze({ id: \"env_0123456789ab\", name: \"Studio Mini\", kind: \"remote\" })"), "{s}");
+        assert!(s.contains("pickFolder: false"), "another computer's folders are not in this one's dialog: {s}");
         let local = shell_init_script("msh_abc", "http://127.0.0.1:7410", "linux", false, "n", false);
+        assert!(local.contains("pickFolder: true"), "{local}");
         assert!(local.contains("id: \"local\"") && local.contains("kind: \"local\""), "{local}");
     }
 
@@ -1106,7 +1248,9 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         let p = runtime_send_all_script(&json!({"to": "main", "edge": "auto", "note": odd}));
         assert!(p.contains("runtimeSendAll({") && p.contains("\"to\":\"main\""));
         // the separators older engines reject in literals are escaped, exactly as `js_json` does everywhere
-        for script in [m, a, s, p] {
+        let t = runtime_show_tab_script(&json!({"id": odd}));
+        assert!(t.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.runtimeShowTab && window.__MINI_SHELL__.runtimeShowTab({"), "{t}");
+        for script in [m, a, s, p, t] {
             assert!(!script.contains('\u{2028}') && !script.contains('\u{2029}'), "{script}");
             assert!(script.contains("a\\u2028b\\u2029c"), "{script}");
         }
@@ -1160,8 +1304,11 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(cb.contains("clipboardHistory([") && !cb.contains('\u{2029}'));
         let apps = system_apps_script(&json!([{"name": "Safari", "path": "/Applications/Safari.app", "category": "Applications"}]));
         assert!(apps.contains("systemApps([") && apps.contains("\"Safari\""));
-        let mb = menubar_shown_script(true, &json!({"locked": false}));
-        assert!(mb.contains("menubarShown({") && mb.contains("\"shown\":true"));
+        let mb = menubar_shown_script(true, true, &json!({"locked": false}), None);
+        assert!(!mb.contains("unfold"));
+        assert!(menubar_shown_script(true, false, &json!({}), Some((180.0, true))).contains(r#""unfold":{"below":true,"x":180.0}"#));
+        assert!(menubar_shown_script(false, false, &json!({}), Some((180.0, false))).contains(r#""shown":false"#) && glance_watch_left_script().contains(r#""left":true"#));
+        assert!(mb.contains("menubarShown({") && mb.contains("\"shown\":true") && mb.contains("\"kept\":true"));
         let cmd = app_menu_command_script("newTab");
         assert_eq!(cmd, "window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand(\"newTab\")");
     }
@@ -1174,5 +1321,11 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         );
         let odd = system_app_failed_script("a\"b</script>\u{2028}");
         assert!(odd.contains("systemAppFailed({\"name\":\"a\\\"b") && !odd.contains('\u{2028}'), "{odd}");
+    }
+
+    #[test]
+    fn the_island_is_told_how_wide_it_is_at_rest() {
+        let s = island_shape_script(true, 32.0, 504.0, true);
+        assert!(s.contains(r#""width":504"#) && s.contains(r#""expanded":true"#) && s.contains(r#""safeTop":32"#), "{s}");
     }
 }

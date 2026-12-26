@@ -305,6 +305,38 @@ describe("stopping", () => {
   });
 });
 
+describe("where things stand in the block", () => {
+  it("the question about steps that ask first comes before the steps, and the status says why nothing runs yet", async () => {
+    const client = fake();
+    await mount({ client, text: TWO_STEPS });
+    await click(button("Hide the steps") ?? host.querySelector('[aria-label="Hide the steps"]'));
+    await click(button("Run"));
+    const ask = host.querySelector("fieldset.run-ask");
+    expect(ask?.querySelector("legend")?.textContent).toBe("This step asks you first");
+    // shown even when the steps were hidden, and above them
+    expect(ask?.compareDocumentPosition(host.querySelector(".run-steps") as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(status()).toBe("One step asks you before it runs.");
+    await click(button("Cancel"));
+    expect(status()).toBe("Not run yet");
+    expect(client.run).not.toHaveBeenCalled();
+  });
+
+  it("the line about the last run reads as one sentence, with no dot left over when there is no summary", async () => {
+    const at = Date.now() - 5 * 60_000;
+    await mount({ client: fake({ history: async () => ({ runs: [done({ at, via: "schedule" })], schedule: null }) }) });
+    expect(host.querySelector(".run-summary")?.textContent?.replace(/\u00a0/g, " ")).toBe("2 of 2 steps ok · on schedule · 5 min ago");
+    render(null, host);
+    await mount({ client: fake({ history: async () => ({ runs: [done({ at, summary: "" })], schedule: null }) }) });
+    expect(host.querySelector(".run-summary")?.textContent).toBe("5 min ago");
+  });
+
+  it("a line to fix shows an action name as code, never its backticks", async () => {
+    await mount({ client: fake(), text: "# x\n\n## Steps\n1. No action here\n" });
+    expect(host.querySelector(".run-problems code")?.textContent).toBe("notes.create.v1");
+    expect(host.querySelector(".run-problems")?.textContent).not.toContain("`");
+  });
+});
+
 describe("readable results", () => {
   const records = { notes: Array.from({ length: 8 }, (_, i) => ({ id: `n_${i}`, title: `Note ${i}`, tags: ["a"] })), total: 8 };
   const withOutput = (output: unknown) => fake({ run: async () => ({ ok: true, run: done({ steps: [{ action: "recipes.activity.v1", status: "ok", output: JSON.stringify(output), view: stepOutputView(output) }] }) }) });
@@ -314,7 +346,7 @@ describe("readable results", () => {
     await click(button("Run"));
     const list = host.querySelector('ul.run-records[aria-label="step 1: notes"]');
     expect(list?.querySelectorAll("li")).toHaveLength(5);
-    expect(list?.querySelector("li")?.textContent).toBe("Note 0id: n_0 · tags: a");
+    expect(list?.querySelector("li")?.textContent).toBe("Note 0id: n_0\u00a0· tags: a");
     expect(host.querySelector(".run-rec-foot")?.textContent).toContain("8 notes");
     await click(button("Show 3 more"));
     expect(host.querySelectorAll("ul.run-records li")).toHaveLength(8);
@@ -381,7 +413,7 @@ describe("a recipe note's schedule", () => {
     expect(facts).toEqual([
       "Runs every weekday at 8:00, while Mini is open. A run missed while Mini was closed runs once when it opens.",
       "What runs: a copy of the 2 steps and the part for the Agent as the note is now. Editing the note changes nothing until you update the schedule.",
-      "Ask mode: changes inside Mini go ahead; steps that send data out or delete are skipped, since nobody is there to say OK.",
+      "Make changes in Mini: changes inside Mini go ahead; steps that send data out or delete are skipped, since nobody is there to say OK.",
       "Step 2 asks you first, so it is skipped when the note runs on its own.",
       "The Agent part runs in the background; its answer shows under Recent runs.",
     ]);
@@ -408,7 +440,7 @@ describe("a recipe note's schedule", () => {
     await click(button("Schedule…"));
     const more = host.querySelector<HTMLDetailsElement>("details.run-sched-more");
     expect(more?.open).toBe(false);
-    expect(more?.textContent).toContain("Ask mode:");
+    expect(more?.textContent).toContain("Make changes in Mini:");
     expect(host.querySelector('[aria-label="What will run"]')?.textContent).toContain("Runs every weekday at 8:00");
   });
 
@@ -424,6 +456,41 @@ describe("a recipe note's schedule", () => {
     expect(client.schedule).toHaveBeenCalledWith({ noteId: "n_1", stop: true });
     expect(host.querySelector('[aria-label="Schedule"]')).toBeNull();
     expect(button("Schedule…")).toBeTruthy();
+  });
+
+  it("the keyboard goes on to what a press led to, never to the page, as its own button leaves", async () => {
+    let answer: (v: ScheduleOutcome) => void = () => {};
+    const client = fake({ schedule: () => new Promise<ScheduleOutcome>((r) => { answer = r; }) });
+    const push = async (name: string) => { button(name)?.focus(); await click(button(name)); };
+    const at = () => document.activeElement as HTMLElement;
+    await mount({ client, text: TEXT });
+    // Run asks first: the question gets the keyboard, not its "Run it too" (a held Enter would press that).
+    await push("Run");
+    expect(at().className).toBe("run-ask");
+    await push("Cancel");
+    expect(at()).toBe(button("Run"));
+
+    await push("Schedule…");
+    expect(at().closest(".run-sched-form")).toBeTruthy();
+    expect(at().tagName).toBe("SELECT");
+    // The engine says no: back on the button that was pressed.
+    await push("Schedule");
+    at().blur(); // a browser takes the keyboard from a button that turns off
+    await act(async () => { answer({ ok: false, reason: "invalid", message: "Recipes said no" } as ScheduleOutcome); });
+    await tick();
+    expect(at()).toBe(button("Schedule"));
+    await push("Schedule");
+    await act(async () => { answer({ ok: true, schedule: view() }); });
+    await tick();
+    expect(at()).toBe(button("Change"));
+    await push("Change");
+    expect(at().tagName).toBe("SELECT");
+    await push("Cancel");
+    expect(at()).toBe(button("Change"));
+    await push("Stop schedule");
+    await act(async () => { answer({ ok: true, schedule: null }); });
+    await tick();
+    expect(at()).toBe(button("Schedule…"));
   });
 
   it("an edited note says the schedule still runs the copy, and offers Update schedule", async () => {

@@ -6,13 +6,17 @@
 // panel only hides buttons the reader cannot use.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
+import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago, useTeamWords } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
+import { dayLabel } from "./plan";
 import type { BoardApi } from "./portal";
+import { pickName } from "./boardPeople";
 import { draftFrom, isDecision, versionState, workDecisionState } from "./decisions";
 import type { DecisionEvidenceView, DecisionRecord, DecisionVersion, DecisionVersionIn, WorkDecision } from "./decisions";
 import { confirmedAffectedWork, decisionImpactBinding, decisionImpactScope, type DecisionImpactBinding, type DecisionImpactScope, type ImpactWork } from "./decisionImpact";
+
+const fullDay = (day: string): string => dayLabel(day, { month: "short", day: "numeric", year: "numeric" });
 
 function Evidence({ items }: { items: DecisionEvidenceView[] }) {
   if (items.length === 0) return <span class="muted">No evidence linked</span>;
@@ -30,11 +34,12 @@ function Evidence({ items }: { items: DecisionEvidenceView[] }) {
 }
 
 function VersionBody({ v }: { v: DecisionVersion }) {
+  const mark = useTeamWords(mini.words), seen = new Set<string>();
   return (
     <div class="dr-body">
-      <div><b>{v.outcome}</b></div>
-      {v.rationale && <div class="dr-rationale">{v.rationale}</div>}
-      <div class="muted">Owner {v.owner.name} · written by {v.createdBy.name} {ago(v.createdAt)}{v.reviewDate ? ` · review by ${v.reviewDate}` : ""}</div>
+      <div><b>{mark(v.outcome, seen)}</b></div>
+      {v.rationale && <div class="dr-rationale">{mark(v.rationale, seen)}</div>}
+      <div class="muted">Owner {v.owner.name} · written by {v.createdBy.name} {ago(v.createdAt)}{v.reviewDate ? ` · review by ${fullDay(v.reviewDate)}` : ""}</div>
       <Evidence items={v.evidence} />
     </div>
   );
@@ -255,11 +260,11 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
         <Button size="sm" disabled={busy} onClick={() => void load("record")}>Check current decision</Button>}
       {unavailable && <div><span class="muted">Last confirmed decision record. </span>{readStatus}</div>}
       {cur
-        ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">{unavailable ? "Last confirmed" : "Applies now"} · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate} has passed. Revisit this decision.</span>}</div>
+        ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">{unavailable ? "Last confirmed" : "Applies now"} · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate && fullDay(cur.reviewDate)} has passed. Revisit this decision.</span>}</div>
         : <EmptyPanel size="inline" icon={null} class="tb-flush" title={unavailable ? "No approved version in the last confirmed record." : "No version has been approved yet."} />}
 
       {rec.versions.length > 0 && (
-        <details class="dr-history" open={rec.versions.some((v) => v.status === "suggested")}>
+        <details class="dr-history set-disc" open={rec.versions.some((v) => v.status === "suggested")}>
           <summary>History · {rec.versions.length} version{rec.versions.length === 1 ? "" : "s"}</summary>
           <ol reversed>
             {rec.versions.map((v) => {
@@ -270,20 +275,21 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
                 {!v.current && <VersionBody v={v} />}
                 {v.status === "suggested" && v.canDecide && (
                   <div class="t-labels">
-                    {!v.stale && <Button size="sm" kind="primary" icon="check" disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "approve"))}>Approve</Button>}
-                    <Button size="sm" disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "decline"))}>Decline</Button>
+                    {!v.stale && <Button size="sm" kind="primary" icon="check" label={`Approve version ${v.version}`} disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "approve"))}>Approve</Button>}
+                    <Button size="sm" label={`Decline version ${v.version}`} disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "decline"))}>Decline</Button>
                     {binding && exactScope && <Button size="sm" disabled={busy || unavailable || ownImpact?.state === "waiting"}
                       onClick={() => void previewImpact(exactScope, binding)}>Preview affected work</Button>}
                   </div>
                 )}
-                {ownImpact && <section class="dr-work" aria-label="Affected work preview">
-                  {ownImpact.state === "waiting" ? <p role="status">Checking affected work…</p> :
+                {/* The whole of it is the status: the work that was found took the place of the line that said "Checking". */}
+                {ownImpact && <section class="dr-work" aria-label="Affected work preview" aria-live="polite">
+                  {ownImpact.state === "waiting" ? <p>Checking affected work…</p> :
                     ownImpact.state === "ready" ? <>
                       <p>Approving version {ownImpact.request.binding.version} would supersede version {ownImpact.request.binding.base}.</p>
                       {ownImpact.rows.length ? <ul>{ownImpact.rows.map(row => <li key={row.id}>{row.title}</li>)}</ul>
                         : <p>No visible task reviews on this version.</p>}
                       <p class="muted">Read-only preview. Nothing was changed.</p>
-                    </> : <p role="status">Affected work is unavailable for this suggestion.</p>}
+                    </> : <p>Affected work is unavailable for this suggestion.</p>}
                   <Button size="sm" onClick={() => { if (impactRequest.current === ownImpact.request) closeImpact(); }}>Close preview</Button>
                 </section>}
               </li>;
@@ -324,7 +330,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
             void act(async () => {
               const reply = await api.suggestDecision(task.id, exact);
               if (!confirmsSuggestion(reply, task.id, meId, prior, exact)) {
-                throw new Error("Team Board could not confirm your suggestion. Your draft is still here. Check History before trying again.");
+                throw new Error("Board could not confirm your suggestion. Your draft is still here. Check History before trying again.");
               }
             }, () => { if (latest.current === exact) setDraft(null); });
           }
@@ -348,7 +354,7 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
             onCompositionStart={() => beginText("rationale")} onCompositionEnd={e => finishText("rationale", e.currentTarget.value)} onInput={(e) => editDraft(d => ({ ...d, rationale: (e.target as HTMLTextAreaElement).value }))} />
           <label class="lbl" for="dr-owner">Owner</label>
           <select id="dr-owner" class="inp" disabled={busy} value={draft.ownerId} onChange={(e) => editDraft(d => ({ ...d, ownerId: (e.target as HTMLSelectElement).value }))}>
-            {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}
+            {people.map((p) => <option key={p.id} value={p.id}>{pickName(p, meId)}</option>)}
           </select>
           <DateField width={200} label="Review by (optional)" value={draft.reviewDate ?? ""} disabled={busy} onInput={(v) => editDraft(d => ({ ...d, reviewDate: v || null }))} />
           {(evidenceChoices.length > 0 || unavailableEvidence.length > 0) && (
@@ -379,13 +385,13 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
 }
 
 /** On ordinary work: the decisions it was reviewed under, and a way to record a review under a board decision. */
-type WorkDecisionProps = { task: Task; api: BoardApi; tasks: Task[]; canEdit: boolean };
+type WorkDecisionProps = { task: Task; api: BoardApi; tasks: Task[]; canEdit: boolean; /** No connection: a read that fails is no error, and is made again when it is back. */ offline?: boolean };
 
 export function WorkDecisionsPanel(p: WorkDecisionProps) {
   return <WorkDecisionsView key={JSON.stringify([p.task.workspaceId, p.task.projectId, p.task.id, p.canEdit])} {...p} />;
 }
 
-function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
+function WorkDecisionsView({ task, api, tasks, canEdit, offline = false }: WorkDecisionProps) {
   const [items, setItems] = useState<WorkDecision[] | null>(null);
   const [recordedReview, setRecordedReview] = useState<{ title: string; version: number; added: boolean }>();
   const [error, setError] = useState<string | null>(null);
@@ -414,7 +420,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
     } catch (e) { if (live.current) setLoadError(explain(e)); }
     finally { readFlight.current = false; if (live.current) setReading(false); }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { if (!verifiedRead.current) void load(); }, [offline]);
 
   const decisions = tasks.filter((t) => t.id !== task.id && isDecision(t));
   const availablePick = decisions.some(d => d.id === pick) ? pick : "";
@@ -422,7 +428,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
     // A previously removed decision should not come back as an already chosen option.
     if (pick && !availablePick && selected.current === pick) setPick("");
   }, [pick, availablePick]);
-  if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !recordedReview && !error && !loadError) return null;
+  if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !recordedReview && !error && (!loadError || offline)) return null;
 
   const record = async () => {
     const exact = selected.current;
@@ -446,7 +452,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
           setPick("");
           setRecordedReview({ title, version: receipt.version, added: receipt.added });
         } else {
-          setError("Team Board could not confirm this review. Your selection is still here. Check the review history before recording it again.");
+          setError("Board could not confirm this review. Your selection is still here. Check the review history before recording it again.");
         }
       }
     } catch (e) { if (live.current) setError(explain(e)); }
@@ -473,7 +479,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
               <li key={w.decision.taskId}>
                 <b>{w.decision.title}</b> <Pill kind={s ? (s.applies ? "ok" : "warn") : "neutral"}>{s ? (s.applies ? "Applies" : "Changed") : "Last confirmed"}</Pill>
                 <div class="muted">{s?.text ?? `Reviewed under version ${w.reviewedUnder.version}`} · reviewed {ago(w.reviewedAt)}</div>
-                <details>
+                <details class="set-disc">
                   <summary>Version that applied when reviewed</summary>
                   <VersionBody v={w.reviewedUnder} />
                 </details>
@@ -492,7 +498,8 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
           <Button size="sm" disabled={busy || reading || !!loadError || !availablePick} onClick={() => void record()}>Record review</Button>
         </div>
       )}
-      {loadError && <>
+      {loadError && offline && !items?.length && <div class="muted" role="status">Recorded reviews show when you are online.</div>}
+      {loadError && !offline && <>
         <div class="muted" role="status">Decisions could not be loaded: {loadError}{items?.length ? " Showing the last confirmed reviews." : ""}</div>
         <Button size="sm" disabled={busy || reading} onClick={() => { if (!active.current && !verifiedRead.current) void load(); }}>Retry review history</Button>
       </>}

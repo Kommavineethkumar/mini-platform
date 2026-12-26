@@ -1,0 +1,3 @@
+/* The theme maker in Builder's start sheet: one box to describe a theme, a small Mini window painted with it, two buttons. */
+.tm-preview { display: block; width: 100%; height: auto; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--hair); }
+.tm-pick { align-self: flex-start; }

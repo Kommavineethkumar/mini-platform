@@ -96,6 +96,11 @@ describe("the saved choice", () => {
     expect(serializeClipKeep({ keep: false, from: 0 })).toEqual({ keep: false });
     expect(parseClipKeep(serializeClipKeep({ keep: true, from: 42 }))).toEqual({ keep: true, from: 42 });
   });
+  it("leaves out a password of the shape Mini's launcher makes, and keeps an order number that only looks a little like one", () => {
+    expect(looksSecret("kPz3wq-Hd8mTn-x5RbVe")).toBe(true);
+    expect(looksSecret(" kPz3wq-Hd8mTn-x5RbVe\n")).toBe(true);
+    for (const s of ["ABC123-DEF456-GHI789", "kPz3wq-Hd8mTn", "see kPz3wq-Hd8mTn-x5RbVe", "summer-winter-autumn"]) expect(looksSecret(s), s).toBe(false);
+  });
   it("says how many copies were left out, never what they were", () => {
     expect(heldLine(0)).toBe("");
     expect(heldLine(1)).toBe("1 copy that looked like a password, code or key was not kept.");

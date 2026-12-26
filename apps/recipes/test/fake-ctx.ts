@@ -9,6 +9,8 @@ export interface FakeOpts {
   schedule?: { missing?: boolean; noRun?: boolean; hostRules?: boolean; onRun?: (args: any) => unknown | Promise<unknown> };
   /** A host without storage.kv `getPrefix` / `getMany` (they throw as undeclared ops do). */
   noBulkKv?: boolean;
+  /** A host whose storage.kv has `compareExchange`. */
+  cas?: boolean;
 }
 
 /** In-memory storage.kv, actions.invoke/list, activity.read/list and notify behind a fake worker ctx. */
@@ -32,10 +34,20 @@ export function fakeCtx(o: FakeOpts = {}) {
     async cap(capability, op, args: any) {
       caps.push({ capability, op, args });
       if (capability === "storage.kv") {
+        if (o.cas && op === "compareExchange") {
+          const same = args.expected.present ? JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value) : !store.has(args.key);
+          if (same) store.set(args.key, clone(args.replacement.value));
+          return { swapped: same } as never;
+        }
         switch (op) {
           case "get": return { value: store.has(args.key) ? clone(store.get(args.key)) : null } as any;
           case "set": store.set(args.key, clone(args.value)); return {} as any;
           case "delete": store.delete(args.key); return {} as any;
+          case "compareExchange": {
+            const same = args.expected.present ? store.has(args.key) && JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value) : !store.has(args.key);
+            if (same) store.set(args.key, clone(args.replacement.value));
+            return { swapped: same } as never;
+          }
           case "list": return { keys: [...store.keys()].filter((k) => k.startsWith(args.prefix ?? "")).sort() } as any;
         }
         // As the host (crates/mini-caps/src/kv.rs): key order, `limit` defaults to 500 and is clamped to 1–2000; `getMany`

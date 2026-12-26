@@ -108,7 +108,7 @@ it.skipIf(!input)("continues the exact imported assignment with a separate desti
   };
   try {
     await openAssignment();
-    await vi.waitFor(() => expect(root.textContent).toContain("No comments yet."), { timeout: 3500 });
+    await vi.waitFor(() => expect(root.textContent).toContain("No comments yet"), { timeout: 3500 });
     expect(writes).toEqual([]);
     await act(() => {
       const field = must(one("Write a comment"), "comment field");

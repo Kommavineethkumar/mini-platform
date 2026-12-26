@@ -110,9 +110,9 @@ export const handCommand = (params: HandWire) => ({ op: "focus_app" as const, ap
 export function lastLine(l: HandLast): string {
   if (l.say) return l.say;
   switch (l.state) {
-    case "clicked": return "Clicked on the Mac.";
-    case "caret": return "Caret placed on the Mac.";
-    case "refused": return "That needs your hand on the Mac.";
+    case "clicked": return "Clicked on your computer.";
+    case "caret": return "Caret placed on your computer.";
+    case "refused": return "That needs your hand on your computer.";
     case "changed": return "That changed under the cursor. Nothing was pressed; try again.";
     default: return "Nothing to press there.";
   }
@@ -133,7 +133,7 @@ export function parseHandWire(raw: unknown): HandWire | null {
 // ---------------------------------------------------------------- the digest (Mac → phone)
 
 /** The status item that carries the Mac's answer in its Remote state; the phone's top bar never shows it. */
-export const handItem = (d: HandDigest) => ({ appId: REMOTEHAND_STATUS, appName: "Remote hand", icon: "cursor", remotehand: d });
+export const handItem = (d: HandDigest) => ({ appId: REMOTEHAND_STATUS, appName: "Phone trackpad", icon: "cursor", remotehand: d });
 
 /** A digest read back defensively (it crossed the host and the relay). Null when it is not one. */
 export function parseHandDigest(raw: unknown): HandDigest | null {

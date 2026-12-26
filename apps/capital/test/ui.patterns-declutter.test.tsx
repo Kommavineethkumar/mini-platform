@@ -33,23 +33,35 @@ describe("Capital 7-day patterns, decluttered", () => {
   it("shows only the chips above zero", async () => {
     await act(() => render(<PatternsView weekly={week()} />, host));
     const chips = [...host.querySelectorAll(".splits li")].map(li => li.textContent);
-    expect(chips).toEqual(["Human 2", "Morning 2"]);
+    expect(chips).toEqual(["Me 2", "Morning 2"]);
     expect(host.textContent).not.toContain("Agent");
-    expect(host.textContent).not.toContain("Oversight");
+    expect(host.textContent).not.toContain("I checked it");
   });
 
-  it("keeps the four tiles on an empty week and hides the groups that hold nothing", async () => {
-    await act(() => render(<PatternsView weekly={week({ count: 0, categoryCounts: {}, averageValue: null, outputCount: 0, interruptions: 0,
+  it("says how the page fills on an empty week, with the way to Today, and shows no zeros", async () => {
+    const onToday = vi.fn();
+    await act(() => render(<PatternsView onToday={onToday} hours={[{ id: "a", date: "2026-12-05", status: "completed" }]} weekly={week({ count: 0, categoryCounts: {}, averageValue: null, outputCount: 0, interruptions: 0,
       modes: { human: 0, agent: 0, oversight: 0 }, timeBands: { morning: 0, afternoon: 0, evening: 0 }, days: days(0) })} />, host));
-    const tiles = [...host.querySelectorAll("dl.kpis dt")].map(dt => dt.textContent);
-    expect(tiles).toEqual(["Closed hours", "Average value", "Outputs", "Interruptions"]);
-    expect(host.querySelector('[data-ref="closed"] .kpi-v')?.textContent).toBe("0");
+    expect(host.querySelector("dl.kpis")).toBeNull();
+    expect(host.textContent).toContain("No hours closed in the last 7 days. In the 7 days before, 1 was.");
+    expect(host.textContent).not.toContain("Copy week summary");
+    const go = [...host.querySelectorAll("button")].find(b => b.textContent === "Go to Today");
+    await act(() => { go?.click(); });
+    expect(onToday).toHaveBeenCalledOnce();
     expect(headings()).toEqual([]);
   });
 
   it("draws every group that has something in it", async () => {
     await act(() => render(<PatternsView weekly={week()} />, host));
-    expect(headings()).toEqual(["Weekly leverage", "Categories", "Work modes", "Time of day"]);
+    expect(headings()).toEqual(["Hours you gave a value of 4 or 5", "Categories", "Who did it", "Time of day"]);
+  });
+
+  it("says what each number is out of", async () => {
+    await act(() => render(<PatternsView weekly={week({ days: days(2).map((d, i) => (i === 6 ? { ...d, leverage: 1 } : d)) })} />, host));
+    const tiles = [...host.querySelectorAll("dl.kpis .kpi")].map(k => k.textContent);
+    expect(tiles).toEqual(["Closed hours2", "Average value4.0 of 5", "With an output1 of 2", "Interruptions1", "Busiest timeMorning", "Days in a row1 day"]);
+    // Only the days that had an hour, each with how many were worth 4 or 5.
+    expect([...host.querySelectorAll(".leverage li")].map(li => li.textContent)).toEqual(["Tue1 of 2"]);
   });
 
   it("draws no pill beside a tile", async () => {

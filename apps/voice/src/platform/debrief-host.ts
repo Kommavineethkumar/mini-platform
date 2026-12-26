@@ -1,6 +1,7 @@
 // The browser side of the debrief session: the microphone through the same path Voice already uses, and Teamboard through
-// the actions it publishes. There is deliberately no `transcribeLocally`: this build has no on-device speech-to-text, and the
-// recording is never sent to the voice model or any other provider, so the person types or pastes what they said instead.
+// the actions it publishes. There is no `transcribeLocally`: a debrief is spoken into its box like a message to the team (SpeakBox.tsx),
+// written down by the speech model the person chose for Voice, and the box says who that is when it is not this computer.
+import { mayWriteHere } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import type { Member, Project } from "../core/debrief";
 import type { PreviewItem } from "../core/debrief";
@@ -9,6 +10,8 @@ import { canRecord, startRecording } from "./mic";
 
 /** Debriefs are a quick spoken note; no input-device picking and no level meter in this view. */
 const DEBRIEF_MAX_MS = 5 * 60_000;
+
+const NOTE = "notes.create.v1", TASK = "teamboard.task.create.v1";
 
 async function run<T>(mini: Mini, action: string, input: unknown): Promise<T> {
   const r = await mini.invoke(action, input);
@@ -32,8 +35,16 @@ export function createDebriefPlatform(mini: Mini): DebriefPlatform {
     async members(projectId: string): Promise<Member[]> {
       return (await run<{ people: Member[] }>(mini, "teamboard.project.people.v1", { project: projectId })).people;
     },
+    async keepApps() {
+      const all = new Set((await mini.actions.list({ ids: [NOTE, TASK] })).map((a) => a.id));
+      if (!all.has(NOTE) || !all.has(TASK) || !mayWriteHere(mini)) return null;
+      return {
+        note: async (text) => (await run<{ id: string }>(mini, NOTE, { text })).id,
+        task: async (t) => (await run<{ task: { id: string } }>(mini, TASK, { title: t.title, notes: t.notes, ...(t.due ? { due: t.due } : {}) })).task.id,
+      };
+    },
     async createItem(projectId: string, item: PreviewItem): Promise<{ id: string }> {
-      const out = await run<{ task: { id: string } }>(mini, "teamboard.task.create.v1", {
+      const out = await run<{ task: { id: string } }>(mini, TASK, {
         project: projectId,
         title: item.title,
         notes: item.notes,

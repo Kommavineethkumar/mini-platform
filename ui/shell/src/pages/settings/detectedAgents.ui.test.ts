@@ -7,7 +7,9 @@ import { act } from "preact/test-utils";
 import { api, normalizeDetected, type AcpRegistration, type DetectedAgent, type DetectedView } from "../../api/client";
 import { detectedActions, detectedChip, detectedSub } from "./modelsLogic";
 import { DetectedAgents } from "./Models";
+import { watchSignIn } from "../../state/signInWatch";
 
+vi.mock("../../state/signInWatch", () => ({ watchSignIn: vi.fn() }));
 vi.mock("../../api/client", async (orig) => {
   const m = await orig<typeof import("../../api/client")>();
   return {
@@ -63,7 +65,7 @@ describe("detected chip logic", () => {
     expect(detectedChip({ state: "locked" })).toEqual({ label: "Locked", kind: "neutral" });
   });
   it("says why an agent can't be used", () => {
-    expect(VIEW.agents.map(detectedSub)).toEqual(["2 models", "Installed, not signed in.", "You removed it; a rescan won't add it back.", "The runtime stopped accepting input."]);
+    expect(VIEW.agents.map(detectedSub)).toEqual(["2 models", "Installed, not signed in.", "You removed it; looking again won't add it back.", "The assistant stopped accepting input."]);
     expect(detectedSub(agent({ registration: reg({ allowTurns: false }) }))).toBe("2 models · off in Agent");
     expect(detectedSub(agent({ state: "locked", registration: null }))).toBe("Unlock Mini to use it.");
   });
@@ -129,6 +131,9 @@ describe("DetectedAgents", () => {
     expect(api.registerAcp).toHaveBeenCalledWith({ name: "Codex", command: "codex-acp", args: [], profile: undefined });
     expect(api.signInAcp).toHaveBeenCalledWith("acp_new");
     expect(openApp).toHaveBeenCalledWith("dev.mini.terminal", undefined, { sessionId: "s1" });
+    // On for the agent like one found signed in, and Mini looks for the end of the sign-in by itself.
+    expect(api.setAcpTurns).toHaveBeenCalledWith("acp_new", true);
+    expect(watchSignIn).toHaveBeenCalledWith({ id: "acp_new", sessionId: "s1", name: "Codex", used: true });
   });
 
   it("disables Rescan while Mini is locked", async () => {

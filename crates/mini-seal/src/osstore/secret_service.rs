@@ -32,18 +32,30 @@ impl SecretServiceStore {
 }
 
 fn map_err(e: Error) -> OsStoreError {
-    const NO_SERVICE: &str = "no Secret Service is running (is a keyring installed and unlocked?)";
+    let no_service = || no_service(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default());
     match &e {
-        Error::Unavailable => OsStoreError::Unavailable(NO_SERVICE.into()),
+        Error::Unavailable => OsStoreError::Unavailable(no_service().into()),
         Error::NoResult => {
-            OsStoreError::Unavailable("the keyring has no default collection".into())
+            OsStoreError::Unavailable("no keyring is chosen as the default one".into())
         }
         Error::Locked | Error::Prompt | Error::PromptDisconnected => OsStoreError::Denied,
         Error::Zbus(_) | Error::ZbusFdo(_) if is_missing_service(&e.to_string()) => {
-            OsStoreError::Unavailable(NO_SERVICE.into())
+            OsStoreError::Unavailable(no_service().into())
         }
         // Messages from zbus describe the bus, not secrets.
-        _ => OsStoreError::Other(format!("Secret Service error: {e}")),
+        _ => OsStoreError::Other(format!("the keyring answered with an error ({e})")),
+    }
+}
+
+/// Nothing keeps passwords for apps in this session: said by the name the desktop gives the thing that should.
+fn no_service(desktop: &str) -> &'static str {
+    let is = |name: &str| desktop.split(':').any(|d| d.eq_ignore_ascii_case(name));
+    if is("KDE") {
+        "KWallet is not running or is turned off in System Settings"
+    } else if is("GNOME") {
+        "GNOME Keyring is not running"
+    } else {
+        "no keyring is running, such as GNOME Keyring or KWallet"
     }
 }
 
@@ -146,6 +158,13 @@ mod tests {
 
     /// Runs only where a real Secret Service with an unlocked default collection exists (a desktop session,
     /// or `dbus-run-session` + `gnome-keyring-daemon --unlock`). Elsewhere it reports and passes.
+    #[test]
+    fn a_missing_keyring_is_named_as_the_desktop_names_it() {
+        assert!(no_service("KDE").starts_with("KWallet"));
+        assert!(no_service("ubuntu:GNOME").starts_with("GNOME Keyring"));
+        assert!(no_service("sway").starts_with("no keyring"));
+    }
+
     #[test]
     fn real_secret_service_if_present() {
         let s = SecretServiceStore::new();

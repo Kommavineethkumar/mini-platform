@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 const fx = vi.hoisted(() => ({
   get: vi.fn<(key: string) => Promise<unknown>>(),
@@ -43,18 +43,36 @@ vi.mock("./askAuth", () => ({ startAskAuth: vi.fn() }));
 vi.mock("./askDialog", () => ({ startAskDialog: vi.fn() }));
 vi.mock("./highlightsLive", () => ({ startHighlightsLive: vi.fn() }));
 vi.mock("./duplicate", () => ({ startDuplicate: vi.fn() }));
+vi.mock("./windowMemory", () => ({ startWindowMemory: vi.fn() }));
 vi.mock("./pdfLinks", () => ({ startPdfLinks: vi.fn() }));
+vi.mock("./openPdf", () => ({ startOpenPdf: vi.fn() }));
+vi.mock("./tellRecipes", () => ({ startTellingRecipes: vi.fn() }));
 vi.mock("./loginOffer", () => ({ startLoginOffer: vi.fn() }));
 vi.mock("./loginSave", () => ({ startLoginSave: vi.fn() }));
+vi.mock("./articles", () => ({ startArticles: vi.fn() }));
+vi.mock("./pageDates", () => ({ startPageDates: vi.fn() }));
+vi.mock("./pageLinks", () => ({ startPageLinks: vi.fn() }));
 vi.mock("./premended", () => ({ watchPremended: vi.fn() }));
 vi.mock("./closedTabsLab", () => ({ watchClosedTabs: vi.fn() }));
+vi.mock("./siteCards", () => ({ watchSiteCards: vi.fn() }));
 vi.mock("./gravity", () => ({ gravityOn: { value: false }, watchGravity: vi.fn() }));
 vi.mock("./placeMarks", () => ({ watchPlaceMarks: vi.fn() }));
 vi.mock("./shell", () => ({ postShell: vi.fn() }));
 vi.mock("./pagePlaceRun", () => ({ watchPagePlaceUndo: vi.fn() }));
 vi.mock("./kinPage", () => ({ watchKinPage: vi.fn() }));
+vi.mock("./pagecheck/actions", () => ({ registerPageChecks: vi.fn() }));
+vi.mock("./noticesLab", () => ({ watchNotices: vi.fn() }));
 
 let root: HTMLDivElement;
+// Reading main.tsx and all it uses for the first time takes seconds on a busy computer: no test's own time should pay for it.
+beforeAll(async () => {
+  root = document.body.appendChild(document.createElement("div"));
+  root.id = "app";
+  fx.get.mockResolvedValue(undefined);
+  await import("./main");
+  await vi.waitFor(() => expect(root.textContent).toContain("Browser started"));
+  root.remove();
+}, 60_000);
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();

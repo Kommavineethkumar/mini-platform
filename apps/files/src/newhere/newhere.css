@@ -1,0 +1,35 @@
+/* What is new here (Labs, labsNewHere). A dot on the icon says that something is new to the person; what differs from the last commit
+   (Labs, labsGitMarks) is a word at the end of the row, so the two can stand in one row and are never taken for each other. */
+.fresh-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); }
+.ficon:has(> .fresh-dot) { position: relative; }
+.ficon > .fresh-dot { position: absolute; top: -2px; inset-inline-end: -3px; box-shadow: 0 0 0 1.5px var(--side); /* style-ok: the ring that parts the dot from the icon under it */ }
+
+/* The line over the list. */
+.fresh-strip { display: flex; flex: none; align-items: center; gap: var(--sp-15); min-height: 32px; padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
+.fresh-strip p { position: relative; flex: 1; min-width: 0; margin: 0; padding-inline-start: var(--sp-4); color: var(--ink2); line-height: 1.4; overflow-wrap: anywhere; text-wrap: pretty; font-variant-numeric: tabular-nums; }
+.fresh-strip .fresh-dot { position: absolute; inset-inline-start: 0; top: calc(0.7em - 4px); }
+
+/* The page: the sentence first, then since when, then what happened. */
+.fresh-where { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.fresh-where > svg { flex: none; }
+.fresh-where > bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder .fresh-line { flex: none; padding: var(--sp-05) var(--sp-3) var(--sp-2); font-size: var(--fs-lead); line-height: 1.35; white-space: normal; text-wrap: balance; }
+.fresh-line:focus { outline: none; }
+.fresh-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; border-radius: var(--r-sm); }
+.fresh-bar { display: flex; flex: none; align-items: center; gap: var(--sp-2); min-height: 32px; padding: 0 var(--sp-3) var(--sp-25); }
+.fresh .finder-list { border-top: 1px solid var(--hair); }
+/* Names in every script begin at the same edge. */
+.fresh-row > .finder-what { align-items: flex-start; }
+.fresh-row > .finder-what > * { max-width: 100%; }
+.finder-what > .fresh-what { display: flex; align-items: center; gap: var(--sp-1); }
+.fresh-what > bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fresh-sign { display: inline-grid; flex: none; place-items: center; color: var(--muted); }
+.fresh-sign[data-kind="added"] { color: var(--accent-text); }
+.fresh-row > .finder-facts { max-width: 42%; }
+.fresh-folder { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fresh-row.lost .finder-name { color: var(--muted); }
+.fresh-notes { display: inline; }
+.fresh-notes[open] { display: block; }
+.fresh-notes summary { display: inline-block; margin-inline-start: var(--sp-1); color: var(--ink2); cursor: pointer; }
+
+@media (forced-colors: active) { .fresh-dot { background: Highlight; forced-color-adjust: none; } }

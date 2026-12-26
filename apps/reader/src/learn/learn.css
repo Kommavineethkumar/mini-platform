@@ -1,0 +1,51 @@
+/* Learn a PDF's words (Labs, src/learn/): the pencil line under a word being learned, in the reading view and on the pages, and
+   what the terms' list and card say of it. A line gets shorter and lighter as the word is known, never only lighter. */
+.reflow .term[data-term][data-known], .learn-line, .term-under[data-known] { --learn-left: 100%; --learn-ink: var(--ink-soft); }
+.reflow .term[data-term][data-known="1"], .learn-line[data-known="1"], .term-under[data-known="1"] { --learn-left: 66%; --learn-ink: color-mix(in srgb, var(--ink-soft) 80%, transparent); }
+.reflow .term[data-term][data-known="2"], .learn-line[data-known="2"], .term-under[data-known="2"] { --learn-left: 30%; --learn-ink: color-mix(in srgb, var(--ink-soft) 60%, transparent); }
+.reflow .term[data-term][data-known="3"], .learn-line[data-known="3"], .term-under[data-known="3"] { --learn-left: 0%; }
+[data-rub="0"] { --learn-was: 100%; }
+[data-rub="1"] { --learn-was: 66%; }
+[data-rub="2"] { --learn-was: 30%; }
+
+.reflow .term[data-term][data-known], .learn-line {
+  background-image: repeating-linear-gradient(90deg, var(--learn-ink) 0 2px, transparent 2px 4px); background-repeat: no-repeat;
+  background-position: 0 100%; background-size: var(--learn-left) 1px;
+}
+.reflow .term[data-term][data-known] { text-decoration: none; }
+.reflow .term[data-term][data-known]:hover { background-color: var(--mark); }
+.learn-lines { position: absolute; inset: 0; pointer-events: none; }
+.learn-line { position: absolute; height: 1px; }
+.term-under[data-known] { border-bottom-color: var(--learn-ink); }
+.term-under[data-known="3"] { display: none; }
+
+/* A word that moved on keeps its old line until it is in sight, and is then rubbed back and forth, down to what is left. Once,
+   on a few short lines, so what is drawn again each frame is small. */
+.reflow .term[data-term][data-known][data-rub], .learn-line[data-rub] { background-size: var(--learn-was) 1px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) :is(.term, .learn-line)[data-rub][data-rubbing] { animation: learn-rub var(--t-glide) var(--ease-linear) both; }
+}
+@keyframes learn-rub {
+  0% { background-size: var(--learn-was) 1px; }
+  22% { background-size: calc(var(--learn-was) * .6 + var(--learn-left) * .4) 1px; }
+  36% { background-size: calc(var(--learn-was) * .72 + var(--learn-left) * .28) 1px; }
+  58% { background-size: calc(var(--learn-was) * .25 + var(--learn-left) * .75) 1px; }
+  72% { background-size: calc(var(--learn-was) * .36 + var(--learn-left) * .64) 1px; }
+  100% { background-size: var(--learn-left) 1px; }
+}
+
+.learn-said { flex: 1 1 100%; min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.learn-said.bad { color: var(--danger-ink); }
+.learn-card { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: 28px; padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+.learn-picks { gap: var(--sp-2); }
+.learn-picks li { padding: var(--sp-05) var(--sp-1); overflow-wrap: anywhere; }
+.labs-body > .learn-tally { margin-block: var(--sp-1); font-variant-numeric: tabular-nums; }
+
+@media (forced-colors: active) {
+  /* A gradient is not drawn here. Under the reading view's words a plain underline stands in until the word is known. */
+  .reflow .term[data-term][data-known] { text-decoration: underline dotted CanvasText; }
+  .reflow .term[data-term][data-known="2"] { text-decoration-color: GrayText; }
+  .reflow .term[data-term][data-known="3"] { text-decoration: none; }
+  .learn-line { forced-color-adjust: none; --learn-ink: CanvasText; }
+}
+@media print { .learn-lines { display: none; } .reflow .term[data-term][data-known] { background-image: none; } }

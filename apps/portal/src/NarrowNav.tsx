@@ -4,9 +4,10 @@
 // drills into its own list. An item with more than one section shows them as tabs under the bar (app.tsx).
 import { Field, Icon, ListRow } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { NavId, NavItem } from "./nav";
 import { findPages, type FindHit } from "./navFind";
+import { SlashHint, useHasPageSearch } from "./pageSearch";
 import type { SectionId } from "./perms";
 
 export interface NarrowItem { id: NavId; label: string; icon: string }
@@ -62,15 +63,32 @@ export function NarrowSectionBar({ title, onBack, children }: { title: string; o
   );
 }
 
+/** Moving between the list and a page replaces the control that was pressed, so focus goes on with the person: into the
+ *  list, on the row they came from (the open page, or Admin), and into a page, on its Back button. Left alone when
+ *  something else has focus, or when nothing of the drill-down had it. `level` is what the pane shows; null when wide. */
+export function useDrillFocus(level: "page" | "list" | "admin" | null): void {
+  const was = useRef(level);
+  const had = useRef(false);
+  // Read before the change is drawn: whether the control about to go has focus.
+  if (was.current !== level && typeof document !== "undefined") had.current = !!document.activeElement?.closest(".portal-topbar, .portal-drill");
+  useLayoutEffect(() => {
+    const from = was.current;
+    was.current = level;
+    if (from === level || !from || !level || !had.current) return;
+    had.current = false;
+    const a = document.activeElement;
+    if ((a && a !== document.body) || !document.hasFocus()) return;
+    const rows = [...document.querySelectorAll<HTMLElement>(".portal-drill .portal-drill-list button")];
+    const row = level === "list" && from === "admin" ? rows[rows.length - 1] : rows.find((r) => r.matches("[aria-current]")) ?? rows[0];
+    (level === "page" ? document.querySelector<HTMLElement>(".portal-drill-back") : row)?.focus();
+  }, [level]);
+}
+
 const rowStyle = (on: boolean) => ({
   margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left" as const, fontSize: "var(--fs-sm)",
-  background: on ? "var(--c-row-sel-c, var(--info-wash))" : "transparent", color: on ? "var(--c-row-sel-ink-c, var(--accent))" : undefined,
+  background: on ? "var(--c-row-sel-c, var(--info-wash))" : "transparent", color: on ? "var(--c-row-sel-ink-c, var(--ink))" : undefined,
   fontWeight: on ? "var(--fw-semibold)" : "var(--fw-regular)",
 });
-const countStyle = {
-  fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)",
-  borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)",
-};
 
 /** One side-nav row, drawn as the kit's SubNav draws its rows. */
 function NavRow({ icon, label, count, on, onClick, expanded, controls }: {
@@ -78,27 +96,27 @@ function NavRow({ icon, label, count, on, onClick, expanded, controls }: {
 }) {
   return (
     <button type="button" class="row" onClick={onClick} aria-current={on ? "page" : undefined} aria-expanded={expanded} aria-controls={controls} style={rowStyle(on)}>
-      <span style={{ color: on ? "var(--c-row-sel-ink-c, var(--accent))" : "var(--muted)", display: "flex" }}><Icon name={icon} size={14} /></span>
+      <span style={{ color: on ? "var(--c-row-sel-ink-c, var(--ink))" : "var(--muted)", display: "flex" }}><Icon name={icon} size={14} /></span>
       <span class="t">{label}</span>
-      {count ? <span class="num" style={countStyle}>{count}</span> : null}
+      {count ? <span class="pt-count">{count}</span> : null}
     </button>
   );
 }
 
 /** The side nav's Admin row and, under it when open, the admin items (and the operator's, under "Operator"). Closed, the
  *  items stay in the page but hidden; the row's count is what waits in them. */
-export function AdminFold({ open, onToggle, admin, operator, current, badge, onOpen }: {
+export function AdminFold({ open, onToggle, admin, operator, current, badge, total, onOpen }: {
   open: boolean; onToggle: () => void; admin: NavItem[]; operator: NavItem[]; current: NavId | undefined;
-  badge: (n: NavItem) => number | undefined; onOpen: (id: NavId) => void;
+  badge: (n: NavItem) => number | undefined;
+  /** What waits behind the fold, each thing once: two rows may count the same device. */
+  total: number; onOpen: (id: NavId) => void;
 }) {
-  const total = [...admin, ...operator].reduce((sum, n) => sum + (badge(n) ?? 0), 0);
   const list = (items: NavItem[]) => items.map((n) => <NavRow key={n.id} icon={n.icon} label={n.label} count={badge(n)} on={n.id === current} onClick={() => onOpen(n.id)} />);
   return (
     <div class="portal-navadmin">
-      <button type="button" class="row" onClick={onToggle} aria-expanded={open} aria-controls="portal-navadmin-items" style={rowStyle(false)}>
-        <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="key" size={14} /></span>
+      <button type="button" class="row portal-navadmin-head" onClick={onToggle} aria-expanded={open} aria-controls="portal-navadmin-items">
         <span class="t">Admin</span>
-        {!open && total > 0 ? <span class="num" style={countStyle}>{total}<span class="sr-only"> waiting</span></span> : null}
+        {!open && total > 0 ? <span class="pt-count">{total}<span class="sr-only"> waiting</span></span> : null}
         <span style={{ color: "var(--muted)", display: "flex" }} aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span>
       </button>
       <div id="portal-navadmin-items" hidden={!open}>
@@ -110,23 +128,50 @@ export function AdminFold({ open, onToggle, admin, operator, current, badge, onO
   );
 }
 
-/** "Find a page": type a page's name or a plain word ("invite", "budget"); Enter opens the first match, Esc clears. */
+/** Plain words offered when nothing matches; a press tries the word. Each is a SECTION_KEYWORDS word, so it finds a page. */
+export const FIND_TIPS = ["invite", "budget"] as const;
+
+/** `label` with the first place it holds `query` (case ignored) wrapped in <mark>, so a found row shows why it matched. */
+export function markMatch(label: string, query: string): ComponentChildren {
+  const q = query.trim().toLowerCase();
+  const at = q ? label.toLowerCase().indexOf(q) : -1;
+  if (at < 0) return label;
+  return <>{label.slice(0, at)}<mark class="portal-find-hit">{label.slice(at, at + q.length)}</mark>{label.slice(at + q.length)}</>;
+}
+
+/** "Find a page": type a page's name or a plain word ("invite", "budget"); Enter opens the first match, Up and Down walk
+ *  the rows, Esc clears.
+ *  "/" comes here from a page without a search of its own (pageSearch.tsx); the key hint shows then, while it is empty. */
 export function FindPage({ items, groupLabel, onOpen }: {
   items: readonly NavItem[]; groupLabel: (g: NavItem["group"]) => string; onOpen: (section: SectionId) => void;
 }) {
   const [q, setQ] = useState("");
+  const box = useRef<HTMLElement>(null);
   const hits = useMemo(() => findPages(items, q, groupLabel), [items, q, groupLabel]);
   const asked = q.trim() !== "";
   const open = (h: FindHit) => { setQ(""); onOpen(h.section); };
+  const elsewhere = useHasPageSearch();
   return (
-    <search class="portal-find" style={{ padding: "var(--sp-2) var(--sp-15)" }}
-      onKeyDown={(e) => { if (e.key === "Escape" && asked) { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
-      <Field type="search" icon="search" ariaLabel="Find a page" placeholder="Find a page" value={q} onInput={setQ} onEnter={() => { if (hits[0]) open(hits[0]); }} />
-      {asked && (hits.length ? (
+    <search ref={box} class="portal-find" style={{ padding: "var(--sp-2) var(--sp-15)" }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && asked) { e.preventDefault(); e.stopPropagation(); setQ(""); box.current?.querySelector("input")?.focus(); return; }
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        // Up and Down walk from the field through the rows found, so a page opens without the mouse.
+        const stops = [...(box.current?.querySelectorAll<HTMLElement>("input, ul[aria-label='Pages found'] button") ?? [])];
+        if (stops.length < 2) return;
+        const at = stops.indexOf(document.activeElement as HTMLElement);
+        const next = e.key === "ArrowDown" ? Math.min(at + 1, stops.length - 1) : Math.max(at - 1, 0);
+        e.preventDefault();
+        stops[next].focus();
+      }}>
+      <Field type="search" icon="search" ariaLabel="Find a page" placeholder="Find a page" value={q} onInput={setQ} onEnter={() => { if (hits[0]) open(hits[0]); }}
+        trailing={q || elsewhere ? undefined : <SlashHint what="find a page" />} />
+      {asked && (hits.length ? (<>
+        <p class="muted" style={{ margin: 0, padding: "var(--sp-1) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{hits.length > 1 ? `${hits.length} pages found, Enter opens the first` : "1 page found, Enter opens it"}</p>
         <ul aria-label="Pages found" style={{ listStyle: "none", margin: 0, padding: "var(--sp-1) 0 0" }}>
-          {hits.map((h) => <li key={h.section + h.label}><ListRow size="sm" icon={h.icon} title={h.label} sub={h.where || undefined} onClick={() => open(h)} /></li>)}
+          {hits.map((h) => <li key={h.section + h.label}><ListRow size="sm" icon={h.icon} title={markMatch(h.label, q)} sub={h.where || undefined} onClick={() => open(h)} /></li>)}
         </ul>
-      ) : <p class="muted" style={{ margin: 0, padding: "var(--sp-2) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>No pages match</p>)}
+      </>) : <p class="muted" style={{ margin: 0, padding: "var(--sp-2) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>No pages match. Try a plain word, like {FIND_TIPS.map((w, i) => <span key={w}>{i ? " or " : ""}<button type="button" class="portal-find-tip" onClick={() => setQ(w)}>{w}</button></span>)}.</p>)}
       <span class="sr-only" aria-live="polite">{asked ? `${hits.length} ${hits.length === 1 ? "page" : "pages"} found` : ""}</span>
     </search>
   );

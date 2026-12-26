@@ -80,6 +80,34 @@ describe("the icon and its sheet", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])("reaches every update action with Tab without trapping it (release link: %s)", (hasLink) => {
+    act(() => { appUpdate.value = status(true, hasLink ? {} : { url: "http://example.invalid/r" }); });
+    act(() => render(h(AppUpdateBand, {}), root));
+    const opener = icon();
+    if (!opener) throw new Error("Missing update details button");
+    opener.focus();
+    act(() => { opener.click(); });
+    const press = (key: string, shiftKey = false) => act(() => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(button("Later"));
+    press("Tab");
+    expect(document.activeElement).toBe(button("Details"));
+    if (hasLink) {
+      press("Tab");
+      expect(document.activeElement).toBe(button("Open release page"));
+      press("Tab", true);
+      expect(document.activeElement).toBe(button("Details"));
+    }
+    press("Tab", true);
+    expect(document.activeElement).toBe(button("Later"));
+    press("Tab", true);
+    expect(sheet()).toBeNull();
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(openCore).not.toHaveBeenCalled();
+  });
+
   it("Later closes the sheet and keeps the icon", () => {
     act(() => { appUpdate.value = status(true); });
     act(() => render(h(AppUpdateBand, {}), root));
@@ -116,6 +144,42 @@ describe("the icon and its sheet", () => {
     act(() => { icon()?.click(); });
     expect(button("Open release page")).toBeUndefined();
     expect(button("Details")).not.toBeUndefined();
+  });
+
+  it.each([
+    ["different version", { version: "1.5.1", url: "https://example.invalid/r2" }],
+    ["different release URL", { url: "https://example.invalid/corrected-r" }],
+  ] as const)("requires a new deliberate open for a %s", async (_case, replacement) => {
+    act(() => { appUpdate.value = status(true); });
+    act(() => render(h(AppUpdateBand, {}), root));
+    act(() => { icon()?.click(); });
+    expect(button("Open release page")?.getAttribute("href")).toBe("https://example.invalid/r");
+
+    await act(() => { appUpdate.value = status(true, replacement); });
+    expect(sheet()).toBeNull();
+    const current = () => root.querySelector<HTMLButtonElement>(".tb-update button");
+    expect(current()?.getAttribute("aria-expanded")).toBe("false");
+    act(() => { current()?.click(); });
+    expect(button("Open release page")?.getAttribute("href")).toBe(replacement.url);
+
+    await act(() => { appUpdate.value = status(true); });
+    expect(sheet()).toBeNull();
+    expect(icon()?.getAttribute("aria-expanded")).toBe("false");
+    act(() => { icon()?.click(); });
+    expect(button("Open release page")?.getAttribute("href")).toBe("https://example.invalid/r");
+    expect(openCore).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("refreshes metadata for the same release without closing its details", () => {
+    act(() => { appUpdate.value = status(true); });
+    act(() => render(h(AppUpdateBand, {}), root));
+    act(() => { icon()?.click(); });
+    act(() => { appUpdate.value = status(true, { published: "2026-11-03T10:00:00Z" }); });
+    expect(sheet()?.textContent).toContain("Released Nov 3, 2026");
+    expect(button("Open release page")?.getAttribute("href")).toBe("https://example.invalid/r");
+    expect(icon()?.getAttribute("aria-expanded")).toBe("true");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("goes away with the sheet once the status says none", () => {

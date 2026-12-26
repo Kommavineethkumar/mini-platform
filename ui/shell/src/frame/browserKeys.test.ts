@@ -44,11 +44,11 @@ describe("browserShortcutCommand", () => {
     }
     expect(browserShortcutCommand(ctrl("j"), false)).toBeNull();
   });
-  it("cycles tabs from the sidebar with Control even on Mac, leaving focus traversal alone", () => {
+  it("leaves Control+Tab to the recent-tabs list (frame/recentTabsKeys.ts), not a step in strip order, and focus traversal alone", () => {
     const tab = { ...key("Tab", "Tab"), ctrlKey: true, metaKey: false };
     for (const mod of [true, false]) {
-      expect(browserShortcutCommand(tab, mod)).toBe("browser.nextTab");
-      expect(browserShortcutCommand({ ...tab, shiftKey: true }, mod)).toBe("browser.prevTab");
+      expect(browserShortcutCommand(tab, mod)).toBeNull();
+      expect(browserShortcutCommand({ ...tab, shiftKey: true }, mod)).toBeNull();
     }
     for (const extra of [{ altKey: true }, { metaKey: true }, { ctrlKey: false }, { isComposing: true }]) {
       expect(browserShortcutCommand({ ...tab, ...extra }, false)).toBeNull();
@@ -80,6 +80,57 @@ describe("browserShortcutCommand", () => {
     const ctrlAlt = { ...key("k", "KeyK", { alt: true }), metaKey: false, ctrlKey: true };
     expect(browserShortcutCommand(ctrlAlt, true)).toBe("browser.agentStorage");
   });
+  it("opens Find in all tabs with ⌥⌘F and Ctrl+Alt+F, by the physical key, once per press, and leaves ⌘F, ⇧⌘F and AltGr+F alone", () => {
+    expect(browserShortcutCommand(key("ƒ", "KeyF", { alt: true }), true)).toBe("browser.findInTabs");
+    const ctrlAlt = { ...key("f", "KeyF", { alt: true }), metaKey: false, ctrlKey: true };
+    expect(browserShortcutCommand(ctrlAlt, true)).toBe("browser.findInTabs");
+    expect(browserKeyOnce("browser.findInTabs")).toBe(true);
+    expect(browserShortcutCommand(key("f", "KeyF"), true)).toBe("browser.find");
+    expect(browserShortcutCommand(key("F", "KeyF", { shift: true }), true)).toBeNull();
+    expect(browserShortcutCommand({ ...ctrlAlt, getModifierState: (k: string) => k === "AltGraph" } as unknown as KeyboardEvent, true)).toBeNull();
+  });
+  it("reopens the closed window with ⌥⇧⌘T and Ctrl+Alt+Shift+T, by the physical key, and leaves ⇧⌘T for the closed tab", () => {
+    expect(browserShortcutCommand(key("ˇ", "KeyT", { shift: true, alt: true }), true)).toBe("browser.reopenWindow");
+    expect(browserShortcutCommand(key("T", "KeyT", { shift: true, alt: true }), true)).toBe("browser.reopenWindow");
+    const ctrlAlt = { ...key("T", "KeyT", { shift: true, alt: true }), metaKey: false, ctrlKey: true };
+    expect(browserShortcutCommand(ctrlAlt, true)).toBe("browser.reopenWindow");
+    expect(browserShortcutCommand(key("T", "KeyT", { shift: true }), true)).toBe("browser.reopenClosedTab");
+    expect(browserShortcutCommand({ ...ctrlAlt, getModifierState: (k: string) => k === "AltGraph" } as unknown as KeyboardEvent, true)).toBeNull();
+    expect(browserKeyOnce("browser.reopenWindow")).toBe(true);
+  });
+  it("copies the page link as Markdown with ⌥⇧⌘C and Ctrl+Alt+Shift+C, and Inspect Element keeps ⇧⌘C", () => {
+    expect(browserShortcutCommand(key("Ç", "KeyC", { shift: true, alt: true }), true)).toBe("browser.copyMarkdownLink");
+    expect(browserShortcutCommand(key("C", "KeyC", { shift: true, alt: true }), true)).toBe("browser.copyMarkdownLink");
+    const ctrlAlt = { ...key("C", "KeyC", { shift: true, alt: true }), metaKey: false, ctrlKey: true };
+    expect(browserShortcutCommand(ctrlAlt, true)).toBe("browser.copyMarkdownLink");
+    expect(browserShortcutCommand(key("C", "KeyC", { shift: true }), true)).toBe("browser.inspectPick");
+    expect(browserShortcutCommand(key("ç", "KeyC", { alt: true }), true)).toBeNull();
+    expect(browserShortcutCommand({ ...ctrlAlt, getModifierState: (k: string) => k === "AltGraph" } as unknown as KeyboardEvent, true)).toBeNull();
+    expect(browserKeyOnce("browser.copyMarkdownLink")).toBe(true);
+  });
+  it("sends the page with ⌥⇧⌘S and Ctrl+Alt+Shift+S, once while held", () => {
+    expect(browserShortcutCommand(key("Í", "KeyS", { shift: true, alt: true }), true)).toBe("browser.sendPage");
+    expect(browserShortcutCommand({ ...key("S", "KeyS", { shift: true, alt: true }), metaKey: false, ctrlKey: true }, true)).toBe("browser.sendPage");
+    expect(browserShortcutCommand(key("S", "KeyS", { shift: true }), true)).toBeNull();
+    expect(browserKeyOnce("browser.sendPage")).toBe(true);
+  });
+  it("opens a tab in this group with ⌥⌘T on a Mac only, and leaves ⌘T and Ctrl+Alt+T alone", () => {
+    expect(browserShortcutCommand(key("†", "KeyT", { alt: true }), true)).toBe("browser.newTabInGroup");
+    expect(browserShortcutCommand(key("t", "KeyT", { alt: true }), true)).toBe("browser.newTabInGroup");
+    expect(browserShortcutCommand(key("t", "KeyT"), true)).toBe("browser.newTab");
+    const ctrlAlt = { ...key("t", "KeyT", { alt: true }), metaKey: false, ctrlKey: true };
+    expect(browserShortcutCommand(ctrlAlt, true)).toBeNull();
+    expect(browserKeyOnce("browser.newTabInGroup")).toBe(true);
+  });
+  it("saves the page to Read later with ⇧⌘B and Ctrl+Shift+B, once however long it is held, and leaves ⌘B and AltGr alone", () => {
+    expect(browserShortcutCommand(key("B", "KeyB", { shift: true }), true)).toBe("browser.readLater");
+    // A layout that types no Latin letters goes by the physical key; on Dvorak ⇧⌘ with the B key is ⇧⌘X, which is not ours.
+    expect(browserShortcutCommand(key("И", "KeyB", { shift: true }), true)).toBe("browser.readLater");
+    expect(browserShortcutCommand(key("X", "KeyB", { shift: true }), true)).toBeNull();
+    expect(browserShortcutCommand(key("b", "KeyB"), true)).toBeNull();
+    expect(browserShortcutCommand(key("B", "KeyB", { shift: true, alt: true }), true)).toBeNull();
+    expect(browserKeyOnce("browser.readLater")).toBe(true);
+  });
   it("leaves ⌘K, ⇧⌥⌘K, a bare K, AltGr+K and a held-down chord's neighbours alone", () => {
     expect(browserShortcutCommand(key("k", "KeyK"), true)).toBeNull();
     expect(browserShortcutCommand(key("K", "KeyK", { shift: true, alt: true }), true)).toBeNull();
@@ -96,7 +147,18 @@ describe("browserShortcutCommand", () => {
     expect(browserShortcutCommand(key("T", "KeyT", { shift: true }), true)).toBe("browser.reopenClosedTab");
     expect(browserShortcutCommand(key("N", "KeyN", { shift: true }), true)).toBe("browser.newPrivateTab");
     expect(browserShortcutCommand(key("d", "KeyD"), true)).toBe("browser.bookmark");
+    expect(browserShortcutCommand(key("D", "KeyD", { shift: true }), true)).toBeNull();
   });
+});
+
+it.each(["mac", "desktop"] as const)("opens a private tab only on a deliberate press from the shell (%s)", (platform) => {
+  const first = { ...key("N", "KeyN", { shift: true }), metaKey: platform === "mac", ctrlKey: platform === "desktop" };
+  for (const repeat of [false, true]) {
+    // A repeat must still be recognized so the shell consumes it rather than passing it along.
+    const command = browserShortcutCommand({ ...first, repeat }, true);
+    expect(command).toBe("browser.newPrivateTab");
+    expect(!repeat || !browserKeyOnce(command ?? "")).toBe(!repeat);
+  }
 });
 
 describe("pin or unpin the tab (⇧⌘P)", () => {

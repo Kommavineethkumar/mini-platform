@@ -10,6 +10,8 @@ fn fixture_e_invite_page_enrolls_in_intended_org() {
     let invite = p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op,
         json!({"email":email,"role":"member","workspaceIds":[w.eng]})));
     let token = invite["token"].as_str().unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    p.ok(p.call("PATCH", &format!("/orgs/{}", w.org), Some(&w.op), Some(json!({"color": "#1f4fd1", "logoSvg": svg}))));
     let page = |key: &str| {
         let origin = p.base.strip_suffix("/portal/v1").unwrap();
         let res = p.agent.get(format!("{origin}/invite/{key}")).call().unwrap();
@@ -25,6 +27,7 @@ fn fixture_e_invite_page_enrolls_in_intended_org() {
     assert_eq!(status, 200);
     assert!(html.contains("Join Acme") && html.contains("Engineering") && html.contains(email));
     assert!(!html.contains(token));
+    assert!(html.contains("content=\"#1f4fd1\"") && html.contains("class=\"org-logo\""), "the team's look: {html}");
     let (status, html) = page("invalid");
     assert_eq!(status, 404);
     assert!(html.contains("invalid") && !html.contains("<form"));
@@ -41,7 +44,7 @@ fn fixture_e_invite_page_enrolls_in_intended_org() {
     let (status, html) = page(token);
     assert_eq!(status, 200);
     assert!(html.contains("Sign in to continue") && html.contains("<form"));
-    for secret in [token, email, "Acme", "Engineering"] {
+    for secret in [token, email, "Acme", "Engineering", "org-logo", "#1f4fd1"] {
         assert!(!html.contains(secret));
     }
     assert!(!html.contains("Create account") && !html.contains("id=\"switch\""));
@@ -99,4 +102,28 @@ fn replay_omits_revoked_scopes_and_workspace_installs() {
     assert!(replay["workspaces"].as_array().unwrap().is_empty());
     assert!(!replay.to_string().contains("Engineering") && !replay.to_string().contains(&w.eng));
     assert!(!replay["installs"].to_string().contains("dev.acme.workspace"));
+}
+
+/// A link that no longer works says why, and nothing about the team it was for.
+#[test]
+fn the_preview_of_a_finished_invite_carries_only_its_state() {
+    let p = common::start();
+    let w = common::world(&p);
+    let invite = |email: &str| p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op,
+        json!({"email": email, "workspaceIds": [w.eng], "projectIds": [w.project], "message": "See you Monday"})));
+    let (used, closed) = (invite("used@acme.test"), invite("closed@acme.test"));
+    let preview = |v: &serde_json::Value| p.ok(p.call("GET", &format!("/invites/{}/preview", v["token"].as_str().unwrap()), None, None));
+    assert_eq!(preview(&used)["org"]["name"], "Acme", "an open invite says whose it is");
+    p.register("used@acme.test", "Used", used["token"].as_str());
+    p.ok(p.delete(&format!("/orgs/{}/invites/{}", w.org, closed["invite"]["id"].as_str().unwrap()), &w.op));
+    for (inv, status) in [(&used, "accepted"), (&closed, "revoked")] {
+        let v = preview(inv);
+        assert_eq!(v["status"], status);
+        for word in ["Acme", "acme", "Admin", "Engineering", "Mini 1.4", "Monday", w.org.as_str(), w.eng.as_str(), w.project.as_str()] {
+            assert!(!v.to_string().contains(word), "{word}: {v}");
+        }
+        // an invite screen made for the whole answer still reads this one
+        assert!(["id", "name"].iter().all(|k| v["org"][k].as_str().is_some_and(|s| !s.is_empty())), "{v}");
+        assert!(v["workspaces"].is_array() && v["projects"].is_array() && v["expiresAt"].is_i64());
+    }
 }

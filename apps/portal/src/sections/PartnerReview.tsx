@@ -2,8 +2,8 @@
 // preview of who receives a project snapshot and exactly what leaves, the sharing record and revoke; on the
 // recipient's portal, opening a reference read-only. The origin checks every open; nothing is kept here.
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, KV, Pill, Section, TextArea, Toggle, ago, textPx } from "@mini/kit";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog, Field, KV, Pill, Section, TextArea, Toggle, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -13,6 +13,7 @@ import { mini, toPortalError, type PortalError } from "../host";
 import { bare } from "../util";
 import type { SnapshotMeta } from "../types";
 import { STATE_LABEL, contentView, deliveryLabel, findReference, openErrorText, partnerReplies, type OpenedShare, type PartnerReply, type SharePreview, type ShareRecord } from "../partnerShare";
+import { Rows } from "../moves";
 
 type BodyView = (p: { view: SnapshotView }) => ComponentChildren;
 
@@ -173,7 +174,7 @@ function PreviewBody({ p }: { p: SharePreview }) {
         ]} />
       </Section>
       <Section title="Stays here">
-        <ul style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{p.staysHome.map((x) => <li key={x}>{x}</li>)}</ul>
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--pt-fs-sm)" }}>{p.staysHome.map((x) => <li key={x}>{x}</li>)}</ul>
       </Section>
       <Note icon="warn"><b>What cannot be recalled.</b> {p.cannotRecall}</Note>
     </div>
@@ -272,7 +273,7 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
           <Section title="Sharing record" sub="Everything this organisation shared with partners that you can see, with every open counted.">
             {d.shares.length === 0
               ? <EmptyState icon="link" title="Nothing shared with partners" sub="Open a project snapshot under Shared snapshots and choose Share with a partner." />
-              : <ul class="portal-list" aria-label="Partner shares">{d.shares.map((r) => <RecordRow key={r.id} r={r} busy={busy} onRevoke={() => revoke(r, d.cannotRecall)} />)}</ul>}
+              : <Rows keys={d.shares.map((r) => r.id)} class="portal-list" aria-label="Partner shares">{d.shares.map((r) => <RecordRow key={r.id} r={r} busy={busy} onRevoke={() => revoke(r, d.cannotRecall)} />)}</Rows>}
             {d.shares.some((r) => r.state === "live") && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>A share has no end date: it opens until it is revoked, its snapshot is deleted or partner review is turned off.</div>}
           </Section>
           <Note icon="warn"><b>What cannot be recalled.</b> {d.cannotRecall}</Note>
@@ -282,20 +283,34 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
   );
 }
 
+const shareRecordDate = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
+});
+function shareRecordedAt(at: number): string {
+  const date = new Date(at);
+  // Records can remain open across years. Keep the year but don't format a missing/invalid date.
+  return at >= Date.UTC(2000, 0, 1) && Number.isFinite(date.getTime()) ? shareRecordDate.format(date) : "";
+}
+
 function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRevoke: () => void }) {
   const s = useSession();
-  const st = STATE_LABEL[r.state];
+  // A live record says what Portal kept, not whether its message arrived or the recipient can open it now.
+  const st = r.state === "live"
+    ? { label: r.id.trim() ? "Share recorded" : "Share status unknown", kind: "neutral" as const }
+    : STATE_LABEL[r.state];
   const dl = deliveryLabel(r.delivery);
   // The partner answers in the direct message the share sent; only its sender is in that conversation, so only they see replies.
   const canRead = !!r.conversationId && r.createdBy.id === s.me.user.id;
   const [showReplies, setShowReplies] = useState(false);
+  const rowId = useId();
+  const replyContext = `${rowId}-title ${rowId}-recipient ${rowId}-time`;
   return (
-    <li class="portal-row" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-25) 0" }}>
-    <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</div>
+    <li class="portal-row" style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)", padding: "var(--sp-25) 0" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-3)", alignItems: "center" }}>
+      <div style={{ flex: "1 1 180px", minWidth: 0, overflowWrap: "anywhere" }}>
+        <div id={`${rowId}-title`} style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
-          To <span class="mono">{r.recipient}</span> · by {r.createdBy.name ?? "Someone"} · {fmtTime(r.createdAt)}
+          To <span id={`${rowId}-recipient`} class="mono">{r.recipient}</span> · by {r.createdBy.name ?? "Someone"} · <span id={`${rowId}-time`}>{shareRecordedAt(r.createdAt)}</span>
           {" · "}{r.openCount === 1 ? "opened once" : `opened ${r.openCount} times`}{r.lastOpenedAt ? `, last ${ago(r.lastOpenedAt)}` : ""}
           {r.revokedAt ? ` · revoked ${fmtTime(r.revokedAt)}` : ""}
         </div>
@@ -303,16 +318,16 @@ function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRev
       </div>
       <Pill kind={dl.kind}>{dl.label}</Pill>
       <Pill kind={st.kind}>{st.label}</Pill>
-      {canRead && <Button size="sm" expanded={showReplies} onClick={() => setShowReplies((v) => !v)}>{showReplies ? "Hide replies" : "Replies"}</Button>}
-      {r.state !== "revoked" && <Button kind="danger" disabled={busy} onClick={onRevoke}>Revoke</Button>}
+      {canRead && <Button size="sm" expanded={showReplies} describedBy={replyContext} onClick={() => setShowReplies((v) => !v)}>{showReplies ? "Hide replies" : "Replies"}</Button>}
+      {r.state !== "revoked" && <Button size="sm" kind="danger" disabled={busy} onClick={onRevoke}>Revoke</Button>}
     </div>
-    {canRead && showReplies && r.conversationId && <PartnerReplies conversationId={r.conversationId} recipient={r.recipient} since={r.createdAt} />}
+    {canRead && showReplies && r.conversationId && <PartnerReplies conversationId={r.conversationId} recipient={r.recipient} since={r.createdAt} describedBy={replyContext} />}
     </li>
   );
 }
 
 /** The partner's comments on a share (PTL-22): their messages in the share's direct message, read from Team messages. */
-function PartnerReplies({ conversationId, recipient, since }: { conversationId: string; recipient: string; since: number }) {
+function PartnerReplies({ conversationId, recipient, since, describedBy }: { conversationId: string; recipient: string; since: number; describedBy: string }) {
   const s = useSession();
   const res = useResource(async (): Promise<{ replies: PartnerReply[]; partial: boolean }> => {
     const m = mini.messages;
@@ -342,7 +357,7 @@ function PartnerReplies({ conversationId, recipient, since }: { conversationId: 
           {partial && <p class="muted" style={{ fontSize: "var(--fs-sm)" }}>Earlier replies may be in the conversation.</p>}
         </>)}
       </Async>
-      <div><Button size="sm" kind="ghost" icon="mail" onClick={() => s.go("messages", { conversation: conversationId })}>Open the conversation</Button></div>
+      <div><Button size="sm" kind="ghost" icon="mail" describedBy={describedBy} onClick={() => s.go("messages", { conversation: conversationId })}>Open the conversation</Button></div>
     </div>
   );
 }

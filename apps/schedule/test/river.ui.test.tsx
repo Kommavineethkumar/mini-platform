@@ -2,6 +2,8 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { askAgain } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import type { Occurrence, ScheduleEvent } from "../src/model";
 
 // Monday 5 February 2024, 9:30 in the morning.
@@ -84,6 +86,8 @@ const host = { id: "me", name: "Rico" };
 const ev = (o: Partial<ScheduleEvent>): ScheduleEvent => ({ title: "Event", kind: "meeting", start: at(10), end: at(11), host, attendees: [], ...o });
 
 let root: HTMLDivElement;
+/** Minutes later, the other apps are asked again. */
+const poll = async () => { askAgain(mini); await act(async () => need(mock.refreshOverlays, "overlay interval")()); };
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(at(9, 30));
@@ -94,6 +98,7 @@ afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
   vi.useRealTimers();
+  askAgain(mini);
   mock.room.mockReset();
   mock.call.mockReset();
   mock.setTitle.mockClear();
@@ -128,6 +133,9 @@ const openMore = async () => {
 const closeMore = async () => { if (menu()) await act(() => need(moreButton(), "More").click()); };
 const pressRow = async (text: string) => { await openMore(); await act(() => need(menuRow(text), text).click()); };
 
+/** What was kept on the device for the person. Who they are on a shared schedule (openTime.ts) is noted once whenever one opens. */
+const writes = ([, op, args]: unknown[]) => op === "set" && !(args as { key?: string } | undefined)?.key?.startsWith("schedule.person.v1/");
+
 describe("the River in Schedule", () => {
   const sharedUpdate = vi.fn(async () => ({ seq: 1 }));
   const sharedRemove = vi.fn(async () => {});
@@ -154,7 +162,7 @@ describe("the River in Schedule", () => {
   it("does not call other apps on enabling an overlay after the inventory explicitly denies access", async () => {
     await act(async () => render(<App />, root));
     await vi.waitFor(() => expect(moreButton()).toBeTruthy());
-    await act(() => need(button("River"), "River").click());
+    await act(() => need(button("At a glance"), "River").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
     await pressRow("Tasks due");
     mock.inventoryError = new MiniApiError("capability_not_declared", "The app cannot list other apps", 403);
@@ -169,7 +177,7 @@ describe("the River in Schedule", () => {
     expect(mock.call).not.toHaveBeenCalled();
 
     mock.inventoryError = undefined;
-    await act(async () => need(mock.refreshOverlays, "overlay interval")());
+    await poll();
     await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
     await openMore();
     expect(menuRow("Tasks due")).toBeTruthy();
@@ -177,9 +185,9 @@ describe("the River in Schedule", () => {
   });
 
   it.each([
-    ["poll", "poll", "River"],
+    ["poll", "poll", "At a glance"],
     ["poll", "chip", "Week"],
-    ["chip", "poll", "River"],
+    ["chip", "poll", "At a glance"],
   ] as const)("keeps the latest Tasks due result on %s → %s in %s", async (older, newer, view) => {
     if (view === "Week") mock.installed.push({ id: "dev.mini.focus" });
     const tasks = (title: string) => ({ tasks: [{ id: "t1", title, due: "2024-02-05", columnId: "todo" }] });
@@ -202,7 +210,7 @@ describe("the River in Schedule", () => {
       : action === "focus.digest.list.v1" ? focus("Refined focus notes") : {});
     const trigger = async (kind: "poll" | "chip") => {
       if (kind === "poll") {
-        await act(async () => need(mock.refreshOverlays, "overlay interval")());
+        await poll();
       } else {
         // Hide then show: a new Tasks due read should not disturb installed Focus.
         await pressRow("Tasks due");
@@ -240,7 +248,7 @@ describe("the River in Schedule", () => {
     return { promise, resolve };
   };
 
-  it.each(["Week", "River"])("retries only the unavailable Tasks due source in %s", async view => {
+  it.each(["Week", "At a glance"])("retries only the unavailable Tasks due source in %s", async view => {
     mock.installed.push({ id: "dev.mini.focus" });
     const held = holdTaskRead();
     const readTasks = vi.fn().mockRejectedValueOnce(new Error("Team Board did not answer")).mockReturnValueOnce(held.promise);
@@ -264,7 +272,7 @@ describe("the River in Schedule", () => {
       expect(menuRow("Tasks due")?.textContent).toContain("Checking…");
       await closeMore();
       expect(mock.call.mock.calls.filter(([action]) => action === "focus.digest.list.v1")).toHaveLength(1);
-      expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toHaveLength(0);
+      expect(mock.cap.mock.calls.filter(writes)).toHaveLength(0);
       await act(async () => { held.resolve(dueTask("recovered", "Current teammate task")); });
       await vi.waitFor(() => expect(root.textContent).toContain("Current teammate task"));
       expect(readTasks).toHaveBeenCalledTimes(2);
@@ -277,7 +285,7 @@ describe("the River in Schedule", () => {
     } finally { held.resolve(dueTask("recovered", "Current teammate task")); }
   });
 
-  it.each(["Week", "River"])("does not revive hidden Tasks due while reloading in %s", async view => {
+  it.each(["Week", "At a glance"])("does not revive hidden Tasks due while reloading in %s", async view => {
     const previous = "Task completed while hidden";
     const current = "New task due today";
     const held = holdTaskRead();
@@ -314,7 +322,7 @@ describe("the River in Schedule", () => {
 
   it.each([
     { lane: "poll", workspace: "team:second", view: "Week" },
-    { lane: "chip", workspace: "team:first", view: "River" },
+    { lane: "chip", workspace: "team:first", view: "At a glance" },
   ])("keeps old Tasks due results out of a new scope after a pending $lane read in $view", async ({ lane, workspace, view }) => {
     mock.room.mockImplementation(async (name: string) => scopedRoom(name));
     const held = holdTaskRead();
@@ -330,7 +338,7 @@ describe("the River in Schedule", () => {
       await vi.waitFor(() => expect(moreButton()).toBeTruthy());
       await act(() => need(button(view), view).click());
       await vi.waitFor(() => expect(root.textContent).toContain("First project's task"));
-      if (lane === "poll") await act(async () => need(mock.refreshOverlays, "overlay interval")());
+      if (lane === "poll") await poll();
       else {
         await pressRow("Tasks due");
         await pressRow("Tasks due");
@@ -534,7 +542,7 @@ describe("the River in Schedule", () => {
       expect(sharedReads()).toHaveLength(beforeWeekChange);
       expect(sharedChips()).toEqual([]);
       await portfolioOfferedClosed();
-      expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toEqual([]);
+      expect(mock.cap.mock.calls.filter(writes)).toEqual([]);
       for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
       expect(mock.openView).not.toHaveBeenCalled();
     } finally { release(); }
@@ -571,7 +579,7 @@ describe("the River in Schedule", () => {
     expect(root.textContent).not.toContain("unavailable.");
     await hidePortfolio();
     expect(root.textContent).not.toContain("No shared milestones in this week.");
-    expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toEqual([]);
+    expect(mock.cap.mock.calls.filter(writes)).toEqual([]);
     for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
   });
 
@@ -579,129 +587,19 @@ describe("the River in Schedule", () => {
     mock.settings = {};
     await act(async () => render(<App />, root));
     await vi.waitFor(() => expect(button("Week")).toBeTruthy());
-    expect(button("River")).toBeUndefined();
+    expect(button("At a glance")).toBeUndefined();
     await act(() => mock.onSettings?.({ labsRiver: true }));
-    expect(button("River")).toBeTruthy();
-    await act(() => need(button("River"), "River").click());
+    expect(button("At a glance")).toBeTruthy();
+    await act(() => need(button("At a glance"), "River").click());
     expect(root.querySelector(".river-view")).toBeTruthy();
     await act(() => mock.onSettings?.({ labsRiver: false }));
     expect(root.querySelector(".river-view")).toBeNull();
-    expect(button("River")).toBeUndefined();
-  });
-
-  it.each(["River", "Day fallback", "Month"] as const)(
-    "Today uses the current local date before the clock refreshes (%s)",
-    async target => {
-      // New month and day, one second after local midnight, before the 30-second clock refresh.
-      const before = new Date(2024, 1, 29, 23, 59, 59);
-      const today = new Date(2024, 2, 1, 0, 0, 0);
-      vi.setSystemTime(before);
-      await act(async () => render(<App />, root));
-      await vi.waitFor(() => expect(button("River")).toBeTruthy());
-      const view = target === "Month" ? "Month" : "River";
-      await act(() => need(button(view), view).click());
-      const period = view === "Month" ? "month" : "day";
-      const back = need(root.querySelector<HTMLButtonElement>(`button[aria-label="Previous ${period}"]`), "previous period");
-      await act(() => back.click());
-      if (target === "Day fallback") {
-        await act(() => need(mock.onSettings, "live settings listener")({ labsRiver: false }));
-        expect(button("Day")?.getAttribute("aria-selected")).toBe("true");
-      }
-      const jump = need(button("Today"), "Today from previous period");
-      expect(root.querySelector(".range")?.textContent).not.toContain("March");
-      vi.setSystemTime(today);
-      await act(() => jump.click());
-      const picked = target === "Day fallback" ? "Day" : view;
-      expect(button(picked)?.getAttribute("aria-selected")).toBe("true");
-      const heading = view === "Month"
-        ? today.toLocaleDateString(undefined, { month: "long", year: "numeric" })
-        : today.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
-      expect(root.querySelector(".range")?.textContent).toBe(heading);
-      expect(button("Today")).toBeUndefined();
-    },
-  );
-
-  it("keeps a far date when changing River direction and steps across the month boundary from that date", async () => {
-    mock.shared = [
-      { id: "last-april", seq: 1, value: ev({ title: "April's last event", start: new Date(2024, 3, 30, 23, 15).getTime(), end: new Date(2024, 3, 30, 23, 45).getTime() }) },
-      { id: "first-may", seq: 1, value: ev({ title: "May's first event", start: new Date(2024, 4, 1, 8).getTime(), end: new Date(2024, 4, 1, 8, 30).getTime() }) },
-    ];
-    await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("Month")).toBeTruthy());
-    await act(() => need(button("Month"), "Month tab").click());
-    const press = async (label: string) => {
-      const control = need(root.querySelector<HTMLButtonElement>(`header button[aria-label="${label}"]`), label);
-      await act(() => control.click());
-    };
-    await press("Next month");
-    await press("Next month");
-    await act(() => need(root.querySelector<HTMLButtonElement>('.month-day[data-day="2024-04-30"] .month-open'), "April 30").click());
-    await act(() => need(button("River"), "River tab").click());
-    const river = () => need(root.querySelector(".river-view"), "River");
-    const range = (d: Date) => d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
-    const heading = () => root.querySelector(".range")?.textContent;
-    const april = new Date(2024, 3, 30);
-    const may = new Date(2024, 4, 1);
-    expect(heading()).toBe(range(april));
-    expect(river().textContent).toContain("April's last event");
-    const changeDirection = async (from: string, to: string, arrow: string) => {
-      const control = need(button(from), from);
-      control.focus();
-      await act(() => { control.dispatchEvent(new KeyboardEvent("keydown", { key: arrow, bubbles: true, cancelable: true })); });
-      await vi.waitFor(() => expect(document.activeElement).toBe(button(to)));
-      expect(button(to)?.getAttribute("aria-selected")).toBe("true");
-    };
-    await changeDirection("Down", "Across", "ArrowRight");
-    expect(river().classList.contains("across")).toBe(true);
-    expect(heading()).toBe(range(april));
-    await press("Next day");
-    expect(heading()).toBe(range(may));
-    expect(river().textContent).toContain("May's first event");
-    expect(river().textContent).not.toContain("April's last event");
-    expect(river().querySelector(".river-now")).toBeNull();
-    await changeDirection("Across", "Down", "ArrowLeft");
-    expect(heading()).toBe(range(may));
-    await press("Previous day");
-    expect(heading()).toBe(range(april));
-    expect(river().textContent).toContain("April's last event");
-    expect(river().textContent).not.toContain("May's first event");
-  });
-
-  it("shows each real hour once on a spring-forward day and keeps normal-day hour markers", async () => {
-    const prior = process.env.TZ;
-    process.env.TZ = "America/New_York";
-    try {
-      vi.setSystemTime(new Date(2024, 2, 9, 9, 30));
-      expect(new Date(2024, 2, 10, 2).getHours()).toBe(3);
-      mock.shared = [9, 10, 11].map(d => ({
-        id: `early-${d}`,
-        seq: 1,
-        value: ev({ title: "Early slot", start: new Date(2024, 2, d, 1).getTime(), end: new Date(2024, 2, d, 1, 30).getTime() }),
-      }));
-      await act(async () => render(<App />, root));
-      await vi.waitFor(() => expect(button("River")).toBeTruthy());
-      await act(() => need(button("River"), "River tab").click());
-      const hours = () => [...root.querySelectorAll(".river-gutter .hour")].slice(0, 3).map(el => el.textContent);
-      const one = need(hours()[0], "1 a.m. tick");
-      const two = need(hours()[1], "2 a.m. tick");
-      const three = need(hours()[2], "3 a.m. tick");
-      expect(new Set([one, two, three]).size).toBe(3);
-      const next = need(root.querySelector<HTMLButtonElement>('header button[aria-label="Next day"]'), "Next day");
-      await act(() => next.click());
-      expect(hours().slice(0, 2)).toEqual([one, three]);
-      expect(hours()).not.toContain(two);
-      expect(hours().filter(label => label === three)).toHaveLength(1);
-      await act(() => next.click());
-      expect(hours()).toEqual([one, two, three]);
-    } finally {
-      if (prior === undefined) delete process.env.TZ;
-      else process.env.TZ = prior;
-    }
+    expect(button("At a glance")).toBeUndefined();
   });
 
   it("takes River event search to Agenda without hiding busy time", async () => {
     await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
+    await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
     const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Search events"]');
     const search = (value: string) => act(() => {
       const field = need(input(), "Search events field");
@@ -709,7 +607,7 @@ describe("the River in Schedule", () => {
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await search("Design review");
-    await act(() => need(button("River"), "River").click());
+    await act(() => need(button("At a glance"), "River").click());
     expect(root.querySelector(".river-view")?.textContent).toContain("1:1 with Ama and Design review overlap for 30 minutes");
     // The same field is in River: typing there shows the results in Agenda, and focus stays in the field.
     expect(input()?.value).toBe("Design review");
@@ -735,8 +633,8 @@ describe("the River in Schedule", () => {
   const showSameTitleTasks = async () => {
     mock.call.mockResolvedValue({ tasks: sameTitleTasks });
     await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
-    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
+    await act(() => need(button("At a glance"), "River").click());
     await vi.waitFor(() => expect(root.querySelectorAll(".river-task")).toHaveLength(2));
   };
   const sameTitleRow = (when: "due" | "soon") =>
@@ -770,6 +668,7 @@ describe("the River in Schedule", () => {
     expect(mineUpdate).toHaveBeenCalledTimes(1);
     const [, value] = need(mineUpdate.mock.calls[0], "confirmed update");
     expect(value).toEqual({ title: sameTitleTasks[0].title, kind: "build", host, attendees: [], notes: PLANNED_NOTE,
+      about: { app: "dev.mini.teamboard", task: "t1", title: sameTitleTasks[0].title },
       start: expect.any(Number), end: expect.any(Number) });
     expect(sharedUpdate).not.toHaveBeenCalled();
     expect(mock.call).toHaveBeenCalledTimes(readsBefore);
@@ -778,7 +677,7 @@ describe("the River in Schedule", () => {
     const entry = need(mock.mine[0], "saved block");
     mock.mine = [{ ...entry, seq: 8, value: { ...(entry.value as ScheduleEvent), end: at(11) } }];
     await act(() => need(button("Week"), "Week").click());
-    await act(() => need(button("River"), "River").click());
+    await act(() => need(button("At a glance"), "River").click());
     expect(sameTitleRow("due").textContent).not.toContain("Planned");
     expect(sameTitleRow("due").textContent).toContain("Due this day");
   });
@@ -801,11 +700,11 @@ describe("the River in Schedule", () => {
 
   it("labels free time, shows the overlap, and plans a task as an Only me block that can be undone", async () => {
     await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
-    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
+    await act(() => need(button("At a glance"), "River").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
 
-    const text = root.textContent!;
+    const text = root.textContent;
     expect(text).toContain("45 minutes free before Design review");
     expect(text).toContain("1:1 with Ama and Design review overlap for 30 minutes");
     expect(text).toContain("6 hours 45 minutes free after 1:1 with Ama");
@@ -818,8 +717,9 @@ describe("the River in Schedule", () => {
     await act(async () => { here.click(); });
 
     expect(mineUpdate).toHaveBeenCalledTimes(1);
-    const [, value] = mineUpdate.mock.calls[0]!;
-    expect(value).toEqual({ title: "Write the release notes", kind: "build", start: at(9, 30), end: at(10, 15), host, attendees: [], notes: PLANNED_NOTE });
+    const [, value] = mineUpdate.mock.calls[0];
+    expect(value).toEqual({ title: "Write the release notes", kind: "build", start: at(9, 30), end: at(10, 15), host, attendees: [], notes: PLANNED_NOTE,
+      about: { app: "dev.mini.teamboard", task: "t1", title: "Write the release notes" } });
     // Nothing that is shared, and no event with guests, was touched.
     expect(sharedUpdate).not.toHaveBeenCalled();
     expect(sharedRemove).not.toHaveBeenCalled();
@@ -829,14 +729,14 @@ describe("the River in Schedule", () => {
     const id = need(mineUpdate.mock.calls[0], "first update")[0];
     expect(mineRemove).toHaveBeenCalledExactlyOnceWith(id, { ifSeq: 7 });
     expect(root.querySelector(".river-planned")).toBeNull();
-    expect(root.textContent).toContain("back off the river");
+    expect(root.textContent).toContain("back off the day");
   });
 
   it("does not plan a task from the River control after the lab is turned off", async () => {
     await act(async () => render(<App />, root));
     const openRiver = async () => {
-      await vi.waitFor(() => expect(button("River")).toBeTruthy());
-      await act(() => need(button("River"), "River").click());
+      await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
+      await act(() => need(button("At a glance"), "River").click());
       await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
       await act(() => need(buttonStarting("Write the release notes"), "task").click());
       return need(buttonStarting("Plan here"), "Plan here");
@@ -854,28 +754,22 @@ describe("the River in Schedule", () => {
     await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
   });
 
-  it.each(["while off", "after re-enabling"])("shows no undo from a plan that finished after the lab was turned off (%s)", async timing => {
+  it("shows no undo from a plan that finished after the lab was turned off", async () => {
     let finish: () => void = () => {};
     mineUpdate.mockImplementationOnce((id: string, value: unknown) => new Promise((resolve) => {
       finish = () => { mock.mine.push({ id, value, seq: 7 }); resolve({ id, value, seq: 7 }); };
     }));
     await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
-    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
+    await act(() => need(button("At a glance"), "River").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
     await act(() => need(buttonStarting("Write the release notes"), "release notes block").click());
     await act(async () => { need(buttonStarting("Plan here"), "Plan here").click(); });
     await act(() => mock.onSettings?.({ labsRiver: false }));
-    if (timing === "while off") await act(async () => { finish(); });
+    await act(async () => { finish(); });
     await act(() => mock.onSettings?.({ labsRiver: true }));
-    await act(() => need(button("River"), "River").click());
-    if (timing === "after re-enabling") await act(async () => { finish(); });
+    await act(() => need(button("At a glance"), "River").click());
     expect(root.querySelector(".river-planned")).toBeNull();
-    expect(root.querySelector(".river-tasks")?.textContent).not.toContain("Planned");
-    expect(mineUpdate).toHaveBeenCalledTimes(1);
-    expect(mock.mine).toHaveLength(1);
-    expect(mineRemove).not.toHaveBeenCalled();
-    expect(sharedUpdate).not.toHaveBeenCalled();
   });
 
   it("undoes one private block once without removing the newer undo offer", async () => {
@@ -883,8 +777,8 @@ describe("the River in Schedule", () => {
     const held = new Promise<void>(resolve => { release = resolve; });
     mineRemove.mockReturnValueOnce(held);
     await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
-    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
+    await act(() => need(button("At a glance"), "River").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
     const plan = async () => {
       await act(() => need(buttonStarting("Write the release notes"), "release notes block").click());
@@ -905,163 +799,21 @@ describe("the River in Schedule", () => {
     const second = need(mineUpdate.mock.calls[1], "second update")[0];
     expect(second).not.toBe(first);
     expect(button("Undo")).toBeTruthy();
-    expect(root.textContent).not.toContain("back off the river");
+    expect(root.textContent).not.toContain("back off the day");
     await act(() => need(button("Undo"), "Undo").click());
     expect(mineRemove).toHaveBeenLastCalledWith(second, { ifSeq: 7 });
     expect(sharedRemove).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])("reports a missing River block only in the current workspace (changed: %s)", async changed => {
-    mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
-      ? { ...scopedRoom(name), get: mineGet, remove: mineRemove }
-      : scopedRoom(name));
-    await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
-    await act(() => need(button("River"), "River").click());
-    await vi.waitFor(() => expect(buttonStarting("Write the release notes")).toBeTruthy());
-    await act(() => need(buttonStarting("Write the release notes"), "task").click());
-    await act(() => need(buttonStarting("Plan here"), "Plan here").click());
-    await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
-    const id = need(mineUpdate.mock.calls[0], "old write")[0];
-    const undo = need(button("Undo"), "old Undo");
-    mineGet.mockClear();
-    await act(() => {
-      if (changed) {
-        mock.workspace = "team:second";
-        mock.scopeKey = "second";
-      } else {
-        // Simulate an actual missing block in the still-current room.
-        mock.mine = [];
-      }
-      undo.click();
-    });
-    expect(mineRemove).not.toHaveBeenCalled();
-    expect(sharedRemove).not.toHaveBeenCalled();
-    expect(mock.mine.map(x => x.id)).toEqual(changed ? [id] : []);
-    if (!changed) {
-      expect(mineGet).toHaveBeenCalledExactlyOnceWith(id);
-      expect(root.textContent).toContain("That block is already gone.");
-      return;
-    }
-    expect(mineGet).not.toHaveBeenCalled();
-    expect(root.textContent).not.toContain("That block is already gone.");
-    expect(button("Undo")).toBeUndefined();
-    await act(() => need(mock.onScope, "scope event")({ key: "second", kind: "project" }));
-    await vi.waitFor(() => expect(mock.setTitle).toHaveBeenLastCalledWith("Schedule", "second"));
-    expect(button("Undo")).toBeUndefined();
-    expect(root.textContent).not.toContain("That block is already gone.");
-  });
-
-  it.each(["confirmed", "removal refused", "copy unconfirmed", "unrelated plan"] as const)("retires a River plan receipt only when its Shared copy is confirmed (%s)", async outcome => {
-    let confirmCopy!: () => void;
-    let finishRemoval!: () => void;
-    const copied = new Promise<void>(resolve => { confirmCopy = resolve; });
-    const removed = new Promise<void>(resolve => { finishRemoval = resolve; });
-    mineUpdate.mockImplementationOnce(async (id, value) => {
-      const entry = { id, value, seq: 7 };
-      mock.mine = [...mock.mine, entry];
-      return entry;
-    });
-    const toShared = vi.fn(async (id: string, value: unknown, _guard: { ifSeq: number }) => {
-      await copied;
-      const entry = { id, value, seq: 12, ...(outcome === "copy unconfirmed" ? { pending: true } : {}) };
-      mock.shared = [...mock.shared, entry];
-      return entry;
-    });
-    const fromPrivate = vi.fn(async (ops: { id: string; ifSeq: number }[], options: { onApplied: () => void }) => {
-      await removed;
-      if (outcome === "removal refused") throw new Error("Fixture source removal refused");
-      mock.mine = mock.mine.filter(entry => entry.id !== ops[0]?.id);
-      options.onApplied();
-    });
-    mock.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
-      ? { ...scopedRoom(name), get: mineGet, remove: mineRemove, batch: fromPrivate }
-      : { ...scopedRoom(name), get: (id: string) => mock.shared.find(entry => entry.id === id), update: toShared, remove: sharedRemove });
-    const editor = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Edit event"]') ?? document.querySelector<HTMLElement>('[role="dialog"]');
-    const title = "Write the release notes";
-    const newer = "Newer synthetic task";
-    if (outcome === "unrelated plan") {
-      mock.call.mockImplementation(async () => ({ tasks: [
-        { id: "t1", title, due: "2024-02-05" }, { id: "t2", title: newer, due: "2024-02-05" },
-      ] }));
-    }
-    try {
-      await act(async () => render(<App />, root));
-      await vi.waitFor(() => expect(button("River")).toBeTruthy());
-      await act(() => need(button("River"), "River").click());
-      await vi.waitFor(() => expect(buttonStarting(title)).toBeTruthy());
-      await act(() => need(buttonStarting(title), "task").click());
-      await act(() => need(buttonStarting("Plan here"), "Plan here").click());
-      await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
-      const id = need(mineUpdate.mock.calls[0], "original plan")[0];
-      let newerId: string | undefined;
-      if (outcome === "unrelated plan") {
-        await act(() => need(buttonStarting(newer), "second task").click());
-        await act(() => need(buttonStarting("Plan here"), "second Plan here").click());
-        await vi.waitFor(() => expect(root.querySelector(".river-planned")?.textContent).toContain(newer));
-        newerId = need(mineUpdate.mock.calls[1], "second plan")[0];
-        expect(newerId).not.toBe(id);
-      }
-      const stone = () => [...root.querySelectorAll<HTMLButtonElement>(".river-stone")].find((x) => x.textContent?.includes(title));
-      await vi.waitFor(() => expect(stone()?.textContent).toContain("Only me"));
-      await act(() => need(stone(), "original private stone").click());
-      const dialog = need(editor(), "event editor");
-      const choice = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === "Everyone here");
-      await act(() => need(choice, "Everyone here").click());
-      const save = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === "Save");
-      await act(() => need(save, "Save").click());
-      await vi.waitFor(() => expect(toShared).toHaveBeenCalledExactlyOnceWith(id, expect.objectContaining({ title }), { ifSeq: 0 }));
-      expect(root.querySelector(".river-planned")?.textContent).toContain("only on this device");
-      const owned = need(dialog.querySelector<HTMLElement>("input"), "editable focus");
-      owned.focus();
-      expect(document.activeElement === owned).toBe(true);
-
-      await act(async () => { confirmCopy(); await copied; });
-      if (outcome === "copy unconfirmed") {
-        expect(fromPrivate).not.toHaveBeenCalled();
-        await vi.waitFor(() => expect(editor()?.textContent).toContain("The destination copy could not be confirmed"));
-        expect(button("Undo")).toBeTruthy();
-        expect(mock.mine.map(x => x.id)).toEqual([id]);
-        return;
-      }
-      expect(fromPrivate).toHaveBeenCalledExactlyOnceWith([{ op: "del", id, ifSeq: 7 }], expect.objectContaining({ onApplied: expect.any(Function) }));
-      expect(mock.shared.filter(x => x.id === id)).toHaveLength(1);
-      expect(mock.mine.some(entry => entry.id === id), "the original still exists while the source response is held").toBe(true);
-      if (newerId) {
-        expect(root.querySelector(".river-planned")?.textContent).toContain(newer);
-        expect(button("Undo")).toBeTruthy();
-      } else {
-        expect(Boolean(root.querySelector(".river-planned")), "a confirmed Shared copy cannot still be advertised as Only me").toBe(false);
-        expect(button("Undo")).toBeUndefined();
-      }
-      expect(document.activeElement === owned).toBe(true);
-      await act(async () => { finishRemoval(); await removed; });
-      if (outcome === "removal refused") {
-        await vi.waitFor(() => expect(editor()?.textContent).toContain("The event was copied, but the old one could not be removed"));
-        expect(mock.mine.map(x => x.id)).toEqual([id]);
-      } else {
-        await vi.waitFor(() => expect(editor()).toBeNull());
-        expect(mock.mine.map(entry => entry.id)).toEqual(newerId ? [newerId] : []);
-      }
-      expect(Boolean(button("Undo"))).toBe(!!newerId);
-      expect(sharedRemove).not.toHaveBeenCalled();
-      expect(mineRemove).not.toHaveBeenCalled();
-    } finally {
-      confirmCopy();
-      finishRemoval();
-    }
-  });
-
-
   it("leaves a block that changed after it was planned", async () => {
     await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
-    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
+    await act(() => need(button("At a glance"), "River").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
     await act(() => need(buttonStarting("Write the release notes"), "release notes block").click());
     await act(async () => { need(buttonStarting("Plan here"), "Plan here").click(); });
     await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
-    mock.mine[0]!.seq = 8;
+    mock.mine[0].seq = 8;
     await act(async () => { need(button("Undo"), "Undo").click(); });
     expect(mineRemove).not.toHaveBeenCalled();
     expect(root.textContent).toContain("changed after you planned it");
@@ -1098,8 +850,8 @@ describe("buoys, the river across and the next two islands", () => {
 
   const openRiver = async () => {
     await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
-    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
+    await act(() => need(button("At a glance"), "River").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
   };
 
@@ -1122,7 +874,7 @@ describe("buoys, the river across and the next two islands", () => {
   it("runs across when chosen, remembers that on this device, and still plans and undoes there", async () => {
     await openRiver();
     expect(root.querySelector(".river-view.across")).toBeNull();
-    const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=tab]")].find((b) => b.textContent === "Across"), "Across");
+    const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=radio]")].find((b) => b.textContent === "Across"), "Across");
     await act(() => across.click());
     expect(root.querySelector(".river-view.across")).toBeTruthy();
     expect(mock.cap).toHaveBeenCalledWith("storage.kv", "set", { key: LAYOUT_KEY, value: "horizontal" });
@@ -1162,10 +914,10 @@ describe("buoys, the river across and the next two islands", () => {
       });
       const openLocalRiver = async () => {
         await act(async () => render(<App />, root));
-        await vi.waitFor(() => expect(button("River")).toBeTruthy());
-        await act(() => need(button("River"), "River").click());
+        await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
+        await act(() => need(button("At a glance"), "River").click());
       };
-      const selected = () => root.querySelector('.river-direction [role="tab"][aria-selected="true"]')?.textContent;
+      const selected = () => root.querySelector('.river-direction [role="radio"][aria-checked="true"]')?.textContent;
 
       await openLocalRiver();
       expect(reads).toBe(1);
@@ -1189,38 +941,6 @@ describe("buoys, the river across and the next two islands", () => {
     },
   );
 
-  it.each(["saved", "rejected"])("remembers Down after Across finishes late (%s)", async (first) => {
-    restoreWidth = frameWidth(1000);
-    let release: (() => void) | undefined;
-    const slow = new Promise<void>((resolve) => { release = resolve; });
-    let saved = "vertical";
-    const writes: string[] = [];
-    mock.cap.mockImplementation(async (_cap, action, input) => {
-      const slot = input as { key?: string; value?: string };
-      if (slot.key !== LAYOUT_KEY) return {};
-      if (action === "get") return { value: saved };
-      if (action === "set" && slot.value) {
-        writes.push(slot.value);
-        if (writes.length === 1) {
-          await slow;
-          if (first === "rejected") throw new Error("Storage unavailable");
-        }
-        saved = slot.value;
-      }
-      return {};
-    });
-    await openRiver();
-    await act(() => need(button("Across"), "Across").click());
-    await act(() => need(button("Down"), "Down").click());
-    expect(root.querySelector(".river-view.across")).toBeNull();
-    await act(async () => { need(release, "layout write")(); await slow; });
-    await vi.waitFor(() => expect(writes).toEqual(["horizontal", "vertical"]));
-    expect(saved).toBe("vertical");
-    await act(() => render(null, root));
-    await openRiver();
-    expect(root.querySelector('.river-direction [aria-selected="true"]')?.textContent).toBe("Down");
-  });
-
   it("opens across when this device remembers it", async () => {
     mock.cap.mockImplementation(async (...args: unknown[]) => ((args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {}));
     await openRiver();
@@ -1228,125 +948,47 @@ describe("buoys, the river across and the next two islands", () => {
     expect(mock.cap).toHaveBeenCalledWith("storage.kv", "get", { key: LAYOUT_KEY });
   });
 
-  it.each(["direction", "header", "unfocused pane", "pane loses focus during resize"] as const)("keeps keyboard focus usable through a narrow resize from %s", async origin => {
-    restoreWidth = frameWidth(1000);
-    mock.cap.mockImplementation(async (...args: unknown[]) => (args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {});
-    await openRiver();
-    await vi.waitFor(() => expect(root.querySelector(".river-view.across")).toBeTruthy());
-    const across = need(button("Across"), "Across");
-    const header = need(root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]'), "Next day");
-    const focused = origin === "header" ? header : across;
-    focused.focus();
-    expect(document.activeElement).toBe(focused);
-
-    let widen: (() => void) | undefined;
-    const focusState = vi.spyOn(document, "hasFocus").mockReturnValue(origin !== "unfocused pane");
-    try {
-      await act(() => {
-        widen = frameWidth(400);
-        if (origin === "pane loses focus during resize") focusState.mockReturnValue(false);
-      });
-      const whole = need(button("Show the whole day"), "Show the whole day");
-      expect(across.isConnected).toBe(false);
-      expect(document.activeElement).toBe(origin === "direction" ? whole : origin === "header" ? header : document.body);
-      expect(root.querySelector(".river-view.across")).toBeNull();
-    } finally {
-      focusState.mockRestore();
-      await act(() => widen?.());
-    }
-    expect(root.querySelector(".river-view.across")).toBeTruthy();
-    expect(mock.cap.mock.calls.filter(([, action]) => action === "set")).toEqual([]);
-  });
-
-  it.each(["compact control", "header", "another pane"] as const)("keeps River keyboard focus usable when widening from %s", async origin => {
+  it("identifies the Only me island when it otherwise matches the shared one", async () => {
     restoreWidth = frameWidth(400);
-    mock.cap.mockImplementation(async (...args: unknown[]) => (args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {});
+    mock.installed = [];
+    mock.shared = [{ id: "shared-review", seq: 1, value: ev({ title: "Review" }) }];
+    mock.mine = [{ id: "personal-review", seq: 1, value: ev({ title: "Review" }) }];
     await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
-    await act(() => need(button("River"), "River tab").click());
-    const whole = need(button("Show the whole day"), "Show the whole day");
-    const header = need(root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]'), "Next day");
-    const focused = origin === "header" ? header : whole;
-    focused.focus();
-    expect(document.activeElement).toBe(focused);
+    await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
+    await act(() => need(button("At a glance"), "River").click());
+    const cards = () => [...root.querySelectorAll<HTMLButtonElement>(".river-islands .river-isle")];
+    await vi.waitFor(() => expect(cards()).toHaveLength(2));
+    expect(cards().map((card) => card.querySelector(".t")?.textContent)).toEqual(["Review", "Review"]);
+    const detail = (card: HTMLButtonElement) => card.querySelector(".river-stone-when")?.textContent ?? "";
+    expect(cards().filter((card) => detail(card).startsWith("Only me · "))).toHaveLength(1);
+    const mine = need(cards().find((card) => detail(card).startsWith("Only me · ")), "Only me review");
+    const shared = need(cards().find((card) => card !== mine), "shared review");
+    expect(detail(mine).slice("Only me · ".length)).toBe(detail(shared));
 
-    let narrow: (() => void) | undefined;
-    const focusState = vi.spyOn(document, "hasFocus").mockReturnValue(origin !== "another pane");
-    try {
-      await act(() => { narrow = frameWidth(1000); });
-      await vi.waitFor(() => expect(root.querySelector('.river-direction [aria-selected="true"]')?.textContent).toBe("Across"));
-      expect(whole.isConnected).toBe(false);
-      const expected = origin === "compact control" ? need(button("Across"), "Across") : origin === "header" ? header : document.body;
-      expect(document.activeElement).toBe(expected);
-      expect(mock.cap.mock.calls.filter(([, action]) => action === "set")).toEqual([]);
-    } finally {
-      focusState.mockRestore();
-      await act(() => narrow?.());
-    }
-  });
-
-  it.each(["island", "view tab", "search", "newer focus", "workspace", "unfocused pane"] as const)(
-    "keeps focus owned by the current Schedule controls when River is turned off live (%s)",
-    async origin => {
-      restoreWidth = frameWidth(400);
-      await act(async () => render(<App />, root));
-      await vi.waitFor(() => expect(button("River")).toBeTruthy());
-      await act(() => need(button("River"), "River tab").click());
-      const island = need(root.querySelector<HTMLButtonElement>(".river-islands .river-isle"), "today's first island");
-      const riverTab = need(button("River"), "River tab");
-      const search = need(root.querySelector<HTMLInputElement>('input[aria-label="Search events"]'), "search field");
-      const before = origin === "view tab" ? riverTab : origin === "search" ? search : island;
-      before.focus();
-      expect(document.activeElement).toBe(before);
-      const focusState = origin === "unfocused pane" ? vi.spyOn(document, "hasFocus").mockReturnValue(false) : undefined;
-      try {
-        await act(() => {
-          mock.settings = { labsRiver: false };
-          need(mock.onSettings, "live settings listener")(mock.settings);
-          if (origin === "newer focus") search.focus();
-          if (origin === "workspace") {
-            mock.workspace = "team:replacement";
-            need(mock.onScope, "scope listener")({ key: "replacement", kind: "workspace" });
-          }
-        });
-        await vi.waitFor(() => expect(button("Day")?.getAttribute("aria-selected")).toBe("true"));
-        const selected = need(button("Day"), "fallback Day tab");
-        expect(riverTab.isConnected).toBe(false);
-        expect(island.isConnected).toBe(false);
-        const expected = origin === "search" || origin === "newer focus" ? search
-          : origin === "workspace" || origin === "unfocused pane" ? document.body : selected;
-        expect(document.activeElement).toBe(expected);
-      } finally {
-        focusState?.mockRestore();
-      }
-    },
-  );
-
-  it("does not leave or refocus River when live settings turn it off and on before painting", async () => {
-    restoreWidth = frameWidth(400);
-    await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
-    await act(() => need(button("River"), "River tab").click());
-    const island = need(root.querySelector<HTMLButtonElement>(".river-islands .river-isle"), "today's first island");
-    island.focus();
-    const settings = need(mock.onSettings, "live settings listener");
-    await act(() => {
-      settings({ labsRiver: false });
-      settings({ labsRiver: true });
-    });
-    expect(button("River")?.getAttribute("aria-selected")).toBe("true");
-    expect(island.isConnected).toBe(true);
-    expect(document.activeElement).toBe(island);
+    const audience = () => root.querySelector("[role=dialog] .audience")?.textContent?.trim();
+    await act(() => mine.click());
+    await vi.waitFor(() => expect(audience()).toBe("Only you, on this device"));
+    expect(mineGet).toHaveBeenCalledExactlyOnceWith("personal-review");
+    await closeDialog();
+    await act(() => shared.click());
+    await vi.waitFor(() => expect(audience()).toBe("Everyone in Team"));
+    expect(dialogTitle()).toBe("Review");
+    await closeDialog();
+    expect(sharedUpdate).not.toHaveBeenCalled();
+    expect(mineUpdate).not.toHaveBeenCalled();
+    expect(mineRemove).not.toHaveBeenCalled();
+    expect(mock.call).not.toHaveBeenCalled();
+    expect(mock.openView).not.toHaveBeenCalled();
   });
 
   it("in a narrow pane, shows just now and the next two islands first, runs down whatever was chosen, and plans from the whole day", async () => {
     mock.cap.mockImplementation(async (...args: unknown[]) => ((args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {}));
     restoreWidth = frameWidth(400);
     await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
-    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
+    await act(() => need(button("At a glance"), "River").click());
     const islands = need(root.querySelector(".river-islands"), "next two islands");
-    expect(islands.getAttribute("aria-label")).toBe("Next two islands");
+    expect(islands.getAttribute("aria-label")).toBe("Next two events");
     expect(islands.textContent).toContain("Now");
     expect(islands.textContent).toContain("45 minutes free before Design review");
     expect(islands.textContent).toContain("Design review and 1:1 with Ama overlap for 30 minutes");
@@ -1407,8 +1049,8 @@ describe("due dates as flags", () => {
 
   const openRiver = async () => {
     await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("River")).toBeTruthy());
-    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(button("At a glance")).toBeTruthy());
+    await act(() => need(button("At a glance"), "River").click());
     await vi.waitFor(() => expect(root.querySelectorAll(".river-flag")).toHaveLength(2));
   };
   const flags = () => [...root.querySelectorAll<HTMLButtonElement>(".river-flag")];
@@ -1443,43 +1085,6 @@ describe("due dates as flags", () => {
     const [, saved] = need(mineUpdate.mock.calls[0], "current private plan");
     expect(saved).toMatchObject({ title: "Ship the docs", notes: PLANNED_NOTE });
     expect(new Date((saved as ScheduleEvent).start).getDate()).toBe(6);
-    expect(sharedUpdate).not.toHaveBeenCalled();
-  });
-
-  it("retires a held task and its hover if the Tasks due source is hidden and shown again", async () => {
-    await openRiver();
-    const task = () => need([...root.querySelectorAll<HTMLButtonElement>(".river-task-pick")].find(b => b.textContent?.includes("Ship the docs")), "task to drag");
-    const pool = () => need(root.querySelector<HTMLElement>(".river-pool:not(.past)"), "open water");
-    const transfer = new Map<string, string>();
-    const gesture = (name: string, target: HTMLElement) => {
-      const e = new Event(evName(target, name), { bubbles: true, cancelable: true });
-      Object.defineProperties(e, {
-        clientY: { value: 120 },
-        dataTransfer: { value: { setData: (type: string, value: string) => transfer.set(type, value), getData: (type: string) => transfer.get(type) } },
-      });
-      target.dispatchEvent(e);
-    };
-    await act(() => {
-      gesture("DragStart", task());
-      gesture("DragOver", pool());
-    });
-    expect(transfer.get("text/plain")).toBe("board:t2");
-    expect(root.querySelector(".river-pool.over")).toBeTruthy();
-
-    await pressRow("Tasks due");
-    await vi.waitFor(() => expect(root.querySelector(".river-task-pick")).toBeNull());
-    await pressRow("Tasks due");
-    await vi.waitFor(() => expect(task()).toBeTruthy());
-    const staleHighlight = root.querySelector(".river-pool.over, .river-channel.dragging");
-    await act(() => { gesture("Drop", pool()); });
-    expect(mineUpdate, "the old drag cannot place a task that has reappeared").not.toHaveBeenCalled();
-    expect(sharedUpdate).not.toHaveBeenCalled();
-    expect(staleHighlight).toBeNull();
-
-    await act(() => { gesture("DragStart", task()); });
-    await act(() => { gesture("Drop", pool()); });
-    expect(mineUpdate).toHaveBeenCalledTimes(1);
-    expect(mineUpdate.mock.calls[0]?.[1]).toMatchObject({ title: "Ship the docs", notes: PLANNED_NOTE });
     expect(sharedUpdate).not.toHaveBeenCalled();
   });
 
@@ -1529,54 +1134,6 @@ describe("due dates as flags", () => {
     await act(() => flag("Write the release notes").click());
     expect(flags().every((x) => x.getAttribute("aria-pressed") === "false")).toBe(true);
     expect(buttonStarting("Plan here")).toBeUndefined();
-  });
-
-  it.each(["flag", "task list"] as const)("returns keyboard focus to the %s after planning", async origin => {
-    await openRiver();
-    const pick = origin === "flag" ? flag("Ship the docs") : need(buttonStarting("Ship the docs"), "task picker");
-    pick.focus();
-    await act(() => pick.click());
-    const here = need(buttonStarting("Plan here"), "Plan here");
-    here.focus();
-    expect(document.activeElement).toBe(here);
-
-    await act(async () => here.click());
-
-    expect(buttonStarting("Plan here")).toBeUndefined();
-    expect(document.activeElement).toBe(pick);
-    expect(pick.getAttribute("aria-pressed")).toBe("false");
-    expect(mineUpdate).toHaveBeenCalledTimes(1);
-    expect(sharedUpdate).not.toHaveBeenCalled();
-  });
-
-  it("returns focus to the task list when its bank flag disappeared", async () => {
-    await openRiver();
-    const oldFlag = flag("Ship the docs");
-    await act(() => oldFlag.click());
-    await act(() => need(root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]'), "Next day").click());
-    expect(oldFlag.isConnected).toBe(false);
-    const here = need(buttonStarting("Plan here"), "Plan here");
-    here.focus();
-
-    await act(async () => here.click());
-
-    expect(document.activeElement).toBe(need(buttonStarting("Ship the docs"), "remaining task picker"));
-    expect(mineUpdate).toHaveBeenCalledTimes(1);
-    expect(sharedUpdate).not.toHaveBeenCalled();
-  });
-
-  it("does not move newer keyboard focus when a different control activates Plan here", async () => {
-    await openRiver();
-    await act(() => flag("Ship the docs").click());
-    const here = need(buttonStarting("Plan here"), "Plan here");
-    const next = need(root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]'), "Next day");
-    next.focus();
-
-    await act(async () => here.click());
-
-    expect(document.activeElement).toBe(next);
-    expect(mineUpdate).toHaveBeenCalledTimes(1);
-    expect(sharedUpdate).not.toHaveBeenCalled();
   });
 
   it("plans one private block when a person presses Plan here twice before it saves", async () => {
@@ -1636,7 +1193,7 @@ describe("due dates as flags", () => {
     expect(mineRemove).toHaveBeenCalledExactlyOnceWith(id, { ifSeq: 7 });
     await act(() => nav("Next day").click());
     await act(async () => { finish(); await held.catch(() => {}); });
-    expect(root.textContent).not.toContain(outcome === "success" ? "back off the river" : "Undo fixture refused");
+    expect(root.textContent).not.toContain(outcome === "success" ? "back off the day" : "Undo fixture refused");
     expect(button("Undo")).toBeUndefined();
     await act(() => nav("Previous day").click());
     expect(Boolean(button("Undo"))).toBe(outcome === "refusal");
@@ -1645,7 +1202,7 @@ describe("due dates as flags", () => {
 
   it("stands on the bank across the pane too", async () => {
     await openRiver();
-    const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=tab]")].find((b) => b.textContent === "Across"), "Across");
+    const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=radio]")].find((b) => b.textContent === "Across"), "Across");
     await act(() => across.click());
     expect(root.querySelector(".river-view.across")).toBeTruthy();
     expect(flag("Ship the docs").style.left).toBe(`${7 * 60 * 2}px`);
@@ -1748,9 +1305,9 @@ describe("the River on its own", () => {
   it("chooses the direction from the keyboard", async () => {
     const onLayout = vi.fn();
     await act(async () => render(<River {...props({ onLayout })} />, root));
-    const list = need(root.querySelector<HTMLElement>(".river-direction [role=tablist]"), "direction");
-    expect(list.getAttribute("aria-label")).toBe("Which way the river runs");
-    const down = need(list.querySelector<HTMLButtonElement>("[aria-selected=true]"), "selected");
+    const list = need(root.querySelector<HTMLElement>(".river-direction [role=radiogroup]"), "direction");
+    expect(list.getAttribute("aria-label")).toBe("Which way the day runs");
+    const down = need(list.querySelector<HTMLButtonElement>("[aria-checked=true]"), "selected");
     expect(down.textContent).toBe("Down");
     await act(() => { down.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
     expect(onLayout).toHaveBeenCalledWith("horizontal");

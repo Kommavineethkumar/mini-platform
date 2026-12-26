@@ -63,7 +63,8 @@ export function Stepper({ steps, current, labels = true, label = "Progress", ori
     return () => ro.disconnect();
   }, [names, current, labels, vertical]);
   return (
-    <ol ref={ref} class="stepper" aria-label={label} data-labels={labels ? "true" : "false"} data-orientation={vertical ? "vertical" : undefined}>
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+    <ol role="list" ref={ref} class="stepper" aria-label={label} data-labels={labels ? "true" : "false"} data-orientation={vertical ? "vertical" : undefined}>
       {steps.map((s, i) => {
         const def = typeof s === "string" ? { label: s } : s;
         const state = stepState(i, current);

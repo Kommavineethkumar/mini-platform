@@ -37,6 +37,7 @@ vi.mock("@mini/sdk", async (actual) => {
 });
 import type { MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
+import { cardOf, editCard } from "../src/cards";
 import { readRoom, type CanvasRoom } from "../src/collab";
 import {
   APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, focusKey, taskKey,
@@ -257,6 +258,24 @@ describe("the live board in the app", () => {
     expect(asha.entry()?.frame[0]).toBe(fresh.frame);
     expect(asha.board.entries().filter(row => row.value.kind === "frame")).toHaveLength(1);
     expect(asha.text(teammateShape)).toBe("Teammate's own work");
+  });
+  it("reads only the teammate's change as an edit when their change cut the Agent's drawing short", { timeout: 30_000 }, async () => {
+    const card = (id: string, title: string, note: string) => ({ id, kind: "part", title, note });
+    const picture = (note: string) => ({ board: { goal: "Move the orders", picture: { parts: ["one", "two", "three", "four"].map((id) => card(id, `Part ${id}`, note)), links: [] } } }) as Partial<LiveBoardDoc>;
+    expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc(picture("First")) })).applied).toBe(true);
+    const asha = await hers();
+    const id = asha.entry()?.extra?.["k:four"]?.[0] as ShapeId, was = asha.board.get(id)?.value as BoxShape;
+    // Asha's change is on the board before the Agent's Canvas has heard of it, so only that card is refused.
+    net.hold("usr_me");
+    await act(async () => { await asha.board.update(id, { ...was, ...editCard(was, { title: "Part four, for Asha" }) } as never); });
+    expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc(picture("Second")) })).applied).toBe(false);
+    await act(async () => { net.release("usr_me"); });
+    await tick(QUIET_MS + 400);
+    expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc(picture("Second")) })).applied).toBe(true);
+    await tick(QUIET_MS + 400);
+    expect(sent().flatMap((c) => c.edits).map((e) => [e.card, e.field, e.after])).toEqual([["four", "title", "Part four, for Asha"]]);
+    const notes = asha.board.entries().flatMap((e) => { const c = cardOf(e.value); return c?.as === "part" ? [[c.id, c.note]] : []; }).sort();
+    expect(notes).toEqual([["four", "First"], ["one", "Second"], ["three", "Second"], ["two", "Second"]]);
   });
   it("does not draw an Agent update onto the copy opened while the team's board caught up", async () => {
     expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc() })).applied).toBe(true);

@@ -4,13 +4,18 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { must } from "../testSupport";
 
-beforeAll(() => {
+beforeAll(async () => {
   const mem = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
   vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
   vi.stubGlobal("window", { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } });
   vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {}, setAttribute() {}, removeAttribute() {}, getAttribute: () => null }, addEventListener() {}, visibilityState: "visible" });
-});
+  // The first load of the shell's modules is slow on a busy computer. It happens here, once, so that it does not count
+  // against the first test's five seconds.
+  await import("./store");
+  await import("./frames");
+  await import("../frame/bridge");
+}, 60_000);
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", text: async () => "{}" })); });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -42,6 +47,19 @@ async function setup(names: string[], extra: never[] = []) {
 }
 
 describe("frame lifecycle", () => {
+  it("keeps a layout changed just before Mini quits, without its usual moment's wait", async () => {
+    const { s, f } = await setup(["a.one"]);
+    s.flushSave(); // whatever the tests before left waiting
+    const puts: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: { method?: string; body?: string }) => { if (init?.method === "PUT") puts.push(`${url} ${init.body}`); return { ok: true, status: 200, statusText: "OK", text: async () => "{}" }; });
+    s.contexts.value = { active: { account: null, org: null, workspace: "local:ws_q", project: null }, local: [{ id: "local:ws_q", name: "Mine" }], accounts: [] } as never;
+    s.openView({ appId: "a.one" });
+    void f.quitPrep();
+    await vi.advanceTimersByTimeAsync(300); // what the desktop waits before it closes the windows
+    expect(puts.filter((p) => p.includes("/api/v1/layout") && p.includes("a.one"))).toHaveLength(1);
+    s.contexts.value = null as never;
+  });
+
   it("replacing a view parks its frame and opening it again re-uses the same item (no new iframe)", async () => {
     const { s, f } = await setup(["a.one", "a.two"]);
     const one = must(s.openView({ appId: "a.one" }));
@@ -58,6 +76,7 @@ describe("frame lifecycle", () => {
     const { s, f } = await setup(["a.one", "a.two"]);
     const one = must(s.openView({ appId: "a.one" }));
     const two = must(s.openView({ appId: "a.two", placement: "beside" }));
+    s.focusView(one);
     s.setMode(1);
     expect(f.parked.value.map((p) => p.item.id)).toEqual([two]);
     expect(s.openView({ appId: "a.two", placement: "beside" })).toBe(two);
@@ -74,6 +93,25 @@ describe("frame lifecycle", () => {
     s.closeView(one);
     expect(f.parked.value).toEqual([]);
     expect(f.mountedFrames.value.has(one)).toBe(false);
+  });
+
+  it("closing a view that has a shared room open hides it, tells it to save and then drops it", async () => {
+    const { s, f, frame, posted } = await setup(["a.one", "a.two"]);
+    const { recordCollabStatus, resetCollab } = await import("./collabScope");
+    const one = must(s.openView({ appId: "a.one" }));
+    frame(one, "a.one");
+    s.openView({ appId: "a.two", placement: "beside" });
+    recordCollabStatus(one, { room: "main", status: "live", readOnly: false, peers: [] });
+    s.closeView(one);
+    expect(s.layout.value.items.map((i) => i.id)).not.toContain(one);
+    expect(f.discarding.value.has(one)).toBe(true);
+    expect(posted.get(one)).toContainEqual({ mini: 1, type: "lifecycle", state: "discarding" });
+    // Opened again meanwhile, it is a new page: the closed one is not handed out.
+    expect(s.openView({ appId: "a.one", placement: "beside" })).not.toBe(one);
+    vi.advanceTimersByTime(300);
+    expect(f.mountedFrames.value.has(one)).toBe(false);
+    expect(f.discarding.value.has(one)).toBe(false);
+    resetCollab();
   });
 
   it("re-using a parked frame with new params hands them over as view.params", async () => {
@@ -104,6 +142,70 @@ describe("frame lifecycle", () => {
     expect(s.openView({ appId: "b.1" })).not.toBe(ids[0]);
     vi.advanceTimersByTime(300);
     expect(f.mountedFrames.value.has(must(ids[0]))).toBe(false);
+  });
+
+  describe("a view whose latest changes are not saved", () => {
+    const open = async () => {
+      const t = await setup(["u.1", "u.2", "u.3"]);
+      t.s.toasts.value = [];
+      const id = must(t.s.openView({ appId: "u.1" }));
+      t.frame(id, "u.1");
+      return { ...t, id };
+    };
+    it("is not let go to save memory, and is again once they are saved", async () => {
+      const { s, f, id } = await open();
+      f.keepAliveLimit.value = 0;
+      f.markUnsaved(id, true);
+      s.openView({ appId: "u.2" });
+      vi.advanceTimersByTime(1000);
+      expect(f.parked.value.map((p) => p.item.id)).toEqual([id]);
+      f.markUnsaved(id, false);
+      vi.advanceTimersByTime(1000);
+      expect(f.parked.value).toEqual([]);
+    });
+    it("stays when the last save, on the way out, is the one that fails", async () => {
+      const { s, f, id } = await open();
+      f.keepAliveLimit.value = 0;
+      s.openView({ appId: "u.2" });
+      expect(f.discarding.value.has(id)).toBe(true);
+      f.markUnsaved(id, true);
+      vi.advanceTimersByTime(1000);
+      expect(f.parked.value.map((p) => p.item.id)).toEqual([id]);
+      expect(s.openView({ appId: "u.1" })).toBe(id);
+      f.markUnsaved(id, false);
+    });
+    it("closed once it hides and says why; it goes by itself once saved", async () => {
+      const { s, f, id } = await open();
+      f.markUnsaved(id, true);
+      s.closeView(id);
+      expect(f.parked.value.map((p) => p.item.id)).toEqual([id]);
+      expect(s.toasts.value.at(-1)).toMatchObject({ text: "u.1 is still open, because your latest changes in it aren't saved.", action: "Open" });
+      s.toasts.value.at(-1)?.onAction?.();
+      expect(s.layout.value.items.map((i) => i.id)).toEqual([id]);
+      f.markUnsaved(id, false);
+      f.markUnsaved(id, true);
+      s.closeView(id);
+      f.markUnsaved(id, false);
+      vi.advanceTimersByTime(1000);
+      expect(f.parked.value).toEqual([]);
+    });
+    it("closed again out of sight, or with Close anyway, it closes", async () => {
+      const { s, f, id } = await open();
+      f.markUnsaved(id, true);
+      s.closeView(id);
+      s.openView({ appId: "u.1" });
+      s.closeView(id); // back on screen in between: said again
+      expect(f.parked.value.map((p) => p.item.id)).toEqual([id]);
+      f.closeParked("u.1");
+      expect(f.parked.value).toEqual([]);
+      f.markUnsaved(id, false);
+      const next = must(s.openView({ appId: "u.3" }));
+      f.markUnsaved(next, true);
+      s.closeView(next);
+      s.toasts.value.at(-1)?.second?.run();
+      expect(f.parked.value).toEqual([]);
+      f.markUnsaved(next, false);
+    });
   });
 
   it("never discards a keepAlive view", async () => {

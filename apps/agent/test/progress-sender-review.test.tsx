@@ -60,6 +60,61 @@ it("requires a recipient review for a replacement progress snapshot before sendi
   }
 });
 
+it.each(["focused review", "outside focus", "changed project", "pointer"] as const)(
+  "keeps focus safe when checking a progress recipient: %s", async scenario => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const outside = document.body.appendChild(document.createElement("button"));
+    outside.textContent = "Outside control";
+    const recipient = { userId: "teammate", name: "Fixture recipient", email: "teammate@example.test", role: "member" };
+    const snapshot = { status: "waiting-for-review", observedAt: 1 } as const;
+    let switchProject!: () => void, release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const reviewProgressRecipient = vi.fn(() => held), sendAgentProgress = vi.fn();
+    const c = { canPreviewTaskGraphProgress: () => true, mini: { on: (_name: string, listener: () => void) => { switchProject = listener; return () => {}; } },
+      hasPendingAgentProgressSend: async () => false, progressRecipients: async () => [recipient],
+      reviewProgressRecipient, sendAgentProgress } as unknown as Controller;
+    const button = (label: string) => vi.waitFor(() => {
+      const b = [...root.querySelectorAll("button")].find(el => el.textContent === label);
+      if (!b || b.disabled) throw new Error(`Missing or disabled ${label}`);
+      return b;
+    });
+    try {
+      await act(() => render(<GraphProgressSenderReview c={c} snapshot={snapshot} />, root));
+      await act(async () => (await button("Choose progress recipient")).click());
+      const select = root.querySelector("select");
+      await act(() => {
+        if (!select) throw new Error("Missing progress recipient");
+        select.value = recipient.userId;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const trigger = await button("Review recipient");
+      trigger.focus();
+      await act(() => {
+        if (scenario === "pointer") trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+        else trigger.click();
+      });
+      expect(reviewProgressRecipient).toHaveBeenCalledExactlyOnceWith(snapshot, recipient);
+      if (scenario === "outside focus" || scenario === "changed project") outside.focus();
+      if (scenario === "changed project") await act(() => switchProject());
+      await act(async () => { release(); await held; });
+      const summary = root.querySelector('section[aria-label="Reviewed progress recipient"] > p');
+      if (scenario === "focused review") {
+        expect(summary?.textContent).toContain(recipient.email);
+        expect(document.activeElement).toBe(summary);
+        expect(document.activeElement).not.toBe(await button("Send progress checkpoint"));
+      } else if (scenario === "pointer") {
+        expect(summary).not.toBeNull();
+        expect(document.activeElement).not.toBe(summary);
+      } else {
+        if (scenario === "changed project") expect(summary).toBeNull();
+        else expect(summary).not.toBeNull();
+        expect(document.activeElement).toBe(outside);
+      }
+      expect(sendAgentProgress).not.toHaveBeenCalled();
+    } finally { release(); await act(() => render(null, root)); root.remove(); outside.remove(); }
+  },
+);
+
 it.each(["receipt", "ended"] as const)("names the exact pending progress check: %s", async kind => {
   const root = document.createElement("div");
   let finish!: () => void;

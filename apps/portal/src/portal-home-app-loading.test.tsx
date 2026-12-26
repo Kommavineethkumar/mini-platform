@@ -25,6 +25,8 @@ vi.mock("./sections/AccessNotices", () => ({ AccessNotices: () => null }));
 vi.mock("./sections/FederationSettings", () => ({ OutsideMail: () => null }));
 vi.mock("./sections/Floor", () => ({ FloorOnHome: () => null }));
 vi.mock("./sections/PolicyRead", () => ({ usePolicyReadSwitch: () => false }));
+// It reads the tasks of the whole organisation; this file is about the read of the member's own.
+vi.mock("./sections/GaveOut", () => ({ GaveOut: () => null }));
 
 const root = document.createElement("div");
 const workspace = (id: string, name: string) => ({ id, name, role: "member", projects: [] as never[] });
@@ -171,7 +173,8 @@ it.each([false, true])("keeps the member catalog visible while a deliberate retr
     expect(catalog()?.querySelector('[role="status"]')?.textContent).toBe("Checking the catalog…");
     expect(fx.catalog.mock.calls).toEqual([[{ org: "fixture-org", workspace: "studio" }], [{ org: "fixture-org", workspace: "studio" }]]);
     await act(async () => { finish(populated ? [{ packageId: "app", name: "Studio App", version: "2.0.0" }] : []); await held; });
-    if (populated) await vi.waitFor(() => expect(catalog()?.textContent).toContain("Studio Appv2.0.0"));
+    if (populated) await vi.waitFor(() => expect(catalog()?.textContent).toContain("Studio App"));
+    if (populated) expect(catalog()?.querySelector('[title="Studio App, version 2.0.0"]')).not.toBeNull();
     else await vi.waitFor(() => expect(catalog()).toBeUndefined());
     expect(fx.go).not.toHaveBeenCalled();
   } finally { finish([]); }
@@ -210,21 +213,19 @@ it("does not say the member has no assignments while refreshing an old empty res
   const work = () => [...root.querySelectorAll("section")].find(el => el.querySelector("h3")?.textContent === "Your work");
   try {
     await paint();
-    await vi.waitFor(() => expect(work()?.textContent).toContain("Nothing is assigned to you"));
+    // Nothing assigned: no heading over an empty list.
+    await vi.waitFor(() => expect(work()).toBeUndefined());
     await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
     await vi.waitFor(() => expect(fx.tasks).toHaveBeenCalledTimes(2));
-    expect(work()?.textContent, "A pending assignment check must not show confirmed zero").not.toContain("Nothing is assigned to you");
-    expect(work()?.textContent).not.toContain("0 open");
-    expect(work()?.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    // Checking again says nothing until there is something to say, so the page does not jump.
+    expect(work()).toBeUndefined();
     await act(() => fail(new Error("Fixture could not confirm assignments")));
     await vi.waitFor(() => expect(work()?.textContent).toContain("Fixture could not confirm assignments"));
-    expect(work()?.textContent).not.toContain("Nothing is assigned to you");
     expect(work()?.textContent).not.toContain("0 open");
     const retry = [...(work()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Try again");
     expect(retry).toBeDefined();
     await act(() => retry?.click());
-    await vi.waitFor(() => expect(work()?.textContent).toContain("Nothing is assigned to you"));
-    expect(work()?.textContent).toContain("0 open");
+    await vi.waitFor(() => expect(work()).toBeUndefined());
     expect(fx.tasks.mock.calls).toEqual(Array.from({ length: 3 }, () => ["fixture-org", { assignee: "me" }]));
     expect(fx.go).not.toHaveBeenCalled();
   } finally { fail(new Error("Finished fixture")); }

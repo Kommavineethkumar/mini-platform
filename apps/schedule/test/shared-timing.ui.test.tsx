@@ -57,7 +57,7 @@ async function setup(span?: Span & { repeat?: ScheduleEvent["repeat"] }, queueFi
   let flush = async () => {};
   if (queueFirst) net.driver = ctx => {
     const real = transport(ctx);
-    if (ctx.scope.self?.id !== "a") return real;
+    if (ctx.scope.self?.id !== "a" || ctx.room !== SCHEDULE_ROOM) return real;
     let listener: ((event: CollabDriverEvent) => void) | undefined;
     let queued: Parameters<CollabDriver["send"]>[0] | undefined;
     flush = async () => {
@@ -307,7 +307,10 @@ it("keeps exactly one cancelled occurrence absent when a viewer reopens their sy
   expect(agendaTimes()).toEqual([when(next)]);
   await act(() => must(root.querySelector<HTMLButtonElement>(".agenda .row-open"), "element").click());
   expect(occurrenceTimes()).toEqual([new Date(next.start).toISOString(), new Date(next.end).toISOString()]);
-  expect(root.querySelector<HTMLTextAreaElement>(".event-form textarea")?.value).toBe(original.notes);
+  const notes = root.querySelector<HTMLElement>(".event-form .shared-agenda-notes");
+  expect(notes?.textContent).toBe(original.notes);
+  expect(notes?.isContentEditable).toBe(false);
+  expect(root.querySelector(".event-form textarea")).toBeNull();
   expect(maybeButton("Save")).toBeUndefined();
   expect(maybeButton("Delete")).toBeUndefined();
   expect(viewerSends()).toEqual([]);
@@ -825,6 +828,17 @@ it("does not compare a genuinely pending or refused Schedule time write", async 
   expect(source().get("first")?.value.start).toBe(original.start);
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
   expect(draft().value).toBe("A’s unsent agenda");
+});
+
+it("says so when a change made offline is refused because a teammate changed the event first", async () => {
+  const { net, peer, source, original, saved, flush } = await setup(undefined, true);
+  await act(() => { net.status("offline"); button("Save").click(); });
+  await vi.waitFor(() => expect(source().get("first")?.pending).toBe(true));
+  await act(() => net.status("live"));
+  await act(async () => { await peer.update("first", { ...original, title: "Moved by B" }, { ifSeq: saved.seq }); });
+  await act(async () => { await flush(); });
+  expect(source().get("first")?.value.title).toBe("Moved by B");
+  expect(root.textContent).toContain(`A change you made offline could not be saved: someone changed it first. It said “${original.title}”.`);
 });
 
 it.each(["match", "different value", "room replacement", "role changes and returns", "removed and recreated", "conflicting recreation under the pending overlay"] as const)

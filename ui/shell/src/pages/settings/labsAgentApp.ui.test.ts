@@ -8,6 +8,7 @@ import { api, type ShellApp } from "../../api/client";
 import { AGENT_APP, LABS, type Lab } from "../../state/labs";
 import { apps, boot } from "../../state/store";
 import { Labs, labRowId } from "./Labs";
+import { labGroupId } from "./labsGroups";
 
 vi.mock("../../api/client", async (orig) => {
   const m = await orig<typeof import("../../api/client")>();
@@ -48,6 +49,13 @@ function toggle(id: string): HTMLButtonElement {
   return el;
 }
 const sub = (id: string) => row(id).querySelector(".su")?.textContent ?? "";
+/** Why a lab cannot be turned on is said once at the top of the Agent's own group, and on the row where it sits in another group. */
+const expectTold = (id: string, once: string, onRow: string) => {
+  const group = row(id).closest("details");
+  if (group?.dataset.setting !== labGroupId(AGENT_APP)) return expect(sub(id), id).toContain(onRow);
+  expect(sub(id), id).toMatch(/^Where: /);
+  expect(group.textContent, id).toContain(once);
+};
 
 beforeEach(() => {
   root = document.createElement("div");
@@ -71,7 +79,7 @@ afterEach(() => {
   boot.value = { state: "loading" };
 });
 
-describe("Settings › Labs, the Agent's labs", () => {
+describe("Settings › Advanced › Labs, the Agent's labs", () => {
   it("lists all eleven, each kept in the Agent's own settings and off until turned on", () => {
     for (const [id, key] of Object.entries(AGENT_LABS)) {
       const l = lab(id);
@@ -86,12 +94,12 @@ describe("Settings › Labs, the Agent's labs", () => {
     stored[AGENT_APP] = { labsStain: true, labsReplay: "true", labsShades: 1, labsCrew: false, labsNotebook: true };
     await mount();
     expect(toggle("stain").getAttribute("aria-checked")).toBe("true");
-    expect(sub("stain")).toBe("On. Where: Agent requests.");
+    expect(sub("stain")).toBe("Where: Agent requests.");
     expect(toggle("notebook").getAttribute("aria-checked")).toBe("true");
     for (const id of ["replay", "stream", "shades", "crew", "porthole", "zoom", "wakelater", "worktreeseed", "liveboard"]) {
       expect(toggle(id).getAttribute("aria-checked"), id).toBe("false");
       expect(toggle(id).disabled, id).toBe(false);
-      expect(sub(id), id).toMatch(/^Off\. Where: /);
+      expect(sub(id), id).toMatch(/^Where: /);
     }
   });
 
@@ -103,7 +111,7 @@ describe("Settings › Labs, the Agent's labs", () => {
     expect(api.saveSettings).toHaveBeenLastCalledWith(AGENT_APP, { [key]: true });
     expect(api.saveCoreSettings).not.toHaveBeenCalled();
     expect(toggle(id).getAttribute("aria-checked")).toBe("true");
-    expect(toast).toHaveBeenLastCalledWith(`${lab(id).name} is on. Look in ${lab(id).where}.`);
+    expect(toast).toHaveBeenLastCalledWith(`${lab(id).name} is on. Look in ${lab(id).where}.`, { label: "Open Agent", run: expect.any(Function) });
 
     await act(async () => { toggle(id).click(); });
     await flush();
@@ -128,16 +136,16 @@ describe("Settings › Labs, the Agent's labs", () => {
   });
 
   it.each([
-    ["is not installed", [app("dev.mini.browser")]],
-    ["is turned off", [app(AGENT_APP, false), app("dev.mini.browser")]],
-  ])("when the Agent %s, its labs cannot be turned on and its settings are never read or written", async (_why, list) => {
+    ["is not installed", [app("dev.mini.browser")], "Agent is not installedInstall it from the Library", "Needs Agent, which is not installed. Where: "],
+    ["is turned off", [app(AGENT_APP, false), app("dev.mini.browser")], "Agent is turned offTurn it on in the Library", "Needs Agent, which is installed but unavailable here. Check Installed apps in the Library. Where: "],
+  ])("when the Agent %s, its labs cannot be turned on and its settings are never read or written", async (_why, list, once, label) => {
     stored[AGENT_APP] = { labsStain: true };
     apps.value = list;
     await mount();
     for (const id of Object.keys(AGENT_LABS)) {
       expect(toggle(id).disabled, id).toBe(true);
       expect(toggle(id).getAttribute("aria-checked"), id).toBe("false");
-      expect(sub(id), id).toMatch(/^Needs Agent, which is not installed\. Where: /);
+      expectTold(id, once, label);
     }
     expect(vi.mocked(api.settings).mock.calls.some(([id]) => id === AGENT_APP)).toBe(false);
     toggle("stain").click();
@@ -151,7 +159,7 @@ describe("Settings › Labs, the Agent's labs", () => {
     await mount();
     for (const id of Object.keys(AGENT_LABS)) {
       expect(toggle(id).disabled, id).toBe(true);
-      expect(sub(id), id).toMatch(/^Needs Agent, which is not installed\. Where: /);
+      expectTold(id, "Agent is not installed", "Needs Agent, which is not installed. Where: ");
     }
     expect(api.settings).not.toHaveBeenCalled();
   });
@@ -172,6 +180,6 @@ describe("Settings › Labs, the Agent's labs", () => {
     await flush();
     expect(toggle("zoom").disabled).toBe(false);
     expect(toggle("zoom").getAttribute("aria-checked")).toBe("true");
-    expect(sub("zoom")).toBe("On. Where: Agent, pinch the chat or the length switch at its top.");
+    expect(sub("zoom")).toBe("Where: Agent, pinch the chat or the length switch at its top.");
   });
 });

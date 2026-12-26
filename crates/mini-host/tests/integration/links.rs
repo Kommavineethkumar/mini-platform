@@ -98,7 +98,7 @@ async fn a_link_from_outside_is_carried_only_to_a_view_that_opted_in() {
         s.app_upsert(&mini_contract::InstalledApp {
             id: manifest.id.clone(),
             version: manifest.version.clone(),
-            manifest,
+            manifest: manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,

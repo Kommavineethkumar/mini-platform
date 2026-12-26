@@ -75,6 +75,33 @@ it("keeps Library thumbnails as named buttons inside the screenshot list", async
   }
 });
 
+it.each([false, true])("returns lightbox keyboard focus to the exact reordered thumbnail (repeated captions: %s)", async repeated => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const first = { file: "front.png", url: "https://fixture.invalid/front.png", alt: "Front desk" };
+  const selected = { file: "review.png", url: "https://fixture.invalid/review.png", alt: "Review board" };
+  const firstGroup = repeated ? [first, { ...first, file: "second-front.png" }] : [first];
+  const show = (shots: typeof first[]) => act(() => render(h(Screenshots, { shots }), root));
+  const thumbnail = () => root.querySelector<HTMLButtonElement>('[aria-label="Enlarge: Review board"]');
+  try {
+    await show([...firstGroup, selected]);
+    const opener = must(thumbnail());
+    opener.focus();
+    await act(() => opener.click());
+    const close = must(root.querySelector<HTMLButtonElement>('.lightbox [aria-label="Close"]'));
+    expect(document.activeElement).toBe(close);
+    await show([selected, ...firstGroup]);
+    expect(root.querySelector('.lightbox img')?.getAttribute("alt")).toBe(selected.alt);
+    await act(() => { close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(root.querySelector(".lightbox")).toBeNull();
+    expect(document.activeElement).toBe(thumbnail());
+    expect(document.activeElement).toBe(opener);
+    expect(root.querySelectorAll(".shot")).toHaveLength(firstGroup.length + 1);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it.each([false, true])("explains that the current screenshot could not load without closing its lightbox (more images: %s)", async more => {
   const root = document.body.appendChild(document.createElement("div"));
   const first = { file: "first.png", url: "https://fixture.invalid/first.png", alt: "List view" };
@@ -121,6 +148,42 @@ it.each([false, true])("explains that the current screenshot could not load with
 
     await send(close, "Escape");
     expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each([
+  ["Meta", { metaKey: true }],
+  ["Control", { ctrlKey: true }],
+  ["Alt", { altKey: true }],
+  ["Shift", { shiftKey: true }],
+  ["composition", { isComposing: true }],
+  ["legacy composition", {}],
+  ["already handled key", {}],
+  ["single screenshot", {}],
+] satisfies [string, KeyboardEventInit][])("leaves arrows alone for %s in Library screenshots", async (reason, flags) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const first = { file: "overview.png", url: "https://fixture.invalid/overview.png", alt: "Overview" };
+  const next = { file: "editor.png", url: "https://fixture.invalid/editor.png", alt: "Editor" };
+  try {
+    const shots = reason === "single screenshot" ? [first] : [first, next];
+    await act(() => render(h(Screenshots, { shots }), root));
+    const opener = must(root.querySelector<HTMLButtonElement>('[aria-label="Enlarge: Overview"]'));
+    opener.focus();
+    await act(() => opener.click());
+    const close = must(root.querySelector<HTMLButtonElement>('.lightbox [aria-label="Close"]'));
+    expect(document.activeElement).toBe(close);
+    const arrow = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true, ...flags });
+    if (reason === "legacy composition") Object.defineProperty(arrow, "keyCode", { value: 229 });
+    if (reason === "already handled key") arrow.preventDefault();
+    await act(() => { close.dispatchEvent(arrow); });
+    expect(root.querySelector(".lightbox img")?.getAttribute("alt")).toBe(first.alt);
+    expect(arrow.defaultPrevented).toBe(reason === "already handled key");
+    expect(document.activeElement).toBe(close);
+    await act(() => { close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(document.activeElement).toBe(opener);
   } finally {
     await act(() => render(null, root));

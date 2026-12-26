@@ -53,10 +53,6 @@ export interface PourTile {
 export interface PourPocket<T = unknown> {
   items: readonly PocketItem<T>[];
   pour(item: PocketItem<T>): PourLand | Promise<PourLand>;
-  /** The owner of an accepted choice, checked again after the sheet disappears. */
-  isCurrent?(): boolean;
-  /** Turn off the menu's immediate announcement when the app reports the outcome of its own write. */
-  announceSuccess?: boolean;
   /** Empty the pocket (a row at the end of it). */
   empty?(): void;
 }
@@ -273,6 +269,12 @@ export function PourMenu<T = unknown>({ tiles, label, pill = "Add", peers = [], 
   const latest = useRef({ tiles, pocket, drink, say, label });
   latest.current = { tiles, pocket, drink, say, label };
 
+  const sheetHas = (n: Element | null) => !!n && !!dock.current?.querySelector(".pour-sheet")?.contains(n);
+  /** Close the sheet a choice was made in. The keyboard goes to the pill, not to nothing; the app may move it on from there. */
+  const closeFrom = () => {
+    if (sheetHas(document.activeElement)) pillRef.current?.focus({ preventScroll: true });
+    setOpen(false);
+  };
   const items = pocket?.items ?? [];
   const shown = tiles.length > 0 || items.length > 0;
   const tell = (text: string) => { setSaid(text); latest.current.say?.(text); };
@@ -356,17 +358,13 @@ export function PourMenu<T = unknown>({ tiles, label, pill = "Add", peers = [], 
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.code !== "KeyA" || e.defaultPrevented || e.isComposing) return;
       if (typingIn(e.target)) return;
       e.preventDefault();
-      // Closing an owned sheet is like Escape; a shortcut from elsewhere leaves focus there.
-      const pill = pillRef.current, doc = pill?.ownerDocument;
-      const sheet = doc?.getElementById(sheetId), active = doc?.activeElement;
-      if (pill?.isConnected && sheet && dock.current?.contains(sheet) && active && sheet.contains(active)) {
-        pill.focus({ preventScroll: true });
-      }
+      // Closed from inside the sheet, the keyboard goes back to the pill, as Escape does.
+      if (sheetHas(document.activeElement)) pillRef.current?.focus({ preventScroll: true });
       setOpen((was) => !was);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [shortcut, sheetId]);
+  }, [shortcut]);
 
   // A press anywhere else closes the sheet, and leaves the keyboard where the press put it.
   useEffect(() => {
@@ -380,24 +378,22 @@ export function PourMenu<T = unknown>({ tiles, label, pill = "Add", peers = [], 
   if (!shown) return null;
 
   const chooseTile = (t: PourTile) => {
-    setOpen(false);
+    closeFrom();
     setRecent((was) => recentAfter(was, t.id));
     // After the sheet has gone, so the app can move the keyboard where the new piece is.
     void raf().then(() => pourOut(() => t.run(), t.label, t.icon));
   };
   const choosePocket = (it: PocketItem<T>) => {
-    const current = pocket?.isCurrent;
-    if (current && !current()) return;
-    setOpen(false);
+    closeFrom();
     void raf().then(() => {
       const p = latest.current.pocket;
-      if (!p || (current && !current())) return;
-      if (p.announceSuccess !== false) tell(`Poured back ${it.label}.`);
+      if (!p) return;
+      tell(`Poured back ${it.label}.`);
       pourOut(() => p.pour(it), it.label, it.icon);
     });
   };
   const keepSelection = () => {
-    setOpen(false);
+    closeFrom();
     const d = latest.current.drink?.takeSelection?.();
     if (d) drinkIn(d);
   };
@@ -446,7 +442,7 @@ export function PourMenu<T = unknown>({ tiles, label, pill = "Add", peers = [], 
         {open && (
           <PourSheet id={sheetId} label={label} tiles={tiles} more={more} setMore={setMore} recent={recent} items={items}
             keepWords={keepWords} onTile={chooseTile} onPocket={choosePocket} onKeep={keepSelection}
-            onEmpty={pocket?.empty ? () => { setOpen(false); pocket.empty?.(); tell("The pocket is empty."); } : undefined}
+            onEmpty={pocket?.empty ? () => { closeFrom(); pocket.empty?.(); tell("The pocket is empty."); } : undefined}
             onClose={(focusPill) => { setOpen(false); if (focusPill) pillRef.current?.focus({ preventScroll: true }); }} />
         )}
       </div>

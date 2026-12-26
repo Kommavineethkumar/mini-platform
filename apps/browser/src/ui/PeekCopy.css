@@ -1,0 +1,3 @@
+.br-peek-copy { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.br-peek-copied { color: var(--muted); font-size: var(--fs-meta); }
+.br-peek-copied:empty { display: none; }

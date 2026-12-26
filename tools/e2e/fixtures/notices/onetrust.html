@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>onetrust</title><link rel="stylesheet" href="page.css"></head>
+<body>
+<main>
+<h1>Harbour bridge opens a month early</h1>
+<p id="said">The site heard: nothing yet</p>
+<p>The new footbridge over the harbour opened this morning, four weeks ahead of plan. Walkers crossed it from seven, and the ferry kept its winter timetable for one more day.</p>
+<p>The council says the old bridge closes in spring. Until then both can be used, and bicycles stay on the old one.</p>
+<footer><button type="button" id="ot-sdk-btn" class="ot-sdk-show-settings" data-do="show:#onetrust-pc-sdk">Cookie settings</button></footer>
+</main>
+<div class="box" id="onetrust-banner-sdk" role="dialog" aria-label="Privacy">
+<p>We use cookies and similar technologies. With your consent we and our 212 partners measure and personalise advertising.</p>
+<button type="button" id="onetrust-accept-btn-handler" data-do="said:yes hide:#onetrust-banner-sdk">Accept all</button><button type="button" id="onetrust-pc-btn-handler" data-do="show:#onetrust-pc-sdk">Cookie settings</button><button type="button" id="onetrust-reject-all-handler" data-do="said:no hide:#onetrust-banner-sdk">Reject all</button>
+</div>
+<div class="box mid" id="onetrust-pc-sdk" role="dialog" hidden><h2>Privacy preference centre</h2><p>Choose which cookies you allow.</p><button type="button" class="ot-pc-refuse-all-handler" data-do="said:no hide:#onetrust-pc-sdk">Reject all</button><button type="button" class="save-preference-btn-handler" data-do="said:save hide:#onetrust-pc-sdk">Confirm my choices</button></div>
+<script src="page.js"></script>
+</body></html>

@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { api, type DetectedAgent, type DetectedView, type EnvProvider, type ProviderDiscovery } from "../../api/client";
 import { need } from "./need";
 import { Done, ModelStep, autoConnectModel } from "../onboarding";
-import { agentSummary, foundSummary, groupAgents, groupSummary, hasModel, pendingAgents, usableAgents, usableEnvKeys } from "../onboarding/logic";
+import { agentSummary, foundSummary, groupAgents, groupSummary, hasModel, notReadySummary, pendingAgents, usableAgents, usableEnvKeys } from "../onboarding/logic";
 
 const agent = (o: Partial<DetectedAgent> = {}): DetectedAgent => ({
   id: "claude", name: "Claude Code", binaryPath: "/usr/local/bin/claude", state: "ready", reason: null, command: "claude", args: [],
@@ -232,7 +232,7 @@ describe("model and done screens", () => {
     const more = need(document.querySelector<HTMLDetailsElement>('details[data-onb-more="model"]'), "the More options fold");
     expect(more.querySelector("summary")?.textContent).toBe("More options");
     expect(more.open).toBe(false);
-    expect(more.textContent).toContain("How much room it gets");
+    expect(more.textContent).toContain("What it may do on its own");
   });
 
   it("shows an environment key as ready where it was found, with its source, and no Connect button", async () => {
@@ -259,14 +259,37 @@ describe("model and done screens", () => {
     expect(document.querySelector('[data-detect^="env:"]')).toBeNull();
   });
 
+  it("never says nothing was found above a tool that only needs a sign-in", () => {
+    const tool = (name: string, state: "needsSignIn" | "unreachable") => ({ id: name, name, state });
+    expect(notReadySummary([tool("Claude Code", "needsSignIn")])).toBe("Sign in to Claude Code, add a key below, or do it later.");
+    expect(notReadySummary([tool("Codex", "unreachable")])).toBe("None of these is ready yet. Add a key below, or do it later.");
+  });
+
   it("shows the existing empty state when nothing is detected", async () => {
     host();
     await act(() => { render(h(ModelStep, ctx()), root); });
     await settle();
     expect(document.querySelector('[data-detect^="agent:"]')).toBeNull();
-    expect(text()).toContain("Nothing found on this computer. Add a key below, or skip for now.");
+    expect(text()).toContain("Nothing found on this computer. Add a key below, or do it later.");
     // Nothing found: the keys the line points at are open, not folded.
     expect(need(document.querySelector<HTMLDetailsElement>('details[data-onb-more="model"]'), "the More options fold").open).toBe(true);
+  });
+
+  it.each([
+    ["discovery", "Mini couldn’t finish checking for models. Add one below, or do it later."],
+    ["detection", "Mini couldn’t finish checking for models. Add one below, or do it later."],
+    ["partial", "Some checks couldn’t finish. Showing what Mini found so far."],
+  ])("distinguishes failed %s from a completed empty model check", async (kind, message) => {
+    const m = host({ discovery: kind === "partial" ? ollama : nothing });
+    if (kind === "discovery") m.discover.mockRejectedValue(new Error("Hidden fixture error"));
+    else m.detected.mockRejectedValue(new Error("Hidden fixture error"));
+    await act(() => { render(h(ModelStep, ctx()), root); });
+    await settle();
+    expect(root.querySelector('[role="status"]')?.textContent).toContain(message);
+    expect(text()).not.toContain("Nothing found on this computer");
+    expect(text()).not.toContain("Hidden fixture error");
+    expect(Boolean(root.querySelector('[data-detect="rt:ollama"]'))).toBe(kind === "partial");
+    expect(m.auto).not.toHaveBeenCalled();
   });
 
   it("the done screen names the connected tool instead of saying no model is connected", async () => {

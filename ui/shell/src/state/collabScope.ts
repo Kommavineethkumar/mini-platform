@@ -42,10 +42,12 @@ export function scopeFor(tree: ContextsTree | null | undefined, mode?: CollabMod
   const role = effectiveRole({ org: org?.role, workspace: ws?.role, project: prj?.role }, kind);
   const ids = { account: act.account, orgId: act.org, workspaceId: act.workspace, projectId: act.project };
   const name = acct?.user.name || acct?.user.email || "";
+  // Taken out of it: an account that is online lists every place its person is in. What an open view shows from there goes too.
+  const gone = acct?.status === "online" && (!ws || (kind === "project" && !prj));
   return {
     kind, key: collabScopeKey(kind, ids), account: act.account, ...(act.org ? { orgId: act.org } : {}), workspaceId: act.workspace,
     ...(act.project ? { projectId: act.project } : {}),
-    label, role, capabilities: capabilitiesFor(role, kind),
+    label, role, capabilities: { ...capabilitiesFor(role, kind), ...(gone ? { canRead: false } : {}) },
     ...(acct?.user.id ? { self: { id: acct.user.id, name } } : {}),
   };
 }
@@ -71,25 +73,41 @@ export const inTeamContext = computed(() => !!contexts.value?.active?.account);
 /** What each view's room last reported (`collab.status`), by view instance id. Dropped when the frame unmounts. */
 export const collabStatus = signal<Readonly<Record<string, CollabStatusReport>>>({});
 
-export function recordCollabStatus(itemId: string, report: CollabStatusReport) { collabStatus.value = { ...collabStatus.peek(), [itemId]: report }; }
+/** Changes each view still has to send, room by room: a view can hold several rooms, and its last report speaks for one of them. */
+const waitingByRoom = signal<Readonly<Record<string, Readonly<Record<string, number>>>>>({});
+
+/** Changes this view still has to send in one of its rooms, or in something of its own that is not a room (`collab.keeps`). */
+export function recordWaiting(itemId: string, room: string, waiting: number) {
+  const was = waitingByRoom.peek()[itemId] ?? {};
+  if ((was[room] ?? 0) !== waiting) waitingByRoom.value = { ...waitingByRoom.peek(), [itemId]: { ...was, [room]: waiting } };
+}
+export function recordCollabStatus(itemId: string, report: CollabStatusReport) {
+  recordWaiting(itemId, report.room, report.waiting ?? 0);
+  collabStatus.value = { ...collabStatus.peek(), [itemId]: report };
+}
 export function forgetCollabStatus(itemId: string) {
+  if (itemId in waitingByRoom.peek()) { const { [itemId]: _gone, ...rest } = waitingByRoom.peek(); waitingByRoom.value = rest; }
   if (!(itemId in collabStatus.peek())) return;
   const next = { ...collabStatus.peek() };
   delete next[itemId];
   collabStatus.value = next;
 }
 
-export interface FocusedCollab { itemId: string; appId: string; scope: CollabScope; report: CollabStatusReport; personalCopy: boolean }
+export interface FocusedCollab { itemId: string; appId: string; scope: CollabScope; report: CollabStatusReport; personalCopy: boolean; /** Changes of this view, in all its rooms, still to be sent. */ waiting: number }
 
+const NO_ROOM: CollabStatusReport = { room: "", status: "closed", readOnly: false, peers: [] };
 /** The focused view's room and scope, when that view has a live room; null otherwise (the pill is not drawn). */
 export const focusedCollab = computed<FocusedCollab | null>(() => {
   const f = focused.value;
   if (!f) return null;
   const report = collabStatus.value[f.id];
-  if (!report || report.status === "closed") return null;
-  const scope = resolveCollabScope(f.appId);
+  const copy = inTeamContext.value && appCollabMode.value[f.appId] === "personal";
+  // An app that has no room of its own in a personal copy still needs the pill: it is the only way back to the team.
+  if ((!report || report.status === "closed") && !copy) return null;
+  // Of a personal copy the pill names the team it was copied from, which is where its button leads back to.
+  const scope = copy ? scopeFor(contexts.value, "team") : resolveCollabScope(f.appId);
   if (!scope) return null;
-  return { itemId: f.id, appId: f.appId, scope, report, personalCopy: inTeamContext.value && appCollabMode.value[f.appId] === "personal" };
+  return { itemId: f.id, appId: f.appId, scope, report: report ?? NO_ROOM, personalCopy: copy, waiting: Object.values(waitingByRoom.value[f.id] ?? {}).reduce((sum, n) => sum + n, 0) };
 });
 
 // ------------------------------------------------------------------ `collab.local` relay (§ 4.3)
@@ -137,4 +155,5 @@ export function resetCollab(): void {
   channel = undefined;
   appCollabMode.value = {};
   collabStatus.value = {};
+  waitingByRoom.value = {};
 }

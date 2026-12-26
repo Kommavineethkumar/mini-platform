@@ -7,8 +7,6 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 
 const call = vi.fn();
-const list = vi.fn();
-const listedDashboard = { id: "dashboard.widgets.read.v1", appId: "dev.mini.dashboard", sideEffect: "none" };
 const openView = vi.fn();
 const toastError = vi.fn();
 let interactive = false;
@@ -19,7 +17,6 @@ vi.mock("../state", () => ({ settings }));
 vi.mock("../mini", () => ({
   mini: {
     call: (...a: unknown[]) => call(...a),
-    actions: { list: () => list() },
     on: (event: string, fn: (v?: unknown) => void) => { handlers[event] = fn; return () => {}; },
     context,
     audience: {},
@@ -29,7 +26,7 @@ vi.mock("../mini", () => ({
 }));
 
 const { StartWidgets } = await import("./StartWidgets");
-const { loadStartWidgets, startWidgets, startWidgetsContextChanged, readStartStale, readStartWidgets, resetStartWidgets, START_WIDGETS_ACTION, START_WIDGETS_FRESH_MS, START_WIDGETS_MAX, START_WIDGETS_MAX_AGE_MS } = await import("../startWidgets");
+const { readStartStale, readStartWidgets, resetStartWidgets, START_WIDGETS_ACTION, START_WIDGETS_FRESH_MS, START_WIDGETS_MAX, START_WIDGETS_MAX_AGE_MS } = await import("../startWidgets");
 
 const card = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Widget ${id}`, data: { kind: "metric", value: id, caption: `c-${id}` }, at: Date.now() - 60_000, ...extra });
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); }); };
@@ -38,7 +35,7 @@ let root: HTMLElement;
 const mount = async (privateTab = false) => { await act(() => { render(<StartWidgets privateTab={privateTab} />, root); }); await flush(); };
 
 beforeEach(() => {
-  call.mockReset(); list.mockReset(); list.mockResolvedValue([listedDashboard]); openView.mockReset(); toastError.mockReset(); interactive = false; context.workspace = "w1"; resetStartWidgets(); settings.value = { startWidgets: true };
+  call.mockReset(); openView.mockReset(); toastError.mockReset(); interactive = false; context.workspace = "w1"; resetStartWidgets(); settings.value = { startWidgets: true };
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); });
@@ -94,7 +91,7 @@ describe("StartWidgets", () => {
   it("puts a quiet Open Dashboard link with them", async () => {
     call.mockResolvedValue({ v: 1, widgets: [card("a")] });
     await mount();
-    const link = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Open Dashboard"));
+    const link = root.querySelector<HTMLButtonElement>('button[aria-label="Open Dashboard"]');
     expect(link).toBeTruthy();
     await act(() => { link?.click(); });
     expect(openView).toHaveBeenCalledWith({ app: "dev.mini.dashboard", view: "main", slot: "full-page" });
@@ -135,7 +132,7 @@ describe("StartWidgets", () => {
       expect(root.textContent).toContain("Widget newer");
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
       expect(root.querySelector(".start-widgets-row")).toBeNull();
-      expect(root.textContent).toContain("Open Dashboard to bring your widgets back here");
+      expect(root.textContent).toContain("Widgets are out of date here.");
       expect(call).toHaveBeenCalledTimes(1);
       expect(openView).not.toHaveBeenCalled();
       await act(() => { root.querySelector<HTMLButtonElement>(".start-widgets .start-link")?.click(); });
@@ -144,7 +141,7 @@ describe("StartWidgets", () => {
       await mount(true);
       expect(root.querySelector(".start-widgets")).toBeNull();
       await mount();
-      expect(root.textContent).toContain("Open Dashboard to bring your widgets back here");
+      expect(root.textContent).toContain("Widgets are out of date here.");
       await act(() => { settings.value = { startWidgets: false }; });
       expect(root.querySelector(".start-widgets")).toBeNull();
       expect(call).toHaveBeenCalledTimes(1);
@@ -166,7 +163,7 @@ describe("StartWidgets", () => {
       vi.setSystemTime(now + 10_000);
       await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
       expect(root.querySelector(".start-widgets-row")).toBeNull();
-      expect(root.textContent).toContain("Open Dashboard to bring your widgets back here");
+      expect(root.textContent).toContain("Widgets are out of date here.");
       expect(call).toHaveBeenCalledTimes(1);
 
       call.mockResolvedValueOnce({ widgets: [] });
@@ -183,6 +180,37 @@ describe("StartWidgets", () => {
   });
 
   const withOpen = { kind: "list", items: [{ id: "i", title: "Made a note", open: { app: "dev.mini.notes", view: "capture" } }] };
+  it.each(["expiring widget", "fresh widget", "outside the row"] as const)(
+    "keeps a keyboard landing when a card expires (%s)", async (focusOn) => {
+      vi.useFakeTimers();
+      const now = 1_700_000_000_000;
+      vi.setSystemTime(now);
+      vi.spyOn(root.ownerDocument, "hasFocus").mockReturnValue(true);
+      interactive = true;
+      call.mockResolvedValue({ widgets: [
+        card("soon", { at: now - START_WIDGETS_MAX_AGE_MS + 1000, data: withOpen }),
+        card("later", { at: now - START_WIDGETS_MAX_AGE_MS + 10000, data: withOpen }),
+      ] });
+      const outside = root.ownerDocument.body.appendChild(document.createElement("button"));
+      try {
+        await mount();
+        const choices = root.querySelectorAll<HTMLButtonElement>("button.wv-row");
+        const active = focusOn === "outside the row" ? outside : choices[focusOn === "expiring widget" ? 0 : 1];
+        active.focus();
+        await act(async () => { await vi.advanceTimersByTimeAsync(1001); });
+        expect(root.textContent).not.toContain("Widget soon");
+        expect(root.textContent).toContain("Widget later");
+        expect(document.activeElement).toBe(focusOn === "expiring widget" ? root.querySelector(".start-widgets .start-link") : active);
+        expect(openView).not.toHaveBeenCalled();
+        expect(call).toHaveBeenCalledTimes(1);
+      } finally {
+        outside.remove();
+        await act(() => { render(null, root); });
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("opens what a card shows the way the Dashboard does, in the place the shell picks", async () => {
     interactive = true;
     call.mockResolvedValue({ v: 1, widgets: [card("a", { data: withOpen })] });
@@ -207,7 +235,7 @@ describe("StartWidgets", () => {
     openView.mockImplementation(() => { throw new Error(""); });
     call.mockResolvedValue({ v: 1, widgets: [card("a")] });
     await mount();
-    const link = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Open Dashboard"));
+    const link = root.querySelector<HTMLButtonElement>('button[aria-label="Open Dashboard"]');
     await act(() => { link?.click(); });
     expect(toastError).toHaveBeenCalledWith("Couldn't open the Dashboard. Try again.");
   });
@@ -330,7 +358,7 @@ describe("StartWidgets", () => {
 });
 
 describe("StartWidgets when the Dashboard has nothing fresh", () => {
-  const hintLink = () => [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Open Dashboard to bring your widgets back here"));
+  const hintLink = () => root.querySelector(".start-widgets .start-picks-head > .start-note")?.parentElement?.querySelector<HTMLButtonElement>("button");
 
   it("reads the Dashboard's word that it has widgets but none fresh, and nothing else as that", () => {
     expect(readStartStale({ widgets: [], stale: true })).toBe(true);
@@ -339,14 +367,22 @@ describe("StartWidgets when the Dashboard has nothing fresh", () => {
     expect(readStartStale(undefined)).toBe(false);
   });
 
-  it("shows one quiet line, which opens the Dashboard, in the row's place, and no cards", async () => {
+  it("explains stale widgets and opens the Dashboard without claiming a refresh here", async () => {
     call.mockResolvedValue({ widgets: [], stale: true });
     await mount();
     expect(root.querySelector(".start-widgets-row")).toBeNull();
     expect(root.querySelectorAll("button")).toHaveLength(1);
-    expect(hintLink()).toBeTruthy();
+    expect(root.querySelector(".start-widgets .start-note")?.textContent).toBe("Widgets are out of date here.");
+    expect(hintLink()?.textContent?.trim()).toBe("Open Dashboard");
+
+    // Even when newer values are available, opening Dashboard is not a reread by this New Tab page.
+    call.mockResolvedValueOnce({ widgets: [card("ready")] });
     await act(() => { hintLink()?.click(); });
-    expect(openView).toHaveBeenCalledWith({ app: "dev.mini.dashboard", view: "main", slot: "full-page" });
+    await flush();
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.dashboard", view: "main", slot: "full-page" });
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".start-widgets-row")).toBeNull();
+    expect(root.querySelector(".start-widgets .start-note")?.textContent).toBe("Widgets are out of date here.");
   });
 
   it("shows no line for a Dashboard that was never opened or has no widgets to show", async () => {
@@ -401,88 +437,5 @@ describe("StartWidgets when the Dashboard has nothing fresh", () => {
     await act(async () => { handlers.context?.(); });
     await flush();
     expect(root.querySelector(".start-widgets")).toBeNull();
-  });
-});
-
-describe("Dashboard catalogue preflight", () => {
-  it("does not invoke an absent optional Dashboard action and leaves the row quiet", async () => {
-    list.mockResolvedValue([]);
-    call.mockRejectedValue(new Error("fixture absent action"));
-    await mount();
-    expect(list).toHaveBeenCalledOnce();
-    expect(call).not.toHaveBeenCalled();
-    expect(root.querySelector(".start-widgets")).toBeNull();
-    expect(startWidgets.peek().status).toBe("ready");
-  });
-
-  it.each([
-    { catalog: [{ ...listedDashboard, appId: "other.app" }] },
-    { catalog: [{ ...listedDashboard, sideEffect: "external" }] },
-    { catalog: [listedDashboard, { ...listedDashboard, appId: "other.app" }] },
-  ])("only invokes the one exact read-only Dashboard owner, not a collision or other grant", async ({ catalog }) => {
-    list.mockResolvedValue(catalog);
-    await loadStartWidgets();
-    expect(call).not.toHaveBeenCalled();
-  });
-
-  it("asks the current installed Dashboard exactly once and renders existing cards", async () => {
-    call.mockResolvedValue({ widgets: [card("fresh")] });
-    await mount();
-    expect(list).toHaveBeenCalledOnce();
-    expect(call).toHaveBeenCalledExactlyOnceWith(START_WIDGETS_ACTION, { limit: 4 });
-    expect(root.textContent).toContain("Widget fresh");
-  });
-
-  it("never invokes a catalogue receipt from the replaced workspace and still reads the new one", async () => {
-    let first!: (v: unknown)=>void;
-    list.mockImplementationOnce(()=>new Promise(resolve=>{first=resolve;}));
-    const old = loadStartWidgets();
-    await Promise.resolve();
-    context.workspace="w2"; startWidgetsContextChanged();
-    call.mockResolvedValue({ widgets: [card("new")] });
-    await loadStartWidgets();
-    first([listedDashboard]); await old;
-    expect(call).toHaveBeenCalledExactlyOnceWith(START_WIDGETS_ACTION, { limit: 4 });
-    expect(startWidgets.peek().workspace).toBe("w2");
-    expect(startWidgets.peek().widgets.map(w=>w.id)).toEqual(["new"]);
-  });
-
-  it("retires a pending catalogue on Off through On and permits fresh work", async () => {
-    let first!: (v: unknown)=>void;
-    list.mockImplementationOnce(()=>new Promise(resolve=>{first=resolve;}));
-    const old=loadStartWidgets();
-    await Promise.resolve();
-    settings.value={startWidgets:false}; settings.value={startWidgets:true};
-    call.mockResolvedValue({ widgets:[card("new")] });
-    await loadStartWidgets();
-    first([listedDashboard]);await old;
-    expect(list).toHaveBeenCalledTimes(2);
-    expect(call).toHaveBeenCalledExactlyOnceWith(START_WIDGETS_ACTION,{limit:4});
-    expect(startWidgets.peek().widgets.map(w=>w.id)).toEqual(["new"]);
-  });
-
-  it("does not invoke after the ordinary start tab changes to a private one while listing", async () => {
-    let finish!: (v: unknown)=>void;
-    list.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
-    await mount();
-    expect(list).toHaveBeenCalledOnce();
-    await mount(true);
-    finish([listedDashboard]); await flush();
-    expect(call).not.toHaveBeenCalled();
-    expect(root.querySelector(".start-widgets")).toBeNull();
-  });
-
-  it("rechecks the catalogue after the ordinary cache period when the optional Dashboard becomes available", async () => {
-    let now=1_000_000;
-    vi.spyOn(Date,"now").mockImplementation(()=>now);
-    list.mockResolvedValueOnce([]);
-    await loadStartWidgets();
-    expect(call).not.toHaveBeenCalled();
-    now+=START_WIDGETS_FRESH_MS+1;
-    call.mockResolvedValue({widgets:[card("present")]});
-    await loadStartWidgets();
-    expect(list).toHaveBeenCalledTimes(2);
-    expect(call).toHaveBeenCalledExactlyOnceWith(START_WIDGETS_ACTION,{limit:4});
-    expect(startWidgets.peek().widgets.map(w=>w.id)).toEqual(["present"]);
   });
 });

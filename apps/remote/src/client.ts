@@ -121,7 +121,7 @@ export async function synthesizeSnapshot(mini: MiniApi, prev?: RemoteSnapshot | 
       views: (Array.isArray(m.views) ? m.views : []).filter(isObj).map((v: any) => ({ id: String(v.id), title: String(v.title ?? v.id), slots: Array.isArray(v.slots) ? v.slots : [], ...(v.default ? { defaultSlot: String(v.default) } : {}) })),
       topbarActions: (Array.isArray(m.topbar?.actions) ? m.topbar.actions : []).filter(isObj).map((t: any) => ({ id: String(t.id), title: String(t.title ?? t.id), icon: String(t.icon ?? "zap"), action: String(t.action), ...(isObj(t.input) ? { input: t.input } : {}), ...(t.confirm ? { confirm: String(t.confirm) } : {}), ...(t.shortcut ? { shortcut: String(t.shortcut) } : {}) })),
       proactiveAlerts: (Array.isArray(m.topbar?.activities) ? m.topbar.activities : []).filter(isObj).map((a: any) => ({ id: String(a.id), title: String(a.title ?? a.id), kind: String(a.kind ?? "generic"), ...(a.priority ? { priority: String(a.priority) } : {}) })),
-      actions: acts.filter(isObj).map((a: any) => ({ id: String(a.id), title: String(a.title ?? a.id), ...(a.description ? { description: String(a.description) } : {}), sideEffect: a.sideEffect ?? "local", handler: a.handler ?? "worker", ...(isObj(a.input) ? { input: a.input } : {}) })),
+      actions: acts.filter(isObj).map((a: any) => ({ id: String(a.id), title: String(a.title ?? a.id), ...(a.description ? { description: String(a.description) } : {}), sideEffect: a.sideEffect ?? "local", handler: a.handler ?? "worker", ...(isObj(a.input) ? { input: a.input } : {}), previewed: isObj(a.preview) })),
       widgets: (Array.isArray(m.widgets) ? m.widgets : []).filter(isObj).map((w: any) => ({ id: String(w.id), title: String(w.title ?? w.id), action: String(w.action ?? ""), ...(w.description ? { description: String(w.description) } : {}), ...(typeof w.refreshSec === "number" ? { refreshSec: w.refreshSec } : {}) })),
       settingsSchema: (Array.isArray(m.settings) ? m.settings : []).filter((s: any) => isObj(s) && s.type !== "secret").map((s: any) => ({ key: String(s.key), type: String(s.type), title: String(s.title ?? s.key), ...(s.description ? { description: String(s.description) } : {}), ...(Array.isArray(s.options) ? { options: s.options.map((o: any) => (isObj(o) ? String(o.value) : String(o))) } : {}), ...(s.default !== undefined ? { default: s.default } : {}) })),
       settingsValues: prev?.apps.find((a) => a.id === id)?.settingsValues ?? {},
@@ -161,6 +161,8 @@ export async function fallbackCommand(mini: MiniApi, cmd: RemoteCommand, snap: R
       }
       case "focus_app":
       case "open_view": {
+        // A message for the desktop shell itself (Send to my phone, Say it, land it): only the control plane carries those.
+        if (cmd.appId === "core") return { ok: false, error: { code: "unsupported", message: "This Mini is too old for that control. Update Mini to use it from Remote." } };
         const app = snap?.apps.find((a) => a.id === cmd.appId);
         const view = cmd.viewId ?? app?.views[0]?.id ?? "main";
         mini.ui.openView({ app: cmd.appId, view, ...(cmd.slot ? { slot: cmd.slot as never } : {}), ...(cmd.params !== undefined ? { params: cmd.params } : {}) });
@@ -388,7 +390,7 @@ export function readBootstrapMeta(doc: Document | undefined): RemoteBootstrapMet
 /** The session id in a `/remote/{sessionId}` path, if this page is a pairing link. */
 export function linkSessionId(loc: LocationLike | undefined): string | null {
   const m = loc?.pathname ? PATH_RE.exec(loc.pathname) : null;
-  return m ? decodeURIComponent(m[1]!) : null;
+  return m ? decodeURIComponent(m[1]) : null;
 }
 
 /** Is this page a standalone pairing link (Mode B)? Synchronous: meta tag or path. */
@@ -413,7 +415,7 @@ export async function resolveBootstrap(env: LinkEnv): Promise<RemoteBootstrapMet
       if (r.status !== 404) return c;
     } catch { /* try the next */ }
   }
-  return candidates[0]!;
+  return candidates[0];
 }
 
 export interface SavedClient { clientToken: string; deviceId: string }
@@ -450,7 +452,7 @@ async function readBody(r: Response): Promise<unknown> {
 
 function httpError(r: Response, body: unknown): HttpError {
   const e = isObj(body) && isObj(body.error) ? body.error : isObj(body) ? body : {};
-  const msg = typeof e.message === "string" ? e.message : r.status === 401 ? "This phone is no longer paired." : `Request failed (${r.status})`;
+  const msg = typeof e.message === "string" ? e.message : r.status === 401 ? "This phone is no longer connected." : `Request failed (${r.status})`;
   return new HttpError(r.status, msg, typeof e.code === "string" ? e.code : r.status === 401 ? "unauthorized" : "error");
 }
 
@@ -482,7 +484,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
   const visible = () => env.document?.visibilityState !== "hidden";
 
   const authed = async (method: string, path: string, body?: unknown): Promise<unknown> => {
-    if (!saved) throw new HttpError(401, "This phone is not paired yet.", "unauthorized");
+    if (!saved) throw new HttpError(401, "This phone is not connected yet.", "unauthorized");
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),35_000);
     try {
@@ -636,7 +638,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     try { env.history?.replaceState(null, "", stripPairCode(env.location)); } catch { /* sandboxed */ }
     if (!r.ok) throw httpError(r, data);
     const res = data as PairExchangeResponse;
-    if (!isObj(res) || typeof res.clientToken !== "string") throw new Error("The pairing answer was not understood.");
+    if (!isObj(res) || typeof res.clientToken !== "string") throw new Error("The answer from your computer was not understood.");
     saved = { clientToken: res.clientToken, deviceId: String(res.deviceId ?? "") };
     saveClient(env, boot.sessionId, saved);
     if (isObj(res.snapshot)) publish(res.snapshot);
@@ -658,7 +660,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     },
     async refresh() { if (saved && (await resync()) && !es) connect(); },
     async pair(code) {
-      if (!code.trim()) throw new Error("Enter the pairing code shown in Mini.");
+      if (!code.trim()) throw new Error("Enter the code shown in Mini.");
       await exchange(code);
     },
     forget() { unpaired(); },

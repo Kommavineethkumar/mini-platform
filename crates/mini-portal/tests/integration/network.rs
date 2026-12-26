@@ -18,7 +18,7 @@ fn the_network_counts_every_task_but_titles_only_what_the_caller_reads() {
     p.ok(p.patch(&format!("/orgs/{org}"), &c.w.op, json!({"sharedBots": true})));
     let (triage, writer) = (format!("bot:{rahul}/triage"), format!("bot:{rahul}/writer"));
     for (a, name) in [(&triage, "Triage"), (&writer, "Writer")] {
-        p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": a, "name": name, "workspaceId": c.w.eng})));
+        p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, json!({"address": a, "name": name, "workspaceId": c.w.eng, "acceptsFrom": "org"})));
     }
     let tasks = format!("/workspaces/{}/tasks", c.w.eng);
     // the lead bot splits a part off for the writer, which starts on it
@@ -65,4 +65,33 @@ fn guests_and_strangers_cannot_see_the_network() {
     let (stranger, _) = p.register("stranger@else.test", "Stranger", None);
     let r = p.get(&format!("/orgs/{org}/network"), &stranger).0;
     assert!(r == 403 || r == 404, "not a member: {r}");
+}
+
+#[test]
+fn the_network_lists_the_bots_the_register_lists() {
+    let p = start();
+    let c = crew(&p);
+    let (org, rahul) = (c.w.org.clone(), c.rahul_id.clone());
+    let open = |on: bool| p.ok(p.patch(&format!("/orgs/{org}"), &c.w.op, json!({"sharedBots": on})));
+    open(true);
+    let kinds = [("mine", "owner", "ask"), ("team", "team", "ask"), ("all", "org", "ask"), ("busy", "org", "never")];
+    for (id, from, colleagues) in kinds {
+        let body = json!({"address": format!("bot:{rahul}/{id}"), "name": id, "acceptsFrom": from, "colleagues": colleagues});
+        p.ok(p.put(&format!("/orgs/{org}/bots/members"), &c.rahul, body));
+    }
+    let names = |path: &str, who: &str| {
+        let v = p.ok(p.get(&format!("/orgs/{org}/{path}"), who));
+        let mut n: Vec<String> = v["bots"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap().to_string()).collect();
+        n.sort();
+        n
+    };
+    assert_eq!(names("network", &c.rahul), ["all", "busy", "mine", "team"], "their own, all of them");
+    assert_eq!(names("network", &c.priya), ["all", "team"], "a teammate");
+    assert_eq!(names("network", &c.outsider), ["all"], "someone of another team");
+    for who in [&c.rahul, &c.priya, &c.outsider] {
+        assert_eq!(names("network", who), names("bots/members", who));
+    }
+    open(false);
+    assert_eq!(names("network", &c.priya), Vec::<String>::new(), "bots are not shared");
+    assert_eq!(names("network", &c.rahul).len(), 4);
 }

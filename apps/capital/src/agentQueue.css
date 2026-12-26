@@ -1,0 +1,6 @@
+/* Agent queue: status chip filters. Tokens only. */
+.aq-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0 0 var(--sp-35); padding: 0; list-style: none; }
+.aq-empty { margin: var(--sp-3) 0; }
+
+/* Search sits above the chips; age reads as a quiet tail on the status line. */
+.aq-age { color: var(--muted); font-variant-numeric: tabular-nums; }

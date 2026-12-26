@@ -452,3 +452,48 @@ if (env) it("publishes the reviewed Agent draft to a real Portal without writing
   expect(JSON.parse(saved.content)).toMatchObject({ taskId, notes: "Reviewed Agent evidence, not the raw model text", title: null });
   expect((await peer<typeof initial>("GET", path)).task).toEqual(initial.task);
 });
+
+it.each(["keep", "replace", "moved", "pointer", "changed"] as const)("preserves keyboard context after an explicit draft comparison choice (%s)", async mode => {
+  const f = fixture();
+  const outside = document.body.appendChild(document.createElement("button"));
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  try {
+    await show(f.mini);
+    await draft();
+    await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
+    await editNotes("Keep my reviewed notes.");
+    f.complete.mockImplementationOnce(async function* () {
+      yield { type: "text", text: '{"title":"Second title","notes":"Alternative wording."}' };
+      yield { type: "done", stopReason: "stop" };
+    });
+    await click("Draft edits");
+    await vi.waitFor(() => expect(button("Keep current draft")).toBeTruthy());
+    const useNew = mode === "replace";
+    const control = need(button(useNew ? "Use new draft" : "Keep current draft"), "comparison choice");
+    const heading = () => [...root.querySelectorAll("h3")].find(e => e.textContent === "Review before sharing");
+    control.focus();
+    await act(() => {
+      control.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 }));
+      if (mode === "moved") outside.focus();
+      if (mode === "changed") { f.context.project = "fixture/p2"; f.contextChanged(); outside.focus(); }
+    });
+    expect(root.querySelector('[aria-label="New draft suggestion"]')).toBeNull();
+    if (mode === "changed") {
+      expect(heading()).toBeUndefined();
+      expect(document.activeElement).toBe(outside);
+      expect(root.textContent).not.toContain("Keep my reviewed notes.");
+    } else {
+      expect(root.querySelector("textarea")?.value).toBe(useNew ? "Alternative wording." : "Keep my reviewed notes.");
+      if (mode === "moved") expect(document.activeElement).toBe(outside);
+      else if (mode === "pointer") expect(document.activeElement).not.toBe(heading());
+      else expect(document.activeElement).toBe(heading());
+      expect(document.activeElement).not.toBe(button("Share reviewed proposal"));
+    }
+    expect(f.request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+      ["GET", "/tasks/t1"], ["GET", "/tasks/t1"], ["GET", "/tasks/t1"],
+    ]);
+    expect(f.complete).toHaveBeenCalledTimes(2);
+  } finally {
+    outside.remove(); hasFocus.mockRestore();
+  }
+});

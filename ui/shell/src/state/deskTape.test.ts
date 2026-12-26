@@ -39,13 +39,13 @@ describe("capturing a moment", () => {
     expect(m.panes.map((p) => [p.col, p.appId, p.app, p.address])).toEqual([[0, "browser", "Browser", "https://github.com/mini/pull/12"], [1, "notes", "Notes", undefined]]);
     expect(m.dock).toMatchObject({ appId: "term", size: 300 });
     expect(m).toMatchObject({ at: at(9, 9), workspace: "ws", workspaceName: "Atlas", room: "Review", mode: 2 });
-    expect(m.weights[0]).toBeGreaterThan(m.weights[1]!);
+    expect(m.weights[0]).toBeGreaterThan(m.weights[1]);
   });
 
   it("keeps no page text, titles, queries in params, and cuts addresses in params too", () => {
     const l: ShellLayout = { mode: 1, items: [v("p1", "browser", "pane", { params: { url: "https://bank.test/statements?acct=123", title: "Statement", text: "secret", tabId: 7 } })] };
     const m = cap(l, NOW);
-    expect(m.panes[0]!.params).toEqual({ url: "https://bank.test/statements", tabId: 7 });
+    expect(m.panes[0].params).toEqual({ url: "https://bank.test/statements", tabId: 7 });
     expect(JSON.stringify(m)).not.toMatch(/Statement|secret|acct=123/);
   });
 
@@ -65,7 +65,7 @@ describe("capturing a moment", () => {
     const m = cap(l, NOW, { p2: { address: "https://notes.test/x" }, p3: { address: "https://bank.test/x", private: true } });
     expect(m.panes[0]).toEqual({ col: 0, appId: "", viewId: "", app: "", blank: true });
     expect(m.panes[2]).toEqual({ col: 2, appId: "", viewId: "", app: "", blank: true });
-    expect(m.panes[1]!.address).toBe("https://notes.test/x");
+    expect(m.panes[1].address).toBe("https://notes.test/x");
     expect(JSON.stringify(m)).not.toMatch(/a\.test|bank\.test/);
   });
 
@@ -111,7 +111,7 @@ describe("keeping the tape", () => {
     const m = cap(split("browser", "notes"), at(9, 9));
     let t = noteMoment(emptyTape, m, at(9, 9));
     t = touchMoment(t, m.sig, at(9, 10));
-    expect(t.moments[0]!.until).toBe(at(9, 10));
+    expect(t.moments[0].until).toBe(at(9, 10));
     expect(touchMoment(t, "other", at(9, 11))).toBe(t);
   });
 
@@ -122,7 +122,7 @@ describe("keeping the tape", () => {
     const many: TapeMoment[] = Array.from({ length: TAPE_MAX + 5 }, (_, k) => ({ ...fresh, id: `k${k}`, at: NOW - 1000 + k, until: NOW - 1000 + k }));
     const p = pruneTape({ moments: many }, NOW);
     expect(p.moments).toHaveLength(TAPE_MAX);
-    expect(p.moments[0]!.id).toBe("k5");
+    expect(p.moments[0].id).toBe("k5");
   });
 
   it("forgets every moment that stood in the last hour, or today", () => {
@@ -196,8 +196,8 @@ describe("the time ribbon", () => {
     expect(r.to).toBe(at(9, 16));
     expect(r.hours).toHaveLength(8);
     expect(r.marks.map((m) => m.id)).toEqual([a.id, b.id]);
-    expect(r.marks[0]!.pos).toBeCloseTo(0.5 / 7);
-    expect(r.marks[1]!.pos).toBeCloseTo(5 / 7);
+    expect(r.marks[0].pos).toBeCloseTo(0.5 / 7);
+    expect(r.marks[1].pos).toBeCloseTo(5 / 7);
     const empty = ribbonToday(emptyTape, NOW + 20 * 60_000);
     expect(empty.marks).toEqual([]);
     expect(empty.to - empty.from).toBe(2 * 3_600_000);

@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { mini } from "@mini/sdk";
 import { Debrief } from "../src/ui/Debrief";
 import { createDebriefPlatform } from "../src/platform/debrief-host";
 import type { DebriefPlatform } from "../src/session/debrief";
@@ -33,6 +34,25 @@ const type = async (el: HTMLTextAreaElement, v: string) => { await act(() => { e
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.includes(label)) as HTMLButtonElement | undefined;
 
 describe("debrief view", () => {
+  it("opens a long draft and its preview at their first line, when the button was far down", async () => {
+    const root = await mount(fake().p), shown: string[] = [];
+    // What stands above the page is what was scrolled past.
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return { top: this.classList.contains("deb-step") ? -900 : 0 } as DOMRect; });
+    const into = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement, o) { shown.push(`${this.getAttribute("aria-label")} ${(o as ScrollIntoViewOptions).block}`); });
+    try {
+      await type(root.querySelector("textarea")!, TEXT);
+      await act(() => button(root, "Make a draft")!.click());
+      await flush();
+      expect(shown).toEqual(["Draft debrief start"]);
+      rect.mockReturnValue({ top: 0 } as DOMRect);
+      const project = root.querySelector<HTMLSelectElement>('select[aria-label="Project"]')!;
+      await act(() => { project.value = "prj_1"; project.dispatchEvent(new Event("change", { bubbles: true })); });
+      await flush();
+      await act(() => button(root, "Preview what will be shared")!.click());
+      // In sight already: nothing moves.
+      expect(shown).toEqual(["Draft debrief start"]);
+    } finally { rect.mockRestore(); into.mockRestore(); root.remove(); }
+  });
   it("goes from pasted text to a draft, a preview and a share, and never shows the recording as shared", async () => {
     const { p, created } = fake();
     const root = await mount(p);
@@ -107,7 +127,7 @@ describe("debrief view", () => {
     const root = await mount(fake().p);
     await act(() => button(root, "Record a debrief")!.click());
     await flush();
-    expect(root.querySelector('[role="alert"]')?.textContent).toMatch(/microphone/i);
+    expect(root.querySelector('.mini-banner [aria-live="assertive"]')?.textContent).toMatch(/microphone/i);
     expect(root.querySelector("textarea")).not.toBeNull();
     root.remove();
   });
@@ -118,12 +138,15 @@ describe("debrief view", () => {
     const root = await mount(p);
     await act(() => button(root, "Record a debrief")!.click());
     await flush();
-    expect(root.querySelector('[role="status"]')?.textContent).toContain("Recording");
+    // Said once, and the clock beside it is not in what is read.
+    const said = () => [...root.querySelectorAll('[role="status"], [aria-live]:not([aria-live="off"])')].map((e) => e.textContent).filter(Boolean);
+    expect(said()).toEqual(["Recording. Only this view is recording, and only until you stop."]);
     await act(() => button(root, "Cancel")!.click());
     await flush();
     expect(cancelled).toBe(1);
     expect(root.textContent).toContain("Draft discarded");
     expect(root.textContent).not.toContain("Recording");
+    expect(said()).toEqual(["Draft discarded. Nothing was shared."]);
     root.remove();
   });
 });
@@ -143,9 +166,136 @@ describe("debrief draft, calm by default", () => {
   it("keeps a flagged line unchecked inside a closed More options", async () => {
     const { root } = await draft();
     expect(head(root).getAttribute("aria-expanded")).toBe("false");
-    const flagged = [...root.querySelectorAll<HTMLLabelElement>("label.excerpt")].find((l) => l.textContent?.includes("hunter2"));
+    const flagged = [...root.querySelectorAll<HTMLElement>(".excerpt")].find((l) => l.textContent?.includes("hunter2"));
     expect(must(flagged?.querySelector<HTMLInputElement>('input[type="checkbox"]')).checked).toBe(false);
     expect(shown(flagged)).toBe(false);
+    root.remove();
+  });
+
+  it("shows a line that will not be shared as unticked, says why, and ticking it brings it back", async () => {
+    const { root } = await draft();
+    const row = () => must([...root.querySelectorAll<HTMLElement>(".line-row")].find((r) => r.querySelector("textarea")?.value.includes("hunter2")));
+    const tick = () => must(row().querySelector<HTMLInputElement>('input[type="checkbox"]'));
+    expect(tick().checked).toBe(false);
+    expect(row().textContent).toContain("Left out: it looks like a secret");
+    await act(() => tick().click());
+    expect(tick().checked).toBe(true);
+    expect(row().textContent).not.toContain("Left out");
+    root.remove();
+  });
+
+  it("sends the draft to any app when there is no project, with Send to… as the one primary button", async () => {
+    const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, handler: "dev.mini.notes/view:capture" });
+    const { root } = await draft({ projects: async () => [] });
+    expect(root.querySelector('select[aria-label="Project"]')).toBeNull();
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Send to…"]);
+    await act(() => must(button(root, "Send to…")).click());
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    const sent = must(send.mock.calls[0])[0] as { intent: string; choose: boolean; data: { title: string; text: string } };
+    expect(sent).toMatchObject({ intent: "share.text", choose: true });
+    expect(Object.keys(sent.data).sort()).toEqual(["back", "text", "title"]);
+    expect((sent.data as unknown as { back: unknown }).back).toEqual({ view: "main", params: { debrief: expect.any(String) } });
+    expect(sent.data.title).toMatch(/^Debrief /);
+    expect(sent.data.text).toContain("## Open questions\n\n- Who owns the on-call rota?");
+    expect(sent.data.text).toContain("## Tasks\n\n- [ ] Priya will write the runbook");
+    expect(sent.data.text).not.toMatch(/hunter2|4111/);
+    expect(root.textContent).toContain("Sent. The draft stays here until you discard it.");
+    await act(() => must(button(root, "Close draft")).click()); await flush();
+    expect(root.textContent).toContain("Draft closed. What you kept or sent is in the app it went to.");
+    expect(root.textContent).not.toContain("Nothing was shared");
+    send.mockRestore();
+    root.remove();
+  });
+
+  it("does not send a draft that still holds a secret, and says why", async () => {
+    const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, handler: null });
+    const { root } = await draft({ projects: async () => [] });
+    const row = must([...root.querySelectorAll<HTMLElement>(".line-row")].find((r) => r.querySelector("textarea")?.value.includes("hunter2")));
+    await act(() => must(row.querySelector<HTMLInputElement>('input[type="checkbox"]')).click());
+    await act(() => must(button(root, "Send to…")).click());
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("looks like a secret, number or contact detail is still in the text");
+    send.mockRestore();
+    root.remove();
+  });
+
+  it("brings the project picker forward when a project turns up, and keeps Send to… beside it", async () => {
+    let list: { id: string; name: string }[] = [];
+    const { root } = await draft({ projects: async () => list });
+    list = [{ id: "prj_1", name: "Apollo" }];
+    await act(() => { window.dispatchEvent(new Event("focus")); });
+    await flush();
+    expect(must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]')).disabled).toBe(false);
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Preview what will be shared"]);
+    expect(button(root, "Send to…")).toBeTruthy();
+    root.remove();
+  });
+
+  it("the keyboard goes to the step a press led to, never to its Share or to the page", async () => {
+    const { p } = fake({ members: async () => [] });
+    const root = await mount(p);
+    const push = async (label: string) => { const b = must([...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === label)); b.focus(); await act(() => b.click()); await flush(); };
+    const at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+    await type(must(root.querySelector("textarea")), TEXT);
+    await push("Make a draft from this text");
+    expect(at()).toBe("Draft debrief");
+    const project = must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]'));
+    await act(() => { project.value = "prj_1"; project.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+    await push("Preview what will be shared");
+    expect(at()).toBe("Preview");
+    await push("Back to the draft");
+    expect(at()).toBe("Draft debrief");
+    await push("Discard draft");
+    expect(at()).toBe("Undo");
+    root.remove();
+  });
+
+  it("replacing a name says so, and goes back to the first box", async () => {
+    const { root } = await draft();
+    await act(() => head(root).click());
+    const box = (label: string) => must(root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`));
+    for (const [label, v] of [["Heard as", "Priya"], ["Should be", "Pria"]] as const) await act(() => { box(label).value = v; box(label).dispatchEvent(new Event("input", { bubbles: true })); });
+    must(button(root, "Replace everywhere")).focus();
+    await act(() => { must(root.querySelector("form.deb-fix")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(box("Heard as"));
+    expect(must(root.querySelector('.deb-fix + [role="status"]')).textContent).toBe("“Priya” is now “Pria” in 1 place.");
+    root.remove();
+  });
+
+  it("says when a name to replace is not there, and leaves it to be put right", async () => {
+    const { root } = await draft();
+    await act(() => head(root).click());
+    const box = (label: string) => must(root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`));
+    for (const [label, v] of [["Heard as", "Prya"], ["Should be", "Priya"]] as const) await act(() => { box(label).value = v; box(label).dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { must(root.querySelector("form.deb-fix")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    const said = must(root.querySelector('.deb-fix + [role="status"]'));
+    expect(said.textContent).toContain("“Prya” is not in this draft"); expect(said.classList.contains("sr-only")).toBe(false); expect(box("Heard as").value).toBe("Prya");
+    root.remove();
+  });
+
+  it("takes a task, a question and a line that were not said, by hand", async () => {
+    const { root } = await draft();
+    const lines = (group: string) => [...root.querySelectorAll<HTMLTextAreaElement>(`[data-group="${group}"] textarea`)].map((x) => x.value);
+    const was = lines("tasks").length;
+    const press = async (label: string) => { await act(async () => { must(button(root, label)).click(); }); await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); }); };
+    await press("Add a task");
+    const box = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Add a task"]'));
+    expect(document.activeElement).toBe(box);
+    const key = (k: string) => act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    await type(box, "Book the room"); await key("Enter");
+    expect(lines("tasks").slice(was)).toEqual(["Book the room"]);
+    // Ready for the next, and one left in the box when a button is pressed is added too.
+    expect(box.value).toBe(""); await type(box, "Tell Sam"); await act(async () => { box.blur(); });
+    expect(lines("tasks").slice(was)).toEqual(["Book the room", "Tell Sam"]);
+    expect(root.querySelector('[aria-label="Add a task"]')).toBeNull();
+    // Escape puts an empty or unwanted one away.
+    await press("Add a question");
+    const q = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Add a question"]')), had = lines("questions").length;
+    await type(q, "Who"); await act(async () => { q.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(lines("questions")).toHaveLength(had); expect(root.querySelector('[aria-label="Add a question"]')).toBeNull();
     root.remove();
   });
 
@@ -156,7 +306,7 @@ describe("debrief draft, calm by default", () => {
     expect(head(root).getAttribute("aria-expanded")).toBe("true");
     for (const label of ["Heard as", "Should be"]) expect(shown(root.querySelector(`[aria-label="${label}"]`))).toBe(true);
     expect(shown(button(root, "Replace everywhere"))).toBe(true);
-    expect(shown(root.querySelector('[role="switch"][aria-label="Include the transcript in what is shared"]'))).toBe(true);
+    expect(shown(root.querySelector('[role="switch"][aria-label="Include the transcript in what is sent"]'))).toBe(true);
     root.remove();
   });
 
@@ -176,8 +326,8 @@ describe("debrief draft, calm by default", () => {
 
 describe("debrief host adapter", () => {
   it("creates tasks only through Teamboard, on the named project, and has no transcriber that sends audio anywhere", async () => {
-    const calls: Array<[string, any]> = [];
-    const mini = { invoke: async (a: string, i: any) => { calls.push([a, i]); return { status: "ok", output: a.endsWith("list.v1") ? { projects: [{ id: "prj_1", name: "Apollo" }] } : { task: { id: "tsk_1" } } }; } } as any;
+    const calls: Array<[string, unknown]> = [];
+    const mini = { invoke: async (a: string, i: unknown) => { calls.push([a, i]); return { status: "ok", output: a.endsWith("list.v1") ? { projects: [{ id: "prj_1", name: "Apollo" }] } : { task: { id: "tsk_1" } } }; } } as never;
     const p = createDebriefPlatform(mini);
     expect(p.transcribeLocally).toBeUndefined();
     expect(await p.projects()).toEqual([{ id: "prj_1", name: "Apollo" }]);
@@ -186,8 +336,46 @@ describe("debrief host adapter", () => {
   });
 
   it("turns a denied or failed portal call into an error with a code", async () => {
-    const mini = { invoke: async () => ({ status: "denied" }) } as any;
+    const mini = { invoke: async () => ({ status: "denied" }) } as never;
     await expect(createDebriefPlatform(mini).projects()).rejects.toThrow(/denied/);
+  });
+});
+
+describe("the end of a debrief of one's own", () => {
+  const made: string[] = [];
+  const keepApps = async () => ({ note: async (t: string) => { made.push(t.split("\n")[0]); return "n1"; }, task: async (t: { title: string; due?: string }) => { made.push(`${t.title} ${t.due ?? ""}`.trim()); return "t1"; } });
+  const drafted = async (over: Partial<DebriefPlatform>) => {
+    const root = await mount(fake({ projects: async () => [], ...over }).p); await flush();
+    await type(must(root.querySelector("textarea")), "We met the supplier. Who tells the shop? I will send the contract. The first delivery will be big.");
+    await act(() => must(button(root, "Make a draft")).click()); await flush();
+    return root;
+  };
+
+  it("is one note and a task for each ticked line, in one press, and never twice", async () => {
+    made.length = 0;
+    const root = await drafted({ keepApps });
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Keep a note and 2 tasks"]);
+    // The last one is no task: it goes to the summary, and the keyboard goes with it.
+    await act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="Move “The first delivery will be big”"]')).click());
+    await act(() => must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes("Move to Summary"))).click()); await flush();
+    expect([...root.querySelectorAll('[data-group="summary"] textarea')].map((t) => (t as HTMLTextAreaElement).value)).toEqual(["We met the supplier.", "The first delivery will be big"]);
+    await act(() => must(button(root, "Keep a note and one task")).click()); await flush();
+    expect(made).toEqual([expect.stringMatching(/^Debrief /), "Send the contract"]);
+    expect(root.textContent).toContain("Kept as a note and one task."); expect(button(root, "Open the note")).toBeDefined(); expect(button(root, "Keep a note")).toBeUndefined();
+    // Closed and had back: what was made is still known.
+    await act(() => must(button(root, "Close draft")).click()); await act(() => must(button(root, "Undo")).click()); await flush();
+    expect(root.textContent).toContain("Kept as a note and one task."); expect(button(root, "Keep a note")).toBeUndefined();
+    root.remove();
+  });
+
+  it("is not offered where Notes or Board is not here, and a discarded draft comes back whole", async () => {
+    const root = await drafted({ keepApps: async () => null });
+    expect(button(root, "Keep a note")).toBeUndefined(); expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Send to…"]);
+    await act(() => must(button(root, "Discard draft")).click()); await flush();
+    expect(root.textContent).toContain("Draft discarded. Nothing was shared.");
+    await act(() => must(button(root, "Undo")).click()); await flush();
+    expect(root.querySelectorAll(".line-row")).toHaveLength(4);
+    root.remove();
   });
 });
 

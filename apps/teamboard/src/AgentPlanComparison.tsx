@@ -83,18 +83,25 @@ export function AgentPlanComparison(p: {
     }
   };
   if (!p.current()) return null;
+  let status = "";
+  if (result === "loading") status = "Checking both published plans…";
+  else if (result === "too_large") status = "These plans are too long for a line comparison. Read both published plans above.";
+  else if (typeof result === "object") {
+    const added = result.added.length, removed = result.removed.length;
+    status = added || removed
+      ? `${added} ${added === 1 ? "line" : "lines"} added, ${removed} ${removed === 1 ? "line" : "lines"} removed.`
+      : "The published plan text is unchanged.";
+  }
   return <>
     {result === undefined && <span ref={trigger}><Button onClick={() => void open()}>Compare versions {p.from} and {p.to}</Button></span>}
     {result !== undefined && <section ref={panel} tabIndex={-1} aria-label={`Plan comparison: versions ${p.from} and ${p.to}`}>
-      {result === "loading" && <p role="status">Checking both published plans…</p>}
+      <p role="status" hidden={!status}>{status}</p>
       {result === "unavailable" && <>
         <p role="alert">Mini couldn’t verify both exact versions. No comparison was shown.</p>
         <Button onClick={() => void open(shownComparison)}>Retry comparison</Button>
       </>}
-      {result === "too_large" && <p role="status">These plans are too long for a line comparison. Read both published plans above.</p>}
       {typeof result === "object" && <>
         <p>Text changes only. This does not sign off on either plan or move the task.</p>
-        {!result.added.length && !result.removed.length && <p role="status">The published plan text is unchanged.</p>}
         {([["Removed", p.from, result.removed], ["Added", p.to, result.added]] as const).map(([label, version, lines]) =>
           lines.length > 0 && <section key={label} aria-label={`${label} lines in version ${version}`}>
             <h5>{label} · version {version}</h5>

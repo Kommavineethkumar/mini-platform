@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { FollowUpPreparation } from "./PrepareRehearsalShare";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini, toPortalError } from "../host";
 import { agentRehearsals, agentServices, getAccount, withFreshPortalReads, type OpenRehearsal, type RehearsalPublication, type PilotReadiness, type PilotReadinessBlocker, type PilotPlanPreview, type PilotStopCondition, type PilotPlanRole, type PilotPlanChoice, type SharedPilotPlan,
   type AgentServiceDirectory, type PreviousRehearsal, type RehearsalPreview, type RehearsalAction, type RehearsalDirection, type RehearsalPage, type RehearsalSummary } from "../portal";
@@ -53,7 +54,7 @@ function pilotMatches(value: PilotReadiness, p: RehearsalPublication): boolean {
 }
 
 const pilotStops: Record<PilotStopCondition, string> = {
-  service_or_participant_changed: "The service revision or either participant changes.",
+  service_or_participant_changed: "The service version or either participant changes.",
   required_check_failed: "A required synthetic check fails.",
   unexpected_unconfirmed_usage: "Usage is unexpectedly unconfirmed.",
   fixture_limits_exceeded: "The fixture limits are exceeded.",
@@ -181,7 +182,7 @@ function SharedPilotReview({ account, publication, pilotRole: role, draft }: {
   return <section aria-label="Shared pilot plan">
     <h3>Shared pilot plan</h3>
     <Button size="sm" disabled={busy} onClick={() => void act("read")}>Check saved pilot plan</Button>
-    {error && <p role="alert">{error}</p>}
+    <Failed error={error} />
     {role === "owner" && draft && !saved && !uncertain &&
       <Button size="sm" disabled={busy} onClick={() => setChoice({action:"share", digest:draft.planDigest})}>Share this pilot plan</Button>}
     {saved && <>
@@ -235,7 +236,7 @@ function PilotReviewCheck({ account, publication, canShare }: { account: string;
       else setResult(next);
     } catch (e) {
       if (current()) setError(toPortalError(e).status === 409
-        ? "The service changed. Open a rehearsal for the current service revision."
+        ? "The service changed. Open a rehearsal for the current service version."
         : "Portal did not confirm readiness for this comparison.");
     } finally {
       running.current = false;
@@ -266,8 +267,8 @@ function PilotReviewCheck({ account, publication, canShare }: { account: string;
     <h3>Pilot-review readiness</h3>
     <Button size="sm" disabled={busy} onClick={() => void check()}>Check pilot-review readiness</Button>
     {busy && <p role="status">Checking the exact comparison…</p>}
-    {error && <p role="alert">{error}</p>}
-    {planError && <p role="alert">{planError}</p>}
+    <Failed error={error} />
+    <Failed error={planError} />
     {result && <>
       <p role="status">{result.state === "ready_for_pilot_review" ? "Ready for pilot review" : "Not ready for pilot review"}</p>
       <p class="muted">This is synthetic rehearsal evidence. Portal did not verify the replay. This does not approve or start a pilot.</p>
@@ -291,8 +292,8 @@ type ServiceRevisionState = "checking" | "current" | "historical" | "unavailable
 const serviceRevisionWords: Record<ServiceRevisionState, string> = {
   checking: "Checking service listing…",
   current: "Current in your directory at this check.",
-  historical: "Historical: your directory lists a newer service revision.",
-  unavailable: "Service revision could not be verified.",
+  historical: "Historical: your directory lists a newer service version.",
+  unavailable: "Service version could not be verified.",
 };
 
 function serviceRevisionStatus(directory: AgentServiceDirectory | undefined, direction: RehearsalDirection, p: RehearsalPublication): ServiceRevisionState {
@@ -343,8 +344,8 @@ function RehearsalServiceRevision({ account, workspace, direction, publication, 
       else setStatus("unavailable");
     } finally { checking.current = false; }
   };
-  return <section aria-label="Service revision">
-    <Button size="sm" disabled={disabled || status === "checking"} onClick={() => void check()}>Check service revision</Button>
+  return <section aria-label="Service version">
+    <Button size="sm" disabled={disabled || status === "checking"} onClick={() => void check()}>Check service version</Button>
     {status && <p class="muted" role="status">{serviceRevisionWords[status]}</p>}
   </section>;
 }
@@ -598,12 +599,12 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
     </div>
     <h3>{direction === "sent" ? "Sent" : "Received"} by you</h3>
     {busy && <p role="status">Checking Portal…</p>}
-    {error && <p role="alert">{error}</p>}
+    <Failed error={error} />
     {feedbackNavigationBlocked && <p role="status">Finish or cancel this feedback draft before leaving this review.</p>}
     {page?.rehearsals.length === 0 && <p>No rehearsals in this list.</p>}
     {page && page.rehearsals.length > 0 && <ul class="portal-list gap" aria-label="Saved rehearsals">
       {page.rehearsals.map(row => <li key={row.id}>
-        <Button size="sm" disabled={busy} onClick={() => navigateReviews(() => void open(row))}>Open {row.service.name} · revision {row.service.revision} · {row.id.slice(-8)}</Button>
+        <Button size="sm" disabled={busy} onClick={() => navigateReviews(() => void open(row))}>Open {row.service.name} · version {row.service.revision} · {row.id.slice(-8)}</Button>
         <span class="muted"> {row.otherWorkspaceName} · {fmtTime(row.publishedAt)} · {outcome(row.decision)}
           {usableDigestHint(row.digestHint) && <> · Comparison <code>{row.digestHint}</code></>}</span>
       </li>)}
@@ -646,9 +647,9 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
       </section>}
       {direction === "received" && canReceive && !opened.decision && receiptReady && (unknown
         ? <div>
-          <Button disabled={busy} onClick={() => check()}>Check exact rehearsal</Button>
-          {canDismiss && <p>Dismissing only removes this device’s check. It does not withdraw the original decision.</p>}
-          {canDismiss && <Button disabled={busy} onClick={() => check(true)}>Dismiss local decision check</Button>}
+          <Button disabled={busy} onClick={() => check()}>Check whether the decision was saved</Button>
+          {canDismiss && <p>This stops the check on this device. It does not withdraw the original decision.</p>}
+          {canDismiss && <Button disabled={busy} onClick={() => check(true)}>Stop checking this decision</Button>}
         </div>
         : choice ? <fieldset class="portal-fieldset" aria-label="Confirm reviewer decision">
           <p>{choices[choice]} for comparison <code>{opened.publication.comparisonDigest.slice(0, 12)}</code>
@@ -657,7 +658,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
             <p class="muted">This Portal supports a decision without a feedback note.</p>}
           {choice === "request_changes" && opened.feedbackVersion === 1 && <label style={{ display: "grid", gap: "var(--sp-1)", marginBlock: "var(--sp-2)" }}>
             <span>Feedback (optional)</span>
-            <textarea rows={3} maxLength={1000} value={feedbackComposing ? undefined : feedback} disabled={busy}
+            <textarea rows={3} maxLength={1000} value={feedbackComposition.current?.value ?? feedback} disabled={busy}
               onCompositionStart={e => {
                 if (running.current || decisionDraft.current.choice !== "request_changes") return;
                 feedbackComposition.current = e.currentTarget;
@@ -691,7 +692,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
 export function RehearsalEvidence({ publication: p }: { publication: RehearsalPublication | RehearsalPreview }) {
   const linked = previousReview(p.previousReview);
   return <>
-    <h3>{p.service.name} · revision {p.service.revision}</h3>
+    <h3>{p.service.name} · version {p.service.revision}</h3>
     <p>{p.published ? `${p.author.name} (${p.providerWorkspace.name})` : p.providerWorkspace.name} → {p.reviewer.name} ({p.reviewerWorkspace.name})</p>
     <p><strong>Offline synthetic replay.</strong> {p.published ? "Portal saved this comparison but did not verify the replay." : "Not shared. Portal checked the preview but did not verify the replay."}</p>
     <p><Pill kind={p.failed ? "danger" : p.incomplete ? "warn" : "neutral"}>
@@ -699,7 +700,7 @@ export function RehearsalEvidence({ publication: p }: { publication: RehearsalPu
     </Pill>{p.failed && p.incomplete && " Some checks were not run."}</p>
     <p class="muted">Comparison digest: <code title={p.comparisonDigest}>{p.comparisonDigest.slice(0, 16)}</code></p>
     {linked && <p class="muted">In response to comparison <code title={linked.comparisonDigest}>{linked.comparisonDigest.slice(0, 12)}</code>
-      {" "}· service revision {linked.serviceRevision} · Changes requested</p>}
+      {" "}· service version {linked.serviceRevision} · Changes requested</p>}
     <p class="muted">Fixture digest: <code title={p.comparison.fixtureDigest}>{p.comparison.fixtureDigest.slice(0, 16)}</code></p>
     {(["current", "candidate"] as const).map(lane => {
       const cfg = p.comparison.configs[lane];

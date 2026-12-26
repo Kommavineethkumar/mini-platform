@@ -52,7 +52,7 @@ describe("mini.condense", () => {
       calls.push({ capability, op, args });
       await new Promise<void>((r) => { release = r; });
       const a = args as { text: string; level: "short" | "line" };
-      return { text: `short of ${a.text.length}`, level: a.level, words: 3, sourceWords: wordCount(a.text), unchanged: false } as any;
+      return { text: `short of ${a.text.length}`, level: a.level, words: 3, sourceWords: wordCount(a.text), unchanged: false } as never;
     };
     return { calls, cap, done: () => release?.() };
   }
@@ -86,7 +86,7 @@ describe("mini.condense", () => {
     const c = makeCondense({ cap: async (_c, _o, args) => {
       if (fail) throw new Error("no model");
       const a = args as { text: string };
-      return { text: "s", level: "short", words: 1, sourceWords: wordCount(a.text), unchanged: false } as any;
+      return { text: "s", level: "short", words: 1, sourceWords: wordCount(a.text), unchanged: false } as never;
     } }, 2);
     await expect(c.text({ text: long(50), level: "short" })).rejects.toThrow("no model");
     fail = false;
@@ -101,7 +101,7 @@ describe("mini.condense", () => {
 describe("keep", () => {
   it("sends only passages that are in the text, once, at the short level", async () => {
     const calls: any[] = [];
-    const c = makeCondense({ cap: async (_c, _o, args) => { calls.push(args); return { text: "s", level: (args as any).level, words: 1, sourceWords: 60, unchanged: false } as any; } });
+    const c = makeCondense({ cap: async (_c, _o, args) => { calls.push(args); return { text: "s", level: (args as any).level, words: 1, sourceWords: 60, unchanged: false } as never; } });
     const text = long(60);
     await c.text({ text, level: "short", keep: [" word3 word4 ", "word3 word4", "nope", "x".repeat(700)] });
     expect(calls[0].keep).toEqual(["word3 word4"]);

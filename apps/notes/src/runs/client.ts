@@ -79,7 +79,7 @@ export function failureOf(kind: RunKind, e: unknown): { reason: RunFailure; mess
     case "timeout": return { reason: "timeout", message: "That took too long. It may still be running; its result shows under Recent runs when it ends." };
     case "invalid_input":
     case "worker_error": return { reason: "invalid", message: strip(message) };
-    default: return { reason: "error", message: strip(message) || "Something went wrong." };
+    default: return { reason: "error", message: strip(message) || "Something went wrong. Try again." };
   }
 }
 

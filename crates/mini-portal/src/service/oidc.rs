@@ -27,14 +27,14 @@ fn sso_view(org_slug: &str, row: Option<&SsoRow>, public_url: Option<&str>) -> V
     })
 }
 
-pub fn get_sso(tx: &mut dyn Tx, user: &User, org_key: &str, public_url: Option<&str>) -> MiniResult<Value> {
+pub fn get_sso(tx: &mut Tx<'_>, user: &User, org_key: &str, public_url: Option<&str>) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let row = tx.org_sso(&org.id)?;
     Ok(sso_view(&org.slug, row.as_ref(), public_url))
 }
 
-pub fn put_sso(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value, public_url: Option<&str>) -> MiniResult<Value> {
+pub fn put_sso(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value, public_url: Option<&str>) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let prev = tx.org_sso(&org.id)?;

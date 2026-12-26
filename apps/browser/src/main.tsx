@@ -1,17 +1,20 @@
 import { render } from "preact";
 import "@mini/kit";
+import "@mini/kit/src/parts/homeApp.css";
 import "./ui/styles.css";
+import "./ui/touch.css";
 import { registerAgentActions } from "./agent";
 import { MiniApiError } from "@mini/sdk";
 import { mini, onViewParams, ready, viewInstance } from "./mini";
 import { handleViewParams } from "./viewHandoff";
 import { incomingPacketRevision, packetRevisionLink } from "./packetRevisionLink";
 import { quietToast } from "./live";
-import { boot, refreshTabs, tabs } from "./state";
+import { applySettings, boot, refreshTabs, settings, tabs } from "./state";
 import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
-import { Button, ErrorNote } from "@mini/kit";
+import { Button, ErrorNote, watchMakeApp, watchProjectHere } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
+import { laterPageOf } from "./readLater";
 import { loadAlways, loadEngines, loadRules } from "./engines/registry";
 import { KV } from "./core/types";
 import { loadOrgPolicy, startOrgPolicy } from "./orgPolicy";
@@ -19,6 +22,7 @@ import { setRuntimeSource, startSiteLayout } from "./siteLayoutLive";
 import { loadProfiles } from "./profiles";
 import { placeSeams, seamTabNote, watchSeams } from "./seams";
 import { goToPassage, passageParams, seamPassages } from "./seamPassage";
+import { watchReaderSelection } from "./readerSelection";
 import { watchPointParts } from "./pointParts";
 import { startXrayHold } from "./xrayHold";
 import { startXrayCuts } from "./xrayCuts";
@@ -29,28 +33,64 @@ import { startAskAuth } from "./askAuth";
 import { startAskDialog } from "./askDialog";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
+import { startWindowMemory } from "./windowMemory";
+import { startRefreshOnSave } from "./refreshOnSave";
 import { startPdfLinks } from "./pdfLinks";
+import { startOpenPdf } from "./openPdf";
+import { startTellingRecipes } from "./tellRecipes";
 import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
+import { startArticles } from "./articles";
+import { startPageDates } from "./pageDates";
+import { startPageLinks } from "./pageLinks";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
+import { watchSiteCards } from "./siteCards";
+import { watchOpenLinks } from "./groupBack";
+import { watchPieces } from "./pieces/piecesLab";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
+import { watchProjectTabs } from "./projectTabs";
+import { watchWorkspaceNames } from "./historyWhere";
 import { postShell } from "./shell";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
+import { watchSitesWait } from "./sitesWait";
+import { createLinkNotice } from "./linkNotice";
 import { watchKinPage } from "./kinPage";
+import { registerPageChecks } from "./pagecheck/actions";
+import { startSites } from "./sites/link";
+import { startLooks } from "./sites/looksLink";
+import { watchNotices } from "./noticesLab";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
 watchPremended(mini);
 // The same for Closed tabs in the sidebar (closedTabsLab.ts): until the shell says it is on, no closed tab is published.
 watchClosedTabs(mini);
+// And for Live cards for websites (siteCards.ts): until the shell says it is on, no page is read for a card.
+watchSiteCards(mini);
+// Open links together (groupBack.ts): until the shell says it is on, a group offers no way back.
+watchOpenLinks(mini);
+// And for Live pieces (pieces/pieces.ts): until the shell says it is on, no piece is offered or opened.
+watchPieces(mini);
+// Sites that wait while you focus (sitesWait.ts): the switch, and the word that Focus's block changed.
+watchSitesWait();
 // Gravity (gravity.ts): whether the page menu offers Pin this place, and the Undo on its toast (pagePlaceRun.ts).
 watchGravity(mini);
 // Pins as places (placeMarks.ts): with Gravity on, tell the shell roughly how far down its page each kept spot is, for Places.
 watchPlaceMarks({ tabs: () => tabs.value.tabs, on: () => gravityOn.value, post: postShell });
 watchPagePlaceUndo(mini);
+// A link from outside Mini that cannot be followed is answered on the shell's toast, with its one next step (linkNotice.ts).
+const linkNotice = createLinkNotice({ toast: (text, action) => mini.ui.toast(text, action), on: (fn) => mini.on("command", fn) });
 // Kin (kinPage.ts): which Agent chat found the page in front and which note cites it, for the Highlights rail; in memory only.
 watchKinPage(mini);
+// Projects (@mini/kit projectHere.ts): the project the person is in, for its pages on the new tab page and in the Browser's lists.
+watchProjectHere(mini);
+// Make an app from this (Labs, @mini/kit makeApp.ts): whether the page menus offer it.
+watchMakeApp(mini);
+// And which tabs are in any project, so what is kept of one that closes outlasts recently closed tabs (projectTabs.ts).
+watchProjectTabs(mini);
+// History by workspace (historyWhere.ts): what the person's other workspaces are called, for the rows of History.
+watchWorkspaceNames(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));
@@ -62,12 +102,13 @@ async function start() {
   // pop-out gives a hand-off a document did not finish to its next document. They apply once the UI is up; a failure
   // is shown and reported.
   onViewParams(async (params, h) => {
+    if (mini.view?.id === "pieces") return; // Given its piece once, at the start.
     if (mini.view?.id === "packet-send-checks") return; // This view never opens pages or applies a packet handoff.
     await mainMounted;
     if (params && typeof params === "object" && "revisePacket" in params) {
       const revision = packetRevisionLink(params.revisePacket);
       if (!revision || revision.account !== mini.context?.account) {
-        const error = new Error("Open the packet from Portal in its original account.");
+        const error = new Error("Open the pack from Portal in its original account.");
         quietToast(error.message);
         throw error;
       }
@@ -82,7 +123,7 @@ async function start() {
       const note = seamTabNote(params, tabs.value.tabs, (id) => { const o = ownerOf(owners.value, id, Date.now()); return !!o && o !== me && !pages.value[id]?.wvId; });
       if (note) { quietToast(note); return; }
     }
-    const shown = handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered }).catch((e) => { quietToast((e as Error).message); throw e; });
+    const shown = handleViewParams(params, { resume: h.resume, id: h.id, redelivered: h.redelivered, say: linkNotice.say, sameTab: settings.peek().labsSameTab }).catch((e) => { quietToast((e as Error).message); throw e; });
     // Living seams: once the tab is shown, a hand-back that names a passage (seamPassage.ts) finds it in the page. Not waited
     // on, so the hand-off is answered as soon as the tab is up; not again for a hand-off a pop-out passes on.
     if (passageParams(params) && !h.redelivered && !h.resume) {
@@ -104,6 +145,13 @@ async function start() {
       render(<PacketSendChecks />, root);
       return;
     }
+    if (init.view?.id === "pieces") {
+      const { PiecesView } = await import("./ui/PiecesView");
+      applySettings(init.settings);
+      mini.on("settings", (s: Record<string, unknown>) => { applySettings(s); });
+      render(<PiecesView params={init.view.params} />, root);
+      return;
+    }
     await Promise.all([
       hasOtherMain(root, startup.signal).then((other) => boot({ wipePrivate: !other })),
       loadProfiles(),
@@ -111,9 +159,13 @@ async function start() {
       Promise.race([Promise.all([loadEngines(), loadRules(), loadAlways(), loadOrgPolicy()]), new Promise((r) => setTimeout(r, 2000))]).catch(() => {}),
     ]);
     registerAgentActions();
-    render(<Main />, root);
+    registerPageChecks();
+    startSites();
+    startLooks();
+    render(<Main say={linkNotice.say} />, root);
     watchSeams();
     placeSeams();
+    watchReaderSelection(mini, laterPageOf);
     watchPointParts();
     startOrgPolicy();
     startSiteLayout();
@@ -127,9 +179,20 @@ async function start() {
     startAskAuth({ run: (tabId, script) => evalIn(tabId, script), engine: (tabId, a) => anchorIn(tabId, a), tabOf: (tabId) => tabs.peek().tabs.find((t) => t.id === tabId) });
     startHighlightsLive();
     startDuplicate();
+    startWindowMemory();
+    startRefreshOnSave();
     startPdfLinks();
+    startOpenPdf();
+    startTellingRecipes();
     startLoginOffer();
     startLoginSave();
+    startArticles();
+    startPageDates();
+    // Labs, Say no to cookie notices: loads and watches the page in front only while its switch is on.
+    watchNotices();
+    startPageLinks();
+    // An offer to watch the page in front (watchOffer.ts): it looks at nothing until somebody has settled on a page.
+    void import("./watchOfferLink").then((m) => m.startWatchOffers()).catch(() => { /* no offers this time */ });
   } catch (e) {
     startup.abort();
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);

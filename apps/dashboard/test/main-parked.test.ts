@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@mini/kit", () => ({}));
+vi.mock("@mini/kit", () => ({ watchProjectHere: () => () => {} }));
 vi.mock("../src/styles.css", () => ({}));
 vi.mock("../src/ui/App", () => ({ App: () => null }));
 vi.mock("../src/ui/Redacted", () => ({ wireAudience: () => {} }));
@@ -20,7 +20,7 @@ vi.mock("../src/ui/Suggested", () => ({ watchSuggestions: () => {}, wireSuggesti
 vi.mock("../src/host", () => ({ createHost: () => ({}) }));
 vi.mock("../src/startPublisher", () => ({ watchStart: (...a: unknown[]) => h.watchStart(...a) })); // the Browser's note is not what this file is about; only that it is wired
 vi.mock("../src/client", () => ({ explain: String, parseWidgets: () => [] }));
-vi.mock("../src/bridge", () => ({ createBridge: () => ({ onLibrary: () => {}, onDashWrite: () => () => {}, send: () => {} }), watchPortal: () => () => {} }));
+vi.mock("../src/bridge", () => ({ createBridge: () => ({ onLibrary: () => {}, onStarted: () => () => {}, onDashWrite: () => () => {}, send: () => {} }), watchPortal: () => () => {} }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: async () => ({}), kv: {}, settings: {}, context: { workspace: "ws-a" },
   handle: () => () => {}, // Copy as call (ui/pastedTile.ts) answers the shell through a handler
@@ -32,6 +32,7 @@ vi.mock("../src/dashWriter", () => ({ DashWriter: class { visible() {} fromShell
 vi.mock("../src/store", () => ({ Store: class {
   calls = { load: 0, declsForced: 0, declsResume: 0, inbox: 0, owe: 0 };
   library = { value: [] as unknown[] };
+  pins = { pane: "", receive: async () => {} };
   minute = { value: 0 };
   scheduler = { pause: () => {} };
   toShell?: unknown;
@@ -47,6 +48,7 @@ vi.mock("../src/store", () => ({ Store: class {
   async refreshDecls(_resync = true, force = true) { if (force) this.calls.declsForced++; else this.calls.declsResume++; }
   async pullInbox() { this.calls.inbox++; }
   oweDecls() { this.calls.owe++; }
+  expireBoardScope() {}
   async portalChanged() {}
   async flush() {}
   focused() {}

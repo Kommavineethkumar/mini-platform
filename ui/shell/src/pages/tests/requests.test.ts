@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { ApprovalRequest } from "@mini/types";
-import { answerInPlace, buildLimits, chain, limitsText, DASHBOARD_APP, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, filterRequests, pendingCountLabel, requestAgent, requestApp, requestChips, requestStatus, routeDecision, rowLead, rowTitle, routeRequestId, siteOf, statusPill, toggleFacet, waiting } from "../requests/logic";
+import { answerInPlace, buildLimits, chain, limitsText, DASHBOARD_APP, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, plainRowLabel, splitDetailRows, filterRequests, pendingCountLabel, requestAgent, requestApp, requestChips, requestStatus, routeDecision, rowLead, rowTitle, routeRequestId, siteOf, statusPill, toggleFacet, waiting, decidedByText } from "../requests/logic";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: "req_1", kind: "action", actor: { kind: "agent", runId: "run_42", appId: "dev.mini.agent" }, summary: "Type a comment", detail: {}, risk: "medium", status: "pending", limits: {},
@@ -23,19 +23,30 @@ describe("decisions", () => {
   it("never makes Deny the primary button", () => {
     for (const k of ["action", "capability", "credential", "agent_connect", "install", "update"] as const) {
       const d = decisionsFor(k);
-      expect(d[0]!.decision).toBe("deny");
+      expect(d[0].decision).toBe("deny");
       expect(d.find((x) => x.decision === "deny")!.primary).toBeUndefined();
       expect(d.filter((x) => x.primary)).toHaveLength(1);
     }
   });
+  it("offers what the host's card offers for one saved key, in its words, and keeps the exact values aside", () => {
+    const cell = { text: "x", source: "mini" };
+    const card = { v: 1, kind: "credential", risk: "high", title: "Send", who: { kind: "app", name: "Tests" }, what: cell, where: { ...cell, text: "api.stripe.com" }, cost: cell, undo: { ...cell, state: "no" }, flags: [], routedTo: "user", expiresAt: 1,
+      offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }, { id: "always", decision: "allow_always", label: "Always allow" }] };
+    const r = req({ kind: "credential", capability: "vault.send", action: "cap:vault.send", detail: { appName: "Tests", where: "api.stripe.com", whereKind: "address", constraints: { itemId: "itm_1", origin: "https://api.stripe.com:443" }, card } });
+    expect(decisionsFor("credential", r).map((d) => [d.decision, d.label, !!d.primary])).toEqual([["deny", "Don't allow", false], ["allow_once", "Allow once", true], ["allow_always", "Always allow", false]]);
+    const v = detailView(r.detail);
+    expect(splitDetailRows(v.rows).plain.map(([k]) => k)).not.toContain("Limits asked for · Item Id");
+    expect(v.rows.filter(([k]) => k === "Where")).toEqual([["Where", "api.stripe.com"]]);
+    expect(JSON.stringify(v.tech)).toContain("itm_1");
+  });
   it("offers the four decisions for actions, in order", () => {
     expect(decisionsFor("action").map((d) => d.decision)).toEqual(["deny", "allow_once", "allow_task", "allow_always"]);
-    expect(decisionsFor("credential")[1]!.label).toBe("Fill once");
+    expect(decisionsFor("credential")[1].label).toBe("Allow once");
     expect(decisionsFor("agent_connect").map((d) => [d.decision, d.label])).toEqual([["deny", "Don't connect"], ["allow_once", "Connect"]]);
   });
   it("words the refusal Don't allow, as the approval card does (LIB-04)", () => {
     for (const k of ["action", "capability", "credential", "install", "update"] as const) expect(decisionsFor(k)[0]?.label).toBe("Don't allow");
-    expect(decisionsFor("action").map((d) => d.label)).toEqual(["Don't allow", "Allow once", "Allow for this task", "Always allow"]);
+    expect(decisionsFor("action").map((d) => d.label)).toEqual(["Don't allow", "Allow once", "Allow for this task", "Allow for a while"]);
   });
   it("builds limits only from what was chosen", () => {
     expect(buildLimits({ for: "default", where: "default" })).toBeUndefined();
@@ -50,9 +61,10 @@ describe("decisions", () => {
   });
   it("labels outcomes", () => {
     expect(decisionLabel("allow_once", "allowed")).toBe("Allowed once");
-    expect(decisionLabel("allow_always", "allowed")).toBe("Always allowed");
+    expect(decisionLabel("allow_always", "allowed")).toBe("Allowed for a while");
+    expect(decisionLabel("allow_always", "allowed", false)).toBe("Always allowed");
     expect(decisionLabel(undefined, "expired")).toBe("Expired");
-    expect(statusPill(req({ status: "denied", decision: "deny" }))).toEqual({ kind: "danger", text: "Denied" });
+    expect(statusPill(req({ status: "denied", decision: "deny" }))).toEqual({ kind: "danger", text: "Not allowed" });
     expect(statusPill(req())).toEqual({ kind: "warn", text: "Waiting" });
   });
 });
@@ -65,11 +77,11 @@ describe("chain and titles", () => {
   it("skips the middle for the person and names the app for actions", () => {
     const c = chain(req({ actor: { kind: "user" }, action: "notes.create.v1", appId: "dev.mini.notes" }), { "dev.mini.notes": "Notes" });
     expect(c.map((n) => n.label)).toEqual(["You", "notes.create.v1"]);
-    expect(c[1]!.sub).toBe("Notes");
+    expect(c[1].sub).toBe("Notes");
   });
   it("describes capability and connect requests", () => {
     expect(chain(req({ kind: "capability", capability: "host.fs", appId: "x.y" }), {}).pop()!.label).toBe("host.fs");
-    expect(chain(req({ kind: "agent_connect", actor: { kind: "external", agentId: "a", name: "Claude Code" } }), {}).map((n) => n.label)).toEqual(["You", "Claude Code", "Mini host"]);
+    expect(chain(req({ kind: "agent_connect", actor: { kind: "external", agentId: "a", name: "Claude Code" } }), {}).map((n) => n.label)).toEqual(["You", "Claude Code", "Mini"]);
   });
   it("titles rows by actor and task, ignoring raw run ids", () => {
     expect(rowTitle(req({ detail: { taskTitle: "Post the summary" } }), {})).toBe("Agent · Post the summary");
@@ -83,7 +95,31 @@ describe("chain and titles", () => {
   });
 });
 
+describe("words for the person", () => {
+  it("says an agent was connected and an install allowed, not \"once\"", () => {
+    expect(statusPill(req({ kind: "agent_connect", status: "allowed", decision: "allow_once" }))).toEqual({ kind: "ok", text: "Connected" });
+    expect(statusPill(req({ kind: "agent_connect", status: "denied", decision: "deny" }))).toEqual({ kind: "danger", text: "Not connected" });
+    expect(statusPill(req({ kind: "install", status: "allowed", decision: "allow_once" }))).toEqual({ kind: "ok", text: "Allowed" });
+    expect(statusPill(req({ status: "allowed", decision: "allow_once" })).text).toBe("Allowed once");
+  });
+  it("says who decided in words", () => {
+    expect(decidedByText({ decidedBy: "user", status: "allowed" })).toBe("You");
+    expect(decidedByText({ decidedBy: "org:acme", status: "denied" })).toBe("Your organisation's admins");
+    expect(decidedByText({ decidedBy: undefined, status: "expired" })).toBe("No one. It expired.");
+    expect(decidedByText({ decidedBy: "sara@acme.test", status: "allowed" })).toBe("sara@acme.test");
+  });
+});
+
 describe("detailView", () => {
+  it("shows the host's card as rows and keeps ids behind Technical details", () => {
+    const v = detailView({
+      agentId: "ag_01a2a5f2e0e976fc87b3225e5f7f8f47", kind: "claude-code", name: "Claude Code", tokenIssued: false,
+      card: { v: 1, kind: "connect", offers: [{ decision: "deny", id: "deny", label: "Don't connect" }], what: { source: "mini", text: "Connect Claude Code as a guest" }, where: { source: "mini", text: "Mini" }, cost: { source: "mini", text: "Free" }, undo: { source: "mini", state: "undoable", text: "Revoke any time" } },
+    });
+    expect(splitDetailRows(v.rows).plain).toEqual([["Where", "Mini"], ["Undo", "Revoke any time"], ["Cost", "Free"]]);
+    expect(splitDetailRows(v.rows).technical.map(([k]) => k)).toEqual(["Card"]);
+    expect(v.tech).toEqual([["Agent id", "ag_01a2a5f2e0e976fc87b3225e5f7f8f47"], ["Kind", "claude-code"]]);
+  });
   it("renders a sentence, rows and checks, and flattens nested input", () => {
     const v = detailView({
       explanation: "Mini fills the sign-in form.", item: { title: "github.com", username: "vinny" }, input: { text: "hi", count: 2 },
@@ -116,8 +152,8 @@ describe("lists", () => {
     ];
     expect(waiting(rs).map((r) => r.id)).toEqual(["b", "a"]);
     const g = decidedGroups(rs);
-    expect(g[0]!.heading).toBe("Today");
-    expect(g[0]!.items.map((r) => r.id)).toEqual(["c"]);
+    expect(g[0].heading).toBe("Today");
+    expect(g[0].items.map((r) => r.id)).toEqual(["c"]);
     expect(g).toHaveLength(2);
   });
 });
@@ -140,7 +176,7 @@ describe("the count beside the Requests heading", () => {
   });
   it("is what the page draws, with no zero padding of its own", () => {
     const page = readFileSync(new URL("../requests/index.tsx", import.meta.url), "utf8");
-    expect(page).toContain("<Badge>{pendingCountLabel(pending.length)}</Badge>");
+    expect(page).toContain("<Badge>{pendingCountLabel(pending.length)}<span");
     expect(page).not.toContain("padStart");
   });
 });
@@ -219,4 +255,39 @@ describe("answering from the Dashboard (NTF-05)", () => {
     expect(src).toMatch(/answerInPlace\(a\.id, msg\.view/);
     expect(src).toMatch(/if \(inPlace\) reviewRequestId\.value = inPlace;/);
   });
+});
+
+describe("a call whose card says it in plain words", () => {
+  const card = (o: object = {}) => ({ v: 1, kind: "send", what: { source: "mini", text: "Send “Plan” to ana@x.example" }, where: { source: "mini", text: "Mail" }, cost: { source: "mini", text: "Free" }, undo: { source: "mini", state: "no", text: "Can't be undone" }, ...o });
+  const input = { to: ["ana@x.example"], amount: 40, targetPath: "/a/b.txt", command: "rm -rf /tmp/x", body: "See you at 3.", isPublic: true, format: "rich", threadRef: "abc", options: { track: false } };
+  const split = (detail: object) => { const { plain, technical } = splitDetailRows(detailView(detail).rows, detail); return { plain: plain.map(([k]) => plainRowLabel(k, plain)), technical: technical.map(([k]) => k), all: plain.length + technical.length }; };
+  it("puts the raw call under Technical details, and keeps who, how much, which file, which command and the words in sight", () => {
+    const s = split({ card: card(), input });
+    expect(s.plain).toEqual(["Where", "Undo", "Cost", "To", "Amount", "Target path", "Command", "Body", "Is public"]);
+    expect(s.technical).toEqual(["Card", "Input · Format", "Input · Thread ref", "Input · Options"]);
+    expect(s.all).toBe(detailView({ card: card(), input }).rows.length);
+  });
+  it("puts a body that is JSON away, whether it comes as an object or as text", () => {
+    expect(split({ card: card(), input: { url: "https://x.example", body: { a: 1 } } }).technical).toContain("Input · Body");
+    expect(split({ card: card(), input: { url: "https://x.example", body: '{"a":1}' } }).technical).toContain("Input · Body");
+  });
+  it("puts nothing away without such a card: none, one Mini could not fill in, or one in the agent's words", () => {
+    for (const detail of [{ input }, { card: card({ what: { source: "mini", text: "An action", unknown: true } }), input }, { card: card({ what: { source: "agent", text: "Tidy up" } }), input }]) {
+      expect(split(detail).technical.filter((k) => k !== "Card")).toEqual([]);
+    }
+  });
+  it("says a cost nobody can see only where money may be involved", () => {
+    const unseen = { source: "mini", text: "Not stated", sub: "Mini can't see what this costs", unknown: true };
+    expect(split({ card: card({ kind: "other", what: { source: "mini", text: "Start a timer" }, cost: unseen }) }).plain).toEqual(["Where", "Undo"]);
+    expect(split({ card: card({ kind: "other", what: { source: "mini", text: "Order lunch" }, cost: unseen }) }).plain).toContain("Cost");
+    expect(split({ card: card({ kind: "pay", cost: unseen }) }).plain).toContain("Cost");
+  });
+});
+
+it("keeps Mini's own ids and its card behind Technical details, and drops nothing", () => {
+  const { rows } = detailView({ actionTitle: "Open a page", appName: "Browser", card: { v: 1 }, invocation: "inv_1", input: { url: "http://harbour.test/", runId: "run_1", kinFrom: "conv_1" } });
+  const { plain, technical } = splitDetailRows(rows);
+  expect(plain.map(([k]) => k)).toEqual(["Action", "App", "Input · Address"]);
+  expect(technical.map(([k]) => k)).toEqual(["Card", "Invocation", "Input · Run id", "Input · Kin from"]);
+  expect(plain.length + technical.length).toBe(rows.length);
 });

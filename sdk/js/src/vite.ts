@@ -14,9 +14,8 @@
 // UI build, only the worker. Files under `static/` (skills/, extension/, artifacts) are copied into dist/ as they are, in any mode.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import preact from "@preact/preset-vite";
 import { mergeConfig, type Plugin, type UserConfig } from "vite";
 // Explicit .ts, and no import of the SDK's other files but themeLook.ts (which imports nothing, for the boot script's names): Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
 // (The version-range grammar of extends[].range is left to `mini app check` and the host.)
@@ -24,6 +23,9 @@ import { kindProblems } from "@mini/types/kinds.ts";
 import { satisfies, validRange } from "./semver.ts";
 import { widgetProblems } from "@mini/types/widgets.ts";
 import { needsComputerProblem } from "@mini/types/needsComputer.ts";
+import { requiresProblem } from "@mini/types/requires.ts";
+import { launcherProblem } from "@mini/types/launcher.ts";
+import { installHome } from "@mini/types/homeBoot.ts";
 import { LOOK_PROPS } from "./themeLook.ts";
 
 export interface MiniAppOptions {
@@ -40,11 +42,26 @@ export interface MiniAppOptions {
   /** Rewrite @mini/kit woff2 fonts to host-shared `/shared/v1/fonts/*` at build time (default true). */
   sharedFonts?: boolean;
   /**
-   * Leave the kit's base stylesheets (tokens, tactile, keyboard, flow) out of the app's CSS and link the host's shared
+   * Leave the kit's base stylesheets (tokens, tactile, keyboard, flow, linux) out of the app's CSS and link the host's shared
    * `/shared/v1/kit.css` from each page that uses them (default true). Pass false for a build that must carry its own copy
    * (a page served by something other than a Mini host).
    */
   sharedKitCss?: boolean;
+}
+
+/**
+ * JSX for Preact, and the names a React library asks for. Vite's own compiler does it; Preact's preset brought six more packages
+ * into every app's build (a page prerenderer and an HTML parser among them) for a hot reload that an app inside Mini does not have.
+ */
+function preactJsx(): Plugin {
+  return {
+    name: "mini-preact-jsx",
+    config: () => ({
+      esbuild: { jsx: "automatic", jsxImportSource: "preact" },
+      resolve: { alias: { "react-dom/test-utils": "preact/test-utils", "react-dom": "preact/compat", "react/jsx-runtime": "preact/jsx-runtime", react: "preact/compat" } },
+      optimizeDeps: { include: ["preact", "preact/jsx-runtime", "preact/jsx-dev-runtime"] },
+    }),
+  };
 }
 
 const SHARED_FONT_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
@@ -66,8 +83,8 @@ function miniSharedFonts(): Plugin {
 
 /** Where a Mini host serves the kit's base stylesheets, as one file shared by every app. */
 export const SHARED_KIT_CSS_HREF = "/shared/v1/kit.css";
-/** The four stylesheets `@mini/kit` loads for every app, by resolved path (the workspace's `ui/kit`, or an installed `@mini/kit`). Not `widgets.css`. */
-const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow)\.css$/;
+/** The five stylesheets `@mini/kit` loads for every app, by resolved path (the workspace's `ui/kit`, or an installed `@mini/kit`). Not `widgets.css`. */
+const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow|linux)\.css$/;
 const STYLESHEET_LINK_RE = /([ \t]*)<link\b[^>]*\brel=["']?stylesheet\b[^>]*>/i;
 
 /** True for a module id that is one of the kit's base stylesheets imported as CSS. An id with a query (`?raw`, `?inline`, `?url`) asks for the text or a URL, and keeps it. */
@@ -127,7 +144,8 @@ function miniSharedKitCss(): Plugin {
  * (ui/shell AppFrame `withBoot`); this classic script, loaded first in `<head>` and blocking, sets the `dark` class, `color-scheme`
  * and the pack's custom properties on the root before anything paints. It is a file of the app's own package, not inline, because
  * the host's CSP for an app allows no inline script. The SDK writes the same values when `init`/`pack` arrive, so nothing changes.
- * A page opened without `mb` (a tab, a dev server) is left as it is.
+ * A page opened without `mb` (a tab, a dev server) is left as it is. `h` in it is where the person is (`Home`, @mini/types/homeBoot):
+ * the script makes that the page's own way to write days, times and numbers, before a module of the app has made a formatter.
  */
 export const BOOT_SCRIPT_FILE = "mini-boot.js";
 export const BOOT_SCRIPT = `(function(){try{var q=new URLSearchParams(location.search).get("mb");if(!q)return;var b=JSON.parse(q),r=document.documentElement;
@@ -138,6 +156,8 @@ if(mm&&!mm.matches&&(r.dataset||{}).contrast!=="more"){var N=${JSON.stringify(LO
 if(c&&typeof c==="object")for(var n in c){var w=c[n];if(N.indexOf(n)>=0&&typeof w==="string"&&w.length<80&&/^[#a-zA-Z0-9%\\s,-]+$/.test(w)){r.style.setProperty("--c-"+n,w);ok=1}}
 if(Array.isArray(b.m))for(i=0;i<b.m.length&&ms.length<12;i++){x=b.m[i];if(typeof x==="string"&&/^[a-z][a-z0-9-]{0,20}$/.test(x)&&ms.indexOf(x)<0)ms.push(x)}
 if((ok||ms.length)&&r.setAttribute)r.setAttribute("data-look",ms.join(" "))}}}catch(e){}})();
+(function(){try{var h=JSON.parse(new URLSearchParams(location.search).get("mb")).h;if(!h)return;new Intl.DateTimeFormat(h.dates);new Intl.NumberFormat(h.numbers);
+(${installHome})(window,h)}catch(e){}})();
 `;
 function miniBootScript(): Plugin {
   return {
@@ -219,6 +239,12 @@ export function checkManifest(m: any): string[] {
   // Needs a computer (CONTRACT § 2): optional, a boolean when present.
   const nc = needsComputerProblem(m);
   if (nc) p.push(nc);
+  // Requires (CONTRACT § 2): optional, only capabilities the manifest declares, once each.
+  const rq = requiresProblem(m);
+  if (rq) p.push(rq);
+  // Launcher commands (CONTRACT § 2): the host's rules and words, from the same fixture.
+  const lp = launcherProblem(m);
+  if (lp) p.push(lp);
   return p;
 }
 
@@ -226,96 +252,147 @@ function rootDir(root: string): string {
   return root.startsWith("file:") ? dirname(fileURLToPath(root)) : resolve(root);
 }
 
+/** Bundles one worker source into the single module `out`, and answers its table of actions and the files it was made from. */
+async function bundleWorker(entry: string, out: string): Promise<{ table: Record<string, unknown>; inputs: string[] }> {
+  // Bundle and minify the worker directly with esbuild (~15ms vs ~300ms for a nested Vite/Rollup build + re-minify).
+  const req = createRequire(import.meta.url);
+  const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
+  const built = await esbuild.build({
+    entryPoints: [entry],
+    bundle: true,
+    format: "esm",
+    target: "es2020",
+    minify: true,
+    charset: "utf8",
+    sourcemap: false,
+    metafile: true,
+    write: false,
+    logLevel: "warning",
+    define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [
+      {
+        name: "mini-worker-raw-query",
+        setup(b: {
+          onResolve: (
+            opts: { filter: RegExp },
+            cb: (args: { path: string; resolveDir: string }) => { path: string; namespace: string },
+          ) => void;
+          onLoad: (
+            opts: { filter: RegExp; namespace: string },
+            cb: (args: { path: string }) => { contents: string; loader: string },
+          ) => void;
+        }) {
+          b.onResolve({ filter: /\?raw$/ }, (args: { path: string; resolveDir: string }) => ({
+            path: resolve(args.resolveDir, args.path.slice(0, -4)),
+            namespace: "mini-raw",
+          }));
+          b.onLoad({ filter: /.*/, namespace: "mini-raw" }, (args: { path: string }) => ({
+            contents: readFileSync(args.path, "utf8"),
+            loader: "text",
+          }));
+        },
+      },
+    ],
+  });
+  // Sanity check: the worker must import nothing (the caller checks that it exports every action the manifest routes to it).
+  const outputs = Object.values(built.metafile.outputs) as Array<{ imports?: Array<{ path: string }> }>;
+  const imported = outputs.flatMap((o) => (o.imports ?? []).map((i) => i.path));
+  if (imported.length) throw new Error(`[mini] dist/${basename(out)} has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
+  const inputs = Object.keys(built.metafile.inputs).map((f) => resolve(f)).filter((f) => !f.includes("node_modules") && existsSync(f));
+  writeFileSync(out, built.outputFiles[0].contents);
+  return { table: (await import(pathToFileURL(out).href + `?t=${Date.now()}`)).default ?? {}, inputs };
+}
+
+/** The icon files the manifest names, wherever they are. None while the manifest cannot be read: the build says why. */
+function packageIcons(root: string): string[] {
+  try {
+    const m = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
+    return [m.icon ?? "icon.svg", ...(Array.isArray(m.iconLayers) ? m.iconLayers : [])].filter((f) => typeof f === "string").map((f) => join(root, f)).filter((f) => existsSync(f));
+  } catch { return []; }
+}
+
+/** Every file under `dir`, or none when it does not exist. */
+function filesUnder(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name)) : e.isFile() ? [join(dir, e.name)] : []));
+}
+
 function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: boolean, workerOpt?: string): Plugin {
+  /** What the worker was last bundled from, for a file it shares that lives outside `src/`. */
+  let workerInputs: string[] = [];
+  let watching = false;
+  let failed = false;
+  async function pack() {
+    const dist = outDir;
+    mkdirSync(dist, { recursive: true });
+    const manifestPath = join(root, "manifest.json");
+    if (!existsSync(manifestPath)) throw new Error(`[mini] ${manifestPath} not found`);
+    let manifest: ReturnType<typeof JSON.parse>;
+    try { manifest = JSON.parse(readFileSync(manifestPath, "utf8")); } catch (e) { throw new Error(`[mini] manifest.json is not valid JSON: ${(e as Error).message}`); }
+    const problems = checkManifest(manifest);
+    if (problems.length) throw new Error(`[mini] manifest.json is invalid:\n  - ${problems.join("\n  - ")}`);
+    copyFileSync(manifestPath, join(dist, "manifest.json"));
+    const icon = join(root, manifest.icon ?? "icon.svg");
+    if (existsSync(icon)) copyFileSync(icon, join(dist, manifest.icon ?? "icon.svg"));
+    else console.warn(`[mini] no ${manifest.icon ?? "icon.svg"} found: the app will get a default icon`);
+    // A listed layer that is missing fails the build, naming the file: a layered icon with a hole is never shipped.
+    for (const layer of Array.isArray(manifest.iconLayers) ? (manifest.iconLayers as string[]) : []) {
+      const from = join(root, layer);
+      if (!existsSync(from)) throw new Error(`[mini] manifest.iconLayers lists ${layer} but ${from} does not exist`);
+      mkdirSync(dirname(join(dist, layer)), { recursive: true });
+      copyFileSync(from, join(dist, layer));
+    }
+
+    const staticDir = join(root, "static");
+    if (existsSync(staticDir)) cpSync(staticDir, dist, { recursive: true });
+
+    const entry = [workerOpt, "src/worker.ts", "src/worker.js"].filter(Boolean).map((f) => join(root, f!)).find((f) => existsSync(f));
+    const workerOut = join(dist, "worker.js");
+    // A watch keeps the last worker that built until the next one does.
+    if (!entry || !watching) rmSync(workerOut, { force: true });
+    const declared = manifest.entry?.worker as string | undefined;
+    if (!entry) {
+      if (declared) throw new Error(`[mini] manifest.entry.worker is "${declared}" but there is no src/worker.ts`);
+      const needs = (manifest.actions ?? []).filter((a: any) => a.handler === "worker");
+      if (needs.length) throw new Error(`[mini] actions with handler "worker" (${needs.map((a: any) => a.id).join(", ")}) need src/worker.ts`);
+      return;
+    }
+    if (!declared) console.warn('[mini] src/worker.ts exists but manifest.entry.worker is not set: add "worker": "worker.js"');
+    const { table, inputs } = await bundleWorker(entry, workerOut);
+    workerInputs = inputs;
+    const missing = (manifest.actions ?? []).filter((a: any) => a.handler === "worker" && typeof table[a.id] !== "function").map((a: any) => a.id);
+    if (missing.length) throw new Error(`[mini] worker.js does not implement: ${missing.join(", ")}`);
+
+    // The small worker the app's own widgets read from, when the manifest names one.
+    const small = manifest.entry?.widgetWorker as string | undefined;
+    if (!small) return;
+    if (small !== "widget-worker.js") throw new Error(`[mini] manifest.entry.widgetWorker must be "widget-worker.js", which is built from src/widget-worker.ts`);
+    const smallEntry = ["src/widget-worker.ts", "src/widget-worker.js"].map((f) => join(root, f)).find((f) => existsSync(f));
+    if (!smallEntry) throw new Error(`[mini] manifest.entry.widgetWorker is "${small}" but there is no src/widget-worker.ts`);
+    const read = await bundleWorker(smallEntry, join(dist, small));
+    workerInputs = [...new Set([...workerInputs, ...read.inputs])];
+    const asked = ((manifest.widgets ?? []) as { action?: string; source?: { app?: string; action?: string } }[]).map((w) => (w.source ? (w.source.app ? undefined : w.source.action) : w.action));
+    const absent = [...new Set(asked)].filter((id) => id && typeof read.table[id] !== "function");
+    if (absent.length) throw new Error(`[mini] widget-worker.js does not implement: ${absent.join(", ")}`);
+  }
   return {
     name: "mini-app-package",
     apply: "build",
     buildStart() {
-      if (!isolated) rmSync(outDir, { recursive: true, force: true });
+      watching = this.meta.watchMode;
+      failed = false;
+      // A watch keeps the last build that worked, so an open view does not go blank over a typing mistake.
+      if (!isolated && !watching) rmSync(outDir, { recursive: true, force: true });
+      // The page's own modules are watched already. The rest of the package is not part of them: the worker, the manifest, the
+      // icons and `static/`. Without this, `vite build --watch` never noticed a change to an action.
+      if (watching) for (const f of [join(root, "manifest.json"), ...["src", "static", "icon"].flatMap((d) => filesUnder(join(root, d))), ...workerInputs, ...packageIcons(root)]) this.addWatchFile(f);
     },
+    buildEnd(error) { failed = !!error; },
     async closeBundle() {
-      const dist = outDir;
-      mkdirSync(dist, { recursive: true });
-      const manifestPath = join(root, "manifest.json");
-      if (!existsSync(manifestPath)) throw new Error(`[mini] ${manifestPath} not found`);
-      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-      const problems = checkManifest(manifest);
-      if (problems.length) throw new Error(`[mini] manifest.json is invalid:\n  - ${problems.join("\n  - ")}`);
-      copyFileSync(manifestPath, join(dist, "manifest.json"));
-      const icon = join(root, manifest.icon ?? "icon.svg");
-      if (existsSync(icon)) copyFileSync(icon, join(dist, manifest.icon ?? "icon.svg"));
-      else console.warn(`[mini] no ${manifest.icon ?? "icon.svg"} found: the app will get a default icon`);
-      // A listed layer that is missing fails the build, naming the file: a layered icon with a hole is never shipped.
-      for (const layer of Array.isArray(manifest.iconLayers) ? (manifest.iconLayers as string[]) : []) {
-        const from = join(root, layer);
-        if (!existsSync(from)) throw new Error(`[mini] manifest.iconLayers lists ${layer} but ${from} does not exist`);
-        mkdirSync(dirname(join(dist, layer)), { recursive: true });
-        copyFileSync(from, join(dist, layer));
-      }
-
-      const staticDir = join(root, "static");
-      if (existsSync(staticDir)) cpSync(staticDir, dist, { recursive: true });
-
-      const entry = [workerOpt, "src/worker.ts", "src/worker.js"].filter((f): f is string => Boolean(f)).map((f) => join(root, f)).find((f) => existsSync(f));
-      const workerOut = join(dist, "worker.js");
-      rmSync(workerOut, { force: true });
-      const declared = manifest.entry?.worker as string | undefined;
-      if (!entry) {
-        if (declared) throw new Error(`[mini] manifest.entry.worker is "${declared}" but there is no src/worker.ts`);
-        const needs = (manifest.actions ?? []).filter((a: any) => a.handler === "worker");
-        if (needs.length) throw new Error(`[mini] actions with handler "worker" (${needs.map((a: any) => a.id).join(", ")}) need src/worker.ts`);
-        return;
-      }
-      if (!declared) console.warn('[mini] src/worker.ts exists but manifest.entry.worker is not set: add "worker": "worker.js"');
-      // Bundle and minify the worker directly with esbuild (~15ms vs ~300ms for a nested Vite/Rollup build + re-minify).
-      const req = createRequire(import.meta.url);
-      const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
-      const built = await esbuild.build({
-        entryPoints: [entry],
-        bundle: true,
-        format: "esm",
-        target: "es2020",
-        minify: true,
-        charset: "utf8",
-        sourcemap: false,
-        metafile: true,
-        write: false,
-        logLevel: "warning",
-        define: { "process.env.NODE_ENV": '"production"' },
-        plugins: [
-          {
-            name: "mini-worker-raw-query",
-            setup(b: {
-              onResolve: (
-                opts: { filter: RegExp },
-                cb: (args: { path: string; resolveDir: string }) => { path: string; namespace: string },
-              ) => void;
-              onLoad: (
-                opts: { filter: RegExp; namespace: string },
-                cb: (args: { path: string }) => { contents: string; loader: string },
-              ) => void;
-            }) {
-              b.onResolve({ filter: /\?raw$/ }, (args: { path: string; resolveDir: string }) => ({
-                path: resolve(args.resolveDir, args.path.slice(0, -4)),
-                namespace: "mini-raw",
-              }));
-              b.onLoad({ filter: /.*/, namespace: "mini-raw" }, (args: { path: string }) => ({
-                contents: readFileSync(args.path, "utf8"),
-                loader: "text",
-              }));
-            },
-          },
-        ],
-      });
-      // Sanity check: the worker must export every action the manifest routes to it, and import nothing.
-      const outputs = Object.values(built.metafile.outputs) as Array<{ imports?: Array<{ path: string }> }>;
-      const imported = outputs.flatMap((o) => (o.imports ?? []).map((i) => i.path));
-      if (imported.length) throw new Error(`[mini] dist/worker.js has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
-      writeFileSync(workerOut, built.outputFiles[0].contents);
-      const mod = await import(pathToFileURL(workerOut).href + `?t=${Date.now()}`);
-      const table = mod.default ?? {};
-      const missing = (manifest.actions ?? []).filter((a: any) => a.handler === "worker" && typeof table[a.id] !== "function").map((a: any) => a.id);
-      if (missing.length) throw new Error(`[mini] worker.js does not implement: ${missing.join(", ")}`);
+      if (!watching) return pack();
+      if (failed) return;
+      // An error thrown here would end the watch: Vite closes a watched bundle with nobody waiting for the answer.
+      try { await pack(); } catch (e) { console.error(`${(e as Error).message}\nThe last build that worked stays. Waiting for the next change.`); }
     },
     configResolved(c) {
       if (resolve(c.root, c.build.outDir) !== uiOutDir) {
@@ -333,30 +410,53 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
  *  (`@mini/types/testStorage.ts`). Resolved from here, so an app need not depend on `@mini/types` itself. */
 export const TEST_SETUP_FILES: string[] = [createRequire(import.meta.url).resolve("@mini/types/testStorage.ts")];
 
+/** An installed `@mini/kit` imports its own stylesheets, which Node cannot load: Vitest has to run it through Vite, as it does in the workspace. */
+const TEST_SERVER = { deps: { inline: [/@mini[\\/]kit/] } };
+
+function testPrebundleConfig(): { aliases: { find: RegExp; replacement: string }[]; server: { deps: { inline: RegExp[]; external?: RegExp[] } } } {
+  const dir = process.env.VITEST ? process.env.MINI_TEST_PREBUNDLE_DIR : "";
+  if (!dir) return { aliases: [], server: TEST_SERVER };
+  const candidates: [RegExp, string][] = [
+    [/^@mini\/types$/, join(dir, "types.mjs")],
+    [/^@mini\/sdk$/, join(dir, "sdk.mjs")],
+    [/^@mini\/kit$/, join(dir, "kit.mjs")],
+  ];
+  const aliases = candidates.filter(([, p]) => existsSync(p)).map(([find, replacement]) => ({ find, replacement }));
+  if (!aliases.length) return { aliases: [], server: TEST_SERVER };
+  return { aliases, server: { deps: { inline: [/@mini[\\/]kit/], external: [/mini-test-bundles/] } } };
+}
+
 export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const root = rootDir(opts.root);
   const packageDir = resolve(root, opts.packageDir ?? "dist");
   const outDir = join(packageDir, opts.headless ? ".headless" : "ui");
   const pack = miniPackage(root, packageDir, outDir, opts.packageDir !== undefined, opts.worker);
+  const pre = testPrebundleConfig();
+  const testCfg = { setupFiles: TEST_SETUP_FILES, css: false, server: pre.server };
   if (opts.headless) {
     // Vite wants something to bundle: a virtual empty module, not written to disk. The plugin does the packaging.
     const EMPTY = "\0mini-headless-empty";
     const empty: Plugin = { name: "mini-headless-empty", resolveId: (id) => (id === "mini-headless:empty" ? EMPTY : null), load: (id) => (id === EMPTY ? "export {};" : null) };
     const headless: UserConfig = {
       root, base: "./", plugins: [empty, pack],
+      ...(pre.aliases.length ? { resolve: { alias: pre.aliases } } : {}),
       build: { outDir, emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
-      test: { setupFiles: TEST_SETUP_FILES },
+      test: testCfg,
     };
     return opts.vite ? mergeConfig(headless, opts.vite) : headless;
   }
   const base: UserConfig = {
     root,
     base: "./",
-    plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact({ prefreshEnabled: !process.env.VITEST, devToolsEnabled: process.env.VITEST ? false : undefined }), pack],
-    resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
+    plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preactJsx(), pack],
+    ...(process.env.VITEST ? { esbuild: { sourcemap: false } } : {}),
+    resolve: {
+      dedupe: ["preact", "preact/hooks", "@preact/signals"],
+      ...(pre.aliases.length ? { alias: pre.aliases } : {}),
+    },
     build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, reportCompressedSize: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },
-    test: { setupFiles: TEST_SETUP_FILES },
+    test: testCfg,
   };
   return opts.vite ? mergeConfig(base, opts.vite) : base;
 }

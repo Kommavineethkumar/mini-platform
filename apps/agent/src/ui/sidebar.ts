@@ -1,13 +1,16 @@
 // Publishes the Agent's chats and live runs to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and answers what the
 // person does there: `sidebar.activate` opens a chat (or a run's chat), `sidebar.action` manages chats or stops a run.
+import { pathName } from "@mini/kit/src/nativePath";
 import type { Mini, SidebarEntry } from "@mini/sdk";
 import { botStateLine } from "../core/bot-standing-words";
+import { placeToName, runPlace } from "../core/madeThings";
 import { runMayShare } from "../core/run-card";
 import { followRename, renameOf, workspacePath } from "../core/stain-carry";
 import { noteOf, writtenSpotOf } from "../core/stain-copies";
 import { moreOf, morePlaceRows, placeActions, placeStateOf, spotOf, UNDO_PLACE, type ItemRef, type MorePlaceRow, type PlaceState } from "../core/place";
 import type { ConversationSummary, FileRecord, Run } from "../core/types";
 import { chatMarks, marksTeller, type GravityWord, type PostMarks } from "../core/placeMarks";
+import { fileElsewhere } from "../core/worksIn";
 import { forgetMore, forgetSpot, goBack, itemRefs, keepMore, keepSpot, pinChat, placesFor, restoreMore, undoUnpin } from "./chatPlace";
 import type { Controller } from "./controller";
 import { openInEditor } from "./common";
@@ -30,7 +33,8 @@ const shownChats = (convs: readonly ConversationSummary[]): ConversationSummary[
  * another (Passing paper's Copy, `view.duplicate`, or Fork: core/branch.ts `forkConversation` keeps `forkOf`) names that chat's
  * row as Kin `forked` (CONTRACT § 3.4), ids only, while that chat has a row here too: one archived, deleted or past the list's
  * end could not be named, so the link goes. A running run's row names the step it is on (AGT-02, `liveRowTitle`: a run the
- * person started, read from `runs`, the latest copy of each), else "Working…". Pure, tested.
+ * person started, read from `runs`, the latest copy of each), else "Working…". One that failed out of sight has its row until the chat
+ * is opened. Pure, tested.
  */
 export function chatEntries(convs: readonly ConversationSummary[], openId?: string, running?: string | ReadonlySet<string>, place: (c: ConversationSummary) => PlaceState = () => null, runs?: Readonly<Record<string, Run | undefined>>, more: (c: ConversationSummary) => readonly MorePlaceRow[] = () => []): SidebarEntry[] {
   const out: SidebarEntry[] = [];
@@ -40,6 +44,11 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
   for (const c of shown) {
     const going = live(c.lastStatus) || isRunning(c.id);
     const interrupted = c.lastStatus === "interrupted" && !going;
+    // The chat's kept status says how its run began and ended; that it waits for the person, the run itself says.
+    const own = c.lastRunId ? runs?.[c.lastRunId] : undefined;
+    const waits = c.lastStatus === "waiting" || (going && own?.conversationId === c.id && own.status === "waiting");
+    // A run that failed while nobody looked says so until its chat is opened; the dot alone read as an answer to come back to.
+    const failed = c.lastStatus === "error" && !going && !!c.unread && c.id !== openId;
     const original = c.forkOf?.conversationId;
     out.push({
       id: c.id,
@@ -47,14 +56,14 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
       title: c.title || "New chat",
       ...(c.bot && c.botHealth?.circuitOpen ? { subtitle: botStateLine({ why: "circuit" }) } : {}),
       lastActiveAt: c.updatedAt,
-      state: { active: c.id === openId, agent: going, unread: interrupted || c.lastStatus === "waiting" || (!!c.unread && c.id !== openId) },
+      state: { active: c.id === openId, agent: going, unread: interrupted || waits || (!!c.unread && c.id !== openId) },
       actions: [
         ...(c.pinned ? placeActions(place(c), more(c)) : [{ id: "pin", label: "Pin to top" }]),
         { id: "archive", label: "Archive" },
       ],
       ...(original && original !== c.id && rows.has(original) ? { from: [{ rel: "forked" as const, id: original }] } : {}),
     });
-    if ((going || interrupted) && c.lastRunId) {
+    if ((going || interrupted || failed) && c.lastRunId) {
       const candidate = runs?.[c.lastRunId];
       const run = candidate?.conversationId === c.id ? candidate : undefined;
       const paused = run && live(run.status) && run.paused;
@@ -62,13 +71,13 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
       out.push({
         id: `run:${c.lastRunId}`,
         kind: "run",
-        title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : liveTitle,
+        title: interrupted ? "Interrupted" : failed ? "Didn't finish" : waits ? "Needs your approval" : liveTitle,
         // A flat list (Tabs, sorted by recency or weight) does not nest the row under its chat: name the chat it belongs to.
         subtitle: c.title || "New chat",
         parentId: c.id,
         lastActiveAt: c.updatedAt,
-        state: { agent: going, loading: going && c.lastStatus !== "waiting" && !paused, ...(interrupted ? { unread: true } : {}) },
-        actions: interrupted ? [{ id: "resume", label: "Resume" }, { id: "discard", label: "Discard", destructive: true }] : [{ id: "stop", label: "Stop run", destructive: true }],
+        state: { agent: going, loading: going && !waits && !paused, ...(interrupted || failed ? { unread: true } : {}) },
+        actions: interrupted ? [{ id: "resume", label: "Resume" }, { id: "discard", label: "Discard", destructive: true }] : failed ? [] : [{ id: "stop", label: "Stop run", destructive: true }],
       });
     }
   }
@@ -82,7 +91,7 @@ export const MAX_FOUND = 3;
 const MAX_FOUND_ALL = 40;
 const MAX_FOUND_TITLE = 120;
 /** The part of a run the found rows read. */
-export type FoundRun = Pick<Run, "id" | "conversationId" | "sources" | "files" | "context" | "steps" | "startedAt" | "endedAt" | "tabId" | "parentRunId" | "rootConversationId">;
+export type FoundRun = Pick<Run, "id" | "conversationId" | "sources" | "files" | "context" | "steps" | "startedAt" | "endedAt" | "tabId" | "parentRunId" | "rootConversationId" | "private"> & Pick<Partial<Run>, "skillsContext">;
 
 const clipTitle = (t: string) => { const s = t.replace(/\s+/g, " ").trim(); return s.length > MAX_FOUND_TITLE ? `${s.slice(0, MAX_FOUND_TITLE - 1)}…` : s; };
 /** A web address as a found row keeps it: http(s) only, origin and path (no query or fragment, which can hold tokens). */
@@ -281,7 +290,7 @@ function writtenSpots(run: FoundRun, follow?: FollowPath): FoundSpot[] {
     const path = written && follow ? follow(run, f.at, written) : written;
     // Renamed by a run that may not share: its new name is not shown, and the old one no longer opens anything.
     if (written && !path) return;
-    const name = path && path !== written ? path.split("/").pop()?.trim() : f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
+    const name = path && path !== written ? pathName(path).trim() : f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
     const note = path ? undefined : foundNoteId(f);
     if (name) out.push({ run, key: `f${i}`, title: name, rel: f.existed === false ? "made" : "found", opens: path ? "file" : note ? "note" : false, ...(note ? { note } : {}), ...(path ? { path } : {}) });
   });
@@ -330,7 +339,8 @@ function pageSpots(run: FoundRun): FoundSpot[] {
   const out: FoundSpot[] = [];
   const seen = new Set<string>();
   (run.sources ?? []).forEach((src, i) => {
-    const p = typeof src?.url === "string" ? pageOf(src.url) : undefined;
+    // A page that was only linked from another was never opened, so it is not something the run found.
+    const p = typeof src?.url === "string" && src.how !== "linked" ? pageOf(src.url) : undefined;
     if (!p || seen.has(p.url)) return;
     seen.add(p.url);
     out.push({ run, key: `p${i}`, title: src.title?.trim() || p.host, url: p.url, rel: "found", opens: false });
@@ -615,6 +625,9 @@ export async function openFoundFile(
 ): Promise<{ done: boolean; gone?: true; title?: string }> {
   const first = foundFileOf(id, c.state.convs, c.state.runs, heard());
   if (!first) return { done: false };
+  // A file its run wrote in another workspace cannot be asked about from this one: it opens there, and the Editor says how it is.
+  const there = fileElsewhere(first.run, undefined, c.mini.context);
+  if (there) return { done: openInEditor(c, first.path, undefined, undefined, undefined, there) };
   const missing = await fileGone(c, first.path);
   // The chats may have changed while the host answered (or the person renamed it meanwhile): the row must still name the same file.
   const s = c.state;
@@ -629,7 +642,7 @@ export async function openFoundFile(
     if (to && moved?.path === to) {
       gone?.delete(to);
       const conv = t.convs.find((x) => x.id === moved.chat);
-      const title = to.split("/").pop() ?? to;
+      const title = pathName(to) || to;
       return { done: openInEditor(c, to, undefined, undefined, chatKinFrom(conv, t.runs, moved.run)), title };
     }
     if (to) return { done: false };
@@ -855,8 +868,9 @@ export function foundNoteOf(id: string, convs: readonly Pick<ConversationSummary
 export function openFoundNote(c: Pick<Controller, "mini" | "state">, id: string, heard: readonly HeardMove[] = []): { done: boolean } {
   const hit = foundNoteOf(id, c.state.convs, c.state.runs, heard);
   if (!hit) return { done: false };
+  const run = c.state.runs?.[runOfFound(id) ?? ""], context = placeToName(run && runPlace(run), c.mini.context);
   try {
-    c.mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: hit.note } } as never);
+    c.mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: hit.note }, ...(context ? { context } : {}) } as never);
     return { done: true };
   } catch {
     return { done: false };
@@ -1065,6 +1079,8 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
       // is also false when the person moved to another chat meanwhile.
       if ((await chatThere(c, conv)) === false) return { opened: false };
       await c.open(conv);
+      // The chat that is open behind Tasks, Shared chats or another page: the row asked for the chat, so the page goes.
+      if (c.state.conv?.id === conv) c.leavePage?.();
       return { opened: true };
     }),
     mini.sidebar.on("action", async (args) => {

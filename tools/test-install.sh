@@ -59,6 +59,10 @@ make_release() {
     mkdir -p "$t/$top/share/icons/hicolor/$s/apps"
     cp "$root/assets/brand/linux/hicolor/$s/apps/mini.png" "$t/$top/share/icons/hicolor/$s/apps/mini.png"
   done
+  mkdir -p "$t/$top/share/man/man1" "$t/$top/share/bash-completion/completions" "$t/$top/share/icons/hicolor/symbolic/apps"
+  cp "$root/packaging/linux/mini.1" "$t/$top/share/man/man1/mini.1"
+  cp "$root/assets/brand/linux/hicolor/symbolic/apps/mini-symbolic.svg" "$t/$top/share/icons/hicolor/symbolic/apps/"
+  echo '# completions' > "$t/$top/share/bash-completion/completions/mini"
   tar -czf "$dir/Mini-$v-linux-$cpu.tar.gz" -C "$t" "$top"
   local contents=$t/Mini.app/Contents
   mkdir -p "$contents/Resources"
@@ -114,8 +118,9 @@ linux_suite() {
   check "desktop entry installed" test -f "$home/.local/share/applications/mini.desktop"
   check "desktop entry points at the installed binary" grep -q "^Exec=$home/.local/bin/mini %u\$" "$home/.local/share/applications/mini.desktop"
   check "icons installed" test -f "$home/.local/share/icons/hicolor/256x256/apps/mini.png"
+  check "manual page and tab completion installed" test -f "$home/.local/share/man/man1/mini.1" -a -f "$home/.local/share/bash-completion/completions/mini"
   check "SHA-256 was checked" grep -q 'SHA-256 ok' <<<"$out"
-  check "next steps are printed" grep -q 'Next:' <<<"$out"
+  check "next steps are printed" grep -q '^Open it from your applications menu' <<<"$out"
   check "no temporary files left behind" test -z "$(ls -A "$work/tmp")"
   check "no stray .mini.new file" test -z "$(find "$home/.local/bin" -mindepth 1 ! -name mini)"
 
@@ -257,6 +262,7 @@ STUB
   check "binary removed" test ! -e "$home/.local/bin/mini"
   check "desktop entry removed" test ! -e "$home/.local/share/applications/mini.desktop"
   check "icons removed" test -z "$(find "$home/.local/share/icons" -name 'mini.png' 2>/dev/null)"
+  check "manual page, tab completion and symbolic icon removed" test -z "$(find "$home/.local/share" -name 'mini.1' -o -name 'mini-symbolic.svg' -o -path '*completions/mini')"
   check "user data kept" test -f "$home/.local/share/mini/profile.txt"
   run_install --uninstall
   [ $rc -eq 0 ] && ok "uninstall twice is fine" || bad "uninstall twice is fine" "$out"

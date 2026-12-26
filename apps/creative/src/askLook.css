@@ -1,0 +1,35 @@
+/* Asks to look (CardLooks.tsx): one small line under a card's words, and the same lines once above the board for the whole session. Kit tokens only. */
+/* The dialog lives in a portal, outside .creative-app: a long name in its button ends in "…". */
+.creative-ask-look .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.creative-app .card-looks { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.creative-app .look-line { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .look-line > svg { flex: none; height: 1lh; }
+.creative-app .look-line > span { flex: 0 1 auto; min-width: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.creative-app .look-line > .btn { flex: none; margin-block: calc((1lh - var(--hit-sm)) / 2); margin-inline-start: auto; }
+.creative-app .look-line > .ib { flex: none; align-self: flex-start; margin-block: calc((1lh - var(--icon-hit)) / 2); margin-inline-start: auto; }
+.creative-app .look-line > .ib + .ib { margin-inline-start: 0; }
+.creative-app .look-line > .btn { color: var(--muted); font-weight: var(--fw-regular, 400); }
+.creative-app .look-line > .btn:is(:hover, :focus-visible) { color: var(--ink); }
+.creative-app .look-line strong { font-weight: var(--fw-semibold); }
+.creative-app .look-line[data-mine], .creative-app .look-line[data-is="change"] { color: var(--ink); }
+.creative-app .look-line[data-is="good"] { color: var(--ok-ink); }
+.creative-app .look-mine { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.creative-app .look-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+/* Alone on its row, its words stand in line with the lines above it. */
+.creative-app .look-acts > .btn.ghost:only-child { margin-inline-start: calc(-1 * var(--sp-2)); }
+.creative-app .look-problem { display: flex; align-items: flex-start; gap: var(--sp-1); margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.creative-app .look-problem > svg { flex: none; height: 1lh; }
+.creative-app .session-looks { flex: none; margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-15) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); }
+/* The whole session's lines have the width of the board: the two answers stand beside the words while there is room. */
+.creative-app .session-looks > .card-looks { flex-flow: row wrap; align-items: center; column-gap: var(--sp-3); }
+.creative-app .session-looks .look-line { flex: 1 1 100%; }
+.creative-app .session-looks .look-line[data-mine] { flex: 1 1 16em; }
+.creative-app .session-looks .look-mine:has(form) { flex: 1 1 100%; }
+.creative-app .session-looks:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (pointer: coarse) { .creative-app .card-looks .btn { min-height: 44px; min-width: 44px; } .creative-app .look-line > :is(.btn, .ib) { margin-block: 0; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .look-line { animation: none; } }
+:root[data-motion="reduced"] .creative-app .look-line { animation: none; }
+
+/* The dialog lives in a portal, outside .creative-app. */
+.creative-ask-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.creative-ask-form p { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }

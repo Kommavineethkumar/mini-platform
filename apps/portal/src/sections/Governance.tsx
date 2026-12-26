@@ -1,7 +1,8 @@
 // Enterprise governance on the Organisation page: single sign-on (OIDC) and signed SIEM audit webhooks. Both are newer
 // portal routes; an older portal answers 404 and the section says so instead of offering controls that cannot work.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Table, Toggle, ago } from "@mini/kit";
+import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Toggle, ago } from "@mini/kit";
+import { FitTable } from "../fitTable";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource, ErrorState } from "../kitx";
 import { useSession } from "../session";
@@ -10,6 +11,7 @@ import { SSO_ROLES, deliveryEvent, deliveryResult, ssoBody, ssoDirty, ssoDraft, 
 import { ROLE_LABEL, type OrgRole } from "../perms";
 import { bare, fmtTime } from "../util";
 import type { Webhook } from "../types";
+import { Rows } from "../moves";
 
 // ---------------------------------------------------------------- single sign-on (OIDC)
 
@@ -51,7 +53,7 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>People sign in with your identity provider, such as Okta, Entra ID or Google Workspace.</div>
       {!editable && <Note icon="lock">Only owners and admins can change single sign-on.</Note>}
       {cfg?.redirectUri && (
-        <KV keyWidth={130} rows={[["Redirect URL", <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0, flexWrap: "wrap" }}><span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{cfg.redirectUri}</span><CopyButton text={cfg.redirectUri} /></span>]]} />
+        <KV keyWidth={130} rows={[["Redirect URL", <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0, flexWrap: "wrap" }}><span class="mono" style={{ fontSize: "var(--fs-sm)", minWidth: 0, overflowWrap: "anywhere" }}>{cfg.redirectUri}</span><CopyButton text={cfg.redirectUri} /></span>]]} />
       )}
       <div class="portal-formgrid">
         <Field label="Issuer URL" value={d.issuer} disabled={!editable} onInput={(v) => set("issuer", v)} placeholder="https://login.example.com" error={show ? errors.issuer : undefined} />
@@ -132,12 +134,12 @@ export function WebhooksSection({ editable, onInUse }: { editable: boolean; onIn
     );
   }
   return (
-    <Section title="Send activity to a security tool" sub="Sends the activity log to your security tool" right={editable && res.data ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add webhook</Button> : undefined}>
+    <Section title="Send activity to a security tool" sub="Sends the activity log to your security tool" right={editable && res.data?.length ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add webhook</Button> : undefined}>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every entry in Activity is sent to your security tool as it happens, signed (JSON with HMAC-SHA256) and retried if it fails. Secret values are never included.</div>
       <Async res={res} rows={2} isEmpty={(d) => !d || d.length === 0}
         empty={<EmptyState icon="send" title="No webhooks" sub="Add your security tool's address to send it the activity log." action={editable ? <Button kind="primary" onClick={() => setAdding(true)}>Add webhook</Button> : undefined} />}>
         {(list) => (
-          <ul class="portal-list" aria-label="Audit webhooks">
+          <Rows keys={(list ?? []).map((w) => w.id)} layout={log ?? ""} class="portal-list" aria-label="Audit webhooks">
             {(list ?? []).map((w) => (
               <li key={w.id} class="portal-row" style={{ flexWrap: "wrap" }}>
                 <div style={{ flex: "1 1 220px", minWidth: 0 }}>
@@ -157,7 +159,7 @@ export function WebhooksSection({ editable, onInUse }: { editable: boolean; onIn
                 {editable && log === w.id && <DeliveryLog org={org} webhook={w} gen={logGen} />}
               </li>
             ))}
-          </ul>
+          </Rows>
         )}
       </Async>
       {adding && <AddWebhook org={org} onClose={() => setAdding(false)} onAdded={async (url, sec) => { setAdding(false); if (sec) setSecret({ url, secret: sec }); await res.reload(); }} />}
@@ -182,10 +184,10 @@ export function DeliveryLog({ org, webhook, gen }: { org: string; webhook: Webho
       <Async res={res} rows={2} isEmpty={(d) => !d || d.length === 0}
         empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing sent to this webhook yet. Send a test event to check it.</div>}>
         {(list) => (
-          <Table label={`Deliveries to ${webhook.url}`} compact rows={list ?? []} columns={[
+          <FitTable at={480} label={`Deliveries to ${webhook.url}`} compact rows={list ?? []} columns={[
             { key: "when", title: "When", width: 130, render: (d) => fmtTime(d.deliveredAt ?? d.createdAt) },
-            { key: "event", title: "Event", render: (d) => <span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{deliveryEvent(d.event)}</span> },
-            { key: "result", title: "Result", render: (d) => { const r = deliveryResult(d); return <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0 }}><Pill kind={r.tone}>{r.label}</Pill>{r.detail && <span class="muted ell" style={{ fontSize: "var(--fs-meta)" }} title={r.detail}>{r.detail}</span>}</span>; } },
+            { key: "event", title: "Event", narrow: "bare", render: (d) => <span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{deliveryEvent(d.event)}</span> },
+            { key: "result", title: "Result", narrow: "bare", render: (d) => { const r = deliveryResult(d); return <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0 }}><Pill kind={r.tone}>{r.label}</Pill>{r.detail && <span class="muted ell" style={{ fontSize: "var(--fs-meta)" }} title={r.detail}>{r.detail}</span>}</span>; } },
           ]} />
         )}
       </Async>

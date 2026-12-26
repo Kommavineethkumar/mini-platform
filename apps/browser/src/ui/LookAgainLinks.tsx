@@ -1,4 +1,4 @@
-// Look again (Labs), the links on a page (browse.html#look-again: "every visited link … on any page"): when pages this page links
+// Look again, the links on a page (browse.html#look-again: "every visited link … on any page"): when pages this page links
 // to hold changes the person has not looked at, a chip by the address bar says "3 linked pages changed" (src/lookAgainLinks.ts finds
 // them). Pressing it opens a short list under the toolbar, a named region that takes focus: each row is the link's words and
 // "2 changes since Tue". Enter or a click opens that page here at the change (the diff and the marks, as from the address bar);
@@ -7,11 +7,9 @@
 //
 // Nothing renders with the switch off, in a private or Agent tab, or when no linked page changed. Nothing is drawn in the page.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import { Chip, Icon, IconButton } from "@mini/kit";
+import { Chip, Icon, IconButton, isApplePlatform, keyClick, keyWord, modKey } from "@mini/kit";
 import { barChipText } from "../core/lookAgainBar";
 import { linkName, linkOpenHow, linkRowLabel, linksChipText, linksChipTitle, type LinkChange, type LinkOpen } from "../core/lookAgainLinks";
-import { normalisePageUrl } from "../core/lookAgain";
-import { lookAgainOn } from "../lookAgain";
 import { closeLinks, linkChangesFor, linkOpened, linksPanel, openLinks } from "../lookAgainLinks";
 import type { Tab } from "../core/types";
 import { tabs } from "../state";
@@ -19,7 +17,6 @@ import { tabs } from "../state";
 type LinksTab = Pick<Tab, "id" | "url" | "private" | "agent" | "profile"> | null | undefined;
 
 const linksChipId = (tabId: string) => `lal-tab-${tabId}`;
-const panelScope = (tab: NonNullable<LinksTab>) => JSON.stringify([tab.id, normalisePageUrl(tab.url), tab.profile ?? ""]);
 
 export function LookAgainLinksChip({ tab }: { tab: LinksTab }) {
   const l = linkChangesFor(tab);
@@ -42,34 +39,19 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
   const l = linkChangesFor(tab);
   const open = !!l && !!tab && linksPanel.value === tab.id;
   const ref = useRef<HTMLElement>(null);
-  const scope = open && tab ? panelScope(tab) : null;
+  const scope = open && l ? JSON.stringify([l.tabId, l.url, l.profile]) : null;
   const shownScope = useRef<string | null>(null);
-  const previousScope = shownScope.current;
-  const panel = ref.current;
-  const doc = panel?.ownerDocument;
+  const doc = ref.current?.ownerDocument;
   const focusedRow = doc?.activeElement;
-  const lostIndex = focusedRow?.matches(".lal-row") ? [...(panel?.querySelectorAll(".lal-row") ?? [])].indexOf(focusedRow) : -1;
-  // If the last entry is gone, so is the button this panel would usually return to.
-  const pane = !open && !l && lostIndex >= 0 && previousScope && tab && panelScope(tab) === previousScope
-    ? panel?.closest(".br") : undefined;
-  const address = pane?.querySelector<HTMLInputElement>('.br-bar .omni input[role="combobox"]');
+  const lostIndex = open && scope === shownScope.current && focusedRow?.matches(".lal-row")
+    ? [...(ref.current?.querySelectorAll(".lal-row") ?? [])].indexOf(focusedRow) : -1;
   useLayoutEffect(() => {
     shownScope.current = scope;
-    const state = tabs.peek();
-    if (!doc || !tab || lostIndex < 0 || focusedRow?.isConnected || doc.activeElement !== doc.body || state.activeId !== tab.id) return;
-    const currentPanel = linksPanel.peek();
-    // For a list still open, keep the existing same-list, nearest-row handoff.
-    if (open && scope === previousScope && currentPanel === tab.id) {
-      const rows = ref.current?.querySelectorAll<HTMLElement>(".lal-row");
-      if (rows?.length) rows[Math.min(lostIndex, rows.length - 1)]?.focus();
-      return;
-    }
-    if (!address?.isConnected || !pane?.contains(address) || address.disabled || address.closest("[hidden], [inert]") ||
-        !lookAgainOn.peek() || (currentPanel !== null && currentPanel !== tab.id)) return;
-    const current = state.tabs.find(t => t.id === tab.id);
-    if (current && !current.private && !current.agent && panelScope(current) === previousScope && !linkChangesFor(current)) {
-      address.focus({ preventScroll: true });
-    }
+    // A local forget can remove the focused row while the same list stays open. Keep the keyboard in that list.
+    if (!doc || !tab || lostIndex < 0 || focusedRow?.isConnected || doc.activeElement !== doc.body ||
+        tabs.peek().activeId !== tab.id || linksPanel.peek() !== tab.id) return;
+    const rows = ref.current?.querySelectorAll<HTMLElement>(".lal-row");
+    if (rows?.length) rows[Math.min(lostIndex, rows.length - 1)]?.focus();
   });
   useEffect(() => { if (open) ref.current?.querySelector<HTMLElement>(".lal-row")?.focus(); }, [open]);
   if (!open || !l || !tab) return null;
@@ -117,7 +99,7 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
         {/* The lookup is already bounded; every page named by the count has a row in the scrollable panel. */}
         {l.rows.map((r) => (
           <li key={r.url}>
-            <button type="button" class="lal-row" title={`${r.url}\n${linkRowLabel(r, t)}. Click opens it at the change; ⌘-click in a new tab; Option-click as it is now.`}
+            <button type="button" class="lal-row" title={`${r.url}\n${linkRowLabel(r, t)}. Click opens it at the change; ${keyClick("Mod")} in a new tab; ${keyClick("Alt")} as it is now.`}
               aria-label={linkRowLabel(r, t)}
               onClick={(e) => go(r, linkOpenHow({ alt: e.altKey, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey }))}
               onKeyDown={(e) => {
@@ -135,7 +117,7 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
         ))}
       </ul>
       <div class="la-foot">
-        <p class="la-foot-t">Counted from text kept on this device. Nothing was fetched, and nothing is shown to the page. Enter opens at the change, ⌘Enter in a new tab, Option-Enter as it is now.</p>
+        <p class="la-foot-t">Counted from text kept on this device. Nothing was fetched, and nothing is shown to the page. Enter opens at the change, {modKey()}{isApplePlatform() ? "" : "+"}Enter in a new tab, {keyWord("Alt")}{isApplePlatform() ? "-" : "+"}Enter as it is now.</p>
       </div>
     </section>
   );

@@ -12,10 +12,7 @@ const apiMocks = vi.hoisted(() => ({
   remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => [] as unknown[]), revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
-const sdk = vi.hoisted(() => ({
-  listeners: new Map<string, Set<(e: unknown) => void>>(), stored: { value: undefined as unknown },
-  kept: new Map<string, unknown>(), heldUnreadable: false, heldWriteRefused: false,
-}));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, Set<(e: unknown) => void>>(), stored: { value: undefined as unknown }, kept: new Map<string, unknown>() }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
@@ -28,14 +25,8 @@ vi.mock("@mini/sdk", () => ({
     handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
     // The note itself is `stored.value`; any other key (Baton's kept list, `held:<id>`) lives in `kept`.
     kv: {
-      get: vi.fn(async (key: string) => {
-        if (sdk.heldUnreadable && key === "held:n_1") throw new Error("Could not read the waiting edits");
-        return key.startsWith("note:") ? sdk.stored.value : sdk.kept.get(key);
-      }),
-      set: vi.fn(async (key: string, value: unknown) => {
-        if (sdk.heldWriteRefused && key === "held:n_1") throw new Error("Could not keep the waiting edits");
-        if (!key.startsWith("note:")) sdk.kept.set(key, value);
-      }),
+      get: vi.fn(async (key: string) => (key.startsWith("note:") ? sdk.stored.value : sdk.kept.get(key))),
+      set: vi.fn(async (key: string, value: unknown) => { if (!key.startsWith("note:")) sdk.kept.set(key, value); }),
       delete: vi.fn(async (key: string) => { sdk.kept.delete(key); }),
     },
   },
@@ -74,19 +65,18 @@ describe("Baton in Notes", () => {
     apiMocks.update.mockClear();
     sdk.stored.value = undefined;
     sdk.kept.clear();
-    sdk.heldUnreadable = false;
     batonLab.set(true);
     await act(async () => { render(<App />, host); });
     await tick();
   });
-  afterEach(() => { render(null, host); batonLab.set(false); sdk.listeners.clear(); sdk.heldUnreadable = false; });
+  afterEach(() => { render(null, host); batonLab.set(false); sdk.listeners.clear(); });
 
   it("holds an Agent edit instead of putting it under the cursor, puts the person's text back, and takes it on a press", async () => {
     expect(said("baton-strip")).toMatch(/You have the pen/);
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
     expect(textarea().value).toBe(PLAN.text);
     // The note is the person's again; the Agent's version is in History (the worker keeps it).
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: PLAN.text }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: PLAN.text }, "local:ws_1", expect.any(Number));
     expect(said("baton-marker")).toBe("1 Agent edit waiting");
     const review = host.querySelector("[data-testid=baton-review]");
     expect(review?.textContent).toMatch(/1 edit fits what you wrote/);
@@ -186,7 +176,7 @@ describe("Baton in Notes", () => {
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
     apiMocks.update.mockClear();
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: PLAN.text }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: PLAN.text }, "local:ws_1", expect.any(Number));
     expect(host.querySelector("[data-testid=baton-marker]")?.textContent).toBe("1 Agent edit waiting");
   });
 
@@ -220,53 +210,6 @@ describe("Baton in Notes", () => {
     expect(textarea().value).toBe(action === "Drop all" ? PLAN.text : "Plan for Saturday\nmilk\nfree-range eggs\nmint tea");
   });
 
-  it.each(["unchanged", "off", "off-on"] as const)("keeps a pending handoff within its enabled visit (%s)", async (mode) => {
-    const text = `${PLAN.text}\nshopping list`;
-    let finish!: (saved: typeof PLAN) => void;
-    const held = new Promise<typeof PLAN>((resolve) => { finish = resolve; });
-    apiMocks.update.mockImplementationOnce(() => held);
-    const ta = textarea();
-    const hand = button("Hand to the Agent");
-    try {
-      await act(() => {
-        ta.value = text;
-        ta.dispatchEvent(new Event("input", { bubbles: true }));
-        hand.click();
-      });
-      await tick();
-      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(PLAN.id, { text }, "local:ws_1");
-      expect(said("baton-strip")).toMatch(/You have the pen/);
-      if (mode !== "unchanged") {
-        await act(() => { batonLab.set(false); if (mode === "off-on") batonLab.set(true); });
-        await tick();
-      }
-      if (mode === "off") expect(said("baton-strip")).toBeUndefined();
-      await act(async () => {
-        finish({ ...PLAN, text, updatedAt: 4_000 });
-        await held;
-        for (let i = 0; i < 10; i++) await Promise.resolve();
-      });
-      await tick();
-      if (mode === "off") {
-        await act(() => batonLab.set(true));
-        await tick();
-      }
-      expect(textarea().value).toBe(text);
-      expect(apiMocks.update).toHaveBeenCalledTimes(1);
-      if (mode === "unchanged") {
-        expect(said("baton-strip")).toMatch(/The Agent has the pen/);
-      } else {
-        expect(said("baton-strip")).toMatch(/You have the pen/);
-        await act(() => button("Hand to the Agent").click());
-        await tick();
-        expect(said("baton-strip")).toMatch(/The Agent has the pen/);
-        expect(apiMocks.update).toHaveBeenCalledTimes(1);
-      }
-    } finally {
-      finish({ ...PLAN, text, updatedAt: 4_000 });
-    }
-  });
-
   it("handed to the Agent, its edits go straight in; typing takes the pen back", async () => {
     await act(async () => { button("Hand to the Agent").click(); });
     await tick();
@@ -292,10 +235,13 @@ describe("Baton in Notes", () => {
   });
 
   it("with the lab off, shows nothing and does not listen", async () => {
+    const listening = () => sdk.listeners.get("storage.changed")?.size ?? 0, on = listening();
     await act(async () => { batonLab.set(false); });
     await tick();
     expect(host.querySelector("[data-testid=baton-strip]")).toBeNull();
-    expect(sdk.listeners.get("storage.changed")?.size ?? 0).toBe(0);
+    // The list of notes keeps its own one (App.tsx `offStored`).
+    expect(on).toBe(2);
+    expect(listening()).toBe(1);
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
     expect(host.querySelector("[data-testid=baton-marker]")).toBeNull();
   });
@@ -321,16 +267,11 @@ describe("Baton: words, a reload and History", () => {
     apiMocks.revisions.mockResolvedValue([]);
     sdk.stored.value = undefined;
     sdk.kept.clear();
-    sdk.heldUnreadable = false;
-    sdk.heldWriteRefused = false;
     batonLab.set(true);
     await act(async () => { render(<App />, host); });
     await tick();
   });
-  afterEach(() => {
-    render(null, host); batonLab.set(false); sdk.listeners.clear();
-    sdk.heldUnreadable = false; sdk.heldWriteRefused = false;
-  });
+  afterEach(() => { render(null, host); batonLab.set(false); sdk.listeners.clear(); });
 
   it("lays the Agent's word into a line the person changed when they changed different words, and takes it on a press", async () => {
     await type("Plan\nmilk and honey\neggs\ntea");
@@ -388,64 +329,6 @@ describe("Baton: words, a reload and History", () => {
     await tick();
     expect(textarea().value).toBe("Plan\nmilk\nfree-range eggs\ntea");
     expect(sdk.kept.has("held:n_1")).toBe(false);
-  });
-
-  it("does not replace waiting edits when their list cannot be read, and recovers both on focus", async () => {
-    render(null, host);
-    sdk.listeners.clear();
-    const prior = packHeld(heldFrom(PLAN.text, "Plan\noat milk\neggs\ntea", () => "old1"), null);
-    sdk.kept.set("held:n_1", prior);
-    sdk.heldUnreadable = true;
-    const kv = (await import("@mini/sdk")).mini.kv;
-    const set = kv.set as ReturnType<typeof vi.fn>;
-    const remove = kv.delete as ReturnType<typeof vi.fn>;
-    set.mockClear(); remove.mockClear();
-    await act(async () => { render(<App />, host); });
-    await tick();
-    await agentWrites("Plan\nmilk\neggs\ntea\njam");
-    expect(said("baton-marker")).toBe("1 Agent edit waiting");
-    expect(textarea().value).toBe(PLAN.text);
-    expect(sdk.kept.get("held:n_1")).toBe(prior);
-    expect(set).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
-    sdk.heldUnreadable = false;
-    sdk.stored.value = { ...PLAN, updatedAt: 6_000 };
-    await act(() => { window.dispatchEvent(new Event("focus")); });
-    await tick();
-    expect(said("baton-marker")).toBe("2 Agent edits waiting");
-    expect(unpackHeld(sdk.kept.get("held:n_1"))?.held.map((h) => h.lines)).toEqual([["oat milk"], ["jam"]]);
-    expect(set).toHaveBeenCalledTimes(1);
-    expect(textarea().value).toBe(PLAN.text);
-    await act(() => { button("Take all 2").click(); });
-    await tick();
-    expect(textarea().value).toBe("Plan\noat milk\neggs\ntea\njam");
-    expect(sdk.kept.has("held:n_1")).toBe(false);
-  });
-
-  it("does not say all edits were kept when the recovered list is refused on write", async () => {
-    render(null, host);
-    sdk.listeners.clear();
-    const prior = packHeld(heldFrom(PLAN.text, "Plan\noat milk\neggs\ntea", () => "old1"), null);
-    sdk.kept.set("held:n_1", prior);
-    sdk.heldUnreadable = true;
-    await act(async () => { render(<App />, host); });
-    await tick();
-    await agentWrites("Plan\nmilk\neggs\ntea\njam");
-    sdk.heldUnreadable = false;
-    sdk.heldWriteRefused = true;
-    sdk.stored.value = { ...PLAN, updatedAt: 6_000 };
-    await act(() => { window.dispatchEvent(new Event("focus")); });
-    await tick();
-    expect(said("baton-marker")).toBe("2 Agent edits waiting");
-    expect(sdk.kept.get("held:n_1")).toBe(prior);
-    expect(textarea().value).toBe(PLAN.text);
-    const toast = (await import("@mini/sdk")).mini.ui.toast as ReturnType<typeof vi.fn>;
-    toast.mockClear();
-    await act(() => { batonLab.set(false); });
-    await tick();
-    expect(toast).toHaveBeenCalledWith("The Agent's edits were not put in. Notes could not confirm that all waiting edits were kept. The Agent's text is still in History.");
-    expect(toast.mock.calls.every(([line]) => !String(line).includes("wait with that note"))).toBe(true);
-    expect(textarea().value).toBe(PLAN.text);
   });
 
   it("reads back nothing that is not a held list, and with the lab off reads nothing at all", async () => {

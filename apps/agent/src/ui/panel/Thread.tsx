@@ -3,10 +3,19 @@
 // run waits on the person the task is paused and a handoff card at the foot of the thread says so; a run that ended
 // with a request still open only points at it. An ended run leaves its outcome as compact cards (panel/Results.tsx);
 // one still writing shows the reply as it comes.
-import { Button, Icon, LinkButton, Pill, Skeleton, Spinner, ago } from "@mini/kit";
+import { Button, Icon, LinkButton, Pill, Spinner, ago } from "@mini/kit";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
+import { OtherModel, WaitWords } from "../run/ModelDown";
+import { onToNew, useScrollStop } from "../keyFocus";
+import { runFailure } from "../runFailure";
+import { AfterChanges } from "../afterChanges";
+import { lazyModule } from "../lazy";
+import { AppsUsed } from "../AppsUsed";
+import { PageAfter } from "../pageafter/PageAfter";
+import { UseAnswer } from "../answerBack";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
 import { reviewRequest } from "../askBridge";
@@ -15,14 +24,24 @@ import { starterLive } from "../bots/startedWork";
 import { botName } from "../bots/Thread";
 import { answeredLine, childRequest, shownRunStatus, type ChildRequest } from "../childRequests";
 import { dur } from "../common";
+import { ReplyWithTable } from "../CompareCard";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
+import { MeetingOffers } from "../MeetingOffer";
+import { useSentMotion } from "../motion";
 import { stepTitleMasked } from "../numbersShown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { runEnd } from "../run/summary";
+import { ReceiptCard } from "../ReceiptCard";
+import { reviewOf } from "../../core/receipt";
 import { SurfaceCard } from "../SurfaceCard";
+import { TogetherCard } from "../TogetherCard";
+import { PutBack } from "../PutBack";
+import { UnreadReply } from "../UnreadReply";
 import { AgentsUsed, ResultCards, runEnded } from "./Results";
+
+const LazyWorkDone = lazyModule(() => import("../work/WorkDone").then((m) => m.WorkDone));
 
 /** One exchange: what the person asked and the runs that answered it. */
 export interface Turn {
@@ -83,11 +102,11 @@ export const looseNotes = (conv: Pick<Conversation, "items"> | undefined): strin
 
 /**
  * The chat's own lines ("Earlier messages were summarized"), drawn as the full chat draws them (`.note-line`, Chat.tsx).
- * One in the latest turn is announced; one in an earlier turn that was opened is only read.
+ * `RunAnnouncer` says one that arrives while the chat is open.
  */
-function Notes({ notes, quiet }: { notes: readonly string[] | undefined; quiet?: boolean }) {
+function Notes({ notes }: { notes: readonly string[] | undefined }) {
   if (!notes?.length) return null;
-  return <>{notes.map((t, i) => <div key={i} class="note-line" role={quiet ? "note" : "status"}><span>{t}</span></div>)}</>;
+  return <>{notes.map((t, i) => <div key={i} class="note-line" role="note"><span>{t}</span></div>)}</>;
 }
 
 /** What a turn was about, in the person's words or else the run's. */
@@ -232,12 +251,11 @@ export function Activity({ c, run, open: shown, onOpen, omit }: { c: Controller;
       {others.length ? (
         <button type="button" class="pn-act-line" aria-expanded={open} aria-controls={open ? id : undefined} title={going ? `${now} · ${steps(tools.length)} so far` : undefined} onClick={() => setOpen(!open)}>
           {inner}
-          <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+          <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
         </button>
       ) : (
         <div class="pn-act-line">{inner}</div>
       )}
-      {live && <span class="visually-hidden" role="status">{now}</span>}
       {/* The line above holds the one spinner: a call in hand in the opened list is a static dot (`QuietLiveSteps`). */}
       {open && listed.length > 0 && <div id={id} class="pn-act-steps"><QuietLiveSteps.Provider value={true}><StepsBlock steps={listed} run={run} c={c} compact /></QuietLiveSteps.Provider></div>}
     </div>
@@ -262,7 +280,8 @@ export function ReplyBy({ s, conv, live }: { s: UiState; conv: Conversation | un
 export function StreamingReply({ c, run }: { c: Controller; run: Run }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => (typeof c.subscribeRun === "function" ? c.subscribeRun(run.id, () => redraw(undefined)) : undefined), [c, run.id]);
-  const text = liveReply(c.state?.runs?.[run.id] ?? run);
+  const now = c.state?.runs?.[run.id] ?? run;
+  const text = now.comparing ? withoutBlock(liveReply(now), true) : liveReply(now);
   const shown = useFlowedText(text, true);
   if (!text) return null;
   return <div class="msg-agent pn-reply" data-live=""><Markdown text={shown} caret /></div>;
@@ -307,13 +326,14 @@ export function replyPieces(run: Pick<Run, "segments">, at: ReadonlySet<string>)
 
 /**
  * What the person answered, per step of the run it came up through: the step's own question or request, and those of the
- * sub-agents it started (their runs as loaded), so a card that went away leaves one quiet line where it was.
+ * sub-agents it started (their runs as loaded), so a card that went away leaves one quiet line where it was. The card of a list of
+ * changes stays, and says itself that they were made or that the person said no.
  */
 export function answeredBy(run: Pick<Run, "steps">, runs: Readonly<Record<string, Pick<Run, "steps"> | undefined>> | undefined): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const sub = (id: string | undefined) => (id ? runs?.[id]?.steps ?? [] : []).flatMap((x) => answeredLine(x) ?? []);
   for (const st of run.steps) {
-    const lines = [answeredLine(st) ?? [], sub(st.subRunId), ...(st.children ?? []).map((ch) => sub(ch.subRunId))].flat();
+    const lines = [(st.together ? undefined : answeredLine(st)) ?? [], sub(st.subRunId), ...(st.children ?? []).map((ch) => sub(ch.subRunId))].flat();
     if (lines.length) out.set(st.id, lines);
   }
   return out;
@@ -357,51 +377,30 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
   const omit = runEnded(run) && agentSteps.size ? agentSteps : undefined;
   const used = <AgentsUsed c={c} s={s} run={run} />;
   return (
+    <>
+    <h2 class="visually-hidden">{conv?.bot ? botName(conv) : "The agent"} answered</h2>
     <div class="pn-run" data-run={run.id} data-status={run.status}>
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
       <Activity c={c} run={run} open={stepsOpen} onOpen={setStepsOpen} omit={omit} />
-      {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
+      {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : st.together ? <TogetherCard key={st.id} step={st} run={run} c={c} /> : null))}
+      {tools.map((st) => { const receipt = reviewOf(st); return receipt ? <ReceiptCard key={st.id} review={receipt} c={c} /> : null; })}
       <ResultCards c={c} run={run} />
       {writing && [...answered].map(([id, lines]) => <Answered key={id} lines={lines} />)}
       {writing && <StreamingReply c={c} run={run} />}
       {pieces.map((p, i) => ("text" in p
-        ? <div key={i} class="msg-agent pn-reply"><Markdown text={p.text} /></div>
+        ? <div key={i} class="msg-agent pn-reply"><ReplyWithTable run={run} text={run.comparing ? withoutBlock(p.text, false) : p.text} c={c} words={(t) => <Markdown text={t} />} /></div>
         : <Fragment key={p.stepId}><Answered lines={answered.get(p.stepId)} />{p.stepId === agentAt && used}</Fragment>))}
       {(writing || !agentAt || !placed.has(agentAt)) && used}
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
+      {!live && <MeetingOffers run={run} c={c} />}
+      <PutBack c={c} run={run} showSources />
       {needs}
-      {run.status === "error" && run.error && <div class="pn-error" role="alert">{run.error}</div>}
+      {run.status === "running" && run.modelWait && <div class="pn-wait muted"><WaitWords wait={run.modelWait} c={c} /></div>}
+      {run.status === "error" && run.error && <div class="pn-error" title={run.error}>{runFailure(run)?.text ?? run.error}</div>}
+      <OtherModel run={run} c={c} />
     </div>
+    </>
   );
-}
-
-/** A missing record may only be temporarily unreadable; rereading it does not run the agent again. */
-function UnreadReply({ c, id }: { c: Controller; id: string }) {
-  const [unavailable, setUnavailable] = useState(false);
-  const retry = useRef<() => void>();
-  useEffect(() => {
-    let here = true, pending = false;
-    const finish = (found: boolean) => {
-      pending = false;
-      if (here && !found) setUnavailable(true);
-    };
-    const read = () => {
-      if (!here || pending) return;
-      pending = true;
-      setUnavailable(false);
-      void Promise.resolve().then(() => here ? c.loadRun(id) : undefined)
-        .then(run => finish(!!run), () => finish(false));
-    };
-    retry.current = read;
-    read();
-    return () => { here = false; retry.current = undefined; };
-  }, [c, id]);
-  return unavailable
-    ? <div class="pn-quiet">
-      <p role="status">This saved reply could not be read.</p>
-      <Button size="sm" kind="ghost" onClick={() => retry.current?.()}>Retry reading reply</Button>
-    </div>
-    : <Skeleton width="50%" />;
 }
 
 function TurnRuns({ c, s, turn, conv, needs }: { c: Controller; s: UiState; turn: Turn; conv: Conversation | undefined; needs?: { runId: string; node: ComponentChildren } }) {
@@ -442,16 +441,16 @@ export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: U
         <span class="pn-past-t">{prompt}</span>
         {status && <span class="visually-hidden">{STATUS_LABEL[status] ?? status}</span>}
         {agents.length > 0 && <AgentFaceStack s={s} agents={agents} max={2} size="xs" />}
-        {agents.length > 0 && <span class="visually-hidden">{agents.length === 1 ? "Used 1 sub-agent" : `Used ${agents.length} sub-agents`}</span>}
+        {agents.length > 0 && <span class="visually-hidden">{agents.length === 1 ? "Used 1 helper" : `Used ${agents.length} helpers`}</span>}
         {/* How long it took is read out; on screen it waits for the opened turn's activity line, at every width. */}
         {took && <span class="pn-past-dur visually-hidden">Took {took}</span>}
         <time class="pn-past-at num" dateTime={new Date(turn.at).toISOString()}>{ago(turn.at)}</time>
-        <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+        <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
       </button>
       {open && (
         <div id={id} class="pn-past-body">
-          <Notes notes={turn.lead} quiet />
-          <Notes notes={turn.notes} quiet />
+          <Notes notes={turn.lead} />
+          <Notes notes={turn.notes} />
           {turn.runIds.length ? <TurnRuns c={c} s={s} turn={turn} conv={conv} /> : <div class="pn-quiet">No reply was written for this message.</div>}
         </div>
       )}
@@ -542,18 +541,34 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
         <Icon name="shield" size={12} />
         <span class="pn-allowed-t">Allowed for this task</span>
         <span class="pn-allowed-n num">{n ? n : "Nothing extra"}</span>
-        <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+        <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
       </button>
       {open && (
         <div id={id} class="pn-allowed-body">
           {n ? (
             <div class="chips">{run.grantsUsed.map((a) => <Pill key={a} kind="ok">{a.replace(/\.v\d+$/, "")}</Pill>)}</div>
           ) : (
-            <div class="pn-quiet">Nothing extra yet. {run.mode === "read" ? "Read mode: it can only read." : "Anything external or destructive asks you first."}</div>
+            <div class="pn-quiet">Nothing extra yet. {run.mode === "read" ? "Look only: it can read, and change nothing." : "Anything that sends something out or deletes asks you first."}</div>
           )}
           <LinkButton tone="muted" style={{ alignSelf: "flex-start" }} onClick={() => reviewRequest(c, request)}>Review requests</LinkButton>
         </div>
       )}
+    </div>
+  );
+}
+
+/** What the person asked in the latest turn, and when. One just sent settles into place. */
+function Asked({ at, text }: { at: number; text: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSentMotion(ref, at);
+  const words = useRef<HTMLDivElement>(null);
+  useScrollStop(words, { role: "group", label: "Your message" }, text);
+  const when = new Date(at);
+  return (
+    <div ref={ref} class="pn-ask">
+      <h2 class="visually-hidden">You said</h2>
+      <time class="pn-when" dateTime={when.toISOString()} title={when.toLocaleString()}>{ago(at)}</time>
+      <div ref={words} class="pn-prompt">{text}</div>
     </div>
   );
 }
@@ -575,7 +590,6 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
     const loose = looseNotes(conv);
     return loose.length ? <div class="pn-turn"><Notes notes={loose} /></div> : null;
   }
-  const when = new Date(current.at);
   // The card that answers what the run waits on sits in its run, after the activity line ("Waiting for you") and the
   // agent's lead-in to it, before what the task was allowed.
   const handoff = run && (waiting || child) ? (
@@ -589,7 +603,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
     <>
       {past.length > 0 && (
         <div class="pn-earlier">
-          {start > 0 && <Button size="sm" kind="ghost" onClick={() => setExtra(extra + PAST_WINDOW)}>Show earlier turns ({start})</Button>}
+          {start > 0 && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, ".pn-earlier", ".pn-past-row", 0); setExtra(extra + PAST_WINDOW); }}>Show earlier turns ({start})</Button>}
           {/* biome-ignore lint/a11y/useSemanticElements: see PastTurn: a <ul> here would restyle the lists of an opened reply */}
           <div class="pn-past-list" role="list" aria-label="Earlier turns">
             {past.slice(start).map((t) => <PastTurn key={t.id} c={c} s={s} turn={t} conv={conv} loaded={loaded} />)}
@@ -598,13 +612,15 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
       )}
       <div class="pn-turn" data-turn={current.id}>
         <Notes notes={current.lead} />
-        <div class="pn-ask">
-          <time class="pn-when" dateTime={when.toISOString()} title={when.toLocaleString()}>{ago(current.at)}</time>
-          <div class="pn-prompt">{turnPrompt(current, s.runs)}</div>
-        </div>
+        <Asked key={current.id} at={current.at} text={turnPrompt(current, s.runs)} />
         <Notes notes={current.notes} />
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>
+      {current.runIds.map((id) => <PageAfter key={id} run={id} />)}
+      {s.workPanel?.w.outcome && !s.session.running && current.runIds.includes(s.workPanel.w.outcome.run) && <LazyWorkDone key={s.workPanel.w.outcome.run} c={c} s={s} runId={s.workPanel.w.outcome.run} />}
+      <AfterChanges c={c} s={s} runIds={current.runIds} />
+      {run && runEnded(run) && current.runIds.includes(run.id) && <div class="run-foot"><AppsUsed c={c} run={run} /></div>}
+      <UseAnswer c={c} s={s} runIds={current.runIds} />
       {!inTurn && handoff}
       {run && <AllowedLine c={c} run={run} request={waiting?.request ?? child?.step.request ?? leftOpen} />}
       {leftOpen && (

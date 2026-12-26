@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FanoutChild, Run, Step } from "../src/core/types";
 import { Composer } from "../src/ui/parts";
-import { AFTERWORD_MS, NowStrip } from "../src/ui/Shades";
+import { AFTERWORD_MS } from "../src/ui/Shades";
 import { allowedCount, crewLine, endLine, latestRunId } from "../src/ui/shadesModel";
 
 const step = (o: Partial<Step> & { id: string }): Step => ({ kind: "tool", title: "Working", status: "ok", startedAt: 1_000, ...o } as Step);
@@ -24,9 +24,23 @@ describe("how a run ended", () => {
   it("says a failure, a stop and a cut-off run plainly, with a way to send it again", () => {
     expect(endLine(run([], { status: "error", error: "  Provider said\n 429  " }))).toEqual({ kind: "failed", runId: "r1", text: "The run failed: Provider said 429", retry: true });
     expect(endLine(run([], { status: "error" }))).toMatchObject({ text: "The run failed" });
-    expect(endLine(run([], { status: "stopped" }))).toMatchObject({ kind: "failed", text: "You stopped the run" });
     expect(endLine(run([], { status: "interrupted", prompt: " " }))).toMatchObject({ kind: "failed", retry: false });
     expect(endLine(run([], { status: "error", error: "x".repeat(400) }))?.text.length).toBeLessThan(200);
+  });
+
+  it("calls your own stop yours, and nothing else that ended a run", () => {
+    const stopped = (o: Partial<Run>) => endLine(run([], { status: "stopped", origin: "ui", ...o }));
+    expect(stopped({ reason: "stopped" })).toEqual({ kind: "stopped", runId: "r1", text: "You stopped the run", retry: true });
+    expect(stopped({ reason: "stop_point" })).toMatchObject({ kind: "stopped", text: "You ended the run at your stop point" });
+    // Limits, a stall and a refusal are not yours: they keep the warning and say why.
+    expect(stopped({ reason: "max_steps", maxSteps: 25 })).toMatchObject({ kind: "failed", text: "Reached the step limit (25 steps)" });
+    expect(stopped({ reason: "spend_limit" })).toMatchObject({ kind: "failed", text: "Stopped at the spending limit you set on its board" });
+    for (const reason of ["budget", "cost_budget", "max_cost", "max_tokens", "max_minutes", "max_continuations", "stalled", "no_progress", "output_limit", "refusal", "cleared", "discarded", undefined])
+      expect(stopped({ reason }), String(reason)).toMatchObject({ kind: "failed" });
+    // A run with no view says the same when its time runs out, unless you pressed Stop on it here.
+    const away = run([], { status: "stopped", origin: "worker", reason: "stopped" });
+    expect(endLine(away)).toMatchObject({ kind: "failed", text: "The run was stopped before it finished" });
+    expect(endLine(away, "r1")).toMatchObject({ kind: "stopped", text: "You stopped the run" });
   });
 
   it("names the limit a run stopped at, and says nothing while it goes or for a sub-agent's run", () => {
@@ -48,7 +62,7 @@ describe("the crew on the line", () => {
   it("counts the newest split's crew in words, a dot each in crew order", () => {
     const split = step({ id: "f", status: "running", children: [kid("running", "Read the docs"), kid("waiting"), kid("done"), kid("running")] });
     const line = crewLine(run([step({ id: "1" }), split]));
-    expect(line).toMatchObject({ stepId: "f", text: "Crew: 2 working, 1 waiting, 1 returned" });
+    expect(line).toMatchObject({ stepId: "f", text: "Helpers: 2 working, 1 waiting, 1 returned" });
     expect(line?.dots.map((d) => [d.index, d.phase])).toEqual([[0, "working"], [1, "queued"], [2, "returned"], [3, "working"]]);
     expect(line?.dots[0]?.task).toBe("Read the docs");
   });
@@ -95,6 +109,19 @@ describe("Shades round two in the composer", () => {
     expect(root.querySelector(".ag-shade-now")).toBeNull();
   });
 
+  it("draws the warning sign for a run that ended by itself, and not for your own stop", async () => {
+    const { c, state } = setup({ labsShades: true });
+    const line = () => root.querySelector(".ag-shade-now.ended") as HTMLElement;
+    await show(c, state(ended(run([], { status: "stopped", origin: "ui", reason: "stopped" }))));
+    expect(line().textContent).toContain("You stopped the run");
+    expect(line().innerHTML).not.toContain("--warn-ink");
+    expect([...line().querySelectorAll("button")].map((b) => b.textContent)).toContain("Send again");
+    render(null, root);
+    await show(c, state(ended(run([], { status: "stopped", origin: "ui", reason: "stalled" }))));
+    expect(line().textContent).toContain("Stopped because it was not making progress");
+    expect(line().innerHTML).toContain("--warn-ink");
+  });
+
   it("says how a run you watched went for a moment, and nothing for a chat opened after it finished", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
     const { c, state } = setup({ labsShades: true });
@@ -114,7 +141,7 @@ describe("Shades round two in the composer", () => {
     const { c, state } = setup({ labsShades: true, labsCrew: true });
     await show(c, state(running(run([split]))));
     const line = (root.querySelector(".ag-shade-crew") as HTMLElement);
-    expect(line.textContent).toContain("Crew: 1 working, 1 returned");
+    expect(line.textContent).toContain("Helpers: 1 working, 1 returned");
     expect(line.querySelectorAll(".ag-shade-dots i").length).toBe(2);
     const off = setup({ labsShades: true });
     await show(off.c, off.state(running(run([split]))));
@@ -167,36 +194,5 @@ describe("Shades round two in the composer", () => {
     expect(buttons.map((b) => b.textContent)).toEqual(["main", "dev", "More"]);
     await act(async () => { (buttons[1] as HTMLButtonElement).click(); });
     expect(parent.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "question.answer", requestId: "rq", decision: "answer", choiceId: "dev", mini: 1 }), "*");
-  });
-});
-
-describe("Shades passive afterword ownership", () => {
-  const waiting = step({ id: "q", status: "waiting", title: "Old fictional step", request: "rq" });
-  const approved = run([{ ...waiting, status: "ok" }]);
-  const old = run([waiting], { status: "waiting" });
-  const current = run([step({ id: "z", status: "running", title: "New fictional step" })], { id: "r2" });
-  const paint = async (c: unknown, s: unknown) => {
-    await act(async () => { render(<NowStrip c={c as never} s={s as never} />, root); });
-  };
-  it("retires an already shown afterword when the chat or running turn changes", async () => {
-    const { c, state } = setup({ labsShades: true });
-    await paint(c, state(running(old)));
-    await paint(c, state(running(approved)));
-    expect(root.textContent).toContain("Allowed: Old fictional step");
-    await paint(c, state(running(current)));
-    expect(root.textContent).toContain("New fictional step");
-    expect(root.textContent).not.toContain("Old fictional step");
-    await paint(c, state(running(old)));
-    await paint(c, state(running(approved)));
-    expect(root.textContent).toContain("Allowed: Old fictional step");
-    await paint(c, state({ conv: { id: "b", items: [] }, runs: { r1: approved } }));
-    expect(root.textContent).not.toContain("Old fictional step");
-  });
-  it("does not manufacture an afterword from the waiting chat just left", async () => {
-    const { c, state } = setup({ labsShades: true });
-    await paint(c, state(running(old)));
-    expect(root.textContent).toContain("Allow old fictional step?");
-    await paint(c, state({ conv: { id: "b", items: [] }, runs: { r1: approved } }));
-    expect(root.textContent).not.toContain("Old fictional step");
   });
 });

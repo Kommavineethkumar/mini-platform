@@ -1,0 +1,97 @@
+/* Your Creative profile (Labs; ProfileSheet.tsx). */
+
+/* The avatar on the list's bar. */
+.creative-app .profile-open { flex: none; display: inline-grid; place-items: center; padding: var(--sp-05); border: 0; border-radius: var(--r-pill); background: none; cursor: pointer; transition: transform var(--dur-base) var(--ease-pop), box-shadow var(--dur-base) var(--ease); }
+.creative-app .profile-open:hover { transform: translateY(-1px) rotate(-4deg); box-shadow: 0 0 0 2px var(--agent-wash); /* style-ok: a hover ring around the avatar, not a lift */ }
+.creative-app .profile-open:active { transform: scale(.94); }
+.creative-app .profile-open:focus-visible { outline: 2px solid var(--focus, var(--agent)); outline-offset: 2px; }
+
+/* A profile turns in from the side when you open someone you made things with, and back when you go back. */
+.creative-app .creative-profile { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.creative-app .creative-profile.turn-in { animation: profile-turn-in var(--dur-slow) var(--ease) both; }
+.creative-app .creative-profile.turn-back { animation: profile-turn-back var(--dur-slow) var(--ease) both; }
+@keyframes profile-turn-in { from { opacity: 0; transform: translateX(var(--sp-6)); } }
+@keyframes profile-turn-back { from { opacity: 0; transform: translateX(calc(-1 * var(--sp-6))); } }
+.creative-app .profile-back { align-self: flex-start; }
+
+/* The head: the sky, with the person standing at its foot. */
+.creative-app .profile-head { position: relative; padding-bottom: var(--sp-2); }
+.creative-app .profile-sky { position: relative; height: calc(var(--sp-12) * 2.6); border-radius: var(--r-2xl);
+  background:
+    radial-gradient(60% 120% at 12% 0%, color-mix(in oklab, var(--agent) 20%, transparent), transparent 70%),
+    radial-gradient(55% 110% at 88% 10%, color-mix(in oklab, var(--ok) 16%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in oklab, var(--progress) 10%, var(--wash)), var(--wash)); box-shadow: inset 0 0 0 1px var(--hair); }
+.creative-app .sky-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.creative-app .sky-line { fill: none; stroke: var(--line-2); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 1; stroke-dashoffset: 1; animation: sky-draw var(--dur-loop) var(--ease) forwards; }
+@keyframes sky-draw { to { stroke-dashoffset: 0; } }
+/* A star is its dot and a soft glow; its size, --r, is in tenths of the sky's units, drawn here in spacing steps. */
+.creative-app .sky-star { position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none; appearance: none; cursor: pointer; }
+.creative-app .sky-star > span { position: absolute; left: 0; top: 0; border-radius: var(--r-pill); background: var(--k); translate: -50% -50%; opacity: 0; scale: .2;
+  transition: opacity var(--dur-slow) var(--ease), scale var(--dur-slow) var(--ease-pop); transition-delay: calc(var(--i) * var(--dur-fast) / 2); }
+.creative-app .sky-star .sky-dot { width: calc(var(--r) * var(--sp-1)); height: calc(var(--r) * var(--sp-1)); }
+.creative-app .sky-star .sky-glow { width: calc(var(--r) * var(--sp-1) * 3); height: calc(var(--r) * var(--sp-1) * 3); }
+.creative-app .sky-star.started .sky-dot { box-shadow: 0 0 0 1px var(--ground), 0 0 0 2px var(--k); /* style-ok: ring marks a session this person started */ }
+.creative-app .sky-star.lit .sky-dot { opacity: 1; scale: 1; }
+.creative-app .sky-star.lit .sky-glow { opacity: .18; scale: 1; }
+.creative-app .sky-star:hover .sky-glow { opacity: .34; scale: 1.3; transition-delay: 0s; }
+.creative-app .sky-star.live.lit .sky-glow { animation: sky-twinkle var(--dur-loop-slow) var(--ease-in-out) infinite; }
+@keyframes sky-twinkle { 50% { opacity: .42; scale: 1.45; } }
+
+.creative-app .profile-who { display: flex; align-items: flex-end; gap: var(--sp-3); margin-top: calc(-1 * var(--sp-8)); padding: 0 var(--sp-3); position: relative; }
+.creative-app .profile-avatar { flex: none; display: inline-grid; border-radius: var(--r-pill); box-shadow: 0 0 0 3px var(--ground), var(--card-lift); animation: profile-avatar-in var(--dur-slow) var(--ease-pop) both; /* style-ok: a ground-coloured ring that cuts the avatar out of the sky */ }
+@keyframes profile-avatar-in { from { transform: translateY(var(--sp-2)) scale(.8); opacity: 0; } }
+.creative-app .profile-name { min-width: 0; padding-bottom: var(--sp-05); }
+.creative-app .profile-name h2 { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.creative-app .profile-name p { margin-top: var(--sp-05); text-wrap: pretty; }
+
+/* The figures: they roll up as each session is read. */
+.creative-app .profile-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); margin: 0; }
+.creative-app .profile-stats > div { display: flex; flex-direction: column-reverse; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-xl); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.creative-app .profile-stats dt { font-size: var(--fs-sm); color: var(--muted); }
+.creative-app .profile-stats dd { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.creative-app .profile-reading { min-height: 1lh; font-size: var(--fs-sm); margin-top: calc(-1 * var(--sp-2)); }
+
+/* Twelve weeks of making. */
+.creative-app .profile-strip { display: flex; flex-direction: column; gap: var(--sp-15); }
+.creative-app .strip-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); }
+.creative-app .strip-head h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.creative-app .strip-head .muted { font-size: var(--fs-sm); }
+.creative-app .strip-streak { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--agent-ink); font-weight: var(--fw-semibold); }
+.creative-app .strip-grid { display: grid; grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--sp-05); }
+.creative-app .strip-day { aspect-ratio: 1; border-radius: var(--r-2xs); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); animation: strip-in var(--dur-enter) var(--ease) both; animation-delay: calc(var(--i) * var(--dur-fast) / 12); }
+.creative-app .strip-day[data-level="1"] { background: color-mix(in oklab, var(--agent) 28%, var(--wash)); }
+.creative-app .strip-day[data-level="2"] { background: color-mix(in oklab, var(--agent) 50%, var(--wash)); }
+.creative-app .strip-day[data-level="3"] { background: color-mix(in oklab, var(--agent) 72%, var(--wash)); }
+.creative-app .strip-day[data-level="4"] { background: var(--agent); }
+@keyframes strip-in { from { opacity: 0; transform: scale(.4); } }
+
+/* The lists. */
+.creative-app .profile-pane { min-height: calc(var(--sp-12) * 2); }
+.creative-app .profile-list, .creative-app .profile-people { display: flex; flex-direction: column; gap: var(--sp-05); }
+.creative-app .profile-row-open, .creative-app .profile-person { width: 100%; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2) var(--sp-25); border: 0; border-radius: var(--r-xl); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; transition: background var(--dur-base) var(--ease), transform var(--dur-base) var(--ease-pop); }
+.creative-app .profile-row-open:hover, .creative-app .profile-person:hover { background: var(--wash); }
+.creative-app .profile-row-open:active, .creative-app .profile-person:active { transform: scale(.99); }
+.creative-app .profile-row-open:focus-visible, .creative-app .profile-person:focus-visible { outline: 2px solid var(--focus, var(--agent)); outline-offset: -2px; }
+.creative-app .profile-row-icon { flex: none; display: inline-grid; place-items: center; width: var(--sp-8); height: var(--sp-8); border-radius: var(--r-lg); background: var(--k-wash); color: var(--k-ink); }
+.creative-app .profile-row-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.creative-app .profile-row-title { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .profile-row-sub { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .profile-row.flash .profile-row-open { animation: profile-flash var(--dur-loop) var(--ease) both; }
+@keyframes profile-flash { 15% { background: var(--k-wash); box-shadow: inset 0 0 0 1px var(--k); } }
+.creative-app .profile-live { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--danger-wash, var(--k-wash)); color: var(--danger-ink, var(--k-ink)); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .profile-live-dot { width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-pill); background: currentColor; animation: sky-twinkle var(--dur-loop) var(--ease-in-out) infinite; }
+.creative-app .profile-remixes { display: flex; flex-direction: column; gap: var(--sp-3); }
+.creative-app .profile-remixes h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.creative-app .profile-empty { padding: var(--sp-4) var(--sp-2); text-align: center; text-wrap: pretty; }
+.creative-app .profile-foot { font-size: var(--fs-sm); text-wrap: pretty; }
+
+@media (forced-colors: active) {
+  .creative-app .sky-star .sky-dot, .creative-app .strip-day[data-level="4"] { background: CanvasText; }
+  .creative-app .profile-stats > div, .creative-app .strip-day { outline: 1px solid CanvasText; outline-offset: -1px; }
+}
+:root[data-motion="reduced"] .creative-app .creative-profile, :root[data-motion="reduced"] .creative-app .profile-avatar, :root[data-motion="reduced"] .creative-app .strip-day,
+:root[data-motion="reduced"] .creative-app .sky-line, :root[data-motion="reduced"] .creative-app .sky-star .sky-glow, :root[data-motion="reduced"] .creative-app .profile-live-dot,
+:root[data-motion="reduced"] .creative-app .profile-row.flash .profile-row-open { animation: none; }
+:root[data-motion="reduced"] .creative-app .sky-line { stroke-dashoffset: 0; }
+:root[data-motion="reduced"] .creative-app .sky-star > span { transition: opacity var(--dur-base) var(--ease); transition-delay: 0s; scale: 1; }
+:root[data-motion="reduced"] .creative-app .profile-open { transition: none; transform: none; }

@@ -1,5 +1,5 @@
 // Library › Installed, how much each app is used (Portal flow LIB-11): "Opened 31× in the last 7 days" with a bar, and a quiet
-// "Remove it?" for an app with screens that was not opened once in that time. Read from Mini's own local counters
+// "Uninstall it?" for an app with screens that was not opened once in that time. Read from Mini's own local counters
 // (`GET /api/v1/usage`: counts of opens per app, kept on this computer); nothing is recorded or sent here. With counting off,
 // or an app installed more recently than the counters' window, nothing is said.
 import type { UsageInfo } from "../../api/client";

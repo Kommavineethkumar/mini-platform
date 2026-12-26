@@ -45,7 +45,7 @@ it("does not search unfinished composition or let its keypresses move or close F
   expect(close).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(input);
   await act(() => { press("Enter", { shiftKey: true }); press("Escape"); });
-  expect(step).toHaveBeenCalledExactlyOnceWith(-1);
+  expect(step).toHaveBeenCalledExactlyOnceWith(1); // Shift goes down, to newer output
   expect(close).toHaveBeenCalledTimes(1);
 });
 
@@ -148,7 +148,7 @@ it("steps according to the Terminal Find options just chosen", async () => {
   expect(step).not.toHaveBeenCalled();
   expect(input.getAttribute("aria-invalid")).toBe("true");
   await act(() => { regex.click(); enter(); });
-  expect(step).toHaveBeenCalledExactlyOnceWith(1);
+  expect(step).toHaveBeenCalledExactlyOnceWith(-1); // up, to older output
   expect(change.mock.calls).toEqual([[{ regex: true }], [{ regex: false }]]);
 });
 
@@ -197,4 +197,42 @@ it("moves focus to Terminal Find at commit, including when reopening the existin
     root.remove();
     previous.remove();
   }
+});
+
+it("shows a magnifier and a keycap hint: Esc while empty, Enter once something is typed", async () => {
+  function Fixture() {
+    const [state, setState] = useState<FindState>({ ...FIND_CLOSED, open: true });
+    return <FindBar state={state} focusTick={0} onStep={() => {}} onClose={() => {}} onChange={(patch) => setState(prev => ({ ...prev, ...patch }))} />;
+  }
+  await act(() => { render(<Fixture />, root); });
+  expect(root.querySelector(".findicon svg, .findicon *")).not.toBeNull();
+  expect(root.querySelector(".findkey")?.textContent).toBe("Esc");
+  const input = root.querySelector("input")!;
+  await act(() => { input.value = "error"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(root.querySelector(".findkey")?.textContent).toBe("Enter");
+});
+
+it("gives both symbolic Terminal Find toggles plain accessible names and retains their behavior", async () => {
+  const change = vi.fn(), step = vi.fn(), close = vi.fn();
+  function Fixture() {
+    const [state, setState] = useState<FindState>({ ...FIND_CLOSED, open: true, query: "test text" });
+    return <FindBar state={state} focusTick={0} onStep={step} onClose={close}
+      onChange={patch => { change(patch); setState(prev => ({ ...prev, ...patch })); }} />;
+  }
+  await act(() => render(<Fixture />, root));
+  const options = [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")];
+  expect(options.map(b => b.textContent)).toEqual(["Aa", ".*"]);
+  expect(options.map(b => b.getAttribute("aria-label"))).toEqual(["Match case", "Regular expression"]);
+  expect(options.map(b => b.title)).toEqual(["Match case", "Regular expression"]);
+  expect(options.map(b => b.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+  for (const option of options) {
+    option.focus();
+    await act(() => option.click());
+    expect(document.activeElement).toBe(option);
+    expect(option.getAttribute("aria-pressed")).toBe("true");
+  }
+  expect(change.mock.calls).toEqual([[{ caseSensitive: true }], [{ regex: true }]]);
+  expect(step).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(root.querySelector("input")?.value).toBe("test text");
 });

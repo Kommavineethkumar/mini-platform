@@ -123,23 +123,28 @@ export function fold(s: string): string {
 export interface Citation { label: string; text: string; page: number; blockId?: string }
 
 /** `[Title, p. 12] “quote”`: stable, human-readable, and carries the page the Reader can reopen. */
-export function citation(title: string, model: ReadingModel, page: number, quote?: string): Citation {
-  const p = Math.min(Math.max(1, Math.floor(page) || 1), Math.max(1, model.pages.length));
+export function citation(title: string, model: ReadingModel, page: number, quote?: string, to?: number): Citation {
+  const inside = (n: number) => Math.min(Math.max(1, Math.floor(n) || 1), Math.max(1, model.pages.length));
+  const p = inside(page), last = to === undefined ? p : Math.max(p, inside(to));
   const entry = model.pages[p - 1];
-  const label = entry?.label && entry.label !== String(p) ? `${entry.label} (pdf ${p})` : String(p);
+  const labelOf = (n: number) => { const l = model.pages[n - 1]?.label; return l && l !== String(n) ? `${l} (pdf ${n})` : String(n); };
+  const where = last > p ? `pages ${labelOf(p)} to ${labelOf(last)}` : `p. ${labelOf(p)}`;
   const q = quote ? normalizeQuote(quote) : "";
   const block = q ? entry?.blocks.find((b) => fold(b.text).includes(fold(q))) : undefined;
-  return { label: `${title}, p. ${label}`, page: p, ...(block ? { blockId: block.id } : {}), text: `[${title}, p. ${label}]${q ? ` “${q}”` : ""}` };
+  return { label: `${title}, ${where}`, page: p, ...(block ? { blockId: block.id } : {}), text: `[${title}, ${where}]${q ? ` “${q}”` : ""}` };
 }
 const normalizeQuote = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 400);
 
 /** Estimated reading time in minutes for a text length (230 words a minute, 5.7 characters a word). */
 export const readingMinutes = (chars: number) => Math.max(1, Math.round(chars / 5.7 / 230));
 
-/** First lines of a document: a title guess for files whose PDF metadata has none. */
+/** A heading that names one part of a document: "Chapter 1. How soil begins", "2.1 Method", "Contents". */
+const PART = /^(?:(?:chapter|part|section|unit|lesson|appendix)\s+(?:\d+|[ivxlc]+|[a-z]|one|two|three|four|five)\b|\d{1,2}(?:\.\d{1,2})+\s|\d{1,2}[.)]\s|(?:\d{1,2}\s+)?(?:(?:table of )?contents|abstract|introduction|preface|foreword|(?:executive )?summary|acknowledge?ments?|list of (?:figures|tables))$)/i;
+
+/** First lines of a document: a title guess for files whose PDF metadata has none. A heading of one part says less than the file's name. */
 export function guessTitle(model: ReadingModel | null, fallback: string): string {
   const h = model?.headings.find((x) => x.level === 1 && x.page <= 3) ?? model?.headings.find((x) => x.page <= 2);
-  return h && h.text.length >= 3 ? h.text.slice(0, 120) : fallback;
+  return h && h.text.length >= 3 && !PART.test(h.text.trim()) ? h.text.slice(0, 120) : fallback;
 }
 
 /** A PDF's metadata title, or "" when it is the placeholder an authoring tool left behind ("untitled", "Microsoft Word - a.docx", a file name). */

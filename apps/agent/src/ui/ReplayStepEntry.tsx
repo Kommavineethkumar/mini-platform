@@ -63,7 +63,7 @@ function StepActionsView({ at, where, go, checkBeforeOpen = false }: {
   return (
     <div class="ag-replay-step" role="group" aria-label="Replay at this step"
       style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-meta)" }}>
-      <Button size="sm" kind="ghost" icon="history" disabled={pending} onClick={() => void press(false)} title="Open Replay with the files as they were right after this step, read only">See the world here</Button>
+      <Button size="sm" kind="ghost" icon="eye" disabled={pending} onClick={() => void press(false)} title="Open Replay with the files as they were right after this step, read only">See the world here</Button>
       {!at.last && <Button size="sm" kind="ghost" disabled={pending} onClick={() => void press(true)} title="Open Replay at this step's turn, ready to rewind to the end of that turn">Rewind to here</Button>}
       {pending ? <span class="muted" role="status">Checking this chat…</span> : <span class="muted" role={wait ? "alert" : undefined}>{note}</span>}
     </div>

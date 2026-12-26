@@ -17,6 +17,14 @@
 
 /** Marks an element (an inline editor inside a menu) whose own Escape handling comes first: the manager leaves that key to it. */
 export const OWN_ESCAPE = "[data-own-escape]";
+/** A button on a message in the corner. The message is drawn under an open pop-up's backdrop and often answers what was just done
+ *  in the pop-up ("Undo"), so a press there is that button's: the pop-up stays open, and the message does not take a press to reach. */
+const BACKDROP = ".mini-menu-backdrop";
+export const NOTICE_BUTTON = ".mini-toasts .mini-toast button";
+
+/** A button that opens a pop-up of its own in a bar of them (the shell's top bar): with a pop-up open, a press there closes it and
+ *  opens that button's, as in any menu bar, and does not take a second press. The button whose own pop-up is open only closes it. */
+export const NEXT_MENU = '[data-menu-bar] button[aria-haspopup]:not(:disabled, [aria-expanded="true"])';
 
 export type PopupReason = "escape" | "outside" | "focus" | "blur" | "hidden" | "resize" | "navigation" | "native-click" | "replaced" | "script";
 
@@ -24,9 +32,12 @@ export type PopupReason = "escape" | "outside" | "focus" | "blur" | "hidden" | "
 export interface NodeLike { contains(other: unknown): boolean }
 export interface FocusableLike extends NodeLike { isConnected?: boolean; focus?(o?: { preventScroll?: boolean }): void; closest?(sel: string): FocusableLike | null }
 
+/** A control the manager may press for the person. */
+type Pressable = FocusableLike & { click?(): void };
+
 export interface PopupEnv {
   win: EventTarget;
-  doc: EventTarget & { activeElement: unknown; body: unknown; hasFocus?(): boolean; visibilityState?: string };
+  doc: EventTarget & { activeElement: unknown; body: unknown; hasFocus?(): boolean; visibilityState?: string; elementsFromPoint?(x: number, y: number): ArrayLike<unknown> };
   setInterval(fn: () => void, ms: number): unknown;
   clearInterval(t: unknown): void;
   setTimeout(fn: () => void, ms: number): unknown;
@@ -36,6 +47,9 @@ export interface PopupEnv {
 export interface PopupSpec {
   /** The pop-up's element: presses and focus inside it are not "outside". */
   el: NodeLike;
+  /** Note where what opened it is, now, and return the function that gives focus back there: to it, or once it is gone (a menu
+   *  that deleted its own row) to what is nearest. Without it focus goes back to the opener alone. */
+  comeBack?(trigger: FocusableLike): () => void;
   /** Close it. Called at most once. */
   close(reason: PopupReason): void;
   label?: string;
@@ -45,13 +59,18 @@ export interface PopupSpec {
    * without one (the Appearance panel) cannot tell that from a click into the frame and closes (ruling 22).
    */
   backdrop?: boolean;
+  /**
+   * The control that opened it, when it says so. Inside another pop-up (a row's "More" in the top bar's card), that pop-up stays open
+   * under this one: Escape, a press beside the menu or a pick closes only this one, and focus goes back to the control.
+   */
+  from?: FocusableLike | null;
 }
 
 export const FOCUS_POLL_MS = 400;
 /** After an outside press closed a menu, the click that follows it must not reach what was under the pointer. */
 export const SWALLOW_CLICK_MS = 450;
 
-interface Entry extends PopupSpec { trigger: FocusableLike | null; closedBy?: PopupReason }
+interface Entry extends PopupSpec { trigger: FocusableLike | null; closedBy?: PopupReason; back?: () => void; /** The pop-up it was opened from, still open under it. */ under?: Entry }
 
 const INTERACTIVE = 'button,a[href],[role="button"],[role="menuitem"],input,select,textarea,[tabindex]';
 /** Focus moving into an app's frame this soon after a Tab in the shell is the keyboard's doing. */
@@ -68,6 +87,7 @@ export function createPopupManager(env: PopupEnv) {
   let lastFocusOut: FocusableLike | null = null;
   let swallowUntil = 0;
   let swallowAt = { x: 0, y: 0 };
+  let pressedNotice: Pressable | null = null;
   let tabAt = -Infinity;
   /** Where the keyboard was while a menu is open (the menu's item, or the opener). */
   let lastFocus: FocusableLike | null = null;
@@ -101,6 +121,11 @@ export function createPopupManager(env: PopupEnv) {
     if (!entries.length) detach();
   }
   function closeAll(reason: PopupReason) { for (const e of [...entries].reverse()) finish(e, reason); }
+  /** The menu on top when it was opened from a pop-up that is still open: what a person does beside it is an answer to it alone. */
+  const overlaid = (): Entry | undefined => { const e = entries[entries.length - 1]; return e?.under && entries.includes(e.under) ? e : undefined; };
+  /** Close the pop-up a person is done with: the menu on top of another, or everything. */
+  function closeTop(reason: PopupReason) { const e = overlaid(); if (e) finish(e, reason); else closeAll(reason); }
+  const besides = (n: unknown) => { const e = overlaid(); return e ? !e.el.contains(n) : !insideAny(n); };
 
   // ---- listeners (attached only while something is open)
   const onKey = (ev: Event) => {
@@ -114,14 +139,51 @@ export function createPopupManager(env: PopupEnv) {
     if (t && typeof t.closest === "function" && t.closest(OWN_ESCAPE)) return;
     // Before any dialog or page handler: Escape closes the menu on top and nothing else.
     k.preventDefault(); k.stopPropagation();
-    closeAll("escape");
+    closeTop("escape");
   };
   const xy = (ev: Event) => { const m = ev as MouseEvent; return { x: Number.isFinite(m.clientX) ? m.clientX : 0, y: Number.isFinite(m.clientY) ? m.clientY : 0 }; };
   const swallowNext = (ev: Event) => { swallowUntil = env.now() + SWALLOW_CLICK_MS; swallowAt = xy(ev); };
+  /** The button matching `sel` right under the backdrop that was pressed, if the press landed on one. */
+  const underBackdrop = (ev: Event, sel: string): Pressable | null => {
+    const at = ev.target as FocusableLike | null;
+    if (!at || typeof at.closest !== "function" || !at.closest(BACKDROP)) return null;
+    const { x, y } = xy(ev), under = env.doc.elementsFromPoint?.(x, y)[1] as Pressable | undefined;
+    return (under && typeof under.closest === "function" ? (under.closest(sel) as Pressable | null) : null) ?? null;
+  };
+  /** The button of a message. */
+  const noticeButton = (ev: Event): Pressable | null => underBackdrop(ev, NOTICE_BUTTON);
+  /** The bar's button for another pop-up. A press beside a menu on top of another closes only that menu. */
+  const nextMenu = (ev: Event): Pressable | null => (overlaid() ? null : underBackdrop(ev, NEXT_MENU));
+  /** Let go on it, it is pressed. On the release and not on the click: the backdrop the press landed on is gone by then, and WebKit
+   *  makes no click of a press whose element left. */
+  let pressedNext: Pressable | null = null;
+  const pressNext = (button: Pressable) => {
+    pressedNext = button;
+    const end = (ev: Event) => {
+      const next = pressedNext;
+      pressedNext = null;
+      env.win.removeEventListener("pointerup", end, true);
+      env.win.removeEventListener("pointercancel", end, true);
+      if (!next || ev.type !== "pointerup" || next.isConnected === false) return;
+      const t = ev.target as FocusableLike | null;
+      if ((underBackdrop(ev, NEXT_MENU) ?? (t && typeof t.closest === "function" ? t.closest(NEXT_MENU) : null)) !== next) return;
+      // As a press with nothing open leaves it: this button is the opener, and no other has the keyboard (or closing this one in
+      // turn would give it back there). Not by focusing it: the menu would open as from the keyboard, its first row lit.
+      (env.doc.activeElement as { blur?(): void } | null)?.blur?.();
+      lastPress = next;
+      next.click?.();
+    };
+    env.win.addEventListener("pointerup", end, true);
+    env.win.addEventListener("pointercancel", end, true);
+  };
   const onDown = (ev: Event) => {
-    if (!entries.length || insideAny(asNode(ev.target))) return;
+    if (!entries.length || !besides(asNode(ev.target))) return;
+    pressedNotice = noticeButton(ev);
+    if (pressedNotice) { swallowNext(ev); return; }
+    const next = (ev as MouseEvent).button ? null : nextMenu(ev);
+    if (next) pressNext(next);
     swallowNext(ev);
-    closeAll("outside");
+    closeTop("outside");
   };
   // Only the click of the same gesture (same spot, shortly after): a later click elsewhere is the person's next action.
   const onClick = (ev: Event) => {
@@ -130,12 +192,15 @@ export function createPopupManager(env: PopupEnv) {
     if (Math.abs(p.x - swallowAt.x) > 4 || Math.abs(p.y - swallowAt.y) > 4) return;
     swallowUntil = 0;
     ev.preventDefault(); ev.stopPropagation();
+    const b = pressedNotice;
+    pressedNotice = null;
+    if (b && noticeButton(ev) === b) b.click?.();
   };
   const onContext = (ev: Event) => {
-    if (!entries.length || insideAny(asNode(ev.target))) return;
+    if (!entries.length || !besides(asNode(ev.target))) return;
     ev.preventDefault();
     swallowNext(ev);
-    closeAll("outside");
+    closeTop("outside");
   };
   const onFocusIn = (ev: Event) => {
     if (!entries.length) return;
@@ -234,9 +299,11 @@ export function createPopupManager(env: PopupEnv) {
   return {
     /** Register an open pop-up. Closes the ones already open. Returns the function that unregisters it (call it when it unmounts). */
     open(spec: PopupSpec): (reason?: PopupReason) => void {
-      const trigger = focusedTrigger();
-      closeAll("replaced");
-      const entry: Entry = { ...spec, trigger };
+      const under = spec.from ? entries.find((e) => e.el.contains(spec.from)) : undefined;
+      const trigger = spec.from ?? focusedTrigger();
+      if (under) { for (const e of entries.slice(entries.indexOf(under) + 1).reverse()) finish(e, "replaced"); }
+      else closeAll("replaced");
+      const entry: Entry = { ...spec, trigger, back: trigger ? spec.comeBack?.(trigger) : undefined, ...(under ? { under } : {}) };
       entries.push(entry);
       attach();
       for (const f of [...openers]) f({ label: spec.label, trigger });
@@ -250,7 +317,9 @@ export function createPopupManager(env: PopupEnv) {
         const a = env.doc.activeElement;
         const free = !a || a === env.doc.body || entry.el.contains(a);
         const t = entry.trigger;
-        if (free && t && t.isConnected !== false && t.focus) t.focus({ preventScroll: true });
+        if (!free || !t) return;
+        if (entry.back) entry.back();
+        else if (t.isConnected !== false && t.focus) t.focus({ preventScroll: true });
       };
     },
     /**
@@ -260,8 +329,10 @@ export function createPopupManager(env: PopupEnv) {
      */
     adoptTrigger(el: FocusableLike | null, stale?: (trigger: FocusableLike) => boolean) {
       if (!el || el.isConnected === false) return;
-      for (const e of entries) if (!e.trigger || e.trigger.isConnected === false || stale?.(e.trigger)) e.trigger = el;
+      for (const e of entries) if (!e.trigger || e.trigger.isConnected === false || stale?.(e.trigger)) { e.trigger = el; e.back = e.comeBack?.(el); }
     },
+    /** What opened the pop-up `el` is in, if it is in one. */
+    triggerOf(el: unknown): FocusableLike | null { return entries.find((e) => e.el.contains(el))?.trigger ?? null; },
     /** Close every open pop-up (navigation, locking, a native click, opening the palette). */
     closeAll,
     /** Hear every pop-up that opens, with what opened it. Returns the unsubscribe. */
@@ -278,10 +349,12 @@ export function createPopupManager(env: PopupEnv) {
 export type PopupManager = ReturnType<typeof createPopupManager>;
 
 let shared: PopupManager | null = null;
+let sharedWin: Window | null = null;
 /** The window's manager (created on first use; null where there is no window). */
 export function popups(): PopupManager | null {
-  if (shared) return shared;
   if (typeof window === "undefined" || typeof document === "undefined") return null;
+  if (shared && sharedWin === window) return shared;
+  sharedWin = window;
   shared = createPopupManager({
     win: window,
     doc: document as unknown as PopupEnv["doc"],
@@ -300,3 +373,6 @@ popups();
 export function closeAllPopups(reason: PopupReason = "script"): void { shared?.closeAll(reason); }
 /** The desktop reported a click on a native page: close menus (the shell never sees such a click). */
 export function popupNativeClick(): void { shared?.nativeClick(); }
+
+/** A button that opens a menu always says whether it is open: closed unless told, and the Popover it opens says the rest. */
+export const menuState = (expanded: boolean | undefined, haspopup: string | true | undefined): boolean | undefined => expanded ?? (haspopup && haspopup !== "dialog" ? false : undefined);

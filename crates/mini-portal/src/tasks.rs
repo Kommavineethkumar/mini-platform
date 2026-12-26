@@ -12,6 +12,10 @@
 
 #[path = "task_discussion.rs"]
 pub mod discussion;
+#[path = "task_given.rs"]
+pub mod given;
+#[path = "task_deleted.rs"]
+pub mod deleted;
 #[path = "task_work.rs"]
 pub mod work;
 #[path = "task_run_control.rs"]
@@ -311,7 +315,7 @@ pub struct ApprovalIn {
     pub expected_updated_at: Option<i64>,
 }
 
-fn approval_response(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<Value> {
+fn approval_response(tx: &mut Tx<'_>, user: &User, t: &TaskRow) -> MiniResult<Value> {
     let sc = Scope::of_task(t);
     let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
     let count = tx.task_comment_count(&t.id)?;
@@ -319,7 +323,7 @@ fn approval_response(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<Va
     Ok(json!({"task": task_json(tx, user, &mut names, t, count, &cfg.fields)?}))
 }
 
-pub fn request_approval(tx: &mut dyn Tx, user: &User, id: &str, input: ApprovalIn) -> MiniResult<Value> {
+pub fn request_approval(tx: &mut Tx<'_>, user: &User, id: &str, input: ApprovalIn) -> MiniResult<Value> {
     let mut t = find_task(tx, id)?;
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::WriteTasks, &sc)?;
@@ -343,38 +347,41 @@ pub fn request_approval(tx: &mut dyn Tx, user: &User, id: &str, input: ApprovalI
     approval_response(tx, user, &t)
 }
 
-/// Whether the org member may approve or reject the task's high-risk approval: an active org owner, admin or approver, or a
-/// non-guest who is the task's workspace admin or project manager.
-fn can_decide_approval(tx: &mut dyn Tx, m: &OrgMember, t: &TaskRow) -> MiniResult<bool> {
+/// Whether the org member may approve or reject the task's high-risk approval: an active org owner or admin, an org approver
+/// with any seat in the task's workspace or project, or a non-guest who is the workspace's admin or the project's manager.
+fn can_decide_approval(tx: &mut Tx<'_>, m: &OrgMember, t: &TaskRow) -> MiniResult<bool> {
     if m.status != MemberStatus::Active {
         return Ok(false);
     }
-    if matches!(m.role, OrgRole::Owner | OrgRole::Admin | OrgRole::Approver) {
+    if matches!(m.role, OrgRole::Owner | OrgRole::Admin) {
         return Ok(true);
     }
     if m.role == OrgRole::Guest {
         return Ok(false);
     }
-    Ok(tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, &m.user_id)?.as_deref() == Some(WsRole::Admin.as_str())
-        || t.project_id.as_deref().map(|p| tx.scope_member_role(MemberScope::Project, p, &m.user_id)).transpose()?.flatten().as_deref()
-            == Some(ProjectRole::Manager.as_str()))
+    let workspace = tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, &m.user_id)?;
+    let project = t.project_id.as_deref().map(|p| tx.scope_member_role(MemberScope::Project, p, &m.user_id)).transpose()?.flatten();
+    if m.role == OrgRole::Approver {
+        return Ok(workspace.is_some() || project.is_some());
+    }
+    Ok(workspace.as_deref() == Some(WsRole::Admin.as_str()) || project.as_deref() == Some(ProjectRole::Manager.as_str()))
 }
 
 /// Whether `user` may decide the task's high-risk approval now.
-pub(crate) fn can_decide(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<bool> {
+pub(crate) fn can_decide(tx: &mut Tx<'_>, user: &User, t: &TaskRow) -> MiniResult<bool> {
     match tx.org_member(&t.org_id, &user.id)? {
         Some(m) => can_decide_approval(tx, &m, t),
         None => Ok(false),
     }
 }
 
-pub fn decide_approval(tx: &mut dyn Tx, user: &User, id: &str, input: ApprovalIn) -> MiniResult<Value> {
+pub fn decide_approval(tx: &mut Tx<'_>, user: &User, id: &str, input: ApprovalIn) -> MiniResult<Value> {
     let mut t = find_task(tx, id)?;
     if clean_via(input.via.as_deref())?.is_some() {
         return Err(MiniError::forbidden("A person decides an approval; an agent or app writing for them cannot."));
     }
     if !can_decide(tx, user, &t)? {
-        return Err(MiniError::forbidden("Only an organization owner, admin or approver, workspace admin, or project manager can decide task approval."));
+        return Err(MiniError::forbidden("Only an organisation owner, admin or approver, workspace admin, or project manager can decide task approval."));
     }
     if t.risk != Risk::High || t.approval_status != "pending" {
         return Err(MiniError::invalid("This task has no pending high-risk approval."));
@@ -402,7 +409,7 @@ pub fn decide_approval(tx: &mut dyn Tx, user: &User, id: &str, input: ApprovalIn
     approval_response(tx, user, &t)
 }
 
-pub fn reject_approval(tx: &mut dyn Tx, user: &User, id: &str, mut input: ApprovalIn) -> MiniResult<Value> {
+pub fn reject_approval(tx: &mut Tx<'_>, user: &User, id: &str, mut input: ApprovalIn) -> MiniResult<Value> {
     input.decision = Some("rejected".into());
     decide_approval(tx, user, id, input)
 }
@@ -605,7 +612,7 @@ impl Scope {
     }
 }
 
-fn resolve(tx: &mut dyn Tx, s: &ScopeRef) -> MiniResult<Scope> {
+fn resolve(tx: &mut Tx<'_>, s: &ScopeRef) -> MiniResult<Scope> {
     match s {
         ScopeRef::Workspace(id) => {
             let w = tx
@@ -632,11 +639,11 @@ fn resolve(tx: &mut dyn Tx, s: &ScopeRef) -> MiniResult<Scope> {
     }
 }
 
-fn require(tx: &mut dyn Tx, user: &User, p: Perm, sc: &Scope) -> MiniResult<()> {
+fn require(tx: &mut Tx<'_>, user: &User, p: Perm, sc: &Scope) -> MiniResult<()> {
     perm::require(tx, user, p, &sc.target())
 }
 
-fn can_manage_workspace(tx: &mut dyn Tx, user: &User, sc: &Scope) -> MiniResult<bool> {
+fn can_manage_workspace(tx: &mut Tx<'_>, user: &User, sc: &Scope) -> MiniResult<bool> {
     perm::can(
         tx,
         user,
@@ -647,7 +654,7 @@ fn can_manage_workspace(tx: &mut dyn Tx, user: &User, sc: &Scope) -> MiniResult<
 
 /// Whether `user` runs this board: project managers, workspace admins and org owners/admins for a project board,
 /// workspace and org admins for a workspace board. Governs the board's setup and the `force` override past blockers.
-fn can_manage_board(tx: &mut dyn Tx, user: &User, sc: &Scope) -> MiniResult<bool> {
+fn can_manage_board(tx: &mut Tx<'_>, user: &User, sc: &Scope) -> MiniResult<bool> {
     if sc.project_id.is_some() {
         perm::can(tx, user, Perm::ManageProject, &sc.target())
     } else {
@@ -655,13 +662,13 @@ fn can_manage_board(tx: &mut dyn Tx, user: &User, sc: &Scope) -> MiniResult<bool
     }
 }
 
-fn find_task(tx: &mut dyn Tx, id: &str) -> MiniResult<TaskRow> {
+fn find_task(tx: &mut Tx<'_>, id: &str) -> MiniResult<TaskRow> {
     tx.task_by_id(id)?
         .ok_or_else(|| MiniError::not_found("Task not found."))
 }
 
 fn validate_milestone(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     sc: &Scope,
     id: Option<String>,
 ) -> MiniResult<Option<String>> {
@@ -688,7 +695,7 @@ fn board_id_for(key: &str) -> String {
 }
 
 /// The stored board (or a default one nobody has written to yet) with the columns its setup resolves to.
-fn board_with_config(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<(Board, BoardConfig)> {
+fn board_with_config(tx: &mut Tx<'_>, sc: &Scope) -> MiniResult<(Board, BoardConfig)> {
     let cfg =
         boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
     if let Some(mut b) = tx.board_by_key(&sc.key)? {
@@ -709,12 +716,12 @@ fn board_with_config(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<(Board, BoardCon
     Ok((b, cfg))
 }
 
-fn board_or_default(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<Board> {
+fn board_or_default(tx: &mut Tx<'_>, sc: &Scope) -> MiniResult<Board> {
     Ok(board_with_config(tx, sc)?.0)
 }
 
 /// The stored board, created on first use.
-fn ensure_board(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<(Board, BoardConfig)> {
+fn ensure_board(tx: &mut Tx<'_>, sc: &Scope) -> MiniResult<(Board, BoardConfig)> {
     let (b, cfg) = board_with_config(tx, sc)?;
     if tx.board_by_key(&sc.key)?.is_none() {
         tx.insert_board(&b)?;
@@ -722,7 +729,7 @@ fn ensure_board(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<(Board, BoardConfig)>
     Ok((b, cfg))
 }
 
-fn board_json(tx: &mut dyn Tx, b: &Board, cfg: &BoardConfig) -> MiniResult<Value> {
+fn board_json(tx: &mut Tx<'_>, b: &Board, cfg: &BoardConfig) -> MiniResult<Value> {
     let ws = tx.workspace_by_id(&b.workspace_id)?;
     let project = match &b.project_id {
         Some(p) => tx.project_by_id(p)?,
@@ -749,7 +756,7 @@ fn board_json(tx: &mut dyn Tx, b: &Board, cfg: &BoardConfig) -> MiniResult<Value
 }
 
 /// Active org members who can work on the board (the people tasks can be assigned to).
-fn people(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<Vec<Value>> {
+fn people(tx: &mut Tx<'_>, sc: &Scope) -> MiniResult<Vec<Value>> {
     let target = sc.target();
     let mut out = Vec::new();
     for (m, u) in tx.org_members(&sc.org_id)? {
@@ -768,7 +775,7 @@ fn people(tx: &mut dyn Tx, sc: &Scope) -> MiniResult<Vec<Value>> {
 }
 
 pub fn get_board(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     scope: &ScopeRef,
     f: &TaskFilter,
@@ -826,6 +833,8 @@ pub fn get_board(
         // `columns` is "may change this board's setup" (columns and fields); `force` is "may move a card past its
         // unfinished blockers"; `levels` says where a template may be applied
         "can": {"write": can_write, "delete": can_write && can_manage, "columns": can_columns,
+                // a deleted task is kept for a while: `GET …/board/deleted`, `POST /tasks/{id}/restore`
+                "restore": can_write,
                 "force": can_write && can_columns,
                 "levels": {"org": can_org, "workspace": can_manage, "project": sc.project_id.is_some() && can_columns}},
     }))
@@ -836,7 +845,7 @@ pub fn get_board(
 /// level of the Team board setup (see [`crate::appconfig`]); `PUT …/apps/dev.mini.teamboard/config` does the same
 /// for columns, fields and the rest.
 pub fn put_columns(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     scope: &ScopeRef,
     input: ColumnsIn,
@@ -929,7 +938,7 @@ fn board_level(sc: &Scope) -> (Level, ScopeIds) {
 /// a value of the wrong type or a removed option is `invalid_input` with words that name the choices. `creating`
 /// fills in defaults and insists on required fields. Returns the new stored values and the ids that changed.
 fn apply_fields(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     sc: &Scope,
     defs: &[FieldDef],
     current: &Map<String, Value>,
@@ -1009,7 +1018,7 @@ fn apply_fields(
 
 /// A person field holds a user id. Accepts an id, an email or a name of someone who can work on the board.
 fn resolve_person(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     sc: &Scope,
     def: &FieldDef,
     written: &str,
@@ -1056,7 +1065,7 @@ fn resolve_person(
 }
 
 pub fn create_task(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     scope: &ScopeRef,
     input: TaskIn,
@@ -1190,7 +1199,7 @@ fn valid_workshop_key(key: &str) -> bool {
     (12..=64).contains(&key.len()) && key.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
-fn saved_workshop_receipt(tx: &mut dyn Tx, board: &str, stored: &str) -> MiniResult<Value> {
+fn saved_workshop_receipt(tx: &mut Tx<'_>, board: &str, stored: &str) -> MiniResult<Value> {
     let receipt: Value = serde_json::from_str(stored).map_err(|_| MiniError::internal("Could not read the workshop receipt."))?;
     let follow_ups = receipt["tasks"].as_array().ok_or_else(|| MiniError::internal("Workshop receipt has no tasks."))?;
     for row in follow_ups.iter().chain(std::iter::once(&receipt["decisionTask"])) {
@@ -1210,7 +1219,7 @@ pub struct WorkshopReceiptQuery {
 }
 
 /// Read the same facilitator's exact saved receipt. Never create a board or tasks in this lookup.
-pub fn workshop_receipt(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, key: &str, q: WorkshopReceiptQuery) -> MiniResult<Value> {
+pub fn workshop_receipt(tx: &mut Tx<'_>, user: &User, scope: &ScopeRef, key: &str, q: WorkshopReceiptQuery) -> MiniResult<Value> {
     if !valid_workshop_key(key) || q.digest.len() != 64 ||
         !q.digest.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
         return Err(MiniError::invalid("Use the exact reviewed workshop key and publication digest."));
@@ -1230,7 +1239,7 @@ pub fn workshop_receipt(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, key: &st
 }
 
 /// Create one exact set of workshop records and its receipt inside the same board-write transaction.
-pub fn publish_workshop(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: WorkshopPublicationIn) -> MiniResult<Value> {
+pub fn publish_workshop(tx: &mut Tx<'_>, user: &User, scope: &ScopeRef, input: WorkshopPublicationIn) -> MiniResult<Value> {
     if !valid_workshop_key(&input.workshop_key) || !(1..=5).contains(&input.follow_ups.len()) {
         return Err(MiniError::invalid("Use a valid workshop key and one to five follow-up tasks."));
     }
@@ -1288,7 +1297,7 @@ pub fn publish_workshop(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: W
     Ok(json!({"publication":receipt,"repeated":false}))
 }
 
-pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get_task(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::ReadTasks, &sc)?;
@@ -1319,6 +1328,19 @@ pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     if let Some(reference) = reference {
         response["completionReference"] = reference;
     }
+    // Where it stands, as `GET /orgs/{org}/tasks` says it, for a screen that shows this one card and not its board (a
+    // task put in a message). Beside the task, so a card read alone stays the card its board shows.
+    let (board, _) = board_with_config(tx, &sc)?;
+    let workspace = tx.workspace_by_id(&t.workspace_id)?.map(|w| w.name).unwrap_or_default();
+    let project = match &t.project_id {
+        Some(p) => Some(json!({"id": p, "name": tx.project_by_id(p)?.map(|x| x.name).unwrap_or_default()})),
+        None => None,
+    };
+    response["standing"] = json!({
+        "scope": {"workspace": {"id": t.workspace_id, "name": workspace}, "project": project},
+        "columnName": column_name(&board, &t.column_id),
+        "done": cfg.done_column() == Some(t.column_id.as_str()),
+    });
     Ok(response)
 }
 
@@ -1337,7 +1359,7 @@ pub struct AssignedAgentPreflightIn {
 /// Verify current access, ownership and review in one read snapshot. This neither starts work nor
 /// transfers authority: a later task write must enforce ownership again in its own transaction.
 pub fn assigned_agent_preflight(
-    tx: &mut dyn Tx, user: &User, id: &str, expected: &AssignedAgentPreflightIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, expected: &AssignedAgentPreflightIn,
 ) -> MiniResult<Value> {
     let task = find_task(tx, id)?;
     let scope = Scope::of_task(&task);
@@ -1411,7 +1433,7 @@ fn check_assignment_operation(operation: &str) -> MiniResult<()> {
 /// Run the exact preflight and record admission in the same write transaction. Only
 /// the first response permits the caller to attempt dispatch. It does not prove dispatch.
 pub fn start_assigned_agent(
-    tx: &mut dyn Tx, user: &User, id: &str, input: AssignedAgentStartIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, input: AssignedAgentStartIn,
 ) -> MiniResult<Value> {
     check_assignment_operation(&input.operation_id)?;
     if input.intent_digest.len() != 64 || !input.intent_digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
@@ -1442,7 +1464,7 @@ pub fn start_assigned_agent(
 }
 
 fn assigned_agent_receipt(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str,
 ) -> MiniResult<AssignedAgentAdmission> {
     check_assignment_operation(operation)?;
     let task = find_task(tx, id)?;
@@ -1456,7 +1478,7 @@ fn assigned_agent_receipt(
 }
 
 pub fn read_assigned_agent_admission(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str,
 ) -> MiniResult<Value> {
     let record = assigned_agent_receipt(tx, user, id, operation)?;
     // A historical receipt can confirm admission after reassignment, never authorize
@@ -1486,7 +1508,7 @@ pub struct AssignedAgentResultIn {
 /// Save one explicitly reviewed text plan without moving the card, notifying a teammate, or
 /// asserting that a provider ran a tool. The assignment must still be current when it is saved.
 pub fn save_assigned_agent_result(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: AssignedAgentResultIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str, input: AssignedAgentResultIn,
 ) -> MiniResult<Value> {
     let start = assigned_agent_receipt(tx, user, id, operation)?;
     if start.id != input.admission_id || start.intent_digest != input.intent_digest
@@ -1524,7 +1546,7 @@ pub fn save_assigned_agent_result(
 }
 
 pub fn read_assigned_agent_result(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str,
 ) -> MiniResult<Value> {
     let start = assigned_agent_receipt(tx, user, id, operation)?;
     let result = tx.assigned_agent_result(&start.id)?
@@ -1544,7 +1566,7 @@ pub struct AssignedAgentReviewPreviewIn {
 /// Produce the exact named reviewer/destination that the assignee can review before sharing.
 /// Never exposes the private result to the reviewer, writes the card, or grants authority to publish.
 pub fn preview_assigned_agent_review(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: &AssignedAgentReviewPreviewIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str, input: &AssignedAgentReviewPreviewIn,
 ) -> MiniResult<Value> {
     let start = assigned_agent_receipt(tx, user, id, operation)?;
     if start.id != input.admission_id || start.reviewed_revision != input.assignment.reviewed_revision {
@@ -1630,7 +1652,7 @@ pub struct AssignedAgentReviewReceipt {
 /// Move the exact reviewed card and retain proof of the explicit publication in one write transaction.
 /// A historical receipt records the original destination, not the card's current review status.
 pub fn publish_assigned_agent_review(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: AssignedAgentReviewIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str, input: AssignedAgentReviewIn,
 ) -> MiniResult<Value> {
     let start = assigned_agent_receipt(tx, user, id, operation)?;
     let request_digest = crate::service::hash_token(&json!(["assigned-agent-review-confirm-v1", input]).to_string());
@@ -1678,7 +1700,7 @@ pub fn publish_assigned_agent_review(
 }
 
 pub fn read_assigned_agent_review_receipt(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str,
 ) -> MiniResult<Value> {
     let start = assigned_agent_receipt(tx, user, id, operation)?;
     let receipt = tx.assigned_agent_review_receipt(&start.id)?
@@ -1696,7 +1718,7 @@ fn exact_assigned_plan_review_revision<'a>(view: &'a Value, workflow: &str, colu
 }
 
 fn current_assigned_agent_plan_review(
-    tx: &mut dyn Tx, user: &User, id: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str,
 ) -> MiniResult<(AssignedAgentResult, String, String)> {
     let absent = || MiniError::not_found("No assigned Agent plan is available for your current review.");
     let task = find_task(tx, id)?;
@@ -1715,7 +1737,7 @@ fn current_assigned_agent_plan_review(
 }
 
 /// The published text is available to the original named reviewer only while the exact task is still in their Review.
-pub fn read_assigned_agent_plan_for_review(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn read_assigned_agent_plan_for_review(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let (result, workflow, revision) = current_assigned_agent_plan_review(tx, user, id)?;
     Ok(json!({
         "plan": {"id":result.id, "digest":result.digest, "output":result.output},
@@ -1744,7 +1766,7 @@ pub struct AssignedAgentPlanSignoff {
     pub recorded_at: i64,
 }
 
-fn check_assigned_plan_receipt_access(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<()> {
+fn check_assigned_plan_receipt_access(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<()> {
     let task = find_task(tx, id)?;
     let scope = Scope::of_task(&task);
     require(tx, user, Perm::ReadTasks, &scope)?;
@@ -1758,7 +1780,7 @@ fn signoff_receipt(receipt: AssignedAgentPlanSignoff) -> Value {
     json!({"kind":"text-plan-only", "receipt":receipt})
 }
 
-pub fn read_assigned_plan_signoff(tx: &mut dyn Tx, user: &User, id: &str, result: &str) -> MiniResult<Value> {
+pub fn read_assigned_plan_signoff(tx: &mut Tx<'_>, user: &User, id: &str, result: &str) -> MiniResult<Value> {
     check_assigned_plan_receipt_access(tx, user, id)?;
     let receipt = tx.assigned_agent_plan_signoff(id, result, &user.id)?
         .ok_or_else(|| MiniError::not_found("No sign-off is available for your review."))?;
@@ -1767,7 +1789,7 @@ pub fn read_assigned_plan_signoff(tx: &mut dyn Tx, user: &User, id: &str, result
 
 /// Explicitly accept only a proposed text plan. Never attest work, change the card or satisfy Done.
 pub fn sign_off_assigned_plan(
-    tx: &mut dyn Tx, user: &User, id: &str, result: &str, input: AssignedAgentPlanSignoffIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, result: &str, input: AssignedAgentPlanSignoffIn,
 ) -> MiniResult<Value> {
     if input.acknowledgment != "text-plan-only" {
         return Err(MiniError::invalid("Confirm that you are signing off on the text plan only."));
@@ -1829,7 +1851,7 @@ fn changes_receipt(receipt: AssignedAgentPlanChanges) -> Value {
     json!({"kind":"text-plan-changes-requested", "receipt":receipt})
 }
 
-pub fn read_assigned_plan_changes(tx: &mut dyn Tx, user: &User, id: &str, result: &str) -> MiniResult<Value> {
+pub fn read_assigned_plan_changes(tx: &mut Tx<'_>, user: &User, id: &str, result: &str) -> MiniResult<Value> {
     check_assigned_plan_receipt_access(tx, user, id)?;
     let receipt = tx.assigned_agent_plan_changes(id, result, &user.id)?
         .ok_or_else(|| MiniError::not_found("No change request is available for this plan."))?;
@@ -1849,7 +1871,7 @@ pub struct AssignedAgentRevisionPreviewIn {
 
 /// Review one human-prepared revision without publishing or allocating a second Agent admission.
 pub fn preview_assigned_plan_revision(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: &AssignedAgentRevisionPreviewIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str, input: &AssignedAgentRevisionPreviewIn,
 ) -> MiniResult<Value> {
     if input.replacement_digest.len() != 64 ||
         !input.replacement_digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) ||
@@ -1928,7 +1950,7 @@ fn revision_draft_reply(draft: AssignedAgentRevisionDraft) -> Value {
 }
 
 pub fn read_assigned_plan_revision(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str,
 ) -> MiniResult<Value> {
     let start = assigned_agent_receipt(tx, user, id, operation)?;
     let draft = tx.assigned_agent_revision_draft(&start.id)?
@@ -1937,7 +1959,7 @@ pub fn read_assigned_plan_revision(
 }
 
 pub fn save_assigned_plan_revision(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: AssignedAgentRevisionSaveIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str, input: AssignedAgentRevisionSaveIn,
 ) -> MiniResult<Value> {
     let start = assigned_agent_receipt(tx, user, id, operation)?;
     let conflict = || review_error("assigned_agent_revision_already_saved",
@@ -2006,7 +2028,7 @@ fn revision_publication_reply(receipt: AssignedAgentRevisionPublication) -> Valu
 }
 
 pub fn read_assigned_revision_publication(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str,
 ) -> MiniResult<Value> {
     let start = assigned_agent_receipt(tx, user, id, operation)?;
     let draft = tx.assigned_agent_revision_draft(&start.id)?
@@ -2033,7 +2055,7 @@ fn assigned_plan_inbox_change(task: &TaskRow, reviewer: &str) -> Option<Assigned
 }
 
 pub(crate) fn publish_assigned_revision(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: AssignedAgentRevisionPublishIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str, input: AssignedAgentRevisionPublishIn,
 ) -> MiniResult<(Value, Option<AssignedPlanInboxChange>)> {
     if input.acknowledgment != "publish-text-revision-only" {
         return Err(MiniError::invalid("Explicitly confirm sharing this exact text revision for review."));
@@ -2068,7 +2090,7 @@ pub(crate) fn publish_assigned_revision(
 }
 
 fn current_published_assigned_revision(
-    tx: &mut dyn Tx, user: &User, id: &str, original: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, original: &str,
 ) -> MiniResult<(AssignedAgentRevisionDraft, AssignedAgentRevisionPublication)> {
     check_assigned_plan_receipt_access(tx, user, id)?;
     let absent = || MiniError::not_found("No revised plan is available in this exact review.");
@@ -2085,7 +2107,7 @@ fn current_published_assigned_revision(
 
 /// Exact published revision, only while the named reviewer still has an outstanding decision.
 pub(crate) fn pending_assigned_plan_revision(
-    tx: &mut dyn Tx, user: &User, id: &str, original: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, original: &str,
 ) -> MiniResult<Option<AssignedAgentRevisionDraft>> {
     let (draft, _) = match current_published_assigned_revision(tx, user, id, original) {
         Ok(value) => value,
@@ -2100,7 +2122,7 @@ pub(crate) fn pending_assigned_plan_revision(
 
 /// The current author can read their exact revision outcome without assuming the reviewer role.
 pub(crate) fn assigned_plan_revision_outcome(
-    tx: &mut dyn Tx, user: &User, task: &TaskRow, original: &str,
+    tx: &mut Tx<'_>, user: &User, task: &TaskRow, original: &str,
 ) -> MiniResult<Option<AssignedAgentRevisionDecision>> {
     if !matches!(&task.assignee, Some(Address::User { id, host: None }) if id == &user.id) ||
         !tx.org_member(&task.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active) ||
@@ -2133,7 +2155,7 @@ pub struct AssignedPlanSuccessorPreviewIn {
 
 /// Preview a human revision against the exact published parent whose named reviewer requested changes.
 pub fn preview_assigned_plan_successor(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: &AssignedPlanSuccessorPreviewIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str, input: &AssignedPlanSuccessorPreviewIn,
 ) -> MiniResult<Value> {
     if input.replacement_digest.len() != 64 ||
         !input.replacement_digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) ||
@@ -2206,7 +2228,7 @@ fn successor_draft_reply(draft: AssignedPlanSuccessorDraft) -> Value {
 }
 
 pub fn read_assigned_plan_successor_draft(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, parent: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str, parent: &str,
 ) -> MiniResult<Value> {
     let start = assigned_agent_receipt(tx, user, id, operation)?;
     let draft = tx.assigned_plan_successor_draft(&start.id, parent)?
@@ -2215,7 +2237,7 @@ pub fn read_assigned_plan_successor_draft(
 }
 
 pub fn save_assigned_plan_successor_draft(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, parent: &str, input: AssignedPlanSuccessorSaveIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str, parent: &str, input: AssignedPlanSuccessorSaveIn,
 ) -> MiniResult<Value> {
     if input.acknowledgment != "save-private-successor-only" || input.review.parent_id != parent {
         return Err(MiniError::invalid("Confirm a private save against this exact parent plan."));
@@ -2283,7 +2305,7 @@ fn successor_publication_reply(receipt: AssignedPlanSuccessorPublication) -> Val
 }
 
 pub fn read_assigned_plan_successor_publication(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, parent: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str, parent: &str,
 ) -> MiniResult<Value> {
     let start = assigned_agent_receipt(tx, user, id, operation)?;
     let absent = || MiniError::not_found("No private publication receipt is available for this parent.");
@@ -2293,7 +2315,7 @@ pub fn read_assigned_plan_successor_publication(
 }
 
 pub(crate) fn publish_assigned_plan_successor(
-    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, parent: &str, input: AssignedPlanSuccessorPublishIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, operation: &str, parent: &str, input: AssignedPlanSuccessorPublishIn,
 ) -> MiniResult<(Value, Option<AssignedPlanInboxChange>)> {
     if input.acknowledgment != "publish-text-successor-only" || input.review.parent_id != parent {
         return Err(MiniError::invalid("Confirm sharing the exact successor text for this parent review."));
@@ -2330,7 +2352,7 @@ pub(crate) fn publish_assigned_plan_successor(
 }
 
 fn current_published_assigned_successor(
-    tx: &mut dyn Tx, user: &User, id: &str, original: &str, parent: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, original: &str, parent: &str,
 ) -> MiniResult<(AssignedPlanSuccessorDraft, AssignedPlanSuccessorPublication)> {
     let absent = || MiniError::not_found("No successor is published for this exact review.");
     let (prior, parent_review) = current_published_assigned_revision(tx, user, id, original)?;
@@ -2350,7 +2372,7 @@ fn current_published_assigned_successor(
 }
 
 pub(crate) fn assigned_plan_successor_for_notice(
-    tx: &mut dyn Tx, user: &User, task: &str, original: &str, parent: &str,
+    tx: &mut Tx<'_>, user: &User, task: &str, original: &str, parent: &str,
 ) -> MiniResult<Option<AssignedPlanSuccessorDraft>> {
     let (draft, _) = match current_published_assigned_successor(tx,user,task,original,parent) {
         Ok(current) => current,
@@ -2361,7 +2383,7 @@ pub(crate) fn assigned_plan_successor_for_notice(
 }
 
 pub(crate) fn assigned_plan_successor_outcome_for_notice(
-    tx: &mut dyn Tx, user: &User, task: &TaskRow, original: &str, parent: &str,
+    tx: &mut Tx<'_>, user: &User, task: &TaskRow, original: &str, parent: &str,
 ) -> MiniResult<Option<AssignedAgentRevisionDecision>> {
     let Some(prior) = assigned_plan_revision_outcome(tx,user,task,original)?.filter(|r| r.draft_id == parent) else { return Ok(None); };
     let Some(reviewer) = tx.user_by_id(&prior.reviewer_id)? else { return Ok(None); };
@@ -2374,7 +2396,7 @@ pub(crate) fn assigned_plan_successor_outcome_for_notice(
 }
 
 pub fn read_published_assigned_successor(
-    tx: &mut dyn Tx, user: &User, id: &str, original: &str, parent: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, original: &str, parent: &str,
 ) -> MiniResult<Value> {
     let (child, receipt) = current_published_assigned_successor(tx, user, id, original, parent)?;
     Ok(json!({
@@ -2390,7 +2412,7 @@ fn successor_decision_reply(parent: &str, receipt: AssignedAgentRevisionDecision
 }
 
 pub fn read_assigned_plan_successor_decision(
-    tx: &mut dyn Tx, user: &User, id: &str, original: &str, parent: &str, child: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, original: &str, parent: &str, child: &str,
 ) -> MiniResult<Value> {
     check_assigned_plan_receipt_access(tx, user, id)?;
     let receipt = tx.assigned_plan_successor_decision(id, original, parent, child, &user.id)?
@@ -2399,7 +2421,7 @@ pub fn read_assigned_plan_successor_decision(
 }
 
 pub(crate) fn decide_assigned_plan_successor(
-    tx: &mut dyn Tx, user: &User, id: &str, original: &str, parent: &str, child: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, original: &str, parent: &str, child: &str,
     input: AssignedAgentRevisionDecisionIn,
 ) -> MiniResult<(Value, Option<AssignedPlanInboxChange>)> {
     let feedback = match (input.decision.as_str(),input.acknowledgment.as_str(),input.feedback.as_deref()) {
@@ -2445,7 +2467,7 @@ pub(crate) fn decide_assigned_plan_successor(
 
 /// Read the one published successor to the original plan, only from its current named review.
 pub fn read_published_assigned_revision(
-    tx: &mut dyn Tx, user: &User, id: &str, original: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, original: &str,
 ) -> MiniResult<Value> {
     let (draft,receipt) = current_published_assigned_revision(tx, user, id, original)?;
     Ok(json!({
@@ -2486,7 +2508,7 @@ fn revision_decision_reply(receipt: AssignedAgentRevisionDecision) -> Value {
 }
 
 pub fn read_assigned_revision_decision(
-    tx: &mut dyn Tx, user: &User, id: &str, original: &str, draft: &str,
+    tx: &mut Tx<'_>, user: &User, id: &str, original: &str, draft: &str,
 ) -> MiniResult<Value> {
     check_assigned_plan_receipt_access(tx, user, id)?;
     let receipt = tx.assigned_agent_revision_decision(id, original, draft, &user.id)?
@@ -2495,7 +2517,7 @@ pub fn read_assigned_revision_decision(
 }
 
 pub(crate) fn decide_assigned_revision(
-    tx: &mut dyn Tx, user: &User, id: &str, original: &str, draft: &str, input: AssignedAgentRevisionDecisionIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, original: &str, draft: &str, input: AssignedAgentRevisionDecisionIn,
 ) -> MiniResult<(Value, Option<AssignedPlanInboxChange>)> {
     let feedback = match (input.decision.as_str(),input.acknowledgment.as_str(),input.feedback) {
         ("signed-off","revised-text-plan-only",None) => None,
@@ -2538,7 +2560,7 @@ pub(crate) fn decide_assigned_revision(
 }
 
 pub(crate) fn request_assigned_plan_changes(
-    tx: &mut dyn Tx, user: &User, id: &str, result: &str, input: AssignedAgentPlanChangesIn,
+    tx: &mut Tx<'_>, user: &User, id: &str, result: &str, input: AssignedAgentPlanChangesIn,
 ) -> MiniResult<(Value, Option<AssignedPlanInboxChange>)> {
     let feedback = input.feedback.replace("\r\n","\n");
     let feedback = feedback.trim();
@@ -2582,7 +2604,7 @@ pub struct CompletionReceiptQuery {
     workflow_revision: String,
 }
 
-pub fn completion_receipt(tx: &mut dyn Tx, user: &User, id: &str, input: &CompletionReceiptQuery) -> MiniResult<Value> {
+pub fn completion_receipt(tx: &mut Tx<'_>, user: &User, id: &str, input: &CompletionReceiptQuery) -> MiniResult<Value> {
     let task = find_task(tx, id)?;
     let scope = Scope::of_task(&task);
     require(tx, user, Perm::ReadTasks, &scope)?;
@@ -2598,7 +2620,7 @@ pub fn completion_receipt(tx: &mut dyn Tx, user: &User, id: &str, input: &Comple
 
 /// A notice routes to the current author only while their exact plan still needs a revision.
 pub(crate) fn can_see_assigned_plan_changes(
-    tx: &mut dyn Tx, user: &User, task: &TaskRow, result: &str,
+    tx: &mut Tx<'_>, user: &User, task: &TaskRow, result: &str,
 ) -> MiniResult<bool> {
     if !matches!(&task.assignee, Some(Address::User { id, host: None }) if id == &user.id) ||
         !tx.org_member(&task.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active) ||
@@ -2669,7 +2691,7 @@ enum AssignedPlanCompletion {
 
 /// Only a change request on the exact current assigned plan adds a completion requirement.
 fn assigned_plan_completion(
-    tx: &mut dyn Tx, user: &User, task: &str, rule: &boardcfg::ReviewWorkflow, revision: &str,
+    tx: &mut Tx<'_>, user: &User, task: &str, rule: &boardcfg::ReviewWorkflow, revision: &str,
 ) -> MiniResult<Option<AssignedPlanCompletion>> {
     use AssignedPlanCompletion::*;
     if user.id != rule.reviewer_id { return Ok(None); }
@@ -2752,7 +2774,7 @@ fn shared_task_base(t: &TaskRow, defs: &[FieldDef]) -> String {
     crate::service::hash_token(&json!(["task-text-v1", t.id, t.updated_at, t.title, t.notes, defs]).to_string())
 }
 
-pub fn list_task_text_proposals(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn list_task_text_proposals(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let task = find_task(tx, id)?;
     let sc = Scope::of_task(&task);
     require(tx, user, Perm::ReadTasks, &sc)?;
@@ -2765,7 +2787,7 @@ pub fn list_task_text_proposals(tx: &mut dyn Tx, user: &User, id: &str) -> MiniR
     Ok(json!({"proposals":items,"applyReceipts":true}))
 }
 
-pub fn propose_task_text(tx: &mut dyn Tx, user: &User, id: &str, input: ProposeTaskText) -> MiniResult<Value> {
+pub fn propose_task_text(tx: &mut Tx<'_>, user: &User, id: &str, input: ProposeTaskText) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::WriteTasks, &sc)?;
@@ -2831,7 +2853,7 @@ fn valid_merge_request(request: &str) -> bool {
         request.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 
-pub fn task_merge_receipt(tx: &mut dyn Tx, user: &User, id: &str, request: &str) -> MiniResult<Value> {
+pub fn task_merge_receipt(tx: &mut Tx<'_>, user: &User, id: &str, request: &str) -> MiniResult<Value> {
     let task = find_task(tx, id)?;
     let scope = Scope::of_task(&task);
     require(tx, user, Perm::WriteTasks, &scope)?;
@@ -2882,7 +2904,7 @@ struct TaskTextReview {
     merge_revision: String,
 }
 
-pub fn preview_task_text(tx: &mut dyn Tx, user: &User, id: &str, input: PreviewTaskText) -> MiniResult<Value> {
+pub fn preview_task_text(tx: &mut Tx<'_>, user: &User, id: &str, input: PreviewTaskText) -> MiniResult<Value> {
     let review = load_task_text_review(tx, user, id, &input.left_id, &input.right_id)?;
     Ok(json!({
         "taskId": review.task.id,
@@ -2894,7 +2916,7 @@ pub fn preview_task_text(tx: &mut dyn Tx, user: &User, id: &str, input: PreviewT
     }))
 }
 
-pub fn apply_task_text(tx: &mut dyn Tx, user: &User, id: &str, input: ApplyTaskText) -> MiniResult<Value> {
+pub fn apply_task_text(tx: &mut Tx<'_>, user: &User, id: &str, input: ApplyTaskText) -> MiniResult<Value> {
     let current = find_task(tx, id)?;
     let scope = Scope::of_task(&current);
     require(tx, user, Perm::WriteTasks, &scope)?;
@@ -2952,14 +2974,14 @@ pub fn apply_task_text(tx: &mut dyn Tx, user: &User, id: &str, input: ApplyTaskT
     Ok(output)
 }
 
-fn load_task_text_review(tx: &mut dyn Tx, user: &User, id: &str, left_id: &str, right_id: &str) -> MiniResult<TaskTextReview> {
+fn load_task_text_review(tx: &mut Tx<'_>, user: &User, id: &str, left_id: &str, right_id: &str) -> MiniResult<TaskTextReview> {
     let task = find_task(tx, id)?;
     let sc = Scope::of_task(&task);
     require(tx, user, Perm::ReadTasks, &sc)?;
     let project = sc.project_id.as_deref().ok_or_else(|| MiniError::not_found("Proposals not found."))?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(sc.org_id.clone()))?;
     let now = now_ms();
-    let read = |tx: &mut dyn Tx, id: &str| -> MiniResult<(crate::model::SnapshotRow, StoredTaskProposal)> {
+    let read = |tx: &mut Tx<'_>, id: &str| -> MiniResult<(crate::model::SnapshotRow, StoredTaskProposal)> {
         let missing = || MiniError::not_found("A proposal is unavailable for this task.");
         let s = tx.snapshot_by_id(id)?.filter(|s| s.kind == crate::service::snapshots::TASK_PROPOSAL_KIND && s.visibility == "org"
             && s.org_id == sc.org_id && s.project_id.as_deref() == Some(project)
@@ -3007,14 +3029,14 @@ fn review_error(reason: &str, message: &str, code: ErrorCode) -> MiniError {
 }
 
 fn may_close_review(
-    tx: &mut dyn Tx, sc: &Scope, user: &User, rule: &boardcfg::ReviewWorkflow, coverage: Option<&ReviewBinding>,
+    tx: &mut Tx<'_>, sc: &Scope, user: &User, rule: &boardcfg::ReviewWorkflow, coverage: Option<&ReviewBinding>,
 ) -> MiniResult<bool> {
     let reviewer = coverage.and_then(|binding| binding.active_reviewer.as_deref()).unwrap_or(&rule.reviewer_id);
     Ok(user.id == reviewer
         && tx.org_member(&sc.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active))
 }
 
-pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> MiniResult<Value> {
+pub fn update_task(tx: &mut Tx<'_>, user: &User, id: &str, mut p: TaskPatch) -> MiniResult<Value> {
     let mut t = find_task(tx, id)?;
     let was_high_risk = t.risk == Risk::High;
     let sc = Scope::of_task(&t);
@@ -3270,7 +3292,12 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
         }
     }
     if let Some(a) = t.assignee.as_ref().filter(|a| before.as_ref() != Some(*a)) {
-        assigned(tx, user, None, &t, a)?;
+        assigned(tx, user, via.as_deref(), &t, a)?;
+    }
+    // Nobody is asked to do what somebody else has now, or what is done.
+    let done = changes_column && cfg.done_column() == Some(t.column_id.as_str());
+    if reassigned || done {
+        tx.notifications_settle(&t.id, t.assignee.as_ref(), done)?;
     }
     let t = find_task(tx, &t.id)?;
     let count = tx.task_comment_count(&t.id)?;
@@ -3279,7 +3306,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
 }
 
 fn dependency_cycle(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     org_id: &str,
     task_id: &str,
     blocker_id: &str,
@@ -3317,7 +3344,7 @@ fn dependency_cycle(
     Ok(false)
 }
 
-fn dependency_task_result(tx: &mut dyn Tx, user: &User, task: &TaskRow) -> MiniResult<Value> {
+fn dependency_task_result(tx: &mut Tx<'_>, user: &User, task: &TaskRow) -> MiniResult<Value> {
     let scope = Scope::of_task(task);
     let cfg = boardcfg::load_board_config(
         tx,
@@ -3331,7 +3358,7 @@ fn dependency_task_result(tx: &mut dyn Tx, user: &User, task: &TaskRow) -> MiniR
 }
 
 pub fn add_dependency(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     id: &str,
     input: DependencyIn,
@@ -3348,7 +3375,7 @@ pub fn add_dependency(
     require(tx, user, Perm::ReadTasks, &blocker_scope)?;
     if blocker.org_id != task.org_id {
         return Err(MiniError::invalid(
-            "Both tasks must belong to the same organization.",
+            "Both tasks must belong to the same organisation.",
         ));
     }
     // First slice: a dependency stays on one board (one project, or one workspace's own tasks); no cross-project graph.
@@ -3392,7 +3419,7 @@ pub fn add_dependency(
 }
 
 pub fn remove_dependency(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     id: &str,
     dependency_id: &str,
@@ -3431,7 +3458,7 @@ pub fn remove_dependency(
 
 /// Moves every task of `from` to the end of `to` on one board (a template dropped a column), keeping their order.
 pub(crate) fn move_column_tasks(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     board_id: &str,
     from: &str,
     to: &str,
@@ -3455,7 +3482,7 @@ pub(crate) fn move_column_tasks(
     Ok(())
 }
 
-pub fn move_task(tx: &mut dyn Tx, user: &User, id: &str, m: MoveIn) -> MiniResult<Value> {
+pub fn move_task(tx: &mut Tx<'_>, user: &User, id: &str, m: MoveIn) -> MiniResult<Value> {
     update_task(
         tx,
         user,
@@ -3474,7 +3501,7 @@ pub fn move_task(tx: &mut dyn Tx, user: &User, id: &str, m: MoveIn) -> MiniResul
 }
 
 /// Creator or workspace admin (org owners/admins included), and never a guest.
-fn task_allowed_for_delete(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<TaskRow> {
+fn task_allowed_for_delete(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<TaskRow> {
     let t = find_task(tx, id)?;
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::WriteTasks, &sc)?;
@@ -3487,7 +3514,7 @@ fn task_allowed_for_delete(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult
     Ok(t)
 }
 
-fn delete_review(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<(String, usize)> {
+fn delete_review(tx: &mut Tx<'_>, user: &User, t: &TaskRow) -> MiniResult<(String, usize)> {
     let cfg = boardcfg::load_board_config(tx, &t.org_id, &t.workspace_id, t.project_id.as_deref())?;
     let comments = tx.task_comments(&t.id)?;
     let mut comments_at: Vec<_> = comments.iter().map(|c| (&c.id, c.created_at)).collect();
@@ -3498,7 +3525,7 @@ fn delete_review(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<(Strin
     Ok((crate::service::hash_token(&binding.to_string()), comments.len()))
 }
 
-pub fn preview_task_delete(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn preview_task_delete(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let task = task_allowed_for_delete(tx, user, id)?;
     let (review, count) = delete_review(tx, user, &task)?;
     Ok(json!({"taskId":task.id,"title":task.title,"commentCount":count,"reviewedDeletion":review}))
@@ -3510,7 +3537,7 @@ pub struct ReviewedTaskDelete {
     pub reviewed_deletion: String,
 }
 
-pub fn delete_reviewed_task(tx: &mut dyn Tx, user: &User, id: &str, input: ReviewedTaskDelete) -> MiniResult<Value> {
+pub fn delete_reviewed_task(tx: &mut Tx<'_>, user: &User, id: &str, input: ReviewedTaskDelete) -> MiniResult<Value> {
     let task = task_allowed_for_delete(tx, user, id)?;
     if input.reviewed_deletion.len() != 64 || !input.reviewed_deletion.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(MiniError::invalid("Review the current task before deleting it."));
@@ -3521,14 +3548,15 @@ pub fn delete_reviewed_task(tx: &mut dyn Tx, user: &User, id: &str, input: Revie
     delete_task_row(tx, user, task)
 }
 
-pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn delete_task(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let task = task_allowed_for_delete(tx, user, id)?;
     delete_task_row(tx, user, task)
 }
 
-fn delete_task_row(tx: &mut dyn Tx, user: &User, t: TaskRow) -> MiniResult<Value> {
+fn delete_task_row(tx: &mut Tx<'_>, user: &User, t: TaskRow) -> MiniResult<Value> {
     let sc = Scope::of_task(&t);
     let board = board_or_default(tx, &sc)?;
+    let kept_until = deleted::keep(tx, user, &t, now_ms())?;
     tx.delete_task(&t.id)?;
     compact(tx, &board, &t.column_id)?;
     audit(
@@ -3541,16 +3569,45 @@ fn delete_task_row(tx: &mut dyn Tx, user: &User, t: TaskRow) -> MiniResult<Value
         &t.id,
         json!({"title": t.title, "column": column_name(&board, &t.column_id), "createdBy": t.created_by, "workspaceId": t.workspace_id, "projectId": t.project_id}),
     )?;
-    Ok(json!({"ok": true}))
+    Ok(json!({"ok": true, "keptUntil": kept_until}))
 }
 
-pub fn list_comments(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn list_comments(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     require(tx, user, Perm::ReadTasks, &Scope::of_task(&t))?;
     Ok(json!({"comments": comments_json(tx, user, &t.id)?}))
 }
 
-pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReadIn {
+    /// The last comment that was in sight.
+    pub up_to: String,
+}
+
+/// The caller read the comments of a task up to one: their own inbox rows about them are read. Nobody else is told.
+pub fn read_comments(tx: &mut Tx<'_>, user: &User, id: &str, input: ReadIn) -> MiniResult<Value> {
+    let t = find_task(tx, id)?;
+    require(tx, user, Perm::ReadTasks, &Scope::of_task(&t))?;
+    tx.notifications_looked(&t.id, &user.id, &input.up_to)?;
+    Ok(json!({"ok": true}))
+}
+
+/// How a person's "I have this" on a task starts (`takeBody` in `ui/briefs/src/handover.ts`).
+const TAKEN: &str = "I have this.";
+/// And how the two answers to work they were asked to look at start: "not yet" (`sentBackBody`) and "it is fine" (`looksGoodBody`).
+const LOOKED: [&str; 2] = ["Sent back.", "Looks good."];
+/// How the request itself starts (`readyBody`).
+const ASKED_TO_LOOK: &str = "Ready for review.";
+/// What a rule of the team wrote for whoever set it off (`RULE_VIA` in `sdk/types/teamRules.ts`): not that person's answer to anybody.
+pub(crate) const BY_RULE: &str = "Team rule";
+
+pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
+    add_comment_to(tx, user, id, input, None)
+}
+
+/// `answered`: the comment on this task that it answers.
+fn add_comment_to(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn, answered: Option<&TaskComment>) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     require(tx, user, Perm::WriteTasks, &Scope::of_task(&t))?;
     let body = input.body.trim().to_string();
@@ -3582,6 +3639,17 @@ pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> 
         from,
     };
     tx.insert_task_comment(&c)?;
+    let in_person = c.from.is_none() && c.via.as_deref() != Some(BY_RULE);
+    if in_person {
+        tx.notifications_answered(&t.id, &user.id)?;
+    }
+    if in_person && c.body.starts_with(TAKEN) {
+        tx.notifications_taken(&t.id, &user.id)?;
+    }
+    if in_person && LOOKED.iter().any(|w| c.body.starts_with(w)) {
+        // An answer to an earlier request says nothing of what was asked since.
+        tx.notifications_reviewed(&t.id, &user.id, answered.filter(|a| a.body.starts_with(ASKED_TO_LOOK)).map(|a| a.created_at))?;
+    }
     discussion::mentions(tx, user, &t, &c)?;
     // a bot's comment is `via` its name: in the event every board reader hears, only while the org shares bots
     let via = match &c.from {
@@ -3603,7 +3671,7 @@ pub fn add_comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> 
 }
 
 /// Tasks across every board in an org that the caller can read (the "My tasks" view).
-pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> MiniResult<Value> {
+pub fn org_tasks(tx: &mut Tx<'_>, user: &User, org: &str, f: &TaskFilter) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let assignee = f.assignee()?;
@@ -3772,7 +3840,7 @@ pub fn place(ids: &[String], id: &str, index: Option<usize>) -> Vec<String> {
 
 /// Puts `id` into `column` at `index` and renumbers the columns it touches 0..n.
 fn reposition(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     board: &Board,
     id: &str,
     column: &str,
@@ -3820,7 +3888,7 @@ fn reposition(
 }
 
 /// Renumbers a column 0..n after a task left it.
-fn compact(tx: &mut dyn Tx, board: &Board, column: &str) -> MiniResult<()> {
+fn compact(tx: &mut Tx<'_>, board: &Board, column: &str) -> MiniResult<()> {
     let mut rows: Vec<(String, i64, i64)> = tx
         .task_positions_for_board(&board.id)?
         .into_iter()
@@ -3933,16 +4001,8 @@ pub fn clean_due(s: &str) -> MiniResult<Option<String>> {
 
 /// `YYYY-MM-DD` (UTC) for a unix-ms timestamp, shifted by `days`.
 pub fn date_after(now: i64, days: i64) -> String {
-    let z = now.div_euclid(86_400_000) + days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    format!("{:04}-{:02}-{:02}", if m <= 2 { y + 1 } else { y }, m, d)
+    let (y, m, d) = mini_contract::civil_from_days(now.div_euclid(86_400_000) + days);
+    format!("{y:04}-{m:02}-{d:02}")
 }
 
 fn valid_column(board: &Board, id: &str) -> MiniResult<String> {
@@ -3975,11 +4035,11 @@ fn column_name(board: &Board, id: &str) -> String {
 
 /// Tells whoever answers for `a` that the task is theirs now: an `org_notifications` row (none when they assigned it
 /// themselves, their own bots included) and a `task.assign` audit row that the event hub announces as `task.assigned`
-/// to the task's scope. The assignee is always in that audience: they, or the bot's owner, can at least read the board.
-fn assigned(tx: &mut dyn Tx, user: &User, via: Option<&str>, t: &TaskRow, a: &Address) -> MiniResult<()> {
+/// to the task's scope. Both say `via`, the agent or the team's rule that did it for them. The assignee is always in that audience: they, or the bot's owner, can at least read the board.
+fn assigned(tx: &mut Tx<'_>, user: &User, via: Option<&str>, t: &TaskRow, a: &Address) -> MiniResult<()> {
     let owner = a.owner();
     if owner != user.id {
-        tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a }, &owner, &user.id, &t.title)?;
+        tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a, via }, &owner, &user.id, &t.title)?;
     }
     let detail = json!({
         "title": t.title, "assignee": a, "assigneeLabel": event_label(tx, t)?, "owner": owner,
@@ -3990,7 +4050,7 @@ fn assigned(tx: &mut dyn Tx, user: &User, via: Option<&str>, t: &TaskRow, a: &Ad
 
 /// The assignee's label in an event or audit row, which every reader of the board (and the org's admins) sees: a bot's name
 /// only while the org shares bots.
-pub(crate) fn event_label(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<Option<String>> {
+pub(crate) fn event_label(tx: &mut Tx<'_>, t: &TaskRow) -> MiniResult<Option<String>> {
     Ok(match &t.assignee {
         Some(a) if a.is_bot() && !crate::service::bots::shared_in(tx, &t.org_id)? => Some(crate::service::bots::HIDDEN_BOT.to_string()),
         _ => t.assignee_label.clone(),
@@ -4003,7 +4063,7 @@ pub(crate) fn event_label(tx: &mut dyn Tx, t: &TaskRow) -> MiniResult<Option<Str
 /// board; whose work it then starts on at once is its `accepts_from` (decided when the work runs, `work::trust`).
 /// A lead bot (`acting_as`) assigns only its owner's other registered bots.
 fn validate_assignee(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     sc: &Scope,
     user: &User,
     acting_as: Option<&Address>,
@@ -4045,7 +4105,7 @@ fn validate_assignee(
     // Someone else's bot is theirs alone unless the org shares bots (docs/design/company-and-federation.md § 2, Decisions).
     // Said the same whether it is registered or not, so the refusal tells nothing about another person's bots.
     if a.owner() != user.id && current != Some(&a) && !crate::service::bots::shared_in(tx, &sc.org_id)? {
-        return Err(MiniError::invalid("Bots are not shared in this organization: only their owner gives them work.").with_detail(json!({"code": "bot_not_shared"})));
+        return Err(MiniError::invalid("Bots are not shared in this organisation: only their owner gives them work.").with_detail(json!({"code": "bot_not_shared"})));
     }
     let member = tx.bot_member(&sc.org_id, &a)?.ok_or_else(|| {
         MiniError::invalid(format!("That bot of {} is not registered to take work: its owner turns on \"Can take work\" in Bot Studio.", u.name))
@@ -4068,7 +4128,7 @@ struct Names {
 
 impl Names {
     /// What `reader` is shown for a bot in `org`: its name, or "A bot" when it is someone else's and bots are not shared.
-    fn bot(&mut self, tx: &mut dyn Tx, reader: &str, org: &str, bot: &Address, name: String) -> MiniResult<String> {
+    fn bot(&mut self, tx: &mut Tx<'_>, reader: &str, org: &str, bot: &Address, name: String) -> MiniResult<String> {
         if bot.owner() == reader {
             return Ok(name);
         }
@@ -4084,7 +4144,7 @@ impl Names {
     }
 
     /// Does `org` hide its people's bots from each other (bots not shared)?
-    fn hides(&mut self, tx: &mut dyn Tx, org: &str) -> MiniResult<bool> {
+    fn hides(&mut self, tx: &mut Tx<'_>, org: &str) -> MiniResult<bool> {
         if let Some(s) = self.shared.get(org) {
             return Ok(!*s);
         }
@@ -4093,7 +4153,7 @@ impl Names {
         Ok(!s)
     }
 
-    fn user(&mut self, tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+    fn user(&mut self, tx: &mut Tx<'_>, id: &str) -> MiniResult<Value> {
         if let Some(v) = self.users.get(id) {
             return Ok(v.clone());
         }
@@ -4105,7 +4165,7 @@ impl Names {
 
 /// What to call the assignee: a person's name, a bot's label (else its id; "A bot" to anyone but its owner while bots are not
 /// shared), or a free-text agent's name.
-fn assignee_label(tx: &mut dyn Tx, reader: &User, names: &mut Names, t: &TaskRow) -> MiniResult<Option<String>> {
+fn assignee_label(tx: &mut Tx<'_>, reader: &User, names: &mut Names, t: &TaskRow) -> MiniResult<Option<String>> {
     Ok(match &t.assignee {
         Some(Address::User { id, .. }) => names.user(tx, id)?["name"].as_str().map(String::from),
         Some(a @ Address::Bot { bot, .. }) => Some(names.bot(tx, &reader.id, &t.org_id, a, t.assignee_label.clone().unwrap_or_else(|| bot.clone()))?),
@@ -4114,7 +4174,7 @@ fn assignee_label(tx: &mut dyn Tx, reader: &User, names: &mut Names, t: &TaskRow
 }
 
 fn dependency_details(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     task: &TaskRow,
 ) -> MiniResult<(Vec<Value>, bool, Vec<Value>)> {
@@ -4169,7 +4229,7 @@ struct Blockers {
 }
 
 impl Blockers {
-    fn load(tx: &mut dyn Tx, cards: &[TaskRow]) -> MiniResult<Blockers> {
+    fn load(tx: &mut Tx<'_>, cards: &[TaskRow]) -> MiniResult<Blockers> {
         let ids: Vec<&str> = cards.iter().map(|t| t.id.as_str()).collect();
         let mut edges: HashMap<String, Vec<String>> = HashMap::new();
         for (task, on) in tx.task_dependencies_for(&ids)? {
@@ -4183,7 +4243,7 @@ impl Blockers {
     }
 
     /// `task`'s `blockedBy` and `blocked`, as [`dependency_details`] gives them.
-    fn of(&mut self, tx: &mut dyn Tx, user: &User, task: &TaskRow) -> MiniResult<(Vec<Value>, bool)> {
+    fn of(&mut self, tx: &mut Tx<'_>, user: &User, task: &TaskRow) -> MiniResult<(Vec<Value>, bool)> {
         let Blockers { edges, rows, done_columns, readable } = self;
         let mut visible = Vec::new();
         let mut blocked = false;
@@ -4221,7 +4281,7 @@ impl Blockers {
 }
 
 fn task_json(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     names: &mut Names,
     t: &TaskRow,
@@ -4233,7 +4293,7 @@ fn task_json(
 
 /// [`task_json`], taking the card's blockers from `blockers` when a list has read them for all its cards.
 fn task_json_in(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     names: &mut Names,
     t: &TaskRow,
@@ -4284,14 +4344,14 @@ fn task_json_in(
 }
 
 /// An address as `reader` is shown it: someone else's bot is a handle while the org does not share bots.
-fn shown_address(tx: &mut dyn Tx, names: &mut Names, reader: &User, org: &str, a: Option<&Address>) -> MiniResult<Value> {
+fn shown_address(tx: &mut Tx<'_>, names: &mut Names, reader: &User, org: &str, a: Option<&Address>) -> MiniResult<Value> {
     Ok(match a {
         Some(b) if b.is_bot() && b.owner() != reader.id && names.hides(tx, org)? => json!(crate::service::bots::hidden_handle(org, b)),
         other => json!(other),
     })
 }
 
-fn comment_json(tx: &mut dyn Tx, reader: &User, names: &mut Names, c: &TaskComment) -> MiniResult<Value> {
+fn comment_json(tx: &mut Tx<'_>, reader: &User, names: &mut Names, c: &TaskComment) -> MiniResult<Value> {
     let a = names.user(tx, &c.author_id)?;
     // A bot's comment says which bot: its registered name, else its id (the author is still its owner, who answers for it);
     // "A bot" to anyone but its owner while bots are not shared.
@@ -4324,7 +4384,7 @@ fn comment_json(tx: &mut dyn Tx, reader: &User, names: &mut Names, c: &TaskComme
     )
 }
 
-fn comments_json(tx: &mut dyn Tx, reader: &User, task_id: &str) -> MiniResult<Vec<Value>> {
+fn comments_json(tx: &mut Tx<'_>, reader: &User, task_id: &str) -> MiniResult<Vec<Value>> {
     let mut names = Names::default();
     let mut out = Vec::new();
     for c in tx.task_comments(task_id)? {
@@ -4336,7 +4396,7 @@ fn comments_json(tx: &mut dyn Tx, reader: &User, task_id: &str) -> MiniResult<Ve
 /// A task row's detail about a bot (`assignee`, or a comment's `from`) while the org does not share bots: `botHidden` and the
 /// bot's `owner`, so the event hub gives the owner the event in full and every other board reader one with the bot hidden
 /// (`events::hide_bot`).
-pub(crate) fn mark_hidden_bot(tx: &mut dyn Tx, org_id: &str, detail: &mut Value) -> MiniResult<()> {
+pub(crate) fn mark_hidden_bot(tx: &mut Tx<'_>, org_id: &str, detail: &mut Value) -> MiniResult<()> {
     let bot = ["assignee", "from"].iter().find_map(|k| detail.get(*k).cloned().and_then(|v| serde_json::from_value::<Address>(v).ok()).filter(Address::is_bot));
     if let (Some(bot), Some(o)) = (bot, detail.as_object_mut()) {
         if !crate::service::bots::shared_in(tx, org_id)? {
@@ -4351,7 +4411,7 @@ pub(crate) fn mark_hidden_bot(tx: &mut dyn Tx, org_id: &str, detail: &mut Value)
 /// stays the person, who is accountable for what their agent does.
 #[allow(clippy::too_many_arguments)]
 fn audit(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     org_id: &str,
     user: &User,
     via: Option<&str>,
@@ -4508,7 +4568,7 @@ mod tests {
     /// Task ids in "My tasks" order, and `(created_at, id)` newest first.
     type Reference = (Vec<String>, Vec<(i64, String)>);
 
-    fn my_tasks_reference(tx: &mut dyn Tx, user: &User, f: &TaskFilter) -> MiniResult<Reference> {
+    fn my_tasks_reference(tx: &mut Tx<'_>, user: &User, f: &TaskFilter) -> MiniResult<Reference> {
         let org = crate::service::find_org(tx, "acme")?;
         let assignee = f.assignee()?;
         let mut kept = Vec::new();

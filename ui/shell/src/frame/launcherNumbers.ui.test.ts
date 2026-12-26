@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { formatShortcut } from "@mini/kit";
+import { formatShortcut, enterWord } from "@mini/kit";
 import { Launcher } from "./Launcher";
 import { apps, focusedId, layout, winH, winW } from "../state/store";
 import { launcher, launcherDrag, arrangeFor } from "../state/launcher";
@@ -79,7 +79,40 @@ it("while searching, the result Return opens is marked and said once, and no mat
   expect(marked.map((r) => r.dataset.app)).toEqual(["c"]);
   expect(must(marked[0], "first marked").querySelector(".lc-ret")?.textContent).toBe(formatShortcut("Enter"));
   expect(input().hasAttribute("aria-activedescendant")).toBe(false);
-  expect(said()).toEqual(["1 app matches. Return opens Gamma."]);
+  expect(said()).toEqual([`1 app matches. ${enterWord()} opens Gamma.`]);
   key(input(), { key: "Enter" });
   expect(layout.value.items.map((i) => i.appId)).toEqual(["c"]);
+});
+
+it.each([{ isComposing: true }, { keyCode: 229 }])("leaves composing keys with the search (%o)", (flags) => {
+  const field = input();
+  act(() => { field.value = "alp"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  field.focus();
+  key(field, { key: "ArrowDown", ...flags });
+  expect(document.activeElement).toBe(field);
+  key(field, { key: "Enter", altKey: true, ...flags });
+  expect(arrangeFor.value).toBeNull();
+  key(field, { key: "Enter", ...flags });
+  expect(launcher.open.value).toBe(true);
+  expect(layout.value.items).toEqual([]);
+  expect(field.value).toBe("alp");
+
+  key(field, { key: "Enter" });
+  expect(layout.value.items.map((item) => item.appId)).toEqual(["a"]);
+});
+
+it("keeps Shift+Down in the launcher search without forwarding it to the app", () => {
+  const field = input();
+  act(() => { field.value = "alp"; field.dispatchEvent(new Event("input", { bubbles: true })); field.focus(); });
+  const shifted = new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true, cancelable: true });
+  act(() => { field.dispatchEvent(shifted); });
+  expect(document.activeElement).toBe(field);
+  expect(shifted.defaultPrevented).toBe(false);
+  expect(outside).not.toHaveBeenCalled();
+  expect(field.value).toBe("alp");
+  expect(launcher.open.value).toBe(true);
+  expect(layout.value.items).toEqual([]);
+  expect(arrangeFor.value).toBeNull();
+  key(field, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(root.querySelector('.lc-grid[data-group="results"] .lc-row[data-app="a"] .lc-open'));
 });

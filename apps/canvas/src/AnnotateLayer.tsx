@@ -1,10 +1,10 @@
 // Comments to the Agent (Labs): the composer that opens beside a shape, the numbered pins of queued comments, the
 // "N annotations" pill and its tray. The rules (keys, labels, hand-off params, the queue) are in annotate.ts; App.tsx says
 // which shape to comment on, where shapes are, and places the pins on every paint so they follow drags, pans and zooms.
-import type { Ref } from "preact";
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Checkbox, Icon, IconButton, Kbd, formatShortcut, frameHidden } from "@mini/kit";
+import { Button, Checkbox, Icon, IconButton, Kbd, formatShortcut, useExit, useListMotion } from "@mini/kit";
 import { AgentReplies, readSent, sentByShape, sentLine, storedSent, type Sent, type SentState } from "./agentReplies";
 import {
   MAX_ANNOTATION, MAX_QUEUE, enqueue, keyAction, launchChat, launchNow, launchQueued, readQueue, removeIds, renumber, storedQueue, toggle,
@@ -117,14 +117,17 @@ function handOff(launch: AgentLaunch, done: string, onError: (msg: string) => vo
   return true;
 }
 
-export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerEscapeFocus, describe, picture, vp, stageWidth, pinsRef, placePins, onError }: {
+const RETRY_QUEUE = "Retry loading annotations", RETRY_SENT = "Retry loading saved Agent answers";
+
+/** Inside a card: the card fades off the board where it stood when it goes. */
+function Fades({ of }: { of: RefObject<HTMLElement | null> }) { useExit(of); return null; }
+
+export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, picture, vp, stageWidth, pinsRef, placePins, onError }: {
   /** Where this person's queue for this board is kept; without it the queue lives only as long as the view. */
   storage?: AnnotateStorage;
   /** The shape the composer is open for, or null. */
   composeFor: ShapeId | null;
   onComposeClose: () => void;
-  /** Give the board focus when the composer itself owns an ordinary Escape. */
-  onComposerEscapeFocus?: (field: HTMLTextAreaElement) => void;
   /** The shape as it is now (label, kind, canvas bounds), or null once it is gone. */
   describe: (id: ShapeId) => Target | null;
   /** A picture of the board around these shapes, each marked with its number, or null when none can be drawn. */
@@ -132,15 +135,12 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
   vp: Viewport;
   stageWidth: () => number;
   /** The pins' box: App moves each pin onto its shape's top-left corner whenever it paints. */
-  pinsRef: Ref<HTMLDivElement>;
+  pinsRef: RefObject<HTMLDivElement>;
   placePins: () => void;
   onError: (msg: string) => void;
 }) {
   const [queue, setQueueState] = useState<Annotation[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
-  const trayDock = useRef<HTMLDivElement>(null);
-  const tray = useRef<HTMLElement>(null);
-  const escapeFocus = useRef<{ owner: Element; opener: HTMLButtonElement }>();
   /** The shape whose sent comments and the Agent's answers are shown beside it, or null. */
   const [answerFor, setAnswerFor] = useState<ShapeId | null>(null);
   const [, bump] = useState(0);
@@ -171,6 +171,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
       sentLoaded.current = true;
       // A new hand-off can finish before the read. Merge its in-memory pin with the saved answers before persisting.
       replies.load(readSent(raw, Date.now()));
+      bump((n) => n + 1);
       if (hasNew) saveSent(replies.list);
     }, () => {
       if (!live) return;
@@ -181,7 +182,6 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
   }, [sentReadAttempt]);
   const [draft, setDraft] = useState("");
   const field = useRef<HTMLTextAreaElement | null>(null);
-  const recoveryField = useRef<HTMLTextAreaElement | null>(null);
   const composing = useRef(false);
   const consumed = useRef(false);
   const queueRef = useRef<Annotation[]>([]);
@@ -248,31 +248,41 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
     if (composeFor === null && !trayOpen && answerFor === null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || composing.current || e.isComposing || e.keyCode === 229) return;
-      if (composeFor !== null) onComposeClose();
-      else if (answerFor !== null) setAnswerFor(null);
-      else {
-        const panel = tray.current, owner = panel?.ownerDocument.activeElement;
-        const opener = trayDock.current?.querySelector<HTMLButtonElement>('button.annot-pill[aria-haspopup="dialog"][aria-expanded="true"]');
-        if (owner && panel?.contains(owner) && opener) escapeFocus.current = { owner, opener };
-        setTrayOpen(false);
-      }
+      if (composeFor !== null) onComposeClose(); else if (answerFor !== null) setAnswerFor(null); else setTrayOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [composeFor, trayOpen, answerFor]);
+  // A card that closes with the keyboard in it gives it back: to the mark or button that opened it, or else to the board.
+  const wasOpen = useRef({ composeFor, trayOpen, answerFor });
   useLayoutEffect(() => {
-    if (trayOpen) return;
-    const request = escapeFocus.current;
-    escapeFocus.current = undefined;
-    if (!request) return;
-    const { owner, opener } = request, doc = opener.ownerDocument;
-    // A later focus choice wins; only the surviving queue disclosure belongs to this handoff.
-    if (owner.isConnected || !opener.isConnected || !trayDock.current?.contains(opener) ||
-        opener.getAttribute("aria-expanded") !== "false" || opener.disabled ||
-        opener.closest("[inert], [hidden]") || frameHidden(doc) || !doc.hasFocus()) return;
-    const active = doc.activeElement;
-    if (!active || active === owner || active === doc.body) opener.focus({ preventScroll: true });
-  }, [trayOpen]);
+    const was = wasOpen.current, doc = document;
+    wasOpen.current = { composeFor, trayOpen, answerFor };
+    if (composeFor !== null || trayOpen || answerFor !== null) return;
+    if (was.composeFor === null && !was.trayOpen && was.answerFor === null) return;
+    if (!doc.hasFocus() || (doc.activeElement && doc.activeElement !== doc.body)) return;
+    const mark = [...(pinsRef.current?.querySelectorAll<HTMLElement>(".annot-sent") ?? [])].find((el) => el.dataset.shape === was.answerFor);
+    const pill = was.trayOpen ? dock.current?.querySelector<HTMLElement>(".annot-pill[aria-haspopup]") : null;
+    (mark ?? pill ?? pinsRef.current?.parentElement?.querySelector<HTMLElement>("canvas"))?.focus({ preventScroll: true });
+  }, [composeFor, trayOpen, answerFor]);
+  // A retry button goes as it is pressed. Once its read has settled the keyboard goes to what came back (the button again
+  // when it failed again), or else to the board, never to nothing.
+  const retried = useRef<"queue" | "sent" | null>(null);
+  useLayoutEffect(() => {
+    const what = retried.current, doc = document;
+    if (!what) return;
+    const failed = what === "queue" ? queueReadFailed : sentReadFailed;
+    if (!failed && !(what === "queue" ? loaded : sentLoaded).current) return;
+    retried.current = null;
+    if (!doc.hasFocus() || (doc.activeElement && doc.activeElement !== doc.body)) return;
+    const found = failed ? dock.current?.querySelector<HTMLElement>(`button[aria-label="${what === "queue" ? RETRY_QUEUE : RETRY_SENT}"]`)
+      : what === "queue" ? dock.current?.querySelector<HTMLElement>(".annot-pill[aria-haspopup]") : pinsRef.current?.querySelector<HTMLElement>(".annot-sent");
+    (found ?? pinsRef.current?.parentElement?.querySelector<HTMLElement>("canvas"))?.focus({ preventScroll: true });
+  });
+  const retry = (what: "queue" | "sent", e: MouseEvent) => {
+    retried.current = document.activeElement === e.currentTarget ? what : null;
+    if (what === "queue") { setQueueReadFailed(false); retryQueueRead(n => n + 1); } else { setSentReadFailed(false); retrySentRead(n => n + 1); }
+  };
   const openAnswers = (shape: ShapeId) => {
     if (composeFor !== null) {
       // Do not repaint an active IME editor just to announce a blocked action.
@@ -401,20 +411,12 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
     if (launch.params.prompt) replies.add({ id: newId(), items: items.map((a) => ({ shape: a.shape, label: a.label, text: a.text })), prompt: launch.params.prompt, sentAt: Date.now() });
   };
 
+  // A comment taken out of the tray, or sent, leaves it and the rest close up; a card or the whole tray fades as it goes.
+  const tray = useRef<HTMLUListElement>(null), dock = useRef<HTMLDivElement>(null);
+  const composerCard = useRef<HTMLDivElement>(null), answerCard = useRef<HTMLElement>(null);
+  useListMotion(tray, queue.map((a) => a.id));
+
   const at = composeFor !== null ? describe(composeFor) : null;
-  // Capture the editor that owns keyboard focus before it is replaced by the readonly recovery field.
-  const editable = field.current;
-  const recoverFrom = composeFor !== null && !at && draft.trim() && editable?.isConnected &&
-    editable.dataset.annotationTarget === composeFor && editable.value === draft &&
-    editable.ownerDocument.activeElement === editable ? editable : null;
-  useLayoutEffect(() => {
-    const recovery = recoveryField.current;
-    if (!recoverFrom || recoverFrom.isConnected || !recovery?.isConnected || recovery.value !== draft) return;
-    const doc = recoverFrom.ownerDocument;
-    if (recovery.ownerDocument !== doc || doc.activeElement !== doc.body || !doc.hasFocus() ||
-      frameHidden(doc) || recovery.closest("[hidden], [inert]")) return;
-    recovery.focus({ preventScroll: true });
-  }, [recoverFrom, draft]);
   const shown = answerFor !== null ? describe(answerFor) : null;
   const answers = answerFor !== null ? sent.get(answerFor) ?? [] : [];
   const cardPos = shown && {
@@ -450,7 +452,8 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
         })}
       </div>
       {(queueReadFailed || sentReadFailed || queue.length > 0 || earlierAppend) && (
-        <div ref={trayDock} class="annot-dock">
+        <div ref={dock} class="annot-dock">
+          <Fades of={dock} />
           {earlierAppend && <details class="chat-note">
             <summary>Copy previous annotation draft</summary>
             <textarea class="inp" aria-label="Previous annotation draft" rows={2} readOnly value={earlierAppend.text} />
@@ -459,20 +462,14 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
               failedAppend.current = undefined; setAppendMessage(undefined); bump(n => n + 1);
             }}>Dismiss draft copy</Button>
           </details>}
-          {queueReadFailed && <Button size="sm" class="annot-pill" label="Retry loading annotations" onClick={() => {
-            setQueueReadFailed(false);
-            retryQueueRead(n => n + 1);
-          }}>Retry loading annotations</Button>}
-          {sentReadFailed && <Button size="sm" label="Retry loading saved Agent answers" onClick={() => {
-            setSentReadFailed(false);
-            retrySentRead(n => n + 1);
-          }}>Retry loading saved Agent answers</Button>}
+          {queueReadFailed && <Button size="sm" class="annot-pill" label={RETRY_QUEUE} onClick={(e) => retry("queue", e)}>{RETRY_QUEUE}</Button>}
+          {sentReadFailed && <Button size="sm" label={RETRY_SENT} onClick={(e) => retry("sent", e)}>{RETRY_SENT}</Button>}
           {queue.length > 0 && <>
             <Button size="sm" icon="agent" class="annot-pill" expanded={trayOpen} haspopup="dialog" label={`${count(queue.length)} for the Agent`} onClick={() => setTrayOpen(!trayOpen)}>
               {count(queue.length)}
             </Button>
             {trayOpen && (
-              <section ref={tray} class="annot-tray" role="dialog" aria-label="Annotations for the Agent">
+              <section class="annot-tray" role="dialog" aria-label="Annotations for the Agent">
                 <header class="annot-head">
                   <span>{count(queue.length)}</span>
                   <IconButton icon="send" label={checked ? `Send ${checked} checked to the Agent` : "Send to the Agent: check a comment first"} disabled={!checked || appending || trayWrite === "pending"} onClick={sendChecked} />
@@ -480,11 +477,11 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
                 {queueStatus && <p role="status" class="chat-note">{queueStatus === "pending"
                   ? "Saving this queue on this device…"
                   : "Could not confirm this queue was saved on this device. Copy your text before leaving."}</p>}
-                <ul class="annot-list">
+                <ul ref={tray} class="annot-list">
                   {queue.map((a) => {
                     const gone = !describe(a.shape);
                     return (
-                      <li key={a.id} class="annot-row" data-gone={gone ? "" : undefined}>
+                      <li key={a.id} data-flip-key={a.id} class="annot-row" data-gone={gone ? "" : undefined}>
                         <Checkbox checked={a.checked} disabled={appending || trayWrite === "pending" || (!!storage?.kv.compareExchange && !!queueWrite)} onChange={checked => saveTrayEdit(a, { kind: "check", checked })} label={a.text}
                           sub={`#${a.n} · ${a.label}${gone ? " · shape removed" : ""}`} />
                         <IconButton icon="x" label={`Remove #${a.n}`} disabled={appending || trayWrite === "pending" || (!!storage && !!queueWrite)} onClick={() => saveTrayEdit(a, { kind: "remove" })} />
@@ -498,12 +495,14 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
         </div>
       )}
       {shown && cardPos && answers.length > 0 && answerFor !== null && (
-        <section key={answerFor} class="annot-answer" role="dialog" aria-label={`The Agent on ${shown.label}`} style={{ left: cardPos.left, top: cardPos.top, width: ANSWER_W }}>
+        <section key={answerFor} class="annot-answer" role="dialog" aria-label={`The Agent on ${shown.label}`} style={{ left: cardPos.left, top: cardPos.top, width: ANSWER_W }} ref={answerCard}>
+          <Fades of={answerCard} />
           <header class="annot-head">
             <span>The Agent on {shown.label}</span>
             <IconButton icon="x" label="Close the Agent's answers" onClick={() => setAnswerFor(null)} />
           </header>
-          <ol class="annot-answers" aria-label="Comments you sent about this shape">
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          <ol class="annot-answers" aria-label="Comments you sent about this shape" tabIndex={0}>
             {answers.slice(0, 3).map((s) => {
               const mine = s.items.filter((i) => i.shape === answerFor);
               const others = s.items.length - mine.length;
@@ -526,32 +525,27 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, onComposerE
       {composeFor !== null && !at && draft.trim() && (
         <section class="annot-composer" aria-label="Unsent annotation" style={{ left: 8, top: 8, width: COMPOSER_W, maxWidth: "calc(100% - 16px)" }}>
           <p class="annot-hint" role="status">This shape was removed. Your annotation was not sent. Copy it before closing.</p>
-          <textarea ref={recoveryField} class="inp" aria-label="Private annotation for a removed shape" rows={3} value={draft} readOnly />
+          <textarea class="inp" aria-label="Private annotation for a removed shape" rows={3} value={draft} readOnly />
           <Button size="sm" kind="ghost" label="Close private annotation" onClick={onComposeClose}>Close</Button>
         </section>
       )}
       {at && pos && (
-        <div key={composeFor} class="annot-composer" role="dialog" aria-label={`Comment for the Agent on ${at.label}`} style={{ left: pos.left, top: pos.top, width: COMPOSER_W }}>
-          <textarea class="inp" aria-label="Comment for the Agent" data-annotation-target={composeFor} rows={3} maxLength={MAX_ANNOTATION} value={draft} placeholder={`About ${at.label}`}
+        <div key={composeFor} class="annot-composer" role="dialog" aria-label={`Comment for the Agent on ${at.label}`} style={{ left: pos.left, top: pos.top, width: COMPOSER_W }} ref={composerCard}>
+          <Fades of={composerCard} />
+          <textarea class="inp" aria-label="Comment for the Agent" rows={3} maxLength={MAX_ANNOTATION} value={draft} placeholder={`About ${at.label}`}
             ref={(el) => { field.current = el; if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
             onInput={(e) => { composerRevision.current++; setAppendMessage(undefined); setDraft(e.currentTarget.value); }}
             onCompositionStart={() => { composing.current = true; }}
             onCompositionEnd={(e) => { composing.current = false; composerRevision.current++; setAppendMessage(undefined); setDraft(e.currentTarget.value); }}
             onKeyDown={(e) => {
               if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
-              if (e.key === "Escape") {
-                e.preventDefault();
-                e.stopPropagation();
-                const source = e.currentTarget;
-                if (source === field.current && source.isConnected && source.ownerDocument.activeElement === source) onComposerEscapeFocus?.(source);
-                onComposeClose();
-                return;
-              }
+              if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onComposeClose(); return; }
               const action = keyAction(e);
               if (action) { e.preventDefault(); if (!e.repeat) run(action); }
             }} />
           <p class="annot-hint">
-            <Kbd>{formatShortcut("Enter")}</Kbd> send now · <Kbd>{formatShortcut("Mod+Enter")}</Kbd> queue · <Kbd>{formatShortcut("Mod+Shift+Enter")}</Kbd> add to chat
+            {/* Each key keeps its words, and its dot ends the line instead of starting the next. */}
+            <span><Kbd>{formatShortcut("Enter")}</Kbd> send now ·</span> <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> queue ·</span> <span><Kbd>{formatShortcut("Mod+Shift+Enter")}</Kbd> add to chat</span>
           </p>
           {(appending || appendMessage) && <p class="annot-hint" role="status">{appending ? "Saving this annotation on this device…" : appendMessage}</p>}
           <div class="annot-actions">

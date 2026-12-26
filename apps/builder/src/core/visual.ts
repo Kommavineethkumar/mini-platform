@@ -41,6 +41,10 @@ export interface InstalledAction {
   appName: string;
   sideEffect?: string;
   input?: Record<string, unknown>;
+  /** What the action is for, how it is answered (`worker` or `ui`) and what it returns: read by core/app/crossApp.ts. */
+  description?: string;
+  handler?: string;
+  output?: Record<string, unknown>;
 }
 export const uniqueId = () =>
   globalThis.crypto?.randomUUID?.() ??

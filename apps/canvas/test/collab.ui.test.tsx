@@ -3,7 +3,7 @@
 // write, conflicts and room status are shown, view-only roles send nothing, and a personal workspace stays on the device.
 // The rooms are the SDK's real ones; the transport (a relay with the portal's ifSeq and merge rules), `mini.kv` and the
 // 2D context are faked.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { request as httpRequest } from "node:http";
 import { createHash } from "node:crypto";
@@ -48,6 +48,7 @@ import { MiniApiError, createCollabRoom, makeMessages, mini, type CollabHost, ty
 import type { Message, MiniEvent, WireOp } from "@mini/types";
 import { App } from "../src/App";
 import { LINK_GONE, linkParams } from "../src/links";
+import { liveView } from "../src/follow";
 import { openCanvasChannel } from "../src/chat";
 import * as canvasRules from "../src/collab";
 import type { CanvasRoom } from "../src/collab";
@@ -73,8 +74,13 @@ for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as cons
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
 
 import { ChatPanel, type CanvasChat } from "../src/ChatPanel";
+import { loadEvery } from "../src/late";
 import { closeMenus, moreOffers, moreRow, pickShape, reach } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
+import { leave } from "./leave";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -126,12 +132,15 @@ const drag = async (from: [number, number], to: [number, number]) => {
   await tick();
 };
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ?? [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) ?? null;
+/** A row of Layers by its visible words; for a screen reader it goes on with the frame it is in. */
+const layerRow = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find((b) => b.querySelector(".layer-name")?.textContent === label) ?? null;
 const tab = (label: string) => [...host.querySelectorAll('button[role="tab"]')].find((b) => b.textContent === label) ?? null;
 const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(); };
 /** A toolbar control as a person reaches it: on the bar, or a row of the shape picker or the More menu. */
 const reachButton = async (label: string) => button(label) ?? await reach(label, host);
 const key = async (k: string, o: KeyboardEventInit = {}) => { await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })); }); await tick(); };
-const rectsDrawn = () => drawn.filter((d) => d[0] === "rect").map((d) => d.slice(1));
+// A stroked edge is drawn on the middle of its screen pixel (render.ts `crispRect`): the pixel is where the shape is.
+const rectsDrawn = () => drawn.filter((d) => d[0] === "rect").map((d) => d.slice(1).map((v) => Math.floor(v as number)));
 const peerOf = (room: CanvasRoom, id: string) => room.presence().find((p) => p.id === id);
 
 describe("Canvas in a team workspace", () => {
@@ -255,7 +264,7 @@ describe("Canvas in a team workspace", () => {
     await mount(teamScope("member"));
     const toggle = must(button("More"));
     await click(await reachButton("Layers"));
-    const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")];
+    const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button[data-layer-id]")];
     const [lost, kept] = rows();
     expect(lost.textContent).toBe("Ellipse");
     expect(kept.textContent).toBe("Rectangle");
@@ -286,6 +295,71 @@ describe("Canvas in a team workspace", () => {
     expect(net.log.length).toBe(before + 4);
   });
 
+
+  it.each([false, true])("keeps Layers search usable when a focused match is renamed (outside focus: %s)", async outside => {
+    const asha = await teammate();
+    const id = "asha1:2";
+    await asha.batch([
+      { op: "set", id: "asha1:1", value: rect({ text: "Other outline", parent: { id: "root", pos: "A" } }), ifSeq: 0 },
+      { op: "set", id, value: rect({ text: "Launch outline", parent: { id: "root", pos: "B" } }), ifSeq: 0 },
+    ]);
+    await mount(teamScope("member"));
+    const more = must(button("More"));
+    await click(await reachButton("Layers"));
+    const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Find a layer"]'));
+    const match = () => host.querySelector<HTMLButtonElement>('.layers button[data-layer-id="asha1:2"]');
+    search.focus();
+    await act(() => { search.value = "launch"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    const old = must(match());
+    old.focus();
+    await click(old);
+    if (outside) more.focus();
+    const before = net.log.length;
+    const start = must(asha.get(id));
+    await act(async () => { await asha.update(id, { ...start.value, text: "Pricing outline" }, { ifSeq: start.seq }); });
+    await waitFor(() => expect(match()).toBeNull());
+    expect(host.textContent).toContain("No matching layers");
+    expect(old.isConnected).toBe(false);
+    expect(search.value).toBe("launch");
+    expect(net.log).toHaveLength(before + 1);
+    expect(document.activeElement).toBe(outside ? more : search);
+    if (!outside) {
+      await act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+      expect(search.value).toBe("");
+      expect(match()?.textContent).toBe("Rectangle: Pricing outline");
+      expect(match()?.getAttribute("aria-pressed")).toBe("true");
+      expect(document.activeElement).toBe(search);
+      expect(net.log).toHaveLength(before + 1);
+    }
+  });
+
+  it("keeps Layers search clearable when a teammate deletes the last matching layer", async () => {
+    const asha = await teammate();
+    await asha.batch([
+      { op: "set", id: "asha1:1", value: rect({ text: "Review outline" }), ifSeq: 0 },
+      { op: "set", id: "asha1:2", value: rect({ text: "Launch outline", parent: { id: "root", pos: "B" } }), ifSeq: 0 },
+    ]);
+    await mount(teamScope("viewer"));
+    await click(await reachButton("Layers"));
+    const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Find a layer"]'));
+    search.focus();
+    await act(() => { search.value = "Launch"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    const before = net.log.length;
+    await act(async () => { await asha.remove("asha1:2"); });
+    await waitFor(() => expect(host.textContent).toContain("No matching layers"));
+    expect(host.querySelector('input[aria-label="Find a layer"]')).toBe(search);
+    expect(document.activeElement).toBe(search);
+    await act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(search.value).toBe("");
+    expect(document.activeElement).toBe(search);
+    const remaining = must(host.querySelector<HTMLButtonElement>('.layers button[data-layer-id="asha1:1"]'));
+    expect(remaining.textContent).toBe("Rectangle: Review outline");
+    expect(remaining.getAttribute("aria-pressed")).toBe("false");
+    await act(() => remaining.focus());
+    expect(document.activeElement).toBe(remaining);
+    expect(search.isConnected).toBe(false);
+    expect(net.log.slice(before).map(o => o.op === "del" && o.id)).toEqual(["asha1:2"]);
+  });
 
   it("uses the live Layers selection when a teammate deletes the previously selected shape during Shift-click", async () => {
     const asha = await teammate();
@@ -332,6 +406,75 @@ describe("Canvas in a team workspace", () => {
     expect(selected()).toEqual([third]);
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
     expect(net.log).toHaveLength(writes + 1); // The teammate's removal is the only board write.
+  });
+
+  it.each(["single frame", "mixed selection"] as const)("does not copy a stale link after a confirmed teammate deletion (%s)", async which => {
+    const asha = await teammate(), removed = "asha1:1", survivor = "asha1:2";
+    await asha.batch([
+      { op: "set", id: removed, value: rect({ kind: "frame", text: "Original frame", parent: { id: "root", pos: "A" } }), ifSeq: 0 },
+      { op: "set", id: survivor, value: rect({ text: "Retained selection", parent: { id: "root", pos: "B" }, x: 400 }), ifSeq: 0 },
+    ]);
+    const driverFor = net.driver;
+    let receiveDelete: (() => void) | undefined, raced = 0;
+    vi.spyOn(net, "driver").mockImplementation(ctx => {
+      const driver = driverFor(ctx);
+      if (ctx.room !== "canvas" || ctx.scope.self?.id !== "usr_me") return driver;
+      return { ...driver, listen(next) {
+        return driver.listen(event => {
+          next(event);
+          if (!receiveDelete || event.k !== "ops" || !event.ops.some(op => op.op === "del" && op.id === removed)) return;
+          const clickPainted = receiveDelete;
+          receiveDelete = undefined;
+          raced++;
+          clickPainted();
+        });
+      } };
+    });
+    let appRoom: CanvasRoom | undefined;
+    await mount(teamScope("member"), c => {
+      const open = c.collab.room.bind(c.collab);
+      c.collab.room = (async (name, opts) => {
+        const room = await open(name, opts);
+        if (name === "canvas") appRoom = room as unknown as CanvasRoom;
+        return room;
+      }) as MiniCollab["room"];
+    });
+    await click(await reachButton("Layers"));
+    const layer = (id: string) => must(host.querySelector<HTMLButtonElement>(`.layers [data-layer-id="${id}"]`));
+    await click(layer(removed));
+    if (which === "mixed selection") {
+      await act(() => { layer(survivor).dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })); });
+    }
+    const triggerLabel = which === "single frame" ? "Copy link to this frame" : "Copy link to selection";
+    await waitFor(() => expect(button(triggerLabel)).toBeTruthy());
+    const painted = must(button(triggerLabel));
+    const writeText = vi.fn(async (_text: string) => undefined);
+    const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      const before = net.log.length;
+      receiveDelete = () => {
+        expect(must(appRoom).get(removed)).toBeUndefined();
+        expect(painted.isConnected).toBe(true);
+        painted.click();
+      };
+      await act(async () => { await asha.remove(removed); });
+      await tick();
+      expect(raced).toBe(1);
+      expect(net.log).toHaveLength(before + 1);
+      expect(writeText).not.toHaveBeenCalled();
+      const problem = which === "single frame" ? "That frame is no longer on this board." : "The selection changed.";
+      expect(host.querySelector(".toast-wrap")?.textContent).toContain(problem);
+      await click(layer(survivor));
+      await click(button("Copy link to selection"));
+      expect(writeText).toHaveBeenCalledTimes(1);
+      const link = must(writeText.mock.calls[0]?.[0]);
+      expect(new URL(link).searchParams.get("go")).toBe(survivor);
+      expect(net.log).toHaveLength(before + 1);
+    } finally {
+      if (original) Object.defineProperty(navigator, "clipboard", original);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 
   it.each(["before a checkpoint", "after a checkpoint", "unrelated color", "unrelated color after a checkpoint"] as const)(
@@ -441,7 +584,7 @@ describe("Canvas in a team workspace", () => {
       await tick();
       await pointer("pointerup", 80, 50);
       await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ x: 30, stroke: "danger" }));
-      expect(peerOf(asha, "usr_me")?.live).toBeUndefined();
+      await waitFor(() => expect(peerOf(asha, "usr_me")?.live).toBeUndefined());
     } finally { now.mockRestore(); }
   });
 
@@ -785,8 +928,8 @@ describe("Canvas in a team workspace", () => {
     await pointer("pointerdown", 130, 130);
     await pointer("pointermove", 160, 140);
     await pointer("pointermove", 180, 150);
-    await tick(150);
-    expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 20 } });
+    // The last move goes out when the throttle allows, later on a busy machine.
+    await vi.waitFor(async () => { await tick(50); expect(peerOf(asha, "usr_me")?.live).toEqual({ drag: { ids: ["asha1:1"], dx: 50, dy: 20 } }); }, { timeout: 3000 });
     await pointer("pointerup", 180, 150);
     await tick(150);
     expect(net.log.slice(sent).map((o) => o.op === "set" && o.id)).toEqual(["asha1:1"]);
@@ -841,7 +984,7 @@ describe("Canvas in a team workspace", () => {
     await tick();
     const field = need(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "host.querySelector<HTMLTextAreaElement>('textarea.");
     expect([field.style.left, field.style.top]).toEqual(["240px", "257.6px"]);
-    await act(async () => { field.value = "Inside"; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new FocusEvent("blur")); });
+    await act(async () => { field.value = "Inside"; field.dispatchEvent(new Event("input", { bubbles: true })); leave(field); });
     await tick(150);
     expect(asha.entries().find((e) => e.value.kind === "text")?.value).toMatchObject({ parent: { id: "asha1:1" }, x: 100, y: 120, text: "Inside" });
   });
@@ -878,7 +1021,7 @@ describe("Canvas in a team workspace", () => {
     expect(first.value).toBe(initial);
     const writes = net.log.length;
 
-    await act(() => { first.dispatchEvent(new FocusEvent("blur")); });
+    await act(() => { leave(first); });
     await tick(60);
     expect(editor()).toBeNull();
     expect(net.log, "leaving an untouched text editor must not send a write").toHaveLength(writes);
@@ -889,7 +1032,7 @@ describe("Canvas in a team workspace", () => {
     await act(() => {
       fresh.value = kind === "text" ? "" : "My deliberate wording";
       fresh.dispatchEvent(new Event("input", { bubbles: true }));
-      fresh.dispatchEvent(new FocusEvent("blur"));
+      leave(fresh);
     });
     if (kind === "text") await waitFor(() => expect(asha.get(id)).toBeUndefined());
     else await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ text: "My deliberate wording" }));
@@ -929,7 +1072,7 @@ describe("Canvas in a team workspace", () => {
     await waitFor(() => expect(mine?.get(id)?.value).toMatchObject({ text: "The teammate’s newer text" }));
     const writes = net.log.length;
 
-    await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+    await act(() => { leave(field); });
     await tick(50);
     expect(net.log, "closing a conflicting text editor must not send a write").toHaveLength(writes);
     expect(asha.get(id)?.value).toMatchObject({ text: "The teammate’s newer text" });
@@ -943,7 +1086,7 @@ describe("Canvas in a team workspace", () => {
     await act(() => {
       fresh.value = "A new reviewed label";
       fresh.dispatchEvent(new Event("input", { bubbles: true }));
-      fresh.dispatchEvent(new FocusEvent("blur"));
+      leave(fresh);
     });
     await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ text: "A new reviewed label" }));
     expect(net.log).toHaveLength(writes + 1);
@@ -984,7 +1127,7 @@ describe("Canvas in a team workspace", () => {
       await act(async () => { await asha.update(shape.id, { ...current.value, text }, { ifSeq: current.seq }); });
       await waitFor(() => expect(mine?.get(shape.id)?.value.text).toBe(text));
       const beforeBlur = net.log.length;
-      await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+      await act(() => { leave(field); });
       expect(net.log).toHaveLength(beforeBlur);
     }
     // The notes share one slot: the first copy shows, the second waits behind "Show 1 more note".
@@ -1003,7 +1146,8 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(beforeDismiss);
   });
 
-  it.each([true, false])("keeps only changed private inline text when a teammate deletes its shape (%s)", async edited => {
+  it.each([[true, true], [true, false], [false, true]])("recovers only changed private inline text on shape removal (edited %s, foreground %s)", async (edited, foreground) => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(foreground);
     const asha = await teammate();
     const id = "asha1:1";
     await asha.update(id, rect({ text: "Shared label" }));
@@ -1012,6 +1156,8 @@ describe("Canvas in a team workspace", () => {
     await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
     const editor = () => host.querySelector<HTMLTextAreaElement>("textarea.text-edit");
     const field = must(editor());
+    field.focus();
+    expect(document.activeElement).toBe(field);
     const draft = "  My unfinished words\nexactly  ";
     const beforeDelete = net.log.length;
     await act(async () => {
@@ -1026,7 +1172,10 @@ describe("Canvas in a team workspace", () => {
     if (edited) {
       expect(copy()?.value).toBe(draft);
       expect(copy()?.readOnly).toBe(true);
-      expect(copy()?.closest("section")?.textContent).toContain("removed this shape");
+      const region = copy()?.closest("section");
+      expect(region?.textContent).toContain("removed this shape");
+      if (foreground) expect(document.activeElement).toBe(region);
+      else expect(document.activeElement).not.toBe(region);
       await click(button("Dismiss unsaved text"));
     }
     expect(copy()).toBeNull();
@@ -1062,7 +1211,7 @@ describe("Canvas in a team workspace", () => {
       await act(() => {
         field.value = draft;
         field.dispatchEvent(new Event("input", { bubbles: true }));
-        field.dispatchEvent(new FocusEvent("blur"));
+        leave(field);
       });
       await waitFor(() => expect(writes).toBe(1));
       expect(editor()).toBeNull();
@@ -1095,7 +1244,7 @@ describe("Canvas in a team workspace", () => {
     await act(() => {
       field.value = text;
       field.dispatchEvent(new Event("input", { bubbles: true }));
-      field.dispatchEvent(new FocusEvent("blur"));
+      leave(field);
     });
     await waitFor(() => expect(asha.get(entry.id)?.value.text).toBe(text));
     const grown = must(asha.get(entry.id)).value;
@@ -1117,7 +1266,7 @@ describe("Canvas in a team workspace", () => {
     expect(entry.value).toMatchObject({ kind: "text", text: "" });
     const field = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "new text editor");
     expect(field.value).toBe("");
-    await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+    await act(() => { leave(field); });
     await waitFor(() => expect(asha.entries()).toHaveLength(0));
     expect(net.log.slice(writes)).toEqual([
       expect.objectContaining({ op: "set", id: entry.id }),
@@ -1322,6 +1471,7 @@ describe("Canvas in a team workspace", () => {
     // Unconfirmed shapes are listed by name; the id stays only in the title.
     expect(report?.querySelector('details [title="asha1:1"]')?.textContent).toBe("Frame");
     expect(report?.querySelector("details")?.textContent).not.toContain("asha1:1");
+    expect(report?.querySelector<HTMLElement>('[aria-label="Unconfirmed shapes"]')?.tabIndex).toBe(0);
     net.refuseAfter(Infinity);
     const sent = net.log.length;
     await click(button("Undo"));
@@ -1501,7 +1651,7 @@ describe("Canvas in a team workspace", () => {
       expect(attempts).toBe(0);
       expect(net.log).toHaveLength(writes);
 
-      await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
+      await act(() => { leave(field); });
       await waitFor(() => expect(attempts).toBe(1));
       expect(readEditor()).toBeNull();
       expect(host.textContent).toContain("Waiting for Canvas to confirm your text before opening this link.");
@@ -2971,6 +3121,54 @@ describe("Comments on frames", () => {
     await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
   };
 
+  it.each(["comment", "reply"] as const)("keeps following the teammate while keyboard editing a private %s", async kind => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    if (kind === "reply") await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Is this ready?", 1));
+    mocks.settings = { labsFollow: true, labsEdgeMarks: true };
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(commentButton());
+    const label = kind === "reply" ? "Reply to Asha" : "Comment on Frame 1";
+    if (kind === "reply") await openReply();
+    await waitFor(() => expect(field(label)).not.toBeNull());
+    const draft = must(field(label));
+    asha.setPresence({ cursor: { x: 1800, y: 200 }, live: { view: { cx: 1800, cy: 300, zoom: 1 } } });
+    await waitFor(() => expect(button("Go to Asha")).not.toBeNull());
+    await click(button("Go to Asha"));
+    await click(button("Follow"));
+    const riding = () => host.querySelector(".follow-pill")?.textContent ?? "";
+    await waitFor(() => expect(riding()).toContain("Following Asha."));
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+
+    await act(() => {
+      draft.focus();
+      draft.dispatchEvent(new KeyboardEvent("keydown", { key: "P", code: "KeyP", shiftKey: true, bubbles: true, cancelable: true }));
+      draft.value = "Private note while following";
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+      draft.setSelectionRange(1, 6, "backward");
+    });
+    expect(document.activeElement).toBe(draft);
+    expect(draft.value).toBe("Private note while following");
+    expect([draft.selectionStart, draft.selectionEnd, draft.selectionDirection]).toEqual([1, 6, "backward"]);
+    expect(riding()).toContain("Following Asha.");
+    const localView = () => {
+      const peer = peerOf(asha, "usr_me");
+      return peer ? liveView(peer)?.cx : undefined;
+    };
+    asha.setPresence({ cursor: { x: 2400, y: 200 }, live: { view: { cx: 2400, cy: 300, zoom: 1 } } });
+    await waitFor(() => expect(localView()).toBe(2400));
+    expect(document.activeElement).toBe(draft);
+
+    await act(() => canvas().focus());
+    await key(" ", { code: "Space" });
+    await act(() => { canvas().dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true })); });
+    expect(host.querySelector(".follow-pill")).toBeNull();
+    expect(field(label)?.value).toBe("Private note while following");
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+  });
+
   it("closes Comments on Escape, as its close button does", async () => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -3623,6 +3821,12 @@ describe("Comments on frames", () => {
     await open("member");
     expect(field("Comment on Frame 1")?.value).toBe("Copy this unfinished review.");
     expect(notes.entries()).toEqual([]);
+    // Each of these buttons goes as it is pressed, and the keyboard moves to the one in its place.
+    button("Discard draft…")?.focus();
+    await click(button("Discard draft…"));
+    expect(document.activeElement).toBe(must(button("Keep draft")));
+    await click(button("Keep draft"));
+    expect(document.activeElement).toBe(must(button("Discard draft…")));
 
     await open("viewer");
     await click(button("Discard draft…"));
@@ -3649,6 +3853,14 @@ describe("Comments on frames", () => {
     expect(notes.entries()).toEqual([]);
     await open("member");
     expect(field("Comment on Frame 1")?.value).toBe("");
+    await fillFrame(1, "Not this after all.");
+    await tick();
+    await click(button("Discard draft…"));
+    button("Discard local copy")?.focus();
+    await click(button("Discard local copy"));
+    await tick();
+    expect(field("Comment on Frame 1")?.value).toBe("");
+    expect(document.activeElement).toBe(field("Comment on Frame 1"));
   });
 
   it("does not offer a second send after the panel is closed while a persisted submission is in flight", async () => {
@@ -5086,7 +5298,7 @@ describe("Comments on frames", () => {
     if (outcome === "confirmed" || outcome === "refused") await act(async () => { await flush?.(); });
     if (outcome === "confirmed") {
       await waitFor(() => expect(fieldAt()?.value).toBe(""));
-      expect(notes.entries().filter(e => e.value.text === text.trim() && e.value.author.id === "usr_me")).toHaveLength(1);
+      expect(notes.entries().filter(e => e.value.text === text.trim() && e.value.author?.id === "usr_me")).toHaveLength(1);
       expect(relay.log).toHaveLength(before + 2);
     } else {
       expect(fieldAt()?.value).toBe(text);
@@ -5171,7 +5383,7 @@ describe("Comments on frames", () => {
       await waitFor(() => expect(fieldAt()?.value ?? "").toBe(outcome === "newer text" ? newer : ""));
       expect(field("Reply awaiting confirmation")).toBeNull();
       if (outcome === "newer text") expect(send()?.disabled).toBe(false);
-      expect(notes.entries().filter(e => e.value.kind === "reply" && e.value.thread === target && e.value.text === text.trim() && e.value.author.id === "usr_me")).toHaveLength(1);
+      expect(notes.entries().filter(e => e.value.kind === "reply" && e.value.thread === target && e.value.text === text.trim() && e.value.author?.id === "usr_me")).toHaveLength(1);
       expect(relay.log).toHaveLength(before + 2);
     } else {
       expect(fieldAt()?.value).toBe(text);
@@ -5460,6 +5672,68 @@ describe("Comments on frames", () => {
     expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
   });
 
+
+  it.each(["opening", "same frame", "newer focus", "pointer activation"] as const)("focuses the exact Canvas comments from its marker: %s", async action => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Review the marker's frame", 1), { ifSeq: 0 });
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Review a different frame", 2), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    const marker = () => pins().find(node => node.dataset.frame === "asha1:1");
+    await waitFor(() => expect(marker()).toBeTruthy());
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    const title = () => host.querySelector<HTMLElement>(".feedback .chat-title");
+    if (action === "same frame") {
+      await click(must(marker()));
+      await waitFor(() => expect(title()?.textContent).toBe("Comments on Frame 1"));
+    }
+    const source = must(marker());
+    source.focus();
+    await act(() => {
+      if (action === "pointer activation") source.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      else source.click();
+      if (action === "newer focus") canvas().focus();
+    });
+    await waitFor(() => expect(title()?.textContent).toBe("Comments on Frame 1"));
+    await waitFor(() => expect(document.activeElement).toBe(action === "newer focus" ? canvas() : action === "pointer activation" ? source : title()));
+    expect(host.querySelector(".feedback")?.textContent).toContain("Review the marker's frame");
+    expect(host.querySelector(".feedback")?.textContent).not.toContain("Review a different frame");
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+  });
+
+  it.each(["keyboard", "already open", "newer outside focus", "pointer"] as const)("opens the exact shape's Inspect comments from a pin: %s", async action => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    await asha.update("asha1:3", rect({ parent: { id: "asha1:1", pos: "V" }, x: 30, y: 30, text: "Review item" }));
+    await asha.update("asha1:4", rect({ parent: { id: "asha1:2", pos: "V" }, x: 30, y: 30, text: "Review item" }));
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Only the first review item", 1, "asha1:3"), { ifSeq: 0 });
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Only the second review item", 2, "asha1:4"), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    const marker = () => pins().find(node => node.dataset.frame === "asha1:3");
+    const heading = () => host.querySelector<HTMLElement>('.review section[aria-label="Comments here"] h3');
+    await waitFor(() => expect(marker()).toBeTruthy());
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    if (action === "already open") {
+      await click(must(marker()));
+      await waitFor(() => expect(heading()).toBeTruthy());
+    }
+    const source = must(marker());
+    source.focus();
+    await act(() => {
+      if (action === "pointer") source.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      else source.click();
+      if (action === "newer outside focus") canvas().focus();
+    });
+    await waitFor(() => expect(heading()?.textContent).toBe("Comments here"));
+    expect(document.activeElement).toBe(action === "newer outside focus" ? canvas() : action === "pointer" ? source : heading());
+    expect(host.querySelector(".review")?.textContent).toContain("Only the first review item");
+    expect(host.querySelector(".review")?.textContent).not.toContain("Only the second review item");
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
+  });
+
   it.each(["Escape", "Close reply", "newer outside focus"])("returns keyboard focus only when a Canvas reply closes by %s", async action => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -5737,7 +6011,7 @@ describe("Comments on frames", () => {
     await asha.update(id, shared);
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Text: Original shared text");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Text: Original shared text");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -5778,6 +6052,77 @@ describe("Comments on frames", () => {
     expect(button("Apply my text")).toBeNull();
   });
 
+  it.each([false, true])("keeps typing usable after adopting a teammate's exact board text (newer outside focus: %s)", async outside => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const id = "asha1:3";
+    const shape = rect({ kind: "text", text: "Original shared text", parent: { id: "asha1:1", pos: "V" }, x: 30, y: 30, fill: "none", stroke: "none" });
+    await asha.update(id, shape);
+    await mount(teamScope("member"));
+    await click(await reachButton("Layers"));
+    await waitFor(() => expect(layerRow("Text: Original shared text")).toBeTruthy());
+    await click(layerRow("Text: Original shared text"));
+    await click(await reachButton("Inspect"));
+    const editor = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
+    await waitFor(() => expect(editor()?.value).toBe("Original shared text"));
+    const input = must(editor());
+    input.focus();
+    await act(() => { input.value = "My never-submitted words"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const accepted = "The teammate's shared wording";
+    await act(async () => { await asha.update(id, { ...shape, text: accepted }); });
+    await waitFor(() => expect(button("Use board text")).toBeTruthy());
+    const choice = must(button("Use board text"));
+    choice.focus();
+    const next = outside ? canvas() : input;
+    if (outside) next.focus();
+    expect(document.hasFocus()).toBe(true);
+    expect(document.activeElement).toBe(outside ? next : choice);
+    const writes = net.log.length;
+    await click(choice); // The browser's activation event for the focused keyboard button.
+    expect(choice.isConnected).toBe(false);
+    expect(editor()).toBe(input);
+    expect(input.value).toBe(accepted);
+    expect(net.log).toHaveLength(writes);
+    expect(asha.get(id)?.value.text).toBe(accepted);
+    expect(document.activeElement).toBe(next);
+  });
+
+  it.each([false, true])("keeps the numeric editor usable after adopting a teammate's width (outside focus: %s)", async outside => {
+    mocks.settings = { labsReviewRound: true };
+    const asha = await teammate();
+    await twoFrames(asha);
+    const id = "asha1:3";
+    const shape = rect({ w: 100, text: "Review this shape", parent: { id: "asha1:1", pos: "V" }, x: 30, y: 30 });
+    await asha.update(id, shape);
+    await mount(teamScope("member"));
+    await click(await reachButton("Layers"));
+    const row = must([...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent?.includes("Review this shape")));
+    await click(row);
+    await click(await reachButton("Inspect"));
+    const field = () => host.querySelector<HTMLInputElement>('.review input[aria-label="Width in pixels"]');
+    await waitFor(() => expect(field()?.value).toBe("100"));
+    const numeric = must(field());
+    numeric.focus();
+    await act(() => { numeric.value = "245"; numeric.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { await asha.update(id, { ...shape, w: 160 }); });
+    await waitFor(() => expect(button("Use board width")).toBeTruthy());
+    const choice = must(button("Use board width"));
+    choice.focus();
+    const next = outside ? canvas() : numeric;
+    if (outside) next.focus();
+    expect(document.hasFocus()).toBe(true);
+    expect(document.activeElement).toBe(outside ? next : choice);
+    const writes = net.log.length;
+    await click(choice);
+    expect(choice.isConnected).toBe(false);
+    expect(field()).toBe(numeric);
+    expect(numeric.value).toBe("160");
+    expect(net.log).toHaveLength(writes);
+    expect(asha.get(id)?.value).toMatchObject({ w: 160 });
+    expect(document.activeElement).toBe(next);
+  });
+
   it.each([true, false])("deliberately clears an empty Inspect label only after a press (teammate edit: %s)", async teammateEdited => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();
@@ -5791,7 +6136,7 @@ describe("Comments on frames", () => {
     await relabel("Original sticky label");
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Sticky note: Original sticky label");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Sticky note: Original sticky label");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -5826,7 +6171,7 @@ describe("Comments on frames", () => {
       fill: "none", stroke: "none", parent: { id: "asha1:1", pos: "V" } }));
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => button("Text: Standalone wording");
+    const row = () => layerRow("Text: Standalone wording");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(row());
     await click(await reachButton("Inspect"));
@@ -5855,7 +6200,7 @@ describe("Comments on frames", () => {
     const notes = await notesOf();
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -5901,7 +6246,7 @@ describe("Comments on frames", () => {
     const notes = await notesOf();
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -5961,7 +6306,7 @@ describe("Comments on frames", () => {
     });
     await mount(teamScope("member"));
     await click(await reachButton("Layers"));
-    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
+    const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.querySelector(".layer-name")?.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
     await click(await reachButton("Inspect"));
@@ -6201,8 +6546,10 @@ describe("Comments on frames", () => {
       expect(reads).toBe(1);
 
       const retryAgain = must(button("Retry opening version history"), "reopened version history retry");
+      retryAgain.focus();
       await act(() => { retryAgain.click(); retryAgain.click(); });
       expect(reads).toBe(2);
+      expect(document.activeElement?.textContent).toBe("Next version");
       expect(button("Draft next version")?.disabled).toBe(true);
       expect(writes()).toEqual(before);
       await act(async () => { release(); await held; });
@@ -6245,8 +6592,10 @@ describe("Comments on frames", () => {
     expect(commentReads).toBe(1);
     const retry = button("Retry opening comments");
     expect(retry, "comments need a deliberate read-only recovery after the initial failure").toBeTruthy();
+    retry?.focus();
     await act(() => { retry?.click(); retry?.click(); });
     expect(commentReads).toBe(2);
+    expect(document.activeElement).toBe(host.querySelector(".feedback .chat-title"));
     expect(shownThreads()).toHaveLength(0);
     expect(host.querySelector(".feedback")?.textContent).not.toContain("Fixture comment room read failed");
 
@@ -6297,8 +6646,10 @@ describe("Comments on frames", () => {
 
       await click(await inspectButton());
       const current = must(retry(), "current comments retry");
+      current.focus();
       await act(() => { current.click(); current.click(); });
       expect(commentReads).toBe(2);
+      expect(document.activeElement?.textContent).toBe("Comments here");
       expect(inspect()?.textContent).toContain("Loading comments");
       await act(async () => { release(); await held; });
       await waitFor(() => expect(inspect()?.textContent).toContain("Keep this pinned review"));
@@ -6350,7 +6701,7 @@ describe("Comments on frames", () => {
     expect(workshop.entries()).toEqual([]);
     expect([net.log.length, net.room(WORKSHOP_ROOM).log.length]).toEqual(writes);
   });
-  it("keeps a private title copyable when a teammate starts the workshop first", async () => {
+  it.each(["title", "outside"] as const)("keeps a private title copyable when a teammate starts first, without stealing %s focus", async ownership => {
     const peer = fakeCollab(teamScope("member", ASHA), net);
     const workshop = await peer.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry });
     opened.push(workshop);
@@ -6363,8 +6714,11 @@ describe("Comments on frames", () => {
     const draft = "  My proposed difficult decision  ";
     await act(() => {
       const editor = must(title());
+      editor.focus();
       editor.value = draft;
       editor.dispatchEvent(new Event("input", { bubbles: true }));
+      editor.setSelectionRange(3, 17, "backward");
+      if (ownership === "outside") canvas().focus();
     });
     const relay = net.room(WORKSHOP_ROOM), writes = relay.log.length;
     const other = newSession("sharedstart1", "Teammate's workshop", ASHA, 1);
@@ -6373,6 +6727,11 @@ describe("Comments on frames", () => {
     expect(title()).toBeNull();
     expect(privateTitle()?.value).toBe(draft);
     expect(privateTitle()?.readOnly).toBe(true);
+    expect(document.activeElement).toBe(ownership === "title" ? privateTitle() : canvas());
+    if (ownership === "title") {
+      const copy = must(privateTitle());
+      expect([copy.selectionStart, copy.selectionEnd, copy.selectionDirection]).toEqual([3, 17, "backward"]);
+    }
     expect(button("Start workshop")).toBeNull();
 
     await click(button("Close workshop"));
@@ -6439,17 +6798,30 @@ describe("Comments on frames", () => {
     } finally { release(); }
   });
 
+  it.each(["viewer", "member"] as const)("gives the %s an accurate empty Canvas Comments hint", async (role) => {
+    await mount(teamScope(role));
+    const before = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    await click(await reachButton("Comments"));
+    await waitFor(() => expect(host.textContent).toContain("No comments yet"));
+    expect(host.textContent).toContain(role === "viewer" ? "Comments on this board appear here." : "Select a frame on the board to comment on it.");
+    if (role === "viewer") {
+      expect(host.textContent).toContain("You can read these comments but not add to them");
+      expect(host.textContent).not.toContain("Select a frame on the board to comment on it.");
+    }
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(before);
+  });
+
   it("does not call an offline Canvas comment list empty", async () => {
     await mount(teamScope("member"));
     await click(button("Comments"));
-    await waitFor(() => expect(host.textContent).toContain("No comments yet."));
+    await waitFor(() => expect(host.textContent).toContain("No comments yet"));
     const relay = net.room(FEEDBACK_ROOM);
     const before = relay.log.length;
     await act(() => relay.status("offline"));
     expect(host.textContent).toContain("Comments may be out of date.");
-    expect(host.textContent).not.toContain("No comments yet.");
+    expect(host.textContent).not.toContain("No comments yet");
     await act(() => relay.status("live"));
-    expect(host.textContent).toContain("No comments yet.");
+    expect(host.textContent).toContain("No comments yet");
     expect(relay.log).toHaveLength(before);
   });
 
@@ -6590,14 +6962,14 @@ describe("Comments on frames", () => {
       await click(button("Resolve"));
       expect(relay.waiting).toBe(1);
       expect(document.body.textContent).toContain("Waiting for Canvas to confirm this thread.");
-      expect(document.body.textContent).not.toContain("Resolved by You");
+      expect(document.body.textContent).not.toContain("Resolved by you");
       expect(button("Reopen")?.disabled).toBe(true);
       await click(button("Reopen"));
       expect(relay.waiting).toBe(1);
     } finally { relay.resume(); }
     await tick(40);
     expect(notes.get(tid)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
-    expect(document.body.textContent).toContain("Resolved by You");
+    expect(document.body.textContent).toContain("Resolved by you");
   });
 
   it("a marker follows its frame when moved; a deleted frame keeps its thread as frame removed, and undo brings it back", async () => {
@@ -6635,6 +7007,32 @@ describe("Comments on frames", () => {
     await tick(40);
     expect(pins().map((p) => p.dataset.frame)).toEqual(["asha1:1"]);
     expect(host.querySelector(".fb-thread[data-orphan]")).toBeNull();
+  });
+
+  it("keeps read-only keyboard focus with the shared thread when its frame link retires", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Keep the original warning", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Review the second design", 2));
+    await mount(teamScope("viewer"));
+    await waitFor(() => expect(pins()).toHaveLength(2));
+    await click(must(pins().find(pin => pin.dataset.frame === "asha1:1")));
+    await waitFor(() => expect(button("All comments")).toBeTruthy());
+    await click(button("All comments"));
+    await waitFor(() => expect(host.querySelectorAll(".fb-thread")).toHaveLength(2));
+    const thread = must([...host.querySelectorAll<HTMLElement>(".fb-thread")].find(row => row.textContent?.includes("Keep the original warning")));
+    const link = must(thread.querySelector<HTMLButtonElement>(".fb-frame button"));
+    link.focus();
+    expect(document.activeElement).toBe(link);
+    const before = notes.entries();
+    await act(async () => { await asha.remove("asha1:1"); });
+    await waitFor(() => expect(thread.hasAttribute("data-orphan")).toBe(true));
+    expect(thread.textContent).toContain("Frame removed");
+    expect(thread.textContent).toContain("Keep the original warning");
+    expect(link.isConnected).toBe(false);
+    expect(document.activeElement).toBe(thread);
+    expect(notes.entries()).toEqual(before);
   });
 
   it("a view-only role sees the markers and threads but cannot add, and says so", async () => {
@@ -6739,7 +7137,7 @@ it("does not hand old PNG bytes to the browser after a shared board is replaced"
   const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   const start = async () => {
     await click(button("Export"));
-    const png = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Download PNG");
+    const png = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim().startsWith("Download PNG"));
     await click(must(png, "PNG download action"));
   };
   await start();

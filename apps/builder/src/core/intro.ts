@@ -11,7 +11,7 @@ export const DEFAULT_BADGE = "New";
 /** Characters as the host counts them (Unicode scalar values), not UTF-16 units. */
 export const chars = (s: string): number => [...s].length;
 /** A control character (Unicode Cc, as Rust's `char::is_control`): the host refuses one in any field. */
-export const hasControl = (s: string): boolean => /[\u0000-\u001f\u007f-\u009f]/.test(s);
+export const hasControl = (s: string): boolean => /\p{Cc}/u.test(s);
 
 const blank = (n: IntroNoteDraft) => !n.title.trim() && !n.body.trim();
 

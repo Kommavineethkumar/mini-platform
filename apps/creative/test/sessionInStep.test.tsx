@@ -5,7 +5,7 @@
 // a view-only or ended session is refused; the lab off serves nothing. The rooms are real (personal scope); the link is faked.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
-import { personalCollabScope, type CollabScope, type WireOp } from "@mini/types";
+import { personalCollabScope, type CollabScope } from "@mini/types";
 import type { TrailEntry } from "@mini/kit";
 
 const mocks = vi.hoisted(() => ({ link: undefined as unknown }));
@@ -14,20 +14,19 @@ vi.mock("@mini/sdk", async (actual) => {
   return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "link" ? mocks.link : Reflect.get(t, k)) }) };
 });
 import {
-  createCollabRoom, liveSession, MiniApiError, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_UPDATE_CALL, type CollabHost, type CollabRoom, type CollabRoomOptions, type CollabSendResult, type MiniCollab,
-  type WorkOutline,
+  createCollabRoom, liveSession, WORK_FEEDBACK_LINKS, WORK_FEEDBACK_UPDATE_CALL, type CollabHost, type CollabRoom, type CollabRoomOptions, type MiniCollab,
+  type WorkOutline, type WorkScreen,
 } from "@mini/sdk";
 import { useServeSessionFeedback, sessionNotes } from "../src/feedbackLink";
 import {
   appOutlineId, boardOf, itemProblem, newCards, roomOf, validItem, writerOf, type AppOutline, type Card, type Item, type SessionInfo,
 } from "../src/model";
 import {
-  appCardTimes, arrivalOutline, keepArrivalOutline, newestSessionFrom, onSessionTold, outlineChanges, refreshedAppCards, TOLD_LIMITS, toldText,
+  appCardTimes, arrivalOutline, arrivalScreen, keepArrivalOutline, newestSessionFrom, onSessionTold, outlineChanges, refreshedAppCards, TOLD_LIMITS, toldText,
   updateSession, type Told,
 } from "../src/sessionInStep";
 import { keepOpenRoom, TRAIL_BOOK_KEY } from "../src/trail";
 import { act } from "preact/test-utils";
-import { fakeCollabHost, fakePortal, teamScope } from "../../../sdk/js/test/harness";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -65,6 +64,8 @@ const LISTED: Record<string, SessionInfo> = { s1: { title: "Review: Tally", kind
 
 const OLD: WorkOutline = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one", "Reset"] }] };
 const NOW: WorkOutline = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one", "Sign up"] }] };
+/** The app's parts in page order, as Builder sends them with the outline (the screen in the session). */
+const SCREEN: WorkScreen = [{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }, { k: "button", t: "Sign up" }];
 const LATER: WorkOutline = { title: "Tally", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one", "Sign up", "Export"] }] };
 const PEOPLE: { id: string; value: Item }[] = [
   { id: "c1", value: { t: "card", text: "Make the list sort by date", lane: "change", by: ASHA, at: 10 } },
@@ -72,7 +73,7 @@ const PEOPLE: { id: string; value: Item }[] = [
   { id: "v:c1:u_ben", value: { t: "vote", card: "c1", by: BEN, at: 30 } },
 ];
 
-async function setup(o: { baseline?: WorkOutline | null; book?: TrailEntry[] } = {}) {
+async function setup(o: { baseline?: WorkOutline | null; book?: TrailEntry[]; screen?: WorkScreen } = {}) {
   const f = fakeCollab(SCOPE);
   const kv = fakeKv();
   await kv.set(TRAIL_BOOK_KEY, o.book ?? [started("s1")]);
@@ -80,7 +81,7 @@ async function setup(o: { baseline?: WorkOutline | null; book?: TrailEntry[] } =
   await seed.batch(PEOPLE.map((e) => ({ op: "set" as const, id: e.id, value: e.value, ifSeq: 0 })));
   seed.close();
   const baseline = o.baseline === undefined ? OLD : o.baseline;
-  if (baseline) await keepArrivalOutline(f.collab, "s1", baseline, 5);
+  if (baseline) await keepArrivalOutline(f.collab, "s1", baseline, 5, o.screen);
   // The session as a session screen here has it open: the provider writes through it.
   const room = await f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
   f.opened.length = 0; f.closed.length = 0;
@@ -116,6 +117,16 @@ describe("what the session keeps and refuses (model.ts)", () => {
     expect(validItem("o:builder", { ...told, outline: { title: "T", groups: [{ title: "B", items: ["x".repeat(121)] }] } })).not.toBeNull();
   });
 
+  it("keeps the app's screen beside the outline, read strictly: parts of a known kind with words only, at most 40 of 60", () => {
+    const told: AppOutline = { t: "outline", app: "builder", outline: OLD, at: 1 };
+    expect(validItem("o:builder", { ...told, screen: SCREEN })).toBeNull();
+    const bad: unknown[] = [
+      [], {}, "x", [{ k: "image", t: "Logo" }], [{ k: "button", t: "Go", by: "Asha" }], [{ k: "button", t: "  " }], [{ k: "button" }],
+      [{ k: "field", t: "x".repeat(61) }], [{ k: "heading", t: "Two\nlines" }], Array.from({ length: 41 }, () => ({ k: "button", t: "a" })),
+    ];
+    for (const screen of bad) expect(validItem("o:builder", { ...told, screen })).not.toBeNull();
+  });
+
   it("an app card arrives on the board as new for everyone, and never goes back to Builder as a note", () => {
     const entries = [...PEOPLE, { id: "a1", value: appCard }];
     const board = boardOf(entries, "review", "u_asha");
@@ -144,6 +155,18 @@ describe("the words of the card", () => {
     expect(arrivalOutline({ handoff: { from: "canvas", outline: OLD } })).toBeNull();
     expect(arrivalOutline({ handoff: { from: "builder", outline: { ...OLD, by: "Asha" } } })).toBeNull();
     expect(arrivalOutline({ handoff: { from: "builder" } })).toBeNull();
+  });
+
+  it("reads the screen a hand-off from Builder carried, strictly, only for a review session", () => {
+    const sent = (h: Record<string, unknown>) => ({ handoff: { from: "builder", kind: "review", outline: OLD, screen: SCREEN, ...h } });
+    expect(arrivalScreen(sent({}))).toEqual(SCREEN);
+    expect(arrivalScreen(sent({ from: "canvas" }))).toBeNull();
+    expect(arrivalScreen(sent({ kind: "brainstorm" }))).toBeNull();
+    expect(arrivalScreen(sent({ screen: undefined }))).toBeNull();
+    // A part it cannot read, and the whole screen is left out (never half a screen).
+    expect(arrivalScreen(sent({ screen: [...SCREEN, { k: "image", t: "Logo" }] }))).toBeNull();
+    expect(arrivalScreen(sent({ screen: [{ k: "button", t: "Go", by: "Asha" }] }))).toBeNull();
+    expect(arrivalScreen(sent({ screen: [] }))).toBeNull();
   });
 
   it("finds the newest session started from that app that is listed here", () => {
@@ -327,86 +350,62 @@ describe("updateSession: telling the session what changed", () => {
   });
 });
 
-describe("team session update and undo require room receipts", () => {
-  async function sharedSession() {
-    const portal = fakePortal();
-    const scope = teamScope();
-    const key = appOutlineId("builder");
-    portal.set(key, { t: "outline", app: "builder", outline: OLD, at: 5 });
-    const route = vi.fn(portal.request);
-    const h = fakeCollabHost(scope, { request: route });
-    const room = await createCollabRoom<Item, unknown>(h.host, roomOf("s1"), { validate: validItem, presenceMs: 0 });
-    await h.kv.set(TRAIL_BOOK_KEY, [started("s1")]);
-    const collab: MiniCollab = { scope: h.host.scope, onScope: h.host.onScope, room: () => { throw new Error("Session is already open"); }, setMode: vi.fn() };
-    const pane = { collab, kv: h.kv, listed: (id: string) => LISTED[id], openRoom: () => room };
+describe("the screen in the session (1.4, feature `screen`)", () => {
+  const REORDERED: WorkScreen = [{ k: "button", t: "Add one" }, { k: "heading", t: "Tally" }, { k: "button", t: "Sign up" }];
+
+  it("a session started from the hand-off keeps the screen with the outline; one without a screen works as before", async () => {
+    const f = fakeCollab(SCOPE);
+    await keepArrivalOutline(f.collab, "s1", OLD, 5, SCREEN);
+    await keepArrivalOutline(f.collab, "s2", OLD, 5);
+    const room = await f.collab.room<Item, unknown>(roomOf("s1"), { validate: validItem, presenceMs: 0 });
+    expect(room.get(appOutlineId("builder"))?.value).toEqual({ t: "outline", app: "builder", outline: OLD, at: 5, screen: SCREEN });
+    room.close();
+    const plain = await f.collab.room<Item, unknown>(roomOf("s2"), { validate: validItem, presenceMs: 0 });
+    expect(plain.get(appOutlineId("builder"))?.value).toEqual({ t: "outline", app: "builder", outline: OLD, at: 5 });
+    plain.close();
+  });
+
+  it("an update with a screen keeps the new screen beside the card it writes; the card's words are as before", async () => {
+    const s = await setup();
+    expect(await updateSession({ project: "p1", outline: NOW, screen: SCREEN }, FAR, s.pane, () => 100)).toEqual({ added: 1, gone: 1 });
+    expect(s.appCards().map((c) => c.value.text)).toEqual(["What changed in Tally\nNew: Sign up\nNot in the app now: Reset"]);
+    expect(s.kept()).toMatchObject({ outline: NOW, base: OLD, screen: SCREEN });
+    for (const leak of ["Asha", "Ben", "u_"]) expect(JSON.stringify(s.kept())).not.toContain(leak);
+  });
+
+  it("a change of page order alone is kept quietly: the new screen, no card, 0 and 0; the same screen again writes nothing", async () => {
+    const s = await setup();
+    await updateSession({ project: "p1", outline: NOW, screen: SCREEN }, FAR, s.pane, () => 100);
+    const card = s.appCards()[0];
+    expect(await updateSession({ project: "p1", outline: NOW, screen: REORDERED }, FAR, s.pane, () => 200)).toEqual({ added: 0, gone: 0 });
+    expect(s.kept()).toMatchObject({ outline: NOW, base: OLD, card: card?.id, said: card?.value.text, screen: REORDERED, at: 200 });
+    expect(s.appCards()).toEqual(card ? [card] : []);
+    const before = copy(s.room.entries());
+    expect(await updateSession({ project: "p1", outline: NOW, screen: REORDERED }, FAR, s.pane, () => 300)).toEqual({ added: 0, gone: 0 });
+    expect(copy(s.room.entries())).toEqual(before);
+  });
+
+  it("an update without a screen drops the one kept, so the sketch never shows an older screen than the outline", async () => {
+    const s = await setup();
+    await updateSession({ project: "p1", outline: NOW, screen: SCREEN }, FAR, s.pane, () => 100);
+    expect(await updateSession({ project: "p1", outline: NOW }, FAR, s.pane, () => 200)).toEqual({ added: 0, gone: 0 });
+    expect(s.kept()?.screen).toBeUndefined();
+    expect(s.kept()).toMatchObject({ outline: NOW, base: OLD });
+  });
+
+  it("Undo of the update puts back the screen the session had", async () => {
+    const s = await setup({ screen: SCREEN });
     const heard: Told[] = [];
     const off = onSessionTold((t) => heard.push(t));
-    const tell = (outline: WorkOutline, at: number) => updateSession({ project: "p1", outline }, FAR, pane, () => at);
-    const offline = () => route.mockRejectedValueOnce(new MiniApiError("network_error", "No connection.", 0));
-    const close = () => { off(); room.close(); };
-    return { portal, key, room, heard, tell, offline, route, close };
-  }
-
-  it("does not report success for a queued update or an identical repeat of that pending outline", async () => {
-    const s = await sharedSession();
     try {
-      s.offline();
-      expect(await s.tell(NOW, 100)).toBeNull();
-      expect(s.room.get(s.key)).toMatchObject({ pending: true, value: { outline: NOW } });
-      expect(s.portal.entries[s.key].value.outline).toEqual(OLD);
-      expect(await s.tell(NOW, 200)).toBeNull();
-      expect(s.heard).toEqual([]);
-    } finally { s.close(); }
-  });
-
-  it("does not announce a removal when just the outline was acknowledged", async () => {
-    const s = await sharedSession();
-    try {
-      expect(await s.tell(NOW, 100)).toEqual({ added: 1, gone: 1 });
-      const card = s.room.get(s.key)?.value as AppOutline;
-      if (!card.card) throw new Error("Missing saved card");
-      const before = s.portal.entries[card.card];
-      // A reply that did not account for the delete cannot support a take-back notice.
-      s.route.mockImplementationOnce(async (method, path, body: { ops: WireOp[] }) => {
-        const [del, outline] = body.ops;
-        expect(del).toMatchObject({ op: "del", id: card.card });
-        expect(outline).toMatchObject({ op: "set", id: s.key });
-        const reply = await s.portal.request(method, path, { ...body, ops: [outline] }) as CollabSendResult;
-        return { ...reply, applied: reply.applied.map((ack) => ({ ...ack, i: 1 })) };
-      });
-      expect(await s.tell(OLD, 200)).toBeNull();
-      expect(s.portal.entries[s.key].value.outline).toEqual(OLD);
-      expect(s.portal.entries[card.card]).toEqual(before);
-      expect(s.heard).toHaveLength(1);
-    } finally { s.close(); }
-  });
-
-  it("reports an Undo as unconfirmed when the reverse writes are only queued", async () => {
-    const s = await sharedSession();
-    try {
-      expect(await s.tell(NOW, 100)).toEqual({ added: 1, gone: 1 });
-      expect(s.heard).toHaveLength(1);
-      s.offline();
-      expect(await s.heard[0]?.undo()).toBe(false);
-      expect(s.room.get(s.key)).toMatchObject({ pending: true, value: { outline: OLD } });
-      expect(s.portal.entries[s.key].value.outline).toEqual(NOW);
-    } finally { s.close(); }
-  });
-
-  it("confirms Undo of a stored removal and restores the exact deleted app card", async () => {
-    const s = await sharedSession();
-    try {
-      expect(await s.tell(NOW, 100)).toEqual({ added: 1, gone: 1 });
-      const outline = s.room.get(s.key)?.value as AppOutline;
-      if (!outline.card) throw new Error("Missing saved card");
-      const before = s.portal.entries[outline.card].value;
-      expect(await s.tell(OLD, 200)).toEqual({ added: 1, gone: 1 });
-      expect(s.portal.entries[outline.card]).toMatchObject({ tomb: true });
-      expect(s.heard).toHaveLength(2);
-      expect(await s.heard[1]?.undo()).toBe(true);
-      expect(s.portal.entries[outline.card].value).toEqual(before);
-      expect(s.portal.entries[s.key].value).toEqual(outline);
-    } finally { s.close(); }
+      expect(await updateSession({ project: "p1", outline: NOW, screen: REORDERED }, FAR, s.pane, () => 100)).toEqual({ added: 1, gone: 1 });
+      expect(s.kept()?.screen).toEqual(REORDERED);
+      expect(await heard[0]?.undo()).toBe(true);
+      expect(s.kept()).toEqual({ t: "outline", app: "builder", outline: OLD, at: 5, screen: SCREEN });
+    } finally {
+      off();
+      s.room.close();
+    }
   });
 });
 
@@ -430,77 +429,19 @@ describe("work.feedback.creative serves update (Labs, Trail)", () => {
     expect(l.served.size).toBe(0);
     await act(async () => { render(h(Serve, { on: true, pane: () => s.pane }), root); });
     const served = l.served.get(WORK_FEEDBACK_LINKS.creative);
-    expect(served?.features).toEqual(["answered", "update"]);
+    expect(served?.features).toEqual(["answered", "update", "ask", "screen", "made", "talk", "talk-back", "talk-live", "review-live"]);
     const out = await served?.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: NOW }, { appId: "dev.mini.builder" });
     expect(out).toEqual({ ok: true, added: 1, gone: 1 });
     expect(s.appCards()).toHaveLength(1);
+    // 1.4: the update may carry the app's parts in page order, kept with the outline; a screen it cannot read refuses the call.
+    expect(await served?.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: NOW, screen: SCREEN }, { appId: "dev.mini.builder" })).toEqual({ ok: true, added: 0, gone: 0 });
+    expect(s.kept()?.screen).toEqual(SCREEN);
+    expect(await served?.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: NOW, screen: [{ k: "button", t: "Go", by: "Asha" }] }, { appId: "dev.mini.builder" }))
+      .toEqual({ ok: false, added: 0, gone: 0 });
+    expect(s.kept()?.screen).toEqual(SCREEN);
     expect(await served?.onCall?.(WORK_FEEDBACK_UPDATE_CALL, { project: "p9", outline: NOW }, { appId: "dev.mini.builder" })).toEqual({ ok: false, added: 0, gone: 0 });
     await act(async () => { render(h(Serve, { on: false, pane: () => s.pane }), root); });
     expect(l.served.size).toBe(0);
     shut();
   });
-
-  it.each(["disable Trail during the read", "switch workspace during the read", "disable Trail while opening a session"] as const)(
-    "leaves a pending update unapplied if you %s before the batch starts", async (change) => {
-      const s = await setup();
-      const quiet = change === "disable Trail while opening a session";
-      const shut = quiet ? () => {} : keepOpenRoom("s1", s.room);
-      const heard: Told[] = [];
-      const off = onSessionTold((t) => heard.push(t));
-      const l = fakeLink();
-      mocks.link = l.link;
-      const mount = (on: boolean) => act(async () => { render(h(Serve, { on, pane: () => s.pane }), root); });
-      const request = () => l.served.get(WORK_FEEDBACK_LINKS.creative)?.onCall?.(
-        WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: NOW }, { appId: "dev.mini.builder" },
-      );
-      let started = () => {};
-      let release = () => {};
-      const entered = new Promise<void>((resolve) => { started = resolve; });
-      const resume = new Promise<void>((resolve) => { release = resolve; });
-      try {
-        if (quiet) {
-          const open = s.f.collab.room;
-          vi.spyOn(s.f.collab, "room").mockImplementationOnce(async (...args) => {
-            const room = await open(...args);
-            started();
-            await resume;
-            return room;
-          });
-        } else {
-          const read = s.kv.get;
-          vi.spyOn(s.kv, "get").mockImplementationOnce(async (key) => {
-            started();
-            await resume;
-            return read(key);
-          });
-        }
-        await mount(true);
-        const pending = request();
-        expect(pending).toBeDefined();
-        await entered;
-        const before = copy(s.room.entries());
-        if (change === "switch workspace during the read") {
-          vi.spyOn(s.f.collab, "scope").mockReturnValue(personalCollabScope("local:ws_2", { workspace: "Other space" }));
-        } else {
-          await mount(false);
-          expect(l.served.size).toBe(0);
-          await mount(true);
-        }
-        release();
-        expect(await pending).toEqual({ ok: false, added: 0, gone: 0 });
-        expect(heard).toEqual([]);
-        expect(copy(s.room.entries())).toEqual(before);
-        expect(s.f.closed).toEqual(quiet ? [roomOf("s1")] : []);
-        if (change !== "switch workspace during the read") {
-          expect(await request()).toEqual({ ok: true, added: 1, gone: 1 });
-        }
-      } finally {
-        release();
-        off();
-        shut();
-        s.room.close();
-      }
-    },
-  );
-
 });

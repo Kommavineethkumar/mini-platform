@@ -112,7 +112,7 @@ describe("the words and the height", () => {
 
   it("says who asks, how long it has waited and when it expires, or only the kind while someone else looks", () => {
     const r = ask("a");
-    expect(askMeta(r, Date.now(), false)).toMatch(/^Agent \(dev\.mini\.agent\) · Action · waiting 4 min · expires in [23] min$/);
+    expect(askMeta(r, Date.now(), false)).toMatch(/^Agent · Action · waiting 4 min · expires in [23] min$/);
     expect(askMeta(r, Date.now(), true, "Action")).toBe("Action · waiting 4 min");
   });
 });
@@ -128,17 +128,17 @@ describe("a request in the tide", () => {
     expect(row().textContent).toContain("Edit the note a");
     expect(row().textContent).toContain("waiting 4 min");
     expect(row().querySelector("[data-tide-cells]")?.textContent).toContain("Notes · Finance notebook");
-    expect(labels(row())).toEqual(["Deny", "Approve"]);
+    expect(labels(row())).toEqual(["Don't allow", "Allow once"]);
     expect(root.querySelector(".tide-head")).toBeNull();
   });
 
   it("is answered only on a press, after the click guard, once", async () => {
     draw();
     openTray();
-    await press(button(row(), "Approve"));
+    await press(button(row(), "Allow once"));
     expect(decide).not.toHaveBeenCalled();
     wait(CLICK_GUARD_MS);
-    await press(button(row(), "Approve"));
+    await press(button(row(), "Allow once"));
     expect(decide).toHaveBeenCalledTimes(1);
     expect((decide.mock.calls[0] as unknown[]).slice(0, 2)).toEqual(["a", "allow_once"]);
   });

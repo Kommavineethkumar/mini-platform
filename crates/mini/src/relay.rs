@@ -143,7 +143,7 @@ pub fn run(p: lexopt::Parser) -> Result<()> {
 }
 
 /// Sets direct mode on a config read from the host. `signInAccount` and `autoStart` are left as saved unless asked for.
-fn apply_direct(config: &mut Value, url: &str, account: Option<&str>, auto: bool) -> Result<()> {
+pub(crate) fn apply_direct(config: &mut Value, url: &str, account: Option<&str>, auto: bool) -> Result<()> {
     let config = config
         .as_object_mut()
         .ok_or_else(|| anyhow!("the local Mini host returned an invalid relay response"))?;
@@ -158,7 +158,7 @@ fn apply_direct(config: &mut Value, url: &str, account: Option<&str>, auto: bool
     Ok(())
 }
 
-fn request(
+pub(crate) fn request(
     runtime: &mini_host::RuntimeInfo,
     method: &str,
     path: &str,

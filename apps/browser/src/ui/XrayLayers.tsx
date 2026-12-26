@@ -42,7 +42,7 @@ export function XrayLayers(props: XrayLayersProps) {
 }
 
 function PageLayers({ wvId, top, since, cutting, onRead }: XrayLayersProps) {
-  const [l, setL] = useState<Layers | "failed" | "retrying" | "unsupported" | null>(null);
+  const [l, setL] = useState<Layers | "failed" | "unsupported" | null>(null);
   const [attempt, setAttempt] = useState(0);
   const canRetry = useRef(false);
   useLayoutEffect(() => {
@@ -65,20 +65,19 @@ function PageLayers({ wvId, top, since, cutting, onRead }: XrayLayersProps) {
     return () => { live = false; canRetry.current = false; };
   }, [wvId, top, since, attempt]);
   const retry = () => {
-    if (l !== "failed" || !canRetry.current) return;
+    if (!canRetry.current) return;
     canRetry.current = false;
-    setL("retrying");
+    setL(null);
     setAttempt(n => n + 1);
   };
   if (l === "unsupported") return null;
-  if (!l || l === "failed" || l === "retrying") return (
+  if (!l || l === "failed") return (
     <div class="xray-layers" style={{ paddingTop: "var(--sp-15)" }}>
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Scripts by layer</div>
-      {l === "failed"
-        ? <div key="failure" role="alert" class="muted">Couldn’t read the scripts for this page.</div>
-        : <div key="progress" role="status" class="muted">Checking scripts…</div>}
-      {/* A native disabled button can drop keyboard focus; retry itself blocks repeated presses. */}
-      {l && <button type="button" class="btn ghost sm" aria-disabled={l === "retrying" || undefined} onClick={retry}>Retry scripts</button>}
+      {l === "failed" ? <>
+        <div role="alert" class="muted" style={{ fontSize: "var(--fs-sm)" }}>Couldn’t read the scripts for this page.</div>
+        <Button size="sm" kind="ghost" onClick={retry}>Retry scripts</Button>
+      </> : <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>Checking scripts…</div>}
     </div>
   );
   return (
@@ -107,9 +106,9 @@ function LayerItem({ layer, cutting }: { layer: Layer; cutting?: LayerCutting })
   const allCut = !!cutting && !undoable.length && layerAllCut(layer, cutting.cut);
   return (
     <li class={`xray-layer xray-layer-${layer.key}`} title={names.join("\n")} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
-      <div style={rowStyle}>
+      <div style={{ ...rowStyle, minHeight: "var(--hit-sm)" }}>
         <span style={nameStyle}>{layer.name} <span class="muted">· {layerFigures(layer.scripts, layer.bytes, layer.sizePartial)}</span></span>
-        <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
+        <span style={{ flex: "none", maxWidth: "60%", display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
           {layer.sites.length > 1 && <Button size="sm" kind="ghost" expanded={open} title={`The sites in ${layer.name}`} onClick={() => setOpen(!open)}>{`${layer.sites.length} sites`}</Button>}
           {allCut && cutting && <span class="muted xray-layer-cut" style={{ fontSize: "var(--fs-meta)" }}>{`Cut on ${cutting.page}`}</span>}
           {cutting && !undoable.length && toCut.length > 0 && <Button size="sm" kind="ghost" title={layerCutTitle(layer, toCut, cutting.page)} onClick={() => { const sites = toCut; cutting.onCut(sites, true); setDone({ sites, everywhere: false }); }}>{layerCutButton(toCut)}</Button>}

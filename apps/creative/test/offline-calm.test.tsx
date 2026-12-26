@@ -81,7 +81,10 @@ it("names a known cause in one plain sentence, and nothing for an unknown one", 
   expect(full).toBe(closed);
   expect(startFailedWhy(new Error("boom"))).toBeNull();
   expect(startFailedWhy(new MiniApiError("internal", "500", 500))).toBeNull();
-  for (const s of [offline, denied, closed]) expect(plain(s)).toBe(true);
+  const locked = startFailedWhy(new MiniApiError("conflict", "sealed", 409, { lock: "locked", reason: "sealed_locked" }));
+  expect(locked).toBe("Mini is locked. Unlock it first.");
+  expect(startFailedWhy(new MiniApiError("conflict", "taken", 409))).toBeNull();
+  for (const s of [offline, denied, closed, locked]) expect(plain(s)).toBe(true);
 });
 
 async function startFails(e: unknown) {
@@ -146,6 +149,25 @@ it("shows Reconnecting after a short delay at the top of the board, then Back on
   expect(pill()?.hasAttribute("data-shown")).toBe(false);
   expect(pill()?.textContent).toBe("Back online");
   expect(said()).toBe("");
+});
+
+it("says in the open Recap when the shared room is offline without calling its contents current", async () => {
+  const room = await openLive();
+  const recap = root.querySelector("section.recap");
+  const open = recap?.querySelector<HTMLButtonElement>(".recap-toggle");
+  if (!recap || !open) throw new Error("Missing Recap");
+  await act(() => open.click());
+  expect(recap.textContent).toContain("Hack week");
+  expect(recap.querySelector('[role="note"]')).toBeNull();
+  await act(() => room.setStatus("offline"));
+  expect(recap.querySelector('[role="note"]')?.textContent).toBe("Offline. This recap may not include teammates’ latest changes.");
+  expect(recap.querySelector(".recap-cols")?.textContent).not.toContain("Offline. This recap may not include teammates’ latest changes.");
+  expect(recap.textContent).toContain("Hack week");
+  await act(() => room.setStatus("live"));
+  expect(recap.querySelector('[role="note"]')).toBeNull();
+  expect(recap.textContent).toContain("Hack week");
+  expect(recap.textContent).not.toMatch(/up to date/i);
+  expect(room.update).not.toHaveBeenCalled();
 });
 
 it("shows nothing for a drop shorter than the delay", async () => {

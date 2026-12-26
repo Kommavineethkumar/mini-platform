@@ -1,4 +1,5 @@
 // The Agent's saved settings (manifest `settings`), read the same way in the view and in the worker.
+import { compareOn } from "./compare";
 import { clampRuns } from "./control";
 import { THRESHOLDS } from "./run-health";
 import { crewConcurrency, crewOn } from "./crew";
@@ -28,9 +29,19 @@ export interface AgentSettings {
   tokenBudget: number;
   costBudgetUsd?: number;
   modelPrices?: unknown;
+  /** Summaries, the tidy of memory and look-ups run on a cheaper model (core/easy-steps.ts). Off only for an explicit false. */
+  easySteps: boolean;
+  /** A run whose checklist is getting done goes on past `maxSteps` by itself (off by default: it costs more). */
+  goOn: boolean;
+  /** A chat job that was cut off when Mini closed goes on by itself (core/after-restart.ts). */
+  afterRestart: boolean;
+  /** The model for those, `provider::model` or an id; "": Mini picks one. */
+  easyModel: string;
   memory: boolean;
   rememberTasks: boolean;
   suggestSkills: boolean;
+  /** Show things worth asking on an empty screen, among them what fits today (core/ideasNow.ts). */
+  suggestIdeas: boolean;
   autoCompact: boolean;
   /** Run health: notice a run that went wrong, keep Issues. Off only for an explicit false. */
   runHealth: boolean;
@@ -57,6 +68,8 @@ export interface AgentSettings {
   memoryConfig: MemoryConfig;
   /** What the composer starts in: act, plan first, or review. */
   interactionMode: InteractionMode;
+  /** Show a plan before a big job, in chats where the person did not choose (core/plan-first.ts). On by default. */
+  planFirst: boolean;
   /** The model a run switches to when its own keeps failing; empty: none. */
   fallbackModel: string;
   /** Labs: Stain (off by default). Text read from web pages keeps a mark, and a call that would send it says so. */
@@ -65,6 +78,8 @@ export interface AgentSettings {
   labsWakeLater: boolean;
   /** Labs: Live board (off by default). The Agent thinks on a Canvas board while it works (core/liveboard/). */
   labsLiveBoard: boolean;
+  /** Labs: Your page after a change (off by default). Under a run that changed files: the page being built, before and now (ui/pageafter/). */
+  labsPageAfter: boolean;
   /** When a task gets a board (with the lab on): automatic, always, or only when asked. */
   liveBoard: BoardMode;
   /** Labs: Replay (off by default). "Rewind to here" on a message takes the chat and the files back to it, with Undo. */
@@ -77,13 +92,15 @@ export interface AgentSettings {
   labsZoom: boolean;
   /** Labs: Crew (off by default). A parallel fan-out shows as a lead and its crew, with the time running at once saved. */
   labsCrew: boolean;
+  /** Labs: A helper's work, told in order (off by default). An opened sub-agent reads as a story, with its figures checked (see `ui/agents/HelperStory.tsx`). */
+  labsHelperStory: boolean;
   /** With Crew on: sub-agents of one fan-out that run at once (1 to 4). Absent with the lab off: the loop's own limit. */
   fanoutConcurrency?: number;
   /** Labs: The night crew (off by default). A board of tasks three read-only colleagues work through when you press Run the night. */
   labsNightCrew: boolean;
   /** Labs: Worktree setup file (off by default). A new worktree thread applies the repository's `.mini/worktree.json`. */
   labsWorktreeSeed: boolean;
-  /** Labs: Porthole (off by default). A card for the run: its plan, where it acts, and Stop (see `ui/porthole.ts`). */
+  /** Labs: Porthole (off by default). The live preview in the chat follows the run through every app (see `ui/Porthole.tsx`). */
   labsPorthole: boolean;
   /**
    * Labs: Notebook (off by default). Memory reads as a notebook with who said each line and where; lines whose words came
@@ -92,6 +109,10 @@ export interface AgentSettings {
   labsNotebook: boolean;
   /** Labs: generative UI (off by default). The agent may show a form, a choice or a short table in the chat (see `core/surface.ts`). */
   labsGenUi: boolean;
+  /** Labs: live drawing (off by default). What the agent shows is drawn while it is written. It turns `labsGenUi` on with it: there is nothing to draw without it. */
+  labsLiveUi: boolean;
+  /** Labs: Compare sources (off by default). Attached sources can be compared in a table whose quotes are checked (see `core/compare.ts`). */
+  labsCompare: boolean;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
@@ -101,6 +122,12 @@ function backgroundBudget(v: unknown): number {
   if (!Number.isFinite(n)) return THRESHOLDS.bgDailyBudgetUsd; // empty or unreadable: the default
   return Math.max(n, 0); // 0 or less: off
 }
+
+/** The backup model of a run: the bot's own, else the person's for every chat. */
+export const backupOptions = (own: string | undefined, setting: string | undefined): { fallbackModel?: string } => {
+  const model = own?.trim() || setting?.trim();
+  return model ? { fallbackModel: model } : {};
+};
 
 export function readSettings(raw: Record<string, unknown> | undefined | null): AgentSettings {
   const s = raw ?? {};
@@ -116,9 +143,14 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     tokenBudget: Number.isFinite(budget) ? Math.max(0, Math.floor(budget)) : DEFAULT_TOKEN_BUDGET,
     costBudgetUsd: Number.isFinite(num(s.costBudgetUsd)) && num(s.costBudgetUsd) >= 0 ? num(s.costBudgetUsd) : undefined,
     modelPrices: s.modelPrices,
+    easySteps: s.easySteps !== false,
+    goOn: s.goOn === true,
+    afterRestart: s.afterRestart !== false,
+    easyModel: typeof s.easyModel === "string" ? s.easyModel.trim() : "",
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,
     suggestSkills: s.suggestSkills !== false,
+    suggestIdeas: s.suggestIdeas !== false,
     autoCompact: s.autoCompact !== false,
     runHealth: s.runHealth !== false,
     failureAlerts: s.failureAlerts === true,
@@ -132,21 +164,30 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     followUpChoice: s.followUp === "steer" || s.followUp === "queue" ? s.followUp : "ask",
     memoryConfig: readMemoryConfig(s),
     interactionMode: INTERACTION_MODES.includes(s.defaultInteractionMode as InteractionMode) ? (s.defaultInteractionMode as InteractionMode) : "act",
+    planFirst: s.planFirst !== false,
     fallbackModel: typeof s.fallbackModel === "string" ? s.fallbackModel.trim() : "",
     labsStain: s.labsStain === true,
     labsWakeLater: s.labsWakeLater === true,
     labsLiveBoard: s.labsLiveBoard === true,
-    liveBoard: BOARD_MODES.includes(s.liveBoard as BoardMode) ? (s.liveBoard as BoardMode) : "auto",
+    labsPageAfter: s.labsPageAfter === true,
+    liveBoard: BOARD_MODES.includes(s.liveBoard as BoardMode) ? (s.liveBoard as BoardMode) : "ask",
     labsReplay: s.labsReplay === true,
     labsStream: streamOn(s),
     labsShades: s.labsShades === true,
     labsZoom: s.labsZoom === true,
     labsCrew: crewOn(s),
+    labsHelperStory: s.labsHelperStory === true,
     fanoutConcurrency: crewConcurrency(s),
     labsNightCrew: nightCrewOn(s),
     labsWorktreeSeed: worktreeSeedOn(s),
     labsPorthole: s.labsPorthole === true,
     labsNotebook: s.labsNotebook === true,
-    labsGenUi: s.labsGenUi === true,
+    labsGenUi: s.labsGenUi === true || s.labsLiveUi === true,
+    labsLiveUi: s.labsLiveUi === true,
+    labsCompare: compareOn(s),
   };
 }
+
+/** The easy-steps settings as a run takes them (`RunOptions.easySteps`). */
+export const easyOptions = (s: Pick<AgentSettings, "easySteps" | "easyModel">): { easySteps?: { model?: string } } =>
+  s.easySteps ? { easySteps: s.easyModel ? { model: s.easyModel } : {} } : {};

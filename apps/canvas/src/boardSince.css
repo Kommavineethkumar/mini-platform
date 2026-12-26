@@ -1,0 +1,15 @@
+/* Since you last looked (SinceLine.tsx): the line and the stepper, in the board's one notice place. */
+.canvas-app .board-since { max-width: min(560px, 100%); box-sizing: border-box; }
+/* The kit cuts a notice after two lines; here that would cut the way in. */
+.canvas-app .board-since .tt { overflow-wrap: anywhere; -webkit-line-clamp: 4; }
+/* One width for every place, so Next stays under the pointer. */
+.canvas-app .toast-wrap:has(> .board-since-steps) { width: min(460px, calc(100% - 24px)); }
+.canvas-app .board-since-steps { width: 100%; padding-inline-end: var(--sp-3); }
+.canvas-app .board-since-steps .tt { display: flex; flex-direction: column; min-width: 0; }
+.canvas-app .board-since-steps strong { font-weight: var(--fw-semibold); }
+.canvas-app .board-since-go { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+/* A narrow pane: the line goes the pane's width, so its words do not stand in a thin column. */
+@media (max-width: 560px) { .canvas-app .toast-wrap:has(> .board-since) { width: calc(100% - 24px); } .canvas-app .board-since { width: 100%; }
+  .canvas-app .board-since-steps { flex-wrap: wrap; row-gap: var(--sp-05); }
+  .canvas-app .board-since-steps .tt { flex: 1 0 100%; }
+  .canvas-app .board-since-go { margin-inline-end: auto; } }

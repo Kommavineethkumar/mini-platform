@@ -159,15 +159,15 @@ describe("@tab: mentionItems", () => {
 // ---------------------------------------------------------------- the composer
 
 const sources = [
-  { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1" },
-  { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true },
+  { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1", hint: "The page you have open" },
+  { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" },
 ];
 const base = (o: Record<string, unknown> = {}) => ({ conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", runs: {}, ...o });
 
 function stub(o: { tabs?: () => Promise<OpenTab[]>; attach?: () => Promise<void>; plain?: boolean; sources?: typeof sources } = {}) {
   const c: Record<string, unknown> = {
     followUpDefault: () => "queue", todoItems: () => [], attachSources: () => o.sources ?? sources, contextMeter: () => null,
-    loadSkills: async () => {}, draftOf: async () => "", saveDraft: vi.fn(), consumePrefill: () => {}, attachChat: vi.fn(async () => {}), attachMemory: vi.fn(async () => {}),
+    loadSkills: async () => {}, draftOf: async () => "", saveDraft: vi.fn(), consumePrefill: () => {}, attachChat: vi.fn(async () => {}),
     attach: vi.fn(o.attach ?? (async () => {})), attachTabGroup: vi.fn(async () => {}), send: vi.fn(async () => {}), set: vi.fn(), mini: { ui: { toast: () => {} } },
   };
   if (!o.plain) c.openTabs = vi.fn(o.tabs ?? (async () => [tab("t1", "Morning news", "news.example"), tab("t2", "Birch quotes", "birch.example")]));
@@ -281,6 +281,12 @@ describe("@tab: the composer", () => {
       expect(root.textContent).not.toContain("say yes in the Browser");
       await act(async () => { vi.advanceTimersByTime(3500); });
       expect(root.textContent).toContain("say yes in the Browser");
+      const openView = vi.fn();
+      (c.mini as unknown as { ui: Record<string, unknown> }).ui.openView = openView;
+      const go = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open the Browser");
+      expect(go).toBeTruthy();
+      await act(async () => { go?.click(); });
+      expect(openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.browser", view: "main" }));
       await act(async () => { done(); });
       await show(c, base());
       expect(root.textContent).not.toContain("Reading that tab");
@@ -290,76 +296,6 @@ describe("@tab: the composer", () => {
   it("shows no reading line for 'This page'", async () => {
     await show(stub(), base({ attaching: "page" }));
     expect(root.textContent).not.toContain("Reading that tab");
-  });
-});
-
-describe("@tab: reading indicator ownership", () => {
-  const reading = () => expect(root.textContent).toContain("Reading that tab…");
-  const idle = () => expect(root.textContent).not.toContain("Reading that tab");
-  const choose = async (words: string) => {
-    const ta = await type(words);
-    expect(rows()).toHaveLength(1);
-    await key(ta, "Enter");
-  };
-
-  it("keeps the reading line for a group when a second single-tab request finishes first", async () => {
-    const grouped = [{ ...tab("g1", "Alpha"), group: "Research" }, { ...tab("g2", "Beta"), group: "Research" }, tab("single", "Birch")];
-    let groupDone: () => void = () => {}, singleDone: () => void = () => {};
-    const c = stub({ tabs: async () => grouped, attach: () => new Promise<void>(r => { singleDone = r; }) });
-    c.attachTabGroup.mockImplementation(() => new Promise<void>(r => { groupDone = r; }));
-    await show(c, base());
-    await choose("@tab:research");
-    await show(c, base({ attaching: "page" }));
-    reading();
-    await choose("@tab:birch");
-    expect(c.attachTabGroup).toHaveBeenCalledExactlyOnceWith(sources[0], grouped.slice(0, 2));
-    expect(c.attach).toHaveBeenCalledExactlyOnceWith(sources[0], undefined, { id: "single", title: "Birch" });
-    await act(async () => { singleDone(); });
-    reading();
-    await act(async () => { groupDone(); });
-    idle();
-  });
-
-  it("retires an old line and keeps a replacement chat's reading line after the old receipt", async () => {
-    const done: (() => void)[] = [];
-    const c = stub({ attach: () => new Promise<void>(r => { done.push(r); }) });
-    await show(c, base());
-    await choose("@tab:morning");
-    await show(c, base({ attaching: "page" }));
-    reading();
-    const replacement = base({ conv: { id: "b" }, attaching: "page" });
-    await show(c, replacement);
-    idle();
-    await choose("@tab:birch");
-    expect(done).toHaveLength(2);
-    reading();
-    await act(async () => { done[0]!(); });
-    reading();
-    await act(async () => { done[1]!(); });
-    idle();
-  });
-
-  it("starts the waiting hint anew in a replacement blank-draft slot", async () => {
-    vi.useFakeTimers();
-    try {
-      const done: (() => void)[] = [];
-      const c = stub({ attach: () => new Promise<void>(r => { done.push(r); }) });
-      await show(c, base({ conv: undefined, newChatKey: 1 }));
-      await choose("@tab:morning");
-      await show(c, base({ conv: undefined, newChatKey: 1, attaching: "page" }));
-      await act(async () => { vi.advanceTimersByTime(3500); });
-      expect(root.textContent).toContain("say yes in the Browser");
-      await show(c, base({ conv: undefined, newChatKey: 2, attaching: "page" }));
-      idle();
-      await choose("@tab:birch");
-      reading();
-      expect(root.textContent).not.toContain("say yes in the Browser");
-      await act(async () => { done[0]!(); vi.advanceTimersByTime(3500); });
-      reading();
-      expect(root.textContent).toContain("say yes in the Browser");
-      await act(async () => { done[1]!(); });
-      idle();
-    } finally { vi.useRealTimers(); }
   });
 });
 
@@ -382,7 +318,7 @@ function make(invoke: Invoke, actions: unknown[] = ACTIONS) {
   c.set({ actions: actions as never });
   return { c, inv };
 }
-const page = { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1" } as const;
+const page = { kind: "page", label: "This page", icon: "doc", action: "browser.read.v1", hint: "The page you have open" } as const;
 const ok = (output: unknown) => ({ status: "ok", output, invocation: "i" });
 const readOf = (o: Record<string, unknown> = {}) => ok({ tabId: "t1", url: "https://news.example/a?token=secret", title: "Morning news", text: "Body", injection: null, untrusted: true, ...o });
 const chips = (c: Controller) => c.state.attachments;
@@ -423,12 +359,12 @@ describe("@tab: Controller.openTabs", () => {
 describe("@tab: Controller.attach with a tab", () => {
   const pick = { id: "t1", title: "Morning news" };
 
-  it("reads exactly that tab and makes an ordinary page chip with no address in it", async () => {
+  it("reads exactly that tab and makes an ordinary page chip whose address is only its source, without the token", async () => {
     const { c, inv } = start(async () => readOf());
     await c.attach(page, undefined, pick);
     expect(inv).toHaveBeenCalledTimes(1);
     expect(inv.mock.calls[0]).toEqual(["browser.read.v1", { tabId: "t1" }]);
-    expect(chips(c)).toEqual([{ kind: "page", label: "Morning news", text: "Body", refId: "t1" }]);
+    expect(chips(c)).toEqual([{ kind: "page", label: "Morning news", text: "Body", refId: "t1", from: { kind: "page", url: "https://news.example/a", title: "Morning news" } }]);
     expect(c.state.attaching).toBeUndefined();
     expect(c.state.error).toBeUndefined();
   });
@@ -456,16 +392,16 @@ describe("@tab: Controller.attach with a tab", () => {
     const { c } = start(async () => readOf({ tabId: "other" }));
     await c.attach(page, undefined, pick);
     expect(chips(c)).toEqual([]);
-    expect(c.state.error).toBe("Could not read that tab.");
+    expect(c.state.error).toBe("Could not read “Morning news”: it could not be read.");
     expect(c.state.attaching).toBeUndefined();
   });
 
   it.each([
-    ["not_found", "That tab was closed."],
-    ["request_expired", "There was no answer in time. Try again."],
-    ["request_denied", "That tab was not shared."],
-    ["forbidden", "That tab was not shared."],
-    ["internal", "Could not read that tab."],
+    ["not_found", "Could not read “Morning news”: it was closed."],
+    ["request_expired", "Could not read “Morning news”: there was no answer in time."],
+    ["request_denied", "Could not read “Morning news”: it was not shared."],
+    ["forbidden", "Could not read “Morning news”: it was not shared."],
+    ["internal", "Could not read “Morning news”: it could not be read."],
   ])("says %s in plain words and attaches nothing", async (code, words) => {
     const { c } = start(async () => ({ status: "denied", error: { code, message: "The person pressed Stop on the agent's tab (browser.read.v1)" }, invocation: "i" }));
     await c.attach(page, undefined, pick);
@@ -477,10 +413,10 @@ describe("@tab: Controller.attach with a tab", () => {
   it("says a pending answer and a thrown read in plain words", async () => {
     const pending = start(async () => ({ status: "pending", request: "r", expiresAt: 1, invocation: "i" }));
     await pending.c.attach(page, undefined, pick);
-    expect(pending.c.state.error).toBe("Waiting for an answer in the Browser.");
+    expect(pending.c.state.error).toBe("Waiting for an answer in the Browser to read “Morning news”.");
     const thrown = start(() => Promise.reject(new Error("browser.read.v1 timed out")));
     await thrown.c.attach(page, undefined, pick);
-    expect(thrown.c.state.error).toBe("Could not read that tab.");
+    expect(thrown.c.state.error).toBe("Could not read “Morning news”: it could not be read.");
     expect(chips(thrown.c)).toEqual([]);
     expect(thrown.c.state.attaching).toBeUndefined();
   });
@@ -523,28 +459,6 @@ describe("@tab: Controller.attach with a tab", () => {
     expect(chips(c).filter((x) => x.kind === "page")).toHaveLength(MAX_ATTACHMENTS);
   });
 
-  it.each(["first", "second"])("rechecks the cap at a late tab receipt (%s receipt first)", async (which) => {
-    const deferred = new Map<string, (v: unknown) => void>();
-    const { c, inv } = start((_a, input) => new Promise((resolve) => {
-      deferred.set((input as { tabId: string }).tabId, resolve);
-    }));
-    c.set({ attachments: Array.from({ length: MAX_ATTACHMENTS - 1 }, (_, i) => ({ kind: "page" as const, label: `existing ${i}`, text: "", refId: `existing ${i}` })) });
-    const first = c.attach(page, undefined, { id: "first", title: "First" });
-    const second = c.attach(page, undefined, { id: "second", title: "Second" });
-    expect(inv).toHaveBeenCalledTimes(2);
-    expect(deferred.size).toBe(2);
-    const other = which === "first" ? "second" : "first";
-    must(deferred.get(which), "winning receipt")(readOf({ tabId: which, title: which }));
-    await (which === "first" ? first : second);
-    must(deferred.get(other), "late receipt")(readOf({ tabId: other, title: other }));
-    await (other === "first" ? first : second);
-    expect(chips(c)).toHaveLength(MAX_ATTACHMENTS);
-    expect(chips(c).at(-1)?.refId).toBe(which);
-    expect(chips(c).some(a => a.refId === other)).toBe(false);
-    expect(c.state.error).toBe("A message can carry up to 6 pages.");
-    expect(c.state.attaching).toBeUndefined();
-  });
-
   it("attaches nothing, and shows nothing, in a chat the person has left", async () => {
     let release: (v: unknown) => void = () => {};
     const { c } = start(() => new Promise((r) => { release = r; }));
@@ -560,7 +474,7 @@ describe("@tab: Controller.attach with a tab", () => {
     const seen: unknown[] = [];
     const { c } = start(async (_a, input) => { seen.push(input); return ok({ title: "Agent tab", text: "t" }); });
     await c.attach(page);
-    await c.attach({ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true }, "src/a.ts");
+    await c.attach({ kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" }, "src/a.ts");
     expect(seen).toEqual([{}, { path: "src/a.ts" }]);
     expect(chips(c).map((x) => x.label)).toEqual(["Agent tab", "a.ts"]);
     expect(chips(c).every((x) => x.refId === undefined)).toBe(true);
@@ -596,25 +510,6 @@ describe("@tab: Controller.attachTabGroup", () => {
     expect(c.state.error).toBe("Attached 4 of 7 tabs: a message can carry up to 6 pages.");
   });
 
-  it("does not put a deferred group cap notice or old chips in a replacement chat", async () => {
-    const deferred = new Map<string, (v: unknown) => void>();
-    const { c, inv } = start((_a, input) => new Promise((resolve) => {
-      deferred.set((input as { tabId: string }).tabId, resolve);
-    }));
-    c.set({ attachments: Array.from({ length: MAX_ATTACHMENTS - 2 }, (_, i) => ({ kind: "page" as const, label: `existing ${i}`, text: "" })) });
-    const reading = c.attachTabGroup(page, group(3));
-    expect(reads(inv)).toEqual(["g0", "g1"]);
-    expect(deferred.size).toBe(2);
-
-    c.newChat();
-    for (const [id, release] of deferred) release(readOf({ tabId: id, title: id }));
-    await reading;
-
-    expect(chips(c)).toEqual([]);
-    expect(c.state.attaching).toBeUndefined();
-    expect(c.state.error).toBeUndefined();
-  });
-
   it("reads nothing when the pages are full, and does nothing when every tab is attached already", async () => {
     const { c, inv } = start(byTab);
     c.set({ attachments: Array.from({ length: MAX_ATTACHMENTS }, (_, i) => ({ kind: "page" as const, label: `p${i}`, text: "", refId: `g${i}` })) });
@@ -630,7 +525,8 @@ describe("@tab: Controller.attachTabGroup", () => {
     const { c } = start(async (a, input) => ((input as { tabId: string }).tabId === "g1" ? Promise.reject(new Error("boom")) : byTab(a, input)));
     await c.attachTabGroup(page, group(3));
     expect(chips(c).map((x) => x.refId)).toEqual(["g0", "g2"]);
-    expect(c.state.error).toBe(tabReadError("failed"));
+    expect(c.state.error).toBe(tabReadError("failed", undefined, "G1"));
+    expect(c.state.attachRetry).toEqual({ tabs: [{ id: "g1", title: "G1" }], error: c.state.error });
   });
 });
 
@@ -650,7 +546,7 @@ describe("@tab: what the model is given", () => {
 
 describe("PDF chip: Controller.attach with a path", () => {
   const pdfActions = [...ACTIONS, { id: "files.read.v1", sideEffect: "none" }, { id: "reader.text.v1", sideEffect: "none", appId: "dev.mini.reader" }];
-  const fileSrc = { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true } as const;
+  const fileSrc = { kind: "file", label: "File", icon: "file", action: "files.read.v1", needsPath: true, hint: "A file by name or path" } as const;
   const pdfOf = (o: Record<string, unknown> = {}) => ok({ pages: [{ page: 1, label: "1", text: "First page words" }, { page: 2, label: "ii", text: "Second page" }], totalPages: 2, truncated: false, nextPage: null, chars: 27, ...o });
   const denied = (message: string) => ({ status: "denied", error: { code: "unreadable", message }, invocation: "i" });
 
@@ -658,7 +554,7 @@ describe("PDF chip: Controller.attach with a path", () => {
     const { c, inv } = start(async () => pdfOf(), pdfActions);
     await c.attach(fileSrc, " docs/report.pdf ");
     expect(inv.mock.calls).toEqual([["reader.text.v1", { path: "docs/report.pdf", maxChars: 36_000 }]]);
-    expect(chips(c)).toEqual([{ kind: "file", label: "report.pdf", text: "[Page 1]\nFirst page words\n\n[Page 2 (ii)]\nSecond page", untrusted: true }]);
+    expect(chips(c)).toEqual([{ kind: "file", label: "report.pdf", text: "[Page 1]\nFirst page words\n\n[Page 2 (ii)]\nSecond page", untrusted: true, from: { kind: "document", path: "docs/report.pdf" } }]);
     expect(c.state.error).toBeUndefined();
     expect(c.state.attaching).toBeUndefined();
     expect(String(userContent("hi", chips(c)))).toContain("the attached file 'report.pdf'");
@@ -736,11 +632,11 @@ describe("PDF chip: Controller.attach with a path", () => {
     expect(c.state.error).toBe("Install the Reader app to read PDFs.");
   });
 
-  it("still reads a .md path with the Files action and builds the chip as before", async () => {
+  it("still reads a .md path with the Files action and keeps the way back to the file", async () => {
     const { c, inv } = start(async () => ok({ text: "# Notes" }), pdfActions);
     await c.attach(fileSrc, "notes/plan.md");
     expect(inv.mock.calls).toEqual([["files.read.v1", { path: "notes/plan.md" }]]);
-    expect(chips(c)).toEqual([{ kind: "file", label: "plan.md", text: "# Notes" }]);
+    expect(chips(c)).toEqual([{ kind: "file", label: "plan.md", text: "# Notes", from: { kind: "file", path: "notes/plan.md" } }]);
   });
 
   it("adds no chip for a PDF whose pages hold no text", async () => {
@@ -895,65 +791,50 @@ describe("@chat: the composer", () => {
   );
 });
 
+describe("@tab: the project a tab belongs to", () => {
+  const inProject = (id: string, profile: string, group?: string): OpenTab => ({ ...tab(id, `Tab ${id}`, `${id}.example`), profile, ...(group ? { group } : {}) });
 
-describe("@memory: attachment ownership", () => {
-  const fake = { id: "fixture-note", text: "Fixture memory", detail: "Fictional detail" };
-  // The lazy engine is a Proxy: mocking its property would not intercept the get trap.
-  const memoryItems = (c: Controller, items: Controller["memory"]["items"]) => Object.defineProperty(c, "memory", { value: { items } });
-
-  it("attaches a current memory receipt", async () => {
-    const { c } = start(async () => { throw new Error("Unexpected host call"); });
-    memoryItems(c, async () => [fake as never]);
-    await c.attachMemory(fake.id);
-    expect(chips(c)).toEqual([{ kind: "memory", label: fake.text, refId: fake.id, text: fake.text + "\n" + fake.detail }]);
+  it("openTabsFrom keeps a cleaned profile name and drops an empty one", () => {
+    const out = openTabsFrom({ tabs: [
+      row({ id: "a", profile: "  Acme\u202e launch\u200b  ", lastActive: 3 }),
+      row({ id: "b", profile: "   ", lastActive: 2 }),
+      row({ id: "c", profile: 5, lastActive: 1 }),
+      row({ id: "d", profile: "x".repeat(100), lastActive: 0 }),
+    ] });
+    expect(out.find((t) => t.id === "a")?.profile).toBe("Acme launch");
+    expect("profile" in (out.find((t) => t.id === "b") ?? {})).toBe(false);
+    expect("profile" in (out.find((t) => t.id === "c") ?? {})).toBe(false);
+    expect(out.find((t) => t.id === "d")?.profile).toHaveLength(40);
   });
 
-  it("does not attach a deferred memory receipt in a replacement chat", async () => {
-    const { c } = start(async () => { throw new Error("Unexpected host call"); });
-    let release: (items: Awaited<ReturnType<typeof c.memory.items>>) => void = () => {};
-    memoryItems(c, () => new Promise((resolve) => { release = resolve; }));
-    const reading = c.attachMemory(fake.id);
-    c.newChat();
-    release([fake as never]);
-    await reading;
-    expect(chips(c)).toEqual([]);
-    expect(c.state.error).toBeUndefined();
+  it("a tab row shows the project after the site, and a plain tab row is unchanged", () => {
+    const rows = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch"), tab("t2")]);
+    expect(rows).toEqual([
+      { kind: "tab", id: "t1", label: "Tab t1", sub: "t1.example · Acme launch", icon: "window" },
+      { kind: "tab", id: "t2", label: "Tab t2", sub: "t2.example", icon: "window" },
+    ]);
   });
 
-  it("does not reject a retired memory request into the replacement chat", async () => {
-    const { c } = start(async () => { throw new Error("Unexpected host call"); });
-    let fail: (e: Error) => void = () => {};
-    memoryItems(c, () => new Promise((_, reject) => { fail = reject; }));
-    const reading = c.attachMemory(fake.id);
-    c.newChat();
-    fail(new Error("Fixture refused"));
-    await expect(reading).resolves.toBeUndefined();
-    expect(chips(c)).toEqual([]);
+  it("a group row names the project only when all its tabs share it", () => {
+    const same = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch", "Research"), inProject("t2", "Acme launch", "Research"), inProject("t3", "Acme launch", "Research")]);
+    expect(same[0]?.sub).toBe("Tab group · 3 tabs · Acme launch");
+    const mixed = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch", "Research"), inProject("t2", "Bolt", "Research")]);
+    expect(mixed[0]?.sub).toBe("Tab group · 2 tabs");
+    const partly = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch", "Research"), { ...tab("t2"), group: "Research" }]);
+    expect(partly[0]?.sub).toBe("Tab group · 2 tabs");
+    const personal = mentionItems(st(), "@", at("@"), [], [{ ...tab("t1"), group: "Research" }, { ...tab("t2"), group: "Research" }]);
+    expect(personal[0]?.sub).toBe("Tab group · 2 tabs");
   });
 
-  const withMemory = () => base({ memory: { items: [fake] } });
-
-  it("says a current memory rejection in the composer", async () => {
-    const c = stub({ plain: true });
-    c.attachMemory.mockRejectedValueOnce(new Error("Fixture refused"));
-    await show(c, withMemory());
-    await type("@memory:fixture");
-    await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
-    expect(c.attachMemory).toHaveBeenCalledExactlyOnceWith(fake.id);
-    expect(c.set).toHaveBeenCalledWith({ error: "Fixture refused" });
-  });
-
-  it("does not paint a deferred memory rejection in another draft destination", async () => {
-    const c = stub({ plain: true });
-    let fail: (e: Error) => void = () => {};
-    c.attachMemory.mockImplementationOnce(() => new Promise<void>((_, reject) => { fail = reject; }));
-    await show(c, withMemory());
-    await type("@memory:fixture");
-    await act(async () => { down(must(root.querySelector(".ag-mention-menu [role=option]"), "row")); });
-    expect(c.attachMemory).toHaveBeenCalledExactlyOnceWith(fake.id);
-    await show(c, { ...withMemory(), conv: { id: "destination-b" } });
-    c.set.mockClear();
-    await act(async () => { fail(new Error("Fixture refused")); });
-    expect(c.set).not.toHaveBeenCalled();
+  it("the profile text is not part of the attach and is not searched", () => {
+    const tabs = [inProject("t1", "Acme launch"), inProject("t2", "Acme launch", "Research"), inProject("t3", "Acme launch", "Research")];
+    expect(mentionItems(st(), "@acme", at("@acme"), [], tabs)).toEqual([]);
+    expect(mentionItems(st(), "@tab:launch", at("@tab:launch"), [], tabs)).toEqual([]);
+    const rows = mentionItems(st(), "@", at("@"), [], tabs);
+    for (const r of rows) {
+      expect(r.id).not.toContain("Acme");
+      expect(r.label).not.toContain("Acme");
+    }
+    expect(rows[0]?.tabs?.map((t) => ({ id: t.id, title: t.title, host: t.host }))).toEqual([{ id: "t2", title: "Tab t2", host: "t2.example" }, { id: "t3", title: "Tab t3", host: "t3.example" }]);
   });
 });

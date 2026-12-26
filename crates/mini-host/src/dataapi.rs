@@ -91,7 +91,7 @@ async fn unlock(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResul
         // on purpose; the prompt is shown here, so a page cannot skip it.
         dp_blocking(move || {
             if !st.protection.locked_by_user_with_os_slot() {
-                return Err(MiniError::new(ErrorCode::Conflict, "Touch ID can open Mini only after you locked it and while its key is in the keychain.").with_detail(json!({ "reason": "touch_id_unavailable" })));
+                return Err(MiniError::new(ErrorCode::Conflict, format!("{} can open Mini only after you locked it and while this computer keeps its key.", crate::biometric::name_first())).with_detail(json!({ "reason": "touch_id_unavailable" })));
             }
             let gate = crate::biometric::installed();
             crate::biometric::require_with(gate.as_deref(), crate::biometric::enabled(&st.store), "unlock your data")?;
@@ -214,7 +214,7 @@ async fn touch_id_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> Ap
         if on != was {
             let gate = crate::biometric::installed();
             // `require_with(.., true, ..)`: the setting is not on yet when turning it on, and turning it off must ask too.
-            match crate::biometric::require_with(gate.as_deref(), true, if on { "turn Touch ID on" } else { "turn Touch ID off" }) {
+            match crate::biometric::require_with(gate.as_deref(), true, &format!("{} asking for {}", if on { "start" } else { "stop" }, crate::biometric::NAME)) {
                 Ok(()) => {}
                 // Turning it off when this computer cannot ask any more (restored settings, no fingerprints left):
                 // there is nothing left to protect, and the person must not be stuck with a setting they cannot clear.
@@ -226,7 +226,7 @@ async fn touch_id_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> Ap
         Ok(json!({}))
     })
     .await?;
-    s.log(&Actor::User, None, "dataProtection.touchId", None, if on { "Touch ID turned on" } else { "Touch ID turned off" }.to_string(), "ok", json!({ "enabled": on }), None, None);
+    s.log(&Actor::User, None, "dataProtection.touchId", None, format!("Asking for {} turned {}", crate::biometric::NAME, if on { "on" } else { "off" }), "ok", json!({ "enabled": on }), None, None);
     s.emit(Event::new("dataProtection.changed", json!({ "touchId": on })));
     Ok(Json(s.protection.status(&s.store)))
 }
@@ -256,14 +256,14 @@ pub fn sealed_description() -> Value {
             { "id": "memory", "label": "Agent memory", "where": "app storage (Agent)" },
             { "id": "terminal", "label": "Terminal snapshots and saved scrollback", "where": "app storage (Terminal)" },
             { "id": "voice", "label": "Voice transcripts", "where": "app storage (Voice)" },
-            { "id": "apps", "label": "Everything else apps save with storage.kv", "where": "app storage" },
+            { "id": "apps", "label": "Notes, tasks and everything else your apps keep", "where": "app storage" },
             { "id": "history", "label": "Browsing history (address, title)", "where": "browsing history" },
             { "id": "activity", "label": "Activity and request details (text, inputs)", "where": "activity log, requests" }
         ],
         "visible": [
             "Settings, installed apps, permissions, rules and layouts",
             "Names of stored items (keys), their sizes and times, who did what and when (actor, kind, result)",
-            "Notes (plain Markdown files by design) and files you save",
+            "Files you save, the pictures and PDFs in notes among them",
             "Website data kept by the web engine (cookies, cache): clear it in the Browser"
         ],
         "notProtected": ["Malware running as you while Mini is unlocked", "Swap, hibernation and crash files: use disk encryption"]
@@ -364,6 +364,20 @@ fn history_profile(v: Option<&Value>) -> Result<Option<String>, ApiError> {
     }
 }
 
+/// The workspace a visit was made in, as the Browser says it: the id its storage goes by. Absent or `null` is not said.
+fn history_workspace(v: Option<&Value>) -> Result<Option<String>, ApiError> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if !s.is_empty() && s.len() <= 200 && !s.chars().any(char::is_control) => Ok(Some(s.clone())),
+        Some(_) => Err(err(ErrorCode::InvalidInput, "workspace must be a workspace id.")),
+    }
+}
+
+/// Which workspace a visit was in is for the person's own History page: the shell and the Browser, never an agent.
+fn sees_history_workspace(c: &Caller) -> bool {
+    (c.is_shell() || c.app_id.as_deref() == Some(BROWSER_APP)) && !matches!(c.actor, Actor::Agent { .. })
+}
+
 async fn history_record(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
     history_caller(&c)?;
     if b["private"].as_bool() == Some(true) || b["actor"]["kind"] == "private" {
@@ -380,6 +394,8 @@ async fn history_record(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> 
         // A person's visit in a project profile says so (`profile: "project-<key>"`); agent visits are the agent store's.
         _ => HistoryActor { kind: "person".into(), run: None, app: None, profile: history_profile(b.get("profile"))? },
     };
+    // Only the Browser and the shell know where a visit was. What an agent says of it is not kept.
+    let workspace = if sees_history_workspace(&c) { history_workspace(b.get("workspace"))? } else { None };
     let run_name = match (actor.kind == "agent", actor.run.clone(), b["actor"]["runName"].as_str().or(b["runName"].as_str())) {
         (true, Some(run), Some(name)) => Some((run, name.to_string())),
         _ => None,
@@ -402,6 +418,7 @@ async fn history_record(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> 
         title: b["title"].as_str().unwrap_or("").chars().take(300).collect(),
         visited_at: b["visitedAt"].as_i64().unwrap_or_else(now_ms),
         actor,
+        workspace,
     };
     let st = s.clone();
     // Awaited: the row exists before the reply.
@@ -434,6 +451,7 @@ async fn history_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
         before: q.get("before").and_then(|v| v.parse().ok()),
         limit: q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50),
     };
+    let places = sees_history_workspace(&c);
     // The keyset query decrypts every row and each new run name is a kv read: SQLite plus
     // crypto, so it runs on the blocking pool rather than stalling the async worker (W10 #3).
     let out = dp_blocking(move || {
@@ -441,7 +459,10 @@ async fn history_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
         // Agent visits carry the run's name (`actor.runName`) when the Browser told the host one.
         let mut names: HashMap<String, Option<String>> = HashMap::new();
         let mut out = Vec::with_capacity(entries.len());
-        for e in entries {
+        for mut e in entries {
+            if !places {
+                e.workspace = None;
+            }
             let run = e.actor.run.clone();
             let mut v = serde_json::to_value(&e).map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))?;
             if let Some(run) = run {
@@ -460,6 +481,16 @@ async fn history_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
 
 async fn history_delete(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     history_caller(&c)?;
+    // One workspace's visits, from `since` on when it is given. An older Mini has no such delete and refuses it, so the Browser can
+    // never delete more than it said.
+    if let Some(ws) = q.get("workspace") {
+        if !sees_history_workspace(&c) {
+            return Err(forbidden("Only the shell and the Browser can delete a workspace's history."));
+        }
+        let ws = history_workspace(Some(&json!(ws)))?.ok_or_else(|| err(ErrorCode::InvalidInput, "workspace must be a workspace id."))?;
+        let since = q.get("since").map(|v| v.parse::<i64>()).transpose().map_err(|_| err(ErrorCode::InvalidInput, "since must be a time in milliseconds."))?;
+        return Ok(Json(retention::clear_history_workspace(&s, &ws, since)?));
+    }
     let n = if let Some(id) = q.get("id") {
         retention::delete_history_visit(&s, id)?
     } else if let Some(p) = q.get("profile") {
@@ -471,7 +502,7 @@ async fn history_delete(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
     } else if q.get("actor").map(String::as_str) == Some("agent") {
         return Ok(Json(retention::clear_history(&s, None, true, None)?));
     } else {
-        return Err(err(ErrorCode::InvalidInput, "Say what to delete: id, run, profile or actor=agent. To clear everything use Delete Browsing Data."));
+        return Err(err(ErrorCode::InvalidInput, "Say what to delete: id, run, profile, workspace or actor=agent. To clear everything use Delete Browsing Data."));
     };
     Ok(Json(json!({ "cleared": n })))
 }
@@ -532,14 +563,15 @@ pub(crate) async fn release_gate(
     use axum::response::IntoResponse;
     let via = match c.kind {
         TokenKind::Shell => None,
-        TokenKind::Cli => Some("cli"),
-        TokenKind::External if allow_mcp => Some("mcp"),
-        TokenKind::External => return Err(forbidden("External agents cannot do this. Use the Mini window or the command line.")),
+        TokenKind::Cli if c.is_user() => Some("cli"),
+        // `mini call --as-agent` speaks for an external agent, so it gets what one would get.
+        TokenKind::Cli | TokenKind::External if allow_mcp => Some("mcp"),
+        TokenKind::Cli | TokenKind::External => return Err(forbidden("External agents cannot do this. Use the Mini window or the command line.")),
         _ => return Err(forbidden("Apps cannot do this with the person's data.")),
     };
     if let Some(v) = via {
         if crate::release::mode(s, v) == "deny" {
-            return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Mini does not hand your private content to this channel (Settings, Privacy and data).").with_detail(json!({ "via": v }))));
+            return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Mini does not hand your private content to this channel (Settings › Privacy and security › Privacy and data).").with_detail(json!({ "via": v }))));
         }
         let wait = b["waitMs"].as_u64().unwrap_or(10 * 60 * 1000);
         let hash = crate::dispatch::input_hash(&bind);
@@ -571,16 +603,21 @@ async fn export(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResul
         Gate::Pass(v) => v,
     };
     let st = s.clone();
-    let doc = dp_blocking(move || build_export(&st)).await?;
+    // What an agent takes out does not say in which workspace a page was visited.
+    let places = via != Some("mcp");
+    let doc = dp_blocking(move || build_export(&st, places)).await?;
     s.log(&c.actor, None, "data.export", Some("data.export"), "Exported the person's data", "ok", json!({ "via": via }), None, None);
     Ok(Json(doc).into_response())
 }
 
-fn build_export(s: &S) -> Result<Value, MiniError> {
-    let kv: Vec<Value> = s.store.kv_dump()?.into_iter().map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
+pub(crate) fn build_export(s: &S, places: bool) -> Result<Value, MiniError> {
+    let kv: Vec<Value> = s.store.kv_dump()?.into_iter().filter(|(ns, ..)| ns != mini_store::UNDO_NS && ns != crate::autobackup::NS).map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
     let activity = s.store.activity_query(&mini_store::ActivityQuery { limit: 1000, ..Default::default() })?;
     let requests = s.store.request_list(None, 1000)?;
-    let history = s.store.history_query(&HistoryQuery { limit: 1000, ..Default::default() })?;
+    let mut history = s.store.history_query(&HistoryQuery { limit: 1000, ..Default::default() })?;
+    if !places {
+        history.iter_mut().for_each(|e| e.workspace = None);
+    }
     Ok(json!({
         "format": "mini-export.v1",
         "exportedAt": now_ms(),

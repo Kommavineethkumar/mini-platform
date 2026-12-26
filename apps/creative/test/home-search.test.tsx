@@ -91,7 +91,8 @@ it("filters rows by title as the person types, keeping On now, Coming up and Ear
   // "Session 1" and "Session 10" to "Session 19": eleven rows, shown in full past the cap of eight.
   expect(titles("Earlier")).toHaveLength(11);
   expect(button("Show 3 more")).toBeUndefined();
-  expect(root.querySelector('search [aria-live]')?.textContent).toBe("11 sessions match");
+  expect(root.querySelector('search [aria-live]')?.textContent).toBe("11 of 22 sessions match");
+  expect(root.querySelector("search .search-count")).not.toBeNull();
 });
 
 it("keeps the cap while a search still leaves a long list", async () => {
@@ -129,11 +130,7 @@ it("goes to the search on / when nothing else is being typed in", async () => {
   (document.activeElement as HTMLElement | null)?.blur?.();
   await key("/");
   expect(document.activeElement).toBe(search());
-  const choice = root.querySelector<HTMLInputElement>('input[type="radio"]:checked') as HTMLInputElement;
-  choice.focus();
-  await key("/", choice);
-  expect(document.activeElement).toBe(search());
-  const title = root.querySelector<HTMLInputElement>('form.new input:not([type="radio"])') as HTMLInputElement;
+  const title = root.querySelector<HTMLInputElement>('form.new input') as HTMLInputElement;
   title.focus();
   await key("/", title);
   expect(document.activeElement).toBe(title);
@@ -154,4 +151,175 @@ it("plays the arrival only for rows new to the list, not for rows a search bring
   await show([row("fresh", "Fresh idea", { at: clock }), ...rows]);
   const arrived = [...root.querySelectorAll(".session-row.arrive .t")].map((t) => t.textContent);
   expect(arrived).toEqual(["Fresh idea"]);
+});
+
+it("shows a / key hint in the empty search, and each section's count beside its name", async () => {
+  await show(many());
+  expect(root.querySelector("search .search-key")?.textContent).toBe("/");
+  expect(root.querySelector('section[aria-label="Earlier"] .section-count')?.textContent).toBe("20");
+  await type("session 1");
+  expect(root.querySelector("search .search-key")).toBeNull();
+  expect(root.querySelector('section[aria-label="Earlier"] .section-count')?.textContent).toBe("11");
+});
+
+it("narrows the list to one kind with the chips beside the search, and All brings every kind back", async () => {
+  await show(many());
+  const chip = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(".filter-chip")].find((b) => b.textContent?.startsWith(name));
+  expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
+  expect(chip("All")?.querySelector(".n")?.textContent).toBe("22");
+  await act(() => chip("Review")?.click());
+  expect(chip("Review")?.getAttribute("aria-pressed")).toBe("true");
+  expect(titles("Coming up")).toEqual(["Design review"]);
+  expect(root.querySelector('section[aria-label="Earlier"]')).toBeNull();
+  await act(() => chip("All")?.click());
+  expect(titles("Earlier")).toHaveLength(8);
+});
+
+it("clears the words with Escape first, then the kind chip", async () => {
+  await show(many());
+  const chip = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(".filter-chip")].find((b) => b.textContent?.startsWith(name));
+  await act(() => chip("Review")?.click());
+  await type("design");
+  await key("Escape", search() as HTMLInputElement);
+  expect(search()?.value).toBe("");
+  expect(chip("Review")?.getAttribute("aria-pressed")).toBe("true");
+  await key("Escape", search() as HTMLInputElement);
+  expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
+});
+
+it.each(["isComposing", "IME keyCode", "already handled"] as const)("does not clear the query or kind on an Escape owned by %s", async mode => {
+  await show(many());
+  const chip = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(".filter-chip")].find((b) => b.textContent?.startsWith(name));
+  await act(() => chip("Review")?.click());
+  await type("design");
+  const input = search();
+  if (!input) throw new Error("Missing session search");
+  input.focus();
+  const ownedEscape = () => {
+    const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: mode === "isComposing" });
+    if (mode === "IME keyCode") Object.defineProperty(e, "keyCode", { value: 229 });
+    if (mode === "already handled") e.preventDefault();
+    return e;
+  };
+  const handled = ownedEscape();
+  await act(() => { input.dispatchEvent(handled); });
+  expect(handled.defaultPrevented).toBe(mode === "already handled");
+  expect(input.value).toBe("design");
+  expect(chip("Review")?.getAttribute("aria-pressed")).toBe("true");
+  expect(titles("Coming up")).toEqual(["Design review"]);
+  expect(document.activeElement).toBe(input);
+  await key("Escape", input);
+  expect(input.value).toBe("");
+  await act(() => { input.dispatchEvent(ownedEscape()); });
+  expect(chip("Review")?.getAttribute("aria-pressed")).toBe("true");
+  await key("Escape", input);
+  expect(chip("All")?.getAttribute("aria-pressed")).toBe("true");
+});
+
+it.each(["owned activation", "newly edited search", "search owns focus", "parked pane"] as const)("focuses only the owned newly revealed session (%s)", async mode => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await show(many(20));
+    const control = button("Show 12 more");
+    const searchField = search();
+    if (!control || !searchField) throw new Error("Missing reveal button or search field");
+    const expected = () => root.querySelector('[data-session="s11"] .session-open');
+    expect(expected()).toBeNull();
+    if (mode === "search owns focus") searchField.focus();
+    else control.focus();
+    if (mode === "parked pane") vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    await act(() => control.click());
+    expect(titles("Earlier")).toHaveLength(20);
+    if (mode === "owned activation") expect(document.activeElement).toBe(expected());
+    if (mode === "newly edited search") {
+      searchField.focus();
+      await type("session 1");
+      expect(titles("Earlier")).toHaveLength(11);
+    }
+    await act(() => { vi.advanceTimersByTime(1); });
+    if (mode === "newly edited search" || mode === "search owns focus") expect(document.activeElement).toBe(searchField);
+    if (mode === "parked pane") expect(document.activeElement).toBe(document.body);
+    if (mode === "owned activation") expect(document.activeElement).toBe(expected());
+    if (mode === "newly edited search") expect(searchField.value).toBe("session 1");
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.remove).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
+
+it.each(["all", "escape"])("keeps an active kind clearable as teammates shorten the list (%s)", async clear => {
+  const rows = many(SEARCH_FROM - 1);
+  await show(rows);
+  const review = root.querySelector<HTMLButtonElement>('.filter-chip[data-kind="review"]');
+  if (!review) throw new Error("Missing Review filter");
+  review.focus();
+  await act(() => review.click());
+  expect(review.getAttribute("aria-pressed")).toBe("true");
+  expect(titles("Coming up")).toEqual(["Design review"]);
+  const short = rows.slice(0, -1);
+  await show(short);
+  expect(short).toHaveLength(SEARCH_FROM);
+  expect(root.querySelector('.filter-chip[data-kind="review"]')).toBe(review);
+  expect(document.activeElement).toBe(review);
+  expect(root.querySelector("search [aria-live]")?.textContent).toBe("1 of 8 sessions match");
+  expect(root.querySelector('section[aria-label="Earlier"]')).toBeNull();
+
+  if (clear === "escape") await key("Escape", review);
+  else {
+    const all = root.querySelector<HTMLButtonElement>('.filter-chip:not([data-kind])');
+    if (!all) throw new Error("Missing All filter");
+    all.focus();
+    await act(() => all.click());
+  }
+  expect(search()).toBeNull();
+  expect(titles("On now")).toEqual(["Design standup"]);
+  expect(titles("Coming up")).toEqual(["Design review"]);
+  expect(titles("Earlier")).toHaveLength(SEARCH_FROM - 2);
+  expect(document.activeElement).toBe(root.querySelector('[data-session="live"] .session-open'));
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.remove).not.toHaveBeenCalled();
+});
+
+describe("the Unfinished chip", () => {
+  const chip = () => [...root.querySelectorAll<HTMLButtonElement>(".filter-chip")].find((b) => b.textContent?.startsWith("Unfinished"));
+  const showLeft = (rows: Entry<SessionInfo>[], unfinished: string[], readOnly = false) => act(() => render(<Home room={room} onOpen={() => {}} now={NOW} error={null} unfinished={new Set(unfinished)}
+    state={{ entries: rows, peers: [], status: "ready", readOnly } as unknown as CollabRoomState<SessionInfo, unknown>} />, root));
+
+  it("shows only the sessions with a card not finished, with the search and the kind", async () => {
+    await showLeft(many(), ["s03", "soon", "gone"]);
+    expect(chip()?.textContent).toBe("Unfinished2");
+    expect(chip()?.getAttribute("aria-pressed")).toBe("false");
+    await act(() => { chip()?.click(); });
+    expect([titles("Coming up"), titles("Earlier")]).toEqual([["Design review"], ["Session 3"]]);
+    expect(root.querySelector("search [aria-live]")?.textContent).toBe("2 of 22 sessions match");
+    await type("session");
+    expect(titles("Earlier")).toEqual(["Session 3"]);
+    expect(root.querySelector('section[aria-label="Coming up"]')).toBeNull();
+    // Escape clears the words first, then the chip.
+    await key("Escape", search() ?? undefined);
+    expect(chip()?.getAttribute("aria-pressed")).toBe("true");
+    await key("Escape", search() ?? undefined);
+    expect(chip()?.getAttribute("aria-pressed")).toBe("false");
+    expect(titles("On now")).toEqual(["Design standup"]);
+  });
+
+  it("stays while it is chosen and says plainly when the last one is finished", async () => {
+    await showLeft(many(), ["s03"]);
+    await act(() => { chip()?.click(); });
+    await showLeft(many(), []);
+    expect(root.querySelector(".no-match")?.textContent).toContain("No session here has a card you had not finished.");
+    await act(() => { button("Show all sessions")?.click(); });
+    expect(chip()).toBeUndefined();
+    expect(titles("Earlier")).toHaveLength(8);
+  });
+
+  it("is not there with nothing unfinished, on a short list, or for someone who can only look; one kind alone needs no chip of its own", async () => {
+    await showLeft(many(), []);
+    expect(chip()).toBeUndefined();
+    await showLeft(many(3), ["s01"]);
+    expect(chip()).toBeUndefined();
+    await showLeft(many(), ["s01"], true);
+    expect(chip()).toBeUndefined();
+    await showLeft(many().filter((r) => r.value.kind === "meeting"), ["s01"]);
+    expect([...root.querySelectorAll(".filter-chip")].map((b) => b.textContent)).toEqual(["All21", "Unfinished1"]);
+  });
 });

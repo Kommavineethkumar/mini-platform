@@ -226,5 +226,5 @@ export function undoBatches(moved: readonly TidyMoved[], listed: unknown): { ids
 
 /** "Tidied 7 tabs into 3 stacks". */
 export function tidiedWords(tabs: number, stacks: number): string {
-  return `Tidied ${tabs} ${tabs === 1 ? "tab" : "tabs"} into ${stacks} ${stacks === 1 ? "stack" : "stacks"}`;
+  return `Tidied ${tabs} ${tabs === 1 ? "tab" : "tabs"} into ${stacks} ${stacks === 1 ? "group" : "groups"}`;
 }

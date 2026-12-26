@@ -386,8 +386,11 @@ impl Manifest {
                 out.push(line);
             }
         }
+        if b.needs(self).iter().any(|c| c == "actions.invoke") {
+            out.push("May read from other apps while it works in the background, with the actions you allowed it.".to_string());
+        }
         if !(first_party && b.auto_start != Some(false)) {
-            out.push("Does nothing until you turn it on in Settings, Running.".to_string());
+            out.push("Does nothing until you turn it on in Settings › Advanced › Background tasks.".to_string());
         }
         out
     }

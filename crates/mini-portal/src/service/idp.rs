@@ -94,26 +94,26 @@ fn key(kind: &str, org_id: &str) -> String {
     format!("idp.{kind}.{org_id}")
 }
 
-fn load<T: serde::de::DeserializeOwned>(tx: &mut dyn Tx, kind: &str, org_id: &str) -> MiniResult<Vec<T>> {
+fn load<T: serde::de::DeserializeOwned>(tx: &mut Tx<'_>, kind: &str, org_id: &str) -> MiniResult<Vec<T>> {
     Ok(match tx.portal_setting(&key(kind, org_id))? {
         Some(s) => serde_json::from_str(&s).map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))?,
         None => Vec::new(),
     })
 }
 
-fn save<T: Serialize>(tx: &mut dyn Tx, kind: &str, org_id: &str, v: &[T]) -> MiniResult<()> {
+fn save<T: Serialize>(tx: &mut Tx<'_>, kind: &str, org_id: &str, v: &[T]) -> MiniResult<()> {
     let s = serde_json::to_string(v).map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))?;
     tx.put_portal_setting(&key(kind, org_id), &s)
 }
 
-pub fn get_mappings(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn get_mappings(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     Ok(json!({"mappings": load::<Mapping>(tx, "mappings", &org.id)?}))
 }
 
 /// `PUT …/idp/mappings {mappings: [{group, workspaceId, role}]}`: replaces the whole list.
-pub fn put_mappings(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn put_mappings(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let mappings: Vec<Mapping> = serde_json::from_value(body.get("mappings").cloned().unwrap_or(Value::Null))
@@ -128,7 +128,7 @@ pub fn put_mappings(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) ->
         WsRole::parse(&m.role)?;
         let in_org = tx.workspace_by_id(&m.workspace_id)?.is_some_and(|w| w.org_id == org.id);
         if !in_org {
-            return Err(MiniError::invalid(format!("{} is not a workspace of this organization.", m.workspace_id)));
+            return Err(MiniError::invalid(format!("{} is not a workspace of this organisation.", m.workspace_id)));
         }
         if !seen.insert((group.clone(), m.workspace_id.clone())) {
             return Err(MiniError::invalid(format!("{group} is mapped to that workspace twice.")));
@@ -141,7 +141,7 @@ pub fn put_mappings(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) ->
 }
 
 /// Who has access because of which group, and why.
-pub fn grants(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn grants(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
     let mappings: Vec<Mapping> = load(tx, "mappings", &org.id)?;
@@ -214,7 +214,7 @@ fn parse_groups(body: &Value) -> MiniResult<Option<Groups>> {
 }
 
 /// Reads only. Works out what the snapshot would change.
-fn plan(tx: &mut dyn Tx, org: &Org, groups: &BTreeMap<String, Vec<String>>) -> MiniResult<Plan> {
+fn plan(tx: &mut Tx<'_>, org: &Org, groups: &BTreeMap<String, Vec<String>>) -> MiniResult<Plan> {
     let mappings: Vec<Mapping> = load(tx, "mappings", &org.id)?;
     let managed: BTreeSet<Grant> = load::<Grant>(tx, "managed", &org.id)?.into_iter().collect();
     let mut p = Plan { next_grants: managed.clone(), ..Plan::default() };
@@ -317,7 +317,7 @@ fn plan(tx: &mut dyn Tx, org: &Org, groups: &BTreeMap<String, Vec<String>>) -> M
         if matches!(om.role, OrgRole::Owner | OrgRole::Admin) {
             p.protected_notes.push(json!({
                 "userId": uid, "email": find_user(tx, &uid)?.email,
-                "reason": format!("Kept in the organization because they are an org {}. Their access from the group is removed, but a provider change never removes someone who can run the organization.", if om.role == OrgRole::Owner { "owner" } else { "admin" }),
+                "reason": format!("Kept in the organisation because they are an org {}. Their access from the group is removed, but a provider change never removes someone who can run the organisation.", if om.role == OrgRole::Owner { "owner" } else { "admin" }),
             }));
             p.protected.push(uid);
             continue;
@@ -341,7 +341,7 @@ fn plan(tx: &mut dyn Tx, org: &Org, groups: &BTreeMap<String, Vec<String>>) -> M
         .filter(|(m, _)| !p.removals.contains(&m.user_id))
         .count();
     if survivors == 0 {
-        return Err(conflict("This reconcile would leave the organization without an owner or admin, so nothing was changed."));
+        return Err(conflict("This reconcile would leave the organisation without an owner or admin, so nothing was changed."));
     }
     Ok(p)
 }
@@ -366,12 +366,12 @@ fn removal_effects(any: bool) -> Value {
         return Value::Null;
     }
     json!({
-        "revokes": "Workspace access the group gave. A person with no other access also loses organization membership, sign-in tokens and devices (the same final step as offboarding and access reviews).",
+        "revokes": "Workspace access the group gave. A person with no other access also loses organisation membership, sign-in tokens and devices (the same final step as offboarding and access reviews).",
         "keeps": "Everything the person wrote or created: tasks, comments, messages and audit history keep their author.",
     })
 }
 
-fn snapshot(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> MiniResult<(Org, Option<Groups>)> {
+fn snapshot(tx: &mut Tx<'_>, user: &User, org_key: &str, body: &Value) -> MiniResult<(Org, Option<Groups>)> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
     let groups = parse_groups(body)?;
@@ -391,7 +391,7 @@ fn review_binding(org: &Org, user: &User, groups: &Groups, p: &Plan) -> String {
 }
 
 /// `POST …/idp/preview {groups}`: what a reconcile would do. Writes nothing.
-pub fn preview(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn preview(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let (org, groups) = snapshot(tx, user, org_key, &body)?;
     let Some(groups) = groups else {
         return Ok(outage());
@@ -405,12 +405,12 @@ pub fn preview(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> Mini
 }
 
 /// `POST …/idp/apply {eventId, groups}`: reconciles workspace access to the snapshot.
-pub fn apply(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn apply(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     apply_snapshot(tx, user, org_key, &body, ApplyMode::Provider)
 }
 
 /// Interactive apply has a distinct route; an older Portal cannot silently ignore a review binding.
-pub fn apply_reviewed(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn apply_reviewed(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     apply_snapshot(tx, user, org_key, &body, ApplyMode::Reviewed)
 }
 
@@ -425,7 +425,7 @@ fn changed_review() -> MiniError {
         .with_detail(json!({"reason":"idp_review_changed"}))
 }
 
-pub fn prepare_reviewed(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn prepare_reviewed(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let (org, groups) = snapshot(tx, user, org_key, &body)?;
     let groups = groups.ok_or_else(|| MiniError::invalid("Group data is missing. Get a current snapshot before preparing."))?;
     let binding = exact_review_binding(&body)?;
@@ -464,11 +464,11 @@ pub fn prepare_reviewed(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value
     Ok(result)
 }
 
-pub fn commit_reviewed(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn commit_reviewed(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     apply_snapshot(tx, user, org_key, &body, ApplyMode::Prepared)
 }
 
-fn recorded_apply(tx: &mut dyn Tx, actor: &str, org: &str, event_id: &str) -> MiniResult<Option<ReviewedApplyReceipt>> {
+fn recorded_apply(tx: &mut Tx<'_>, actor: &str, org: &str, event_id: &str) -> MiniResult<Option<ReviewedApplyReceipt>> {
     let events: Vec<String> = load(tx, "events", org)?;
     if !events.iter().any(|id| id == event_id) {
         return Ok(None);
@@ -486,14 +486,14 @@ fn find_preparation(actor: &str, event_id: &str, now: i64, records: &[PreparedAp
 }
 
 /// Report a historical apply without reading the snapshot, recalculating roles, or attempting the write again.
-pub fn reviewed_apply_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, event_id: &str) -> MiniResult<Value> {
+pub fn reviewed_apply_receipt(tx: &mut Tx<'_>, user: &User, org_key: &str, event_id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
     recorded_apply(tx, &user.id, &org.id, event_id)?.map(|r| receipt_json(&r))
         .ok_or_else(|| MiniError::not_found("No matching reviewed group application is recorded."))
 }
 
-pub fn prepared_status(tx: &mut dyn Tx, user: &User, org_key: &str, event_id: &str) -> MiniResult<Value> {
+pub fn prepared_status(tx: &mut Tx<'_>, user: &User, org_key: &str, event_id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
     if event_id.starts_with(PREPARED_PREFIX) {
@@ -509,7 +509,7 @@ pub fn prepared_status(tx: &mut dyn Tx, user: &User, org_key: &str, event_id: &s
     Ok(records[i].status(now))
 }
 
-pub fn close_prepared(tx: &mut dyn Tx, user: &User, org_key: &str, event_id: &str, body: Value) -> MiniResult<Value> {
+pub fn close_prepared(tx: &mut Tx<'_>, user: &User, org_key: &str, event_id: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
     let binding = exact_review_binding(&body)?;
@@ -542,7 +542,7 @@ pub fn close_prepared(tx: &mut dyn Tx, user: &User, org_key: &str, event_id: &st
     Ok(view)
 }
 
-fn apply_snapshot(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value, mode: ApplyMode) -> MiniResult<Value> {
+fn apply_snapshot(tx: &mut Tx<'_>, user: &User, org_key: &str, body: &Value, mode: ApplyMode) -> MiniResult<Value> {
     let (org, groups) = snapshot(tx, user, org_key, body)?;
     let reviewed = mode != ApplyMode::Provider;
     let binding = reviewed.then(|| exact_review_binding(body)).transpose()?;
@@ -645,7 +645,7 @@ fn apply_snapshot(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value, mod
 
 /// `PUT …/idp/groups/{group} {eventId, members}`: the provisioning route for one provider group. A SCIM or OIDC
 /// bridge sends the group's current members; this reconciles only that group and leaves every other group alone.
-pub fn reconcile_group(tx: &mut dyn Tx, user: &User, org_key: &str, group: &str, body: Value) -> MiniResult<Value> {
+pub fn reconcile_group(tx: &mut Tx<'_>, user: &User, org_key: &str, group: &str, body: Value) -> MiniResult<Value> {
     let members = match body.get("members") {
         Some(m) if !m.is_null() => m.clone(),
         _ => return apply(tx, user, org_key, json!({"eventId": body.get("eventId")})),

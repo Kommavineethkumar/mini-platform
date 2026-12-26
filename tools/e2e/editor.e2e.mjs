@@ -76,7 +76,7 @@ try {
     await frame.waitForSelector(".cm-content");
     assert.match(await text(frame), /pub enum Slot/);
     await frame.waitForFunction(() => document.querySelectorAll(".cm-line span[class]").length > 3, null, { timeout: 5000 });
-    assert.equal(await frame.locator('.tab[aria-selected="true"]').innerText(), "lib.rs");
+    assert.equal(await frame.locator('.tab[data-on="true"]').innerText(), "lib.rs");
     await snap(page, "editor-rust-light");
   });
 
@@ -84,11 +84,11 @@ try {
     await frame.click(".cm-content");
     await page.keyboard.press("ControlOrMeta+End");
     await page.keyboard.type("\n// edited by test");
-    await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
+    await frame.waitForSelector('.tab[data-on="true"] .dirty');
     await frame.waitForSelector("text=Unsaved");
     await page.keyboard.press("ControlOrMeta+s");
     await frame.waitForSelector('text="Saved"');
-    assert.equal(await frame.locator('.tab[aria-selected="true"] .dirty').count(), 0);
+    assert.equal(await frame.locator('.tab[data-on="true"] .dirty').count(), 0);
     assert.match(readFileSync(join(ws, "src/lib.rs"), "utf8"), /\/\/ edited by test$/);
   });
 
@@ -132,7 +132,7 @@ try {
     await frame.click('.tab button.name:has-text("manifest.rs")');
     await frame.click(".cm-content");
     await page.keyboard.type("// unsaved");
-    await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
+    await frame.waitForSelector('.tab[data-on="true"] .dirty');
     await frame.click('button[aria-label="Close manifest.rs"]');
     await frame.waitForSelector('[role="dialog"]');
     await snap(page, "editor-close-dialog-light");
@@ -155,7 +155,7 @@ try {
   await check("a dirty tab whose file changed on disk shows a banner instead of overwriting", async () => {
     await frame.click(".cm-content");
     await page.keyboard.type("// mine ");
-    await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
+    await frame.waitForSelector('.tab[data-on="true"] .dirty');
     await api("editor.write.v1", { path: "src/main.rs", content: "fn main() {}\n" });
     await page.evaluate(() => window.__shell.send({ type: "visibility", visible: true }));
     await frame.waitForSelector('.mini-banner-text[aria-live="assertive"]:has-text("changed on disk")');
@@ -222,16 +222,15 @@ try {
     }
   });
 
-  await check("no workspace folder → explains where to set one", async () => {
+  await check("no workspace folder → offers to set one up", async () => {
     const { startDevHost } = await import("../dev-host/server.mjs");
     const h2 = await startDevHost({ port: 0, noWorkspace: true });
     const page2 = await t.browser.newPage({ viewport: { width: 900, height: 500 } });
     await page2.goto(`${h2.url}/shell?app=dev.mini.editor&w=800&h=400`);
     const f2 = await (await page2.waitForSelector("#frame")).contentFrame();
     await f2.waitForSelector("text=No workspace folder yet");
-    await f2.waitForSelector("text=Settings › Workspaces");
     await snap(page2, "editor-no-workspace");
-    await f2.click('button:has-text("Open Workspace settings")');
+    await f2.click('button:has-text("Set up a folder")');
     await page2.waitForFunction(() => window.__shell.messages.some((m) => m.type === "openView" && m.view === "settings"));
     await page2.close(); await h2.close();
   });

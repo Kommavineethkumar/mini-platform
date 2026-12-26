@@ -6,6 +6,7 @@ import { boardOf, veil, voteId, type Card, type Entry, type Item, type Vote } fr
 import {
   APPS_PATH, cardPrefill, HANDOFF_MAX_AGE_MS, noteText, readSessionArrival, SEND_LIMITS, sendTo, sessionPrefill, TAKE_LIMITS, toBuilder, toCanvas, type SessionBack,
 } from "../src/handoff";
+import { arrivalScreen } from "../src/sessionInStep";
 
 const rico = { id: "u1", name: "Rico" };
 const nova = { id: "u2", name: "Nova" };
@@ -102,6 +103,20 @@ describe("Start a session, as Creative reads it", () => {
     } });
     const b = readSessionArrival(sent({ from: "builder", kind: "review", title: "Review: Trip planner", cards: [], back: { project: "1b9d6bcd-bbfd-4b2d" } }), NOW);
     expect(b).toEqual({ ok: true, value: { id: "abc12345def", from: "builder", title: "Review: Trip planner", kind: "review", cards: [], back: { app: "builder", params: { project: "1b9d6bcd-bbfd-4b2d" } } } });
+  });
+
+  it("a Builder hand-off with the app's screen (Trail, Labs) still reads as before; the screen is read on its own, strictly", () => {
+    const screen = [{ k: "heading", t: "Trip planner" }, { k: "button", t: "Add a day" }, { k: "field", t: "Budget" }];
+    const base = { from: "builder", kind: "review", title: "Review: Trip planner", cards: [], back: { project: "1b9d6bcd-bbfd-4b2d" } };
+    const plain = readSessionArrival(sent(base), NOW);
+    const withScreen = readSessionArrival(sent({ ...base, screen, outline: { title: "Trip planner", groups: [] } }), NOW);
+    expect(withScreen).toEqual(plain);
+    // The session's value never carries the screen: it is kept in the session's room, not in the list of sessions.
+    expect(withScreen?.ok && "screen" in withScreen.value).toBe(false);
+    expect(arrivalScreen(sent({ ...base, screen }))).toEqual(screen);
+    expect(arrivalScreen(sent({ ...base, kind: "meeting", screen }))).toBeNull();
+    expect(arrivalScreen(sent({ ...base, from: "canvas", screen }))).toBeNull();
+    expect(arrivalScreen(sent({ ...base, screen: [{ k: "heading", t: "Trip planner", id: "h1" }] }))).toBeNull();
   });
 
   it("starts a brainstorm when the kind is unknown, and drops a way back it cannot use", () => {

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Shared costs, layer 3</title>
+<defs>
+  <linearGradient id="sharedcosts-body-3" gradientUnits="userSpaceOnUse" x1="20" y1="6" x2="40" y2="60">
+    <stop offset="0" stop-color="#F4D580"/>
+    <stop offset="1" stop-color="#C89F00"/>
+  </linearGradient>
+</defs>
+<path d="M36.3 30.5L36.3 8.5A22 22 0 0 1 55.4 41.5Z" fill="url(#sharedcosts-body-3)" stroke="url(#sharedcosts-body-3)" stroke-width="6" stroke-linejoin="round"/>
+<path d="M42.4 16.8A15 15 0 0 1 51.2 32.1" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+</svg>

@@ -8,8 +8,8 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CanvasRoom } from "../src/collab";
 import { commands, type CommandContext } from "../src/commands";
 import { TOOL_ENTRIES } from "../src/kinds";
-import { useBoardKeys, useSnapKeys, useTidyKeys, type KeyActs, type KeyHost } from "../src/keymap";
-import { ARROWS, HELP_KEY, KeyboardHelpSheet, SHIFT, shortcutGroups, useKeyboardHelp } from "../src/KeyboardHelp";
+import { useBoardKeys, useSnapKeys, useLineUpKey, useTidyKeys, type KeyActs, type KeyHost } from "../src/keymap";
+import { ALT, ARROWS, HELP_KEY, KeyboardHelpSheet, SHIFT, shortcutGroups, useKeyboardHelp } from "../src/KeyboardHelp";
 import type { Doc, Shape, ShapeId } from "../src/model";
 import { MENU_SHORTCUT } from "../src/navigation";
 import { Layout } from "../src/spatial";
@@ -19,10 +19,13 @@ import { rect } from "./fixtures/boards";
 
 const A = "a:1" as ShapeId, B = "a:2" as ShapeId, N = "a:3" as ShapeId;
 /**
- * Keys the sheet lists that other listeners own: the command menu (navigation.tsx), the sheet itself, and Shift, which
- * the pointer reads during a draw or a resize (tools.ts `step`, checked below).
+ * Keys the sheet lists that other listeners own: the command menu (navigation.tsx), the sheet itself, Shift, which the
+ * pointer reads during a draw or a resize (tools.ts `step`, checked below), Alt, which it reads during a drag
+ * (leaveCopy.test.ts), copy, cut and paste, which arrive as the
+ * browser's clipboard events (boardClipboard.ui.test.tsx), the menu key (BoardView.tsx, contextMenu.ui.test.tsx)
+ * Tab in a sticky note (nextNote.ui.test.tsx), and F2 and the keys that move a row in the Layers list (LayerRename.tsx, layerMove.ts, layersList.ui.test.tsx).
  */
-const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT]);
+const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT, ALT, "Mod+C", "Mod+X", "Mod+V", "Mod+F", "Shift+F10", "F2", "Tab", "Mod+Enter", "Alt+Up", "Alt+Down"]);
 
 interface Chord { key: string; code: string; mod: boolean; shift: boolean; alt: boolean }
 /** A row's key in the platform's spelling, as the key presses it stands for. */
@@ -41,6 +44,7 @@ function chords(spelled: string): Chord[] {
   if (key === "Space") return [{ key: " ", code: "Space", ...mods }];
   if (key === "`") return [{ key: "`", code: "Backquote", ...mods }];
   if (/^[A-Z]$/.test(key)) return [{ key: mods.shift ? key : key.toLowerCase(), code: `Key${key}`, ...mods }];
+  if (key === "Left" || key === "Right") return [{ key: `Arrow${key}`, code: `Arrow${key}`, ...mods }];
   return [{ key, code: "", ...mods }];
 }
 
@@ -53,13 +57,14 @@ describe("the rows", () => {
   function Probe() {
     useBoardKeys(host);
     useTidyKeys((a) => { tidied.push(a); }, (t) => !t || t === document.body || t === host.canvasRef.current);
+    useLineUpKey(() => { tidied.push("tidy up"); }, (t) => !t || t === document.body || t === host.canvasRef.current);
     snap = useSnapKeys();
     return null;
   }
   beforeEach(() => {
     acts = {
       dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), mindKey: vi.fn(() => false),
+      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), dateStep: vi.fn(() => true), duplicateSelection: vi.fn(), frame: vi.fn(), textStep: vi.fn(() => true), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), walk: vi.fn(), voteKey: vi.fn(() => false), resize: vi.fn(), place: vi.fn(() => false), openThing: vi.fn(() => false), mindKey: vi.fn(() => false), putToolDown: vi.fn(() => false), stays: vi.fn(), flag: vi.fn(), focusKey: vi.fn(() => false),
     };
     const store = new Layout();
     store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })], [N, rect({ kind: "sticky", y: 300 })]]) as Doc);
@@ -78,7 +83,7 @@ describe("the rows", () => {
   afterEach(() => { act(() => { render(null, el); }); el.remove(); canvas.remove(); });
 
   it("lists only keys the board answers", () => {
-    const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: false, comment: true });
+    const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: false, comment: true, vote: true, dates: true });
     expect(groups.map((g) => g.title)).toEqual(["Tools", "Edit", "Selection", "View"]);
     let checked = 0;
     for (const row of groups.flatMap((g) => g.rows)) {
@@ -110,10 +115,10 @@ describe("the rows", () => {
     expect(view?.rows[1]?.keys).toEqual([HELP_KEY]);
   });
 
-  it("names Shift for drawing and resizing, and Shift does both", () => {
+  it("names Shift for dragging, drawing and resizing, and Shift does all three", () => {
     const view = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: false, comment: false }).at(-1);
     const shift = view?.rows.filter((r) => r.keys.includes(SHIFT)).map((r) => [r.label, r.hold]);
-    expect(shift).toEqual([["While drawing, keep a square or a straight line", true], ["While resizing, keep the proportions", true]]);
+    expect(shift).toEqual([["While dragging, move straight across or down", true], ["While drawing, keep a square or a straight line", true], ["While resizing, keep the proportions", true]]);
     const ctx = (tool: Ctx["tool"]): Ctx => ({ tool, selection: [], viewport: { x: 0, y: 0, zoom: 1 }, now: 0, readOnly: false, rectOf: () => undefined, within: () => [] });
     const down: Input = { type: "down", at: { x: 0, y: 0 }, screen: { x: 0, y: 0 }, hit: null, handle: null, shift: true, pan: false };
     let m = step({ kind: "idle" }, down, ctx("rect")).mode;
@@ -123,12 +128,15 @@ describe("the rows", () => {
       rect: { x: 0, y: 0, w: 100, h: 50 }, written: { x: 0, y: 0, w: 100, h: 50 }, writtenAt: 0 };
     const r = step(resizing, { type: "move", at: { x: 300, y: 60 }, screen: { x: 300, y: 60 }, shift: true }, ctx("select")).mode;
     expect(r.kind === "resizing" && r.rect.w / r.rect.h).toBe(2);
+    const dragging: Mode = { kind: "dragging", ids: [A], from: { x: 0, y: 0 }, dx: 0, dy: 0, moved: false, written: { x: 0, y: 0 }, writtenAt: 0 };
+    expect(step(dragging, { type: "move", at: { x: 60, y: 20 }, screen: { x: 60, y: 20 }, shift: true }, ctx("select")).mode).toMatchObject({ dx: 60, dy: 0 });
   });
 
   it("a view-only board lists no key that changes it", () => {
     const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: true, comment: true });
     expect(groups.map((g) => g.title)).toEqual(["Selection", "View"]);
-    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Command menu", "Keyboard shortcuts", "Drag to move around the board"]);
+    expect(shortcutGroups({ tools: TOOL_ENTRIES, readOnly: true, comment: true, find: false }).flatMap((g) => g.rows).some((r) => r.keys.includes("Mod+F"))).toBe(false);
+    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select the next shape", "Select the previous shape", "Select all", "Clear the selection", "Copy", "Command menu", "Keyboard shortcuts", "Menu for the selection or the board", "Move around the board, with nothing selected", "Go through the rows of Layers", "Drag to move around the board", "Find words on the board", "Zoom in", "Zoom out", "Zoom to fit", "Zoom to 100%", "Zoom to selection"]);
   });
 });
 
@@ -177,6 +185,30 @@ describe("the sheet", () => {
     expect(sheet()).toBeNull();
     press("?", before, { shiftKey: true });
     act(() => { document.querySelector<HTMLElement>(".mini-scrim")?.click(); });
+    expect(sheet()).toBeNull();
+  });
+
+  it("finds a key by what it does, by its group or by the key itself, and says when there is none", () => {
+    press("?", before, { shiftKey: true });
+    const box = () => sheet()!.querySelector("input")!;
+    const find = (words: string) => { act(() => { box().value = words; box().dispatchEvent(new InputEvent("input", { bubbles: true })); }); return [...sheet()!.querySelectorAll("dt")].map((d) => d.textContent); };
+    const all = sheet()!.querySelectorAll("dt").length;
+    expect(find("front")).toEqual(["Bring to front"]);
+    expect(find("sticky note")).toContain("Sticky note");
+    expect(find("ctrl d")).toEqual(["Duplicate; again to repeat the step"]);
+    expect(find("tools")).toHaveLength(TOOL_ENTRIES.length);
+    // One letter is a key, not every row it is somewhere in.
+    expect(find("d")).toEqual(["Diamond", "Duplicate; again to repeat the step", "Align right"]);
+    expect(sheet()!.querySelector('[role="status"]')?.textContent).toBe("3 shortcuts");
+    expect(find("nothing like it")).toEqual([]);
+    expect(sheet()!.textContent).toContain('No shortcut matches "nothing like it"');
+    // "?" is a letter there once something is typed; Escape empties the box before it closes the sheet.
+    press("?", box(), { shiftKey: true });
+    expect(sheet()).not.toBeNull();
+    press("Escape", box());
+    expect(sheet()).not.toBeNull();
+    expect(sheet()!.querySelectorAll("dt")).toHaveLength(all);
+    press("?", box(), { shiftKey: true });
     expect(sheet()).toBeNull();
   });
 

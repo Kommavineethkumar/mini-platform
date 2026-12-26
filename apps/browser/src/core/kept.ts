@@ -1,16 +1,38 @@
 // `kept.items` v1, the provider side: what the Browser keeps (bookmarks, and with Labs' Gathered highlights on, the pages
-// a person marked passages on) as rows another app (Notes) can list and open in the Browser. The actions are
-// `browser.kept.list.v1` and `browser.kept.about.v1` in ../worker.ts; this file is the pure part they share.
+// a person marked passages on, and the pages waiting on Read later) as rows another app (Notes) can list and open in the Browser. The actions are
+// `browser.kept.list.v1`, `browser.kept.about.v1` and `browser.kept.item.v1` in ../worker.ts; this file is the pure part they share.
 //
 // Pure: no SDK, no DOM and no `URL` (the worker runs in QuickJS, which has none). Address rules follow Notes'
 // `about/match.ts` `parseAddress`, so a page is "the same page" here exactly when Notes would say so.
 //
 // What may leave: a bookmark's title, the host it is on (as the Bookmarks page shows it), its folder name, when it was
-// added and its address (only in `open.params`, re-checked); a highlighted page's title, the first highlight's text and
-// how many there are. Never: history, open tabs, a reader's own note beside a highlight, where a page came from, a
+// added and its address (only in `open.params`, re-checked); a highlighted page's title, the first highlight's text (also in
+// `open.params.quote`, so the row opens at the passage) and how many there are; a page waiting on Read later: its title, host, address and when it was saved. Only when asked for by its words (`query`): the line of a
+// highlight, of the person's own note beside it or of a page's saved copy where those words stand (`match`). Only when one
+// highlight is asked for (`item`): its whole text and that note. Never: history, open tabs, where a page came from, a
 // bookmark made in a private tab (`Bookmark.private`), any address that is not a plain http(s) address.
+import {
+  keptHashId as hashId,
+  keptHasAll,
+  keptMatchIn,
+  keptPlain as plain,
+  keptQueryWords,
+  keptUtf8Length as utf8Length,
+  MAX_KEPT_ADDRESS as MAX_ADDRESS,
+  parseKeptAddress as parseAddress,
+  sameKeptPage as samePage,
+  sameKeptSite as sameSite,
+  type KeptAddress as Address,
+  type KeptDetail,
+  type KeptItem,
+  type KeptList,
+  type KeptSection,
+  type KeptSource,
+} from "@mini/sdk/kept";
 import type { Bookmark, BookmarksState } from "./types";
 import { inReadingOrder, quoteOf, type Highlight, type HighlightPart } from "./highlights";
+
+export { MAX_ADDRESS, parseAddress, plain, samePage, sameSite, type Address, type KeptItem, type KeptList, type KeptSection, type KeptSource };
 
 // ---------------------------------------------------------------- limits (the spec's)
 
@@ -22,132 +44,35 @@ export const ABOUT_MAX = 50;
 /** "Bookmarks from this site" shows at most this many rows, with the true total. */
 export const SITE_CAP = 5;
 
-/** The Browser's main view: `{ url }` opens that address (or shows the tab already on it), as any app's hand-off does. */
+/** The Browser's main view: `{ url, quote? }` opens that address (or shows the tab already on it), at the quoted words when given. */
 export const KEPT_VIEW = "main";
 
-export interface KeptSource { id: string; label: string; icon?: string; count?: number; private?: boolean }
-export interface KeptItem {
-  id: string; source: string; title: string; snippet?: string; badge?: string; scope?: string;
-  updatedAt?: number; pinned?: boolean; open: { view: string; params?: Record<string, unknown> };
-}
-export interface KeptList { sources: KeptSource[]; items: KeptItem[]; total?: number; nextCursor?: string }
-export interface KeptSection { id: string; label: string; total: number; items: KeptItem[] }
+/** The most of a highlight's words a row carries: enough to find the passage, small enough for the 1 KB of params. */
+const QUOTE_MAX = 300;
 
-// ---------------------------------------------------------------- addresses (Notes' rules)
-
-/** A web address taken apart for comparing (the same fields and rules as Notes' `Address`). */
-export interface Address {
-  /** `scheme://host[:port]`, lower case, default port dropped. */
-  origin: string;
-  /** The path, `/` when empty, no trailing slash otherwise, percent escapes in upper case. Case is kept. */
-  path: string;
-  /** `origin + path`. */
-  key: string;
-  /** The query with tracking parameters dropped and the rest sorted; "" for none. */
-  query: string;
-  /** The host alone, lower case, no port. */
-  host: string;
-  /** `host[:port]` as shown: no scheme, no default port. */
-  authority: string;
-}
-
-export const MAX_ADDRESS = 2048;
-const TRACKING = /^(utm_[a-z0-9_]*|fbclid|gclid|msclkid|mc_cid|mc_eid)$/i;
-const DEFAULT_PORT: Readonly<Record<string, string>> = { http: "80", https: "443" };
-
-const normalQuery = (raw: string) => raw.split("&").filter((p) => p && !TRACKING.test(p.split("=")[0] ?? "")).sort().join("&");
-
-/**
- * An http(s) address, normalised as Notes does: scheme and host lower case, a default port (80, 443) and a trailing dot on
- * the host dropped, an empty path read as `/`, trailing slashes dropped, percent escapes upper-cased (`%28`/`%29` read as
- * parentheses), the fragment dropped. Null for anything else: another scheme (javascript:, data:, file:, mini:), user info
- * (`https://github.com@evil.example/`), white space, control characters or a backslash, no host, a port that is not a
- * number, or more than `MAX_ADDRESS` characters. `www.` is another host and http another origin than https.
- */
-export function parseAddress(raw: unknown): Address | null {
-  if (typeof raw !== "string") return null;
-  const s = raw.trim();
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  if (!s || s.length > MAX_ADDRESS || /[\s\u0000-\u001f\u007f-\u009f\\]/.test(s)) return null;
-  const m = /^(https?):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#.*)?$/i.exec(s);
-  if (!m) return null;
-  const scheme = (m[1] ?? "").toLowerCase();
-  const raw2 = m[2] ?? "";
-  if (!raw2 || raw2.includes("@")) return null;
-  let host = raw2;
-  let port = "";
-  const v6 = raw2.startsWith("[");
-  if (v6 && !raw2.includes("]")) return null;
-  const colon = v6 ? raw2.indexOf("]:") + 1 : raw2.lastIndexOf(":");
-  if (colon > 0) { host = raw2.slice(0, colon); port = raw2.slice(colon + 1); }
-  if (!/^\d{0,5}$/.test(port)) return null;
-  host = host.toLowerCase().replace(/\.$/, "");
-  if (!host || (!v6 && !/^[^\s:/?#[\]@]+$/.test(host))) return null;
-  port = port.replace(/^0+(?=\d)/, "");
-  const authority = `${host}${port && port !== DEFAULT_PORT[scheme] ? `:${port}` : ""}`;
-  const origin = `${scheme}://${authority}`;
-  const path = (m[3] || "/").replace(/\/+$/, "").replace(/%[0-9a-f]{2}/gi, (e) => (/^%2[89]$/.test(e) ? (e === "%28" ? "(" : ")") : e.toUpperCase())) || "/";
-  return { origin, path, key: origin + path, query: normalQuery(m[4] ?? ""), host, authority };
-}
-
-/**
- * The same page: equal origin and path (after `parseAddress`), and the query equal (tracking parameters aside, in any
- * order) or absent on either side. The fragment never counts. So `/watch?v=a` and `/watch?v=b` are two pages, and `/watch`
- * is the same page as either. A host is never matched by substring: `github.com.evil.example` is another host, and an
- * address inside a query (`evil.example/?u=https://github.com/x`) is that page's query, nothing more.
- */
-export function samePage(a: Address, b: Address): boolean {
-  return a.key === b.key && (!a.query || !b.query || a.query === b.query);
-}
-
-/** The same site: equal origin (scheme, host and port after `parseAddress`). */
-export const sameSite = (a: Address, b: Address): boolean => a.origin === b.origin;
-
-// ---------------------------------------------------------------- plain text
-
-/** Plain text on one line: control and direction-override characters out, white space folded, cut to `max` with "…". */
-export function plain(v: unknown, max: number): string {
-  if (typeof v !== "string") return "";
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  const t = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
-  if (t.length <= max) return t;
-  let cut = t.slice(0, max - 1);
-  if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
-  return `${cut.trimEnd()}…`;
-}
-
-/** How many bytes `s` takes as UTF-8 (QuickJS has no TextEncoder). */
-function utf8Length(s: string): number {
-  let n = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c < 0x80) n += 1;
-    else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
-    else n += 3;
-  }
-  return n;
+/** The start of a passage as one line of whole words, at most `max` characters: words to look for, so nothing is added at a cut. */
+function quoteStart(text: string, max: number): string {
+  // `plain` folds the text but ends a cut with an ellipsis, which the page does not have: it is given room, and cut here.
+  const one = plain(text.slice(0, max * 8), max * 8);
+  if (one.length <= max) return one;
+  const cut = one.slice(0, max), at = cut.lastIndexOf(" ");
+  return (at > 0 ? cut.slice(0, at) : cut.replace(/[\ud800-\udbff]$/, "")).trim();
 }
 
 /**
  * Where a row opens: the Browser's main view with the stored address, only when it is a plain http(s) address
- * (`parseAddress`) and the params fit the spec's 1 KB. Null otherwise, and the row is left out.
+ * (`parseAddress`) and the params fit the spec's 1 KB. Null otherwise, and the row is left out. With `quote` (a highlight's
+ * words) the page opens at the passage; what does not fit is cut, and an address that leaves no room opens the page alone.
  */
-export function openAt(url: string): KeptItem["open"] | null {
+export function openAt(url: string, quote = ""): KeptItem["open"] | null {
   if (!/^https?:\/\//i.test(url) || !parseAddress(url)) return null;
-  const params = { url };
-  return utf8Length(JSON.stringify(params)) <= KEPT_LIMITS.params ? { view: KEPT_VIEW, params } : null;
-}
-
-/** A stable id from text (two FNV-1a passes, 16 hex digits). */
-function hashId(s: string): string {
-  let a = 0x811c9dc5, b = 0x01000193 ^ s.length;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    a = Math.imul(a ^ c, 0x01000193) >>> 0;
-    b = Math.imul(b ^ c ^ (i & 0xff), 0x01000193) >>> 0;
+  const fits = (params: Record<string, string>) => utf8Length(JSON.stringify(params)) <= KEPT_LIMITS.params;
+  for (let max = QUOTE_MAX; quote && max >= 24; max = Math.floor(max / 2)) {
+    const words = quoteStart(quote, max);
+    if (!words) break;
+    if (fits({ url, quote: words })) return { view: KEPT_VIEW, params: { url, quote: words } };
   }
-  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
+  return fits({ url }) ? { view: KEPT_VIEW, params: { url } } : null;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -156,6 +81,9 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** A row with the address it is about (kept here for matching; never sent except as `open.params.url`). */
 interface Row { item: KeptItem; address: Address; at: number }
+
+/** The address as a search looks in it. */
+const placeWords = (a: Address): string => `${a.origin}${a.path}${a.query ? `?${a.query}` : ""}`;
 
 /** A highlighted page as stored, read leniently: the store's own reader needs `URL`, which the worker does not have. */
 interface PageRow { url: string; title: string; highlights: Highlight[]; updatedAt: number }
@@ -214,9 +142,9 @@ export function highlightRows(raw: unknown): Row[] {
   const rows: Row[] = [];
   for (const p of readPages(raw)) {
     const address = parseAddress(p.url);
-    const open = address && openAt(p.url);
-    if (!address || !open) continue;
     const first = inReadingOrder(p.highlights)[0];
+    const open = address && openAt(p.url, first && quoteOf(first));
+    if (!address || !open) continue;
     const snippet = first ? plain(quoteOf(first), KEPT_LIMITS.snippet) : "";
     rows.push({
       item: {
@@ -229,44 +157,85 @@ export function highlightRows(raw: unknown): Row[] {
   return rows;
 }
 
-/** Each highlight on the pages that are `subject`, as its own row (for "Highlights on this page"), in reading order. */
-function highlightsOn(raw: unknown, subject: Address): KeptItem[] {
-  const out: KeptItem[] = [];
-  const pages = readPages(raw).sort((a, b) => b.updatedAt - a.updatedAt);
-  for (const p of pages) {
-    const address = parseAddress(p.url);
-    const open = address && samePage(address, subject) ? openAt(p.url) : null;
-    if (!address || !open) continue;
-    const pageTitle = plain(p.title, KEPT_LIMITS.snippet);
-    for (const h of inReadingOrder(p.highlights)) {
-      const title = plain(quoteOf(h), KEPT_LIMITS.title);
-      const id = `${pageId(address)}-${hashId(h.id)}`;
-      if (!title) continue;
-      out.push({ id, source: "highlights", title, ...(pageTitle ? { snippet: pageTitle } : {}), ...(h.at ? { updatedAt: h.at } : {}), open });
-    }
-  }
-  return out;
+/** The stored Read later list, read leniently (its own reader needs `URL`): the pages still waiting to be read. */
+export interface WaitingPage { id: string; url: string; title: string; addedAt: number; profile?: string; /** Its words are kept too (core/laterCopy.ts). */ copied?: true }
+export function waitingPages(raw: unknown): WaitingPage[] {
+  const list = raw && typeof raw === "object" && (raw as { v?: unknown }).v === 1 ? (raw as { items?: unknown }).items : undefined;
+  return (Array.isArray(list) ? list : []).flatMap((x: unknown) => {
+    const r = x && typeof x === "object" ? x as Record<string, unknown> : {};
+    if (typeof r.id !== "string" || !r.id || r.id.length > KEPT_LIMITS.id || typeof r.url !== "string" || r.readAt !== undefined) return [];
+    return [{
+      id: r.id, url: r.url, title: typeof r.title === "string" ? r.title : "", addedAt: typeof r.addedAt === "number" && Number.isFinite(r.addedAt) ? r.addedAt : 0,
+      ...(typeof r.profile === "string" ? { profile: r.profile } : {}), ...(typeof r.copyAt === "number" ? { copied: true as const } : {}),
+    }];
+  });
 }
 
-// ---------------------------------------------------------------- the two answers
+/** Pages waiting on Read later as rows. */
+export function laterRows(raw: unknown): Row[] {
+  return waitingPages(raw).flatMap((p) => {
+    const address = parseAddress(p.url), open = address && openAt(p.url);
+    if (!address || !open) return [];
+    const shown = plain(address.authority.replace(/^www\./, ""), KEPT_LIMITS.title);
+    return [{ item: { id: p.id, source: "later", title: plain(p.title, KEPT_LIMITS.title) || shown, snippet: shown, ...(p.addedAt ? { updatedAt: p.addedAt } : {}), open }, address, at: p.addedAt }];
+  });
+}
+
+/** One highlight as a row of its own: its words, and the page's title beside them. */
+interface Passage { item: KeptItem; quote: string; note: string; address: Address; page: string }
+function passagesOf(p: PageRow, address: Address): Passage[] {
+  const page = plain(p.title, KEPT_LIMITS.snippet);
+  return inReadingOrder(p.highlights).flatMap((h) => {
+    const quote = quoteOf(h), title = plain(quote, KEPT_LIMITS.title), open = openAt(p.url, quote);
+    if (!title || !open) return [];
+    const item: KeptItem = { id: `${pageId(address)}-${hashId(h.id)}`, source: "highlights", title, ...(page ? { snippet: page } : {}), ...(h.at ? { updatedAt: h.at } : {}), open };
+    return [{ item, quote, note: typeof h.note === "string" ? h.note : "", address, page }];
+  });
+}
+const allPassages = (raw: unknown): Passage[] => readPages(raw).flatMap((p) => { const address = parseAddress(p.url); return address ? passagesOf(p, address) : []; });
+
+/** Each highlight on the pages that are `subject`, as its own row (for "Highlights on this page"), in reading order. */
+const highlightsOn = (raw: unknown, subject: Address): KeptItem[] =>
+  readPages(raw).sort((a, b) => b.updatedAt - a.updatedAt).flatMap((p) => { const address = parseAddress(p.url); return address && samePage(address, subject) ? passagesOf(p, address).map((x) => x.item) : []; });
+
+/** The highlights a search finds by their own words or the person's note on them, with the line where the words stand. */
+function passagesWith(raw: unknown, words: readonly string[]): Row[] {
+  return allPassages(raw).flatMap(({ item, quote, note, address, page }) => {
+    const own = `${quote} ${note}`.toLowerCase();
+    if (!words.some((w) => own.includes(w)) || !keptHasAll(`${own} ${page} ${placeWords(address)}`, words)) return [];
+    const match = keptMatchIn(`${item.title} ${item.snippet ?? ""}`, words, [{ text: quote }, { text: note, label: "Your note" }]);
+    return [{ item: { ...item, ...(match ? { match } : {}) }, address, at: item.updatedAt ?? 0 }];
+  });
+}
+
+// ---------------------------------------------------------------- the answers
 
 export interface KeptInputs {
   bookmarks: BookmarksState | null | undefined;
   /** The stored `browser.highlights`, or undefined when highlights may not be shown (Labs off, or a caller that may not see them). */
   highlights?: unknown;
+  /** The stored Read later list, or undefined for a caller that may not see it. */
+  later?: unknown;
+  /** By the id of a page on Read later: the line of its saved copy where the words searched for stand (../keptCopies.ts). */
+  copies?: ReadonlyMap<string, string>;
 }
 
 const newestFirst = (a: Row, b: Row) => b.at - a.at || (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0);
 
-/** The sources: Bookmarks always; Highlights only when they may be shown and there is at least one page. */
-export function keptSources(bookmarks: Row[], highlights: Row[] | null): KeptSource[] {
+/** The sources: Bookmarks always; Highlights and Read later only when they may be shown and there is at least one page. */
+export function keptSources(bookmarks: Row[], highlights: Row[] | null, later: Row[] = []): KeptSource[] {
   const out: KeptSource[] = [{ id: "bookmarks", label: "Bookmarks", icon: "bookmark", count: bookmarks.length }];
   if (highlights?.length) out.push({ id: "highlights", label: "Highlights", icon: "reader", count: highlights.length });
+  if (later.length) out.push({ id: "later", label: "Read later", icon: "book", count: later.length });
   return out;
 }
 
-/** The words of a query, lower case; a row matches when every word is in its title or its address. */
-const wordsOf = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
+/** Pages waiting on Read later that have a saved copy and are not found by their title or address: their words are worth reading. */
+export const copiesToSearch = (later: unknown, query: string): string[] => {
+  const words = keptQueryWords(query), copied = new Set(waitingPages(later).flatMap((p) => (p.copied ? [p.id] : [])));
+  return words.length ? laterRows(later).filter((r) => copied.has(r.item.id) && !byName(r, words)).sort(newestFirst).map((r) => r.item.id) : [];
+};
+const byName = (r: Row, words: readonly string[]): boolean => keptHasAll(`${r.item.title} ${placeWords(r.address)}`, words);
 
 export interface ListInput { source?: string; query?: string; limit: number; offset: number }
 
@@ -274,15 +243,16 @@ export interface ListInput { source?: string; query?: string; limit: number; off
 export function keptList(inputs: KeptInputs, input: ListInput): KeptList {
   const bm = bookmarkRows(inputs.bookmarks);
   const hl = inputs.highlights === undefined ? null : highlightRows(inputs.highlights);
-  const sources = keptSources(bm, hl);
-  const known = new Set(sources.map((s) => s.id));
-  let rows = input.source ? (known.has(input.source) ? (input.source === "bookmarks" ? bm : hl ?? []) : []) : [...bm, ...(hl ?? [])];
-  const words = wordsOf(input.query ?? "");
+  const later = inputs.later === undefined ? [] : laterRows(inputs.later);
+  const sources = keptSources(bm, hl, later);
+  const of: Record<string, Row[]> = { bookmarks: bm, highlights: hl ?? [], later };
+  let rows = input.source ? (sources.some((s) => s.id === input.source) ? of[input.source] ?? [] : []) : [...bm, ...(hl ?? []), ...later];
+  const words = keptQueryWords(input.query);
   if (words.length) {
-    rows = rows.filter((r) => {
-      const hay = `${r.item.title} ${r.address.origin}${r.address.path}${r.address.query ? `?${r.address.query}` : ""}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    });
+    // By title or address; and by what is in it: each highlight as a row of its own, and a page by its saved copy.
+    const inside = (r: Row): Row[] => { const match = r.item.source === "later" ? inputs.copies?.get(r.item.id) : undefined; return match ? [{ ...r, item: { ...r.item, match } }] : []; };
+    rows = rows.flatMap((r) => (byName(r, words) ? [r] : inside(r)));
+    if (hl && (!input.source || input.source === "highlights")) rows.push(...passagesWith(inputs.highlights, words));
   }
   rows.sort(newestFirst);
   const page = rows.slice(input.offset, input.offset + input.limit);
@@ -306,6 +276,22 @@ export function keptAboutPage(inputs: KeptInputs, url: unknown, limit: number): 
   }
   return { sections };
 }
+
+/** `browser.kept.item.v1`: the row again; for a highlight its whole words, and the person's note on it as a fact. */
+export function keptItem(inputs: KeptInputs, asked: { source: string; id: string } | null): KeptDetail {
+  const row = (rows: Row[]): KeptDetail => ({ item: rows.find((r) => r.item.id === asked?.id)?.item ?? null });
+  if (asked?.source === "bookmarks") return row(bookmarkRows(inputs.bookmarks));
+  if (asked?.source === "later" && inputs.later !== undefined) return row(laterRows(inputs.later));
+  if (asked?.source !== "highlights" || inputs.highlights === undefined) return { item: null };
+  const passages = allPassages(inputs.highlights), page = highlightRows(inputs.highlights).find((r) => r.item.id === asked.id);
+  // A page is listed by its first highlight, so that one is what its row had to cut.
+  const it = passages.find((p) => (page ? p.item.id.startsWith(`${asked.id}-`) : p.item.id === asked.id));
+  if (!it) return { item: null };
+  const note = plain(it.note, FACT_MAX);
+  const facts = [...(it.page ? [{ label: "Page", value: plain(it.page, FACT_MAX) }] : []), ...(note ? [{ label: "Your note", value: note }] : [])];
+  return { item: page?.item ?? it.item, text: it.quote, ...(facts.length ? { facts } : {}) };
+}
+const FACT_MAX = 200;
 
 // ---------------------------------------------------------------- paging
 

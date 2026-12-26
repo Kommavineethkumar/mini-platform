@@ -15,7 +15,7 @@ import { FOLLOW_UPS } from "../src/core/examples";
 import { type KvLike, Store } from "../src/core/persist";
 import type { Draft, Turn } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
-import { BuildSteps, stepOf } from "../src/ui/BuildProgress";
+import { BuildStage, BuildSteps, stepOf } from "../src/ui/BuildProgress";
 import { StartScreen, editedAgo } from "../src/ui/StartScreen";
 import { Thread } from "../src/ui/Thread";
 import { shortcutOf } from "../src/ui/useShortcuts";
@@ -88,23 +88,16 @@ describe("Start › Your apps", () => {
     expect(editedAgo(now - 30 * 3600_000, now)).toBe("Edited yesterday");
   });
 
-  it("renames from the row menu and deletes only after a confirm that names the app", async () => {
-    const onRenameApp = vi.fn();
+  it("opens Name and icon from the row menu and deletes only after a confirm that names the app", async () => {
+    const onNameApp = vi.fn();
     const onDeleteApp = vi.fn();
     await act(async () => {
-      render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, onRenameApp, onDeleteApp,
+      render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, onNameApp, onDeleteApp,
         apps: [{ id: "a", name: "Chores", blueprint: "focus", updatedAt: Date.now() }] }), root);
     });
     await press("More for Chores");
-    await press("Rename");
-    const field = root.querySelector<HTMLInputElement>('input[aria-label="App name"]');
-    expect(document.activeElement).toBe(field);
-    await act(async () => {
-      if (!field) return;
-      field.value = "House jobs";
-      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    expect(onRenameApp).toHaveBeenCalledWith("a", "House jobs");
+    await press("Name and icon…");
+    expect(onNameApp).toHaveBeenCalledWith("a");
 
     await press("More for Chores");
     await press("Delete…");
@@ -135,13 +128,62 @@ describe("Start › Your apps", () => {
     await until(() => root.querySelector(".bd-app") === null, "the app to leave the list");
     expect((await store.projects()).some((p) => p.id === "p1")).toBe(false);
     await expect(store.project("p1")).rejects.toThrow();
+    // The toast's Undo puts it back, with its name and its app.
+    await until(() => [...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Undo"), "the Undo toast");
+    expect(document.body.textContent).toContain("Deleted Tally");
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Undo")!.click(); });
+    await until(() => root.querySelector(".bd-app") !== null, "the app to come back");
+    expect((await store.project("p1")).name).toBe("Tally");
+  });
+
+  it("in the App: the open app can be renamed and deleted from its card, and a delete is not undone by a late save", async () => {
+    const store = new Store(memoryKv());
+    const kept = { ...(await appDraft()), projectId: "p1", name: "Tally" };
+    await store.save(kept);
+    await act(async () => { render(h(App, { initial: kept, host: host({ store, settings: () => ({ labsNoCode: true }) }) }), root); });
+    await until(() => root.querySelector(".bd-app-now") !== null, "the open app's card");
+    await press("More for Tally");
+    await press("Name and icon…");
+    await until(() => document.querySelector('[role="dialog"] input') !== null, "Name and icon");
+    await act(async () => {
+      const field = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+      if (!field) return;
+      field.value = "Head count";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Save");
+    await until(() => root.querySelector(".bd-app-name")?.textContent === "Head count", "the new name");
+    await press("More for Head count");
+    await press("Delete…");
+    await press("Delete app");
+    await until(() => root.querySelector(".bd-app") === null, "the app to leave the list");
+    expect(root.querySelector(".bd-start-continue")).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+    expect((await store.projects()).some((p) => p.id === "p1")).toBe(false);
+    await press("Undo");
+    await until(() => root.querySelector(".bd-app-name")?.textContent === "Head count", "the app to come back");
   });
 
   it("Start from a template opens the template picker (moved from the More menu)", async () => {
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host() }), root); });
     await press("Start from a template");
     await until(() => root.querySelector(".bd-start") === null && document.querySelector('[role="dialog"]') !== null, "the template picker");
-    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Compose");
+    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Set up your app");
+    // Leaving the picker without choosing goes back to where it was opened from.
+    await press("Cancel");
+    expect(root.querySelector(".bd-start")).not.toBeNull();
+  });
+});
+
+describe("the stage while the first version is made", () => {
+  it("says what the app will do once the plan is known, from the plan's own lines", async () => {
+    const plan = "APP: Team leave\nFEATURES:\n- Book time off\n- See who is away\nDATA:\n- app:leave holds the rows";
+    await act(async () => { render(h(BuildStage, { step: "writing", plan }), root); });
+    expect([...root.querySelectorAll(".bd-build-plan li")].map((l) => l.textContent)).toEqual(["Book time off", "See who is away"]);
+    expect(root.textContent).not.toContain("app:leave");
+    await act(async () => { render(h(BuildStage, { step: "reading" }), root); });
+    expect(root.querySelector(".bd-build-plan")).toBeNull();
+    expect(root.querySelector(".bd-build-ghost")).toBeTruthy();
   });
 });
 
@@ -184,6 +226,20 @@ describe("what changed", () => {
     expect(changeLines({ kind: "parts", added: [], removed: [] })[0]).toContain("how the app looks or works");
   });
 
+  for (const missing of ["before", "after", "both"] as const) {
+    it(`doesn't guess which version is missing (${missing})`, async () => {
+      const app = (await appDraft()).app;
+      if (!app) throw new Error("no app");
+      const { parent, sha } = app.turns[1];
+      if (!parent || parent === sha) throw new Error("missing distinct snapshots in the fixture");
+      const remove = missing === "before" ? [parent] : missing === "after" ? [sha] : [parent, sha];
+      const snapshots = Object.fromEntries(Object.entries(app.snapshots).filter(([id]) => !remove.includes(id)));
+      expect(changeLines(turnChanges({ ...app, snapshots }, 1))).toEqual([
+        "Builder doesn't have both versions to compare, so it can't show what changed.",
+      ]);
+    });
+  }
+
   it("Show changes in the thread opens the sheet, and Go back to this version moves the app", async () => {
     await act(async () => { render(h(App, { initial: await appDraft(), host: host() }), root); });
     await settle();
@@ -195,6 +251,11 @@ describe("what changed", () => {
     await press("Close", sheet as ParentNode);
     await press("Go back to this version", root.querySelectorAll(".bd-turn")[0] as ParentNode);
     await until(() => root.querySelectorAll(".bd-turn")[1]?.textContent?.includes("Undone") ?? false, "the later turn undone");
+    // The way forward is on the version itself, too.
+    await press("Bring back this version", root.querySelectorAll(".bd-turn")[1] as ParentNode);
+    await until(() => root.querySelectorAll(".bd-turn")[1]?.textContent?.includes("On screen") ?? false, "the later version on screen again");
+    await press("Go back to this version", root.querySelectorAll(".bd-turn")[0] as ParentNode);
+    await until(() => root.querySelectorAll(".bd-turn")[1]?.textContent?.includes("Undone") ?? false, "the later turn undone again");
     expect(named("Redo", root)?.disabled).toBe(false);
   });
 });
@@ -260,13 +321,14 @@ describe("keyboard shortcuts and the stage", () => {
   it("offers Phone, Tablet and Wide with a label of the width, and Reload", async () => {
     await act(async () => { render(h(App, { initial: await appDraft(), host: host() }), root); });
     await until(() => root.querySelector(".bd-stage-view") !== null, "the stage");
-    const tab = (n: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === n);
-    expect(root.querySelector(".bd-stage-size")?.textContent).toBe("Full width");
+    const size = (n: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === n);
+    // Wide is the whole pane, which the switch says already; a phone or a tablet says its width.
+    expect(root.querySelector(".bd-stage-size")?.textContent).toBe("");
     // The label and the switch it names are one unit, so a narrow bar never puts them on different rows.
     const device = root.querySelector(".bd-stage-device");
     expect(device?.querySelector(".bd-stage-size")).toBeTruthy();
-    expect(device?.querySelector('[role="tablist"]')).toBeTruthy();
-    await act(async () => { tab("Tablet")?.click(); });
+    expect(device?.querySelector('[role="radiogroup"]')).toBeTruthy();
+    await act(async () => { size("Tablet")?.click(); });
     expect(root.querySelector(".bd-stage-view")?.classList.contains("tablet")).toBe(true);
     expect(root.querySelector(".bd-stage-size")?.textContent).toBe("768 px wide");
     expect(named("Reload the app", root)).toBeTruthy();
@@ -279,5 +341,20 @@ describe("keyboard shortcuts and the stage", () => {
     expect(undoBtn?.textContent?.trim()).toBe("Undo");
     expect(undoBtn?.querySelector("svg")).toBeNull();
     expect(undoBtn?.title).toMatch(/Undo the last change \((⌘Z|Ctrl\+Z)\)/);
+  });
+});
+
+describe("Duplicate in the App", () => {
+  it("keeps a copy named '<name> copy' and offers to open it", async () => {
+    const store = new Store(memoryKv());
+    await store.save({ ...draftOf("focus"), projectId: "p1", name: "Tally" });
+    await store.save({ ...draftOf("focus"), projectId: "p0", name: "Other" });
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ store }) }), root); });
+    await until(() => root.querySelector('[aria-label="More for Tally"]') !== null, "Tally in the list");
+    await press("More for Tally");
+    await press("Duplicate");
+    await until(() => (document.body.textContent ?? "").includes("Made Tally copy"), "the toast");
+    expect((await store.projects()).some((p) => p.name === "Tally copy")).toBe(true);
+    expect((await store.project("p1")).name).toBe("Tally");
   });
 });

@@ -40,14 +40,14 @@ function LazyLayoutLab(props: PageProps) {
 
 const mods: { PAGES?: unknown }[] = [pagesIndex];
 
-const DEFAULT_ICON: Record<string, string> = { settings: "gear", library: "grid", onboarding: "star", requests: "bell", activity: "history", vault: "key", models: "cpu" };
-const BUILTIN_TITLES: Record<string, string> = { settings: "Settings", library: "Library", onboarding: "Welcome to Mini", requests: "Requests", activity: "Activity" };
+const DEFAULT_ICON: Record<string, string> = { settings: "gear", library: "grid", onboarding: "star", requests: "bell", activity: "history", vault: "key", models: "cpu", "other-workspace": "layers" };
+const BUILTIN_TITLES: Record<string, string> = { settings: "Settings", library: "Library", onboarding: "Welcome to Mini", requests: "Requests", activity: "Activity", "other-workspace": "Another workspace" };
 
 function normalise(id: string, v: unknown): PageDef | null {
   const spec: PageSpec = typeof v === "function" ? { component: v as ComponentType<PageProps> } : v && typeof v === "object" ? (v as PageSpec) : {};
   const component = spec.component ?? spec.Component ?? spec.render ?? spec.page ?? null;
   if (!component) return null;
-  return { id, title: spec.title ?? BUILTIN_TITLES[id.split("/")[0]!] ?? humanize(id), icon: spec.icon ?? DEFAULT_ICON[id.split("/")[0]!] ?? "doc", keywords: spec.keywords ?? [], group: spec.group ?? (id.startsWith("settings") ? "settings" : "core"), palette: spec.palette !== false, component };
+  return { id, title: spec.title ?? BUILTIN_TITLES[id.split("/")[0]] ?? humanize(id), icon: spec.icon ?? DEFAULT_ICON[id.split("/")[0]] ?? "doc", keywords: spec.keywords ?? [], group: spec.group ?? (id.startsWith("settings") ? "settings" : "core"), palette: spec.palette !== false, component };
 }
 
 let cache: PageDef[] | null = null;
@@ -64,10 +64,11 @@ export function getPages(): PageDef[] {
   }
   // The layout lab is registered here rather than in pages/index.ts (magnetic-layout-and-runtimes.md § 3.5).
   if (!out.some((p) => p.id === "layout-lab")) {
-    const lab = normalise("layout-lab", { component: LazyLayoutLab, title: "Layout & Runtime Lab", icon: "columns", keywords: ["layout", "lab", "tour", "magnet", "detent", "runtime", "windows", "tear off", "merge"] });
+    const lab = normalise("layout-lab", { component: LazyLayoutLab, title: "Layout & Runtime Lab", icon: "columns", palette: false /* the command bar has it as "Try moving panes and windows" */ });
     if (lab) out.push(lab);
   }
-  return (cache = out);
+  cache = out;
+  return cache;
 }
 
 /** The page for a route's first segment, plus the sub-route. */

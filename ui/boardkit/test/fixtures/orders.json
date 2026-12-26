@@ -1,0 +1,274 @@
+{
+ "board": {
+  "title": "Move orders to ClickHouse",
+  "goal": "Three years of orders are in ClickHouse, so sales reports stop slowing the shop.",
+  "decision": {
+   "title": "Copy gently, newest orders first",
+   "note": "A few connections keep the shop fast, and the most recent orders arrive first.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "How an order gets to the reports",
+   "parts": [
+    {
+     "id": "postgres",
+     "kind": "store",
+     "title": "Postgres orders",
+     "note": "84 million rows, 31 columns. The shop keeps writing new orders here.",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "reader",
+     "kind": "limit",
+     "title": "Reader",
+     "value": "At most 8 connections",
+     "note": "Reads newest first. Postgres allows 100, and the shop uses about 80 at peak.",
+     "object": {
+      "is": "ports",
+      "count": 8
+     }
+    },
+    {
+     "id": "convert",
+     "kind": "change",
+     "title": "Fix money and times",
+     "note": "Money becomes whole cents. Times change from India time to UTC.",
+     "object": {
+      "is": "machine",
+      "out": "rows"
+     }
+    },
+    {
+     "id": "loader",
+     "kind": "part",
+     "title": "Loader",
+     "value": "50,000 rows at a time",
+     "note": "Puts the rows into ClickHouse in big batches.",
+     "object": {
+      "is": "belt",
+      "size": "big",
+      "moving": true
+     }
+    },
+    {
+     "id": "retry",
+     "kind": "part",
+     "tag": "retry list",
+     "title": "Rows that failed",
+     "note": "Rows that fail wait here, so they can be tried again.",
+     "object": {
+      "is": "tray"
+     }
+    },
+    {
+     "id": "clickhouse",
+     "kind": "store",
+     "title": "ClickHouse orders",
+     "note": "Last month is being copied here first, as a trial.",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "reports",
+     "kind": "part",
+     "title": "Sales reports",
+     "note": "They will read from ClickHouse once you say yes to the switch.",
+     "object": {
+      "is": "screen",
+      "shows": "chart"
+     }
+    }
+   ],
+   "links": [
+    [
+     "postgres",
+     "reader"
+    ],
+    [
+     "reader",
+     "convert"
+    ],
+    [
+     "convert",
+     "loader"
+    ],
+    [
+     "loader",
+     "clickhouse"
+    ],
+    [
+     "loader",
+     "retry",
+     "side"
+    ],
+    [
+     "clickhouse",
+     "reports"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "What the trial must show",
+   "items": [
+    {
+     "id": "count",
+     "title": "Row counts match",
+     "note": "Last month has 2.3 million rows. ClickHouse must have the same number.",
+     "state": "todo",
+     "object": {
+      "is": "counter",
+      "a": "2.3M"
+     }
+    },
+    {
+     "id": "load",
+     "title": "Shop stays fast",
+     "value": "Under 60% load",
+     "note": "I expect about 54% with 8 connections.",
+     "state": "todo",
+     "object": {
+      "is": "dial",
+      "value": 54,
+      "limit": 60,
+      "unit": "%"
+     }
+    },
+    {
+     "id": "sample",
+     "title": "100 random orders are the same",
+     "note": "Each order is compared field by field in both places.",
+     "state": "todo",
+     "object": {
+      "is": "dots",
+      "done": 0
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Read the orders table",
+    "note": "84 million rows, 31 columns",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Copy last month as a trial",
+    "note": "2.3 million rows",
+    "state": "doing"
+   },
+   {
+    "id": "s3",
+    "title": "Check the trial",
+    "note": "Three checks must pass before the full copy.",
+    "state": "todo"
+   },
+   {
+    "id": "s4",
+    "title": "Copy all three years",
+    "note": "About 3 hours",
+    "state": "todo"
+   },
+   {
+    "id": "s5",
+    "title": "Point the reports at ClickHouse",
+    "note": "Other people will notice this, so I need your yes first.",
+    "state": "wait"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "thought",
+    "title": "Why 8 connections?",
+    "note": "The shop uses about 80 of 100 at peak. Adding 8 leaves about 12 free and keeps load under your 60%."
+   },
+   {
+    "id": "n2",
+    "kind": "thought",
+    "title": "Why a trial first?",
+    "note": "A mistake in money or times is cheap to fix in one month of orders, and slow to fix in three years."
+   },
+   {
+    "id": "n3",
+    "kind": "noticed",
+    "title": "New orders still need a way across",
+    "note": "New orders keep going to Postgres. We have not settled how they reach ClickHouse after the full copy."
+   }
+  ]
+ },
+ "change": {
+  "picture": {
+   "parts": [
+    {
+     "id": "reader",
+     "value": "At most 4 connections",
+     "object": {
+      "count": 4
+     },
+     "why": "Changed because you set the limit to 4"
+    },
+    {
+     "id": "loader",
+     "object": {
+      "moving": false
+     },
+     "why": "Stopped because the trial copy is finished"
+    },
+    {
+     "id": "clickhouse",
+     "note": "Last month is here now. The full copy waits for the checks."
+    }
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "count",
+     "state": "run"
+    },
+    {
+     "id": "load",
+     "note": "I expect about 42% with 4 connections.",
+     "state": "run",
+     "object": {
+      "value": 42
+     },
+     "why": "Lower because you set the limit to 4 connections"
+    },
+    {
+     "id": "sample",
+     "state": "run"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s2",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "state": "doing"
+   },
+   {
+    "id": "s4",
+    "note": "About 6 hours",
+    "why": "Was 3 hours. Fewer connections make the copy slower."
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "title": "What 4 connections changes",
+    "note": "The shop gets more room, with load at about 42% and not 54%. The full copy takes 6 hours and not 3."
+   }
+  ]
+ }
+}

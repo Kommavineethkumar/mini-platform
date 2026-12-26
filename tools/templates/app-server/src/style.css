@@ -1,0 +1,6 @@
+/* Mini's own look comes from kit.css: use its classes (btn, inp, tbl) and colours (--ink, --ink-2, --line, --accent, --field). */
+body { margin: 0; }
+.page { max-width: 1100px; margin: 0 auto; padding: 24px; color: var(--ink); }
+.bar { display: flex; gap: 8px; margin: 16px 0; }
+.bar .inp { flex: 1; }
+.error { color: var(--red, #c0392b); }

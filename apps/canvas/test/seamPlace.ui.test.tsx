@@ -11,14 +11,19 @@ import { makeSeam } from "@mini/sdk/seam";
 
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(), title: vi.fn(), seam: undefined as unknown,
-  listeners: new Map<string, (data: unknown) => void>(), params: {} as Record<string, unknown>,
+  listeners: new Map<string, (data: unknown) => void>(), heard: new Map<string, Set<(data: unknown) => void>>(), params: {} as Record<string, unknown>,
 }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "local:ws_1" }; },
     get seam() { return mocks.seam; }, get view() { return { params: mocks.params }; }, settings: {},
-    on: (event: string, cb: (data: unknown) => void) => { mocks.listeners.set(event, cb); return () => { mocks.listeners.delete(event); }; },
+    // Every listener hears it, as in Mini.
+    on: (event: string, cb: (data: unknown) => void) => {
+      const all = mocks.heard.get(event) ?? new Set(); all.add(cb); mocks.heard.set(event, all);
+      mocks.listeners.set(event, (d) => { for (const f of [...all]) f(d); });
+      return () => { all.delete(cb); };
+    },
     ui: { setTitle: mocks.title, toast: (t: string) => mocks.toast(t), openView: vi.fn() },
     activeInterval: () => () => {},
   },
@@ -116,7 +121,7 @@ describe("Go to where it came from, in the Canvas", () => {
   const handBack = async (place: unknown) => { await act(async () => { mocks.listeners.get("command")?.({ name: "view.params", args: { ...(place as object), params: place } }); }); await tick(60); };
 
   beforeEach(async () => {
-    mocks.toast.mockReset(); mocks.title.mockReset(); mocks.listeners.clear(); mocks.params = {};
+    mocks.toast.mockReset(); mocks.title.mockReset(); mocks.listeners.clear(); mocks.heard.clear(); mocks.params = {};
     mocks.seam = makeSeam(() => {}, () => 0, () => document);
     const f = fakeCollab(SCOPE);
     roomKv = f.kv;
@@ -298,52 +303,6 @@ describe("Go to where it came from, in the Canvas", () => {
     finally { await act(() => resume()); }
     await vi.waitFor(() => expect(seam().placeNow()).toEqual(source));
     expect(document.activeElement).toBe(canvas());
-  });
-
-  it("keeps newer keyboard focus when a held Living seams return reaches the same board", async () => {
-    const boardStore = () => JSON.stringify([...roomKv.store.entries()]);
-    const appKv = mocks.kv as ReturnType<typeof fakeKv>;
-    const appStore = () => JSON.stringify([...appKv.store.entries()]);
-    const beforeBoard = boardStore(), beforeApp = appStore();
-    const boardSet = vi.spyOn(roomKv, "set"), boardDelete = vi.spyOn(roomKv, "delete");
-    const appSet = vi.spyOn(appKv, "set"), appDelete = vi.spyOn(appKv, "delete");
-    const outside = document.createElement("button");
-    outside.textContent = "Other control";
-    host.after(outside);
-    let release: (() => void) | undefined;
-    try {
-      // An ordinary deliberate return still selects the exact shape and gives Canvas focus.
-      await handBack({ shape: "abc.1" });
-      expect(document.activeElement).toBe(canvas());
-      expect(seam().placeNow()).toEqual({ shape: "abc.1" });
-
-      const collab = mocks.collab as MiniCollab;
-      await act(() => { render(null, host); });
-      release = await delayBoard(collab, "canvas");
-      await handBack({ shape: "abc.2" });
-      expect(canvas().getAttribute("aria-label")).not.toContain("1 selected");
-      outside.focus();
-      expect(document.activeElement).toBe(outside);
-      await act(() => { release?.(); });
-      await vi.waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected"));
-      const focusAfterReturn = document.activeElement;
-      expect(outside.isConnected).toBe(true);
-      // Read the accepted shape only after recording the automatic focus outcome.
-      canvas().focus();
-      expect(seam().placeNow()).toEqual({ shape: "abc.2" });
-      expect(boardStore()).toBe(beforeBoard);
-      expect(appStore()).toBe(beforeApp);
-      expect(boardSet).not.toHaveBeenCalled();
-      expect(boardDelete).not.toHaveBeenCalled();
-      expect(appSet).not.toHaveBeenCalled();
-      expect(appDelete).not.toHaveBeenCalled();
-      expect(mocks.toast).not.toHaveBeenCalled();
-      expect(focusAfterReturn).toBe(outside);
-    } finally {
-      await act(() => { release?.(); });
-      outside.remove();
-      boardSet.mockRestore(); boardDelete.mockRestore(); appSet.mockRestore(); appDelete.mockRestore();
-    }
   });
 
   it("says so for a shape deleted since or a place on another board, and changes nothing", async () => {

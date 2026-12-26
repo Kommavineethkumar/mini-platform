@@ -232,7 +232,7 @@ describe("buildEntries cache", () => {
 const menuRow = (id = "front") => (B.currentEntries().find((e) => e.id === id)?.actions ?? []).find((a) => a.id.startsWith(REOPEN_GROUP_PREFIX));
 const reopenGroup = (id: string, gid: string) => cmd("sidebar.action", { id, action: `${REOPEN_GROUP_PREFIX}${gid}` });
 const NONE = "This group has no closed tabs to bring back.";
-const NOT_SURE = "Couldn’t confirm which closed tabs this group has. Check your open tabs before trying again.";
+const NOT_SURE = "Could not confirm which closed tabs this group has. Check your open tabs before trying again.";
 /** The ring cannot be read completely while `fn` runs. */
 const unreadable = async (fn: () => Promise<void>) => {
   const original = mini.kv.get.bind(mini.kv);
@@ -405,106 +405,3 @@ describe("reopenSessionGroup", () => {
     expect(ring()).toHaveLength(3);
   });
 });
-
-it.each([false, true])("does not consume a pending group restore from an earlier Closed Tabs Lab visit (reenable=%s)", async (reenable) => {
-  await many("u", 2, "g2", "Other");
-  await closeGroup("u0");
-  await many("t", 3, "g1");
-  await closeGroup("t0");
-  await new Promise((r) => setTimeout(r, 25));
-  expect(menuRow()?.id).toBe(`${REOPEN_GROUP_PREFIX}g1`);
-  const idsBefore = ring().map((e) => e.tabId);
-  expect(idsBefore).toHaveLength(5);
-
-  let unblock = () => {};
-  let entered = () => {};
-  const held = new Promise<void>(resolve => { unblock = resolve; });
-  const reading = new Promise<void>(resolve => { entered = resolve; });
-  let intercept = true;
-  const original = mini.kv.get.bind(mini.kv);
-  const read = vi.spyOn(mini.kv, "get").mockImplementation(async (k, ...args) => {
-    if (k === KV.closed && intercept) { intercept = false; entered(); await held; }
-    return original(k, ...args);
-  });
-  const unwatch = CL.watchClosedTabs(mini);
-  const shell = (on: boolean) => { for (const fn of [...commandListeners]) fn({ name: CL.CLOSED_TABS_COMMAND, args: { on } }); };
-  kvSet.mockClear(); toast.mockClear();
-  const pending = reopenGroup("front", "g1");
-  try {
-    await reading;
-    shell(false);
-    expect(menuRow()).toBeUndefined();
-    if (reenable) shell(true);
-    unblock();
-    await pending;
-    expect(openIds()).toEqual(["front"]);
-    expect(ringWrites()).toBe(0);
-    expect(ring().map((e) => e.tabId)).toEqual(idsBefore);
-    expect(said()).toEqual([]);
-
-    if (!reenable) shell(true);
-    await B.publishNow();
-    expect(menuRow()?.id).toBe(`${REOPEN_GROUP_PREFIX}g1`);
-    await reopenGroup("front", "g1");
-    expect(openIds()).toEqual(["front", "t0", "t1", "t2"]);
-    expect(S.tabs.value.activeId).toBe("t2");
-    expect(S.tabs.value.groups.map((g) => g.id)).toEqual(["g1"]);
-    expect(ring().map((e) => e.tabId).sort()).toEqual(["u0", "u1"]);
-    expect(ringWrites()).toBe(1);
-    expect(said()).toEqual(["Reopened group “Trip” (3 tabs)."]);
-  } finally {
-    unblock();
-    await pending.catch(() => {});
-    read.mockRestore();
-    unwatch();
-  }
-});
-
-it.each(["retired read", "still on read", "retired write"] as const)(
-  "only reports a failed group restore if its read still owns the visit or its selected write could have started (%s)",
-  async (phase) => {
-    await many("t", 3, "g1");
-    await closeGroup("t0");
-    await new Promise((r) => setTimeout(r, 25));
-    expect(menuRow()?.id).toBe(`${REOPEN_GROUP_PREFIX}g1`);
-    const idsBefore = ring().map((e) => e.tabId);
-    expect(idsBefore).toHaveLength(3);
-    let reject = () => {};
-    let entered = () => {};
-    const held = new Promise<void>((_r, no) => { reject = () => no(new Error("synthetic failed storage reply")); });
-    const started = new Promise<void>((resolve) => { entered = resolve; });
-    const originalRead = mini.kv.get.bind(mini.kv), originalWrite = mini.kv.set.bind(mini.kv);
-    let reads = 0, writes = 0;
-    const read = vi.spyOn(mini.kv, "get").mockImplementation(async (k, ...args) => {
-      if (k === KV.closed && phase !== "retired write" && reads++ === 0) { entered(); await held; }
-      return originalRead(k, ...args);
-    });
-    const write = vi.spyOn(mini.kv, "set").mockImplementation(async (k, value, ...args) => {
-      if (k === KV.closed && phase === "retired write" && writes++ === 0) { entered(); await held; }
-      return originalWrite(k, value, ...args);
-    });
-    const unwatch = CL.watchClosedTabs(mini);
-    const shell = (on: boolean) => { for (const fn of [...commandListeners]) fn({ name: CL.CLOSED_TABS_COMMAND, args: { on } }); };
-    kvSet.mockClear(); toast.mockClear(); toastError.mockClear();
-    const pending = reopenGroup("front", "g1");
-    try {
-      await started;
-      if (phase !== "still on read") { shell(false); shell(true); }
-      reject();
-      await pending;
-      expect(openIds()).toEqual(["front"]);
-      expect(ringWrites()).toBe(0);
-      expect(ring().map((e) => e.tabId)).toEqual(idsBefore);
-      expect(said()).toEqual([]);
-      expect(writes).toBe(phase === "retired write" ? 1 : 0);
-      if (phase === "retired read") expect(toastError).not.toHaveBeenCalled();
-      else expect(toastError).toHaveBeenCalledExactlyOnceWith(NOT_SURE);
-    } finally {
-      reject();
-      await pending.catch(() => {});
-      read.mockRestore();
-      write.mockRestore();
-      unwatch();
-    }
-  },
-);

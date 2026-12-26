@@ -180,7 +180,7 @@ fn send(up: &Upstream) -> MiniResult<ureq::http::Response<ureq::Body>> {
         let code = if matches!(e, ureq::Error::Timeout(_)) { ErrorCode::Timeout } else { ErrorCode::UpstreamError };
         // The error text of the HTTP client can name the URL, never the key; keep it generic anyway.
         tracing::warn!(error = %e, "gateway upstream request failed");
-        MiniError::new(code, "The portal could not reach the organization's model provider.")
+        MiniError::new(code, "The portal could not reach the organisation's model provider.")
     })
 }
 
@@ -201,7 +201,7 @@ fn refused(status: u16, body: &[u8]) -> Option<MiniError> {
         403 if names_the_key(body) => Some(refused_key_error()),
         403 => Some(MiniError::new(
             ErrorCode::UpstreamError,
-            "The organization's model provider refused this request (403 Forbidden); the provider account may not have access to this model. Ask an organization admin to check the provider account.",
+            "The organisation's model provider refused this request (403 Forbidden); the provider account may not have access to this model. Ask an organisation admin to check the provider account.",
         )),
         _ => None,
     }
@@ -218,7 +218,7 @@ fn names_the_key(body: &[u8]) -> bool {
 }
 
 fn refused_key_error() -> MiniError {
-    MiniError::new(ErrorCode::UpstreamError, "The organization's model provider rejected its key. Ask an organization admin to update it in Portal > Models.")
+    MiniError::new(ErrorCode::UpstreamError, "The organisation's model provider rejected its key. Ask an organisation admin to update it in Portal > Models.")
 }
 
 /// Records a failed provider call and preserves its error shape where safe.

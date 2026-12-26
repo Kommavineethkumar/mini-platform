@@ -6,7 +6,7 @@
 //! number that was acknowledged or aged out is never given out again.
 
 use super::SqliteTx;
-use crate::store::webhook_inbox::{WebhookDelivery, WebhookInbox, WebhookInboxTx};
+use crate::store::webhook_inbox::{WebhookDelivery, WebhookInbox};
 use mini_contract::MiniResult;
 use rusqlite::{params, Row};
 
@@ -50,8 +50,8 @@ fn inbox(r: &Row) -> rusqlite::Result<WebhookInbox> {
     })
 }
 
-impl WebhookInboxTx for SqliteTx<'_> {
-    fn webhook_inbox_insert(&mut self, i: &WebhookInbox) -> MiniResult<()> {
+impl SqliteTx<'_> {
+    pub fn webhook_inbox_insert(&mut self, i: &WebhookInbox) -> MiniResult<()> {
         self.exec(
             "INSERT INTO webhook_inboxes(id, user_id, key_hash, verify_hash, label, created_at, last_seq, acked_seq, last_received_at, read_seq) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
@@ -59,21 +59,21 @@ impl WebhookInboxTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn webhook_inbox(&mut self, id: &str) -> MiniResult<Option<WebhookInbox>> {
+    pub fn webhook_inbox(&mut self, id: &str) -> MiniResult<Option<WebhookInbox>> {
         self.one(&format!("{INBOX} WHERE id = ?1"), [id], inbox)
     }
-    fn webhook_inbox_by_key(&mut self, key_hash: &str) -> MiniResult<Option<WebhookInbox>> {
+    pub fn webhook_inbox_by_key(&mut self, key_hash: &str) -> MiniResult<Option<WebhookInbox>> {
         self.one(&format!("{INBOX} WHERE key_hash = ?1"), [key_hash], inbox)
     }
-    fn webhook_inboxes_of(&mut self, user_id: &str) -> MiniResult<Vec<WebhookInbox>> {
+    pub fn webhook_inboxes_of(&mut self, user_id: &str) -> MiniResult<Vec<WebhookInbox>> {
         self.many(&format!("{INBOX} WHERE user_id = ?1 ORDER BY created_at, id"), [user_id], inbox)
     }
-    fn webhook_inbox_delete(&mut self, id: &str) -> MiniResult<bool> {
+    pub fn webhook_inbox_delete(&mut self, id: &str) -> MiniResult<bool> {
         // The foreign key would do it; saying so does not depend on the connection's `foreign_keys` pragma.
         self.exec("DELETE FROM webhook_inbox_deliveries WHERE inbox_id = ?1", [id])?;
         Ok(self.exec("DELETE FROM webhook_inboxes WHERE id = ?1", [id])? > 0)
     }
-    fn webhook_inbox_usage(&mut self, inbox_id: &str, after: i64) -> MiniResult<(u64, u64)> {
+    pub fn webhook_inbox_usage(&mut self, inbox_id: &str, after: i64) -> MiniResult<(u64, u64)> {
         let (n, bytes) = self
             .one(
                 "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM webhook_inbox_deliveries WHERE inbox_id = ?1 AND received_at > ?2",
@@ -83,7 +83,7 @@ impl WebhookInboxTx for SqliteTx<'_> {
             .unwrap_or((0, 0));
         Ok((n.max(0) as u64, bytes.max(0) as u64))
     }
-    fn webhook_delivery_push(&mut self, inbox_id: &str, received_at: i64, headers: &str, body: &[u8]) -> MiniResult<Option<i64>> {
+    pub fn webhook_delivery_push(&mut self, inbox_id: &str, received_at: i64, headers: &str, body: &[u8]) -> MiniResult<Option<i64>> {
         if self.exec("UPDATE webhook_inboxes SET last_seq = last_seq + 1, last_received_at = ?2 WHERE id = ?1", params![inbox_id, received_at])? == 0 {
             return Ok(None);
         }
@@ -96,25 +96,25 @@ impl WebhookInboxTx for SqliteTx<'_> {
         )?;
         Ok(Some(seq))
     }
-    fn webhook_inbox_deliveries(&mut self, inbox_id: &str, after: i64, limit: usize) -> MiniResult<Vec<WebhookDelivery>> {
+    pub fn webhook_inbox_deliveries(&mut self, inbox_id: &str, after: i64, limit: usize) -> MiniResult<Vec<WebhookDelivery>> {
         self.many(
             "SELECT seq, received_at, headers, body FROM webhook_inbox_deliveries WHERE inbox_id = ?1 AND received_at > ?2 ORDER BY seq LIMIT ?3",
             params![inbox_id, after, limit as i64],
             |r| Ok(WebhookDelivery { seq: r.get(0)?, received_at: r.get(1)?, headers: r.get(2)?, body: r.get(3)? }),
         )
     }
-    fn webhook_inbox_mark_read(&mut self, inbox_id: &str, seq: i64) -> MiniResult<()> {
+    pub fn webhook_inbox_mark_read(&mut self, inbox_id: &str, seq: i64) -> MiniResult<()> {
         self.exec("UPDATE webhook_inboxes SET read_seq = MAX(read_seq, ?2) WHERE id = ?1", params![inbox_id, seq])?;
         Ok(())
     }
-    fn webhook_deliveries_ack(&mut self, inbox_id: &str, up_to: i64) -> MiniResult<u64> {
+    pub fn webhook_deliveries_ack(&mut self, inbox_id: &str, up_to: i64) -> MiniResult<u64> {
         self.exec("UPDATE webhook_inboxes SET acked_seq = MAX(acked_seq, ?2) WHERE id = ?1", params![inbox_id, up_to])?;
         self.exec("DELETE FROM webhook_inbox_deliveries WHERE inbox_id = ?1 AND seq <= ?2", params![inbox_id, up_to])
     }
-    fn webhook_delivery_expired(&mut self, cutoff: i64) -> MiniResult<bool> {
+    pub fn webhook_delivery_expired(&mut self, cutoff: i64) -> MiniResult<bool> {
         Ok(self.one("SELECT 1 FROM webhook_inbox_deliveries WHERE received_at <= ?1 LIMIT 1", [cutoff], |r| r.get::<_, i64>(0))?.is_some())
     }
-    fn webhook_deliveries_expire(&mut self, inbox_id: Option<&str>, cutoff: i64, limit: usize) -> MiniResult<u64> {
+    pub fn webhook_deliveries_expire(&mut self, inbox_id: Option<&str>, cutoff: i64, limit: usize) -> MiniResult<u64> {
         match inbox_id {
             Some(id) => self.exec(
                 "DELETE FROM webhook_inbox_deliveries WHERE inbox_id = ?1 AND seq IN \

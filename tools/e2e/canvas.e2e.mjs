@@ -8,7 +8,7 @@ const t = await setup();
 const consoleOk = (e) => /Failed to load resource/.test(e); // deliberate refusals only; checked below by count
 try {
   const { page, frame } = await t.open("dev.mini.canvas", { w: 1100, h: 640 });
-  const canvas = frame.getByRole("img", { name: /^Canvas with/ });
+  const canvas = frame.getByRole("application", { name: /^Canvas with/ });
   const label = async () => (await canvas.getAttribute("aria-label")) ?? "";
   const count = async () => Number(/with (\d+) shape/.exec(await label())?.[1]);
   const waitLabel = async (re) => {

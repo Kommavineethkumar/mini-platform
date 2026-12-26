@@ -1,6 +1,6 @@
-import { Empty, Spinner } from "@mini/kit";
+import { Empty, Spinner, watchMakeApp } from "@mini/kit";
 import { CABLE_IN, CABLE_UNDO } from "./core/cable";
-import { PALETTE_SKILL, PALETTE_SKILLS, skillNameOf, skillsForPalette } from "./core/paletteSkills";
+import { PALETTE_SKILL, PALETTE_SKILLS, PALETTE_SKILLS_BROWSE, skillNameOf, skillRunOf, skillsForPalette } from "./core/paletteSkills";
 import { mini } from "@mini/sdk";
 import "./ui/agent.css";
 import "./ui/look.css";
@@ -13,14 +13,30 @@ import { keptMemoryParam } from "./core/kept";
 import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
+import { installLinkOpen } from "./ui/openLink";
+import { installItemOpen } from "./ui/ItemRefLink";
+import { installFileOpen } from "./ui/openPlace";
+import { installToTerminal } from "./ui/toTerminal";
+import { installPageWatch } from "./ui/pageafter/watch";
 import { publishSidebar } from "./ui/sidebar";
 import { watchKinMoved } from "./ui/kinMovedHeard";
+import { offerSelectionWords } from "./ui/selectionWords";
+import { offerWhereFrom } from "./ui/whereFromAsk";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
+import { watchPageDrops } from "./ui/pageDrop";
+import { watchFileDrops } from "./ui/fileDrop";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
+import { takeChats } from "./ui/takeChats";
+import { answerChanges } from "./changesLink";
 import { watchCopyCall } from "./ui/copyCall";
 import { watchGravity } from "./ui/gravity";
+import { watchProjectNames } from "./ui/projectNames";
 import { watchLook } from "./ui/look";
+import { seamItemOf } from "./ui/chatPlace";
+
+/** The views whose component is, or holds, a <main> element (the chat beside its list, and two that are one). */
+const OWN_MAIN: ReadonlySet<string> = new Set(["main", "handoff-preview", "task-proposal"]);
 
 const root = document.getElementById("app")!;
 document.documentElement.classList.add("mini");
@@ -38,11 +54,17 @@ async function boot() {
   // Copy as call (labs): the shell says whether to show a tool step's `mini call` line. Listen before anything awaits, so its
   // word right after `init` is not missed.
   watchCopyCall(mini);
+  // Make an app from this (labs): whether an answer's menu offers it (ui/makeAppFrom.ts).
+  watchMakeApp(mini);
   // Gravity (labs): the shell says whether the lab is on; with it on, the sidebar tells it where pinned chats' spots are.
   watchGravity(mini);
+  // Projects (labs): the shell says whether there are projects whose names the Agent may look up.
+  watchProjectNames(mini);
   // The look (settings `look*`): on the root before any view draws, and followed from then on.
   watchLook(mini, init.settings);
   const view = init.view?.id ?? viewParam ?? "main";
+  // A page for a screen reader to jump to: the views that draw no <main> of their own are one.
+  if (!OWN_MAIN.has(view)) root.setAttribute("role", "main");
   // Change it by pointing: name the parts every view may show (the Run, Tasks and Stream views return early below).
   watchPointParts();
   // A deliberately inert view: opening an accepted handoff never initializes a chat/controller or starts any work.
@@ -81,6 +103,15 @@ async function boot() {
   const c = new Controller(mini, init);
   // Every view writes what it has unsent when hidden and lets go of it when the page goes (reload, close, a pane removed).
   bindViewLifecycle(c);
+  // A link in an answer, a source chip or a tool result opens in the Browser (Shift: as a preview), in every view that has a chat.
+  installLinkOpen(c);
+  // A file named in an answer opens in the Editor at its line, and a command can be put at a terminal's prompt.
+  const runShown = view === "run" ? (init.view?.params as { runId?: string } | undefined)?.runId : undefined;
+  installFileOpen(c, runShown);
+  // So does an item of the team, in its own app.
+  installItemOpen(c);
+  installToTerminal(c, runShown);
+  installPageWatch(c);
   // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
   // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
   // twenty-two), and the SDK keeps no command for a listener that comes later. It answers whether it followed each, so the
@@ -106,7 +137,7 @@ async function boot() {
   if (view === "nightcrew") {
     const { nightCrewOn } = await import("./core/nightcrew");
     if (!nightCrewOn(init.settings)) {
-      render(<Empty icon="kanban" title="The night crew is off" sub="Turn it on in Settings › Labs › The night crew." />, root);
+      render(<Empty icon="kanban" title="Overnight tasks are off" sub="Turn it on in Settings › Advanced › Labs › Overnight tasks for helpers." />, root);
       return;
     }
     const { NightCrew } = await import("./ui/NightCrew");
@@ -152,14 +183,27 @@ async function boot() {
   watchSeams(undefined, answerSeams(mini, c).landing);
   // Round seventy: a copy or drag out of a chat names the chat and the message (ids only), so the seam's ledger can lead back.
   placeChatSeams(c);
+  // Words selected in an answer that read something can be asked where they come from, on the shell's card beside them.
+  offerWhereFrom(mini);
+  // And "Send to…" there sends them as the answer keeps them, with the way back to it.
+  offerSelectionWords(mini);
+  // A Browser tab dropped on the chat waits on the message as a chip, as its "@" pick does. Nothing is sent.
+  watchPageDrops(c, mini.pages);
+  // So does a file dragged out of Files, as a file picked by its path does.
+  watchFileDrops(c, mini.files);
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
   // Customs (labs), round fifty-nine: a crossing from another Room is used once, so a Room reopened later does not put the
   // question back; a fresh start from there opens an empty new chat.
   const handed = await c.claimArrival(launch);
-  await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(handed) || !!params.conversationId });
-  c.applyLaunch(handed);
+  // "Tell the Agent it still fails", from Terminal: in the chat that worked on it.
+  const ownChat = params.conversationId ?? (await c.chatOfLaunch(handed));
+  await c.load({ conversationId: ownChat, openLast: !hasLaunch(handed) || !!params.conversationId });
+  if (handed.elsewhere) await c.takeElsewhere(handed);
+  else if (handed.chat && ownChat) c.applyResult(handed); else c.applyLaunch(handed);
+  if (!ownChat) c.sayNewChat(handed);
+  c.showAnswer(init.view?.params);
   // Replay (labs): opened from a step of the run inspector's trace, at that step of this chat. It only looks.
   c.applyReplayParams(init.view?.params);
   // Replay (labs): opened from a rewind tick in the Trust ledger, at that run's chat and turn. It only looks.
@@ -171,20 +215,33 @@ async function boot() {
   // Opened from a memory row on Notes' shelf (`kept.items`, view param `memory`): the Memory sheet, at that note.
   const keptNote = keptMemoryParam(init.view?.params);
   if (keptNote) void c.openMemory(keptNote);
+  // Opened by the bar's "Browse skills" when no Agent was open (view param `skills`): the Skills sheet.
+  if ((init.view?.params as { skills?: unknown } | undefined)?.skills === true) void c.openSkills();
+  // Opened for "What the Agent can do", or for one idea of it: the sheet, or that idea in the message box, never sent.
+  c.ideas.fromParams(init.view?.params);
+  // Opened from what "Send to…" sent on (ui/sendTo.ts), with no Agent open yet: the chat is shown, now at that answer.
+  const sentFrom = seamItemOf(init.view?.params);
+  if (sentFrom) void c.seamGoBack(sentFrom.convId, sentFrom.item);
   c.watchHandoffs();
+  // The Editor's review of what a run changed can have one file put back, on the person's press there (ui/RunReceipt.tsx says so here).
+  answerChanges(c);
   publishSidebar(mini, c, { kinMoves });
   // Top-bar action "New chat" (AK17).
   mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });
   // Skills as palette rows (SRC-21, core/paletteSkills.ts): only the shell sends these. The list is what "/" lists here;
   // starting one puts `/name ` at the start of the message box, as "/" does. Nothing is sent.
   mini.handle(PALETTE_SKILLS, async () => skillsForPalette(await c.paletteSkills()));
-  mini.handle(PALETTE_SKILL, async (input: unknown) => c.startSkill(skillNameOf(input)));
+  mini.handle(PALETTE_SKILL, async (input: unknown) => c.runSkillFromPalette(skillNameOf(input), skillRunOf(input)));
+  // "Browse skills" in the shell's bar: the Skills sheet, where each skill can be tried on the page being viewed.
+  mini.handle(PALETTE_SKILLS_BROWSE, async () => { await c.openSkills(); return { ok: true }; });
   // Patch cables (labs, core/cable.ts): only the shell sends these; a cable's text is a draft in the message box, never sent.
   mini.handle(CABLE_IN, async (input: unknown) => c.cableIn(input));
   mini.handle(CABLE_UNDO, async (input: unknown) => c.cableUndo(input));
   // Passing paper (labs, src/duplicate.ts): only on the person's press of Copy does the shell ask for a copy of the chat in front;
   // it is a new chat with the thread up to now, and no run starts. Only their second press after Undo asks to delete it.
   answerDuplicates(mini, c);
+  // "Bring something in" (the shell): an export of chats opens the import window with it. Nothing is added before the press there.
+  takeChats(mini, c);
 }
 
 void boot();

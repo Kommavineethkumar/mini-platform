@@ -118,7 +118,7 @@ impl Telegram {
         let failed = |error: reqwest::Error| {
             ChannelError::Transient(redact(&format!("Telegram file download failed: {}", error.without_url()), token))
         };
-        let mut response = http.get(url).send().await.map_err(failed)?;
+        let response = http.get(url).send().await.map_err(failed)?;
         let status = response.status();
         if !status.is_success() {
             return Err(match status.as_u16() {
@@ -126,17 +126,7 @@ impl Telegram {
                 code => ChannelError::Transient(format!("Telegram file download failed (HTTP {code})")),
             });
         }
-        if response.content_length().is_some_and(|length| length > max_bytes) {
-            return Err(too_large(max_bytes));
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(failed)? {
-            if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
-                return Err(too_large(max_bytes));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        Ok(bytes)
+        super::adapter::read_bounded_body(response, max_bytes, "Telegram", failed).await
     }
 }
 
@@ -321,7 +311,7 @@ fn sent_id(message_id: &str) -> Result<i64, ChannelError> {
 }
 
 fn too_large(max_bytes: u64) -> ChannelError {
-    ChannelError::Transient(format!("the Telegram file is larger than {max_bytes} bytes"))
+    super::adapter::too_large("Telegram", max_bytes)
 }
 
 /// Whether a `file_path` from `getFile` is a plain relative path (`photos/file_7.jpg`) that can be put after
@@ -340,10 +330,7 @@ fn chat(chat_id: &str) -> Value {
 }
 
 fn redact(text: &str, token: &str) -> String {
-    if token.is_empty() {
-        return text.to_owned();
-    }
-    text.replace(token, "[token]")
+    super::adapter::redact_secret(text, token)
 }
 
 fn decode<T: serde::de::DeserializeOwned>(result: Value, method: &str) -> Result<T, ChannelError> {

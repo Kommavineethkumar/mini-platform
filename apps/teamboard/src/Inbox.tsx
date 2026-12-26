@@ -3,11 +3,12 @@
 // bots) and a personal one (the person and their own bots, who mail and message each other). All the pure logic lives in
 // `@mini/sdk/conversations`; this file is the screen: list, thread, composer, new conversation, members. Not carried over:
 // the Portal's "Open shared artifact" preview.
-import type { ComponentChildren } from "preact";
+import { Component, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { ConversationHandle } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell } from "@mini/kit";
+import { AutoChunkSentinel, Avatar, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell, useListMotion } from "@mini/kit";
+import { viaName } from "@mini/types/appNames";
 import { addressParts, botAddress, noticeText, userAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
@@ -18,6 +19,13 @@ import { bare, explain as explainPortal, inOrganisation } from "./core";
 import type { Ctx } from "./core";
 import { apiFor, viewClient } from "./api";
 import { loadBots } from "./bots";
+import { ConversationMark, MailHistoryTime, SaysFound, Words, exactMailTime, when } from "./inboxParts";
+import { boardAdd, boardDesk } from "./inboxBots";
+import { useWrites, type Writes } from "./inboxWho";
+import { INBOX_LAB, boardLab } from "./labs";
+import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
+  triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
+import "./inboxBrief.css";
 
 type MessagesIdentity = Awaited<ReturnType<typeof mini.messages.me>>;
 type InboxRow = MailItem & { acknowledgedRead?: number };
@@ -39,12 +47,15 @@ const say = (e: unknown): string => {
 const NARROW = 720;
 /** Conversations whose last line is fetched for the list (channels and DMs; mail comes with it). */
 const PREVIEWS = 30;
-const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "user", mail: "mail" };
 
-function when(at: number, now = Date.now()): string {
-  const d = new Date(at), today = new Date(now);
-  if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+/** Match the saved message for members already named in this Inbox. Keep other excerpt text as supplied. */
+function mailPreview(text: string, members: readonly Address[], localNames: ReadonlyMap<Address, string>): string {
+  if (!text.includes("@{")) return text;
+  return segments(text).map(part => {
+    if (!("mention" in part)) return part.text;
+    const name = members.includes(part.mention) ? localNames.get(part.mention) : undefined;
+    return name ? `@${name}` : `@{${part.mention}}`;
+  }).join("");
 }
 
 /** Width of an element, kept current with a ResizeObserver (0 until measured): the view can open in a narrow pane. */
@@ -62,6 +73,14 @@ function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
   }, []);
   useEffect(() => () => obs.current?.disconnect(), []);
   return [ref, w];
+}
+
+/** Labs: conversations as briefs (@mini/briefs), followed live. */
+function useBriefLab(): boolean {
+  const read = (settings: unknown) => boardLab(settings, INBOX_LAB);
+  const [on, setOn] = useState(() => { try { return read(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => setOn(read(s))), []);
+  return on;
 }
 
 // ---------------------------------------------------------------- who is who
@@ -151,6 +170,8 @@ function threadDrafts(paint: () => void) {
   };
   return {
     get, replace,
+    unsentIds: () => new Set([...drafts].filter(([cid, draft]) =>
+      !sending.has(cid) && (draft.draft.trim() || draft.subject.trim())).map(([cid]) => cid)),
     isSending: (cid: string) => sending.has(cid),
     begin: (cid: string, reviewed: ThreadDraft) => {
       if (!live || sending.has(cid) || get(cid) !== reviewed) return false;
@@ -170,12 +191,60 @@ function threadDrafts(paint: () => void) {
 }
 type Drafts = ReturnType<typeof threadDrafts>;
 
+type InboxRowsProps = { list: RefObject<HTMLUListElement>; ids: readonly string[]; children: ComponentChildren };
+type FocusedInboxRow = { row: HTMLButtonElement; id: string; visible: boolean };
+type InboxListPosition = { id: string; revision: number; ids: readonly string[]; top: number };
+
+class InboxRows extends Component<InboxRowsProps> {
+  private get rows() { return this.props.list; }
+
+  getSnapshotBeforeUpdate(previous: Readonly<InboxRowsProps>): FocusedInboxRow | null {
+    const list = this.rows.current;
+    const doc = list?.ownerDocument;
+    const row = doc?.activeElement;
+    if (!list || !doc?.hasFocus() || !(row instanceof HTMLButtonElement) || !list.contains(row)) return null;
+    const id = row.dataset.conversation;
+    const { ids } = this.props;
+    if (!id || !previous.ids.includes(id) || ids.length !== previous.ids.length || !ids.some((next, i) => next !== previous.ids[i])) return null;
+    const old = new Set(previous.ids);
+    if (ids.some(next => !old.delete(next))) return null;
+    const bounds = row.getBoundingClientRect();
+    const viewport = list.getBoundingClientRect();
+    return { row, id, visible: bounds.bottom > viewport.top && bounds.top < viewport.bottom };
+  }
+
+  componentDidUpdate(_previous: Readonly<InboxRowsProps>, _state: unknown, focused: FocusedInboxRow | null) {
+    // Preact can move the same keyed DOM button, which blurs it even though it survives.
+    const list = this.rows.current;
+    const doc = list?.ownerDocument;
+    if (focused && list && doc?.hasFocus() && doc.activeElement === doc.body &&
+        focused.row.isConnected && list.contains(focused.row) && focused.row.dataset.conversation === focused.id) {
+      const bounds = focused.row.getBoundingClientRect();
+      const viewport = list.getBoundingClientRect();
+      const movedOutside = bounds.bottom <= viewport.top || bounds.top >= viewport.bottom;
+      // Keep a previously visible keyboard target visible. Don't undo deliberate scrolling away.
+      focused.row.focus({ preventScroll: !(focused.visible && movedOutside) });
+    }
+  }
+
+  render() {
+    return <ul ref={this.rows} class="tb-in-rows">{this.props.children}</ul>;
+  }
+}
+
 function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Address }) {
-  const [, paintDrafts] = useState(0);
+  const [draftRevision, paintDrafts] = useState(0);
   const [drafts] = useState(() => threadDrafts(() => paintDrafts(n => n + 1)));
   useLayoutEffect(() => () => drafts.close(), [drafts]);
   const msgs = mini.messages;
+  const brief = useBriefLab();
   const dir = useDirectory(ctx, id);
+  const writes = useWrites(ctx, id.personal, id.org);
+  const localNames = useMemo(() => {
+    const scoped = new Map(dir.people.map(person => [person.address, person.name]));
+    scoped.set(me, id.self.name || "You");
+    return scoped;
+  }, [dir.people, me, id.self.name]);
 
   const [convs, setConvs] = useState<InboxRow[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -248,10 +317,25 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   };
 
 
+  /** "Try again" goes with the trouble it was for, and took the keyboard with it: that stays on the button, or goes on to the search. */
+  const retryBy = async (event: MouseEvent, again: () => Promise<void>) => {
+    const button = event.currentTarget as HTMLButtonElement, doc = button.ownerDocument;
+    const held = doc.activeElement === button;
+    await again();
+    if (held) requestAnimationFrame(() => {
+      if (!doc.hasFocus() || (doc.activeElement && doc.activeElement !== doc.body)) return;
+      [button, searchRef.current, listRef.current?.querySelector<HTMLElement>("button:not(:disabled)")].find((el) => el?.isConnected && !el.closest("[hidden]"))?.focus();
+    });
+  };
+
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, Message | undefined>>({});
+  // Labs: the last few messages of each, for whose turn it is. Kept beside the last line and fetched with it.
+  const [recents, setRecents] = useState<Record<string, Message[]>>({});
   const previewScope = useMemo(() => ({ open: true, heads: new Map<string, number>(), fetched: new Map<string, number>() }), [msgs]);
   const fetched = previewScope.fetched;
+  // Turned on while the Inbox is open: what is known of each last line is not enough, so it is read again.
+  useLayoutEffect(() => { if (brief) fetched.clear(); }, [brief, fetched]);
   useLayoutEffect(() => {
     previewScope.open = true;
     return () => { previewScope.open = false; };
@@ -259,15 +343,17 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   useLayoutEffect(() => { previewScope.heads = new Map(convs.map(c => [c.id, c.head])); }, [convs, previewScope]);
   useEffect(() => {
     let live = true;
-    const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.get(c.id) !== c.head).slice(0, PREVIEWS);
+    // A mail's own excerpt is cut short and one message is not enough to say whose turn it is, so Labs reads a few.
+    const few = brief ? RECENT : 1;
+    const todo = convs.filter((c) => (brief || c.kind !== "mail") && c.head > 0 && fetched.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
         const replies = await Promise.all(todo.slice(i, i + 4).map(async (c) => {
           fetched.set(c.id, c.head);
           const h = msgs.open(c.id);
           try {
-            const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            return { c, latest: page.at(-1) };
+            const page = (await h.history(Math.max(0, c.head - few), few)).filter((m): m is Message => !m.pending);
+            return { c, page, latest: page.at(-1) };
           } catch {
             if (fetched.get(c.id) === c.head) fetched.delete(c.id);
           } finally { h.close(); }
@@ -276,18 +362,20 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         // Validate the heads after the slowest reply, just before publishing the batch.
         if (!previewScope.open) return;
         const batch: Record<string, Message> = {};
+        const pages: Record<string, Message[]> = {};
         for (const reply of replies) {
           if (!reply) continue;
           const { c, latest } = reply;
           if (fetched.get(c.id) !== c.head) continue;
           if (previewScope.heads.get(c.id) !== c.head || latest?.seq !== c.head) { fetched.delete(c.id); continue; }
           batch[c.id] = latest;
+          pages[c.id] = reply.page;
         }
-        if (Object.keys(batch).length) setPreviews((p) => ({ ...p, ...batch }));
+        if (Object.keys(batch).length) { setPreviews((p) => ({ ...p, ...batch })); if (brief) setRecents((p) => ({ ...p, ...pages })); }
       }
     })();
     return () => { live = false; };
-  }, [convs, msgs, previewScope, fetched]);
+  }, [convs, msgs, previewScope, fetched, brief]);
 
   const [openId, setOpenId] = useState<string | null>(null);
   const openIdRef = useRef(openId);
@@ -299,7 +387,9 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     navigation.open = true;
     return () => { navigation.open = false; };
   }, [navigation]);
-  const chooseConversation = (id: string | null) => { navigation.revision++; openIdRef.current = id; setOpenId(id); };
+  /** Labs: the question pressed on the way in, so the conversation opens at it and not at its end. */
+  const landing = useRef<{ id: string; message: string; line?: { start: number } }>();
+  const chooseConversation = (id: string | null) => { if (landing.current?.id !== id) landing.current = undefined; navigation.revision++; openIdRef.current = id; setOpenId(id); };
 
   // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
   useEffect(() => {
@@ -331,7 +421,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           const next = { ...c, head, mine, lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
           return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
         });
-        if (m && cid) { fetched.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); }
+        if (m && cid) { fetched.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); setRecents((p) => (p[cid] ? { ...p, [cid]: [...p[cid].filter((x) => x.seq < m.seq), m].slice(-RECENT) } : p)); }
         // Only trigger a full HTTP list+inbox refetch when the conversation is new or lacked an inline payload.
         if (!known || !m) soon();
       }));
@@ -346,8 +436,18 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     return off;
   }, [msgs, load]);
 
+  const readReturn = useRef<{ conversation: Conversation; seq: number; row: HTMLButtonElement; list: HTMLElement; revision: number }>();
+  const unreadMode = useRef(false);
   const markedRead = useCallback((conversation: Conversation, seq: number) => {
     if (!navigation.open) return;
+    const list = listRef.current;
+    const doc = list?.ownerDocument;
+    const row = doc?.activeElement;
+    if (unreadMode.current && list && row instanceof HTMLButtonElement && list.contains(row) &&
+        row.dataset.conversation === conversation.id && row.hasAttribute("data-unread") &&
+        doc?.hasFocus() && row.matches(":focus-visible")) {
+      readReturn.current = { conversation, seq, row, list, revision: navigation.revision };
+    }
     setConvs(list => list.map(c => {
       if (!sameInboxConversation(c, conversation) || !c.members.includes(me) ||
           c.mine.filter(reader => reader.address === me).length !== 1) return c;
@@ -361,30 +461,161 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
   const [kind, setKind] = useState<KindFilter>("all");
   const [q, setQ] = useState("");
-  const shown = useMemo(() => filterConversations(convs, kind, q, names, me), [convs, kind, q, names, me]);
+  const [attention, setAttention] = useState<Attention>("all");
+  useEffect(() => { if (!brief) setAttention(a => (a === "yours" || a === "theirs" ? "all" : a)); }, [brief]);
+  const unreadOnly = attention === "unread";
+  unreadMode.current = unreadOnly;
+  const draftsOnly = attention === "drafts";
+  const toggleAttention = (next: "unread" | "drafts") => setAttention(current => current === next ? "all" : next);
+  const draftRows = useMemo(() => {
+    // The list gets exact IDs only. Neither message text nor mail subjects become list previews or search data.
+    if (!draftRevision || state !== "ready" || error?.source === "conversations") return new Set<string>();
+    const ids = drafts.unsentIds();
+    return new Set(convs.filter(c => ids.has(c.id) && canWrite(c, me)).map(c => c.id));
+  }, [drafts, draftRevision, convs, state, error?.source, me]);
+  // Labs: whose turn each conversation is on, what waits for the reader, and what was put aside.
+  const triage = useTriage({ on: brief, convs, recents, names, me, scope: `${id.account}/${id.org}/${me}`, workspace: ctx.workspace,
+    onLost: () => mini.ui.toast("This device could not keep that. It lasts only until the Inbox closes.") });
+  // Labs: a line of the open conversation made into a task or an event, when the reader presses for it.
+  const keep = useKeep(brief && !!openId, `${id.account}/${id.org}/${me}`, ctx.workspace, openId ?? "", (words) => mini.ui.toast(words), boardAdd(ctx));
+  // Labs: lines given to a bot, as tasks on the board; the board keeps the work.
+  const desk = useMemo(() => (brief ? boardDesk(ctx, id.self.id) : null), [brief, ctx.account, ctx.org, ctx.workspace, ctx.project, id.self.id]);
+  const bots = useBots({ on: brief, desk, wroteAt: triage.wroteAt, scope: `${id.account}/${id.org}/${me}`, workspace: ctx.workspace, say: (words) => mini.ui.toast(words) });
+  // Unread uses the same current person's count as the row badge, not the unread totals of their bots.
+  const shown = useMemo(() => {
+    const matching = draftsOnly && triage.place === "in" ? convs.filter(c => draftRows.has(c.id))
+      : unreadOnly && triage.place === "in" ? triage.inside.filter(c => unreadOf(c, me) > 0)
+      : triageRows(triage, convs, attention, !!q.trim());
+    return filterConversations(matching, kind, q, names, me);
+  }, [convs, kind, q, names, me, unreadOnly, draftsOnly, draftRows, attention, triage.standings, triage.place, triage.inside, triage.away]);
+  const shownIds = useMemo(() => shown.map(c => c.id), [shown]);
+  const rowsRef = useRef<HTMLUListElement>(null);
+  // Reading the last unread message takes a conversation out of Unread; sending one takes it to the top.
+  useListMotion(rowsRef, shownIds, { view: JSON.stringify([kind, attention, q.trim(), ...(triage.place === "in" ? [] : [triage.place])]) });
   const [creating, setCreating] = useState<ConversationKind | null>(null);
-  const [rootRef, width] = useWidth<HTMLDivElement>();
+  const rootEl = useRef<HTMLDivElement | null>(null);
+  const [measure, width] = useWidth<HTMLDivElement>();
+  const rootRef = useCallback((el: HTMLDivElement | null) => { rootEl.current = el; measure(el); }, [measure]);
   const narrow = width > 0 && width < NARROW;
   const open = convs.find((c) => c.id === openId);
   const listRef = useRef<HTMLElement>(null);
-  const backFocus = useRef<{ id: string; revision: number }>();
+  const searchRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const origin = readReturn.current;
+    readReturn.current = undefined;
+    if (!origin || !unreadOnly || creating || !navigation.open || navigation.revision !== origin.revision ||
+        origin.row.isConnected || listRef.current !== origin.list) return;
+    const doc = origin.list.ownerDocument;
+    const search = searchRef.current;
+    const confirmed = convs.find(row => sameInboxConversation(row, origin.conversation));
+    // The confirmed read removed this exact keyboard target from Unread; don't open another message or steal newer focus.
+    if (confirmed?.acknowledgedRead === origin.seq && unreadOf(confirmed, me) === 0 &&
+        search?.isConnected && origin.list.contains(search) && doc.hasFocus() && doc.activeElement === doc.body) {
+      search.focus({ preventScroll: true });
+    }
+  }, [convs, unreadOnly, creating, navigation, me]);
+  const filtersActive = attention !== "all" || triage.place !== "in" || kind !== "all" || !!q.trim();
+  const canClearFilters = !error && filtersActive && convs.length > 0;
+  const filterEmpty = draftsOnly
+    ? (kind !== "all" || q.trim() ? "No local drafts match these filters." : "No drafts in this open Inbox.")
+    : unreadOnly
+    ? (kind !== "all" || q.trim() ? "No unread items in the loaded conversations matching these filters." : "No unread in the loaded conversations.")
+    : triageEmpty(triage, attention, filtersActive) ?? "Nothing matches.";
+  const toggleDrafts = (event: MouseEvent) => {
+    const search = searchRef.current;
+    const doc = search?.ownerDocument;
+    // With no local draft rows, turning this mode off removes its button.
+    if (draftsOnly && !draftRows.size && event.detail === 0 && search?.isConnected &&
+        doc?.activeElement === event.currentTarget && doc.hasFocus()) search.focus();
+    toggleAttention("drafts");
+  };
+  const clearFilters = (event: MouseEvent) => {
+    const field = searchRef.current;
+    if (field && event.detail === 0 && field.ownerDocument.activeElement === event.currentTarget && field.ownerDocument.hasFocus()) field.focus();
+    setQ("");
+    setKind("all");
+    setAttention("all");
+    triage.setPlace("in");
+  };
+  const listPosition = useRef<InboxListPosition>();
+  const forwardFocus = useRef<{ id: string; revision: number; origin: HTMLButtonElement; root: HTMLElement }>();
+  const openFromRow = (cid: string, event: MouseEvent) => {
+    const origin = event.currentTarget;
+    const root = origin instanceof HTMLButtonElement ? origin.closest<HTMLElement>(".tb-in") : null;
+    const scroller = narrow && root && origin instanceof HTMLButtonElement ? origin.closest<HTMLElement>(".tb-in-rows") : null;
+    listPosition.current = scroller && scroller.scrollTop > 0
+      ? { id: cid, revision: navigation.revision + 1, ids: shownIds, top: scroller.scrollTop }
+      : undefined;
+    forwardFocus.current = narrow && event.detail === 0 && origin instanceof HTMLButtonElement && root
+      && origin.ownerDocument.hasFocus() && origin.ownerDocument.activeElement === origin
+      ? { id: cid, revision: navigation.revision + 1, origin, root }
+      : undefined;
+    chooseConversation(cid);
+  };
+  useLayoutEffect(() => {
+    const request = forwardFocus.current;
+    forwardFocus.current = undefined;
+    if (!narrow) listPosition.current = undefined;
+    if (!request || !narrow || request.id !== openId || creating || !navigation.open
+      || request.revision !== navigation.revision || request.origin.isConnected || !request.root.isConnected) return;
+    // The narrow list disappeared. Hand focus to the exact new thread, not its composer.
+    const doc = request.root.ownerDocument;
+    if (doc.hasFocus() && doc.activeElement === doc.body) {
+      request.root.querySelector<HTMLElement>(".tb-in-thread > .tb-in-log")?.focus({ preventScroll: true });
+    }
+  }, [navigation, narrow, openId, creating]);
+
+  const openLine = (cid: string, at: { message: string; line: { start: number } } | null, event: MouseEvent) => {
+    landing.current = at ? { id: cid, ...at } : undefined;
+    openFromRow(cid, event);
+  };
+  const openQuestion = (cid: string, event: MouseEvent) => {
+    const ask = triage.standings.get(cid)?.ask;
+    landing.current = ask ? { id: cid, message: ask.message, line: ask.line } : undefined;
+    openFromRow(cid, event);
+  };
+  // Labs: puts one aside and goes back to what is left, the keyboard on the row that takes its place.
+  const putAside = (c: InboxRow, how: Aside["how"], until?: number) => {
+    keys.leaving(c.id);
+    triage.put(c, how, until);
+    if (openIdRef.current === c.id) chooseConversation(null);
+  };
+  const keys = useTriageKeys({ on: brief, root: () => rootEl.current, ids: shownIds, openId, blocked: !!creating, onDone: (cid) => {
+    const c = convs.find(x => x.id === cid);
+    if (!c || triage.away.get(cid)?.how === "done") return false;
+    putAside(c, "done");
+    return true;
+  } });
+
+  const backReturn = useRef<{ id: string; revision: number; keyboard: boolean; position?: InboxListPosition }>();
   const backToList = (cid: string, keyboard: boolean) => {
     if (!navigation.open || openIdRef.current !== cid) return;
-    backFocus.current = keyboard ? { id:cid, revision:navigation.revision + 1 } : undefined;
+    const remembered = listPosition.current;
+    listPosition.current = undefined;
+    const position = remembered?.id === cid && remembered.revision === navigation.revision ? remembered : undefined;
+    backReturn.current = keyboard || position ? { id: cid, revision: navigation.revision + 1, keyboard, position } : undefined;
     chooseConversation(null);
   };
   useLayoutEffect(() => {
-    const request = backFocus.current;
-    backFocus.current = undefined;
+    const request = backReturn.current;
+    backReturn.current = undefined;
     const list = listRef.current;
     if (!request || !narrow || openId || creating || !navigation.open || request.revision !== navigation.revision || !list) return;
     const document = list.ownerDocument;
     const active = document.activeElement;
     if (active?.isConnected && active !== document.body) return;
+    const { position } = request;
+    // The narrow list is a new element. Restore only an explicit return to the same ordered rows in this Inbox.
+    if (position && document.hasFocus() && shownIds.length === position.ids.length &&
+        shownIds.every((id, index) => id === position.ids[index])) {
+      const scroller = list.querySelector<HTMLElement>(".tb-in-rows");
+      if (scroller) scroller.scrollTop = position.top;
+    }
+    if (!request.keyboard) return;
     const row = [...list.querySelectorAll<HTMLButtonElement>("button[data-conversation]")]
       .find(button => button.dataset.conversation === request.id);
     (row ?? list.querySelector<HTMLInputElement>('input[type="search"]'))?.focus();
-  }, [navigation, narrow, openId, creating]);
+  }, [navigation, narrow, openId, creating, shownIds]);
 
   const opened = (c: Conversation, navigate = true) => {
     if (!navigation.open) return;
@@ -401,65 +632,92 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     catch (e) { if (current()) mini.ui.toast(say(e)); }
   };
 
+  const currentYear = new Date().getFullYear();
+  // With no conversation at all there is nothing to pick on the left or search for: the one empty state has the window to itself.
+  const nothingYet = state === "ready" && !convs.length && !error && !openId && !draftsOnly && !unreadOnly;
   const list = (
     <section ref={listRef} class="tb-in-list" aria-label="Conversations">
       <div class="tb-in-list-head">
         <h1 class={inShell() ? "sr-only" : "tb-in-h1"}>Inbox</h1>
-        <span class="grow" />
-        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
-        <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>
+        {brief && convs.length > 0
+          ? <TriageSum t={triage} />
+          : <span class="grow" />}
+        <Button size="sm" kind="ghost" icon="kanban" title="Open the board" onClick={() => mini.ui.openView({ view: "main" })}>Board</Button>
+        {!nothingYet && writes.start && <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>}
       </div>
-      <search class="tb-in-tools">
-        <input class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-        {(kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
+      <search class="tb-in-tools" hidden={nothingYet && !q}>
+        <div class="tb-in-search-row">
+          <input ref={searchRef} class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+          {brief && <TriageMenu t={triage} bots={bots} convs={convs} kind={kind} onKind={setKind} onPlace={() => { setAttention("all"); setKind("all"); }} />}
+          {!brief && (convs.length > 0 || unreadOnly) && <Button size="sm" pressed={unreadOnly} onClick={() => toggleAttention("unread")}>Unread</Button>}
+          {!brief && (draftRows.size > 0 || draftsOnly) && <Button size="sm" pressed={draftsOnly} title="Drafts in this open Inbox" onClick={toggleDrafts}>Drafts</Button>}
+        </div>
+        {brief && convs.length > 0 && <TriageTabs t={triage} value={attention} unread={convs.length ? triage.inside.filter(c => unreadOf(c, me) > 0).length : 0} drafts={draftRows.size} onChange={setAttention} />}
+        {!brief && (kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> kind="choice" label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
+      <SaysFound text={state !== "ready" || error || !filtersActive ? "" : shown.length ? `${shown.length} conversation${shown.length === 1 ? "" : "s"} found` : filterEmpty} />
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
-      {state === "error" && <div class="tb-in-note"><ErrorNote error={error?.message ?? ""} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
+      {state === "error" && <div class="tb-in-note"><ErrorNote error={error?.message ?? ""} /><Button size="sm" onClick={event => void retryBy(event, () => { setState("loading"); return load(); })}>Try again</Button></div>}
       {state === "ready" && error && <div class="tb-in-note"><ErrorNote error={error.message} />
-        <Button size="sm" disabled={retryingRefresh} onClick={() => void retryRefresh()}>{retryingRefresh ? "Retrying…" : "Try again"}</Button>
+        <Button size="sm" disabled={retryingRefresh} onClick={event => void retryBy(event, retryRefresh)}>{retryingRefresh ? "Retrying…" : "Try again"}</Button>
       </div>}
       {state === "ready" && !shown.length && (
         error?.source === "conversations"
           ? <p class="tb-in-note">The current conversation list can’t be confirmed.</p>
-          : convs.length
-          ? <p class="tb-in-note">Nothing matches. Try another search or show all kinds.</p>
+          : draftsOnly || unreadOnly || convs.length
+          ? <div class="tb-in-note">
+            <span>{filterEmpty}</span>
+            {canClearFilters && <Button size="sm" onClick={clearFilters}>Clear filters</Button>}
+          </div>
+          : !writes.start ? <Empty icon="mail" title="No conversations yet" sub="Conversations a teammate adds you to are listed here. You can read them as a guest, but not write." />
           : <Empty icon="mail" title="No conversations yet" sub={id.personal ? "Message one of your bots, start a channel or send mail." : "Message someone on your team, start a channel or send mail."} action={<Button kind="primary" onClick={() => setCreating("dm")}>New conversation</Button>} />
       )}
       {state === "ready" && shown.length > 0 && (
-        <ul class="tb-in-rows">
+        <InboxRows list={rowsRef} ids={shownIds}>
           {shown.map((c) => {
             const unread = unreadOf(c, me);
+            const localDraft = draftRows.has(c.id);
             const title = conversationTitle(c, names, me);
             const preview = previews[c.id];
-            const line = c.kind === "mail" && c.last ? `${whoText(c.last.from, names, me)}: ${c.last.preview}`
-              : lastLine(c.kind === "mail" || preview?.seq === c.head ? preview : undefined, names, me);
+            const line = brief && preview?.seq === c.head ? lastLine(lastWords(preview), names, me)
+              : c.kind === "mail" && c.last && c.last.seq === c.head ? `${whoText(c.last.from, names, me)}: ${mailPreview(c.last.preview, c.members, localNames)}`
+              : lastLine(preview?.seq === c.head ? preview : undefined, names, me);
             const remote = c.members.some((a) => addressParts(a)?.host);
+            const chip = (brief && !triage.away.has(c.id) && bots.chipOf(c.id)) || triage.chipOf(c);
+            const words = (c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line) || (c.head > 0 ? " " : "No messages yet");
+            const archiveTime = c.kind === "mail" && c.head > 0 ? archivedInboxTime(c.lastAt, currentYear) : null;
             return (
-              <li key={c.id}>
-                <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => chooseConversation(c.id)}
-                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
-                  <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
+              <li key={c.id} data-flip-key={c.id}>
+                <button type="button" class="tb-in-row" data-conversation={c.id} aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={event => openFromRow(c.id, event)}
+                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${localDraft ? ". Local draft" : ""}${chip ? `. ${chip.words}` : ""}${archiveTime ? `. ${archiveTime.exact}` : ""}${line ? `. ${line}` : ""}`}>
+                  {brief && c.kind === "mail" && preview?.seq === c.head && !preview.notice ? <MailMark from={preview.from} names={names} me={me} /> : <ConversationMark kind={c.kind} title={title} />}
                   <span class="tb-in-main">
                     <span class="tb-in-top">
                       <span class="tb-in-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
-                      {remote && <Icon name="globe" size={11} color="var(--muted)" />}
-                      <span class="tb-in-time num">{c.head > 0 ? when(c.lastAt) : ""}</span>
+                      {localDraft && <Badge>Draft</Badge>}
+                      {remote && <Icon name="globe" size={12} color="var(--muted)" />}
+                      {archiveTime
+                        ? <time class="tb-in-time num" dateTime={archiveTime.iso} title={archiveTime.exact}>{archiveTime.label}</time>
+                        : <span class="tb-in-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>}
                     </span>
-                    <span class="tb-in-line ell">{line || (c.head > 0 ? " " : "No messages yet")}</span>
+                    {chip ? <span class="brief-sub"><TurnChip turn={chip.kind}>{chip.words}</TurnChip><span class="tb-in-line ell">{words}</span></span>
+                      : <span class="tb-in-line ell">{words}</span>}
                   </span>
                   {unread > 0 && <Badge kind="progress">{unread}</Badge>}
                 </button>
               </li>
             );
           })}
-        </ul>
+        </InboxRows>
       )}
+      {brief && <TriageUndo t={triage} />}
     </section>
   );
 
   const thread = openId ? (
-    <Thread key={openId} cid={openId} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
-      onRead={markedRead} onBack={narrow ? keyboard => backToList(openId, keyboard) : undefined} onDm={dm}
+    <Thread key={openId} land={landing.current?.id === openId ? landing.current : undefined}
+      aside={brief && open ? { is: triage.away.get(openId), put: (how, until) => putAside(open, how, until), back: () => triage.back(open) } : undefined} cid={openId} brief={brief} keep={keep} botLines={bots.lines(openId)} turn={triage.turnOf(openId)} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
+      onRead={markedRead} onBack={narrow ? keyboard => backToList(openId, keyboard) : undefined} onDm={writes.start ? dm : undefined} writes={writes}
       onLeft={() => {
         if (!navigation.open) return;
         drafts.forget(openId);
@@ -467,12 +725,13 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         void load();
       }} onChanged={load} />
   ) : (
-    <div class="tb-in-thread tb-in-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Choose a conversation on the left, or start one with New." /></div>
+    <div class="tb-in-thread tb-in-thread-empty">{state === "ready" && (brief && convs.length > 0 ? <TriageFirst t={triage} convs={convs} names={names} me={me} bots={bots} onAsk={openQuestion} onOpen={openFromRow} onLine={openLine} onTheirs={() => { setKind("all"); setQ(""); setAttention("theirs"); }} />
+      : <Empty icon="mail" title="Pick a conversation" sub="Choose a conversation on the left, or start one with New." />)}</div>
   );
 
   return (
-    <div ref={rootRef} class="tb mini-root tb-in" data-narrow={narrow ? "" : undefined}>
-      {narrow ? (openId ? thread : list) : <>{list}{thread}</>}
+    <div ref={rootRef} class="tb mini-root tb-in" data-brief={brief ? "" : undefined} data-narrow={narrow || nothingYet ? "" : undefined}>
+      {narrow ? (openId ? thread : list) : <>{list}{nothingYet ? null : thread}</>}
       {creating && <NewConversation initial={creating} ctx={ctx} msgs={msgs} me={me} directory={dir} onClose={() => setCreating(null)}
         onOpened={(c) => { setCreating(null); opened(c); }} onQueued={() => { setCreating(null); mini.ui.toast("Your mail waits to be sent. It goes out once the portal can be reached."); }} />}
     </div>
@@ -483,9 +742,11 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
 type Msgs = typeof mini.messages;
 
-function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRead, onBack, onDm, onLeft, onChanged }: {
-  cid: string; drafts: Drafts; summary?: MailItem; msgs: Msgs; me: Address; names: Names; learn: (n?: Names) => void; directory: Directory;
-  onRead: (conversation: Conversation, seq: number) => void; onBack?: (keyboard: boolean) => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
+interface ThreadAside { is?: Aside; put: (how: "done" | "later", until?: number) => void; back: () => void }
+
+function Thread({ cid, land, aside, keep, botLines, brief, turn, drafts, summary, msgs, me, names, learn, directory, onRead, onBack, onDm, writes, onLeft, onChanged }: {
+  cid: string; land?: { message: string; line?: { start: number } }; aside?: ThreadAside; keep: Keeper; botLines: BotLines; brief: boolean; turn: Turn | null; drafts: Drafts; summary?: MailItem; msgs: Msgs; me: Address; names: Names; learn: (n?: Names) => void; directory: Directory;
+  onRead: (conversation: Conversation, seq: number) => void; onBack?: (keyboard: boolean) => void; onDm?: (a: Address) => void; writes: Writes; onLeft: () => void; onChanged: () => void;
 }) {
   const [conv, setConv] = useState<Conversation | null>(summary ?? null);
   const [items, paintItems] = useState<ChatMessage[]>([]);
@@ -582,12 +843,12 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     }
   }, [items.length, status]);
 
-  const member = !!conv && canWrite(conv, me);
+  const member = !!conv && canWrite(conv, me), mayWrite = member && !!conv && writes.into(conv.scope);
   // A visible message is not yet a confirmed read mark.
   const latest = latestSeq(items);
   const readMark = useRef<{ handle: ConversationHandle; confirmed: number; busy: boolean; refused: boolean }>();
   const [readMarkFailed, setReadMarkFailed] = useState(false);
-  const mark = async (retry = false) => {
+  const mark = async (retry = false, focusFrom?: HTMLButtonElement) => {
     const h = handle.current;
     const el = log.current;
     if (!h || !el || !stick.current || !nearLatest(el) || !conv || !member || status !== "ready" ||
@@ -600,6 +861,11 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     if (scope.busy || latest <= scope.confirmed || (!retry && scope.refused)) return;
     const seq = latest;
     scope.busy = true;
+    // A started Retry hides its failure control; keep deliberate keyboard focus in the current log.
+    if (focusFrom?.isConnected && el.isConnected && focusFrom.ownerDocument === el.ownerDocument &&
+        focusFrom.ownerDocument.hasFocus() && focusFrom.ownerDocument.activeElement === focusFrom) {
+      el.focus({ preventScroll: true });
+    }
     setReadMarkFailed(false);
     try {
       await h.markRead({ seq });
@@ -628,16 +894,53 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     if (stick.current) void mark();
   };
 
-  const send = async (body: string, subject?: string) => {
+  /** Sends in the conversation as it is now, also when the reader has left it since. */
+  const deliver = async (h: ConversationHandle, m: { body: string; subject?: string; replyTo?: string }) => {
+    try {
+      const sent = await h.send(m);
+      if (handle.current === h) updateItems((l) => upsert(l, sent));
+      return true;
+    } catch (e) { if (handle.current === h || brief) mini.ui.toast(say(e)); return false; }
+  };
+  const later = useHeldSend(brief);
+  const send = async (body: string, subject?: string, written?: ThreadDraft) => {
     const h = handle.current;
     if (!h) return false;
     stick.current = true;
-    try {
-      const m = await h.send({ body, ...(subject ? { subject } : {}) });
-      if (handle.current === h) updateItems((l) => upsert(l, m));
-      return true;
-    } catch (e) { if (handle.current === h) mini.ui.toast(say(e)); return false; }
+    const m = { body, ...(subject ? { subject } : {}) };
+    if (!brief || !written) return deliver(h, m);
+    later.hold({ conversation: cid, from: me, ...m }, () => deliver(h, m), () => {
+      const now = drafts.get(cid);
+      drafts.replace(cid, now.draft.trim() ? { ...now, draft: `${written.draft}\n\n${now.draft}`, picked: [...written.picked, ...now.picked] } : written);
+    });
+    return true;
   };
+
+  /** Labs: an answer to one line of a message. The reader stays at that line, so the log does not go to its end. */
+  const answer = async (m: Message, line: Line, words: string) => {
+    const h = handle.current;
+    if (!h) return false;
+    stick.current = false;
+    const said = { body: answerBody(line.text, words, names), replyTo: m.id };
+    later.hold({ conversation: cid, from: me, ...said }, () => deliver(h, said), () => {
+      if (handle.current !== h) { const now = drafts.get(cid); drafts.replace(cid, { ...now, draft: [words, now.draft].filter(Boolean).join("\n\n") }); return; }
+      b.typed.set(lineKey(m.id, line), words);
+      b.answer(lineKey(m.id, line));
+    });
+    return true;
+  };
+  const shownItems = useMemo(() => (later.held ? [...items, later.held.message] : items), [items, later.held]);
+  const b = useBriefThread({ on: brief && status === "ready", items: shownItems, names, log, readSeq: summary ? readSeqOf(summary, me) : readSeq, ready: status === "ready" });
+
+  // Opened by pressing a question: it opens there. The end of the conversation, and so its read mark, is still the reader's to reach.
+  const landed = useRef(!land);
+  useEffect(() => {
+    if (landed.current || status !== "ready" || !land || !items.length) return;
+    landed.current = true;
+    if (!items.some(m => !m.pending && m.id === land.message)) return;
+    stick.current = false;
+    b.go(land.message, land.line);
+  }, [status, items.length]);
 
   const title = conv ? conversationTitle(conv as MailItem, names, me) : "";
   const kind = conv?.kind;
@@ -645,25 +948,41 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   const bots = conv ? conv.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) : [];
 
   return (
-    <section class="tb-in-thread" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>
+    <section class="tb-in-thread mini-settle-sm" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>
       <header class="tb-in-thread-head">
         {onBack && <IconButton icon="left" label="All conversations"
           onClick={event => {
             const button = event.currentTarget;
             onBack(event.detail === 0 && button instanceof HTMLElement && button.ownerDocument.activeElement === button);
           }} />}
-        <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[kind ?? "channel"]} size={14} /></span>
+        <ConversationMark kind={kind ?? "channel"} title={title} />
         <div class="tb-in-thread-title">
           <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
           {conv && <span class="tb-in-thread-sub muted ell">{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${SCOPE_WORDS[conv.scope.kind]}` : ""}</span>}
         </div>
+        {aside && status === "ready" && <>
+          <LaterButton days={b.brief.days} aside={aside.is} onPick={(until) => aside.put("later", until)} onBack={aside.back} />
+          <IconButton icon="check" label={aside.is?.how === "done" ? "Put it back in the Inbox" : "Done"} shortcut="E" pressed={aside.is?.how === "done"} onClick={() => (aside.is?.how === "done" ? aside.back() : aside.put("done"))} />
+        </>}
         {conv && kind !== "dm" && (onBack
           ? <IconButton icon="users" label={`Members (${conv.members.length})`} onClick={() => setMembersOpen(true)} haspopup="dialog" />
           : <Button size="sm" icon="users" onClick={() => setMembersOpen(true)} haspopup="dialog">Members</Button>)}
       </header>
-      {status === "error" && <div class="tb-in-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
+      {brief && conv && status === "ready" && <Facts b={b} turn={turn} conv={conv} names={names} me={me} />}
+      {status === "error" && <div class="tb-in-note"><ErrorNote error={error} /><Button size="sm" onClick={event => {
+        const button = event.currentTarget;
+        const thread = log.current;
+        // The failure control is removed during Retry. Keep a deliberate keyboard retry in this thread.
+        if (event.detail === 0 && button instanceof HTMLButtonElement && thread?.isConnected &&
+            button.ownerDocument === thread.ownerDocument && button.ownerDocument.hasFocus() &&
+            button.ownerDocument.activeElement === button) thread.focus({ preventScroll: true });
+        setAttempt(n => n + 1);
+      }}>Try again</Button></div>}
       {status === "ready" && member && readMarkFailed && <div class="tb-in-note" role="status">
-        Portal did not mark this conversation as read. {!followingLatest && "Scroll to the latest message to retry. "}<Button size="sm" disabled={!followingLatest} onClick={() => void mark(true)}>Retry read mark</Button>
+        Portal did not mark this conversation as read. {!followingLatest && "Scroll to the latest message to retry. "}<Button size="sm" disabled={!followingLatest} onClick={event => {
+          const button = event.currentTarget;
+          void mark(true, event.detail === 0 && button instanceof HTMLButtonElement ? button : undefined);
+        }}>Retry read mark</Button>
       </div>}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes keyboard focus so its messages can be scrolled without a pointer */}
       <div ref={log} class="tb-in-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`} aria-busy={status === "loading" || older} onScroll={onScroll} tabIndex={0}>
@@ -685,26 +1004,47 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
             </Button>
           </div>
         )}
-        {status === "ready" && !items.length && <p class="tb-in-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
-        <ol class="tb-in-items">
-          {items.map((m) => <Row key={rowKey(m)} m={m} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} onDm={onDm} />)}
-        </ol>
+        {status === "ready" && !items.length && <p class="tb-in-note">No messages yet. {mayWrite ? "Write the first one below." : ""}</p>}
+        {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={mayWrite} onDm={onDm} onAnswer={answer} keep={keep} bots={botLines} /> : <ol class="tb-in-items">
+          {items.map((m, i) => <Row key={rowKey(m)} m={m} follows={kind !== "mail" && followsOn(items[i - 1], m)} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} onDm={onDm} />)}
+        </ol>}
       </div>
-      {status === "ready" && conv && (member
-        ? <Composer key={cid} cid={cid} drafts={drafts} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
-        : <p class="tb-in-note tb-in-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
+      {brief && later.held && <HeldStrip held={later.held} onUndo={() => { later.undo(); }} />}
+      {brief && <GivingStrip bots={botLines} />}
+      {brief && <Days b={b} names={names} me={me} />}
+      {status === "ready" && conv && (mayWrite
+        ? <Composer key={cid} brief={brief} cid={cid} drafts={drafts} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
+        : <p class="tb-in-note tb-in-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}{member ? "You can read this conversation, but not write in it." : "You are not a member, so you cannot write here."}</p>)}
       {membersOpen && conv && <MembersPanel conv={conv} msgs={msgs} me={me} self={me.slice(5)} names={names} directory={directory}
         onClose={() => setMembersOpen(false)} onChanged={(c) => { learn(c.names); setConv(c); onChanged(); }} onLeft={() => { setMembersOpen(false); onLeft(); }} />}
     </section>
   );
 }
 
-function Row({ m, me, names, kind, failed, onDm }: { m: ChatMessage; me: Address; names: Names; kind?: ConversationKind; failed?: string; onDm: (a: Address) => void }) {
+const archivedMailInboxTime = new Intl.DateTimeFormat(undefined, {
+  day: "numeric", month: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
+});
+
+function archivedInboxTime(at: number, currentYear: number) {
+  const date = new Date(at);
+  if (!Number.isFinite(at) || !Number.isFinite(date.getTime()) || date.getFullYear() === currentYear) return null;
+  return { iso: date.toISOString(), exact: exactMailTime.format(date), label: archivedMailInboxTime.format(date) };
+}
+
+const RUN_MS = 5 * 60_000;
+/** Whether a message carries straight on from the one above: same writer, a few minutes apart, so its name need not be said again. */
+export function followsOn(before: ChatMessage | undefined, m: ChatMessage): boolean {
+  return !!before && !before.notice && !m.notice && !before.pending && !m.pending && !!m.from && before.from === m.from &&
+    before.via === m.via && m.at - before.at >= 0 && m.at - before.at < RUN_MS;
+}
+
+function Row({ m, me, names, kind, failed, follows, onDm }: { follows: boolean; m: ChatMessage; me: Address; names: Names; kind?: ConversationKind; failed?: string; onDm?: (a: Address) => void }) {
   // The portal's own line ("not delivered"): never shown as something a person wrote.
   if (m.notice) {
     return (
       <li class="tb-in-notice" role="note" data-id={m.id}>
-        <Icon name="server" size={12} /> <b>Portal</b> <span>{noticeText(m.notice)}</span> <time class="num muted">{when(m.at)}</time>
+        <Icon name="server" size={12} /> <b>Portal</b> <span>{noticeText(m.notice)}</span>
+        {kind === "mail" ? <MailHistoryTime at={m.at} /> : <time class="num muted">{when(m.at)}</time>}
       </li>
     );
   }
@@ -712,41 +1052,27 @@ function Row({ m, me, names, kind, failed, onDm }: { m: ChatMessage; me: Address
   const who = m.from ? whoText(m.from, names, me) : "You";
   const host = m.from ? addressLabel(m.from, names).host : null;
   return (
-    <li class="tb-in-item" data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-id={m.pending ? undefined : m.id}>
-      <div class="tb-in-meta">
+    <li class="tb-in-item" data-follows={follows ? "" : undefined} data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-id={m.pending ? undefined : m.id}>
+      {!follows && <span class="tb-in-face" aria-hidden="true">{m.from && addressParts(m.from)?.kind !== "user"
+        ? <span class="agent-av"><Icon name="agent" size={14} /></span> : <Avatar name={m.from ? addressLabel(m.from, names).name : who} size={26} />}</span>}
+      <div class={follows ? "tb-in-meta sr-only" : "tb-in-meta"}>
         <span class="tb-in-who">{who}</span>
         {host && !mine && <span class="tb-in-host" title="On another portal">@{host}</span>}
-        {!m.pending && m.via && <span class="tb-in-via">via {m.via}</span>}
+        {!m.pending && m.via && <span class="tb-in-via" title={m.via}>via {viaName(m.via)}</span>}
         {m.pending
           ? <span class="tb-in-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
-          : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
+          : kind === "mail" ? <MailHistoryTime at={m.at} /> : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
       </div>
       {kind === "mail" && m.subject && <div class="tb-in-subject">{m.subject}</div>}
-      <Body text={m.body} names={names} me={me} onDm={onDm} />
+      <p class="tb-in-body"><Words text={m.body} names={names} me={me} onDm={onDm} /></p>
     </li>
-  );
-}
-
-function Body({ text, names, me, onDm }: { text: string; names: Names; me: Address; onDm: (a: Address) => void }) {
-  return (
-    <p class="tb-in-body">
-      {segments(text).map((s, i) => {
-        if (!("mention" in s)) return s.text;
-        const name = addressLabel(s.mention, names).name;
-        if (s.mention === me) return <span key={i} class="tb-in-mention" data-me="">@{name}</span>;
-        const person = addressParts(s.mention)?.kind === "user";
-        return person
-          ? <button key={i} type="button" class="tb-in-mention" onClick={() => onDm(s.mention)} aria-label={`@${name}: message ${name}`}>@{name}</button>
-          : <span key={i} class="tb-in-mention">@{name}</span>;
-      })}
-    </p>
   );
 }
 
 // ---------------------------------------------------------------- composer
 
-function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
-  cid: string; drafts: Drafts; kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string) => Promise<boolean>;
+function Composer({ cid, brief, drafts, kind, subject: thread, people, onSend }: {
+  cid: string; brief?: boolean; drafts: Drafts; kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string, written?: ThreadDraft) => Promise<boolean>;
 }) {
   const reviewed = drafts.get(cid);
   const { draft, subject, picked } = reviewed;
@@ -756,6 +1082,7 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
   const busy = drafts.isSending(cid);
+  const initiatedHere = useRef(false);
   const composing = useRef(new Set<"body" | "subject">());
   const [isComposing, setIsComposing] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -771,6 +1098,9 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
     composing.current.delete(field);
     setIsComposing(composing.current.size > 0);
   };
+  // Labs: a reply keeps the thread's subject, so the field waits behind a button until someone wants another one.
+  const [withSubject, setWithSubject] = useState(!brief || !!subject);
+  useEffect(() => { if (!brief) setWithSubject(true); }, [brief]);
   const typeSubject = (value: string) => edit({ subject: value });
   const typed = (el: HTMLTextAreaElement) => {
     edit({ draft: el.value });
@@ -795,18 +1125,23 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
     const body = encodeMentions(draft, picked).trim();
     const message = input.current;
     if (!body || !message || composing.current.size || !drafts.begin(cid, reviewed)) return;
+    // A reopened composer didn't initiate this reply; its history owns any queued status.
+    initiatedHere.current = true;
     // Hand off a focused Send button before it disables, not when a delayed reply arrives.
     if (submitter && message.ownerDocument.activeElement === submitter) message.focus();
     let ok = false;
     try {
-      ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
+      ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined, reviewed);
       if (ok && drafts.get(cid) === reviewed && input.current === message) setQuery(null);
     } finally {
+      initiatedHere.current = false;
       drafts.finish(cid, reviewed, ok);
     }
   };
   const onKey = (e: KeyboardEvent) => {
     if (composing.current.size || e.isComposing || e.keyCode === 229) return;
+    // Alt/Option+Enter is not the composer's plain Enter action.
+    if (e.key === "Enter" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) return;
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
       const chosen = options[active];
@@ -818,11 +1153,11 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
   return (
     <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(e.submitter); }}>
       <span id="tb-in-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
-      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={e => typeSubject(e.currentTarget.value)} onCompositionStart={() => beginComposition("subject")}
+      {kind === "mail" && withSubject && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder="Subject (optional)" title={thread ? `The thread is "${thread}"` : undefined} value={subject} onInput={e => typeSubject(e.currentTarget.value)} onCompositionStart={() => beginComposition("subject")}
         onCompositionEnd={e => { typeSubject(e.currentTarget.value); endComposition("subject"); }} />}
       <div class="tb-in-compose-row">
         <div class="tb-in-input">
-          <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="tb-in-keys" placeholder="Message, @ to mention" value={draft}
+          <textarea ref={input} class="inp" rows={brief ? 1 : 2} aria-label="Message" aria-describedby="tb-in-keys" placeholder="Message, @ to mention" value={draft}
             role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId} aria-haspopup="listbox"
             aria-activedescendant={options.length ? `${listId}-${active}` : undefined}
             onInput={(e) => typed(e.currentTarget)} onCompositionStart={() => beginComposition("body")}
@@ -837,7 +1172,12 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
             </div>
           )}
         </div>
-        <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy || isComposing}>Send</Button>
+        {kind === "mail" && !withSubject && <Button kind="ghost" title={thread ? `This reply keeps the subject "${thread}"` : undefined}
+          onClick={() => { setWithSubject(true); requestAnimationFrame(() => input.current?.closest("form")?.querySelector<HTMLInputElement>(".tb-in-subject-input")?.focus()); }}>Subject</Button>}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
+          <span class="tb-in-state" role="status" style={{ fontSize: "var(--fs-meta)" }}>{busy && initiatedHere.current ? "Sending…" : ""}</span>
+          <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy || isComposing}>Send</Button>
+        </div>
       </div>
     </form>
   );
@@ -849,7 +1189,13 @@ interface Chip { address: Address; label: string }
 
 /** Chips plus what is being typed; `commit()` turns the typed text into a chip (or an error) before a submit. */
 function useRecipients(people: Person[], o: { outside: boolean; remote: boolean; orgName: string; single?: boolean }) {
-  const [chips, setChips] = useState<Chip[]>([]);
+  const [chips, paintChips] = useState<Chip[]>([]);
+  const currentChips = useRef(chips);
+  const setChips = (edit: (current: Chip[]) => Chip[]) => {
+    const next = edit(currentChips.current);
+    currentChips.current = next;
+    paintChips(next);
+  };
   const [text, paintText] = useState("");
   const currentText = useRef("");
   const composing = useRef(false);
@@ -862,20 +1208,45 @@ function useRecipients(people: Person[], o: { outside: boolean; remote: boolean;
     const r = resolveRecipient(currentText.current, people, o);
     if ("error" in r) { setError(r.error); return null; }
     const next = chips.some((y) => y.address === r.address) ? chips : o.single ? [r] : [...chips, r];
-    setChips(next); setText(""); setError("");
+    setChips(() => next); setText(""); setError("");
     return next;
   };
-  return { chips, text, error, setText, composing, add, commit, remove: (a: Address) => setChips((x) => x.filter((y) => y.address !== a)), people, o };
+  // A click can blur and commit the text before the dismissal handler runs.
+  const hasDraft = () => currentChips.current.length > 0 || !!currentText.current.trim() || composing.current;
+  return { chips, text, error, setText, composing, add, commit, hasDraft, remove: (a: Address) => setChips((x) => x.filter((y) => y.address !== a)), people, o };
 }
 type Recipients = ReturnType<typeof useRecipients>;
 
-function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string; id: string; hint?: ComponentChildren }) {
+function RecipientPicker({ r, label, id, hint, locked, inputRef }: { r: Recipients; label: string; id: string; hint?: ComponentChildren; locked?: () => boolean; inputRef?: RefObject<HTMLInputElement> }) {
+  const canEdit = () => !locked?.();
+  const disabled = !canEdit();
+  const remove = (event: MouseEvent, address: Address) => {
+    if (!canEdit()) return;
+    const to = inputRef?.current;
+    const doc = to?.ownerDocument;
+    // The Mail To field survives when a focused removal button disappears.
+    if (event.detail === 0 && to?.isConnected && !to.disabled && doc?.hasFocus() && doc.activeElement === event.currentTarget)
+      to.focus({ preventScroll: true });
+    r.remove(address);
+  };
   const [active, setActive] = useState(0);
   const [focused, setFocused] = useState(false);
-  const options = focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
+  const options = !disabled && focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
   const listId = `${id}-list`;
+  // Somebody picked left the box empty and nothing was said: a wrong pick was only seen.
+  const [said, setSaid] = useState("");
+  const had = useRef(r.chips);
+  useEffect(() => {
+    const was = had.current, now = r.chips;
+    had.current = now;
+    const came = now.filter((c) => !was.some((x) => x.address === c.address)), went = was.filter((c) => !now.some((x) => x.address === c.address));
+    if (came[0]) setSaid(`${came[0].label} added`); else if (went[0]) setSaid(went.length === 1 ? `${went[0].label} removed` : "");
+  }, [r.chips]);
+  const labelCounts = new Map<string, number>();
+  for (const chip of r.chips) labelCounts.set(chip.label, (labelCounts.get(chip.label) ?? 0) + 1);
   useEffect(() => () => { r.composing.current = false; }, [r.composing]);
   const onKey = (e: KeyboardEvent) => {
+    if (!canEdit()) return;
     if (r.composing.current || e.isComposing || e.keyCode === 229) {
       if (e.key === "Escape" || e.key === "Enter") e.stopPropagation();
       return;
@@ -897,29 +1268,37 @@ function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string;
     <div class="tb-in-field">
       <label class="lbl" for={id}>{label}</label>
       <div class="tb-in-chips inp" data-error={r.error ? "" : undefined}>
-        {r.chips.map((c) => { const host = addressParts(c.address)?.host; return (
-          <span key={c.address} class="tb-in-chip" title={c.address}>
-            {c.label}{host ? <span class="muted">@{host}</span> : null}
-            <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}`} onClick={() => r.remove(c.address)}><Icon name="x" size={11} /></button>
-          </span>
-        ); })}
-        <input id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
+        {r.chips.map(c => {
+          const address = addressParts(c.address);
+          // Repeat only the exact address already in this chip's tooltip.
+          const identity = address && (labelCounts.get(c.label) ?? 0) > 1 ? c.address : undefined;
+          const host = address?.host;
+          return (
+            <span key={c.address} class="tb-in-chip" title={c.address}>
+              {c.label}{identity ? <span class="muted ell">· {identity}</span> : host ? <span class="muted">@{host}</span> : null}
+              <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}${identity ? ` (${identity})` : ""}`} title={`Remove ${c.label}`}
+                disabled={disabled} onClick={event => remove(event, c.address)}><Icon name="x" size={12} /></button>
+            </span>
+          );
+        })}
+        <input ref={inputRef} id={id} value={r.text} disabled={disabled} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
-          onInput={(e) => { r.setText((e.target as HTMLInputElement).value); setActive(0); }} onKeyDown={onKey}
-          onCompositionStart={() => { r.composing.current = true; }}
-          onCompositionEnd={(e) => { r.composing.current = false; r.setText(e.currentTarget.value); setActive(0); }}
-          onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); r.commit(); }} />
+          onInput={(e) => { if (canEdit()) { r.setText(e.currentTarget.value); setActive(0); } }} onKeyDown={onKey}
+          onCompositionStart={() => { if (canEdit()) r.composing.current = true; }}
+          onCompositionEnd={(e) => { if (canEdit()) { r.composing.current = false; r.setText(e.currentTarget.value); setActive(0); } }}
+          onFocus={() => { if (canEdit()) setFocused(true); }} onBlur={() => { setFocused(false); if (canEdit()) r.commit(); }} />
       </div>
       {options.length > 0 && (
         <div id={listId} class="tb-in-people tb-in-people-below" role="listbox" aria-label={`${label}: people`}>
           {options.map((p, i) => (
-            <div key={p.address} id={`${listId}-${i}`} class="tb-in-person" role="option" tabIndex={-1} aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); r.add({ address: p.address, label: p.name }); }}>
+            <div key={p.address} id={`${listId}-${i}`} class="tb-in-person" role="option" tabIndex={-1} aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); if (canEdit()) r.add({ address: p.address, label: p.name }); }}>
               {p.name}{p.email && <span class="muted"> {p.email}</span>}
             </div>
           ))}
         </div>
       )}
+      <span class="sr-only" role="status">{said}</span>
       <div id={`${id}-hint`} class="hint">{r.error ? <span role="alert" class="tb-in-error">{r.error}</span> : hint}</div>
     </div>
   );
@@ -938,6 +1317,13 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const dmTo = useRecipients(people, { ...base, remote: true, single: true });
   const channelMembers = useRecipients(people, { ...base, remote: false });
   const mailTo = useRecipients(people, { ...base, remote: true });
+  const mailToInput = useRef<HTMLInputElement>(null);
+  const canEscape = () => {
+    const input = mailToInput.current;
+    // Dialog listens in capture; leave a focused, open Mail To picker its own Escape first.
+    return !input?.isConnected || input.ownerDocument.activeElement !== input ||
+      (input.getAttribute("aria-expanded") !== "true" && !mailTo.composing.current);
+  };
   const [title, setTitle] = useState("");
   const latestTitle = useRef("");
   const titleComposition = useRef(false);
@@ -998,7 +1384,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const close = () => {
     if (!visible.current || discardReview.current) return;
     if (latestKind.current === "mail" && !submitting.current && !sentReceipt.current &&
-        (latestMail.current.subject.trim() || latestMail.current.body.trim() || mailComposition.current.size > 0)) {
+        (mailTo.hasDraft() || latestMail.current.subject.trim() || latestMail.current.body.trim() || mailComposition.current.size > 0)) {
       const review = { visit: visit.current, context: contextKey() };
       discardReview.current = review;
       setDiscard(review);
@@ -1079,15 +1465,20 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (<>
-    <Dialog title="New conversation" width={520} onClose={close}
+    <Dialog title="New conversation" width={520} canEscape={canEscape} onClose={close}
       footer={<><Button onClick={leave}>{sentMail ? "Close" : "Cancel"}</Button>
-        {sentMail ? <Button key="open-sent" kind="primary" disabled={busy || !canOpen(sentMail)} onClick={() => void submit(sentMail)}>
+        {sentMail ? <button key="open-sent" type="button" class="btn primary tb-in-open-sent" disabled={!canOpen(sentMail)}
+          aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void submit(sentMail)}
+          onKeyDown={event => {
+            // Keep this read-only recovery control focused without turning a held key into another lookup.
+            if ((event.key === "Enter" || event.key === " ") && (submitting.current || event.repeat)) event.preventDefault();
+          }}>
           {busy ? "Opening…" : "Open sent conversation"}
-        </Button> : <Button key="submit-new" kind="primary" disabled={busy || !!discard || (kind === "channel" && composingTitle) || (kind === "mail" && composingMail)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
+        </button> : <Button key="submit-new" kind="primary" disabled={busy || !!discard || (kind === "channel" && composingTitle) || (kind === "mail" && composingMail)} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button>}
       </>}>
       {sentMail ? <p role="status">Mail was sent. You can open the sent conversation without sending another copy.</p> : <>
         <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
-          <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => {
+          <Segmented<ConversationKind> kind="choice" label="Kind" value={kind} onChange={(k) => {
             if (submitting.current || discardReview.current) return;
             if (k !== "channel" && titleComposition.current) {
               setTitleComposition(false);
@@ -1117,7 +1508,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         )}
         {kind === "mail" && (
           <>
-            <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} />
+            <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} locked={() => submitting.current} inputRef={mailToInput} />
             <Field label="Subject" value={mailText.subject} disabled={busy} onInput={value => editMail("subject", value)}
               onCompositionStart={() => beginMailComposition("subject")} onCompositionEnd={value => finishMailComposition("subject", value)} />
             <div onCompositionStart={() => beginMailComposition("body")} onCompositionEnd={event => {
@@ -1130,7 +1521,7 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
       </>}
       <ErrorNote error={error || null} />
     </Dialog>
-    {discard && <Dialog alert title="Discard this mail draft?" sub="Your unsent wording will be lost." width={380}
+    {discard && <Dialog alert title="Discard this mail draft?" sub="Your unsent draft, including any recipients, will be lost." width={380}
       onClose={() => settleDiscard(discard, false)} footer={<>
         <Button onClick={() => settleDiscard(discard, false)}>Keep editing</Button>
         <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard mail draft</Button>
@@ -1176,14 +1567,16 @@ function MembersPanel({ conv, msgs, me, self, names, directory, onClose, onChang
     if (await change({ remove: mine.length ? mine : [me] })) onLeft();
   };
   const ordered = [...conv.members].sort((a, b) => (a === me ? -1 : b === me ? 1 : whoText(a, names).localeCompare(whoText(b, names))));
+  const membersRef = useRef<HTMLUListElement>(null);
+  useListMotion(membersRef, ordered);
   return (
     <Sheet title="Members" sub={`${conv.members.length} in ${conversationTitle(conv as MailItem, names, me)}`} onClose={() => { cancelLeave(); onClose(); }}
       footer={conv.kind !== "dm" ? <Button kind="danger" icon="logout" disabled={busy} onClick={() => { if (!changing.current) { const token = Symbol(); leaveReview.current = token; setLeaving(token); } }}>Leave</Button> : undefined}>
-      <ul class="tb-in-members" aria-label="Members">
+      <ul ref={membersRef} class="tb-in-members" aria-label="Members">
         {ordered.map((a) => {
           const l = addressLabel(a, names);
           return (
-            <li key={a}>
+            <li key={a} data-flip-key={a}>
               <span class="tb-in-member-name ell">{whoText(a, names, me)}{l.host && a !== me ? <span class="tb-in-host">@{l.host}</span> : null}</span>
               <code class="muted ell">{a}</code>
               {manage && a !== me && <IconButton icon="x" label={`Remove ${whoText(a, names)}`} disabled={busy} onClick={() => void change({ remove: [a] })} />}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appRows, appsPatch, notificationsOf, platformLine } from "./notificationsLogic";
+import { appRowLine, appRows, appsPatch, notificationsOf, platformLine } from "./notificationsLogic";
 
 const base = { supported: true, enabled: true, details: false, detailsLocked: false, dndMirror: true, miniDnd: false, apps: {}, platform: { backend: "freedesktop", state: "authorized" } };
 
@@ -31,7 +31,10 @@ describe("platformLine", () => {
     const denied = platformLine(notificationsOf({ ...base, platform: { backend: "usernotifications", state: "denied", hint: "System Settings > Notifications > Mini." } }));
     expect(denied?.tone).toBe("warn");
     expect(denied?.text).toContain("System Settings > Notifications > Mini.");
-    expect(platformLine(notificationsOf({ ...base, platform: { backend: "freedesktop", state: "unavailable", reason: "No notification service is running." } }))?.text).toContain("No notification service");
+    // The computer's own words are kept for Technical details, never in the sentence itself.
+    const none = platformLine(notificationsOf({ ...base, platform: { backend: "freedesktop", state: "unavailable", reason: "No notification service answered on D-Bus (x.y.Error).", hint: "Install a notification service." } }));
+    expect(none?.text).toBe("This computer cannot show notifications from Mini right now. Install a notification service.");
+    expect(none?.detail).toBe("No notification service answered on D-Bus (x.y.Error).");
     expect(platformLine(notificationsOf({ ...base, enabled: false, platform: { backend: "x", state: "unknown" } }))).toBeUndefined();
   });
 });
@@ -49,6 +52,15 @@ describe("appRows", () => {
     expect(rows["com.acme.crm"]).toMatchObject({ enabled: true, details: false });
     const locked = appRows(apps, notificationsOf({ ...base, details: true, detailsLocked: true }));
     expect(locked.every((r) => !r.details)).toBe(true);
+  });
+});
+
+describe("appRowLine", () => {
+  it("says what a row does now, and what it will do while notifications are off for the computer", () => {
+    expect(appRowLine({ enabled: true, details: false }, true)).toBe("Shows notifications, short line only");
+    expect(appRowLine({ enabled: true, details: true }, true)).toBe("Shows notifications, with details");
+    expect(appRowLine({ enabled: true, details: false }, false)).toBe("Will show once notifications are on");
+    expect(appRowLine({ enabled: false, details: true }, false)).toBe("Off");
   });
 });
 

@@ -19,6 +19,9 @@ vi.mock("./host", async (orig) => {
 import { PartnerShares } from "./sections/PartnerReview";
 
 const MARA = "user:mara@riverbend.example";
+const dateInRecord = (ms: number) => new Date(ms).toLocaleString(undefined, {
+  year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+});
 const share = (over: Record<string, unknown> = {}) => ({
   id: "psh_1", snapshotId: "snap", title: "Atlas retro", recipient: MARA, conversationId: "dm_1", createdBy: { id: "owner", name: "Owner" },
   createdAt: 1_000, state: "live", revokedAt: null, revokedBy: null, openCount: 1, lastOpenedAt: 2_000, delivery: { state: "delivered" }, ...over,
@@ -50,6 +53,97 @@ const button = (label: string) => {
 };
 
 describe("the sharing record", () => {
+  it.each([false, true])("distinguishes a saved share from message delivery and access (partner review enabled: %s)", async enabled => {
+    fx.list.mockResolvedValue(normList({ pilot: { enabled, canEdit: false }, shares: [
+      share({ id: "psh_failed", delivery: { state: "failed", error: "Fixture partner message could not be delivered." } }),
+      share({ id: "psh_unknown", delivery: { state: "unknown" } }),
+      share({ id: "psh_waiting", delivery: { state: "pending" } }),
+      share({ id: "psh_delivered", delivery: { state: "delivered" } }),
+      share({ id: "psh_revoked", state: "revoked", delivery: { state: "delivered" } }),
+      share({ id: "psh_gone", state: "snapshot_gone", delivery: { state: "delivered" } }),
+      share({ id: "", delivery: { state: "unknown" } }),
+    ] }));
+    document.body.append(root);
+    await act(() => render(h(PartnerShares, null), root));
+    await settle();
+    const rows = [...root.querySelectorAll('ul[aria-label="Partner shares"] > li')];
+    expect(rows).toHaveLength(7);
+    for (const [index, delivery] of ["Not delivered", "Unknown", "Waiting to send", "Delivered", "Delivered", "Delivered", "Unknown"].entries()) {
+      const row = rows[index];
+      expect(row?.textContent).toContain(delivery);
+      const recorded = ["Share recorded", "Share recorded", "Share recorded", "Share recorded", "Revoked", "Snapshot gone", "Share status unknown"];
+      expect(row?.textContent).toContain(recorded[index]);
+      expect(row?.textContent).not.toContain("Can open");
+      expect(row?.querySelector('button[aria-expanded]')?.textContent).toBe("Replies");
+    }
+    expect(rows[0]?.textContent).toContain("Fixture partner message could not be delivered.");
+    expect(root.querySelector('button[role="switch"]')?.getAttribute("aria-checked")).toBe(String(enabled));
+    expect(fx.list).toHaveBeenCalledExactlyOnceWith("acct/org", "acct");
+    expect(fx.history).not.toHaveBeenCalled();
+    expect(fx.go).not.toHaveBeenCalled();
+  });
+
+  it("describes both read-only reply controls with their exact visible sharing record", async () => {
+    const newest = Date.UTC(2025, 3, 1, 12);
+    const older = Date.UTC(2025, 0, 1, 12);
+    const data = normList({ pilot: { enabled: true, canEdit: false },
+      shares: [share({ createdAt: older }), share({ id: "psh_repeat", createdAt: newest }),
+        share({ id: "psh_other_owner", createdBy: { id: "other", name: "Other" }, conversationId: "other-dm" })] });
+    fx.list.mockResolvedValue(data);
+    fx.history.mockResolvedValue([{ id: "m1", seq: 1, from: MARA, at: newest + 1_000, body: "Shared reply fixture" }]);
+    document.body.append(root);
+    await act(() => render(h(PartnerShares, null), root));
+    await settle();
+    const rows = [...root.querySelectorAll('ul[aria-label="Partner shares"] > li')];
+    const description = (control: Element | undefined) => (control?.getAttribute("aria-describedby") ?? "").split(" ")
+      .map(id => document.getElementById(id)?.textContent).join(" ");
+    expect(rows).toHaveLength(3);
+    expect(rows[2]?.querySelector("button[aria-expanded]")).toBeNull();
+    const replies = rows.slice(0, 2).map(row => row.querySelector<HTMLButtonElement>("button[aria-expanded]"));
+    expect(replies.map(reply => description(reply ?? undefined))).toEqual([
+      `Atlas retro ${MARA} ${dateInRecord(older)}`, `Atlas retro ${MARA} ${dateInRecord(newest)}`,
+    ]);
+    expect(fx.history).not.toHaveBeenCalled();
+    await act(() => { replies[1]?.click(); });
+    await settle();
+    const open = button("Open the conversation");
+    expect(description(open)).toBe(`Atlas retro ${MARA} ${dateInRecord(newest)}`);
+    expect(fx.history).toHaveBeenCalledExactlyOnceWith("dm_1");
+    expect(fx.go).not.toHaveBeenCalled();
+    await act(() => open.click());
+    expect(fx.go).toHaveBeenCalledExactlyOnceWith("messages", { conversation: "dm_1" });
+  });
+
+  it("distinguishes sharing records at the same month, day and time in different years", async () => {
+    const prior = Date.UTC(2025, 11, 4, 14, 30), current = Date.UTC(2026, 11, 4, 14, 30);
+    fx.list.mockResolvedValue(normList({ pilot: { enabled: true, canEdit: false }, shares: [
+      share({ id: "psh_current", createdAt: current }), share({ id: "psh_prior", createdAt: prior }),
+      share({ id: "psh_missing", createdAt: 0 }),
+    ] }));
+    fx.history.mockResolvedValue([{ id: "m1", seq: 1, from: MARA, at: prior + 60_000, body: "Earlier reply" },
+      { id: "m2", seq: 2, from: MARA, at: current + 60_000, body: "Later reply" }]);
+    document.body.append(root);
+    await act(() => render(h(PartnerShares, null), root));
+    await settle();
+    const rows = [...root.querySelectorAll('ul[aria-label="Partner shares"] > li')];
+    const description = (control: Element | null | undefined) => (control?.getAttribute("aria-describedby") ?? "").split(" ")
+      .map(id => document.getElementById(id)?.textContent).filter(Boolean).join(" ");
+    const dates = rows.map(row => row.querySelector('span[id$="-time"]')?.textContent);
+    expect(dates).toEqual([dateInRecord(current), dateInRecord(prior), ""]);
+    const toggles = rows.map(row => row.querySelector<HTMLButtonElement>("button[aria-expanded]"));
+    expect(toggles.map(description)).toEqual([
+      `Atlas retro ${MARA} ${dateInRecord(current)}`, `Atlas retro ${MARA} ${dateInRecord(prior)}`, `Atlas retro ${MARA}`,
+    ]);
+    expect(fx.history).not.toHaveBeenCalled();
+    await act(() => { toggles[0]?.click(); });
+    await settle();
+    expect(rows[0]?.textContent).toContain("Later reply");
+    expect(rows[0]?.textContent).not.toContain("Earlier reply");
+    expect(description(button("Open the conversation"))).toBe(`Atlas retro ${MARA} ${dateInRecord(current)}`);
+    expect(fx.history).toHaveBeenCalledExactlyOnceWith("dm_1");
+    expect(fx.go).not.toHaveBeenCalled();
+  });
+
   it("shows the partner's comments to the person who shared it, and opens the conversation", async () => {
     fx.list.mockResolvedValue(normList({ pilot: { enabled: true, canEdit: true }, shares: [share()], cannotRecall: "Copies cannot be recalled." }));
     fx.history.mockResolvedValue([{ id: "m1", from: "user:owner", at: 1_100, body: "Snapshot sent" }, { id: "m2", from: MARA, at: 5_000, body: "Looks good. One question on page 2." }]);

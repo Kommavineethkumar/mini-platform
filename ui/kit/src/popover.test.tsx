@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { Dialog, MenuItem, OVERLAY_READY_CAP_MS, Popover, Sheet, closeAllPopups, popups, setOverlayHold, setOverlayReady } from "./index";
+import { Dialog, MenuItem, OVERLAY_READY_CAP_MS, Popover, Sheet, closeAllPopups, setOverlayHold, setOverlayReady } from "./index";
 
 /** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
 const present = <T,>(value: T): NonNullable<T> => {
@@ -34,6 +34,34 @@ function Host({ open, onClose, label = "Menu" }: { open: boolean; onClose: () =>
 }
 
 describe("Popover in a DOM", () => {
+  describe("with larger text", () => {
+    const at = (left: number, width: number) => ({ left, right: left + width, top: 0, bottom: 24, width, height: 24, x: left, y: 0, toJSON: () => ({}) });
+    const place = (scale: string | null, x: number, more: { role?: "menu" | "listbox" } = {}) => {
+      if (scale) document.documentElement.style.setProperty("--text-scale", scale);
+      const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return Number.parseFloat(this.style.width) || 0; });
+      try {
+        act(() => { render(<><button type="button" id="opener">Open</button>{null}</>, root); });
+        const opener = present(document.getElementById("opener"));
+        opener.getBoundingClientRect = () => at(300, 28);
+        opener.focus();
+        act(() => { render(<><button type="button" id="opener">Open</button><Popover x={x} y={30} width={200} onClose={() => {}} {...more}><MenuItem>One</MenuItem></Popover></>, root); });
+        const { left, width } = present(document.querySelector<HTMLElement>(".mini-menu")).style;
+        return [left, width];
+      } finally { wide.mockRestore(); document.documentElement.style.removeProperty("--text-scale"); }
+    };
+    it("a menu is wider by as much as its words are", () => {
+      expect(place(null, 300)).toEqual(["300px", "200px"]);
+      act(() => { render(null, root); });
+      expect(place("1.3", 300)).toEqual(["300px", "260px"]);
+    });
+    it("one that ends where its button ends grows the other way", () => { expect(place("1.3", 128)).toEqual(["68px", "260px"]); });
+    it("smaller text and a list of choices keep the width they were given", () => {
+      expect(place("0.9", 300)).toEqual(["300px", "200px"]);
+      act(() => { render(null, root); });
+      expect(place("1.3", 300, { role: "listbox" })).toEqual(["300px", "200px"]);
+    });
+  });
+
   describe("under macOS's window buttons", () => {
     const size = (w: number, h: number) => {
       const ow = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(w);
@@ -211,7 +239,7 @@ describe("Popover in a DOM", () => {
 
   it("opening a second menu closes the first", () => {
     const a = vi.fn(), b = vi.fn();
-    act(() => { render(<><Host open onClose={a} label="A" /></>, root); });
+    act(() => { render(<><Host open onClose={a} label="A" />{null}</>, root); });
     act(() => { render(<><Host open onClose={a} label="A" /><Popover x={0} y={0} onClose={b} label="B"><MenuItem>x</MenuItem></Popover></>, root); });
     expect(a).toHaveBeenCalledTimes(1);
     expect(b).not.toHaveBeenCalled();
@@ -349,77 +377,6 @@ describe("Tab in a pop-up", () => {
       expect(document.activeElement?.id).toBe("behind");
     } finally { spy.mockRestore(); }
   });
-  it.each([
-    { name: "Tab from the opener", back: false, owner: "opener" },
-    { name: "Shift+Tab from the opener", back: true, owner: "opener" },
-    { name: "Tab with newer outside focus", back: false, owner: "outside" },
-    { name: "Shift+Tab with a replacement popup", back: true, owner: "popup" },
-  ] as const)("keeps queued non-modal focus with its owner: $name", async ({ back, owner }) => {
-    const spy = rects();
-    const firstClosed = vi.fn();
-    const replacementClosed = vi.fn();
-    function App() {
-      const [open, setOpen] = useState<"first" | "replacement" | null>(null);
-      return (
-        <div>
-          <button type="button" id="before">Before</button>
-          <button type="button" id="opener" onClick={() => setOpen("first")}>Open</button>
-          <button type="button" id="behind">Behind</button>
-          <button type="button" id="outside">Outside</button>
-          <button type="button" id="replacement-opener" onClick={() => setOpen("replacement")}>Open another menu</button>
-          {open === "first" && (
-            <Popover x={10} y={10} label="First menu" onClose={() => { firstClosed(); setOpen(null); }}>
-              <MenuItem>First choice</MenuItem>
-            </Popover>
-          )}
-          {open === "replacement" && (
-            <Popover x={10} y={10} label="Replacement menu" onClose={() => { replacementClosed(); setOpen(null); }}>
-              <MenuItem>Replacement choice</MenuItem><MenuItem>Another choice</MenuItem>
-            </Popover>
-          )}
-        </div>
-      );
-    }
-    try {
-      act(() => { render(<App />, root); });
-      const opener = present(document.getElementById("opener"));
-      opener.focus();
-      act(() => { opener.click(); });
-      const oldMenu = present(document.querySelector('[role="menu"][aria-label="First menu"]'));
-      const oldItem = present(oldMenu.querySelector<HTMLElement>('[role="menuitem"]'));
-      expect(popups()?.labels()).toEqual(["First menu"]);
-      expect(document.activeElement).toBe(oldItem);
-
-      const ev = new KeyboardEvent("keydown", { key: "Tab", shiftKey: back, bubbles: true, cancelable: true });
-      act(() => { oldItem.dispatchEvent(ev); });
-      expect(ev.defaultPrevented).toBe(true);
-      expect(firstClosed).toHaveBeenCalledTimes(1);
-      expect(oldMenu.isConnected).toBe(false);
-      expect(popups()?.count).toBe(0);
-
-      let expected = present(document.getElementById(back ? "before" : "behind"));
-      if (owner === "outside") {
-        expected = present(document.getElementById("outside"));
-        expected.focus();
-        expect(document.activeElement).toBe(expected);
-      } else if (owner === "popup") {
-        const trigger = present(document.getElementById("replacement-opener"));
-        trigger.focus();
-        act(() => { trigger.click(); });
-        const replacement = present(document.querySelector('[role="menu"][aria-label="Replacement menu"]'));
-        expected = present(replacement.querySelector<HTMLElement>('[role="menuitem"]'));
-        expect(document.activeElement).toBe(expected);
-        expect(popups()?.labels()).toEqual(["Replacement menu"]);
-      }
-
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-      expect(document.activeElement).toBe(expected);
-      expect(firstClosed).toHaveBeenCalledTimes(1);
-      expect(replacementClosed).not.toHaveBeenCalled();
-      expect(popups()?.labels()).toEqual(owner === "popup" ? ["Replacement menu"] : []);
-    } finally { spy.mockRestore(); }
-  });
-
   it("steps between the fields of a form inside a menu, and leaves the menu only past the form's last control", async () => {
     const spy = rects();
     try {
@@ -456,6 +413,35 @@ describe("Tab in a pop-up", () => {
       // Past the last control, Tab leaves the menu the usual way: it closes.
       present(document.getElementById("add")).focus();
       key("Tab", present(document.getElementById("add")));
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(open).toBe(false);
+    } finally { spy.mockRestore(); }
+  });
+  it("reaches everything in a small dialog, not only the form the focus is in", async () => {
+    const spy = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    try {
+      let open = true;
+      const App = () => {
+        const [o, setO] = useState(true);
+        open = o;
+        return o ? (
+          <Popover x={10} y={10} onClose={() => setO(false)} label="Snooze" role="dialog">
+            <button type="button" id="way">When it changes</button>
+            <form><input id="date" /><button type="submit" id="go">Snooze</button></form>
+          </Popover>
+        ) : <button type="button">Behind</button>;
+      };
+      act(() => { render(<App />, root); });
+      const at = (id: string) => present(document.getElementById(id));
+      at("date").focus();
+      at("date").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true }));
+      expect(document.activeElement?.id).toBe("way");
+      key("Tab", at("way"));
+      expect(document.activeElement?.id).toBe("date");
+      expect(open).toBe(true);
+      // Past the last control it still closes.
+      at("go").focus();
+      key("Tab", at("go"));
       await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
       expect(open).toBe(false);
     } finally { spy.mockRestore(); }

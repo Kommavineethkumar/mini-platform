@@ -7,6 +7,7 @@
 // when its time comes, and a companion may suggest the time, Later.tsx). In a Room (Customs), each post is recorded as written
 // there (roomData.ts), so the stream can show one Room's entries and companions' echoes never reach across a wall.
 import { Button, useFieldId } from "@mini/kit";
+import { botIconFor } from "@mini/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cleanRoom } from "../../core/memory/rooms";
 import { repliesByNote, type StreamReply } from "../../core/stream/companions";
@@ -131,17 +132,17 @@ export function StreamWithCompanions({ mini, now, fastMs = COMPANIONS_FAST_MS, s
     const list = byNote.get(e.id);
     const item = laterByNote.get(e.id);
     const back = backlinksOf(tools).get(e.id);
-    const waiting = !!item && item.at > tools.dueNow;
+    const waiting = !!item && item.at > tools.now;
     if (!list?.length && !waiting && !back?.length) return null;
     return (
       <>
-        {item && <LaterLine item={item} now={tools.now} dueNow={tools.dueNow} api={later} />}
+        {item && <LaterLine item={item} now={tools.now} api={later} />}
         {back?.length ? <Backlinks list={back} tools={tools} /> : null}
         {list?.length ? <Replies list={list} faces={faces} tools={tools} item={item} later={later} /> : null}
       </>
     );
   }, [byNote, faces, laterByNote, backlinksOf, later]);
-  const renderEntryTools = useCallback((e: StreamEntry, tools: StreamTools) => <LaterButton entry={e} item={laterByNote.get(e.id)} clock={clock} dueNow={tools.dueNow} api={later} />, [laterByNote, clock, later]);
+  const renderEntryTools = useCallback((e: StreamEntry) => <LaterButton entry={e} item={laterByNote.get(e.id)} clock={clock} api={later} />, [laterByNote, clock, later]);
   const renderEnd = useCallback((tools: StreamTools) => <BackForYou api={later} tools={tools} clock={clock} />, [later, clock]);
   return (
     <StreamView mini={mini} now={now} onPosted={posted} noteRooms={rooms.map} renderReplies={renderReplies} renderEntryTools={renderEntryTools} renderEnd={renderEnd}
@@ -159,7 +160,7 @@ const replyWords = (r: Pick<StreamReply, "summary" | "text">) => `${r.summary}\n
  */
 function Face({ id, c, state = "idle" }: { id: string; c?: CompanionView; state?: CompanionView["avatar"] }) {
   const look = c?.look;
-  const face: BotFaceLook = { seed: look?.seed || id, hue: look?.hue, glyph: look?.glyph || undefined, src: c?.src };
+  const face: BotFaceLook = { seed: look?.seed || id, hue: look?.hue, glyph: look?.glyph || undefined, icon: look?.icon ?? botIconFor({ seed: look?.seed, title: c?.name, tagline: c?.focus }), src: c?.src, drawn: look?.drawn };
   return <BotLookFace look={face} state={state} size="sm" />;
 }
 
@@ -205,7 +206,7 @@ function Reply({ r, c, tools, item, later }: { r: StreamReply; c?: CompanionView
           </button>
         )}
         <EchoLinks text={replyWords(r)} noteId={r.noteId} tools={tools} />
-        <LaterSuggestion noteId={r.noteId} followUpAt={r.followUpAt} botId={r.botId} botName={name} item={item} now={tools.now} dueNow={tools.dueNow} api={later} />
+        <LaterSuggestion noteId={r.noteId} followUpAt={r.followUpAt} botId={r.botId} botName={name} item={item} now={tools.now} api={later} />
       </div>
     </article>
   );
@@ -269,7 +270,7 @@ function AddForm({ onAdd, onDone }: { onAdd: (name: string, focus: string, onWai
       <input ref={nameRef} id={`${id}-name`} class="inp" value={name} maxLength={80} autoComplete="off" onInput={(e) => setName(e.currentTarget.value)} />
       <label class="lbl" for={`${id}-focus`}>Focus (optional)</label>
       <input id={`${id}-focus`} class="inp" value={focus} maxLength={80} placeholder="Pushes back on plans" autoComplete="off" aria-describedby={`${id}-note`} onInput={(e) => setFocus(e.currentTarget.value)} />
-      <p id={`${id}-note`} class="st-rail-hint" role="status" aria-live="polite">{note ?? "It only reads your notes. Change it any time in Bot Studio."}</p>
+      <p id={`${id}-note`} class="st-rail-hint" role="status" aria-live="polite">{note ?? "It only reads your notes. Change it any time in the bot's settings."}</p>
       <div class="st-comp-form-row">
         <Button type="submit" size="sm" kind="primary" disabled={saving || !name.trim()}>{saving ? "Adding" : "Add"}</Button>
         <Button size="sm" kind="ghost" onClick={onDone}>Cancel</Button>

@@ -2,7 +2,8 @@
 // settings open". A part's panel (frame/layoutEdit/PointOverlay.tsx) opens Settings on one row and names the part in the route
 // (`part`, `partName`, `partAt`, frame/layoutEdit/point.ts `openSetting`). Settings then lists only the rows the part registry gives
 // that part, across sections, until the person asks for all of them. Pure: it reads the route and the registry, and opens nothing.
-import { partFor, rowResolves } from "../../frame/layoutEdit/partRegistry";
+import { partFor } from "../../frame/layoutEdit/partRegistry";
+import { rowResolves } from "../../frame/layoutEdit/partRows";
 
 /** One row of a part, as the filter lists it. */
 export interface PartFilterRow { section: string; row: string; title: string }

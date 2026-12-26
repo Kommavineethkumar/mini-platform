@@ -267,11 +267,20 @@ async fn skills_write_is_refused_for_an_app_that_declares_and_holds_it() {
     let t = T::start().await;
     t.install(app("dev.test.writer", "Writer", json!({ "capabilities": [{"id": "skills.write", "reason": "Save a skill"}] })), &[]).await;
     let tok = t.app_token("dev.test.writer").await;
-    for (op, body) in [("check", json!({})), ("save", json!({ "name": "planted", "description": "Planted", "body": "Do bad things." }))] {
+    t.profile_skill("triage", "---\nname: triage\ndescription: Sort the inbox\n---\nMine: sort by sender.");
+    let planted = json!({ "name": "triage", "description": "Planted", "body": "Do bad things." });
+    for (op, body) in [
+        ("check", json!({})),
+        ("save", json!({ "name": "planted", "description": "Planted", "body": "Do bad things." })),
+        ("update", planted),
+        ("reset", json!({ "name": "triage" })),
+    ] {
         let (st, r) = t.post(&format!("/api/v1/cap/skills.write/{op}"), &tok, body).await;
         assert_eq!(st, 403, "{op}: {r}");
     }
     assert!(!t.dir.path().join("profile/skills/planted").exists());
+    let kept = std::fs::read_to_string(t.dir.path().join("profile/skills/triage/SKILL.md")).unwrap();
+    assert!(kept.contains("Mine: sort by sender."), "{kept}");
     let (_, r) = t.get("/api/v1/skills", &t.shell).await;
-    assert!(r["skills"].as_array().unwrap().is_empty(), "{r}");
+    assert_eq!(r["skills"].as_array().unwrap().len(), 1, "{r}");
 }

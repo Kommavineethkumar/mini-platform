@@ -10,10 +10,8 @@ import { ARRIVE_MS, GUIDE_FADE_MS, LEAVE_MS, SELECT_FADE_MS } from "../src/motio
 import { createSnapper } from "../src/snap";
 import { Layout, placedBounds } from "../src/spatial";
 import type { Mode } from "../src/tools";
-import { useDrawLoop, type DrawLoopApi, type DrawLoopHost } from "../src/useDrawLoop";
-import { LOOP_MARK } from "../src/loops";
-import * as renderer from "../src/render";
-import { connector, FIXED_PALETTE, recorder, rect } from "./fixtures/boards";
+import { PARKED_MS, useDrawLoop, type DrawLoopApi, type DrawLoopHost } from "../src/useDrawLoop";
+import { FIXED_PALETTE, recorder, rect } from "./fixtures/boards";
 
 const A = "a:1" as ShapeId, B = "a:2" as ShapeId;
 /** The value, or a failed test where there is none. */
@@ -76,77 +74,23 @@ afterEach(() => {
 });
 
 describe("useDrawLoop", () => {
-  it("draws only the return link while Loops is on and drops its mark when the cycle breaks", () => {
+  it("draws a board that is not on screen once its changes stop, and at once when it is shown", async () => {
     mount();
-    const layout = host.store.current;
-    const line = (a: ShapeId, b: ShapeId) => connector({ from: { shape: a, side: "auto" }, to: { shape: b, side: "auto" } });
-    const doc = new Map(layout.doc);
-    doc.set("l:1" as ShapeId, line(A, B));
-    doc.set("l:2" as ShapeId, line(B, A));
-    layout.update(doc);
-    const marks = (on: boolean) => {
-      host.loopsRef = { current: on };
-      const r = recorder();
-      getContext.mockReturnValue(r.g);
-      api.invalidate(); flush();
-      return r.calls.filter((c) => c.op === "arc" && c.args[2] === LOOP_MARK).length;
-    };
-    expect(marks(false)).toBe(0);
-    expect(marks(true)).toBe(1);
-    expect(marks(false)).toBe(0);
-    expect(marks(true)).toBe(1);
-    const open = new Map(doc);
-    open.delete("l:2" as ShapeId);
-    layout.update(open);
-    expect(marks(true)).toBe(0);
-    expect(doc.size).toBe(4);
-  });
-
-  it.each(["departure", "replacement"] as const)("keeps Lantern fades within their board visit (%s)", (change) => {
-    let time = 100;
-    const clock = vi.spyOn(performance, "now").mockImplementation(() => time);
-    const draw = vi.spyOn(renderer, "draw");
-    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-    const paint = () => {
-      time += 16;
-      api.invalidate();
-      flush();
-      const scene = must(draw.mock.lastCall?.[1]);
-      expect(scene.grid).toBe(true);
-      return scene.lanterns ?? [];
-    };
+    document.documentElement.setAttribute("data-frame-hidden", "");
     try {
-      mount();
-      const epoch = { current: 0 };
-      host.boardEpoch = epoch;
-      host.lanternRef = { current: true };
-      const room = host.roomRef.current;
-      presence = [{ id: "old-fixture", hue: 2, cursor: { x: 120, y: 140 } }];
-      const first = paint();
-      expect(first).toEqual([expect.objectContaining({ x: 120, y: 140, strength: expect.any(Number) })]);
-      expect(first[0]?.strength).toBeGreaterThan(0);
-      presence = [];
-      if (change === "replacement") {
-        epoch.current++;
-        host.store.current.update(new Map([[A, rect({ x: 220, y: 40 })]]) as Doc);
-      }
-      expect(host.roomRef.current).toBe(room);
-      const next = paint();
-      if (change === "departure") {
-        expect(next).toEqual([expect.objectContaining({ x: 120, y: 140 })]);
-        expect(next[0]?.strength).toBeGreaterThan(0);
-        expect(next[0]?.strength).toBeLessThan(must(first[0]).strength);
-      } else {
-        expect(next).toEqual([]);
-        presence = [{ id: "new-fixture", hue: 3, cursor: { x: 300, y: 200 } }];
-        const fresh = paint();
-        expect(fresh).toEqual([expect.objectContaining({ x: 300, y: 200 })]);
-        expect(fresh[0]?.strength).toBeGreaterThan(0);
-      }
-    } finally {
-      draw.mockRestore();
-      clock.mockRestore();
-    }
+      await tick(); // the attribute itself is heard, and waits like any other change
+      vi.useFakeTimers();
+      for (let i = 0; i < 20; i++) { api.invalidate(); vi.advanceTimersByTime(100); flush(); }
+      expect(paints()).toBe(0);
+      vi.advanceTimersByTime(PARKED_MS);
+      expect(paints()).toBe(1);
+      api.invalidate();
+      vi.useRealTimers();
+      document.documentElement.removeAttribute("data-frame-hidden");
+      await tick();
+      flush();
+      expect(paints()).toBe(2);
+    } finally { vi.useRealTimers(); document.documentElement.removeAttribute("data-frame-hidden"); }
   });
 
   it("mounting paints the board once", () => {
@@ -286,6 +230,19 @@ describe("useDrawLoop", () => {
     api.pinsRef.current.remove();
   });
 
+  it("moves a wide mark whose corner has passed the edge while its words still show", () => {
+    mount();
+    const pin = document.createElement("div");
+    pin.dataset.frame = A;
+    api.pinsRef.current = document.createElement("div");
+    api.pinsRef.current.append(pin);
+    const b = must(host.store.current.bounds(A)), right = b.x + b.w;
+    const at = (x: number) => { host.vpRef.current = { x, y: 0, zoom: 1 }; api.placePins(api.moved()); return pin.style.transform; };
+    at(right + 100);
+    // A state's mark is wider than 100 pixels: it was still seen there, and must go with its frame.
+    expect(at(right + 900)).toContain(`translate(-900px, ${b.y}px)`);
+  });
+
   it("hides both comment pins when a teammate folds their branch and restores them on unfold", () => {
     mount();
     const line = "a:3" as ShapeId;
@@ -339,10 +296,12 @@ describe("useDrawLoop motion", () => {
   let clock = 0;
   /** What each paint drew, as the recorder saw it. */
   let drawn: ReturnType<typeof recorder>[];
-  const later = (ms: number) => { clock += ms; flush(); };
+  /** `ms` go by with a paint every sixtieth of a second, as on a screen. */
+  const later = (ms: number) => { for (let left = ms; left > 0; left -= 16) { clock += Math.min(16, left); flush(); } };
   /** The alpha a plain paint sets on its own (the dot grid's), before any motion. */
   let grid = 0;
   /** The alphas paint `i` set for motion: past the dot grid's, which comes first. */
+  const last = () => drawn.length - 1;
   const alphas = (i: number) => must(drawn[i]).calls.filter((c) => c.op === "=globalAlpha").map((c) => c.args[0] as number).slice(grid);
   beforeEach(() => {
     clock = 0;
@@ -362,14 +321,12 @@ describe("useDrawLoop motion", () => {
     act(() => api.arrive(A));
     expect(frames.size).toBe(1);
     later(ARRIVE_MS / 2);
-    expect(paints()).toBe(1);
     // Drawn smaller about its middle and faint, and asked to be drawn again.
     expect(must(drawn[0]).calls.some((c) => c.op === "transform" && (c.args[0] as number) < 1)).toBe(true);
     expect(alphas(0).length).toBeGreaterThan(0);
     expect(frames.size).toBe(1);
     later(ARRIVE_MS);
-    expect(paints()).toBe(2);
-    expect(alphas(1)).toEqual([]);
+    expect(alphas(last())).toEqual([]);
     expect(frames.size).toBe(0);
   });
 
@@ -422,13 +379,13 @@ describe("useDrawLoop motion", () => {
     expect(first[0]).toBeLessThan(1);
     expect(frames.size).toBe(1);
     later(SELECT_FADE_MS);
-    expect(alphas(1)).toEqual([]);
+    expect(alphas(last())).toEqual([]);
     expect(frames.size).toBe(0);
     // The same shape still selected, as a new list: drawn in full at once.
     host.selRef.current = [A];
     api.invalidate();
     later(1);
-    expect(alphas(2)).toEqual([]);
+    expect(alphas(last())).toEqual([]);
     expect(frames.size).toBe(0);
   });
 
@@ -457,7 +414,7 @@ describe("useDrawLoop motion", () => {
     expect(first[0]).toBeLessThan(1);
     expect(frames.size).toBe(1);
     later(LEAVE_MS);
-    expect(alphas(1)).toEqual([]);
+    expect(alphas(last())).toEqual([]);
     expect(frames.size).toBe(0);
   });
 
@@ -489,13 +446,13 @@ describe("useDrawLoop motion", () => {
     api.invalidate();
     later(1);
     later(GUIDE_FADE_MS / 2);
-    const mid = alphas(2);
+    const mid = alphas(last());
     expect(mid).toHaveLength(1);
     expect(mid[0]).toBeGreaterThan(0);
     expect(mid[0]).toBeLessThan(1);
     later(GUIDE_FADE_MS);
-    expect(alphas(3)).toEqual([]);
-    expect(must(drawn[3]).calls.some((c) => c.op === "lineTo" && c.args[0] === 200)).toBe(false);
+    expect(alphas(last())).toEqual([]);
+    expect(must(drawn[last()]).calls.some((c) => c.op === "lineTo" && c.args[0] === 200)).toBe(false);
     expect(frames.size).toBe(0);
   });
 

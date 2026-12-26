@@ -4,7 +4,7 @@
   z-index: 62; /* style-ok: like a first-run hint, above the palette (61) and panes, below menus (70) and toasts (80) */
   width: min(380px, calc(100vw - var(--sp-8))); display: flex; flex-direction: column; gap: var(--sp-15);
   padding: var(--sp-3) var(--sp-35); border-radius: var(--c-pop-r, var(--r-xl));
-  background: var(--c-pop-c, var(--raised)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-body); line-height: 1.4;
+  background: var(--c-pop-c, var(--raised)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-body); line-height: var(--lh);
   animation: welcome-tour-in var(--dur-enter) var(--ease); -webkit-app-region: no-drag;
 }
 .welcome-tour-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
@@ -13,6 +13,7 @@
 .welcome-tour-line { margin: 0; }
 .welcome-tour-fine { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .welcome-tour-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
+.welcome-tour-foot > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); } /* the quiet button's word lines up with the text above it */
 .welcome-tour-sp { flex: 1; }
 .welcome-tour-ring {
   position: fixed; pointer-events: none; border-radius: var(--r-md);

@@ -3,6 +3,7 @@
 import { clipChoice } from "./clip";
 import { needsEditable, needsEditableSelection, needsSelection, type Command, type CommandContext, type Registry } from "./commands";
 import type { ShapeId } from "./model";
+import type { OrderSide } from "./stacking";
 import type { Tool } from "./tools";
 
 /** A panel the toolbar can open. */
@@ -17,8 +18,10 @@ export interface BoardActions {
   canRedo: boolean;
   removeSelection(): void;
   duplicateSelection(): void;
-  reorderSelection(side: "front" | "back"): void;
+  reorderSelection(side: OrderSide): void;
   selectAll(): void;
+  /** Select the next shape as the board is read, or the one before. */
+  walk?(dir: 1 | -1): void;
   zoomBy(factor: number): void;
   fit(): void;
   /** The overview in the stage's corner: whether it is wanted, and the switch. Absent: no overview to show. */
@@ -61,10 +64,14 @@ export function boardCommands(act: () => BoardActions): Command[] {
     { id: "edit.duplicate", label: "Duplicate selection", keywords: ["copy", "clone"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().duplicateSelection() },
     { id: "order.front", label: "Bring to front", shortcut: "]", keywords: ["reorder", "arrange"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("front") },
     { id: "order.back", label: "Send to back", shortcut: "[", keywords: ["reorder", "arrange"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("back") },
+    { id: "order.forward", label: "Bring forward", shortcut: "Shift+]", keywords: ["reorder", "arrange", "up", "one step"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("forward") },
+    { id: "order.backward", label: "Send backward", shortcut: "Shift+[", keywords: ["reorder", "arrange", "down", "one step"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("backward") },
     { id: "edit.selectAll", label: "Select all", shortcut: "Mod+A", enabled: (ctx) => idle(ctx) && ctx.doc.size > 0, run: () => act().selectAll() },
-    { id: "view.fit", label: "Zoom to fit", keywords: ["whole board", "everything"], enabled: idle, run: () => act().fit() },
-    { id: "view.zoomIn", label: "Zoom in", keywords: ["bigger", "closer"], enabled: idle, run: () => act().zoomBy(1.25) },
-    { id: "view.zoomOut", label: "Zoom out", keywords: ["smaller", "further"], enabled: idle, run: () => act().zoomBy(1 / 1.25) },
+    { id: "select.next", label: "Select the next shape", shortcut: "PageDown", keywords: ["go through", "walk", "keyboard"], enabled: (ctx) => idle(ctx) && ctx.doc.size > 0, run: () => act().walk?.(1) },
+    { id: "select.previous", label: "Select the previous shape", shortcut: "PageUp", keywords: ["go through", "walk", "back", "keyboard"], enabled: (ctx) => idle(ctx) && ctx.doc.size > 0, run: () => act().walk?.(-1) },
+    { id: "view.fit", label: "Zoom to fit", shortcut: "Shift+1", keywords: ["whole board", "everything"], enabled: idle, run: () => act().fit() },
+    { id: "view.zoomIn", label: "Zoom in", shortcut: "Mod+=", keywords: ["bigger", "closer"], enabled: idle, run: () => act().zoomBy(1.25) },
+    { id: "view.zoomOut", label: "Zoom out", shortcut: "Mod+-", keywords: ["smaller", "further"], enabled: idle, run: () => act().zoomBy(1 / 1.25) },
     { id: "view.overview.show", label: "Show overview", keywords: ["mini-map", "minimap", "map", "where am I"], enabled: (ctx) => idle(ctx) && act().overview?.on === false, run: () => act().overview?.set(true) },
     { id: "view.overview.hide", label: "Hide overview", keywords: ["mini-map", "minimap", "map"], enabled: (ctx) => idle(ctx) && act().overview?.on === true, run: () => act().overview?.set(false) },
     ...a.panels.map((p): Command => ({

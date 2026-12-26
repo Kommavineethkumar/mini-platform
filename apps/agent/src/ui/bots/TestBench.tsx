@@ -9,8 +9,8 @@ import type { BotTestCase, BotTestInput, BotTestOutput, Conversation } from "../
 import { kTokens, preciseDur } from "../common";
 import type { Controller, UiState } from "../controller";
 import { Confirm } from "./Confirm";
-import { errText, runSandbox, saveBotTestCases, testCaseOf } from "./actions";
-import { parseList } from "./Workflow";
+import { errText, runSandbox, saveBotTestCases, testCaseOf, untestable } from "./actions";
+import { CodeBox, parseList } from "./Workflow";
 
 export interface BenchSeed { n: number; input: Omit<BotTestInput, "botId">; note?: string }
 
@@ -22,8 +22,8 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
   const tokens = out.metrics.tokens.inputTokens + out.metrics.tokens.outputTokens;
   return (
     <div class="bsx-out" data-status={out.status}>
-      <div class={`bsx-verdict ${out.triggerMatched ? "ok" : "warn"}`} role="status" data-matched={String(out.triggerMatched)}>
-        <Icon name={out.triggerMatched ? "check" : "filter"} size={13} />
+      <div class={`bsx-verdict ${out.triggerMatched ? "ok" : "warn"}`} data-matched={String(out.triggerMatched)}>
+        <Icon name={out.triggerMatched ? "check" : "filter"} size={14} />
         <span>{out.triggerMatched
           ? <>Trigger matched{out.triggerLabel ? <>: <b>{out.triggerLabel}</b></> : " (ad-hoc firing)"}</>
           : <>Skipped{out.triggerLabel ? <> <b>{out.triggerLabel}</b></> : ""}: {out.filterReason ?? "no trigger took this firing"}</>}</span>
@@ -49,7 +49,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
       {out.renderedPrompt && (
         <section class="bsx-sec" aria-label="Rendered prompt">
           <div class="bs-card-title">Rendered prompt</div>
-          <pre class="bs-state-json bsx-code" tabIndex={0}>{out.renderedPrompt}</pre>
+          <CodeBox label="Rendered prompt">{out.renderedPrompt}</CodeBox>
         </section>
       )}
       {out.text && (
@@ -76,7 +76,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
         {out.stateDiff.changedKeys.length ? (
           <ul class="bsx-list">
             {out.stateDiff.changedKeys.map((k) => (
-              <li key={k} class="bsx-diff" data-key={k}><code>{k}</code><span class="bsx-before">{one(out.stateDiff.before[k])}</span><Icon name="right" size={11} /><span class="bsx-after">{one(out.stateDiff.after[k])}</span></li>
+              <li key={k} class="bsx-diff" data-key={k}><code>{k}</code><span class="bsx-before">{one(out.stateDiff.before[k])}</span><Icon name="right" size={12} /><span class="bsx-after">{one(out.stateDiff.after[k])}</span></li>
             ))}
           </ul>
         ) : <div class="muted">Its working memory would stay as it is.</div>}
@@ -97,7 +97,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
         </section>
       )}
       {out.trace.length > 0 && (
-        <details class="bsx-sec bsx-trace">
+        <details class="ag-fold bsx-sec bsx-trace">
           <summary>Step trace ({out.trace.length})</summary>
           <ol class="bsx-list">
             {out.trace.map((t) => <li key={t.stepId}><b>{t.title}</b>{t.action ? <> <code>{t.action}</code></> : null} <span class="muted">{t.status}{t.simulated ? " · simulated" : ""} · {preciseDur(t.durationMs)}</span>{t.summary ? <div class="muted">{t.summary}</div> : null}</li>)}
@@ -182,7 +182,8 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     }
   };
   const test = (run: (signal: AbortSignal) => Promise<unknown>) => exclusively(async () => {
-    const ac = (abort.current = new AbortController());
+    const ac = new AbortController();
+    abort.current = ac;
     setError("");
     setNote("");
     try {
@@ -267,10 +268,12 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     });
   };
   const picked = triggers.find((t) => t.id === triggerId);
+  const outside = untestable(s, conv);
   return (
     <div class="bsx-bench">
       <section class="bs-card" aria-label="Sandbox test bench">
-        <div class="bs-card-title"><Icon name="shield" size={13} />Sandbox test bench<span class="muted">Nothing it writes or sends leaves the sandbox</span></div>
+        <div class="bs-card-title"><Icon name="shield" size={14} />Sandbox test bench<span class="muted">Nothing it writes or sends leaves the sandbox</span></div>
+        {outside && <div class="bsx-verdict warn" role="note"><Icon name="shield" size={14} /><span>{conv.title} runs on {outside.name ?? outside.id}, which works with its own tools. Mini can't hold those back in a test. Choose another model for {conv.title} to test it.</span></div>}
         <div class="bs-fields">
           <Select label="Fire as" value={triggerId} options={[{ value: "", label: "Ad-hoc event or prompt" }, ...triggers.map((t) => ({ value: t.id, label: `${t.label}${t.enabled ? "" : " (off)"}` }))]} onChange={(v) => { edit("triggerId", v); setError(""); }} />
           {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => edit("event", e.currentTarget.value)} /></label></div>}
@@ -280,7 +283,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
         {payloadError && <div class="bs-error" role="alert">{payloadError}</div>}
         <textarea class="inp" rows={2} aria-label="Test prompt override" value={prompt} maxLength={BOT_LIMITS.triggerPrompt} placeholder={triggerId ? "Prompt override (optional). Given, it runs even when the trigger's filter would skip." : "What to tell the bot (needed without an event topic)"} onInput={(e) => { edit("prompt", e.currentTarget.value); setError(""); }} />
         <div class="bs-row">
-          <Button kind="primary" icon="play" disabled={busy || !!payloadError} onClick={run}>{busy ? "Testing…" : "Run sandbox test"}</Button>
+          <Button kind="primary" icon="play" disabled={busy || !!payloadError || !!outside} onClick={run}>{busy ? "Testing…" : "Run sandbox test"}</Button>
           <Button icon="stop" disabled={!busy || !abort.current} onClick={() => abort.current?.abort()}>Stop test</Button>
           {busy && <Spinner size={12} />}
         </div>
@@ -299,7 +302,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
         </fieldset>
       </section>
       <section class="bs-card" aria-label="Test cases">
-        <div class="bs-card-title">Regression test cases{cases.length > 1 ? <Button size="sm" kind="ghost" icon="play" disabled={busy} onClick={() => void runAll()}>Run all cases</Button> : null}</div>
+        <div class="bs-card-title">Regression test cases{cases.length > 1 ? <Button size="sm" kind="ghost" icon="play" disabled={busy || !!outside} onClick={() => void runAll()}>Run all cases</Button> : null}</div>
         {cases.length ? (
           <ul class="bsx-list">
             {cases.map((t) => (
@@ -315,12 +318,12 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
                   ].filter(Boolean).join(" · ")}</span>
                 </span>
                 {t.id in results && <Chip tone={results[t.id] ? "ok" : "danger"}>{results[t.id] ? "Passed" : "Failed"}</Chip>}
-                <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy} onClick={() => void test(signal => runCase(t, signal))}>Run case</Button>
+                <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy || !!outside} onClick={() => void test(signal => runCase(t, signal))}>Run case</Button>
                 <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => setAsking({ botId: conv.id, test: t })} />
               </li>
             ))}
           </ul>
-        ) : <EmptyPanel size="compact" icon={null} title="No test cases yet." body={<>Run a test, then save it to check {conv.title} the same way after every change.</>} />}
+        ) : <EmptyPanel size="compact" icon={null} title="No test cases yet" body={<>Run a test, then save it to check {conv.title} the same way after every change.</>} />}
       </section>
       {asking && (
         <Confirm
@@ -340,7 +343,8 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
           })}
         />
       )}
-      <section class="bs-card bsx-bench-out" aria-label="Sandbox result" aria-live="polite">
+      <section class="bs-card bsx-bench-out" aria-label="Sandbox result">
+        <div class="visually-hidden" role="status">{busy ? "Running in the sandbox…" : out ? `Sandbox test finished. ${out.triggerMatched ? "Trigger matched" : "Skipped"}, status ${out.status}${out.assertions ? `, expectations ${out.assertions.passed ? "passed" : "failed"}` : ""}.` : ""}</div>
         <div class="bs-card-title">Sandbox result{ran ? <span class="muted">{ran}</span> : null}</div>
         {out && (!resultDraft || resultDraft === draft) ? <BenchOutput out={out} /> : <div class="muted">{busy ? "Running in the sandbox…" : s.sessions[conv.id]?.running ? `${conv.title} is running for real right now; a sandbox test does not disturb it.` : "Run a test to see the trigger match, the prompt, simulated writes, memory changes and handoffs."}</div>}
       </section>

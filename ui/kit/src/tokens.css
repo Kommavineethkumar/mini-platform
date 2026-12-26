@@ -26,7 +26,10 @@
   /* The least share of --side the shell washes over the native vibrancy (frame/native.css): the Classic look's legibility floor, the dense
      glass floor (TINT_FLOOR_DENSE.chrome) so every ink keeps 4.5:1 over the brightest desktop for the scheme. */
   --vibrant-floor: 88%;
-  --hair:rgba(0,0,0,.10); --hair2:rgba(0,0,0,.16); --hair3:rgba(0,0,0,.24);
+  --hair:rgba(0,0,0,.10); --hair2:rgba(0,0,0,.16); --hair3:rgba(0,0,0,.24); --ctl-line:rgba(0,0,0,.46);
+  /* The edge of a box you type in: 3:1 against every surface, so it can be found before it has words in it (elevation.test.ts). In the ink,
+     so a theme pack's own carries it. --field-ring draws it: one device pixel, and a breath of shade inside the top. */
+  --field-line: color-mix(in srgb, var(--ink) 48%, transparent); --field-ring:0 0 0 .5px var(--field-line),inset 0 1px 2px rgba(0,0,0,.05);
   /* --hair-0: the faintest line, half of --hair, for list rows, the sidebar's edges and its pills. Derived, so a theme pack's own --hair carries it;
      More contrast sets it equal to --hair so it never vanishes. */
   --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
@@ -34,14 +37,19 @@
   --sel:rgba(0,0,0,.06); --hover:rgba(0,0,0,.035); --press:rgba(0,0,0,.065); --fill:rgba(0,0,0,.035); --fill2:rgba(0,0,0,.055);
   --highlight:rgba(255,255,255,.75);
   --pill:#ffffff;
-  --pill-shadow:0 0 0 .5px rgba(0,0,0,.18),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);
-  --hover-shadow:0 0 0 .5px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);
-  --card-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 2px rgba(0,0,0,.06);
-  --card-lift:0 0 0 .5px rgba(0,0,0,.10),0 1px 2px rgba(0,0,0,.06),0 2px 10px rgba(0,0,0,.10);
+  /* Light on a raised control: it falls from the top, so a button's face is a shade deeper at its foot. A tint of black or white over
+     whatever fill the control has, so a theme's and a person's colours stay theirs. --fill-sheen is for a filled button and only
+     darkens: white on --accent-fill is held at 4.5:1 and a lighter top would take it under. */
+  --btn-sheen:linear-gradient(180deg,rgba(0,0,0,0) 35%,rgba(0,0,0,.028)); --fill-sheen:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.13));
+  --fill-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 0 0 .5px rgba(0,0,0,.24),0 1px 1px rgba(0,0,0,.1),0 2px 5px -1px rgba(0,0,0,.22);
+  --pill-shadow:0 0 0 .5px rgba(0,0,0,.2),0 1px 1px rgba(0,0,0,.06),0 2px 4px -1px rgba(0,0,0,.09),inset 0 1px 0 var(--highlight);
+  --hover-shadow:0 0 0 .5px rgba(0,0,0,.22),0 1px 2px rgba(0,0,0,.07),0 4px 10px -2px rgba(0,0,0,.13),inset 0 1px 0 var(--highlight);
+  --card-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 1px rgba(0,0,0,.04),0 3px 6px -2px rgba(0,0,0,.06),0 10px 20px -10px rgba(0,0,0,.1);
+  --card-lift:0 0 0 .5px rgba(0,0,0,.13),0 1px 2px rgba(0,0,0,.06),0 4px 10px -2px rgba(0,0,0,.08),0 16px 30px -14px rgba(0,0,0,.16);
   --pop:#ffffff;
-  --pop-shadow:0 0 0 .5px rgba(0,0,0,.15),0 2px 6px rgba(0,0,0,.05),0 22px 56px -16px rgba(0,0,0,.26);
-  --win-shadow:0 0 0 .5px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);
-  --canvas-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.06);
+  --pop-shadow:0 0 0 .5px rgba(0,0,0,.18),0 1px 2px rgba(0,0,0,.06),0 8px 18px -6px rgba(0,0,0,.12),0 26px 60px -16px rgba(0,0,0,.3);
+  --win-shadow:0 0 0 .5px rgba(0,0,0,.18),0 2px 4px rgba(0,0,0,.05),0 12px 28px -8px rgba(0,0,0,.12),0 34px 76px -20px rgba(0,0,0,.32);
+  --canvas-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 2px rgba(0,0,0,.05),0 6px 18px -8px rgba(0,0,0,.09);
   /* Materials (NU9): a translucent tint over a blurred, saturated backdrop, with a specular rim. Thin for menus and
      toasts, regular for the palette, the island card and sheets, chrome for toolbars over content. Each tint is legible
      with NO blur at all: CSS cannot tell whether a blur was actually painted (native page views on macOS sit outside it,
@@ -52,7 +60,7 @@
      fallbacks set the three tints themselves and so still win, whatever the pack says.
      Use: background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow). */
   --mat-rgb:250 250 252; --mat-thin:rgb(var(--mat-rgb) / .94); --mat-regular:rgb(var(--mat-rgb) / .96); --mat-chrome:rgb(var(--mat-rgb) / .97);
-  --mat-thin-filter:blur(14px) saturate(1.5); --mat-regular-filter:blur(16px) saturate(1.6); --mat-chrome-filter:blur(12px) saturate(1.3);
+  --mat-thin-filter:blur(26px) saturate(1.7); --mat-regular-filter:blur(30px) saturate(1.8); --mat-chrome-filter:blur(20px) saturate(1.4);
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.4);
   --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#1f5fd1; --ink-fill:#111216; --on-ink:#ffffff;
@@ -78,7 +86,7 @@
      the active row card, and two accents (coral for the agent, emerald for live and done). Use: background: var(--ns-glass);
      backdrop-filter: var(--ns-glass-filter); border: 1px solid var(--ns-glass-border). Turns opaque with the materials. */
   --ns-glass:rgba(250,250,252,.82); --ns-glass-pill:rgba(255,255,255,.76); --ns-glass-border:rgba(0,0,0,.10);
-  --ns-glass-filter:blur(16px) saturate(1.4);
+  --ns-glass-filter:blur(28px) saturate(1.5);
   --ns-row-active:#e9e9ec; --ns-coral:#e2531a; --ns-emerald:#12924a;
   --ns-card-rim:0 0 0 .5px rgba(0,0,0,.11),0 8px 24px -10px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.8);
   --ns-composer-bg:rgba(255,255,255,.88);
@@ -91,7 +99,14 @@
 }
 /* Below a 2x screen a half-pixel ring can lose whole edges when a button sits on a half pixel (WebKit, so the Linux app): there the
    button rings are a whole pixel about a third lighter, which reads the same weight. Placed before the dark rule, which keeps its own. */
-@media (max-resolution: 1.99dppx){:root, .mini{--pill-shadow:0 0 0 1px rgba(0,0,0,.12),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.11),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}
+@media (max-resolution: 1.99dppx){:root, .mini{--field-ring:0 0 0 1px var(--field-line),inset 0 1px 2px rgba(0,0,0,.05);--pill-shadow:0 0 0 1px rgba(0,0,0,.13),0 1px 1px rgba(0,0,0,.05),0 2px 4px -1px rgba(0,0,0,.09),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.15),0 1px 2px rgba(0,0,0,.06),0 4px 10px -2px rgba(0,0,0,.13),inset 0 1px 0 var(--highlight);--fill-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 0 0 1px rgba(0,0,0,.16),0 2px 5px -1px rgba(0,0,0,.22);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}
+/* The same for everything with a card, menu, dialog or window edge: at half a pixel a card on an ordinary screen kept only its right and
+   bottom edges. The ring is one step lighter still, because a card's edge is longer than a button's and the drop shadow adds to it. */
+@media (max-resolution: 1.99dppx){:root, .mini{--card-shadow:0 0 0 1px rgba(0,0,0,.09),0 1px 1px rgba(0,0,0,.03),0 3px 6px -2px rgba(0,0,0,.06),0 10px 20px -10px rgba(0,0,0,.1);--card-lift:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.05),0 4px 10px -2px rgba(0,0,0,.08),0 16px 30px -14px rgba(0,0,0,.16);--pop-shadow:0 0 0 1px rgba(0,0,0,.11),0 1px 2px rgba(0,0,0,.05),0 8px 18px -6px rgba(0,0,0,.12),0 26px 60px -16px rgba(0,0,0,.3);--win-shadow:0 0 0 1px rgba(0,0,0,.11),0 2px 4px rgba(0,0,0,.04),0 12px 28px -8px rgba(0,0,0,.12),0 34px 76px -20px rgba(0,0,0,.32);--canvas-shadow:0 0 0 1px rgba(0,0,0,.09),0 1px 2px rgba(0,0,0,.04),0 6px 18px -8px rgba(0,0,0,.09);--ns-card-rim:0 0 0 1px rgba(0,0,0,.07),0 8px 24px -10px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.8)}}
+
+/* Below a 2x screen the middle line width is a whole pixel too: at 1.5 px WebKit draws one or two pixels per side, so a selected card's
+   ring was thick on the right and bottom and thin on the left and top. After the scale that sets it (:root), hence html:root. */
+@media (max-resolution: 1.99dppx){html:root{--bw-md:2px}}
 
 /* ---------------------------------------------------------------- colour: dark (layered near-blacks, hairlines) */
 .dark, .mini.dark {
@@ -99,15 +114,18 @@
   --desk:#050505; --side:#111112; --field:#18181b; --ground:#0c0c0e; --raised:#18181b; --raised2:#1d1d21; --wash:#121215;
   --ink:#f5f5f7; --ink2:#e4e4ea; --muted:#b0b0bc; --faint:#868693;
   --vibrant-floor: 90%;
-  --hair:rgba(255,255,255,.095); --hair2:rgba(255,255,255,.145); --hair3:rgba(255,255,255,.21);
+  --hair:rgba(255,255,255,.095); --hair2:rgba(255,255,255,.145); --hair3:rgba(255,255,255,.21); --ctl-line:rgba(255,255,255,.4);
+  --field-line: color-mix(in srgb, var(--ink) 37%, transparent); --field-ring:0 0 0 1px var(--field-line),inset 0 1px 2px rgba(0,0,0,.35);
   --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
   --line:rgba(255,255,255,.095); --line-2:rgba(255,255,255,.145);
   --sel:rgba(255,255,255,.085); --hover:rgba(255,255,255,.045); --press:rgba(255,255,255,.075); --fill:rgba(255,255,255,.045); --fill2:rgba(255,255,255,.075);
   --highlight:rgba(255,255,255,.065);
   --pill:#1a1a1e;
+  --btn-sheen:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,0) 80%);
+  --fill-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 1px 2px rgba(0,0,0,.5),0 3px 6px -2px rgba(0,0,0,.5);
   --pill-shadow:0 0 0 1px rgba(255,255,255,.10),0 1px 2px rgba(0,0,0,.5),inset 0 1px 0 var(--highlight);
   --hover-shadow:0 0 0 1px rgba(255,255,255,.145),0 2px 8px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.08);
-  --card-shadow:0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.045);
+  --card-shadow:0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.045),0 1px 2px rgba(0,0,0,.4),0 10px 20px -10px rgba(0,0,0,.7);
   --card-lift:0 0 0 .5px rgba(0,0,0,.5),0 2px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.04);
   --pop:#1c1c20;
   --pop-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.55),inset 0 1px 0 var(--highlight),0 22px 56px -16px rgba(0,0,0,.8);
@@ -140,6 +158,18 @@
   --peer-0:#fb923c; --peer-1:#60a5fa; --peer-2:#4ade80; --peer-3:#e879f9; --peer-4:#fbbf24; --peer-5:#22d3ee; --peer-6:#a78bfa; --peer-7:#fb7185; --on-peer:#0c0c0e;
   --guide:#60a5fa;
 }
+/* On a 2x screen a dark edge is half a pixel at about twice the strength: one device pixel, so it reads as a cut line. A whole pixel there
+   is two device pixels of a fainter grey, which looks soft. Below 2x the whole pixel above stays, for the reason the light rules give. */
+@media (min-resolution: 2dppx){.dark, .mini.dark{
+  --field-ring:0 0 0 .5px var(--field-line),inset 0 1px 2px rgba(0,0,0,.35);
+  --pill-shadow:0 0 0 .5px rgba(255,255,255,.2),0 1px 2px rgba(0,0,0,.5),0 2px 5px -1px rgba(0,0,0,.4),inset 0 .5px 0 rgba(255,255,255,.12);
+  --hover-shadow:0 0 0 .5px rgba(255,255,255,.3),0 1px 2px rgba(0,0,0,.5),0 4px 10px -2px rgba(0,0,0,.5),inset 0 .5px 0 rgba(255,255,255,.16);
+  --card-lift:0 0 0 .5px rgba(255,255,255,.2),inset 0 .5px 0 rgba(255,255,255,.12),0 4px 10px -2px rgba(0,0,0,.45),0 16px 30px -14px rgba(0,0,0,.8);
+  --card-shadow:0 0 0 .5px rgba(255,255,255,.2),inset 0 .5px 0 rgba(255,255,255,.1),0 1px 2px rgba(0,0,0,.4),0 10px 20px -10px rgba(0,0,0,.7);
+  --pop-shadow:0 0 0 .5px rgba(255,255,255,.22),0 0 0 1px rgba(0,0,0,.6),inset 0 .5px 0 rgba(255,255,255,.12),0 8px 18px -6px rgba(0,0,0,.5),0 26px 60px -16px rgba(0,0,0,.85);
+  --win-shadow:0 0 0 .5px rgba(255,255,255,.22),0 0 0 1px rgba(0,0,0,.65),inset 0 .5px 0 rgba(255,255,255,.12),0 12px 28px -8px rgba(0,0,0,.5),0 34px 76px -18px rgba(0,0,0,.88);
+  --canvas-shadow:0 0 0 .5px rgba(255,255,255,.18),inset 0 .5px 0 rgba(255,255,255,.08);
+}}
 /* ---------------------------------------------------------------- materials (Materials, not themes; ui/shell/src/state/materials.ts)
    A material colours the shell's chrome only: the continuous plane (sidebar, top band, the gutter round the panes) and the
    pane heads. App content keeps the tokens above. Each material has a light and a dark face (a second axis beside the theme):
@@ -175,9 +205,10 @@
 :root, .mini, .dark { --ground-solid:var(--ground); --cover:var(--ground); }
 :root { color-scheme: light dark; }
 /* The layers a covering overlay sits on, lowest first. A scrim names its layer here instead of a bare number, so a new
-   overlay is placed against the others in one place. Only the scrims are on this scale so far: toasts (60/80), menus (69/70) and the
-   kit's own sheets keep literal numbers, so check them when placing something between layers. Scrims over native webviews also call occlude() (shell state/occlusion). */
-:root { --z-dialog-scrim: 40; --z-sheet-scrim: 44; --z-picker-scrim: 60; --z-lightbox: 3000; --z-modal-scrim: 10050; }
+   overlay is placed against the others in one place. Only the scrims and tooltips are on this scale so far: toasts (60/80), menus (69/70) and the
+   kit's own sheets keep literal numbers, so check them when placing something between layers. Scrims over native webviews also call occlude() (shell state/occlusion).
+   --z-tooltip is every hover tip (the kit's .mini-tooltip and the shell's update tip): over menus and toasts, under the lightbox and modal. */
+:root { --z-dialog-scrim: 40; --z-sheet-scrim: 44; --z-picker-scrim: 60; --z-tooltip: 100; --z-lightbox: 3000; --z-modal-scrim: 10050; }
 /* The lowest an overlay's top edge may be where it reaches the corner under macOS's window buttons (the shell sets data-traffic-room
    on <html> while they are shown, and --traffic-w/--traffic-h in styles.css; trafficZone.ts is the same rule for placed menus). */
 :root { --traffic-clear: 0px; }
@@ -229,10 +260,14 @@
 /* ---------------------------------------------------------------- type: the system font, the rendering recipe, a tight scale */
 :root {
   /* --sans is the one text face; --font and --font-display are the older names for it and stay for the code that uses them. */
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, var(--cjk), sans-serif;
   --font: var(--sans);
   --font-display: var(--sans);
-  --mono: "Google Sans Code", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --mono: "Google Sans Code", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, var(--cjk), monospace;
+  /* Chinese, Japanese and Korean text: the system faces for them, after the Latin faces and before the generic one. A named
+     family ignores the page language, so the order follows the person's language: html[data-han] (textFont.ts syncHanVariant)
+     puts the right Han variants first. <html lang> stays the language Mini's text is written in (English). */
+  --cjk: "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Microsoft YaHei", "Malgun Gothic", "Noto Sans CJK SC";
   /* OpenType: kerning, standard ligatures and contextual forms only. Google Sans also carries stylistic sets (ss02, ss09)
      that swap its round letterforms for alternates; they stay off, and code keeps every character literal. */
   --font-features: "kern" 1, "liga" 1, "calt" 1;
@@ -279,6 +314,14 @@
   --vvh: calc(100 * var(--dvh));
   --bottom-inset: max(var(--safe-bottom), var(--kb));
 }
+/* The Han variants and the Kana and Hangul faces follow the person's language (html[data-han], not lang); Traditional Chinese covers Taiwan, Hong Kong and Macau. */
+:root[data-han="ja"] { --cjk: "Hiragino Sans", "Yu Gothic UI", Meiryo, "Noto Sans CJK JP", "PingFang SC", "Apple SD Gothic Neo", "Malgun Gothic"; }
+:root[data-han="ko"] { --cjk: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "PingFang SC", "Hiragino Sans", "Microsoft YaHei"; }
+:root[data-han="zh-Hant"] { --cjk: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
+:root[data-han="zh-HK"] { --cjk: "PingFang HK", "Microsoft JhengHei", "Noto Sans CJK HK", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
+/* The top margin that sets a 14 or 12 px icon level with the first line of the words beside it, at every text size and on a whole pixel.
+   `1lh` is read where the token is used, so it is the line height of the icon's own row. */
+:root { --icon-top-14: round((1lh - 14px) / 2, 1px); --icon-top-12: round((1lh - 12px) / 2, 1px); }
 @supports (height: 1dvh) { :root { --dvh: 1dvh; } }
 /* A finger, not a mouse (phones, tablets, touch laptops in tablet mode): every control grows to a comfortable target.
    html[data-pointer] wins when it is set: platform.ts writes it from the same query, and a host or a test may choose. */
@@ -286,6 +329,9 @@
   :root:not([data-pointer="fine"]) { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
 }
 :root[data-pointer="coarse"] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
+/* A code field too: at 12 px iOS zoomed into it. */
+@media (pointer: coarse) { :root:not([data-pointer="fine"]) { --field-mono-fs: var(--field-fs); } }
+:root[data-pointer="coarse"] { --field-mono-fs: var(--field-fs); }
 /* Compact (Settings › Appearance › Density, html[data-density], also sent to apps): a mouse's targets and rows a clear
    step tighter (28 → 24 px rows and buttons, 30 → 26 px fields), never under the kit's 24 px floor. Fine pointer only:
    a finger keeps the 40-48 px targets above whatever is chosen. */
@@ -297,9 +343,17 @@ body, .mini-root {
   font-kerning: normal; font-feature-settings: var(--font-features);
 }
 body { background: var(--ground); }
+/* The browser draws these at 700, a step heavier than every other strong word in Mini. Any rule of an app still wins. */
+:where(b, strong, h1, h2, h3, h4) { font-weight: var(--fw-semibold); }
 h1, h2, h3, h4 { font-family: var(--font-display); }
 h1 { letter-spacing: var(--track-head); }
 h2, h3 { letter-spacing: var(--track-title); }
+/* Even line breaks: headings and titles balance their lines instead of leaving one word alone on the last line, and
+   running text avoids a lone last word. Browsers without text-wrap simply ignore it. */
+h1, h2, h3, h4, h5, h6, .t-head, .t-title { text-wrap: balance; }
+p, li, dd, figcaption, blockquote { text-wrap: pretty; }
+/* WebKit cuts a clamped text that wraps "pretty" without its "…", so text cut after some lines wraps plainly. Give a new clamp the same line. */
+:is(.mini-toast :is(.tt, .tl), .mi > .t, .mini-hovercard-title, .wg-chip-t, .wv-headline, .wv-pdetail .wv-sub, .wv-md p) { text-wrap: wrap; }
 button, input, textarea, select {
   font: inherit; color: inherit; letter-spacing: inherit; word-spacing: inherit;
   text-rendering: inherit; -webkit-font-smoothing: inherit; font-kerning: normal; font-feature-settings: var(--font-features);
@@ -307,10 +361,10 @@ button, input, textarea, select {
 .mono, code, kbd, samp, pre { font-family: var(--mono); letter-spacing: 0; font-variant-numeric: tabular-nums; font-feature-settings: var(--mono-features); }
 .num, time, .tbl td, .kbd, progress, [role="progressbar"] { font-variant-numeric: tabular-nums; }
 .num { letter-spacing: -.01em; }
-.cap{font-size:var(--fs-meta);line-height:calc(14px * var(--text-scale));letter-spacing:.06em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted)}
+.cap{font-size:var(--fs-meta);line-height:calc(14px * var(--text-scale));letter-spacing:.01em;font-weight:var(--c-label-wt, 600);color:var(--muted)}
 .muted{color:var(--muted)}
 .faint{color:var(--faint)}
-.t-head{font-family:var(--font-display);font-size:var(--fs-head);font-weight:650;letter-spacing:var(--track-head);line-height:var(--lh-tight)}
+.t-head{font-family:var(--font-display);font-size:var(--fs-head);font-weight:var(--fw-semibold);letter-spacing:var(--track-head);line-height:var(--lh-tight)}
 .t-title{font-size:var(--fs-lead);font-weight:600;letter-spacing:var(--track-title);line-height:var(--lh-tight)}
 .t-meta{font-size:var(--fs-meta);color:var(--muted)}
 .ell{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -321,7 +375,7 @@ button, input, textarea, select {
      box-shadow use the same widths. No hard-coded border or outline widths outside this file. */
   --bw: 1px; --bw-md: 1.5px; --bw-strong: 2px; --bw-heavy: 3px;
   /* Opacity scale, 4 dimming steps (0 and 1 stay literal): disabled, dim, soft, strong. No hard-coded dimming outside this file. */
-  --op-disabled: 0.4; --op-dim: 0.55; --op-soft: 0.7; --op-strong: 0.9;
+  --op-disabled: 0.66; --op-dim: 0.55; --op-soft: 0.7; --op-strong: 0.9;
   /* The window is not key (macOS, state/windowKey.ts): chrome icons and titles fade to this, the sidebar's selection fill keeps this share of itself. */
   --inactive-chrome: var(--op-dim); --inactive-chrome-text: var(--op-soft); --inactive-sel: 55%;
 }
@@ -383,25 +437,35 @@ button, input, textarea, select {
 .row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sec{font-size:var(--fs-meta);font-weight:var(--c-label-wt, 600);color:var(--muted);padding:12px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:.01em}
 .pane{position:relative;background:var(--ground);border-radius:11px;box-shadow:var(--canvas-shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
-.phead{min-height:max(36px, var(--hit));flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:calc(12.5px * var(--text-scale))}
-.btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, var(--r-md));border:0;background:var(--c-btn-c, var(--pill));box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
-.btn.primary{background:var(--accent-fill);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.12)}
+.phead{min-height:max(36px, var(--hit));flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:var(--fs-sm)}
+.btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, var(--r-md));border:0;background:var(--c-btn-c, var(--pill));background-image:var(--btn-sheen);box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
+.btn.primary{background:var(--fill-sheen),var(--accent-fill);color:var(--on-accent);box-shadow:var(--fill-shadow)}
 .btn.ghost{background:transparent;box-shadow:none}
+/* A quiet button that starts a line: its words line up with the text above it. */
+.btn.ghost.flush{margin-inline-start:-12px}
+.btn.ghost.sm.flush{margin-inline-start:-9px}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--c-btn-r, var(--r-sm))}
-.btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--c-btn-r, var(--r-md))}
+.btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:var(--fs-body);border-radius:var(--c-btn-r, var(--r-md))}
 .btn:disabled{opacity: var(--op-disabled)}
+/* A filled button that is off gives up its fill: white on a dimmed accent measured 1.9:1. The grey fill with ink text, dimmed like every
+   other control, keeps 4.5:1 and still reads as off (disabledRead.test.ts). */
+.btn.primary:disabled, .btn.danger:disabled{background:var(--fill2);color:var(--ink);box-shadow:none}
 .chip{--chip-fill:var(--c-chip-c, var(--fill2));--chip-wash:var(--ink);height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--c-chip-r, var(--r-sm));background:var(--c-chip-c, var(--fill2));font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none;transition:background-color var(--dur-fast) var(--ease)}
-.kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
+/* A chip that is a button drops the browser's own bevelled border (an app that draws one of its own still wins). */
+:where(button.chip){border:0}
+.kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2),inset 0 -2px 0 var(--hair-0);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
+/* Under a finger there are no keys to press: a cap in a button, a list row or a field says nothing and takes the name's room. */
+:root[data-pointer="coarse"] :is(.btn .kbd, button > .kbd, [role="option"] .kbd, [aria-hidden="true"][title^="Press / "], [aria-hidden="true"][class$="-key"]){display:none}
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
-.inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, 0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
-.dark .inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25))}
-/* Below a 2x screen a half-pixel ring can lose an edge when the box sits on a half pixel (WebKit, so the Linux app):
-   there it is a whole pixel one step lighter, which reads the same weight. Dark mode already uses a whole pixel. */
-@media (max-resolution: 1.99dppx){.inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 1px rgba(0,0,0,.03))}}
+.inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, var(--field-ring));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
 .inp::placeholder{color:var(--faint)}
+/* Words that do not fit a one-line field end in "…" until it is typed in: "Search or type an addre" was cut in a letter. */
+:where(input:not(:focus)){text-overflow:ellipsis}
 .lbl{font-size:var(--fs-sm);font-weight:600;color:var(--ink);display:block;margin-bottom:5px}
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}
+/* An unbroken run in a hint, an error or a card (a path, an address) wraps instead of running past the edge. */
+.hint, .card { overflow-wrap: break-word; }
 .card{background:var(--c-card-c, var(--raised));border-radius:var(--c-card-r, var(--r-xl));box-shadow:var(--c-card-sh, var(--card-shadow))}
 .tbl-fit{display:contents}
 .tbl-fit[data-wide]{display:block;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
@@ -410,8 +474,10 @@ button, input, textarea, select {
 .tbl-fit[data-more-x="both"]{-webkit-mask-image:linear-gradient(to right,transparent,black 28px,black calc(100% - 28px),transparent);mask-image:linear-gradient(to right,transparent,black 28px,black calc(100% - 28px),transparent)}
 :root[data-contrast="more"] .tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}
 @media (forced-colors:active){.tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}}
-.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
-.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair-0);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--fs-sm)}
+/* A label or a column head written in lower case in its source still starts with a capital. */
+.cap::first-letter,.tbl th::first-letter{text-transform:uppercase}
+.tbl th{font-size:var(--fs-meta);letter-spacing:.01em;font-weight:var(--c-label-wt, 600);color:var(--muted);text-align:start;padding:0 10px;height:30px;border-bottom:1px solid var(--hair-0);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
 .tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 .tbl tbody tr td { transition: background-color var(--dur-fast) var(--ease); }
 .tbl tr:last-child td{border-bottom-color:transparent}
@@ -419,7 +485,7 @@ button, input, textarea, select {
 /* Forced colours drop the --sel background, so the open row keeps a system-colour outline instead. */
 @media (forced-colors:active){.tbl tr.sel td{outline:2px solid Highlight;outline-offset:-2px}}
 .tbl td>*{vertical-align:middle}
-.tbl td:first-child,.tbl th:first-child{padding-left:12px}
+.tbl td:first-child,.tbl th:first-child{padding-inline-start:12px}
 .tbl tbody tr td:first-child{border-radius:var(--r-sm) 0 0 var(--r-sm)}
 .tbl tbody tr td:last-child{border-radius:0 var(--r-sm) var(--r-sm) 0}
 .dotbg{background-color:var(--ground);background-image:radial-gradient(circle,var(--hair2) 1px,transparent 1.3px);background-size:18px 18px}
@@ -430,7 +496,7 @@ a{color:var(--link)}a:hover{color:color-mix(in srgb,var(--link) 80%,var(--ink))}
 
 button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit; text-rendering: inherit; -webkit-font-smoothing: inherit; font-kerning: normal; font-feature-settings: var(--font-features); }
 .btn:hover:not(:disabled) { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
-.btn.primary:hover:not(:disabled) { filter: brightness(1.07); box-shadow: inset 0 1px 0 rgba(255,255,255,.2),0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.14); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.07); box-shadow: var(--fill-shadow),0 4px 10px -2px rgba(0,0,0,.18); }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
 .btn.danger:hover:not(:disabled) { box-shadow: none; background: color-mix(in srgb, var(--danger) 16%, transparent); }
 /* One hover for an icon button: the --fill2 wash and the ink glyph, and none while it is disabled (a control that only looks
@@ -554,8 +620,24 @@ select.inp { cursor: default; }
 /* Scrollbars: macOS keeps the system's overlay scrollbars (any scrollbar-width or scrollbar-color in WebKit swaps them
    for always-drawn custom ones), so the thin themed bar is for the other platforms and the browser dev host only. */
 :root:not([data-platform="mac"]) { scrollbar-width: thin; scrollbar-color: var(--hair3) transparent; }
-:root:not([data-platform="mac"]) * { scrollbar-width: thin; }
+/* No weight of its own (:where), so a strip that hides its bar with one class (tabs, a pane switch) keeps it hidden here too. */
+:where(:root:not([data-platform="mac"])) * { scrollbar-width: thin; }
 input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--sys-accent); }
+
+/* A plain <details>: the browser's filled triangle becomes a small chevron, as a Disclosure has, in the triangle's own place and at no
+   specificity. It redraws only what the browser already draws there, so a summary with its own arrow gets no second one: `list-style: none`
+   drops this picture with the triangle, and a hidden ::-webkit-details-marker stays hidden. The words keep their flow and their wrap.
+   Chromium and Firefox draw the marker as a list picture, which cannot read a token, so its grey is 3:1 on light and on dark; WebKit gives
+   the summary a small box, and that box is painted --muted through the same picture. Forced colours keep the system's triangle. */
+@media (forced-colors: none) {
+  :where(details > summary) { --fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.25 2 6.75 5.5 3.25 9'/%3E%3C/svg%3E"); list-style-image: var(--fold-arrow); }
+  :where([dir="rtl"] details > summary) { --fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.75 2 3.25 5.5 6.75 9'/%3E%3C/svg%3E"); }
+  :where(details[open] > summary) { --fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 3.75 5 7.25 8.5 3.75'/%3E%3C/svg%3E"); }
+  :where(details > summary)::-webkit-details-marker {
+    width: 10px; height: 10px; color: transparent; background: var(--muted);
+    -webkit-mask: var(--fold-arrow) center / contain no-repeat; mask: var(--fold-arrow) center / contain no-repeat;
+  }
+}
 
 /* Controls: arrow cursor, no text selection, the system's quick press without overshoot. */
 button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], select, summary, label, .btn, .ib, .chip { cursor: default; }
@@ -563,7 +645,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], selec
 button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn, .ib, .chip, .kbd, .cap, .sec, .phead, [role="menu"], [role="tablist"] { -webkit-user-select: none; user-select: none; }
 .btn, .ib, [role="tab"], [role="switch"] { transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); }
 .btn:active:not(:disabled), .ib:active:not(:disabled), [role="tab"]:active { transition-duration: var(--t-press); }
-.btn.primary { background: var(--accent-fill); color: var(--on-accent); }
+.btn.primary { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); }
 .btn.primary:active:not(:disabled) { filter: brightness(.92); }
 .btn.danger:active:not(:disabled) { filter: brightness(.96); }
 /* A plain or ghost button answers a press with a colour at every motion level (the scale above is 1 under reduced and off, so nothing
@@ -586,7 +668,9 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):h
 button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):active::before, a.chip:not(.mini-chip):where(:not([aria-disabled="true"])):active::before { background-color: color-mix(in srgb, var(--ink) 14%, transparent); }
 /* The switch: a track and a thumb, every state a class rule whose colour eases. After the shared [role="switch"] transition above, so
    this one wins; the track moves nothing, the thumb moves by transform (reduced forms below). */
-.mini-switch { position: relative; box-sizing: content-box; flex: none; width: 30px; height: 18px; padding: 0; border: 0; border-radius: var(--r-pill); background-color: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); outline-offset: 2px; transition: background-color var(--dur-base) var(--ease); }
+.mini-switch { position: relative; box-sizing: content-box; flex: none; width: 30px; height: 18px; padding: 0; border: 0; border-radius: var(--r-pill); background-color: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 2px rgba(0,0,0,.1); outline-offset: 2px; transition: background-color var(--dur-base) var(--ease); }
+/* Off, the track is nearly the page's own grey (1.1:1), so its edge is the tick box's line (3:1). */
+.mini-switch:where(:not([aria-checked="true"])) { box-shadow: inset 0 0 0 1px var(--ctl-line), inset 0 1px 2px rgba(0,0,0,.1); }
 /* The on track is --ok-fill: --ok in light; in dark a deeper green, so the white thumb keeps 3:1 on it (#4ade80 gave 1.7:1). */
 .mini-switch[aria-checked="true"] { background-color: var(--ok-fill); }
 .mini-switch:not(:disabled):hover { background-color: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
@@ -595,18 +679,32 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-switch[aria-checked="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--ok-fill), #000 10%); }
 .mini-switch[aria-checked="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--ok-fill), #000 20%); }
 .mini-switch:disabled { opacity: var(--op-disabled); }
-.mini-switch .thumb { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: var(--r-round); background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); transition: transform var(--dur-base) var(--ease); }
+.mini-switch .thumb { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: var(--r-round); background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.14), 0 1px 1px rgba(0,0,0,.14), 0 2px 4px rgba(0,0,0,.22); transition: transform var(--dur-base) var(--ease), width var(--dur-base) var(--ease); }
 .mini-switch[aria-checked="true"] .thumb { transform: translateX(12px); }
+/* Right to left, on is at the left end, as the system's own switches are. */
+[dir="rtl"] .mini-switch { scale: -1 1; }
+/* --ctl-line is the outline of a control that is off: 3:1 or more on every ground, so an empty box can be found (contrast.test.ts). */
 /* The checkbox and radio box: the ring and fill are class rules whose colour eases (the box is aria-hidden; its state is the label's
    hover and press, and data-checked). The checked fill is --accent-fill, the fill white ink sits on (see accentFillUse.test.ts); it equals --accent unless that is too light. Press must stay after hover, and the checked rules after the unchecked ones. A disabled label
    fades and takes no hover or press. */
-.mini-check > .box { border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--hair3); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.mini-radio > .box { border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--hair3); transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
-.mini-check > .box[data-checked] { background-color: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
+.mini-check > .box { border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--ctl-line); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.mini-radio > .box { border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--ctl-line); transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+.mini-check > .box[data-checked] { background-color: var(--accent-fill); color: var(--on-accent); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 .5px rgba(0,0,0,.18); }
 .mini-radio > .box[data-checked] { box-shadow: inset 0 0 0 5px var(--accent); }
+/* Level with the first line of the label at every text size, on a whole pixel so the ring stays crisp. */
+.mini-check > .box, .mini-radio > .box { margin-top: 1px; margin-top: round(down, (1lh - 16px) / 2, 1px); }
 .mini-check:not(.disabled):hover .box, .mini-radio:not(.disabled):hover .box { box-shadow: inset 0 0 0 1.5px var(--muted); }
 .mini-check:not(.disabled):active .box, .mini-radio:not(.disabled):active .box { box-shadow: inset 0 0 0 1.5px var(--muted); background-color: var(--press); }
-.mini-check:not(.disabled):hover .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 8%); box-shadow: none; }
+/* Below a 2x screen the ring is one whole pixel: at 1.5 px the box was two pixels on its top and
+   left and one on its right and bottom, and a radio looked off round. */
+@media (max-resolution: 1.99dppx) {
+  .mini-check > .box:not([data-checked]), .mini-radio > .box:not([data-checked]) { box-shadow: inset 0 0 0 1px var(--ctl-line); }
+  .mini-check:not(.disabled):is(:hover, :active) .box:not([data-checked]), .mini-radio:not(.disabled):is(:hover, :active) .box:not([data-checked]) { box-shadow: inset 0 0 0 1px var(--muted); }
+}
+/* The dot of a chosen radio is the ink that sits on the accent, as the check's tick is. Without it the dot was whatever lay behind:
+   a black hole in dark. A gradient, not a fill, so nothing shows at the ring's outer edge. */
+@media (forced-colors: none) { .mini-radio > .box[data-checked] { background-image: radial-gradient(circle closest-side, var(--on-accent) calc(100% - 4px), transparent calc(100% - 3.5px)); } }
+.mini-check:not(.disabled):hover .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 8%); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 .5px rgba(0,0,0,.18); }
 .mini-check:not(.disabled):active .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 16%); box-shadow: none; }
 .mini-radio:not(.disabled):hover .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 8%); }
 .mini-radio:not(.disabled):active .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 16%); background-color: transparent; }
@@ -620,10 +718,12 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 /* SubNav (the side list of a settings-style page): rows are transparent buttons whose hover is .row's; the selected section
    (aria-current) takes the row selection fill and accent ink, dims like a source list when the window is not key, and is
    outlined in Highlight under forced colours (below). */
-:where(.mini-subnav-items) > .row { margin: 0 var(--sp-15); width: calc(100% - var(--sp-3)); border: 0; text-align: left; font-size: var(--fs-sm); font-weight: var(--fw-regular); background: transparent; }
+:where(.mini-subnav-items) > .row { margin: 0 var(--sp-15); width: calc(100% - var(--sp-3)); border: 0; text-align: start; font-size: var(--fs-sm); font-weight: var(--fw-regular); background: transparent; }
 .mini-subnav-items > .row > .mini-subnav-ic { display: flex; color: var(--muted); }
-.mini-subnav-items > .row[aria-current] { background: var(--c-row-sel-c, var(--info-wash)); color: var(--c-row-sel-ink-c, var(--accent)); font-weight: var(--fw-semibold); }
-.mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--c-row-sel-ink-c, var(--accent)); }
+/* A count at the end of a row: as tall as it is wide for one digit, so "3" sits in a circle and "12" in a pill (it was a flat bar 11 px high). */
+.mini-subnav-n { flex: none; box-sizing: border-box; min-width: calc(16px * var(--text-scale)); padding: 0 5px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: calc(16px * var(--text-scale)); text-align: center; font-variant-numeric: tabular-nums; }
+.mini-subnav-items > .row[aria-current] { background: var(--c-row-sel-c, var(--info-wash)); color: var(--c-row-sel-ink-c, var(--accent-text)); font-weight: var(--fw-semibold); }
+.mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--c-row-sel-ink-c, var(--accent-text)); }
 html.mini-inactive .mini-subnav-items > .row[aria-current] { background: color-mix(in srgb, var(--c-row-sel-c, var(--info-wash)) var(--inactive-sel), transparent); }
 html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--muted); }
 
@@ -641,7 +741,7 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-menu.up { transform-origin: bottom left; }
 /* The tooltip (tooltip.css) is above every pop-up an icon button can sit in: menus and collab pop-overs 70, toasts 80, Circle it's prompt 85, Glide 86.
    Below the lock screen (1000), which has no icon buttons. The rest of its rules are in tooltip.css. */
-.mini-tooltip { z-index: 100; }
+.mini-tooltip, .mini-hovercard { z-index: var(--z-tooltip); }
 /* A tall menu scrolls its rows in this inner box: the outer .mini-menu keeps its shadow, rim and radius, while the inner one
    fades the row cut at its edge (.mini-scroll-fade, set by useScrollEdges) so a person can tell more follows. A menu that fits
    has no scrollbar and no fade, and draws exactly as before. */
@@ -652,21 +752,33 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-menu-backdrop[data-ready="0"] { pointer-events: none; }
 @keyframes mini-menu-in { from { opacity: 0; transform: scale(.97) translateY(-2px) } to { opacity: 1; transform: none } }
 .mini-menu .sb-sec, .mini-menu .sec { padding: 4px 10px 2px; font-size: var(--fs-meta); }
-.mi { min-height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
+.mi { min-height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: start; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
   border-radius: calc(var(--c-pop-r, var(--r-md)) - var(--sp-1)); white-space: nowrap; font-size: var(--fs-body); color: var(--ink); }
+/* A label keeps room for a word or two: with large text a long shortcut goes under it, at the end, instead of squeezing it to letters. */
+.mi:has(> .mi-k) { flex-wrap: wrap; row-gap: 0; }
 .mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mi:has(> .mi-k) > .t { flex-basis: 6em; }
+.mi:has(> .mi-k) > .mi-k { margin-left: auto; padding-left: 16px; }
+/* A finger has no tooltip to read a cut label with, so there it takes a second line. */
+:root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: var(--lh-tight); overflow-wrap: anywhere; }
+/* Nor has it keys to press: the shortcut leaves its room to the label (a time or a count at the end stays). */
+:root[data-pointer="coarse"] .mi > .mi-k[aria-hidden="true"] { display: none; }
 .mi .mi-ic { display: flex; width: 14px; flex: none; color: var(--muted); justify-content: center; }
-.mi .mi-sub { color: var(--muted); font-size: var(--fs-sm); margin-left: 6px; }
-.mi .mi-k { margin-left: 16px; color: var(--muted); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+/* The empty slot lines a row up with its neighbours' icons. In a menu where no row has one it only looked like an indent. */
+:is(.mini-menu, .mini-menu-rows):not(:has(.mi > .mi-ic:first-child:not(:empty))) .mi > .mi-ic:first-child { display: none; }
+.mi .mi-sub { color: var(--muted); font-size: var(--fs-sm); margin-inline-start: 6px; }
 /* A sub that is a sentence ("Hide private details while you share your screen") sits on its own line under the title, whole:
    beside it, a menu's width cut it to "Hide private details…". Icon, check and shortcut stay level with the title. */
 .mi.mi-stack { white-space: normal; align-items: flex-start; padding-block: var(--sp-1); }
 .mi.mi-stack > .mi-ic, .mi.mi-stack > .mi-k { min-height: calc(var(--fs-body) * var(--lh-tight, 1.25)); display: flex; align-items: center; }
-.mi.mi-stack .mi-sub { display: block; margin-left: 0; }
+.mi.mi-stack .mi-sub { display: block; margin-inline-start: 0; }
+.mini-menu-rows:has(.mi-stack) .mi .mi-sub { display: block; margin-inline-start: 0; }
+/* Under a finger a label may take two lines: a short second text goes to the next one whole, never broken in its middle. */
+:root[data-pointer="coarse"] .mi:not(.mi-stack) .mi-sub { display: inline-block; max-width: 100%; }
 /* In a menu where one row's sub is a sentence, every sub goes under its title, so the rows read as one list. */
 .mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) { white-space: normal; align-items: flex-start; padding-block: var(--sp-1); }
 .mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k) { min-height: calc(var(--fs-body) * var(--lh-tight, 1.25)); display: flex; align-items: center; }
-.mini-menu-rows:has(.mi-stack) .mi .mi-sub { display: block; margin-left: 0; }
+.mi .mi-k { margin-inline-start: 16px; color: var(--muted); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .mi.sel { background: var(--sel); }
 /* One row is lit at a time. The pointer moving over a row gives it focus (components.tsx, PopoverBody), so the row the keys
    were on lets go; and once the keys move, the row the pointer rests on is no longer lit until the pointer moves again
@@ -677,12 +789,32 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .mi:hover:not(:disabled):not([data-keys] *) :not(.mini-opt-lead, .mini-opt-lead *), .mi:focus-visible :not(.mini-opt-lead, .mini-opt-lead *) { color: var(--on-accent, #fff) !important; }
+/* The row the keys are on is lit in a menu that was opened with the mouse too: in WebKit, focus that a script moves on from a
+   mouse press is not :focus-visible. */
+/* biome-ignore lint/complexity/noImportantStyles: as for the row under the pointer, above */
+[data-keys] .mi:focus { background: var(--accent-fill); color: var(--on-accent, #fff) !important; outline: none; }
+/* biome-ignore lint/complexity/noImportantStyles: as for the row under the pointer, above */
+[data-keys] .mi:focus :not(.mini-opt-lead, .mini-opt-lead *) { color: var(--on-accent, #fff) !important; }
 .mi:disabled { opacity: var(--op-disabled); }
+/* A group of rows that opens in place (menuGroup.tsx). Its rows stand in from its name, on a hairline that ties them to it. */
+.mi-group { flex: none; }
+.mi-group-chev { transition: transform var(--dur-fast) var(--ease); }
+:dir(rtl) > .mi-group-chev { transform: scaleX(-1); }
+:root[data-motion="reduced"] .mi-group-chev { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mi-group-chev { transition: none; } }
+.mi-group.open > .mi-group-head { font-weight: var(--fw-semibold); }
+.mi-group.open > .mi-group-head > .mi-group-chev { transform: rotate(90deg); }
+.mi-group-rows { position: relative; padding-inline-start: 14px; margin-block-end: var(--sp-1); }
+.mi-group-rows::before { content: ""; position: absolute; inset-block: 2px; inset-inline-start: 14px; width: 1px; background: var(--hair2); }
 .mi-sep { height: 1px; flex: none; margin: 4px 10px; background: var(--hair2); }
+/* Rows come and go with what the person may do: a line with no row on one of its sides is not drawn. */
+.mi-sep + .mi-sep, .mini-menu-rows > .mi-sep:first-child, .mini-menu-rows > .mi-sep:last-child { display: none; }
 /* A listbox: a field that opens a list whose rows can carry a face and a second line. */
-.mini-listbox { display: flex; align-items: center; gap: 7px; text-align: left; cursor: default; }
+.mini-listbox { display: flex; align-items: center; gap: 7px; text-align: start; cursor: default; }
 .mini-listbox:disabled { opacity: var(--op-disabled); }
 .mini-listbox .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The words shown before anything is chosen are as quiet as a text field's placeholder. */
+.mini-listbox .t[data-placeholder] { color: var(--muted); }
 .mini-listbox-caret { display: flex; flex: none; color: var(--muted); }
 .mini-opt-lead { display: flex; flex: none; }
 .mi.mini-opt { padding-top: 4px; padding-bottom: 4px; }
@@ -692,15 +824,20 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 
 /* ---------------------------------------------------------------- dialogs, sheets, scrims */
 .mini-scrim { position: fixed; inset: 0; z-index: var(--z-dialog-scrim); background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
-/* --dlg-top: the dialog's top edge; its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
+/* A question over a dialog (Take out, Leave without saving) has the dialog behind it too: dimmed, and not to be pressed. */
+.mini-dialog ~ .mini-scrim { z-index: calc(var(--z-dialog-scrim) + 1); }
+/* --dlg-top: the dialog's top edge (100% is the pane, which can be shorter than the window: its buttons must not end below it); its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
    keyboard), so the footer's buttons stay reachable while a field inside has the keyboard up. */
 .mini-dialog { --dlg-top: max(calc(12 * var(--dvh)), var(--traffic-clear)); position: fixed; left: 50%; top: var(--dlg-top); transform: translateX(-50%); max-width: calc(100vw - 32px);
-  max-height: min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))); border-radius: var(--c-dlg-r, var(--r-2xl));
+  max-height: min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)), calc(100% - var(--dlg-top) - 12px - var(--bottom-inset))); border-radius: var(--c-dlg-r, var(--r-2xl));
   background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 41; outline: none;
   animation: mini-pop var(--dur-layout) var(--ease); }
 .mini-dialog .dh { display: flex; align-items: flex-start; gap: 10px; padding: 18px 16px 0 20px; }
-.mini-dialog .dh .tt, .mini-sheet .dh .tt { font-family: var(--font-display); font-size: var(--fs-lead); font-weight: 650; letter-spacing: var(--track-title); line-height: 1.3; }
-.mini-dialog .dh .st, .mini-sheet .dh .st { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); margin-top: 2px; }
+.mini-dialog .dh .tt, .mini-sheet .dh .tt { font-family: var(--font-display); font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.mini-dialog .dh .st, .mini-sheet .dh .st { color: var(--muted); font-size: var(--fs-sm); margin-top: 2px; }
+/* The close button is level with the title's first line, at every text size and target size: its box is taller than the line, so it sat 3 px
+   lower with a mouse and 9 px lower under a finger. */
+:is(.mini-dialog, .mini-sheet) > .dh > .mini-ib { margin-top: calc(1px + round((var(--fs-lead) * 1.3 - var(--icon-hit)) / 2, 1px)); }
 /* One unbroken word (a path, an address, a name without spaces) wraps instead of running under the edge. */
 .mini-dialog :is(.dh .tt, .dh .st, .db), .mini-sheet :is(.dh .tt, .dh .st, .db) { overflow-wrap: break-word; }
 .mini-dialog .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
@@ -711,21 +848,38 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-sheet .db[data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db[data-more-top] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
+/* A mask cuts off what is drawn outside its box, a fixed dialog too: while one is open from inside the sheet, the edges do not fade. */
+.mini-sheet .db:is([data-more-top], [data-more-bottom]):has(.mini-dialog, .mini-sheet) { -webkit-mask-image: none; mask-image: none; }
 .mini-sheet .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
 
+/* A dialog that says it all in its title and the line under it has no body to leave room for. */
+.mini-dialog > .db:empty { display: none; }
+.mini-dialog > .dh:has(+ .db:empty) { padding-bottom: var(--sp-4); }
+/* Only the body scrolls. A hidden overflow can still be scrolled by focus or by script, and then the whole sheet slid up by its head's height and
+   left a white band under its buttons; a clipped one cannot. */
+.mini-dialog, .mini-sheet { overflow: clip; }
+/* A tab strip and a wide table scroll sideways, so a full body squeezed them to a line: they keep their height and the body scrolls. */
+:is(.mini-dialog, .mini-sheet) > .db > :is(.mini-tabs, .tbl-fit[data-wide]) { flex: none; }
+/* A dialog opened from inside a body leaves the fade: a mask clips what is inside it, fixed boxes too, so on a phone the dialog lost its
+   title and its close button. */
+:is(.mini-dialog, .mini-sheet) > .db.db.db:has(.mini-dialog, .mini-sheet) { -webkit-mask-image: none; mask-image: none; }
+
 /* ---------------------------------------------------------------- segmented control and tabs (sliding indicators) */
-.mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); flex: none; isolation: isolate; }
-.mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--c-thumb-r, var(--r-sm)); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
+.mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); box-shadow: inset 0 1px 2px rgba(0,0,0,.05), inset 0 0 0 .5px var(--hair-0); flex: none; isolation: isolate; }
+.mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--c-thumb-r, var(--r-sm)); border: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
   background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .mini-seg > button:hover { color: var(--ink); }
+/* A switch that is off is dimmed as a whole; its words are ink first, so they still read (4.5:1, elevation.test.ts). */
+.mini-seg > button:disabled { color: var(--ink); }
 /* Press is a colour on the segment under the pointer, never on the selected one: the thumb slides under it and the segment it lands on
    drops the pressed colour at once (colour only in its transition), so no fade is left over the arriving thumb. */
 .mini-seg > button:active:not([aria-selected="true"]) { background-color: var(--press); }
 .mini-seg > button[aria-selected="true"] { color: var(--ink); transition: color var(--dur-fast) var(--ease); }
 .mini-seg > button:focus-visible { outline-offset: -1px; }
+/* No will-change on the thumb: a layer of its own hid the chosen words in a dialog long enough to scroll (WebKitGTK). */
 /* biome-ignore lint/style/noDescendingSpecificity: the switch thumb above shares the .thumb name; the two parts never nest, so the order cannot change which rule applies */
 .mini-seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow));
-  transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); will-change: transform; pointer-events: none; }
+  transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
 .dark .mini-seg .thumb { background: var(--c-thumb-c, #26262b); }
 @media (forced-colors: active) { .dark .mini-seg .thumb { background: Highlight; } }
 .mini-seg:not(.ready) .thumb { transition: none; }
@@ -734,19 +888,41 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
    border was, so the indicator still sits on it and the scroll box does not clip it. */
 .mini-tabs { position: relative; display: flex; gap: 18px; padding-bottom: 1px; box-shadow: inset 0 -1px 0 var(--hair); max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .mini-tabs::-webkit-scrollbar { display: none; }
+/* A strip that scrolls sideways has no height of its own to defend, so a full sheet or dialog squeezed it to its underline. */
+.mini-tabs { gap: 14px; }
+:is(.mini-sheet, .mini-dialog) .db > .mini-tabs { flex: none; }
 .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); }
+/* A segmented control wider than its place scrolls sideways by itself, with no bar across its words, and its cut edge fades as the tabs' does. */
+.mini-seg { max-width: 100%; }
+.mini-seg[data-more-x] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.mini-seg[data-more-x]::-webkit-scrollbar { display: none; }
+@media (forced-colors: none) {
+  :root:not([data-contrast="more"]) .mini-seg[data-more-x] { --fade-s: 0px; --fade-e: 0px; -webkit-mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent); mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent); }
+  :root:not([data-contrast="more"]) .mini-seg:is([data-more-x="start"], [data-more-x="both"]) { --fade-s: 28px; }
+  :root:not([data-contrast="more"]) .mini-seg:is([data-more-x="end"], [data-more-x="both"]) { --fade-e: 28px; }
+}
 .mini-tabs > button { flex: none; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; border-radius: var(--r-xs); transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .mini-tabs > button:hover, .mini-tabs > button[aria-selected="true"] { color: var(--ink); }
 /* The bar is positioned, so it paints over this fill; a selected tab takes no press (the bar already marks it). */
 .mini-tabs > button:active:not([aria-selected="true"]) { background-color: var(--press); }
 .mini-tabs > button:focus-visible { outline-offset: -2px; border-radius: var(--r-xs); }
+/* Room at the sides for that ring, which the scrolling strip would clip outside the button: at 1px it cut into the first and last letter.
+   The gap gives back what the padding takes, so the words stand as far apart as before. */
+.mini-tabs > button { padding-inline: 3px; }
 .mini-tabs .bar { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ink); transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
 .mini-tabs:not(.ready) .bar { transition: none; }
 
 /* ---------------------------------------------------------------- empty states and skeletons */
 .mini-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 32px 24px; box-sizing: border-box; max-width: 100%; min-width: 0; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+/* An empty state's icon sits on a small stack of blank sheets: the tile in front, two behind it, a little turned. The sheets are the
+   kit's own raised surface and shadow, drawn under the tile (the stacking context is the empty state's, so they stay inside it). */
+.mini-empty { isolation: isolate; }
+.mini-empty > .mini-tile:first-child, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon] { position: relative; margin: var(--sp-2) 0 var(--sp-15); box-shadow: var(--card-lift); }
+.mini-empty > .mini-tile:first-child::before, .mini-empty > .mini-tile:first-child::after, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon]::before, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon]::after {
+  content: ""; position: absolute; inset: 3px; z-index: -1; border-radius: inherit; background: var(--raised); box-shadow: var(--card-shadow); transform: translate(-13px, 2px) rotate(-11deg); }
+.mini-empty > .mini-tile:first-child::after, .mini-empty-panel[data-size="full"] > .mini-empty-panel-art[data-icon]::after { transform: translate(13px, 2px) rotate(11deg); }
 .mini-empty .et { font-size: var(--fs-title); font-weight: 600; letter-spacing: var(--track-title); margin-top: 4px; max-width: 100%; overflow-wrap: break-word; }
 .mini-empty .es { color: var(--muted); font-size: var(--fs-body); max-width: min(340px, 100%); line-height: 1.5; overflow-wrap: break-word; }
 .mini-empty .ea { margin-top: 6px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
@@ -769,7 +945,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-shimmer { background: linear-gradient(90deg, var(--sh-a, var(--muted)) 0%, var(--sh-a, var(--muted)) 40%, var(--sh-b, var(--ink)) 50%, var(--sh-a, var(--muted)) 60%, var(--sh-a, var(--muted)) 100%);
   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: mini-shimmer 2.4s var(--ease-linear) infinite; }
 @keyframes mini-shimmer { from { background-position: 100% 0 } to { background-position: -150% 0 } }
-.mini-attn { border-radius: inherit; animation: mini-attn 1.8s var(--ease) infinite; }
+/* Calls a few times, then stands still: on a glass surface each frame paints the glass again, for as long as something waits. */
+.mini-attn { border-radius: inherit; animation: mini-attn 1.8s var(--ease) 3; }
 @keyframes mini-attn { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent) 55%, transparent) } 70%, 100% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--agent) 0%, transparent) } }
 .mini-pline { position: relative; height: 2px; border-radius: 2px; background: var(--hair2); overflow: hidden; flex: none; }
 .mini-pline > i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: inherit; background: var(--c, var(--agent)); transform-origin: left center; transform: scaleX(var(--v, 0)); transition: transform var(--dur-layout) var(--ease); }
@@ -791,16 +968,20 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 /* A modal dialog is the frontmost thing: toasts go behind it (and behind the palette) instead of lying on its buttons.
    On a narrow or short window a toast and a dialog's footer share the same corner; the toast is back in front as soon
    as the dialog closes. --z-dialog-scrim and --z-picker-scrim are the scrims' own layers (.mini-scrim, the shell's .pal-scrim). */
-:root:has(.mini-dialog) .mini-toasts { z-index: var(--z-dialog-scrim); }
-:root:has(.palette):not(:has(.mini-dialog)) .mini-toasts { z-index: var(--z-picker-scrim); }
+:root .mini-toasts[data-behind="dialog"] { z-index: var(--z-dialog-scrim); }
+:root .mini-toasts[data-behind="picker"] { z-index: var(--z-picker-scrim); }
+/* The stack marks itself (toastsBehind.ts). Asking the page instead made WebKit restyle every element of it each time a dialog
+   opened or closed, so the next two (a dialog wins, and a :not(:has()) would cost the same again) are left only for an app built with a kit that does not mark its stack yet. */
+:root:not([data-toasts-marked]):has(.palette) .mini-toasts { z-index: var(--z-picker-scrim); }
+:root:not([data-toasts-marked]):has(.mini-dialog) .mini-toasts { z-index: var(--z-dialog-scrim); }
 .mini-toasts > .mini-toast { position: absolute; right: 0; bottom: 0; width: 100%; pointer-events: auto;
   transform: translateY(calc(var(--i) * -10px)) scale(calc(1 - var(--i) * .05)); opacity: var(--o, 1); transform-origin: bottom center;
   transition: transform var(--dur-layout) var(--ease), opacity var(--dur-base) var(--ease); }
 .mini-toasts.open > .mini-toast { transform: translateY(calc(var(--y) * -1px)); opacity: 1; }
 .mini-toasts > .mini-toast.hidden { opacity: 0; pointer-events: none; }
 .mini-toasts > .mini-toast.behind { background: var(--pop); }
-.mini-toasts > .mini-toast.behind > * { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .mini-toasts > .mini-toast > * { transition: opacity var(--dur-base) var(--ease); }
+.mini-toasts > .mini-toast.behind > * { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .mini-toast { box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 7px 8px 7px 14px; border-radius: var(--r-xl);
   background: var(--mat-thin); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); color: var(--ink); font-size: var(--fs-body);
   animation: mini-rise var(--dur-layout) var(--ease) backwards; touch-action: pan-y; }
@@ -811,16 +992,24 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-toast.warn .ti { color: var(--warn); }
 .mini-toast.danger .ti { color: var(--danger); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-.mini-toast .tt { flex: 1; min-width: 0; line-height: 1.35; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mini-toast .tt { flex: 1; min-width: 0; line-height: 1.35; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .mini-toast .ts { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* With a detail line the first line is the title: heavier, and the detail stays one line. */
 .mini-toast .tt:has(.ts) { font-weight: 600; }
+/* That title is cut on its own, so a long name never takes the detail line's place and ends "Mini..." with nothing missing. */
+.mini-toast .tl { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mini-toast.acts .tl { -webkit-line-clamp: 3; }
+.mini-toast .tt:has(> .tl), .mini-toast.acts .tt:has(> .tl) { display: block; }
 /* A toast's `detail` lines (the shell's request cells under Tide): full width under the text, lined up with it, before the actions. */
 .mini-toast:has(> .td) { flex-wrap: wrap; row-gap: 4px; }
-.mini-toast .td { order: 2; flex: 1 0 100%; min-width: 0; padding-left: 25px; color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; }
+.mini-toast .td { order: 2; flex: 1 0 100%; min-width: 0; padding-inline-start: 25px; color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; }
+/* In an app nothing makes it a border box, and the room at its start pushed the words out of the notice. */
+.mini-toast .td { box-sizing: border-box; }
 .mini-toast .ta { display: flex; flex-wrap: wrap; gap: 6px; flex: none; align-items: center; max-width: 100%; }
 .mini-toast.acts { flex-wrap: wrap; row-gap: 6px; padding-bottom: 8px; }
 .mini-toast.acts .tt { flex-basis: calc(100% - 60px); -webkit-line-clamp: 3; }
+/* The icon, two gaps and the close button beside it: under a finger the button is 40 px, which left no room and dropped it to a line of its own. */
+.mini-toast.acts .tt { flex-basis: calc(100% - 36px - var(--hit-sm)); }
 .mini-toast.acts .ta { order: 3; width: 100%; justify-content: flex-end; padding-right: 0; }
 .mini-toast .tx { width: var(--hit-sm); height: var(--hit-sm); }
 .mini-toast.dragging { transition: none !important; animation: none; }
@@ -857,6 +1046,10 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .mini-dialog, :root:not([data-motion="full"]) .mini-sheet, :root:not([data-motion="full"]) .mini-menu, :root:not([data-motion="full"]) .mini-toast { animation-name: mini-fade; }
 }
+/* Linux gets a tinted solid (Settings says so): the web view there may draw no blur, and then the words behind a menu, the palette or a
+   toast read through the last few percent of the tint. Before the reduced forms below. */
+:root[data-platform="linux"], :root[data-platform="linux"] :is(.mini, .dark) { --mat-thin: rgb(var(--mat-rgb)); --mat-regular: rgb(var(--mat-rgb)); --mat-chrome: rgb(var(--mat-rgb)); }
+
 /* ---------------------------------------------------------------- materials turn opaque (NU9)
    When transparency is reduced (Mini's html[data-transparency="reduced"] or the system setting), contrast is raised or
    colours are forced, and where the engine cannot blur, every material becomes its solid surface with no blur and no rim.
@@ -908,6 +1101,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 :root[data-pointer="coarse"] .mini-switch::before { content: ""; position: absolute; inset: -13px -8px; }
 :root[data-pointer="coarse"] :is(.mini-check, .mini-radio) { min-height: var(--hit-sm); align-items: center !important; }
 :root[data-pointer="coarse"] :is(.mini-check, .mini-radio) > .box { width: 20px !important; height: 20px !important; margin-top: 0 !important; }
+/* The box is level with the first line of a long label, not with the middle of the block; a label of one line is centred in its target as before. */
+:root[data-pointer="coarse"] :is(.mini-check, .mini-radio) { align-items: flex-start !important; padding-block: max(0px, (var(--hit-sm) - 1lh) / 2); box-sizing: border-box; }
+:root[data-pointer="coarse"] :is(.mini-check, .mini-radio) > .box { margin-top: round((1lh - 20px) / 2, 1px) !important; }
 
 /* ---------------------------------------------------------------- small screens and the keyboard: dialogs and sheets never clip
    Phones and narrow windows: a dialog keeps a 12 px margin and fits the visible height above the notch, the home indicator
@@ -916,12 +1112,14 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .mini-dialog .df, .mini-sheet .df { flex-wrap: wrap; }
 /* A label longer than its row: the button takes the row and the label wraps inside it, so no button is pushed out of view. */
 :is(.mini-dialog .df, .mini-sheet .df, .mini-empty .ea, .mini-toast .ta, .mini-fail-acts) > .btn { max-width: 100%; white-space: normal; overflow-wrap: break-word; text-align: center; padding-top: 5px; padding-bottom: 5px; line-height: 1.25; }
+/* The same in an EmptyPanel, whose small buttons keep their height. */
+.mini-empty-panel-actions > .btn:not(.mini-linkbtn) { max-width: 100%; white-space: normal; overflow-wrap: break-word; padding-block: var(--sp-1); line-height: var(--lh-tight); }
 @media (max-width: 560px) {
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .mini-dialog { --dlg-top: max(calc(var(--safe-top) + 12px), calc(8 * var(--dvh)), var(--traffic-clear)); left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); width: auto !important; max-width: none; transform: none;
-    max-height: calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)); animation-name: mini-pop-c; }
+    max-height: min(calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)), calc(100% - var(--dlg-top) - 12px - var(--bottom-inset))); animation-name: mini-pop-c; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
-  .mini-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto !important; max-width: none; max-height: calc(100% - max(var(--safe-top), var(--traffic-clear)) - 24px); border-radius: var(--r-2xl) var(--r-2xl) 0 0; padding-bottom: var(--bottom-inset); animation-name: mini-sheet-up; }
+  .mini-sheet { left: 0; right: 0; top: auto; bottom: 0; width: auto !important; max-width: none; max-height: calc(100% - max(var(--safe-top), var(--traffic-clear)) - 24px); border-radius: var(--r-2xl) var(--r-2xl) 0 0; padding-bottom: var(--bottom-inset); box-sizing: border-box; /* the keyboard's room is inside the height: outside it, the title and Close went off the top */ animation-name: mini-sheet-up; }
   .mini-sheet .dh { padding-left: calc(18px + var(--safe-left)); padding-right: calc(14px + var(--safe-right)); }
 }
 @keyframes mini-sheet-up { from { transform: translateY(calc(100% + 16px)) } to { transform: none } }
@@ -947,8 +1145,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
    Shadows and washes vanish there, so every control gets a real border, selection uses Highlight and the switch,
    checkbox and segmented thumb keep their state visible. */
 @media (forced-colors: active) {
-  .btn, .ib, .inp, .chip, .mini-seg, .mini-menu, .mini-tooltip, .mini-dialog, .mini-sheet, .mini-toast, .card, .pane { border: 1px solid ButtonText; }
+  .btn, .ib, .inp, .chip, .mini-seg, .mini-menu, .mini-tooltip, .mini-hovercard, .mini-dialog, .mini-sheet, .mini-toast, .card, .pane { border: 1px solid ButtonText; }
   .btn.primary { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .btn.primary:disabled { background: ButtonFace; color: GrayText; }
   .mini-seg > button[aria-selected="true"], .mini-tabs > button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .mini-seg .thumb, .mini-tabs .bar { background: Highlight; forced-color-adjust: none; }
   .mini-switch { forced-color-adjust: none; background: Canvas !important; box-shadow: inset 0 0 0 1px ButtonText; }
@@ -963,6 +1162,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   .row[aria-current]:not([aria-current="false"]), [role="radio"][aria-checked="true"]:not(.mini-radio):not(.mini-switch) { outline: 2px solid Highlight; outline-offset: -2px; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .mi:hover:not(:disabled):not([data-keys] *), .mi:focus-visible { background: Highlight; color: HighlightText !important; forced-color-adjust: none; }
+  [data-keys] .mi:focus { background: Highlight; color: HighlightText !important; forced-color-adjust: none; }
   .mini-scrim { background: transparent; }
   /* !important: some controls drop the outline for a box-shadow ring (.inp:focus, app chrome), and forced colours strip shadows. */
   :focus-visible, .inp:focus, .mini-check > input:focus-visible + .box, .mini-radio > input:focus-visible + .box { outline: 2px solid Highlight !important; outline-offset: 2px; }
@@ -974,9 +1174,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
    focus ring keeps its clamped accent (the 3:1 lightness clamp above) and grows to 3 px. */
 @media (prefers-contrast: more) {
   :root, .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --sel-strong-line: var(--hair3);
-    --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); --card-lift: 0 0 0 1px rgba(0,0,0,.3); }
+    --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); --card-lift: 0 0 0 1px rgba(0,0,0,.3); --pop-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 12px 32px -12px rgba(0,0,0,.3); --win-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 16px 40px -12px rgba(0,0,0,.35); }
   .dark, .mini.dark { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --sel-strong-line: var(--hair3);
-    --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); --card-lift: 0 0 0 1px rgba(255,255,255,.28); }
+    --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); --card-lift: 0 0 0 1px rgba(255,255,255,.28); --pop-shadow: 0 0 0 1px rgba(255,255,255,.4), 0 12px 32px -12px rgba(0,0,0,.8); --win-shadow: 0 0 0 1px rgba(255,255,255,.4), 0 16px 40px -12px rgba(0,0,0,.85); }
   .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
   :focus-visible { outline-width: 3px; }
 }
@@ -984,9 +1184,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
    put a media query and a selector in one list, so these repeat the block above declaration for declaration (tokens.test.ts
    checks they stay equal). Materials turn opaque with the reduced-transparency rule above. */
 :root[data-contrast="more"], :root[data-contrast="more"] .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --sel-strong-line: var(--hair3);
-  --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); --card-lift: 0 0 0 1px rgba(0,0,0,.3); }
+  --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); --card-lift: 0 0 0 1px rgba(0,0,0,.3); --pop-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 12px 32px -12px rgba(0,0,0,.3); --win-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 16px 40px -12px rgba(0,0,0,.35); }
 :root[data-contrast="more"].dark, :root[data-contrast="more"] :is(.dark, .mini.dark) { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --sel-strong-line: var(--hair3);
-  --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); --card-lift: 0 0 0 1px rgba(255,255,255,.28); }
+  --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); --card-lift: 0 0 0 1px rgba(255,255,255,.28); --pop-shadow: 0 0 0 1px rgba(255,255,255,.4), 0 12px 32px -12px rgba(0,0,0,.8); --win-shadow: 0 0 0 1px rgba(255,255,255,.4), 0 16px 40px -12px rgba(0,0,0,.85); }
 :root[data-contrast="more"] .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
 :root[data-contrast="more"] :focus-visible { outline-width: 3px; }
 
@@ -1035,32 +1235,48 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 [data-peer-hue="5"] { --peer: var(--peer-5); }
 [data-peer-hue="6"] { --peer: var(--peer-6); }
 [data-peer-hue="7"] { --peer: var(--peer-7); }
-.collab-pill { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: var(--hit); min-width: var(--hit); max-width: 100%; padding: 0 10px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: default; -webkit-app-region: no-drag; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
-.collab-pill:hover { background: var(--raised2); }
+.collab-pill { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: var(--hit); min-width: var(--hit); max-width: 100%; padding: 0 10px; border: 1px solid var(--hair3); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); white-space: nowrap; cursor: default; -webkit-app-region: no-drag; transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+/* A step from its own fill, as a plain button's press is: --raised2 is the pill's own colour in the dark theme packs, so nothing changed. */
+button.collab-pill:hover, .presence-more:hover { background: color-mix(in srgb, var(--pill), var(--ink) 5%); }
+button.collab-pill:active, .presence-more:active { background: color-mix(in srgb, var(--pill), var(--ink) 9%); }
 .collab-pill[aria-expanded="true"] { border-color: var(--ink); }
 .collab-pill[data-readonly] { border-style: dashed; }
 .collab-pill[data-copy] { border-style: double; border-width: 3px; }
 .collab-pill[data-compact] { justify-content: center; padding: 0 6px; }
-.collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+/* An icon among a toolbar's icons: at rest, with nothing to say, it is as quiet as they are. Read-only, a copy or offline keep the ring. */
+.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
+button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting]):hover { background: var(--hover); }
 .collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
+.collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+/* The count stays where the words step back (compact), and keeps its width as it falls. */
+.collab-pill-waiting { flex: none; font-variant-numeric: tabular-nums; }
 .collab-pill-icon { position: relative; display: inline-flex; flex: none; }
+/* The lock hangs 5 px over the icon's edge, so the words start after it, not against it. */
+.collab-pill:not([data-compact]) .collab-pill-icon:has(> .collab-pill-badge) { margin-inline-end: var(--sp-1); }
 .collab-pill-badge { position: absolute; right: -5px; bottom: -4px; display: inline-flex; padding: 1px; border-radius: 999px; background: var(--pill); }
 .collab-pop { position: fixed; z-index: 70; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); max-height: calc(var(--vvh) - 16px); overflow-y: auto; padding: 12px; border-radius: var(--c-pop-r, var(--r-md)); -webkit-app-region: no-drag;
   background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow));
   color: var(--ink); font-size: var(--fs-body); animation: mini-menu-in var(--dur-fast) var(--ease); }
+/* A long name or an address with no spaces wraps inside the box, instead of giving it a sideways scrollbar. */
+.collab-pop { overflow-wrap: anywhere; }
 .collab-pop:focus { outline: none; }
 .collab-pop p { margin: 4px 0 0; color: var(--muted); }
 .collab-pop-title { font-weight: 600; }
 .collab-pop-head { margin-top: 12px; font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
 .collab-pop-people { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .collab-pop-people > li { display: flex; align-items: baseline; gap: 6px; }
-.collab-pop-people .peer-glyph { color: var(--peer, var(--muted)); }
 .collab-pop-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .presence-stack { display: inline-flex; align-items: center; list-style: none; margin: 0; padding: 0 0 0 4px; }
 .presence-stack > li { display: inline-flex; margin-left: -4px; }
 .peer-chip { display: inline-flex; align-items: center; justify-content: center; gap: 2px; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 5px; border-radius: 999px; background: var(--peer, var(--muted)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: 600; line-height: 1; box-shadow: 0 0 0 1.5px var(--ground); cursor: default; }
+/* The next chip covers the last 4 px of this one and its ring 2 more: room for both, or the ring cut the second initial (AL read "Al"). */
+.presence-stack > li:has(+ li .peer-chip) .peer-chip { padding-inline-end: 10px; }
 .peer-glyph { font-size: .8em; line-height: 1; flex: none; }
+.collab-pop-people .peer-glyph { color: var(--peer, var(--muted)); }
 .presence-more { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit); min-height: var(--hit); margin-left: 6px; padding: 0 6px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); cursor: default; }
+/* Under a finger the count keeps its reach, not a ring that size: beside the faces it read as a big empty badge. */
+:root[data-pointer="coarse"] .presence-more { margin-left: 0; }
+:root[data-pointer="coarse"] .presence-more:not(:hover, :active) { border-color: transparent; background: transparent; }
 /* Dotted, and further out than the focus ring (solid, 1 px off the item), so the two never read alike or overlap. */
 .peer-outline { position: relative; display: inline-block; border-radius: var(--r-sm); outline: 2px dotted var(--peer, var(--muted)); outline-offset: 4px; transition: outline-color var(--dur-fast) var(--ease); }
 .peer-outline[data-block] { display: block; }
@@ -1080,7 +1296,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .live-bar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .live-bar-meta { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .live-bar-meta[data-host="left"] { color: var(--warn-ink); }
-.live-bar-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.live-bar-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .live-bar-anchor { display: inline-flex; }
 .live-bar-note { flex-basis: 100%; margin: 0; color: var(--danger-ink); font-size: var(--fs-meta); }
 .live-timer { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--progress-wash); color: var(--progress-ink); font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1091,15 +1307,20 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .btn.live-hand[aria-pressed="true"]:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--warn-wash), var(--ink) 8%); }
 .live-react { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit-sm); min-height: var(--hit-sm); padding: 0 4px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-size: var(--fs-lead); line-height: 1; cursor: default; }
 .live-react:hover { background: var(--hover); }
+.live-react:active { background: var(--press); }
 .live-react:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .live-bursts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .live-burst { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--peer, var(--hair)); border-radius: 999px; background: var(--ground); font-size: var(--fs-meta); white-space: nowrap; animation: mini-rise var(--dur-enter) var(--ease) both; }
 .live-people { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 /* A row wraps in a narrow list: what the person is looking at drops to a line of its own. */
 .live-people > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: var(--hit-sm); padding: 2px 4px; border-radius: var(--r-sm); }
+/* Initials are one or two letters: one width for every chip, so the names beside them start on one line. */
+.live-people .peer-chip { min-width: 40px; }
 .live-people > li[data-me="true"] { background: var(--sel); }
 .live-person-name { flex: 1 1 48px; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-person-focus { order: 1; flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+/* Under the name, not under the chip. */
+.live-person-focus { padding-inline-start: calc(40px + var(--sp-2)); }
 .live-person-react { font-size: var(--fs-lead); line-height: 1; }
 :root[data-motion="reduced"] .live-burst { animation: none; }
 
@@ -1171,6 +1392,14 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .mini-bot[data-badge="dot"] .mini-bot-badge { color: var(--agent); }
 .mini-bot[data-badge="alert"] .mini-bot-badge { color: var(--danger); }
 .mini-bot[data-badge="pause"] .mini-bot-badge { color: var(--muted); }
+/* One of Mini's bot icons, or an icon drawn for this bot: its own outline with nothing behind it and no ring; the badge says the state at
+   every size. Someone who chose the Classic icons keeps the orb and its ring for a bot that has no drawing of its own. */
+.mini-bot[data-drawn] .mini-bot-art, :root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-art { background: none; border-radius: 0; overflow: visible; transform: none; }
+.mini-bot-icon { display: block; width: 100%; height: 100%; -webkit-user-drag: none; }
+:root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-ring, :root[data-icon-pack="classic"] .mini-bot-icon { display: none; }
+:root:not([data-icon-pack="classic"]) .mini-bot[data-icon]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge, .mini-bot[data-drawn]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge { color: var(--ink2); }
+:root[data-icon-pack="classic"] .mini-bot[data-icon]:not([data-flat]):is([data-badge="think"], [data-badge="work"]) .mini-bot-badge { display: none; }
+/* The orb's hue is not the icon's, so a mark at work is plain ink beside one. */
 @keyframes mini-bot-sweep { to { transform: rotate(360deg); } }
 @keyframes mini-bot-pulse { 50% { opacity: .55; } }
 @keyframes mini-bot-breathe { 50% { transform: scale(1.035); } }
@@ -1322,3 +1551,15 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   :root[data-look]:not([data-contrast="more"]) textarea.inp, :root[data-look]:not([data-contrast="more"]) div.inp { border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ }
   :root[data-look~="label-plain"]:not([data-contrast="more"]) .cap, :root[data-look~="label-plain"]:not([data-contrast="more"]) .tbl th { text-transform: none; letter-spacing: 0; }
 }
+
+/* Switch press: while pressed the thumb stretches toward the side it would go to, and its far edge stays put.
+   Last in the file so no plainer thumb rule follows it (see docs/design/switch-press.md). */
+.mini-switch:not(:disabled):active .thumb { width: 18px; }
+.mini-switch[aria-checked="true"]:not(:disabled):active .thumb { transform: translateX(8px); }
+
+/* A notice with one short action, as an app draws it: the button stands beside the words and level with the close mark, not on a line
+   of its own. Where they do not fit side by side it drops below, as before. The shell draws its own the same way (toastRow.css). */
+.mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tt { flex: 1 1 170px; }
+.mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .ta { order: 0; width: auto; margin-inline-start: auto; }
+.mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx) { padding-inline-end: calc(var(--hit-sm) + var(--sp-35)); }
+.mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx { position: absolute; inset-block-start: calc(50% - var(--hit-sm) / 2); inset-inline-end: var(--sp-2); }

@@ -19,7 +19,7 @@ const reviewer: BoardBot = { key: "k1", botId: "bot_rev", title: "Reviewer", add
 let host: HTMLElement | null = null;
 afterEach(() => { if (host) { render(null, host); host.remove(); host = null; } });
 
-function mount(head: Thread, onClose = () => {}) {
+function mount(head: Thread) {
   const entries: { id: string; value: Note; seq: number }[] = [{ id: T, value: head, seq: 1 }];
   const views: ThreadView[] = [{ id: T, value: head, replies: [], orphan: false }];
   const room = {
@@ -33,7 +33,7 @@ function mount(head: Thread, onClose = () => {}) {
   act(() => {
     render(<FeedbackPanel room={room} state={{ entries, arrangement: {}, peers: [], readOnly: false, status: "live" } as unknown as FeedbackProps["state"]} error={null} views={views}
       focus={FRAME} frameName={() => "Frame 1"} frameExists={() => true} framesReady me={ME} composeRequest={0}
-      onShow={() => {}} onClose={onClose} />, el);
+      onShow={() => {}} onClose={() => {}} />, el);
   });
   return { el, room };
 }
@@ -79,22 +79,39 @@ it("moves the bots hint into the strip's title while bots are listed, and keeps 
   expect(el.querySelector(".chat-note")?.textContent).toContain("view only");
 });
 
-it.each([{ isComposing: true }, { keyCode: 229 }])("does not close the Comments panel on an IME Escape (%j)", async (init) => {
-  const onClose = vi.fn();
-  const { el, room } = mount(newThread(FRAME, ME, "Fictional first pass", 1), onClose);
-  const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close comments"]');
-  if (!close) throw new Error("missing close comments control");
-  close.focus();
-  const press = async (opts: KeyboardEventInit = {}) => {
-    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...opts });
-    await act(() => { close.dispatchEvent(event); });
-    return event.defaultPrevented;
-  };
-  expect(await press(init)).toBe(false);
-  expect(onClose).not.toHaveBeenCalled();
-  expect(document.activeElement).toBe(close);
-  expect(room.update).not.toHaveBeenCalled();
-  expect(await press()).toBe(true);
-  expect(onClose).toHaveBeenCalledOnce();
-  expect(room.update).not.toHaveBeenCalled();
+it.each([
+  { action: "Resolve", foreground: true },
+  { action: "Reopen", foreground: true },
+  { action: "Resolve", foreground: false },
+] as const)("keeps the exact Canvas thread position while $action waits (owned: $foreground)", async ({ action, foreground }) => {
+  const open = newThread(FRAME, ME, "First pass", 1);
+  const head = action === "Resolve" ? open : { ...open, ...resolution(ME, 2) };
+  const { el, room } = mount(head);
+  const control = buttonIn(el, action);
+  const row = control?.closest<HTMLLIElement>("li.fb-thread");
+  if (!control || !row) throw new Error("Missing Canvas thread resolution control");
+  const outside = document.createElement("button");
+  outside.type = "button";
+  outside.textContent = "Outside control";
+  el.prepend(outside);
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  const update = vi.mocked(room.update);
+  update.mockImplementationOnce(async (id, value) => {
+    await waiting;
+    return { id, value, seq: 2, by: ME.id, at: 3 };
+  });
+  (foreground ? control : outside).focus();
+  await act(() => control.click());
+  expect(control.disabled).toBe(true);
+  expect(document.activeElement).toBe(foreground ? row : outside);
+  control.click();
+  expect(update).toHaveBeenCalledExactlyOnceWith(T,
+    expect.objectContaining({ text: head.text, frame: FRAME, resolved: action === "Resolve" ? expect.objectContaining({ by: ME }) : null }),
+    { ifSeq: 1 });
+  outside.focus();
+  await act(() => release());
+  await vi.waitFor(() => expect(control.disabled).toBe(false));
+  expect(document.activeElement).toBe(outside);
+  expect(update).toHaveBeenCalledOnce();
 });

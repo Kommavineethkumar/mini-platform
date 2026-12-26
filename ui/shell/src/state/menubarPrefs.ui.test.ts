@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "./glanceModel";
 import {
   addMenubarWidget, EMPTY_MENUBAR, isMenubarDefault, MENUBAR_KEY, menubarPrefs, parseMenubarPrefs, pinMenubarAction, placedInMenubar,
-  removeMenubarWidget, resetMenubar, saveMenubar, setMenubarAppShown, unpinMenubarAction, type MenubarPrefs,
+  removeMenubarWidget, resetMenubar, saveMenubar, setMenubarAppShown, setMenubarInput, unpinMenubarAction, withMenubarDefaults, type MenubarPrefs, type WidgetApps,
 } from "./menubarPrefs";
 
 const many = <T,>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
@@ -79,6 +79,7 @@ describe("menu bar prefs", () => {
   });
 
   it("saves under one core setting and resetMenubar clears everything", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
     const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue(undefined as never);
     const p = pinMenubarAction(addMenubarWidget(EMPTY_MENUBAR, { app: "a", widget: "w" }), { appId: "a", id: "x" });
     await saveMenubar(p);
@@ -98,7 +99,47 @@ describe("menu bar prefs", () => {
   });
 });
 
-describe("the Customize dialog's rows", () => {
+describe("the widgets shown until they are turned off", () => {
+  const NEXT = { app: "dev.mini.schedule", widget: "next" }, FOCUS = { app: "dev.mini.focus", widget: "active" }, MINE = { app: "dev.mini.teamboard", widget: "my-open" };
+  const appWith = (w: string, o: { enabled?: boolean; placements?: string[] } = {}) => ({ enabled: o.enabled ?? true, manifest: { widgets: [{ id: w, title: w, action: "x", placements: o.placements ?? ["menubar"] }] } });
+  const all = new Map([[NEXT.app, appWith("next")], [FOCUS.app, appWith("active")], [MINE.app, appWith("my-open")]]) as unknown as WidgetApps;
+  const shown = (p: MenubarPrefs, apps = all) => withMenubarDefaults(p, apps).widgets;
+  const mine = (n: number) => many(n, (i) => ({ app: "a", widget: `w${i}` }));
+
+  it("adds them after what the person placed, up to the cap, and never over an earlier choice", () => {
+    expect(shown(EMPTY_MENUBAR)).toEqual([NEXT, FOCUS, MINE]);
+    expect(shown({ ...EMPTY_MENUBAR, widgets: [MINE] })).toEqual([MINE, NEXT, FOCUS]);
+    expect(shown({ ...EMPTY_MENUBAR, widgets: mine(2) })).toEqual([...mine(2), NEXT, FOCUS]);
+    const full = { ...EMPTY_MENUBAR, widgets: mine(4) };
+    expect(withMenubarDefaults(full, all)).toBe(full);
+  });
+
+  it("gives no place to one whose app is missing, off or does not offer it", () => {
+    const apps = new Map([[NEXT.app, appWith("next", { enabled: false })], [FOCUS.app, appWith("active", { placements: ["sidebar"] })]]) as unknown as WidgetApps;
+    expect(withMenubarDefaults(EMPTY_MENUBAR, apps)).toBe(EMPTY_MENUBAR);
+  });
+
+  it("stays off once turned off, comes back when turned on, and reads old settings unchanged", () => {
+    const off = removeMenubarWidget(EMPTY_MENUBAR, FOCUS, all);
+    expect(off).toEqual({ ...EMPTY_MENUBAR, offWidgets: [FOCUS] });
+    expect(isMenubarDefault(off)).toBe(false);
+    expect(shown(off)).toEqual([NEXT, MINE]);
+    expect(parseMenubarPrefs(JSON.parse(JSON.stringify(off)))).toEqual(off);
+    expect(addMenubarWidget(off, FOCUS)).toEqual(EMPTY_MENUBAR);
+    expect(addMenubarWidget(EMPTY_MENUBAR, FOCUS)).toBe(EMPTY_MENUBAR); // on already: a default is never saved as a choice
+    expect(parseMenubarPrefs({ widgets: [NEXT], offWidgets: "no" })).toEqual({ ...EMPTY_MENUBAR, widgets: [NEXT] });
+  });
+
+  it("does not bring one in for a widget taken away", () => {
+    const p = { ...EMPTY_MENUBAR, widgets: mine(2) };
+    const next = removeMenubarWidget(p, { app: "a", widget: "w0" }, all);
+    expect(next.offWidgets).toEqual([MINE]); // there was no room for it, so it was not on
+    expect(shown(next)).toEqual([{ app: "a", widget: "w1" }, NEXT, FOCUS]);
+    expect(removeMenubarWidget(p, MINE, all)).toBe(p);
+  });
+});
+
+describe("the Customise dialog's rows", () => {
   const app = (id: string, enabled: boolean, manifest: Record<string, unknown>) => ({ id, enabled, manifest: { name: id.split(".").pop()!, ...manifest } }) as never;
   const list = [
     app("dev.mini.capital", true, { capabilities: [{ id: "notify" }], widgets: [{ id: "pnl", title: "Capital", action: "x", placements: ["menubar"] }, { id: "big", title: "Chart", action: "x" }] }),
@@ -116,5 +157,28 @@ describe("the Customize dialog's rows", () => {
       { appId: "dev.mini.capital", name: "capital", activities: true, status: true },
       { appId: "dev.mini.notes", name: "notes", activities: true, status: false },
     ]);
+  });
+});
+
+describe("what a widget there is set to show", () => {
+  const next = { app: "dev.mini.schedule", widget: "next" }, pnl = { app: "dev.mini.capital", widget: "pnl" };
+  it("reads a list from before there were choices as it was, and keeps a choice", () => {
+    expect(parseMenubarPrefs({ widgets: [pnl] }).widgets).toEqual([pnl]);
+    expect(parseMenubarPrefs({ widgets: [{ ...pnl, input: { a: 1 } }, { ...pnl, input: { a: 2 } }, { ...next, input: {} }, { app: "a", widget: "b", input: ["x"] }] }).widgets).toEqual([{ ...pnl, input: { a: 1 } }, next, { app: "a", widget: "b" }]);
+    expect(parseMenubarPrefs({ offWidgets: [{ ...next, input: { a: 1 } }] }).offWidgets).toEqual([next]);
+    expect(placedInMenubar(parseMenubarPrefs({ widgets: [{ ...pnl, input: { a: 1 } }] }), manifestOf).widgets).toEqual([{ appId: pnl.app, widget: "pnl", title: "Capital", input: { a: 1 } }]);
+  });
+  it("sets it where the widget stands, and a default one is a default again without it", () => {
+    const p = parseMenubarPrefs({ widgets: [pnl, { app: "a", widget: "b" }] });
+    const set = setMenubarInput(p, pnl, { a: 1 });
+    expect(set.widgets).toEqual([{ ...pnl, input: { a: 1 } }, { app: "a", widget: "b" }]);
+    expect(setMenubarInput(set, pnl, { a: 1 })).toBe(set);
+    expect(setMenubarInput(set, pnl, undefined)).toEqual(p);
+    expect(setMenubarInput(p, { app: "gone", widget: "w" }, { a: 1 })).toBe(p);
+    const def = setMenubarInput(p, next, { calendar: "mine" });
+    expect(def.widgets.at(-1)).toEqual({ ...next, input: { calendar: "mine" } });
+    expect(setMenubarInput(def, next, undefined)).toEqual(p);
+    const off = { ...p, offWidgets: [next] };
+    expect(setMenubarInput(off, next, { calendar: "mine" })).toBe(off);
   });
 });

@@ -54,8 +54,8 @@ it("looks once for a burst of changes", async () => {
 });
 
 const closeTab = async () => {
-  await vi.waitFor(() => expect(root.querySelector('[role="tab"][title$="a.txt"]')).toBeTruthy());
-  await act(async () => { root.querySelector<HTMLElement>('[role="tab"][title$="a.txt"] [aria-label^="Close"], [role="tab"][title$="a.txt"] .tab-x')?.click(); });
+  await vi.waitFor(() => expect(root.querySelector('.tab[title$="a.txt"]')).toBeTruthy());
+  await act(async () => { root.querySelector<HTMLElement>('.tab[title$="a.txt"] [aria-label^="Close"], .tab[title$="a.txt"] .tab-x')?.click(); });
 };
 
 it("keeps watching the workspace root after its last open file closes, so new files still show in the tree", async () => {
@@ -76,7 +76,7 @@ it("ends the watch on a folder once its last file is closed and it is collapsed"
   await act(async () => { need(root.querySelector<HTMLElement>('.trow[title="src/a.txt"]')).click(); });
   await vi.waitFor(() => expect(watchers.has(`${WORKSPACE}/src`)).toBe(true));
   await closeTab();
-  await vi.waitFor(() => expect(root.querySelector('[role="tab"][title$="a.txt"]')).toBeNull());
+  await vi.waitFor(() => expect(root.querySelector('.tab[title$="a.txt"]')).toBeNull());
   expect(need(watchers.get(`${WORKSPACE}/src`)).off).not.toHaveBeenCalled(); // still expanded in the tree, so still followed
   await act(async () => { need(root.querySelector<HTMLElement>('.trow[title="src"]')).click(); });
   await vi.waitFor(() => expect(need(watchers.get(`${WORKSPACE}/src`)).off).toHaveBeenCalled());

@@ -28,7 +28,7 @@ describe("park", () => {
   it("never parks the same view twice", () => {
     const out = park([p("a", 1)], [v("a")], new Set(), none, 9);
     expect(out).toHaveLength(1);
-    expect(out[0]!.lastActive).toBe(1);
+    expect(out[0].lastActive).toBe(1);
   });
 });
 

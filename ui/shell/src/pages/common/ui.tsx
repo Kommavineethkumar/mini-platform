@@ -1,7 +1,7 @@
 // Shared page chrome: states from X1 (loading, error, empty), icons, copy, confirm.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, ICON_STACK_MIN, Icon, IconStack, Skeleton, Tile } from "@mini/kit";
+import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, ICON_STACK_MIN, Icon, IconStack, Skeleton, Tile, Waiting } from "@mini/kit";
 import { api } from "../../api/client";
 import { iconPack, packIcon, packLayers } from "../../state/iconPacks";
 import { labKind, labPremended } from "../../state/labSignals";
@@ -12,18 +12,24 @@ import { clock } from "./format";
 import { fixAction, kindFailure, plainEnough } from "./kindFailures";
 import { denialTarget, readDenial } from "./denial";
 import { DenialCard } from "./DenialCard";
-import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
+import { useKeepPlace } from "./keepPlace";
+import { fallbackIcon, iconSource, isLineIcon, svgDataUrl } from "./svg";
 import "./pages.css";
+import "./techDetails.css";
 
-/** Root of a page: fills the pane, positions sheets. */
-export function Page({ children }: { children?: ComponentChildren }) {
-  return <div style={{ position: "relative", height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--ground)" }}>{children}</div>;
+/** Root of a page: fills the pane, positions sheets, and keeps the keyboard's place when the control that had it goes (keepPlace.ts). */
+export function Page({ children, ownFocus }: { children?: ComponentChildren; /** The page moves focus itself on every change. */ ownFocus?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useKeepPlace(ref, !ownFocus);
+  return <div ref={ref} style={{ position: "relative", height: "100%", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", background: "var(--ground)" }}>{children}</div>;
 }
 
 /** Scrolling content column. */
 export function Body({ children, max = 1120, pad = "22px 28px 32px", gap = 18 }: { children?: ComponentChildren; max?: number; pad?: string; gap?: number }) {
   return (
-    <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+    // Positioned, so what is placed out of the flow inside (the lines only a screen reader hears) scrolls with the page. Else it made the
+    // page under this one taller than its pane, and a jump to a row near the end slid the whole page up, leaving an empty band.
+    <div data-page-scroll="" style={{ position: "relative", flex: 1, minHeight: 0, overflow: "auto" }}>
       <div style={{ maxWidth: max, margin: "0 auto", padding: pad, display: "flex", flexDirection: "column", gap }}>{children}</div>
     </div>
   );
@@ -31,12 +37,12 @@ export function Body({ children, max = 1120, pad = "22px 28px 32px", gap = 18 }:
 
 export function Loading({ rows = 4 }: { rows?: number }) {
   return (
-    <div role="status" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-15) 0" }}>
+    <Waiting role="status" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-15) 0" }}>
       <span class="sr-only">Loading…</span>
       <Skeleton width={120} height={12} />
       {Array.from({ length: rows }, (_, i) => <Skeleton width={i % 2 ? "82%" : "96%"} height={10} />)}
       <Skeleton height={64} radius={10} />
-    </div>
+    </Waiting>
   );
 }
 
@@ -459,7 +465,7 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
               staged={{
                 change: <>{ran ? fix.done : fix.fix.summary}{failed}</>,
                 diff: fix.parts ? fix.parts.map((p) => ({
-                  text: `− ${p.label}: ${p.from}`, then: `+ ${p.label}: ${p.to}`, checked: p.ticked,
+                  text: `− ${p.label}: ${p.from}`, to: `+ ${p.label}: ${p.to}`, checked: p.ticked,
                   result: p.result && (p.result.pass ? "pass" as const : "fail" as const), note: p.result?.note,
                 })) : fix.fix.diff,
                 onToggleLine: fix.parts && !ran ? (i, on) => { const p = fix.parts?.[i]; if (p) fix.toggle(p.key, on); } : undefined,
@@ -500,7 +506,7 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
       {safe && <div class="muted" style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>{safe}</div>}
       {todo && <div style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>{todo}</div>}
       {details && (
-        <details class="muted" style={{ fontSize: "var(--fs-sm)", maxWidth: 380 }}>
+        <details class="muted tech-disc" style={{ fontSize: "var(--fs-sm)", maxWidth: 380, textAlign: "start" }}>
           <summary>Technical details</summary>
           <div class="mono" style={{ overflowWrap: "anywhere" }}>{details}</div>
         </details>
@@ -545,15 +551,19 @@ function usePackLayers(appId: string | undefined, wanted: boolean): readonly str
  * files are the shell's own, and at 28 px or more the icon parts its layers on hover and focus (the kit's IconStack).
  * Otherwise the package's icon, validated as a safe SVG data URL (see svg.ts) and drawn via <img>, in one piece.
  */
-export function AppIcon({ icon, appId, name, category, size = 40 }: { icon?: string; appId?: string; name?: string; category?: string; size?: number }) {
-  const packed = appId ? packIcon(appId) : undefined;
+export function AppIcon({ icon, appId, packId = appId, name, category, size = 40 }: { icon?: string; appId?: string; /** The id of an app that is not installed: the icon pack may draw it, the host has no icon to give. */ packId?: string; name?: string; category?: string; size?: number }) {
+  const packed = packId ? packIcon(packId) : undefined;
   const inline = packed ? undefined : iconSource(icon);
   const remote = packed ? undefined : inline?.kind === "url" ? inline.url : !inline && appId ? api.iconUrl(appId) : undefined;
   const fetched = useIconData(remote);
   const src = packed ?? (inline?.kind === "data" ? inline.url : fetched ?? undefined);
-  const layers = usePackLayers(appId, !!packed && size >= ICON_STACK_MIN);
+  const layers = usePackLayers(packId, !!packed && size >= ICON_STACK_MIN);
   const radius = Math.round(size * 0.225);
   if (packed && size >= ICON_STACK_MIN) return <IconStack flat={packed} layers={layers} size={size} />;
+  if (src && !packed && isLineIcon(src)) {
+    const mask = `url("${src}") center / contain no-repeat`;
+    return <span aria-hidden="true" class="mini-app-icon" style={{ width: size, height: size, display: "inline-block", background: "currentColor", WebkitMask: mask, mask } as JSX.CSSProperties} />;
+  }
   if (src) {
     return (
       <img
@@ -599,9 +609,9 @@ export function Chips({ items }: { items: string[] }) {
   return <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>{items.map((s) => <Chip>{s}</Chip>)}</div>;
 }
 
-/** Caption row used above grouped lists. */
+/** Caption row used above grouped lists: a heading, so a screen reader can jump between the parts of a long sheet. */
 export function Cap({ children }: { children?: ComponentChildren }) {
-  return <div class="cap" style={{ marginBottom: "var(--sp-05)" }}>{children}</div>;
+  return <h3 class="cap" style={{ margin: "0 0 var(--sp-05)" }}>{children}</h3>;
 }
 
 export function ConfirmDialog(props: {
@@ -639,5 +649,5 @@ export function ListRow({ lead, title, sub, right, onClick, selected }: { lead?:
 }
 
 export function BackLink({ label, onClick }: { label: string; onClick: () => void }) {
-  return <button type="button" onClick={onClick} style={{ border: 0, background: "transparent", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", padding: 0, minHeight: "var(--hit-sm)", fontSize: "var(--fs-sm)", alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
+  return <button type="button" onClick={onClick} class="pg-back" style={{ border: 0, background: "transparent", display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", padding: 0, minHeight: "var(--hit-sm)", fontSize: "var(--fs-sm)", alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
 }

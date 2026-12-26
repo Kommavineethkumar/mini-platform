@@ -1,0 +1,40 @@
+/* Labs: What to do after a command fails (afterFailBar.tsx). It lies over the foot of its pane and under the find bar (3), the pickers
+   (4) and Chat (3); `--after-shift` moves the drawn terminal up behind it where it would cover the prompt. */
+.term .pane-term.has-after { overflow: hidden; }
+.term .pane-term.has-after .xterm { isolation: isolate; transform: translateY(var(--after-shift, 0)); }
+.term .after-box { position: absolute; z-index: 2; /* style-ok: over the terminal, under the find bar (3) */ right: 0; bottom: 0; left: 0; container-type: inline-size; }
+.term .after-line { display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; min-height: var(--hit-lg); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-3); border-top: 1px solid var(--hair); background: var(--sheet); color: var(--ink); font-size: var(--fs-sm); }
+.term .after-line .btn { flex: none; }
+.term .after-said { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; font-variant-numeric: tabular-nums; }
+.term .after-said > svg { flex: none; }
+.term button.after-said { border: 0; padding: 0; background: none; font: inherit; cursor: pointer; }
+.term .after-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term button.after-said:hover .after-words { text-decoration: underline; }
+.term button.after-said:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); border-radius: var(--r-xs); }
+.term .after-said:has(> svg) { min-width: 14px; /* style-ok: the 14px sign is never slid under the button beside it */ }
+.term .after-said[data-kind="danger"] { color: var(--danger-ink); }
+.term .after-said[data-kind="ok"] { color: var(--ok-ink); }
+/* What went wrong, beside a server that keeps running (serverLine.tsx): as much of it as there is room for. */
+.term .after-said:has(~ .after-why) { flex: none; }
+.term .after-why { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+/* When it passed before, and what changed since: under the line, part of it. */
+.term .after-since { display: flex; align-items: center; gap: var(--sp-15); box-sizing: border-box; min-height: var(--hit-lg); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-3); background: var(--sheet); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.term .after-since > :is(svg, .btn) { flex: none; }
+.term .after-since > .btn { margin-inline-start: var(--sp-05); }
+.term .after-acts { display: inline-flex; flex: none; align-items: center; gap: var(--sp-05); margin-inline-start: auto; }
+/* A narrow pane: the actions keep their icons (their names are read out and in their tips), then the words go. */
+@container (max-width: 520px) { .term .after-fold, .term .after-why { display: none; } .term .after-said:has(~ .after-why) { flex: 0 1 auto; } }
+/* Beside the errors there is room for half of the words: the sign and the errors say it. */
+@container (max-width: 380px) { .term .after-said:has(+ .btn) .after-words { display: none; } }
+@container (max-width: 280px) { .term .after-words { display: none; } }
+/* Half of a phone: the same four buttons, a step closer, so the sign still has its own room. */
+@container (max-width: 220px) { .term .after-line { gap: var(--sp-1); padding-inline: var(--sp-2) var(--sp-05); } .term .after-acts { gap: 0; } .term .after-line .btn { padding-inline: var(--sp-2); } }
+@media (forced-colors: active) { .term .after-line { border-top-color: CanvasText; } }
+/* The tests that failed (testList.tsx), over the output and under the find bar, as tall as a few rows. */
+/* It opens out of the line it stands on, and goes back into it. */
+.term .after-tests { position: absolute; right: 0; bottom: 100%; left: 0; animation: mini-pop-c var(--dur-overlay) var(--ease-settle); transform-origin: bottom center; --exit: on; --exit-scale: .98; box-sizing: border-box; border-top: 1px solid var(--hair); background: var(--sheet); color: var(--ink); font-size: var(--fs-sm); }
+:root[data-motion="reduced"] .term .after-tests { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term .after-tests { animation-name: mini-fade; } }
+.term .after-rows { max-height: min(40vh, 18rem); margin: 0; padding: var(--sp-1); overflow-y: auto; list-style: none; }
+.term .after-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-top: 1px solid var(--hair); }
+.term .after-note { color: var(--muted); }

@@ -136,7 +136,7 @@ describe("overview painting", () => {
     const layout = new Layout(docOf([["a1:1", shape()], ["a1:2", shape({ x: 3000 })]]));
     const { box } = mount(layout, { current: { x: 0, y: 0, zoom: 1 } });
     expect(box()?.getAttribute("aria-hidden")).toBe("true");
-    expect(box()?.querySelector("canvas")?.closest('[aria-hidden="true"]')).toBe(box());
+    expect(box()?.querySelector("canvas")?.getAttribute("aria-hidden")).toBe("true");
     expect(box()?.querySelectorAll("[tabindex], button, a, input")).toHaveLength(0);
     expect(box()?.getAttribute("title")).toBe("Overview: click or drag to move around the board");
   });

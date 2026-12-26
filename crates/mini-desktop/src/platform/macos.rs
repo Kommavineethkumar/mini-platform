@@ -55,6 +55,15 @@ impl Backend for Mac {
     fn focus_os_window(window: &Window) {
         appkit::focus_window(window);
     }
+    fn set_alpha(window: &Window, alpha: f64) {
+        appkit::set_alpha(window, alpha);
+    }
+    fn reduces_motion() -> bool {
+        objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+    }
+    fn saves_power() -> bool {
+        crate::engine_warmup::low_power_mode()
+    }
     fn occluded(window: &Window) -> bool {
         appkit::window_occluded(window)
     }
@@ -63,5 +72,8 @@ impl Backend for Mac {
     }
     fn full_screen(window: &Window) -> bool {
         appkit::is_full_screen(window)
+    }
+    fn set_full_screen(window: &Window, on: bool) {
+        appkit::set_full_screen(window, on);
     }
 }

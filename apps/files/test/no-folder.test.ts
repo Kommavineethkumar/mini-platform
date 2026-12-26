@@ -26,25 +26,27 @@ describe("noFolderReason", () => {
 });
 
 describe("noFolderView", () => {
-  it("a local workspace that never had a folder offers Choose folder", () => {
+  it("a local workspace that never had a folder offers to set one up", () => {
     const v = noFolderView({ workspace: "local:ws_1", reason: {}, hadFolder: false });
-    expect(v).toMatchObject({ kind: "never", title: "No folder in this workspace", canChoose: true });
+    expect(v).toMatchObject({ kind: "never", title: "No folder in this workspace", canChoose: true, verb: "Set up a folder" });
     expect(v.body).toBe("This workspace doesn't have a folder yet, so Files has nothing to show.");
   });
   it("a local workspace whose folder Files saw before reads as moved or removed", () => {
     const v = noFolderView({ workspace: "local:ws_1", reason: {}, hadFolder: true });
-    expect(v).toMatchObject({ kind: "gone", title: "This workspace's folder is missing", canChoose: true });
+    expect(v).toMatchObject({ kind: "gone", title: "This workspace's folder is missing", canChoose: true, verb: "Choose folder" });
     expect(v.body).toMatch(/moved, renamed or removed/);
   });
-  it("a team workspace offers no button and says who can set a folder", () => {
+  it("a team workspace offers Choose folder, for this computer", () => {
     for (const v of [
       noFolderView({ workspace: "acct/ws", reason: { unboundWorkspace: "acct/ws" }, hadFolder: true }),
       noFolderView({ workspace: "acct/ws", reason: {}, hadFolder: false }),
     ]) {
       expect(v.kind).toBe("team");
-      expect(v.canChoose).toBe(false);
-      expect(v.body).toMatch(/only you can give one to a workspace of your own, in Settings › Workspaces/);
+      expect(v.canChoose).toBe(true);
+      expect(v.body).toMatch(/doesn't have a folder on this computer yet/);
     }
+    // It has one, but the folder is gone from the disk: the host names no unbound workspace then.
+    expect(noFolderView({ workspace: "acct/ws", reason: {}, hadFolder: true })).toMatchObject({ kind: "gone", canChoose: true });
   });
   it("each case reads differently, each in one sentence", () => {
     const bodies = [false, true].map((hadFolder) => noFolderView({ workspace: "local:ws_1", reason: {}, hadFolder }).body)
@@ -57,11 +59,16 @@ describe("noFolderView", () => {
     expect(isTeamWorkspace(undefined, {})).toBe(false);
     expect(isTeamWorkspace("local:ws_1", { unboundWorkspace: "acct/ws" })).toBe(true);
     expect(isTeamWorkspace("acct/ws", {})).toBe(true);
+    expect(isTeamWorkspace("local:ws_1", { unboundWorkspace: "local:ws_1" })).toBe(false);
+  });
+  it("a personal workspace the host says has no folder is not called a team's, or missing", () => {
+    for (const hadFolder of [false, true])
+      expect(noFolderView({ workspace: "local:ws_1", reason: { unboundWorkspace: "local:ws_1" }, hadFolder }).kind).toBe("never");
   });
 });
 
 describe("chooseFolderTarget", () => {
-  it("opens Settings › Workspaces on this workspace's folder field, once per press", () => {
+  it("opens Settings › Accounts › Workspaces on this workspace's folder field, once per press", () => {
     expect(chooseFolderTarget("local:ws_1", 7)).toEqual({ app: "core", view: "settings", params: { section: "workspaces", edit: "local:ws_1", focus: "folder", n: 7 } });
   });
 });

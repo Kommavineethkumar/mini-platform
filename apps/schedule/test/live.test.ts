@@ -39,9 +39,17 @@ describe("sessionId", () => {
 });
 
 describe("liveParams", () => {
-  it("hands Creative the occurrence: its session, title, kind and times", () => {
-    const occurrence = event({ start: at(7, 9), end: at(7, 10), repeat: "daily" });
-    expect(liveParams("ev1", true, occurrence)).toEqual({ session: "ev1.20240207", title: "Offsite ideas", kind: "brainstorm", starts: at(7, 9), ends: at(7, 10) });
+  it("hands Creative the occurrence: its session, title, kind, times, host and the people invited", () => {
+    const occurrence = event({ start: at(7, 9), end: at(7, 10), repeat: "daily", attendees: [{ id: "u2", name: "Ana" }, rico] });
+    expect(liveParams("ev1", true, occurrence)).toEqual({
+      session: "ev1.20240207", title: "Offsite ideas", kind: "brainstorm", starts: at(7, 9), ends: at(7, 10),
+      host: { id: "u1", name: "Rico" }, invited: [{ id: "u2", name: "Ana" }],
+    });
+  });
+
+  it("passes only ids and names of the people, nothing else they carry", () => {
+    const extra = { id: "u3", name: "Bo", email: "bo@example.test" } as Person;
+    expect(liveParams("ev1", false, event({ attendees: [extra] })).invited).toEqual([{ id: "u3", name: "Bo" }]);
   });
 });
 
@@ -51,7 +59,7 @@ describe("joinInMini", () => {
     const request = vi.fn(async () => { if (apps instanceof Error) throw apps; return apps; });
     return { request, ui: { openView } } satisfies LiveHost;
   };
-  const opened = { app: CREATIVE_APP, view: "main", params: { session: "ev1", title: "Offsite ideas", kind: "brainstorm", starts: at(5, 9), ends: at(5, 10) } };
+  const opened = { app: CREATIVE_APP, view: "main", params: { session: "ev1", title: "Offsite ideas", kind: "brainstorm", starts: at(5, 9), ends: at(5, 10), host: { id: "u1", name: "Rico" }, invited: [] } };
 
   it("opens the session in Creative when it is installed", async () => {
     const h = host([{ id: "dev.mini.notes" }, { id: CREATIVE_APP, enabled: true }]);

@@ -19,7 +19,11 @@ const state = vi.hoisted(() => ({
   role: "admin",
   calls: [] as { method: string; path: string }[],
   homeDueTasks: undefined as Promise<unknown> | undefined,
+  homeDecisions: undefined as (() => Promise<unknown>) | undefined,
 }));
+
+// CollaborationInbox uses the SDK event surface directly, unlike the host shim above.
+vi.mock("@mini/sdk", async orig => ({ ...await orig<typeof import("@mini/sdk")>(), mini: { on: () => () => {}, activeInterval: () => () => {} } }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -39,8 +43,9 @@ vi.mock("./host", async (orig) => {
           if (method !== "GET") return {};
           const p = path.split("?")[0];
           if (p === "/orgs/acme/tasks" && path.endsWith("?assignee=me") && state.homeDueTasks) return state.homeDueTasks;
+          if (p === "/orgs/acme/blocked-decisions") return state.homeDecisions ? state.homeDecisions() : { decisions: [] };
           if (p === "/orgs/acme/notifications") {
-            if (state.homeDueTasks) return { notifications: [] };
+            if (state.homeDueTasks || state.homeDecisions) return { notifications: [] };
             const title = `New mention ${state.calls.filter((c) => c.path === p).length}`;
             return { notifications: [{ kind: "message", id: "m1", sender: "Dana", title, body: "Hello", readAt: null, conversationId: "c", messageId: "m" }] };
           }
@@ -148,6 +153,36 @@ describe("on Overview, for an admin", () => {
 });
 
 describe("on Home, for everyone else", () => {
+  it("never calls the inbox caught up before the routed decisions response settles", async () => {
+    state.role = "member";
+    state.homeDueTasks = Promise.resolve({ tasks: [] });
+    let fail!: (error: unknown) => void;
+    const held = new Promise((_, reject) => { fail = reject; });
+    state.homeDecisions = vi.fn().mockReturnValueOnce(held).mockResolvedValueOnce({ decisions: [] });
+    const inbox = () => root.querySelector('[data-testid="needs-you"]');
+    try {
+      await act(() => render(h(Harness, { section: "home" }), root));
+      await flush();
+      expect(inbox()?.textContent).toContain("Checking for decisions…");
+      expect(inbox()?.textContent).not.toContain("You are all caught up");
+      await act(async () => { fail({ status: 503, message: "Decisions temporarily unavailable" }); await held.catch(() => {}); });
+      await flush();
+      expect(inbox()?.textContent).toContain("Decisions temporarily unavailable");
+      expect(inbox()?.textContent).not.toContain("You are all caught up");
+      expect(inbox()?.textContent).not.toContain("Nothing is waiting on a decision");
+      const retry = [...inbox()!.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again");
+      if (!retry) throw Error("Missing decisions retry");
+      await act(() => retry.click());
+      await vi.waitFor(() => expect(inbox()?.textContent).toContain("You are all caught up"));
+      expect(state.calls.filter(c => c.path === "/orgs/acme/blocked-decisions?routedToMe=true")).toEqual([
+        { method: "GET", path: "/orgs/acme/blocked-decisions?routedToMe=true" },
+        { method: "GET", path: "/orgs/acme/blocked-decisions?routedToMe=true" },
+      ]);
+      expect(state.calls.every(c => c.method === "GET")).toBe(true);
+    } finally { state.homeDueTasks = undefined; state.homeDecisions = undefined; }
+  });
+
+
   it.each(["empty", "populated", "failed"] as const)("keeps the Needs you due-task result honest while held and when %s", async outcome => {
     state.role = "member";
     let finish!: (result: unknown) => void;

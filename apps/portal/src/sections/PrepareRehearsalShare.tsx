@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, FilePicker } from "@mini/kit";
+import { Failed } from "../kitx";
 import { layoutBundle } from "@mini/types";
 import { mini, toPortalError } from "../host";
 import { agentRehearsals, getAccount, type ManagedAgentService, type RehearsalPreview,
   type PreviousRehearsal, type RehearsalPreviewInput, type RehearsalReviewers, type RehearsalPublication } from "../portal";
-import { checkLabels, maxRehearsalBytes, parseRehearsal, rehearsalReviewProjection, suite } from "../strategyRehearsal";
+import { checkLabels, maxRehearsalBytes, parseRehearsal, profileLabels, rehearsalReviewProjection, suite } from "../strategyRehearsal";
 import { bare } from "../util";
 import { RehearsalEvidence } from "./AgentRehearsalReview";
 import { matchesRehearsalShare, rehearsalShareReceipt, type PendingRehearsalShare } from "../rehearsalShareReceipt";
@@ -58,6 +59,7 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
   const [reviewer, setReviewer] = useState("");
   const [choices, setChoices] = useState<RehearsalReviewers>();
   const [preview, setPreview] = useState<RehearsalPreview>();
+  const [readingFile, setReadingFile] = useState(false);
   const [fileError, setFileError] = useState("");
   const [audienceError, setAudienceError] = useState("");
   const [previewError, setPreviewError] = useState("");
@@ -118,14 +120,17 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
   const read = async (file?: File) => {
     if (!current() || !validScope || mutation.current) return;
     const seq = ++fileEpoch.current;
-    clearPreview(); setComparison(undefined); setFileError("");
+    clearPreview(); setComparison(undefined); setFileError(""); setReadingFile(false);
     if (!file) return;
     if (file.size > maxRehearsalBytes) { setFileError("Choose a rehearsal file smaller than 32 KB."); return; }
+    setReadingFile(true);
     try {
       const result = rehearsalReviewProjection(parseRehearsal(await file.text()));
       if (current() && seq === fileEpoch.current) setComparison(result);
     } catch (e) {
       if (current() && seq === fileEpoch.current) setFileError(toPortalError(e).message);
+    } finally {
+      if (current() && seq === fileEpoch.current) setReadingFile(false);
     }
   };
   const load = async (selectedTeam: string, after?: string) => {
@@ -293,34 +298,39 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
   };
 
   return <section aria-label="Prepare rehearsal review">
-    <h4>{followUp ? "Prepare follow-up rehearsal" : "Prepare rehearsal"} · {service.name} · revision {service.revision}</h4>
+    <h4>{followUp ? "Prepare follow-up rehearsal" : "Prepare rehearsal"} · {service.name} · version {service.revision}</h4>
     {followUp && <p>In response to comparison <code>{followUp.previous.comparisonDigest.slice(0, 12)}</code>. The original review stays unchanged.</p>}
-    {shareError && <p role="alert">{shareError}</p>}
-    {receiptReadError && <div role="alert">{receiptReadError} <Button size="sm" onClick={() => void loadReceipt()}>Retry saved share check</Button></div>}
+    <Failed error={shareError} />
+    {receiptReadError && <Failed error={receiptReadError}><Button size="sm" onClick={() => void loadReceipt()}>Retry saved share check</Button></Failed>}
     {published && <p role="status">{published.previousReview?.publicationId !== respondingTo ? "Recovered a previous share; this preparation was not sent. " : ""}
-      Shared with {published.reviewer.name} for revision {published.service.revision}. Find it in Sent rehearsals.</p>}
+      Shared with {published.reviewer.name} for version {published.service.revision}. Find it in Sent rehearsals.</p>}
     {pending && <section aria-label="Pending rehearsal share">
       <p>{pending.respondingTo !== respondingTo && "This pending share is for a different review. "}
-        Check the exact share for revision {pending.revision}. Checking does not send it again.</p>
-      <Button disabled={shareBusy} onClick={() => checkShare()}>Check exact share</Button>
+        Mini could not tell whether your last share, for version {pending.revision}, went through. Checking does not send it again.</p>
+      <Button disabled={shareBusy} onClick={() => checkShare()}>Check whether it was shared</Button>
       {missing && <>
-        <p>Dismissing only clears this device’s check. It does not cancel any request still in flight.</p>
-        <Button disabled={shareBusy} onClick={() => checkShare(true)}>Dismiss local check</Button>
+        <p>This stops the check on this device. It does not cancel a request that is still on its way.</p>
+        <Button disabled={shareBusy} onClick={() => checkShare(true)}>Stop checking this share</Button>
       </>}
     </section>}
     {!validScope ? <p>The service listing changed. Reopen the current listing.</p> : !pending && !published && <>
       <p>Opening a file stays on this device. Preview sends only the synthetic comparison to Portal to check, and does not share it with a teammate.</p>
       <div style={{ display: "grid", gap: "var(--sp-2)" }}>
-        <FilePicker label="Rehearsal JSON file" disabled={shareBusy} accept=".json,application/json" onFiles={fs => void read(fs[0])} />
-        {comparison && <p role="status">Offline rehearsal loaded. Nothing shared.</p>}
-        {fileError && <p role="alert">{fileError}</p>}
+        <FilePicker label="Rehearsal JSON file" hint="Up to 32 KB." disabled={shareBusy} accept=".json,application/json"
+          emptyText={readingFile ? "Reading file on this device…" : fileError ? "File not loaded"
+            : comparison ? "Offline rehearsal loaded. Nothing shared." : undefined}
+          onFiles={fs => void read(fs[0])} />
+        <Failed error={fileError} />
+        {comparison && <section class="hint" aria-label="Local comparison summary">
+          Current: {profileLabels[comparison.names.current]} · Candidate: {profileLabels[comparison.names.candidate]} · Scored in both: {comparison.rows.filter(row => row.current && row.candidate).length} of {comparison.rows.length} fixtures.
+        </section>}
         {followUp ? <p>Same receiving team and reviewer: {followUp.receiver.name} · {followUp.reviewer.name}.</p> : <>
         <label>Receiving team <select disabled={shareBusy} value={team} onChange={e => void load(e.currentTarget.value)}>
           <option value="">Choose a team</option>
           {allowed.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select></label>
         {loadingChoices && <p role="status">Checking eligible reviewers…</p>}
-        {audienceError && <p role="alert">{audienceError} {team && <Button size="sm" onClick={() => load(team)}>Reload reviewers</Button>}</p>}
+        {audienceError && <Failed error={audienceError}>{team && <Button size="sm" onClick={() => load(team)}>Reload reviewers</Button>}</Failed>}
         {choices && (choices.reviewers.length ? <label>Named reviewer
           <select disabled={shareBusy} value={reviewer} onChange={e => { clearPreview(); setReviewer(e.currentTarget.value); }}>
             <option value="">Choose a reviewer</option>
@@ -331,7 +341,7 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
         {followUp && !audienceReady && <p>The original team is no longer eligible for this service.</p>}
         <Button size="sm" disabled={!comparison || !selected || !audienceReady || previewing || shareBusy} onClick={prepare}>Preview for reviewer</Button>
         {previewing && <p role="status">Preparing exact preview…</p>}
-        {previewError && <p role="alert">{previewError}</p>}
+        <Failed error={previewError} />
       </div>
       {preview && <section aria-label="Comparison preview">
         <RehearsalEvidence publication={preview} />

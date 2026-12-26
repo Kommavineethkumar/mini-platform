@@ -10,7 +10,8 @@
 import "./thread.css";
 import { Fragment, type ComponentChildren, type RenderableProps } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
+import { AppIcon, Button, Field, Icon, RollingTally, rovingNext, shortcutTitle } from "@mini/kit";
+import { addToSplit } from "../../state/splitAdd";
 import { toolbarCall, toolbarStates } from "../../state/toolbar";
 import { sidebarRowsPrivate } from "@mini/types";
 import { api } from "../../api/client";
@@ -25,30 +26,36 @@ import { firstOffer, noteInFront, notesBeside, resurfaceOfNote, resurfaceOfNotes
 import { eventsNow, resurfaceOfEvents } from "../../state/gravitySoon";
 import { frameById } from "../bridge";
 import { labGravity, labKin } from "../../state/labs";
-import { pageTitle } from "../../state/pages";
+import { isOtherItem } from "../../state/otherWorkspaceModel";
+import { pageIcon, pageTitle } from "../../state/pages";
 import { filterLens } from "../../state/tabFilter";
 import { kinGraph, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, type KinGraph } from "../../state/rooms";
 import { currentRoom, hiddenKinKeys, hideKin, kinSeenNames, kinShowsAll, kinShown, rooms, toggleKin } from "../../state/roomsStore";
-import { CORE } from "../../state/layout";
+import { CORE, type ViewItem } from "../../state/layout";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
-import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, splitEarlierEntries, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
-import { appById, focusView, focused, layout, resolvedTheme, sidebarFocused, sidebarSheet, toast } from "../../state/store";
+import { TABS_SORTS, daysSince, foldPile, keyOf, pileSubtitle, weighLens, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
+import { activeWorkspaceId, appById, focusView, focused, isRuntimeWindow, itemTitle, layout, resolvedTheme, sidebarFocused, sidebarSheet, sidebarWidth, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
 } from "../../state/threadModel";
+import { viewRows } from "../../state/viewRows";
 import { pressTopbarAction, running, strip } from "../../state/topbarActions";
+import { focusStop } from "./listStops";
+import { useChoiceGlide } from "./sidebarMotion";
 import { sidebarCommand } from "./commands";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
-import { EarlierFold, EntryIcon, EntryRow, Moon, PANE_LABEL, type MenuAt } from "./rows";
+import { AllRow, EarlierFold, EntryIcon, EntryRow, foldKey, laterMeta, Moon, PANE_LABEL, type MenuAt } from "./rows";
 import { KinThread, focusRowOf } from "./Rooms";
 import { KinLooseOffers } from "./kinLoose";
 import { GravitySank, sankNotice } from "./GravitySank";
 import { newlySunk } from "../../state/gravitySank";
 import { PileThumbs, pileDrop, TIDY_LABEL } from "./Stacks";
+import { GroupMenuHost } from "./GroupMenu";
 import { openTidy } from "./tidyApply";
+import { TidyOffer, tidyOfferTabs } from "./TidyOffer";
 import { TidyReview } from "./TidyReview";
 import { ClosedRow, ClosedToday, reopenClosedRows } from "./ClosedTabs";
 
@@ -62,14 +69,16 @@ interface View {
 }
 
 /** A pane's name in the pane map: a core page goes by its own title ("Settings"), never "core". */
-const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
+/** Option on a Mac, Alt elsewhere: the key that makes New tab open in a split. */
+const ALT = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
+const paneName = (appId: string, viewId: string, item?: ViewItem) => (item && isOtherItem(item) ? itemTitle(item).app : appId === CORE ? pageTitle(viewId) : appName(appId));
 
 /** The focused app, which apps are in front and the split. Reads signals: call it while rendering. */
 function viewOf(): View {
   const f = sidebarFocused.value;
   const appId = f && f.appId !== CORE ? f.appId : null;
   const list = entries.value;
-  return { appId, ctx: appContext(appId, onScreenApps(layout.value), list), map: paneMap(layout.value, f?.id, list, paneName) };
+  return { appId, ctx: appContext(appId, onScreenApps(layout.value), list), map: paneMap(layout.value, f?.id, list, paneName, viewRows.value) };
 }
 
 /** The app's accent for the Now marker and its bead (its own look, else the global accent); null for the system accent. */
@@ -82,8 +91,12 @@ const accentVar = (appId: string | null) => accentOf(appId) ?? "var(--sb-accent)
 /** Open or folded, by the `folded` set's convention: ids open by default are listed when folded, the others as `open:<id>` when opened. */
 const isOpen = (id: string, defaultOpen: boolean) => (defaultOpen ? !folded.value.has(id) : folded.value.has(`open:${id}`));
 const flip = (id: string, defaultOpen: boolean) => toggleFold(defaultOpen ? id : `open:${id}`);
-/** The stacks that keep their newest few rows in sight and fold the rest into "Earlier", by what one of their rows is called. */
-const FOLDING_PILES: Readonly<Partial<Record<string, string>>> = { "k:chat": "chat", "k:task": "task", "k:session": "session" };
+/** Below this sidebar width (px) a tab row leaves out its group name so the tab title keeps room: the title needs about 90 px. */
+const GROUP_NAME_MIN_SIDEBAR = 240;
+/** The three views and the way back to the app's own need about 184 px of the sidebar; each quick action beside them needs 28. */
+const LENS_ROOM = 184, ACT_ROOM = 28;
+/** How many quick actions fit beside the views, three at most. The top bar has all of them at every width. */
+export const actsThatFit = (width: number) => Math.max(0, Math.min(3, Math.floor((width - LENS_ROOM) / ACT_ROOM)));
 
 // ---------------------------------------------------------------- header: app, lens, pane map
 
@@ -92,6 +105,7 @@ function LensControl({ appId }: { appId: string | null }) {
   const cur = lensFor(appId);
   const auto = lensIsAuto(appId);
   const ref = useRef<HTMLDivElement>(null);
+  useChoiceGlide(ref, cur);
   const items = LENSES.map((l) => ({ value: l.id }));
   const pick = (l: Lens) => setLens(appId, l);
   const move = (ev: KeyboardEvent) => {
@@ -108,14 +122,14 @@ function LensControl({ appId }: { appId: string | null }) {
         const on = l.id === cur;
         return (
           // biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radiogroup of styled buttons, per the ARIA radio group pattern
-          <button key={l.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={l.hint} data-rest={on ? undefined : "hover"}
+          <button key={l.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={on && auto ? `${l.hint}. The dot means Mini chose this view for this app.` : l.hint}
             aria-label={on && auto ? `${l.label}, chosen for this app` : undefined} onClick={() => pick(l.id)}>
             <span class="th-lbl">{l.label}</span>
-            {on && auto && <i class="th-auto" aria-hidden="true" />}
+            {on && auto && <i class="th-auto" data-rest="hover" aria-hidden="true" />}
           </button>
         );
       })}
-      {!auto && appId && <button type="button" class="th-reset" aria-label="Back to the view chosen for this app" title="Back to the view chosen for this app" onClick={() => setLens(appId, null)}><Icon name="refresh" size={12} /></button>}
+      {!auto && appId && <button type="button" class="th-reset" data-rest="hover" aria-label="Back to the view chosen for this app" title="Back to the view chosen for this app" onClick={() => setLens(appId, null)}><Icon name="refresh" size={12} /></button>}
     </div>
   );
 }
@@ -124,6 +138,8 @@ function LensControl({ appId }: { appId: string | null }) {
 function CellButton({ c, span }: { c: PaneCell; span: PaneMap["span"] }) {
   const [over, setOver] = useState(false);
   const name = c.appId === CORE ? c.title : appName(c.appId);
+  // A page of Mini has no app picture: its mark is the page's own, as in the pane's bar.
+  const page = c.appId === CORE ? layout.value.items.find((i) => i.id === c.id)?.viewId ?? "" : "";
   const label = [c.dock ? "Dock" : name, c.title !== name ? c.title : "", PANE_LABEL[c.pane]].filter(Boolean).join(", ");
   const drop = (ev: DragEvent) => {
     const src = sbDrag.value;
@@ -142,7 +158,7 @@ function CellButton({ c, span }: { c: PaneCell; span: PaneMap["span"] }) {
       onDragOver={(ev: DragEvent) => { if (!sbDrag.value) return; ev.preventDefault(); if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move"; if (!over) setOver(true); }}
       onDragLeave={(ev: DragEvent) => { if (!(ev.relatedTarget instanceof Node && ev.currentTarget instanceof Node && ev.currentTarget.contains(ev.relatedTarget))) setOver(false); }}
       onDrop={drop}>
-      <AppIcon src={api.iconUrl(c.appId)} size={13} fallback="box" />
+      {page ? <Icon name={pageIcon(page.split("/")[0] ?? "")} size={13} /> : <AppIcon src={api.iconUrl(c.appId)} size={13} fallback="box" />}
       <span class="t">{c.dock ? "Dock" : c.title}</span>
     </button>
   );
@@ -159,15 +175,15 @@ function PaneMapView({ map }: { map: PaneMap }) {
 }
 
 /**
- * Goes under the search pill: the lens control with, on its right, up to three of the focused app's own quick actions (the top-bar
- * actions it declares, `topbar.actions`; shown on hover or focus, docs/dev/SIMPLE_FIRST.md), and with two or more panes the pane
- * map. The app's name is in the top bar, so it is not repeated here. In the Browser's tab sidebar (`compact`) the tab actions take
+ * Goes under the search pill: the lens control with, on its right, up to three of the focused app's own quick actions, as many as
+ * fit beside the views (the top-bar actions it declares, `topbar.actions`; shown on hover or focus, docs/dev/SIMPLE_FIRST.md), and
+ * with two or more panes the pane map. The app's name is in the top bar, so it is not repeated here. In the Browser's tab sidebar (`compact`) the tab actions take
  * the lens's place.
  */
 export function ThreadHeader({ compact = false, children }: RenderableProps<{ compact?: boolean }>) {
   const v = viewOf();
   const s = strip.value;
-  const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, 3) : [];
+  const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, sidebarSheet.value ? 3 : actsThatFit(sidebarWidth.value)) : [];
   const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
   const f = sidebarFocused.value;
   const toolbar = compact && f ? toolbarStates.value[f.id] : undefined;
@@ -186,8 +202,9 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
       {compact && !v.appId && <div class="th-app" aria-hidden={corePage ? undefined : "true"}>{corePage && <span class="nm" data-cut-tip="">{corePage}</span>}</div>}
       {toolbar && create ? (
         <div class="th-tab-actions" role="toolbar" aria-label="Tab actions">
-          <button type="button" class="sb-allapps" disabled={create.disabled} onClick={() => press(create.id)}
-            title={create.shortcut ? shortcutTitle(create.title, create.shortcut) : create.title}>
+          <button type="button" class="sb-allapps" disabled={create.disabled}
+            onClick={(e) => { if (e.altKey && !isRuntimeWindow) { sidebarSheet.value = false; addToSplit("page"); } else press(create.id); }}
+            title={`${create.shortcut ? shortcutTitle(create.title, create.shortcut) : create.title}${isRuntimeWindow ? "" : ` · ${ALT}-click: in a split`}`}>
             <Icon name={create.icon} size={15} /><span class="t">{create.title}</span>
           </button>
           {children}
@@ -238,6 +255,7 @@ export const tabTools = { from: 8 };
 function SortControl() {
   const cur = tabsSort.value;
   const ref = useRef<HTMLDivElement>(null);
+  useChoiceGlide(ref, cur);
   const items = TABS_SORTS.map((s) => ({ value: s.id }));
   const move = (ev: KeyboardEvent) => {
     const key = ev.key === "ArrowDown" ? "ArrowRight" : ev.key === "ArrowUp" ? "ArrowLeft" : ev.key;
@@ -263,11 +281,6 @@ function SortControl() {
 
 /** A tab that floated back (visited again and again in a short time): a brief word in the accent, faded in unless motion is reduced. */
 const FloatCue = () => <span class="th-float" aria-hidden="true">back</span>;
-
-/** A tab's weight as one to three small dots. Decorative: the row's label says "light", "medium" or "heavy weight". */
-const WeightCue = ({ level }: { level: 1 | 2 | 3 }) => (
-  <span class="th-weight" data-level={level} aria-hidden="true"><i class="th-wd" /><i class="th-wd" /><i class="th-wd" /></span>
-);
 
 /** How long the toast's Undo stays up after related tabs were brought back. */
 export const RESURFACE_UNDO_MS = 10_000;
@@ -300,7 +313,7 @@ function RelatedSunk({ offer, onBrought, onNotNow }: { offer: Resurface; onBroug
   const n = offer.rows.length;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a panel of the list, not a form; a fieldset brings a form's box and disabled semantics
-    <div class="th-resurface" role="group" aria-label={`Sunk tabs related to ${offer.about}`}>
+    <div class="th-resurface" role="group" aria-label={`Tabs in Later related to ${offer.about}`}>
       <p class="th-rs-t">{resurfaceSentence(offer)}</p>
       <ul class="th-rs-list">
         {offer.rows.map((r) => (
@@ -390,10 +403,16 @@ export function ThreadList({ onMenu, tabScope, search }: {
   const v = viewOf();
   const lens = lensFor(v.appId);
   const root = useRef<HTMLDivElement>(null);
+  // Only the current Sidebar visit may report a delayed batch reopen, even after A → B → A.
+  const reopenVisit = useRef(0);
+  useLayoutEffect(() => activeWorkspaceId.subscribe(() => { reopenVisit.current++; }), []);
   // What needs you, first (lab): the rows carry the shell's own unread mark, and in Stacks and Tabs the ones that call for the
   // person lead. With the lab off (or locked, or presenting) the entries are the sidebar's own and every row is idle, so
   // each lift below hands its input back. Day is a timeline and keeps its order.
   const list = tabScope ? attendedEntries.value.filter((e) => e.appId === tabScope && e.kind === "tab") : attendedEntries.value;
+  // With one app's tabs alone, what is new in that app stays in sight over them (the Browser's watched pages that changed).
+  const fresh = tabScope ? attendedEntries.value.filter((e) => e.appId === tabScope && e.kind === "item" && e.state?.unread).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
+  const freshTitle = fresh[0]?.group?.title;
   const att = attentionLookup.value;
   // The open stack follows the selected row. A stack the person opened or folded by hand holds only until the selection moves on.
   const selected = list.find((e) => e.selected);
@@ -415,7 +434,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
   const stacks = lensStacks
     ? { ...lensStacks, groups: liftGroups(lensStacks.groups, (g) => g.pile.entries, att), loose: liftRows(lensStacks.loose, (e) => e, att) }
     : null;
-  // Gravity (lab): "By weight" re-sorts the same rows, heaviest first, and light tabs left alone for days sink into Later (a tab
+  // Gravity (lab): "Most used" re-sorts the same rows, heaviest first, and light tabs left alone for days sink into Later (a tab
   // on screen in a pane never does). With the lab off `tabsSort` is always "recent", and Recent never sinks anything.
   // An app's ordered tabs keep their positions. Workspace sorting applies again in the full sidebar.
   const gravity = !tabScope && labGravity.value;
@@ -464,13 +483,6 @@ export function ThreadList({ onMenu, tabScope, search }: {
     (rows.find((el) => el.dataset.entry === sel) ?? rows[0])?.querySelector<HTMLElement>(".sb-r")?.focus();
   });
 
-  // Rows slide to their place when the lens (or the order) changes: a stable key per row (the entry's key).
-  const order: string[] = [lens];
-  if (day) order.push(...day.beads.map((b) => (b.open ? b.pile.entries.map(keyOf).join("|") : b.id)), ...day.loose.map(keyOf));
-  if (stacks) order.push(...stacks.groups.flatMap((g) => g.pile.entries.map(keyOf)), ...stacks.loose.map(keyOf));
-  if (tabs) order.push(...tabs.rows.map((r) => keyOf(r.entry)));
-  useFlip(order, root, { selector: ".sb-item[data-flip-key]" });
-
   // ---- Kin (lab), the same pull-a-thread as the Rooms sidebar (Rooms.tsx `KinThread`): a small mark on rows that have kin,
   // "Show related" in the row menu and on K, the thread listed under the row, every row on it lit and the rest dimmed. Looking
   // changes nothing; moving or stacking waits for the person's press in the thread, with Undo.
@@ -501,7 +513,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     const mine = graph.of(k);
     const mark = mine.length ? kinMarkLabel(mine, graph.ofCount(k)) : "";
     return {
-      meta: mark ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={11} /></span> : undefined,
+      meta: mark ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={12} /></span> : undefined,
       metaLabel: mark || undefined,
       dim: !!shownKey && shownKey !== k,
     };
@@ -521,13 +533,10 @@ export function ThreadList({ onMenu, tabScope, search }: {
     );
   };
 
-  /** An open stack's rows. Chats, tasks and sessions show the ones that need you and the newest few, and fold the rest into
-   * "Earlier" (state/sidebarModel.ts `splitEarlierEntries`), the fold and the remembered choice the Browser layout's sections use. */
+  /** An open group's rows (state/sidebarModel.ts `foldPile`), with the fold and the remembered choice the Browser layout's sections use. */
   const pileRows = (p: Pile, sibs: string) => {
-    const noun = FOLDING_PILES[p.id];
-    if (!noun) return p.entries.map((e) => rowOf(e, sibs));
-    const { fresh, earlier, label } = splitEarlierEntries(p.entries, t);
-    const id = `earlier:${noun}`;
+    const { fresh, earlier, label, noun } = foldPile(p, t);
+    const id = foldKey(p, noun);
     // `rowOf` marks a shown row as drawn, so the folded rows are built only while the fold is open: a row hidden in a closed
     // fold then still gets its related rows listed at the top (`away` below).
     const open = isOpen(id, false);
@@ -539,6 +548,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
             {open && earlier.map((e) => rowOf(e, sibs, { dim: true }))}
           </EarlierFold>
         )}
+        {p.all && <AllRow e={p.all} />}
       </>
     );
   };
@@ -596,7 +606,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
   /** A sunk tab in Later: how long ago it was last visited. Opening it floats it back (it is focused, then its visit counts). */
   const sunkRow = (e: SbEntry, sibs: string) => {
     const d = daysSince(lastVisit(e, t), t);
-    return rowOf(e, sibs, { dim: true, metaLabel: `sunk, last visited ${d} ${d === 1 ? "day" : "days"} ago`, meta: <span class="sb-meta hx">{d} d ago</span> });
+    return rowOf(e, sibs, { dim: true, metaLabel: `last opened ${d} ${d === 1 ? "day" : "days"} ago`, meta: <span class="sb-meta hx">{d} d ago</span> });
   };
 
   /** Later: snoozed rows, and in the weight sort the tabs that sank (Gravity). One disclosure, its count in its name. */
@@ -604,45 +614,49 @@ export function ThreadList({ onMenu, tabScope, search }: {
     const n = items.length + sunk.length;
     if (!n) return null;
     const open = isOpen("thread:later", false);
-    const said = [items.length ? `${items.length} snoozed` : "", sunk.length ? `${sunk.length} sunk ${sunk.length === 1 ? "tab" : "tabs"}` : ""].filter(Boolean).join(", ");
+    const said = [items.length ? `${items.length} snoozed` : "", sunk.length ? `${sunk.length} ${sunk.length === 1 ? "tab" : "tabs"} not opened lately` : ""].filter(Boolean).join(", ");
     return (
       <div class="th-later">
         <button type="button" class="th-pill" aria-expanded={open} aria-label={`Later, ${said}`} onClick={() => flip("thread:later", false)}>
-          <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{n}</span>
+          <Moon size={13} /><span class="grow">Later</span><RollingTally class="sb-meta num" value={n} />
         </button>
-        {open && items.map((l) => rowOf(l.entry, "later", { dim: true, metaLabel: `Snoozed until ${l.label}`, meta: <span class="sb-meta hx">{l.label}</span> }))}
-        {open && sunk.length > 0 && items.length > 0 && <div class="sb-sechead">Sunk tabs</div>}
+        {open && items.map((l) => rowOf(l.entry, "later", { dim: true, ...laterMeta(l) }))}
+        {open && sunk.length > 0 && items.length > 0 && <div class="sb-sechead">Not opened lately</div>}
         {open && sunk.map((e) => sunkRow(e, "later"))}
       </div>
     );
   };
 
-  /** Tabs in no stack: one tray (open while one of them is on screen), with Tidy. */
+  /** Tabs in no stack: one tray (open while one of them is on screen), with Tidy once there are two to group. */
   const tray = (loose: SbEntry[], active: boolean, piles: Pile[]) => {
     if (!loose.length) return null;
     const open = isOpen("thread:loose", active);
     return (
       <div class="th-tray">
+        <TidyOffer loose={loose} piles={piles} />
         <div class="sb-loose">
           <span class="sb-fstack">{loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
-          <button type="button" class="t" aria-expanded={open} onClick={() => flip("thread:loose", active)}>{loose.length} loose {loose.length === 1 ? "tab" : "tabs"}</button>
-          <button type="button" class="sb-tidy" onClick={() => openTidy(loose, piles)} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>
+          <button type="button" class="t" aria-expanded={open} onClick={() => flip("thread:loose", active)}>{loose.length} ungrouped {loose.length === 1 ? "tab" : "tabs"}</button>
+          {loose.length > 1 && tidyOfferTabs(loose) === null && <button type="button" class="sb-tidy" onClick={() => openTidy(loose, piles)} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>}
         </div>
         <TidyReview />
         <KinLooseOffers loose={loose} />
-        {open && loose.map((e) => rowOf(e, "thread:loose"))}
+        {/* Folded, a tab with something new stays in sight, as in every other fold. */}
+        {(open ? loose : loose.filter((e) => e.state?.unread)).map((e) => rowOf(e, "thread:loose"))}
       </div>
     );
   };
 
   // ---- Day: the thread
   const card = (b: Bead) => (
-    <button type="button" class="th-card" aria-expanded={b.open} aria-label={`${b.pile.title}, ${pileSubtitle(b.pile)}${b.live ? ", agent working" : ""}`}
-      onClick={() => setPick({ sel, id: b.open ? NO_PILE : b.id })} {...pileDrop(b.pile)}>
-      {!b.open && <PileThumbs p={b.pile} />}
-      <span class="tx"><span class="nm" data-cut-tip="">{b.pile.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(b.pile)}</span></span>
-      <Icon name="right" size={10} stroke={2} />
-    </button>
+    <GroupMenuHost rows={b.pile.entries}>{(menu) => (
+      <button type="button" class="th-card" aria-expanded={b.open} aria-label={`${b.pile.title}, ${pileSubtitle(b.pile)}${b.live ? ", agent working" : ""}`}
+        onClick={() => setPick({ sel, id: b.open ? NO_PILE : b.id })} {...menu} {...pileDrop(b.pile)}>
+        {!b.open && <PileThumbs p={b.pile} />}
+        <span class="tx"><span class="nm" data-cut-tip="">{b.pile.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(b.pile)}</span></span>
+        <Icon name="right" size={10} />
+      </button>
+    )}</GroupMenuHost>
   );
   const bead = (b: Bead) => (
     <div class="sb-slot th-bead" key={b.id} style={{ "--c": b.color }}
@@ -680,7 +694,12 @@ export function ThreadList({ onMenu, tabScope, search }: {
         <div class="th-hour-acts">
           {hv.closed.length > 0 && (
             <Button kind="primary" size="sm" label={`Reopen this hour: ${hv.closed.length} closed ${many} from ${hv.label}`}
-              onClick={() => { reopenClosedRows(hv.closed, hv.label); backToNow(); }}>Reopen this hour</Button>
+              onClick={() => {
+                const visit = ++reopenVisit.current, owner = root.current, workspace = activeWorkspaceId.peek();
+                reopenClosedRows(hv.closed, hv.label, () => reopenVisit.current === visit && root.current === owner &&
+                  !!owner?.isConnected && activeWorkspaceId.peek() === workspace);
+                backToNow();
+              }}>Reopen this hour</Button>
           )}
           <Button kind="ghost" size="sm" label="Back to now" onClick={backToNow}>Back to now</Button>
         </div>
@@ -703,7 +722,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     const earlierOpen = hasEarlier ? isOpen("thread:earlier", false) : false;
     const earlierLabel = m.earlier?.label ?? "Earlier today";
     const nStacks = m.earlier?.beads.length ?? 0;
-    const earlierCount = [nStacks ? `${nStacks} ${nStacks === 1 ? "stack" : "stacks"}` : "", closed.length ? `${closed.length} closed` : ""].filter(Boolean).join(", ");
+    const earlierCount = [nStacks ? `${nStacks} ${nStacks === 1 ? "group" : "groups"}` : "", closed.length ? `${closed.length} closed` : ""].filter(Boolean).join(", ");
     const empty = !m.beads.length && !hasEarlier && !m.loose.length;
     const tidyPiles = [...m.beads, ...(m.earlier?.beads ?? [])].map((b) => b.pile);
     return (
@@ -761,12 +780,14 @@ export function ThreadList({ onMenu, tabScope, search }: {
     return (
       <div class="th-group" key={g.id} style={{ "--c": g.color }}
         data-open={open ? "" : undefined} data-live={g.live ? "" : undefined} data-back={g.forward ? undefined : ""}>
-        <button type="button" class="th-ghead" aria-expanded={open} aria-label={`${g.pile.title}, ${pileSubtitle(g.pile)}${g.live ? ", agent working" : ""}`} onClick={() => flip(id, g.active)} {...pileDrop(g.pile)}>
-          <Icon name="right" size={10} stroke={2} />
-          <i class="th-dot" aria-hidden="true" />
-          <span class="nm" data-cut-tip="">{g.pile.title}</span>
-          <span class="sb-meta num">{g.pile.entries.length}</span>
-        </button>
+        <GroupMenuHost rows={g.pile.entries} fold={{ key: g.active ? id : `open:${id}`, open }}>{(menu) => (
+          <button type="button" class="th-ghead" aria-expanded={open} aria-label={`${g.pile.title}, ${pileSubtitle(g.pile)}${g.live ? ", agent working" : ""}`} onClick={() => flip(id, g.active)} {...menu} {...pileDrop(g.pile)}>
+            <Icon name="right" size={10} />
+            <i class="th-dot" aria-hidden="true" />
+            <span class="nm" data-cut-tip="">{g.pile.title}</span>
+            <RollingTally class="sb-meta num" value={g.pile.entries.length} />
+          </button>
+        )}</GroupMenuHost>
         {open && pileRows(g.pile, `thread:${g.id}`)}
       </div>
     );
@@ -775,7 +796,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     <>
       {m.groups.map(group)}
       {tray(m.loose, m.looseActive, m.groups.map((g) => g.pile))}
-      {!m.groups.length && !m.loose.length && <div class="sb-empty">No stacks yet. Tabs your apps group together show up here.</div>}
+      {!m.groups.length && !m.loose.length && <div class="sb-empty">No groups yet. Tabs your apps group together show up here.</div>}
       {later(m.later)}
     </>
   );
@@ -816,36 +837,38 @@ export function ThreadList({ onMenu, tabScope, search }: {
       // Repeated arrows normally step one sibling. Only scan the list at a boundary or across a nested section.
       const sibling = ev.key === "ArrowDown" ? t.parentElement?.nextElementSibling : t.parentElement?.previousElementSibling;
       const next = sibling?.classList.contains("sb-item") && sibling.querySelector<HTMLElement>(".sb-r");
-      if (next) { ev.preventDefault(); next.focus(); return; }
+      if (next) { ev.preventDefault(); focusStop(next); return; }
     } else if (ev.key !== "Home" && ev.key !== "End") return;
     const rows = rowButtons();
     const at = rows.indexOf(t);
     if (at < 0) return;
+    const to = ev.key === "Home" ? rows[0] : ev.key === "End" ? rows[rows.length - 1] : ev.key === "ArrowDown" ? rows[at + 1] : rows[at - 1] ?? filterInput();
+    // Past either end the keys are the sidebar's (rows.tsx `onListKey`): up into the open apps, down to Later.
+    if (!to) return;
     ev.preventDefault();
-    if (ev.key === "Home") rows[0]?.focus();
-    else if (ev.key === "End") rows[rows.length - 1]?.focus();
-    else if (ev.key === "ArrowDown") rows[Math.min(rows.length - 1, at + 1)]?.focus();
-    else if (at > 0) rows[at - 1]?.focus();
-    else filterInput()?.focus();
+    focusStop(to);
   };
 
   tabKeys.current = listKey;
 
   // ---- Tabs: one list, newest first, a dot for the stack
   const tabsView = (m: NonNullable<typeof tabs>) => {
+    const narrow = sidebarWidth.value < GROUP_NAME_MIN_SIDEBAR;
     const earlierOpen = m.earlier || closed.length ? isOpen("thread:earlier", false) : false;
-    const stackDot = (r: { color: string | null; stack: string | null }) => ({
-      meta: r.color ? <span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /> : undefined,
+    type InStack = { color: string | null; stack: string | null };
+    const stackDot = (r: InStack, over?: InStack) => ({
+      // The Tabs lens has no group header row, so the row names its group: the name, then a square in its colour (a round dot is news).
+      // Rows of one group that follow each other say it once, on the first. In a narrow sidebar the title matters more, so the name
+      // steps aside (the square stays, and the row still says "in <group>" to a screen reader).
+      meta: r.color ? <>{r.stack && !narrow && over?.stack !== r.stack && <span class="th-gname" aria-hidden="true">{r.stack}</span>}<span class="th-dot sq" aria-hidden="true" style={{ "--c": r.color }} /></> : undefined,
       metaLabel: r.stack ? `in ${r.stack}` : undefined,
     });
-    const dot = (r: { entry: SbEntry; color: string | null; stack: string | null }) => {
-      const level = gravity && r.entry.kind === "tab" ? weightLevel(weightOf(r.entry, t)) : 0;
-      const up = !!lifted?.has(keyOf(r.entry));
-      if (!level && !up) return stackDot(r);
-      const base = stackDot(r);
+    const dot = (r: InStack & { entry: SbEntry }, over?: InStack) => {
+      const base = stackDot(r, over);
+      if (!lifted?.has(keyOf(r.entry))) return base;
       return {
-        meta: <>{up && <FloatCue />}{level > 0 && <WeightCue level={level as 1 | 2 | 3} />}{base.meta}</>,
-        metaLabel: [up ? "floated back up" : "", base.metaLabel, level ? `${WEIGHT_WORD[level]} weight` : ""].filter(Boolean).join(", "),
+        meta: <><FloatCue />{base.meta}</>,
+        metaLabel: ["moved back up", base.metaLabel].filter(Boolean).join(", "),
       };
     };
     // Filter by typing (TAB-14, state/tabFilter.ts): Browser search leads with exact titles. Ties keep their order (recency, or weight
@@ -889,18 +912,18 @@ export function ThreadList({ onMenu, tabScope, search }: {
     const tools = m.rows.length + earlierN + m.sunk.length >= tabTools.from || !!tabQuery || tabsSort.value !== "recent";
     return (
       <>
-        {(search ? search.open : tools) && <div class="sb-filter">
+        {(search ? search.open : tools) && <div class="sb-filter" data-own-escape="">
           <Field type="search" icon="search" ariaLabel={fieldLabel} placeholder={fieldLabel} value={tabQuery} onInput={setTabQuery} onEnter={search ? undefined : openFirst}
-            trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={11} stroke={1.7} /></button> : undefined} />
+            trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={12} /></button> : undefined} />
         </div>}
         {/* The count, and "No tabs match": one polite live region that is always there (empty and unseen with no query), so a
             screen reader hears each new count without the list being read again. */}
         <div class={q ? "sb-sechead sb-filter-n" : "sr-only sb-filter-n"} role="status" aria-live="polite" aria-atomic="true">{line}</div>
         {gravity && tools && <div class="sb-filter"><SortControl /></div>}
-        {gravity && <span class="sr-only" role="status">{floatedTitles.length ? `${floatedTitles.join(", ")} floated back up` : ""}</span>}
+        {gravity && <span class="sr-only" role="status">{floatedTitles.length ? `${floatedTitles.join(", ")} moved back up` : ""}</span>}
         {!q && shownOffer && <RelatedSunk offer={shownOffer} onBrought={focusBrought} onNotNow={focusFront} />}
         {!q && sank && <GravitySank notice={sank} all={sunkNow} now={t} onBrought={focusBrought} onShown={focusSunk} onLeft={focusFront} />}
-        {f.hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
+        {f.hits.map((r, i) => rowOf(r.entry, "thread:tabs", dot(r, f.hits[i - 1])))}
         {f.earlierHits.map((r) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r) }))}
         {f.sunkHits.map((r) => sunkRow(r.entry, "thread:tabs"))}
         {closedHits.map((e) => <ClosedRow key={keyOf(e)} e={e} />)}
@@ -911,10 +934,10 @@ export function ThreadList({ onMenu, tabScope, search }: {
                 aria-label={`${m.earlier?.label ?? "Earlier today"}, ${[earlierRows.length ? `${earlierRows.length} ${earlierRows.length === 1 ? "item" : "items"}` : "", closed.length ? `${closed.length} closed` : ""].filter(Boolean).join(", ")}`}>
                 <span class="sb-fstack">{[...earlierRows.map((r) => r.entry), ...closed].slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
                 <span class="t" style={{ color: "var(--sb-label2)" }}>{m.earlier?.label ?? "Earlier today"}</span>
-                <span class="sb-right"><span class="sb-meta num">{earlierN}</span></span>
+                <span class="sb-right"><RollingTally class="sb-meta num" value={earlierN} /></span>
               </button>
             </div>
-            {earlierOpen && earlierRows.map((r) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r) }))}
+            {earlierOpen && earlierRows.map((r, i) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r, earlierRows[i - 1]) }))}
             {earlierOpen && <ClosedToday list={closed} />}
           </>
         )}
@@ -931,6 +954,13 @@ export function ThreadList({ onMenu, tabScope, search }: {
   return (
     <div class="th-list" ref={root} data-lens={lens} data-kin={shownKey ? "" : undefined} style={{ "--th-accent": accentVar(v.appId) }}>
       {away && <KinThread entry={away} list={kinThread} more={kinMore} all={kinAll} here={here} />}
+      {!tabQuery.trim() && fresh.length > 0 && (
+        <>
+          {freshTitle && <div class="sb-sechead">{freshTitle}</div>}
+          {fresh.map((e) => rowOf(e, "thread:fresh"))}
+          <div class="sb-sechead">Tabs</div>
+        </>
+      )}
       {body}
     </div>
   );

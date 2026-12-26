@@ -5,11 +5,13 @@ import type { SidebarEntry } from "@mini/sdk";
 import { bare, dayString, dueInfo } from "./core";
 import type { Ctx, MyTask } from "./core";
 import type { BoardApi } from "./portal";
+import { openRowTask, publishMine } from "./openTasks";
+import type { PressAnswer } from "./openTasks";
 
 /** Noon of a `YYYY-MM-DD` day in local time, in ms: what the Day layout places the entry at. */
 export function dueTime(due: string): number {
   const [y, m, d] = due.split("-").map(Number);
-  return new Date(y!, m! - 1, d!, 12).getTime();
+  return new Date(y, m - 1, d, 12).getTime();
 }
 
 /** The entries for the tasks that are mine, open, and in this workspace (so picking one can open it here). */
@@ -32,6 +34,8 @@ export function sidebarEntries(tasks: MyTask[], workspaceId: string, today: stri
     });
 }
 
+const thisView = (): string | undefined => { try { return mini.view.instance; } catch { return undefined; } };
+
 let off = false; // the host does not provide `shell.sidebar` (yet) or it was not granted: stop asking
 let last = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -45,7 +49,8 @@ export function publishSidebar(tasks: MyTask[], ctx: Ctx): Promise<void> {
   const entries = sidebarEntries(tasks, bare(ctx.workspace), dayString(new Date()));
   const key = JSON.stringify(entries);
   if (key === lastKey) return Promise.resolve();
-  return mini.sidebar.set(entries).then(
+  // Not `sidebar.set`: the rows of open tasks and what each view says it shows stay as they are.
+  return publishMine(mini.sidebar, thisView(), entries).then(
     () => { lastKey = key; },
     (e: { code?: string }) => { if (e?.code === "capability_not_declared" || e?.code === "capability_not_granted" || e?.code === "not_supported" || e?.code === "not_found") off = true; },
   );
@@ -68,10 +73,39 @@ export function syncSidebar(api: BoardApi, ctx: Ctx, force = false): Promise<voi
   return new Promise((resolve) => { timer = setTimeout(() => void run().then(resolve), wait); });
 }
 
-/** Answers `sidebar.activate`: calls `open` with the task id; an explicit refusal is not reported as opened. */
-export function onSidebarActivate(open: (taskId: string) => boolean | undefined): () => void {
+/**
+ * Answers `sidebar.activate` for my tasks' rows: calls `open` with the task id; an explicit refusal is not reported as opened, and
+ * `{another}` asks Mini for a second view. Rows of other open tasks (`open:`) are openTasks.ts's.
+ */
+export function onSidebarActivate(open: (taskId: string) => boolean | undefined | PressAnswer | Promise<PressAnswer>): () => void {
   try {
-    return mini.sidebar.on("activate", ({ id }) => ({ opened: open(id) !== false }));
+    return mini.sidebar.on("activate", ({ id }) => {
+      if (openRowTask(id) !== null) return undefined;
+      const r = open(id); // an answer that waits for the portal is a promise
+      return typeof r === "object" ? r : { opened: r !== false };
+    });
+  } catch {
+    return () => {};
+  }
+}
+
+/** The same for a view that shows no task itself (My tasks): pressing an `open:` row calls `open`, closing one takes it away. */
+export function onOpenRow(open: (taskId: string) => void): () => void {
+  try {
+    const offs = [
+      mini.sidebar.on("activate", ({ id }) => {
+        const task = openRowTask(id);
+        if (task === null) return undefined;
+        open(task);
+        return { opened: true };
+      }),
+      mini.sidebar.on("close", async ({ id }) => {
+        if (openRowTask(id) === null) return undefined;
+        await mini.sidebar.remove([id]);
+        return { closed: true };
+      }),
+    ];
+    return () => { for (const off of offs) off(); };
   } catch {
     return () => {};
   }

@@ -314,3 +314,17 @@ fn wave8_relay_assets_pre_gzip_etag_and_immutable_cache() {
     assert_eq!(res_304.status(), StatusCode::NOT_MODIFIED);
     println!("[WAVE8 GUARD portal/RelayAssets 1000x pre-gzipped hit] avg={avg_us:.2}us raw={}B gz={}B 304=ok", asset.bytes.len(), gz.len());
 }
+
+#[test]
+fn the_page_policy_names_only_a_plain_portal_address() {
+    let policy = |host: &str| {
+        let mut h = HeaderMap::new();
+        h.insert(header::HOST, host.parse().unwrap());
+        page_policy(&h)
+    };
+    assert!(policy("portal.example.com:8443").ends_with("connect-src 'self' http://portal.example.com:8443"));
+    for odd in ["a.example; script-src *", "a.example b.example", "[::1]:80", "*"] {
+        assert_eq!(policy(odd), page_policy(&HeaderMap::new()), "{odd}");
+    }
+    assert!(page_policy(&HeaderMap::new()).ends_with("connect-src 'self'"));
+}

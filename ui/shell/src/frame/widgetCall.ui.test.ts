@@ -115,7 +115,7 @@ describe("holding Option over a widget's buttons", () => {
     click(btn("app.done.v1"), false);
     await flush();
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0]![0]).toMatchObject({ id: "app.done.v1", input: { id: "task-4471" } });
+    expect(run.mock.calls[0][0]).toMatchObject({ id: "app.done.v1", input: { id: "task-4471" } });
   });
 
   it("copies the focused button's line with Option+C", async () => {

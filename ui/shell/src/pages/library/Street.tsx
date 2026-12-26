@@ -2,9 +2,10 @@
 // sits at eye level with a plaque on each shop; makers have their own lanes; a boarded-up shop says why it is closed. Press a shop,
 // or walk to it with the arrow keys and press Enter, to walk up to its door: who made it, what it can touch, and Add. Esc steps back.
 //
-// Add is the Library's own Get: it opens the usual install review, where nothing is allowed until the person accepts. Nothing here
+// Install is the Library's own Install: it opens the usual install review, where nothing is allowed until the person accepts. Nothing here
 // approves, requests or installs anything, and nothing is sent anywhere. The illustration is CSS shapes over the kit's tokens.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useSettleSm } from "../common/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Button, Pill } from "@mini/kit";
 import { AppIcon } from "../common/ui";
@@ -14,7 +15,7 @@ import { buildStreet, step, type Shop } from "./streetModel";
 export interface StreetProps {
   entries: RichEntry[];
   tree: ContextsTree | undefined;
-  /** The Library's Get: opens the install review. */
+  /** The Library's Install: opens the install review. */
   onGet: (e: RichEntry) => void;
   /** The Library's Update: opens the update review. */
   onUpdate: (e: RichEntry) => void;
@@ -29,10 +30,10 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
   const [door, setDoor] = useState<string | undefined>();
   const root = useRef<HTMLDivElement>(null);
   const doorHead = useRef<HTMLHeadingElement>(null);
-  const doorFocus = useRef<{ key: string; from: Element | null }>();
+  const doorSlot = useRef<HTMLElement>(null);
+  useSettleSm(doorSlot, door);
   const index = new Map(street.order.map((s, i) => [s.key, i]));
   const open = door ? street.order.find((s) => s.key === door) : undefined;
-  const openKey = open?.key;
   // Following the same shop across a refresh moves only its tab stop, not actual focus.
   const at = (stop.key === undefined ? undefined : index.get(stop.key)) ?? Math.min(stop.fallback, Math.max(0, street.order.length - 1));
   const atKey = street.order[at]?.key;
@@ -45,29 +46,13 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
   useEffect(() => { if (door && !open) setDoor(undefined); }, [door, open]);
   // If the stop's shop is gone, keep the old positional fallback (clamped), without reclaiming it if that shop returns.
   useEffect(() => { if (atKey !== stop.key) setStop({ key: atKey, fallback: at }); }, [at, atKey, stop.key]);
-  // Read the door name only if the activation still owns focus when the heading is ready.
-  useEffect(() => {
-    const pending = doorFocus.current;
-    if (!pending || pending.key !== openKey) return;
-    doorFocus.current = undefined;
-    if (root.current?.ownerDocument.activeElement === pending.from) doorHead.current?.focus();
-  }, [openKey]);
+  // Walking up to a door moves focus into it, so its name is read and its buttons are next.
+  useEffect(() => { if (open) doorHead.current?.focus(); }, [open?.key]);
 
-  const enter = (s: Shop) => {
-    setStop({ key: s.key, fallback: index.get(s.key) ?? 0 });
-    // Re-entering the same shop does not change the key that triggers the focus effect.
-    if (door === s.key) {
-      doorFocus.current = undefined;
-      doorHead.current?.focus();
-    } else {
-      doorFocus.current = { key: s.key, from: root.current?.ownerDocument.activeElement ?? null };
-      setDoor(s.key);
-    }
-  };
+  const enter = (s: Shop) => { setStop({ key: s.key, fallback: index.get(s.key) ?? 0 }); setDoor(s.key); };
   const back = () => {
     if (!open) return;
     const i = index.get(open.key) ?? 0;
-    doorFocus.current = undefined;
     setDoor(undefined);
     queueMicrotask(() => walkTo(i));
   };
@@ -90,7 +75,7 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
           onClick={() => enter(s)} onKeyDown={(ev) => onShopKey(ev, s)}>
           <span class="st-aw" aria-hidden="true" />
           <span class="st-front">
-            <span class="st-icon" aria-hidden="true"><AppIcon icon={s.entry.icon} appId={s.installed ? s.entry.packageId : undefined} name={s.name} category={s.entry.category} size={28} /></span>
+            <span class="st-icon" aria-hidden="true"><AppIcon icon={s.entry.icon} appId={s.installed ? s.entry.packageId : undefined} packId={s.entry.packageId} name={s.name} category={s.entry.category} size={28} /></span>
             <span class="st-name">{s.name}</span>
             <span class="st-maker muted">{s.state === "boarded" ? "Boarded up" : s.maker}</span>
             {s.plaque && <span class="st-plaque">{s.plaque}</span>}
@@ -123,7 +108,7 @@ export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettin
           </div>
         )}
       </section>
-      <section id="st-door" class="st-door-slot" aria-label={open ? `${open.name}, at the door` : "A shop's door"}>
+      <section ref={doorSlot} id="st-door" class="st-door-slot" aria-label={open ? `${open.name}, at the door` : "A shop's door"}>
         {open ? <Door shop={open} headRef={doorHead} onBack={back} onGet={onGet} onUpdate={onUpdate} onDetails={onDetails} onSettings={onSettings} />
           : <p class="st-hint muted">Walk up to a shop: press it, or move with the arrow keys and press Enter. Its door shows who made it and what it can touch.</p>}
       </section>
@@ -139,7 +124,7 @@ function Door({ shop: s, headRef, onBack, onGet, onUpdate, onDetails, onSettings
   return (
     <div class="st-door" data-state={s.state} style={{ "--h": appHue(e.packageId) }}>
       <div class="st-door-head">
-        <AppIcon icon={e.icon} appId={s.installed ? e.packageId : undefined} name={s.name} category={e.category} size={40} />
+        <AppIcon icon={e.icon} appId={s.installed ? e.packageId : undefined} packId={e.packageId} name={s.name} category={e.category} size={40} />
         <div class="st-door-who">
           <h3 class="st-door-name" ref={headRef} tabIndex={-1}>{s.name} <span class="muted st-door-by">by {s.maker}</span></h3>
           <span class="muted st-door-where">{s.where}</span>
@@ -155,14 +140,14 @@ function Door({ shop: s, headRef, onBack, onGet, onUpdate, onDetails, onSettings
           : <ul class="st-touch">{s.touch.map((t) => <li key={t.title}><b>{t.title}</b> <span class="muted">{t.sentence}</span>{t.sensitive && <> <Pill kind="warn">Sensitive</Pill></>}</li>)}</ul>}
       </div>
       <div class="st-door-acts">
-        {s.canAdd && <Button kind="primary" label={`Add ${s.name}`} onClick={() => onGet(e)}>Add…</Button>}
+        {s.canAdd && <Button kind="primary" label={`Install ${s.name}`} onClick={() => onGet(e)}>Install…</Button>}
         {s.update && <Button kind="primary" label={`Update ${s.name}`} onClick={() => onUpdate(e)}>Update…</Button>}
-        {s.installed && <Button onClick={() => onSettings(e.packageId)}>Settings</Button>}
-        <Button onClick={() => onDetails(e)}>More about it</Button>
+        {s.installed && <Button label={`Settings of ${s.name}`} onClick={() => onSettings(e.packageId)}>Settings</Button>}
+        <Button label={`More about it: ${s.name}`} onClick={() => onDetails(e)}>More about it</Button>
         <span class="st-gap" />
         <Button kind="ghost" onClick={onBack}>Back to the street</Button>
       </div>
-      {s.canAdd && <p class="muted st-door-small">Add opens the usual install review: you choose who it is for and what it may reach, and nothing is allowed until you accept.</p>}
+      {s.canAdd && <p class="muted st-door-small">Install opens the usual install review: you choose who it is for and what it may reach, and nothing is allowed until you accept.</p>}
     </div>
   );
 }

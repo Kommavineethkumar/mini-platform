@@ -1,0 +1,72 @@
+{
+  "dev": [
+    {
+      "id": "d1",
+      "ask": "habit tracker"
+    },
+    {
+      "id": "d2",
+      "ask": "a pomodoro timer"
+    },
+    {
+      "id": "d3",
+      "ask": "expense splitter for a trip"
+    },
+    {
+      "id": "d4",
+      "ask": "recipe box"
+    },
+    {
+      "id": "d5",
+      "ask": "kanban board for my tasks"
+    },
+    {
+      "id": "d6",
+      "ask": "a quiz game about world capitals"
+    },
+    {
+      "id": "d7",
+      "ask": "markdown notes"
+    },
+    {
+      "id": "d8",
+      "ask": "workout log with progress chart"
+    }
+  ],
+  "holdout": [
+    {
+      "id": "h1",
+      "ask": "plant watering reminders"
+    },
+    {
+      "id": "h2",
+      "ask": "invoice maker"
+    },
+    {
+      "id": "h3",
+      "ask": "a memory card game"
+    },
+    {
+      "id": "h4",
+      "ask": "reading list with ratings"
+    }
+  ],
+  "advanced": [
+    {
+      "id": "a1",
+      "ask": "personal finance dashboard with budgets, categories and monthly charts"
+    },
+    {
+      "id": "a2",
+      "ask": "project planner with a timeline, tasks and team workload"
+    },
+    {
+      "id": "a3",
+      "ask": "a drawing app with layers and undo"
+    },
+    {
+      "id": "a4",
+      "ask": "CRM for a small shop: customers, orders and follow-ups"
+    }
+  ]
+}

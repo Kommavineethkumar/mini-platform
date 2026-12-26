@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { CapabilityMap, type CapabilityMapProps } from "../common/CapabilityMap";
 import { TOUCH_AREAS, grantsToRevoke, heldLines, tileStatus, touchAreas, type TouchLine } from "../common/touchMap";
+import { hereWords } from "../common/hereWords";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -72,10 +73,10 @@ describe("CapabilityMap", () => {
 
   it("is a list of areas, and every tile reads as a sentence", () => {
     mount({ lines: LINES });
-    const groups = [...root.querySelectorAll('[role="group"]')];
+    const groups = [...root.querySelectorAll('.cmap-area[role="group"]')];
     expect(groups.map((g) => document.getElementById(g.getAttribute("aria-labelledby")!)?.textContent)).toEqual(TOUCH_AREAS.map((a) => a.name));
     expect(root.querySelectorAll('ul.cmap-tiles[role="list"] > li').length).toBe(TOUCH_AREAS.reduce((n, a) => n + a.tiles.length, 0));
-    expect(tile("host.pty").textContent).toBe("TerminalOpen terminal sessions on this Mac. Sensitive. Why: Run your build.");
+    expect(tile("host.pty").textContent).toBe(hereWords("TerminalOpen terminal sessions on this computer. Sensitive. Why: Run your build."));
     expect(tile("net.fetch").textContent).toContain("Send and receive data with api.example.com");
     expect(tile("host.process").textContent).toBe("Run programs: Out of reach.");
     expect(root.querySelector(".cmap-title")?.textContent).toBe("What it can touch");
@@ -86,8 +87,8 @@ describe("CapabilityMap", () => {
     mount({ lines: LINES });
     const stops = [...root.querySelectorAll<HTMLElement>("[data-grid-focus]")].filter((e) => e.tabIndex === 0);
     expect(stops).toHaveLength(1);
-    stops[0]!.focus();
-    act(() => { stops[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    stops[0].focus();
+    act(() => { stops[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
     expect(document.activeElement).toBe(tile("host.git"));
     expect(tile("host.git").tabIndex).toBe(0);
     expect(tile("host.fs").tabIndex).toBe(-1);
@@ -141,6 +142,32 @@ describe("an installed app's map", () => {
     expect(tile("storage.kv").getAttribute("data-state")).toBe("lit");
     expect(tile("storage.kv").tagName).toBe("DIV");
     expect(tile("host.pty").tagName).toBe("BUTTON");
+    expect(tile("storage.kv").textContent).not.toContain("Press to revoke.");
+    expect(tile("host.pty").textContent).toContain("Press to revoke.");
+    expect(root.querySelector(".cmap-foot")?.textContent).toContain("Press a lit area that isn’t marked Automatic to revoke it.");
+    expect(onRevoke).not.toHaveBeenCalled();
+  });
+  it("explains why an automatic-only installed map has nothing to revoke here", () => {
+    const onRevoke = vi.fn();
+    const lines = heldLines([{ id: "storage.kv" }, { id: "shell.sidebar" }], []);
+    mount({ lines, onRevoke });
+    for (const id of ["storage.kv", "shell.sidebar"]) {
+      const area = tile(id);
+      expect(area.tagName).toBe("DIV");
+      expect(area.querySelector(".sr-only")?.textContent).toContain("It can’t be revoked here.");
+      expect(area.textContent).not.toContain("Press to revoke.");
+    }
+    expect(root.querySelector(".cmap-foot")?.textContent).toContain("The lit areas are automatic and can’t be revoked here.");
+    expect(onRevoke).not.toHaveBeenCalled();
+  });
+  it("keeps automatic areas inspectable on the across-apps map", () => {
+    const onPick = vi.fn();
+    mount({ lines: [{ id: "storage.kv", on: true, autoGranted: true }], onPick, holders: { "storage.kv": ["Notes"] } });
+    const area = tile("storage.kv");
+    expect(area.tagName).toBe("BUTTON");
+    expect(area.textContent).toContain("Press to see which apps can reach it.");
+    expect(area.textContent).not.toContain("It can’t be revoked here.");
+    expect(onPick).not.toHaveBeenCalled();
   });
   it("revokes every held grant for the capability and leaves denials", () => {
     expect(grantsToRevoke(grants as never, "host.pty").map((g: { id: string }) => g.id)).toEqual(["g1", "g2"]);

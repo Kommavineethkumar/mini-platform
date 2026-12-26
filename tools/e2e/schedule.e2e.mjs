@@ -17,13 +17,13 @@ try {
 
   /** Open the dialog's "More options" fold (Repeat, People, Join link, Live in Mini, Notes) when it is closed. */
   async function openMore() {
-    const head = dialog.locator(".mini-disc-head");
+    const head = dialog.getByRole("button", { name: /^More options/ });
     if (await head.getAttribute("aria-expanded") === "false") await head.click();
   }
   /** Fill the open dialog. Only the fields given are touched. */
   async function fill({ title, kind, date, starts, ends, people, link, notes }) {
     if (title !== undefined) await dialog.getByLabel("Title").fill(title);
-    if (kind) await dialog.getByRole("tab", { name: kind }).click();
+    if (kind) await dialog.getByRole("radiogroup", { name: "Kind" }).getByRole("radio", { name: kind }).click();
     if (date) await dialog.getByLabel("Date").fill(date);
     if (starts) await dialog.getByLabel("Starts").fill(starts);
     if (ends) await dialog.getByLabel("Ends").fill(ends);
@@ -176,6 +176,35 @@ try {
     await dialog.getByRole("button", { name: "Delete" }).last().click();
     await dialog.waitFor({ state: "detached" });
     await frame.waitForFunction(() => !document.querySelector('.ev-body[aria-label^="Offsite ideas,"]'));
+  });
+
+  /** Send the Add action the way Chat does and wait for its answer. */
+  let askN = 0;
+  async function ask(args) {
+    const id = `ask${++askN}`;
+    await page.evaluate(([i, a]) => window.__shell.send({ type: "command", name: "schedule.event.create.v1", id: i, args: a }), [id, args]);
+    const reply = await page.waitForFunction((i) => window.__shell.messages.find((m) => m.type === "commandResult" && m.re === i), id);
+    return (await reply.jsonValue()).output;
+  }
+
+  await check("an Add action from Chat puts an Only me event on the week", async () => {
+    const out = await ask({ title: "Chat lunch", date: day(1), time: "12:00", minutes: 5 });
+    assert.equal(out?.created, true);
+    assert.equal(out?.where, "Only me");
+    await event("Chat lunch").first().waitFor();
+  });
+
+  await check("the same Add twice shows one event", async () => {
+    const out = await ask({ title: "Chat lunch", date: day(1), time: "12:00", minutes: 5 });
+    assert.equal(out?.created, false);
+    assert.equal(await event("Chat lunch").count(), 1);
+  });
+
+  await check("a bad time is refused and nothing appears", async () => {
+    const out = await ask({ title: "Chat never", date: day(1), time: "25:99" });
+    assert.equal(out?.created, false);
+    assert.ok(typeof out?.message === "string" && out.message.length > 0);
+    assert.equal(await event("Chat never").count(), 0);
   });
 
   await page.close();

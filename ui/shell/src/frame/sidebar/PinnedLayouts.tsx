@@ -3,8 +3,8 @@
 // each row's glyph, name and hint, a ⋯ / right-click menu. Rail: icon buttons with the glyph. From the launcher strip, applying
 // one attaches the stage first.
 import { signal } from "@preact/signals";
-import { useRef, useState } from "preact/hooks";
-import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Icon, MenuItem, MenuSep, Popover, useListMotion } from "@mini/kit";
 import { openOnStage } from "../../state/stageMode";
 import { applySavedLayout, deleteSavedLayoutUndoable, layoutHint, pinnedLayouts, togglePinLayout, updateSavedLayout, isLayoutActive, type SavedLayout } from "../../state/savedLayouts";
 import { RenameField, SavedGlyph } from "../LayoutPicker";
@@ -15,7 +15,7 @@ type At = { s: SavedLayout; x: number; y: number } | null;
 const OPEN_KEY = "mini.sidebar.layoutsOpen";
 const readOpen = (): boolean => { try { return sessionStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } };
 export const layoutsOpen = signal(readOpen());
-function setLayoutsOpen(open: boolean) {
+export function setLayoutsOpen(open: boolean) {
   layoutsOpen.value = open;
   try { sessionStorage.setItem(OPEN_KEY, open ? "1" : "0"); } catch { /* private mode */ }
 }
@@ -41,11 +41,27 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
   // cancels); leaving it puts focus back on that row's ⋯ button. The rail has no room for a field, so its menu has no Rename.
   const [renaming, setRenaming] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const renameFocus = useRef<{ id: string; list: HTMLUListElement; from: Element }>();
   const endRename = (id: string) => () => {
+    const list = listRef.current;
+    const doc = list?.ownerDocument;
+    const from = doc?.activeElement;
+    renameFocus.current = list && from && doc?.hasFocus() && from.closest(".sb-lay-rename")?.parentElement === list
+      ? { id, list, from } : undefined;
     setRenaming(null);
-    setTimeout(() => [...(listRef.current?.querySelectorAll<HTMLElement>("[data-more]") ?? [])].find((b) => b.dataset.more === id)?.focus({ preventScroll: true }), 0);
   };
+  useLayoutEffect(() => {
+    if (renaming !== null) return;
+    const restore = renameFocus.current;
+    renameFocus.current = undefined;
+    if (!restore || listRef.current !== restore.list || restore.from.isConnected) return;
+    const doc = restore.list.ownerDocument;
+    // Only fill the gap left by this field; a newer keyboard destination already owns focus.
+    if (!doc.hasFocus() || (doc.activeElement !== doc.body && doc.activeElement !== restore.from)) return;
+    [...restore.list.querySelectorAll<HTMLButtonElement>("[data-more]")].find((button) => button.dataset.more === restore.id)?.focus({ preventScroll: true });
+  }, [renaming]);
   const list = pinnedLayouts.value;
+  useListMotion(listRef, list.map((s) => s.id), { selector: ":scope > li" });
   if (!list.length) return null;
   const active = list.find(isLayoutActive)?.id ?? null;
   const apply = (s: SavedLayout) => openOnStage(() => applySavedLayout(s.id));
@@ -73,7 +89,7 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
     <div class="sb-lays" role="group" aria-label="Pinned layouts">
       <button type="button" class="sb-sechead" aria-expanded={open} onClick={() => setLayoutsOpen(!open)}>
         <span class="grow">Layouts · {list.length}</span>
-        <Icon name="right" size={9} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+        <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
       </button>
       {open && <ul ref={listRef} class="sb-lays-list">
         {list.map((s) => renaming === s.id ? (
@@ -86,8 +102,8 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
               <span class="t">{s.name}</span>
               <span class="sb-meta">{layoutHint(s).split(" · ")[0]}</span>
             </button>
-            <button type="button" class="sb-x sb-lay-more" data-more={s.id} aria-label={`More for ${s.name}`} aria-haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ s, x: r.left, y: r.bottom + 4 }); }}>
-              <Icon name="more" size={13} />
+            <button type="button" class="sb-x sb-lay-more" data-more={s.id} aria-label={`More for ${s.name}`} title={`More for ${s.name}`} aria-haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ s, x: r.left, y: r.bottom + 4 }); }}>
+              <Icon name="more" size={14} />
             </button>
           </li>
         ))}

@@ -6,7 +6,7 @@ import { CommandMenu } from "../src/CommandMenu";
 // filtering (commands.ts, boardCommands.ts), the slide deck (slides.ts), links (links.ts) and fitting (fit.ts).
 import { describe, expect, it, vi } from "vitest";
 import { boardCommands, frameCommands, registerAll, type BoardActions } from "../src/boardCommands";
-import { createRegistry, fuzzyScore, menuRows, needsEditableSelection, needsSelection, pushRecent, readRecents, RECENT_MAX, type Command, type CommandContext } from "../src/commands";
+import { aboutSelection, createRegistry, fuzzyScore, menuRows, needsEditableSelection, needsSelection, pushRecent, readRecents, RECENT_MAX, type Command, type CommandContext } from "../src/commands";
 import { boundsOfAll, fitViewport, worldBounds } from "../src/fit";
 import { decodeLink, encodeLink, linkIsHere, linkOfParams, linkParams, linkTooMany, LINK_MAX_TARGETS, placeOf, planLink, resolveLink } from "../src/links";
 import { buildTree, transact, validShape, type Doc, type BoxShape, type Shape, type ShapeId } from "../src/model";
@@ -67,6 +67,22 @@ describe("recents", () => {
   it("leaves out a recent command that does not apply now", () => {
     const rows = menuRows([cmd("a", "Alpha"), cmd("b", "Beta")], "", ["gone", "b"]);
     expect(rows.map((r) => r.command.id)).toEqual(["b", "a"]);
+  });
+
+  it("with something selected, puts what can be done with it before the rest, under the ones used last", () => {
+    const r = createRegistry();
+    r.register(cmd("layout", "Start from a layout…"));
+    r.register(cmd("copy", "Copy selection", { enabled: needsSelection }));
+    r.register(cmd("fit", "Zoom to fit"));
+    r.register(cmd("lock", "Lock selection", { enabled: needsEditableSelection }));
+    const picked = ctxOf({ selection: [id("a")] }), about = aboutSelection(r, picked);
+    expect([...about]).toEqual(["copy", "lock"]);
+    expect(menuRows(r.available(picked), "", ["fit"], about).map((x) => [x.command.id, !!x.starts])).toEqual([["fit", false], ["copy", true], ["lock", false], ["layout", true]]);
+    // Nothing selected: as registered, with no parts to tell apart.
+    expect(aboutSelection(r, ctxOf()).size).toBe(0);
+    expect(menuRows(r.available(ctxOf()), "", [], aboutSelection(r, ctxOf())).map((x) => [x.command.id, !!x.starts])).toEqual([["layout", false], ["fit", false]]);
+    // Typing finds the best match, whatever it is about.
+    expect(menuRows(r.available(picked), "layout", [], about)[0]?.command.id).toBe("layout");
   });
 });
 

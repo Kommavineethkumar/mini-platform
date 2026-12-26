@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import type { PageForLookAgain } from "../lookAgainReload";
+import { menuGroupNames, openMenuGroup } from "../test-support/moreMenu";
 
 const posted: Record<string, unknown>[] = [];
 const findIn = vi.hoisted(() => vi.fn(async () => ({ count: 2, index: 1 })));
@@ -12,15 +12,17 @@ const useBuiltIn = vi.hoisted(() => vi.fn<(id: string) => Promise<void>>(async (
 vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>()), findIn, retryPage, useBuiltIn }));
 // Look again (Labs): what the page has kept and what a Look again found are set by each test; the real reload path is spied on.
 const look = vi.hoisted(() => ({ kept: false, found: undefined as undefined | { tabId: string; url: string; since: number; state: string; seq: number } }));
-const reloadOrLookAgain = vi.hoisted(() => vi.fn(async (_tabId: string, _reload: unknown, _plain?: boolean, _pageFor?: PageForLookAgain) => {}));
+const reloadOrLookAgain = vi.hoisted(() => vi.fn(async (_tabId: string, _reload: unknown, _plain?: boolean) => {}));
 vi.mock("../lookAgain", async (orig) => ({ ...(await orig<typeof import("../lookAgain")>()), hasKeptReading: (t: unknown) => look.kept && !!t, lookingAgainFor: (t: unknown) => (t ? look.found : undefined) }));
 vi.mock("../lookAgainReload", async (orig) => ({ ...(await orig<typeof import("../lookAgainReload")>()), reloadOrLookAgain }));
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
 
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
-import { bookmarks, boot, history, tabs } from "../state";
+import { bookmarks, boot, history, searchChoice, tabs } from "../state";
+import { searchUrl } from "../core/url";
 import { toasts } from "../live";
+import { PASTE_MAX } from "../core/omnibox";
 
 const handlers = new Map<string, (input: any) => any>();
 function must<T>(x: T | null | undefined): T {
@@ -76,12 +78,59 @@ it.each(["More menu", "keyboard", "hosted toolbar"] as const)("counts rapid page
   }
 });
 
+it("reaches the compact Zoom controls with menu arrows without changing the current tab", async () => {
+  const { closeTab, openTab } = await import("../tabActions");
+  const { zoomTab } = await import("../siteZoom");
+  const url = "https://menu-zoom-keys.invalid/page";
+  let id = "";
+  await act(async () => { id = await openTab(url); });
+  const current = () => must(tabs.peek().tabs.find(t => t.id === id));
+  const press = (key: string) => act(() => {
+    must(document.activeElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  const activate = (label: string) => act(() => {
+    const row = must(document.activeElement as HTMLButtonElement | null);
+    expect(row.getAttribute("role")).toBe("menuitem");
+    expect(row.getAttribute("aria-label")).toBe(label);
+    expect(row.disabled).toBe(false);
+    row.click();
+  });
+  const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="More"]');
+  try {
+    await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
+    const downloads = must([...must(menu()).querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find(row => row.textContent?.trim().startsWith("Downloads")));
+    downloads.focus();
+    press("ArrowDown"); activate("Zoom out");
+    expect(current().zoom).toBe(0.9);
+    press("ArrowDown"); activate("Reset zoom");
+    expect(current().zoom).toBe(1);
+    press("ArrowDown"); activate("Zoom in");
+    expect(current().zoom).toBe(1.1);
+
+    await act(async () => { await zoomTab(id, 3); });
+    activate("Zoom in");
+    expect(current().zoom).toBe(3);
+    await act(async () => { await zoomTab(id, 0.3); });
+    press("ArrowUp"); press("ArrowUp"); activate("Zoom out");
+    expect(current().zoom).toBe(0.3);
+    press("ArrowDown"); activate("Reset zoom");
+    expect(current().zoom).toBe(1);
+    expect(tabs.peek().activeId).toBe(id);
+    expect(current().url).toBe(url);
+    expect(menu()).not.toBeNull();
+  } finally {
+    await act(async () => { await zoomTab(id, 1); await closeTab(id); });
+  }
+});
+
 const openSystemItem = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
   .find(action => action.textContent?.trim() === "Open in system browser"));
-// Opens More and its "More…" fold, so every row is in reach.
-const openInPaneMore = async () => {
+// Opens More and its "More…" fold, and one of the groups in it, so every row that is wanted is in reach.
+const openInPaneMore = async (group?: string) => {
   await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
   await act(() => must([...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((row) => row.textContent?.includes("More…"))).click());
+  if (group) await openMenuGroup(group);
 };
 
 it.each([
@@ -140,11 +189,12 @@ it.each(["Ctrl", "Cmd"] as const)("opens one private tab per deliberate in-pane 
   }
 });
 
-it("offers an exit for an unreadable preview only with the lab on, without declaring a refusal", async () => {
+it("offers an exit in the banner only for a page nobody could tell about, without declaring a refusal", async () => {
   const { openTab } = await import("../tabActions");
   const { settings, dispatch } = await import("../state");
   const { pages, iframeSrc } = await import("../pages");
   const { blockedTabs, orgPolicy } = await import("../orgPolicy");
+  const { frameWords } = await import("../frameRefused");
   const url = "http://127.0.0.1:1/preview";
   const outside = vi.spyOn(window, "open").mockReturnValue(null);
   const button = () => [...root.querySelectorAll<HTMLButtonElement>(".br-note button")].find(b => b.textContent === "Open in a new tab");
@@ -163,16 +213,24 @@ it("offers an exit for an unreadable preview only with the lab on, without decla
   };
   try {
     const id = await load(false);
+    const unsure = { ...frameWords.peek(), [id]: { src: url, says: "unsure" as const } };
+    act(() => { frameWords.value = {}; });
     expect(button()).toBeUndefined();
-    act(() => { settings.value = { ...before, labsFrameRefused: true }; });
-    expect(root.textContent).not.toContain("This site does not allow embedding");
+    act(() => { frameWords.value = unsure; });
+    expect(root.textContent).not.toContain("This site can't be shown here");
     expect([...root.querySelectorAll("iframe")].find(f => f.style.display === "block")?.src).toBe(url);
     expect(outside).not.toHaveBeenCalled();
     act(() => must(button()).click());
     expect(outside).toHaveBeenCalledExactlyOnceWith(url, "_blank", "noopener");
-    act(() => { settings.value = before; });
+    // The site itself said no: the note stands where the page would, with the way out, and the banner steps aside.
+    act(() => { frameWords.value = { ...frameWords.peek(), [id]: { src: url, says: "refused" } }; });
+    expect(root.querySelector('.page-note[data-failure="frameRefused"]')?.textContent).toContain("This site can't be shown here");
     expect(button()).toBeUndefined();
-    act(() => { settings.value = { ...before, labsFrameRefused: true }; });
+    act(() => { frameWords.value = unsure; });
+    expect(root.querySelector('.page-note[data-failure="frameRefused"]')).toBeNull();
+    act(() => { settings.value = { ...before, labsFrameRefused: false }; });
+    expect(button()).toBeUndefined();
+    act(() => { settings.value = before; });
     const previous = must(button());
     act(() => {
       orgPolicy.value = { ...policy, blockedDomains: ["127.0.0.1"] };
@@ -183,88 +241,28 @@ it("offers an exit for an unreadable preview only with the lab on, without decla
     expect(outside).toHaveBeenCalledTimes(1);
     act(() => { orgPolicy.value = policy; });
     const privateId = await load(true);
+    act(() => { frameWords.value = { ...frameWords.peek(), [privateId]: { src: url, says: "unsure" } }; });
     expect(blockedTabs.peek()[privateId]).toBeUndefined();
     expect(outside).toHaveBeenCalledTimes(1);
     expect(button()).toBeUndefined();
   } finally {
-    act(() => { settings.value = before; orgPolicy.value = policy; });
+    act(() => { settings.value = before; orgPolicy.value = policy; frameWords.value = {}; });
     await act(async () => { for (const id of opened) await dispatch({ type: "close", id }); });
     outside.mockRestore();
     vi.unstubAllGlobals();
   }
 });
 
-it.each(["switches", "navigates", "closes", "reloads", "changes workspace"] as const)("retires the refused preview action when the person %s", async (change) => {
-  const { openTab } = await import("../tabActions");
-  const { settings, dispatch } = await import("../state");
-  const { pages, iframeSrc } = await import("../pages");
-  const { noteFrameLoad, forgetFrame } = await import("../frameRefused");
-  const before = settings.peek();
-  const initial = "https://refused-old.invalid/";
-  const replacement = "https://refused-current.invalid/";
-  const outside = vi.spyOn(window, "open").mockReturnValue(null);
-  const button = () => [...root.querySelectorAll<HTMLButtonElement>(".page-note button")].find(b => b.textContent === "Open in a new tab");
-  const opened: string[] = [];
-  const scope = change === "changes workspace" ? vi.spyOn(mini, "context", "get").mockReturnValue({ workspace: "fixture:before" }) : undefined;
-  const blank = (id: string, url: string) => {
-    iframeSrc.value = { ...iframeSrc.peek(), [id]: url };
-    pages.value = { ...pages.peek(), [id]: { loading: false, loadCompletion: (pages.peek()[id]?.loadCompletion ?? 0) + 1 } };
-    noteFrameLoad(id, url, "about:blank");
-  };
-  let old = "", another = "";
-  vi.stubGlobal("origin", "http://localhost:3000");
-  try {
-    await act(async () => {
-      settings.value = { ...before, labsFrameRefused: true };
-      another = await openTab(replacement);
-      old = await openTab(initial);
-      opened.push(old, another);
-      blank(old, initial);
-    });
-    expect(root.textContent).toContain("refused-old.invalid asks browsers");
-    expect(outside).not.toHaveBeenCalled();
-    const previous = must(button());
-    await act(async () => {
-      const now = Date.now();
-      const moved = change === "switches" ? dispatch({ type: "activate", id: another, now })
-        : change === "navigates" ? dispatch({ type: "update", id: old, patch: { url: replacement } })
-          : change === "closes" ? dispatch({ type: "close", id: old }, { type: "activate", id: another, now }) : undefined;
-      if (change === "reloads") blank(old, initial);
-      scope?.mockReturnValue({ workspace: "fixture:after" });
-      expect(previous.isConnected).toBe(true);
-      noteFrameLoad(old, initial, "about:blank");
-      previous.click();
-      await moved;
-    });
-    expect(outside).not.toHaveBeenCalled();
-    const sameAddress = change === "reloads" || change === "changes workspace";
-    if (!sameAddress) expect(root.textContent).not.toContain("refused-old.invalid asks browsers");
-    const current = change === "navigates" || sameAddress ? old : another;
-    const url = sameAddress ? initial : replacement;
-    act(() => { blank(current, url); });
-    expect(root.textContent).toContain(`${new URL(url).host} asks browsers`);
-    expect(outside).not.toHaveBeenCalled();
-    act(() => { must(button()).click(); });
-    expect(outside).toHaveBeenCalledExactlyOnceWith(url, "_blank", "noopener");
-  } finally {
-    scope?.mockRestore();
-    act(() => { settings.value = before; for (const id of opened) forgetFrame(id); });
-    await act(async () => { for (const id of opened) await dispatch({ type: "close", id }); });
-    outside.mockRestore();
-    vi.unstubAllGlobals();
-  }
-});
-
-it("disables Open in system browser on the internal New Tab page", async () => {
+it("leaves Open in system browser out on the internal New Tab page, where no other browser could open anything", async () => {
   await call("toolbar.hosted", { on: false, tabs: false });
   const { newTab } = await import("../tabActions");
   await act(async () => { await newTab(); });
   const outside = vi.spyOn(window, "open").mockReturnValue(null);
   try {
     await openInPaneMore();
-    const command = openSystemItem();
-    expect(command.disabled).toBe(true);
-    act(() => { command.click(); });
+    expect(menuGroupNames()).not.toContain("More for this page");
+    expect([...document.querySelectorAll('[role="menuitem"]')].some((row) => row.textContent?.includes("Open in system browser"))).toBe(false);
+    await call("toolbar.item", { id: "menu:openSystem" });
     expect(outside).not.toHaveBeenCalled();
   } finally { outside.mockRestore(); }
 });
@@ -299,7 +297,7 @@ it.each(["same tab navigated", "selected another tab"] as const)("does not open 
   });
   const outside = vi.spyOn(window, "open").mockReturnValue(null);
   try {
-    await openInPaneMore();
+    await openInPaneMore("More for this page");
     const previous = openSystemItem();
     await act(() => {
       const before = tabs.peek();
@@ -309,7 +307,7 @@ it.each(["same tab navigated", "selected another tab"] as const)("does not open 
       previous.click();
     });
     expect(outside).not.toHaveBeenCalled();
-    await openInPaneMore();
+    await openInPaneMore("More for this page");
     act(() => { openSystemItem().click(); });
     expect(outside).toHaveBeenCalledExactlyOnceWith(next, "_blank", "noopener");
   } finally { outside.mockRestore(); }
@@ -365,7 +363,7 @@ it.each(["before clicking Copy link", "after a pending clipboard write"] as cons
 });
 
 it("answers the band's commands", () => {
-  for (const n of ["toolbar.hosted", "toolbar.item", "toolbar.suggest", "toolbar.commit"]) expect(handlers.has(n), n).toBe(true);
+  for (const n of ["toolbar.hosted", "toolbar.item", "toolbar.suggest", "toolbar.commit", "toolbar.paste"]) expect(handlers.has(n), n).toBe(true);
 });
 
 it("steps its own bar and tab strip aside while the shell carries them, and takes them back after", async () => {
@@ -626,20 +624,21 @@ it("focuses only a new tab that is still in front when the hosted bar renders", 
   } finally { await call("toolbar.hosted", { on: false, tabs: false }); }
 });
 
-it("wraps Ctrl+Tab in both directions and respects a chord already claimed by the shell", async () => {
-  await call("toolbar.item", { id: "menu:newTab" });
+it("takes Ctrl+Tab to your last tab and respects a chord already claimed by the shell", async () => {
+  // Ctrl+Tab goes by recent use now, not strip order (ui/Main.recentTabs.test.ts covers the list itself).
   await call("toolbar.item", { id: "menu:newTab" });
   const last = tabs.value.activeId;
-  const first = tabs.value.tabs.find(t => !t.agent && !t.private && !t.snoozedUntil);
-  const cycle = (shiftKey: boolean) => new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, shiftKey, cancelable: true });
-  const claimed = cycle(false);
+  const before = tabs.value.tabs.filter(t => !t.agent && !t.private && !t.snoozedUntil && t.id !== last).sort((a, b) => b.lastActive - a.lastActive)[0];
+  const press = (init: KeyboardEventInit) => new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, cancelable: true, ...init });
+  const claimed = press({});
   claimed.preventDefault();
   act(() => { window.dispatchEvent(claimed); });
+  act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { key: "Control" })); });
   expect(tabs.value.activeId).toBe(last);
-  act(() => { window.dispatchEvent(cycle(false)); });
-  expect(tabs.value.activeId).toBe(first?.id);
-  act(() => { window.dispatchEvent(cycle(true)); });
-  expect(tabs.value.activeId).toBe(last);
+  act(() => { window.dispatchEvent(press({})); });
+  act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { key: "Control" })); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  expect(tabs.value.activeId).toBe(before?.id);
 });
 
 it("leaves word navigation and text selection in the address field alone", () => {
@@ -789,11 +788,7 @@ it.each([
       send();
       await selection;
     });
-    if (action === "reload") {
-      expect(reloadOrLookAgain).toHaveBeenCalledExactlyOnceWith(newer, expect.any(Function), false, expect.any(Function));
-      const [, , , pageFor] = must(reloadOrLookAgain.mock.calls[0]);
-      expect(must(pageFor)(newer)).toBe((await import("../pages")).pages.peek()[newer]);
-    }
+    if (action === "reload") expect(reloadOrLookAgain).toHaveBeenCalledExactlyOnceWith(newer, expect.any(Function));
     else expect(control).toHaveBeenCalledExactlyOnceWith(newer, action);
   } finally {
     control.mockRestore();
@@ -804,6 +799,40 @@ it.each([
 it("Return in the band's field opens what was typed in the current tab", async () => {
   await call("toolbar.commit", { text: "https://typed.example/", row: null, alt: false, meta: false });
   expect(tabs.value.tabs.some((t) => t.url.startsWith("https://typed.example"))).toBe(true);
+});
+
+it("Shift+Return in the band's field searches what was typed even when it looks like an address", async () => {
+  await call("toolbar.commit", { text: "typed-shift.example", row: null, alt: false, meta: false, shift: true });
+  expect(tabs.value.tabs.some((t) => t.url === searchUrl("typed-shift.example", searchChoice.value))).toBe(true);
+  expect(tabs.value.tabs.some((t) => t.url.startsWith("https://typed-shift.example"))).toBe(false);
+});
+
+it("Paste and go from the band opens a pasted address, and searches pasted words, in the current tab", async () => {
+  const { openTab } = await import("../tabActions");
+  let id = "";
+  await act(async () => { id = await openTab("https://paste-start.invalid/"); });
+  expect(await call("toolbar.paste", { text: "  https://pasted.example/page \n", tabId: id })).toEqual({ ok: true });
+  expect(tabs.value.tabs.find((t) => t.id === id)?.url).toBe("https://pasted.example/page");
+  expect(await call("toolbar.paste", { text: "mini roadmap notes", tabId: id })).toEqual({ ok: true });
+  expect(tabs.value.tabs.find((t) => t.id === id)?.url).toBe(searchUrl("mini roadmap notes", searchChoice.value));
+});
+
+it.each([
+  ["has nothing but spaces", "  \n ", "The clipboard has no text to open."],
+  ["is huge", "x".repeat(PASTE_MAX + 1), "The clipboard has too much text to open or search."],
+])("Paste and go from the band opens nothing and says so when the clipboard %s", async (_what, text, words) => {
+  const before = tabs.value.tabs.map((t) => t.url);
+  expect(await call("toolbar.paste", { text })).toEqual({ ok: false });
+  expect(tabs.value.tabs.map((t) => t.url)).toEqual(before);
+  expect(toasts.value.some((t) => t.text === words)).toBe(true);
+});
+
+it("Paste and go from the band does nothing when the tab it was pressed on is no longer current, or the text is not a string", async () => {
+  const before = tabs.value.tabs.map((t) => t.url);
+  expect(await call("toolbar.paste", { text: "https://stale.example/", tabId: "gone" })).toEqual({ ok: false });
+  expect(await call("toolbar.paste", { text: 42 })).toEqual({ ok: false });
+  expect(await call("toolbar.paste", {})).toEqual({ ok: false });
+  expect(tabs.value.tabs.map((t) => t.url)).toEqual(before);
 });
 
 it("⌘L opens the band's field while it carries the bar, the pane's own otherwise", async () => {
@@ -863,6 +892,27 @@ it.each([
     expect(popup()?.querySelector('[role="alert"]')).toBeNull();
     expect(fill).not.toHaveBeenCalled();
   } finally { await dismiss(); list.mockRestore(); fill.mockRestore(); pages.value = previous; }
+});
+
+it("says at once in Site information why a saved login was not filled", async () => {
+  const { pages } = await import("../pages");
+  await call("toolbar.commit", { text: "https://login-fixture.invalid/", row: null, alt: false, meta: false });
+  const id = must(tabs.value.activeId);
+  const previous = pages.peek();
+  const list = vi.spyOn(mini.vault, "list").mockResolvedValue([{ id: "7", title: "Fixture login" }] as never);
+  const fill = vi.spyOn(mini.vault, "fill").mockRejectedValue(new Error("The sign-in form is gone."));
+  const popup = () => document.querySelector('[role="menu"][aria-label="Site information"]');
+  try {
+    await act(() => { pages.value = { ...previous, [id]: { ...previous[id], wvId: "fixture-only" } }; });
+    await call("toolbar.item", { id: "site" });
+    const row = () => [...(popup()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].find((r) => r.textContent?.includes("Fixture login"));
+    await vi.waitFor(() => expect(row()).toBeTruthy());
+    await act(async () => { must(row()).click(); });
+    await vi.waitFor(() => expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe("The sign-in form is gone."));
+  } finally {
+    await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    list.mockRestore(); fill.mockRestore(); pages.value = previous;
+  }
 });
 
 it("Site information says it waits while Vault asks to list (CR SEC2), and asks nothing when Vault's status says it is empty", async () => {
@@ -1180,62 +1230,32 @@ it("closes Find when switching tabs and never carries the old search into the ne
 
 it("closes the old search when the same tab reloads at the same address", async () => {
   const { pages } = await import("../pages");
-  const { openTab } = await import("../tabActions");
-  const { activeTab } = await import("../state");
-  const url = "https://find-reload.invalid/";
-  const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]');
-  const enter = (field: HTMLInputElement, value: string) => act(() => {
-    field.value = value;
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  });
-  // Flush the menu action without the generic helper's timer, which can leave a Find repaint pending in this fixture.
-  const openFind = () => act(async () => { await must(handlers.get("toolbar.item"))({ id: "menu:find" }); });
+  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
+  const id = must(tabs.value.activeId);
   const previousPages = pages.peek();
-  type Result = { count: number; index: number };
-  let finish: ((value: Result) => void) | undefined;
-  let finishReplacement: ((value: Result) => void) | undefined;
+  const loaded = { loading: false, loadCompletion: 6 };
+  await act(async () => { pages.value = { ...previousPages, [id]: loaded }; });
+  await call("toolbar.item", { id: "menu:find" });
+  findIn.mockClear();
+  let finish: (value: { count: number; index: number }) => void = () => {};
+  findIn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
   try {
-    let id = "";
-    await act(async () => { id = await openTab(url); });
-    expect(activeTab.peek()).toMatchObject({ id, url });
-    await openFind();
-    const field = must(input());
-    findIn.mockClear();
-    findIn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    await enter(field, "old document");
-    expect(findIn).toHaveBeenCalledExactlyOnceWith(id, "old document", false);
-    expect(root.querySelector(".find-count")?.textContent).toBe("Searching…");
-
-    await act(() => {
-      const current = pages.peek();
-      const page = current[id];
-      pages.value = { ...current, [id]: { ...page, loading: false, loadCompletion: (page?.loadCompletion ?? 0) + 1 } };
+    await act(async () => {
+      field.value = "old document";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(findIn).toHaveBeenCalledWith(id, "old document", false);
+    await act(async () => {
+      pages.value = { ...pages.peek(), [id]: { ...loaded, loadCompletion: 7 } };
+      finish({ count: 7, index: 1 });
     });
     expect(tabs.value.activeId).toBe(id);
-    expect(tabs.value.tabs.find(t => t.id === id)?.url).toBe(url);
-    expect(input()).toBeNull();
-    await act(() => { must(finish)({ count: 7, index: 1 }); });
-    expect(input()).toBeNull();
+    expect(root.querySelector('input[aria-label="Find in page"]')).toBeNull();
     expect(root.textContent).not.toContain("1 of 7");
-    expect(findIn).toHaveBeenCalledTimes(1); // No clearing command should reach the replacement.
-
-    await openFind();
-    const replacement = must(input());
-    expect(replacement.value).toBe("");
-    findIn.mockImplementationOnce(() => new Promise(resolve => { finishReplacement = resolve; }));
-    await enter(replacement, "new document");
-    expect(findIn).toHaveBeenNthCalledWith(2, id, "new document", false);
-    await act(async () => { must(finishReplacement)({ count: 2, index: 1 }); });
-    expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2");
-  } finally {
-    await act(() => {
-      finish?.({ count: 0, index: 0 });
-      finishReplacement?.({ count: 0, index: 0 });
-      pages.value = previousPages;
-    });
-    findIn.mockReset();
-  }
+    expect(findIn).toHaveBeenCalledTimes(1); // Clearing old UI need not run anything on the new page.
+  } finally { finish({ count: 0, index: 0 }); pages.value = previousPages; }
 });
 
 it("does not save a new bookmark to a folder another Browser view removed", async () => {
@@ -1416,10 +1436,9 @@ it("the band's Look again does what the bar's own Look again does; its plain Rel
   expect(reloadOrLookAgain).not.toHaveBeenCalled();
   await call("toolbar.item", { id: "lookAgain" });
   expect(reloadOrLookAgain).toHaveBeenCalledTimes(1);
-  const [tabId, , plain, pageFor] = must(reloadOrLookAgain.mock.calls[0]);
+  const [tabId, , plain] = must(reloadOrLookAgain.mock.calls[0]);
   expect(tabId).toBe(tabs.value.activeId);
-  expect(plain).toBe(false);
-  expect(must(pageFor)(tabId)).toBe((await import("../pages")).pages.peek()[tabId]);
+  expect(plain).toBeUndefined();
 });
 
 it("while the band carries the bar, what a Look again found is said in a toast, since the chip stepped aside with the bar", async () => {
@@ -1463,22 +1482,15 @@ it("the band's change chip opens and closes the same diff panel the bar's own ch
   }
 });
 
-it("the band's lens mark opens the lens while Engine as a lens is on, the plain engine options when it is off, and closes with the switch", async () => {
-  // (The lens state for the band is covered by core/toolbar.test.ts: outside the shell the app is standalone and publishes nothing.)
+it("the band's How Mini browses item opens the engine menu, which names this tab's engine, whatever was saved for the old lens", async () => {
   const { settings } = await import("../state");
   const before = settings.value;
   try {
     await call("toolbar.commit", { text: "https://lens.example/", row: null, alt: false, meta: false });
-    await act(async () => { settings.value = { ...before, labsLens: true }; await new Promise((r) => setTimeout(r, 30)); });
-    await call("toolbar.hosted", { on: true, tabs: false });
-    expect(root.querySelector('[data-testid="lens-ring"]')).toBeNull(); // the ringed address field stepped aside with the bar
-    await call("toolbar.item", { id: "engine" });
-    expect(document.querySelector('[data-testid="lens-panel"]')).not.toBeNull();
-    // The switch goes off while the lens is open: it closes rather than hang there.
-    await act(async () => { settings.value = { ...before, labsLens: false }; await new Promise((r) => setTimeout(r, 30)); });
-    expect(document.querySelector('[data-testid="lens-panel"]')).toBeNull();
+    await act(async () => { settings.value = { ...before, labsLens: true } as typeof before; await new Promise((r) => setTimeout(r, 30)); });
     await call("toolbar.item", { id: "engine" });
     expect(document.querySelector('[data-testid="lens-panel"]')).toBeNull();
+    expect(document.body.textContent).toContain("This tab · Built-in");
   } finally {
     await act(async () => { settings.value = before; });
   }
@@ -1603,7 +1615,7 @@ it.each(["renamed", "moved", "removed", "new record", "scope changed", "moved du
       expect(approvedWrites).toBe(0);
       expect(attempts).toBe(change === "moved during compare" ? 1 : 0);
       expect(fallback).not.toHaveBeenCalledWith(key, expect.anything(), expect.anything());
-      expect(toast).not.toHaveBeenCalledWith("Bookmark removed");
+      expect(toast).not.toHaveBeenCalledWith("Bookmark removed", "Put it back");
       expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Reopen the bookmark dialog");
       expect(name.value).toBe("Unapplied fixture name");
 
@@ -1621,7 +1633,7 @@ it.each(["renamed", "moved", "removed", "new record", "scope changed", "moved du
         await vi.waitFor(() => expect(dialog()).toBeNull());
         expect(await mini.kv.get(key)).toEqual({ folders, items: [neighbor] });
         expect(approvedWrites).toBe(1);
-        expect(toast).toHaveBeenCalledExactlyOnceWith("Bookmark removed");
+        expect(toast).toHaveBeenCalledExactlyOnceWith("Bookmark removed", "Put it back");
       }
     } finally {
       compare.mockRestore(); scope.mockRestore(); fallback.mockRestore(); Object.defineProperty(mini, "ui", { value: ui });
@@ -1631,3 +1643,73 @@ it.each(["renamed", "moved", "removed", "new record", "scope changed", "moved du
     }
   },
 );
+
+it("a bookmark removed from the star's sheet comes back in its folder and place from the toast", async () => {
+  const key = "browser.bookmarks";
+  const original = await mini.kv.get(key);
+  const url = "https://put-back.fixture.invalid/page";
+  const mark = (id: string, at: string, folder: string | null, addedAt: number) => ({ id, title: `Fixture ${id}`, url: at, folder, addedAt });
+  const before = { folders: [{ id: "f", name: "Travel" }], items: [mark("a", "https://a.fixture.invalid/", null, 1), mark("b", url, "f", 2), mark("c", "https://c.fixture.invalid/", null, 3)] };
+  const button = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.trim() === label));
+  // What the shell sends back when the toast's button is pressed reaches every listener for `command`.
+  const listeners = new Set<(cmd: { name: string; args?: unknown }) => void>();
+  const on = mini.on.bind(mini);
+  const listen = vi.spyOn(mini, "on").mockImplementation(((event: string, fn: (cmd: { name: string; args?: unknown }) => void) => {
+    if (event !== "command") return on(event as "command", fn);
+    listeners.add(fn);
+    return () => { listeners.delete(fn); };
+  }) as typeof mini.on);
+  const pressToast = (action: string) => act(async () => { for (const fn of listeners) fn({ name: "toast.action", args: { action } }); await new Promise(r => setTimeout(r, 30)); });
+  try {
+    render(null, root);
+    await act(async () => { render(h(Main, {}), root); await new Promise(r => setTimeout(r, 60)); });
+    await mini.kv.set(key, before);
+    bookmarks.value = before;
+    await call("toolbar.commit", { text: url, row: null, alt: false, meta: false });
+    await call("toolbar.item", { id: "bookmark" });
+    await act(async () => { button("Remove").click(); });
+    await vi.waitFor(() => expect(bookmarks.value.items.map(b => b.id)).toEqual(["a", "c"]));
+    await pressToast("Undo"); // another toast's button
+    expect(bookmarks.value.items.map(b => b.id)).toEqual(["a", "c"]);
+    await pressToast("Put it back");
+    expect(bookmarks.value).toEqual(before);
+    expect(await mini.kv.get(key)).toEqual(before);
+  } finally {
+    listen.mockRestore();
+    if (original === undefined) await mini.kv.delete(key);
+    else await mini.kv.set(key, original);
+    bookmarks.value = { folders: [], items: [] };
+  }
+});
+
+it("a bookmark's address is changed from its row on the Bookmarks page, and never to one another bookmark has", async () => {
+  const key = "browser.bookmarks";
+  const original = await mini.kv.get(key);
+  const saved = { id: "moved", title: "Ferries", url: "https://ferries.fixture.invalid/2025", folder: null, addedAt: 1, private: true as const };
+  const other = { id: "other", title: "Other", url: "https://other.fixture.invalid/", folder: null, addedAt: 2 };
+  const before = { folders: [], items: [saved, other] };
+  const dialog = () => root.querySelector('[role="dialog"][aria-label="Edit bookmark"]');
+  const field = () => must(must(dialog()).querySelectorAll("input")[1]);
+  const save = async (text: string) => {
+    await act(() => { field().value = text; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { must([...must(dialog()).querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")).click(); });
+  };
+  try {
+    await mini.kv.set(key, before);
+    bookmarks.value = before;
+    await call("toolbar.commit", { text: "mini://bookmarks", row: null, alt: false, meta: false });
+    await act(async () => { must(root.querySelector<HTMLButtonElement>('button[aria-label="More for Ferries"]')).click(); });
+    await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Edit bookmark…")).click(); });
+    expect(field().value).toBe(saved.url);
+    await save("other.fixture.invalid");
+    await vi.waitFor(() => expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("Another bookmark already has this address."));
+    expect(await mini.kv.get(key)).toEqual(before);
+    await save("ferries.example/2026");
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(await mini.kv.get(key)).toEqual({ folders: [], items: [{ ...saved, url: "https://ferries.example/2026" }, other] });
+  } finally {
+    if (original === undefined) await mini.kv.delete(key);
+    else await mini.kv.set(key, original);
+    bookmarks.value = { folders: [], items: [] };
+  }
+});

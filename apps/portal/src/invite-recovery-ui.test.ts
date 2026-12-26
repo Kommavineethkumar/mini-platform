@@ -70,6 +70,116 @@ const invite = (id: string, email: string, status = "pending") => ({
 });
 const fallback = (route: string) => route === "/me" ? me() : { workspaces: [] };
 
+/** A batch on this device with one invitation nobody knows the outcome of, as a lost reply leaves it. */
+const leaveUnconfirmed = async () => {
+  const answer = fx.request.getMockImplementation();
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") throw new Error("Reply lost");
+    return fallback(route);
+  });
+  await act(() => render(el(), root));
+  await fill("earlier@acme.test");
+  await click("Create invite");
+  await text("Mini could not tell whether this invitation was made.");
+  await act(() => render(null, root));
+  fx.request.mockClear();
+  if (answer) fx.request.mockImplementation(answer);
+};
+
+it.each(["composer", "check-only"])("shows read-only progress when opening a saved invitation batch (%s)", async surface => {
+  let finish!: (response: ReturnType<typeof me>) => void;
+  const held = new Promise<ReturnType<typeof me>>(resolve => { finish = resolve; });
+  let pause = false;
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) =>
+    route === "/me" && pause ? held : fallback(route));
+  try {
+    if (surface === "composer") await leaveUnconfirmed();
+    await act(() => render(surface === "composer" ? el() : h(InviteChecks, {}), root));
+    const label = "Check earlier invitations";
+    await text(label);
+    if (surface === "composer") {
+      await fill("waiting@acme.test");
+      // Another window forgot them meanwhile.
+      fx.saved.clear();
+      fx.device.key = undefined;
+    }
+    pause = true;
+    const resume = need(button(label), "resume");
+    await act(() => { resume.click(); resume.click(); });
+    const status = [...root.querySelectorAll('[role="status"]')].find(node => node.textContent === "Looking for earlier invitations…");
+    expect(status, "read-only batch lookup has its own progress status").toBeDefined();
+    expect(root.textContent).not.toContain("Creating…");
+    expect(resume.disabled).toBe(true);
+    if (surface === "composer") expect(need(button("Create invite"), "unchanged create action").disabled).toBe(true);
+    await act(async () => { finish(me()); await held; });
+    await text("There are no earlier invitations to check here.");
+    expect(root.textContent).not.toContain("Looking for earlier invitations…");
+    expect(resume.disabled).toBe(false);
+    if (surface === "composer") expect(need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient").value).toBe("waiting@acme.test");
+    expect(fx.request.mock.calls.filter(([, , route]) => route === "/me")).toHaveLength(surface === "composer" ? 1 : 2);
+    expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+    expect(fx.device.key).toBeUndefined();
+  } finally { finish(me()); }
+});
+
+it("keeps the creating cue for an explicitly requested invitation", async () => {
+  let finish!: (response: ReturnType<typeof me>) => void;
+  const held = new Promise<ReturnType<typeof me>>(resolve => { finish = resolve; });
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    route === "/me" ? held : method === "POST" ? { invite: invite("first", "new@acme.test") } : fallback(route));
+  try {
+    await act(() => render(el(), root));
+    await fill("new@acme.test");
+    await act(() => need(button("Create invite"), "create").click());
+    expect(need(button("Creating…"), "explicit create in progress").disabled).toBe(true);
+    expect(root.textContent).not.toContain("Looking for earlier invitations…");
+    expect(posts()).toHaveLength(0);
+    await act(async () => { finish(me()); await held; });
+    await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')?.textContent).toMatch(/invitations? ready/i));
+    expect(posts()).toHaveLength(1);
+  } finally { finish(me()); }
+});
+
+it.each(["single address", "composing"])("leaves native recipient paste alone for a %s", async mode => {
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) => fallback(route));
+  await act(() => render(el(), root));
+  await fill("old@acme.test");
+  const input = need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient");
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { getData: () => mode === "composing" ? "one@acme.test,two@acme.test" : "one@acme.test" } });
+  await act(() => {
+    input.setSelectionRange(0, input.value.length);
+    if (mode === "composing") input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.dispatchEvent(event);
+  });
+  expect(event.defaultPrevented).toBe(false);
+  expect(root.querySelector("[aria-label^='Remove ']")).toBeNull();
+  expect(posts()).toHaveLength(0);
+});
+
+it.each([
+  { mode: "whole selection", draft: "old@acme.test", start: 0, end: 13, paste: "one@acme.test,two@acme.test", wanted: ["kept@acme.test", "one@acme.test", "two@acme.test"] },
+  { mode: "partial selection", draft: "old@acme.test", start: 0, end: 3, paste: "one@acme.test,two", wanted: ["kept@acme.test", "one@acme.test", "two@acme.test"] },
+  { mode: "unselected end", draft: "old@acme.test", start: 13, end: 13, paste: "one@acme.test,two@acme.test", wanted: ["kept@acme.test", "old@acme.test", "one@acme.test", "two@acme.test"] },
+])("pastes an invitation list at the actual recipient selection: $mode", async ({ draft, start, end, paste, wanted }) => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
+    method === "POST" && body ? { invite: invite(body.email, body.email) } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("kept@acme.test,");
+  await fill(draft);
+  const input = need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient input");
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { getData: (type: string) => type === "text" ? paste : "" } });
+  await act(() => { input.setSelectionRange(start, end); input.dispatchEvent(event); });
+  expect(event.defaultPrevented).toBe(true);
+  expect([...root.querySelectorAll("[aria-label^='Remove ']")].map(node => node.getAttribute("aria-label")?.slice(7))).toEqual(wanted);
+  expect(input.value).toBe("");
+  expect(posts()).toHaveLength(0);
+  await click(`Create ${wanted.length} invites`);
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')?.textContent).toMatch(/invitations? ready/i));
+  expect(posts().map(call => (call[3] as InviteInput).email)).toEqual(wanted);
+});
+
 it("retires the old invitation-check retry after account recovery", async () => {
   fx.request
     .mockRejectedValueOnce(new Error("Fixture read refused."))
@@ -80,12 +190,51 @@ it("retires the old invitation-check retry after account recovery", async () => 
   await text("Fixture read refused.");
   const retry = need(button("Try again"), "invitation check retry");
   await click("Try again");
-  await text("Open saved batch");
+  await text("Check earlier invitations");
   expect(fx.request.mock.calls.filter((call) => call[2] === "/me")).toHaveLength(2);
   await act(async () => retry.click());
   expect(fx.request.mock.calls.filter((call) => call[2] === "/me")).toHaveLength(2);
   expect(posts()).toHaveLength(0);
 });
+
+it.each(["keyboard", "pointer", "unfocused"] as const)(
+  "keeps the saved invitation view reachable after %s retry without moving newer focus", async mode => {
+    let finish!: (receipt: ReturnType<typeof me>) => void;
+    const pending = new Promise<ReturnType<typeof me>>(resolve => { finish = resolve; });
+    fx.request.mockResolvedValueOnce({ user: { id: fx.user }, orgs: [{ id: fx.org, role: "member" }] })
+      .mockReturnValueOnce(pending);
+    const foreground = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const other = document.createElement("button");
+    other.textContent = "Other control";
+    document.body.append(other);
+    try {
+      await act(() => render(h(InviteChecks, {}), root));
+      await text("You need permission");
+      const retry = need(button("Try again"), "invitation check retry");
+      const title = need(root.querySelector("h1"), "invitation checks title");
+      (mode === "unfocused" ? other : retry).focus();
+      await act(() => { retry.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 })); });
+      expect(root.textContent).toContain("Checking your Portal account…");
+      expect(button("Check earlier invitations")).toBeUndefined();
+      if (mode === "keyboard") expect(document.activeElement).toBe(title);
+      if (mode === "pointer") expect(document.activeElement).not.toBe(title);
+      if (mode === "unfocused") expect(document.activeElement).toBe(other);
+      other.focus();
+      await act(async () => { finish(me()); await pending; });
+      await text("Check earlier invitations");
+      expect(document.activeElement).toBe(other);
+      expect(fx.request.mock.calls).toEqual([
+        [fx.account, "GET", "/me", undefined], [fx.account, "GET", "/me", undefined],
+      ]);
+      expect(fx.saved.size).toBe(0);
+      expect(fx.device.key).toBeUndefined();
+    } finally {
+      finish(me());
+      foreground.mockRestore();
+      other.remove();
+    }
+  },
+);
 
 it("checks live identity on Retry after a cached invitation-pane role refusal", async () => {
   fx.request.mockResolvedValueOnce({
@@ -94,14 +243,14 @@ it("checks live identity on Retry after a cached invitation-pane role refusal", 
   }).mockResolvedValueOnce(me());
   await act(async () => render(h(InviteChecks, {}), root));
   await text("You need permission to manage members in this organisation.");
-  expect(button("Open saved batch")).toBeUndefined();
+  expect(button("Check earlier invitations")).toBeUndefined();
   const retry = need(button("Try again"), "invitation pane retry");
   await act(async () => { retry.click(); retry.click(); });
   const identityReads = () => fx.request.mock.calls.filter(([, , route]) => route === "/me");
   expect(identityReads(), "Try again must reread the exact invitation pane account, not reuse a role refusal").toEqual([
     [fx.account, "GET", "/me", undefined], [fx.account, "GET", "/me", undefined],
   ]);
-  await text("Open saved batch");
+  await text("Check earlier invitations");
   await act(async () => retry.click());
   expect(identityReads()).toHaveLength(2);
   expect(fx.request.mock.calls).toHaveLength(2);
@@ -140,15 +289,17 @@ it.each([true, false])("explains the available invite handoff without guessing t
   await fill("one@acme.test");
   await click("Create invite");
   if (withLink) {
-    await text("The link fills in the Portal address.");
+    await text("The link opens a page where they choose a password and join.");
     expect(root.querySelector<HTMLInputElement>('input[aria-label="Invite link"]')?.value).toBe(link);
-    expect(root.textContent).toContain("Share the invite link");
+    expect(root.textContent).toContain("Send each person their own link.");
   } else {
-    await text("Share the invite code and Portal address");
+    await text("Send the code together with the portal address");
     expect(root.textContent).toContain("https://portal.example.test:8443");
     expect(root.querySelector('input[aria-label="Invite link"]')).toBeNull();
   }
-  expect(root.textContent).toContain("Join your organisation");
+  expect(root.textContent).toContain("under I have an invite during setup");
+  // Words to send as they are, with all that is needed to come in.
+  expect(button("Copy message")).toBeDefined();
   expect(root.textContent).not.toContain("http://portal.example.test:8443");
   expect(codes()).toEqual([token]);
   expect(posts()).toHaveLength(1);
@@ -163,13 +314,13 @@ it("checks an uncertain create without guessing after a 404 from an older Portal
   await act(async () => render(el(), root));
   await fill("one@acme.test");
   await click("Create invite");
-  await text("Creation not confirmed.");
+  await text("Mini could not tell whether this invitation was made.");
   await click("Check invitation");
   await text("Not confirmed.");
   const id = (need(posts()[0], "first post")[3] as InviteInput).operationId;
   expect(fx.request).toHaveBeenCalledWith(fx.account, "GET", `${path()}/operations/${id}`, undefined);
   expect(posts()).toHaveLength(1);
-  expect(button("Replace pending invitation")).toBeUndefined();
+  expect(button("Make a new link")).toBeUndefined();
   expect(codes()).toEqual([]);
 });
 
@@ -186,11 +337,11 @@ it("reads the exact invite again after Portal returns an incomplete receipt", as
   await act(() => render(el(), root));
   await fill("one@acme.test");
   await click("Create invite");
-  await text("Creation not confirmed.");
+  await text("Mini could not tell whether this invitation was made.");
   await click("Check invitation");
   await text("Portal did not confirm the exact invitation.");
   await click("Check invitation");
-  await vi.waitFor(() => expect(root.textContent, "retry reads the accepted invitation").toContain("This teammate already accepted."));
+  await vi.waitFor(() => expect(root.textContent, "retry reads the accepted invitation").toContain("They already joined."));
   expect(checks).toBe(2);
   const operation = (need(posts()[0], "first post")[3] as InviteInput).operationId;
   expect(fx.request.mock.calls.filter(([, method, route]) => method === "GET" && route.includes("/operations/")))
@@ -242,6 +393,51 @@ it("uses the current Portal invitation role if Create is clicked before repaint"
   await act(() => { selectRole("Guest").click(); need(button("Create invite"), "Create invite").click(); });
   await vi.waitFor(() => expect(posts()).toHaveLength(1));
   expect(posts()[0]?.[3]).toMatchObject({ email: "one@acme.test", role: "guest" });
+});
+
+it.each([false, true])("labels same-name invitation workspaces and project parents without changing their targets (reordered: %s)", async reversed => {
+  const research = { id: "internal-a", name: "Design", slug: "research", projects: [{ id: "pilot-a", name: "Pilot" }] };
+  const systems = { id: "internal-b", name: "Design", slug: "systems", projects: [{ id: "pilot-b", name: "Pilot" }] };
+  const rows = [research, systems, { id: "internal-c", name: "Writing", slug: "words", projects: [] }];
+  fx.workspaces = reversed ? [...rows].reverse() : rows;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (method === "POST" && body) return { invite: { ...invite("issued", body.email), workspaceIds: body.workspaceIds, projectIds: body.projectIds } };
+    return route === `/orgs/${fx.org}/workspaces` ? { workspaces: fx.workspaces } : fallback(route);
+  });
+  await act(() => render(el(), root));
+  const label = (name: string) => [...root.querySelectorAll("label")].find(node => node.textContent?.trim() === name);
+  const toggle = (name: string) => need(label(name)?.querySelector<HTMLInputElement>('input[type="checkbox"]'), name).click();
+  await text("Writing");
+  expect(label("Design (research)")).toBeDefined();
+  expect(label("Design (systems)")).toBeDefined();
+  expect(label("Writing")).toBeDefined();
+  expect(root.textContent).not.toContain("internal-");
+  expect(root.textContent).not.toContain("Some workspaces share a name.");
+  await act(() => { toggle("Design (research)"); toggle("Design (systems)"); });
+  await act(() => toggle("PilotDesign (systems)"));
+  await act(() => toggle("Design (research)"));
+  await fill("new@acme.test");
+  expect(posts()).toHaveLength(0);
+  await click("Create invite");
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')?.textContent).toMatch(/invitations? ready/i));
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[3]).toMatchObject({ email: "new@acme.test", workspaceIds: ["internal-b"], projectIds: ["pilot-b"] });
+});
+
+it("does not invent a workspace short name when labels would expose an id or collide", async () => {
+  const rows = [
+    { id: "private-id", name: "Design", slug: "studio" }, { id: "other-id", name: "Design", slug: "private-id" },
+    { id: "a-id", name: "Build", slug: "shared" }, { id: "b-id", name: "Build", slug: "shared" },
+  ];
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) =>
+    route === `/orgs/${fx.org}/workspaces` ? { workspaces: rows } : fallback(route));
+  await act(() => render(el(), root));
+  await text("Some workspaces share a name.");
+  const labels = [...root.querySelectorAll("label")].filter(l => l.querySelector('input[type="checkbox"]')).map(l => l.textContent?.trim());
+  expect(labels).toEqual(["Design", "Design", "Build", "Build"]);
+  expect(root.textContent).not.toContain("private-id");
+  expect(root.textContent).not.toContain("(shared)");
+  expect(posts()).toHaveLength(0);
 });
 
 it("excludes an unticked workspace and its project if Create is clicked before repaint", async () => {
@@ -313,7 +509,7 @@ it("locks the reviewed invitation fields while creation is pending", async () =>
   } finally {
     await act(() => reply({ invite: invite("first", "one@acme.test"), token: "fixture-one-time-code" }));
   }
-  await text("Invitation status");
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')?.textContent).toMatch(/invitations? ready/i));
   expect(posts()).toHaveLength(1);
 });
 
@@ -329,16 +525,16 @@ it("shows partial batch progress without calling an unconfirmed invite created",
   await click("Create 2 invites");
   await vi.waitFor(() => expect(finish).toBeDefined());
   try {
-    expect(root.textContent).toContain("Processed 1 of 2 recipients");
-    expect(root.textContent).toContain("Creation not confirmed.");
+    expect(root.textContent).toContain("1 of 2 done");
+    expect(root.textContent).toContain("Mini could not tell whether this invitation was made.");
     expect(root.textContent).not.toContain("2 invitations created");
     expect(button("Done")?.disabled).toBe(true);
     expect(codes()).toEqual([]);
   } finally {
     await act(() => finish({ invite: invite("second", "two@acme.test"), token: "fixture-second-code" }));
   }
-  await text("Processed 2 of 2 recipients");
-  expect(root.textContent).toContain("Creation not confirmed.");
+  await text("1 of 2 invitations ready");
+  expect(root.textContent).toContain("Mini could not tell whether this invitation was made.");
   expect(codes()).toEqual(["fixture-second-code"]);
   expect(posts()).toHaveLength(2);
 });
@@ -380,12 +576,13 @@ it("reopens a pre-dispatch verification failure as not attempted, without reissu
   await vi.waitFor(() => expect(button("Done")?.disabled).toBe(false));
   expect(posts()).toHaveLength(1);
   await act(() => render(null, root));
-  await act(() => render(el(), root));
-  await click("Resume saved batch");
-  await text("Recipient 1: Creation confirmed");
-  expect(root.textContent, "only never-dispatched invite is reopened as not attempted").toContain("Recipient 2: Not attempted");
-  expect(root.textContent).toContain("Recipient 3: Not attempted");
-  expect(button("Check recipient 2")).toBeUndefined();
+  await act(() => render(h(InviteChecks, {}), root));
+  await text("Check earlier invitations");
+  await click("Check earlier invitations");
+  await text("Invitation 1: Made");
+  expect(root.textContent, "only never-dispatched invite is reopened as not attempted").toContain("Invitation 2: Not made");
+  expect(root.textContent).toContain("Invitation 3: Not made");
+  expect(button("Check invitation 2")).toBeUndefined();
   expect(codes()).toEqual([]);
   expect(posts()).toEqual([[fx.account, "POST", path(), expect.objectContaining({ email: "one@acme.test" })]]);
   const stored = JSON.stringify([...fx.saved.values()]);
@@ -420,7 +617,7 @@ it("does not issue invitations when the same account is now another human", asyn
   await act(async () => render(el(), root));
   await fill("one@acme.test");
   await click("Create invite");
-  await text("The Portal account or permission changed.");
+  await text("Your account or what you may do here changed.");
   expect(posts()).toHaveLength(0);
   expect(codes()).toEqual([]);
 });
@@ -435,13 +632,13 @@ it("recovers a lost replacement reply without retrying it or revealing a code", 
   await act(async () => render(el(), root));
   await fill("one@acme.test");
   await click("Create invite");
-  await text("Creation not confirmed.");
+  await text("Mini could not tell whether this invitation was made.");
   await click("Check invitation");
-  await text("original code cannot be shown again");
-  await click("Replace pending invitation");
-  await text("Replacement not confirmed.");
+  await text("its link cannot be shown again");
+  await click("Make a new link");
+  await text("The new link is not confirmed.");
   await click("Check invitation");
-  await text("original code cannot be shown again");
+  await text("its link cannot be shown again");
   expect(codes()).toEqual([]);
   expect(posts().map((c) => c[2])).toEqual([path(), `${path()}/first/replacement`]);
 });
@@ -473,31 +670,33 @@ it("resumes an interrupted batch without replay, hides it from another admin, an
   await act(async () => finish({ invite: [...responseFor.values()].at(-1), token: "second-code-not-shown" }));
   const owner = fx.user;
   fx.user = "other-admin";
-  await act(async () => render(el(), root));
-  await click("Resume saved batch");
-  await text("There is no saved invitation batch");
-  expect(button("Check recipient 1")).toBeUndefined();
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("Check earlier invitations");
+  await click("Check earlier invitations");
+  await text("There are no earlier invitations");
+  expect(button("Check invitation 1")).toBeUndefined();
   await act(async () => render(null, root));
   fx.user = owner;
   await act(async () => render(el(), root));
-  await click("Resume saved batch");
-  await text("Recipient 1: Creation confirmed");
-  await text("Recipient 2: Creation uncertain");
-  await text("Recipient 3: Not attempted");
-  expect(button("Check recipient 3")).toBeUndefined();
+  await text("Some earlier invitations are not confirmed.");
+  await click("Check earlier invitations");
+  await text("Invitation 1: Made");
+  await text("Invitation 2: Not confirmed");
+  await text("Invitation 3: Not made");
+  expect(button("Check invitation 3")).toBeUndefined();
   expect(fx.request.mock.calls.filter(c => String(c[2]).includes("/operations/"))).toHaveLength(0);
   expect(codes()).toEqual([]);
   oldPortal = true;
-  await click("Check recipient 2");
+  await click("Check invitation 2");
   await text("Current status not confirmed.");
-  await text("Recipient 2: Creation uncertain");
+  await text("Invitation 2: Not confirmed");
   expect(posts()).toHaveLength(2);
   oldPortal = false;
-  await click("Check recipient 2");
+  await click("Check invitation 2");
   await text("second@acme.test: pending.");
-  await text("Recipient 2: Creation confirmed");
+  await text("Invitation 2: Made");
   expect(posts()).toHaveLength(2);
-  await click("Forget saved batch");
+  await click("Forget these");
   await vi.waitFor(() => expect(fx.saved.size).toBe(0));
   expect(posts()).toHaveLength(2);
 });
@@ -517,24 +716,24 @@ it("opens invitation checks without opening a composer, fetching receipts, or ch
   await act(async () => render(el(), root));
   await fill("pending@acme.test");
   await click("Create invite");
-  await text("Creation not confirmed.");
+  await text("Mini could not tell whether this invitation was made.");
   await act(async () => render(null, root));
   const saved = structuredClone(fx.saved);
   fx.request.mockClear();
   await act(async () => render(h(InviteChecks, {}), root));
-  await text("Open saved batch");
+  await text("Check earlier invitations");
   expect(root.querySelector("#invite-emails")).toBeNull();
   expect(fx.request.mock.calls.every(c => c[1] === "GET" && c[2] === "/me")).toBe(true);
-  await click("Open saved batch");
-  await text("Creation uncertain");
+  await click("Check earlier invitations");
+  await text("Invitation 1: Not confirmed");
   expect(fx.saved).toEqual(saved);
   expect(fx.request.mock.calls.every(c => c[1] === "GET" && c[2] === "/me")).toBe(true);
-  await click("Check recipient 1");
+  await click("Check invitation 1");
   await text("pending@acme.test: pending.");
   expect(codes()).toEqual([]);
   expect(posts()).toEqual([]);
   await click("Close");
-  await text("Open saved batch");
+  await text("Check earlier invitations");
   expect(root.querySelector("#invite-emails")).toBeNull();
 });
 
@@ -546,22 +745,22 @@ it("retires saved invitation controls synchronously when the batch closes", asyn
   await act(async () => render(el(), root));
   await fill("pending@acme.test");
   await click("Create invite");
-  await text("Creation not confirmed.");
+  await text("Mini could not tell whether this invitation was made.");
   await act(async () => render(h(InviteChecks, {}), root));
-  await text("Open saved batch");
-  await click("Open saved batch");
-  await text("Creation uncertain");
+  await text("Check earlier invitations");
+  await click("Check earlier invitations");
+  await text("Invitation 1: Not confirmed");
   const kept = structuredClone(fx.saved);
   const close = need(button("Close"), "close saved batch");
-  const forget = need(button("Forget saved batch"), "forget saved batch");
-  const read = need(button("Check recipient 1"), "check saved recipient");
+  const forget = need(button("Forget these"), "forget saved batch");
+  const read = need(button("Check invitation 1"), "check saved recipient");
   fx.request.mockClear();
   await act(async () => { close.click(); forget.click(); read.click(); });
   expect(fx.request).not.toHaveBeenCalled();
   expect(fx.saved).toEqual(kept);
-  await click("Open saved batch");
-  await text("Creation uncertain");
-  await click("Forget saved batch");
+  await click("Check earlier invitations");
+  await text("Invitation 1: Not confirmed");
+  await click("Forget these");
   await vi.waitFor(() => expect(fx.saved.size).toBe(0));
   expect(posts()).toEqual([]);
 });
@@ -573,7 +772,7 @@ it("does not fall back to a different organisation when opening invitation check
   ] });
   await act(async () => render(h(InviteChecks, {}), root));
   await text("You need permission to manage members in this organisation.");
-  expect(button("Open saved batch")).toBeUndefined();
+  expect(button("Check earlier invitations")).toBeUndefined();
   expect(root.querySelector("#invite-emails")).toBeNull();
   expect(fx.request.mock.calls.map(c => c.slice(1, 3))).toEqual([["GET", "/me"]]);
 });
@@ -599,32 +798,33 @@ it("finds the exact live replacement when a saved batch is reopened, never resen
   await text(recipient);
   await vi.waitFor(() => expect(codes()).toEqual(["only-shown-once"]));
   await act(async () => render(null, root));
-  await act(async () => render(el(), root));
-  await click("Resume saved batch");
-  await text("Recipient 1: Creation confirmed");
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("Check earlier invitations");
+  await click("Check earlier invitations");
+  await text("Invitation 1: Made");
   expect(codes()).toEqual([]);
   expect(fx.request.mock.calls.filter(c => String(c[2]).endsWith("/replacement"))).toHaveLength(0);
-  await click("Check recipient 1");
+  await click("Check invitation 1");
   await text("Current status not confirmed.");
   expect(root.textContent).not.toContain("one@acme.test: revoked.");
   expect(posts()).toHaveLength(1);
 
   missingRoute = false;
-  await click("Check recipient 1");
+  await click("Check invitation 1");
   await text("one@acme.test: revoked.");
 
   children = new Map([
     ["original", invite("child", recipient, "revoked")],
     ["child", invite("grandchild", recipient)],
   ]);
-  await click("Check recipient 1");
+  await click("Check invitation 1");
   await text("one@acme.test: replacement pending.");
   expect(codes()).toEqual([]);
   expect(root.textContent).not.toContain("never-display-this");
   expect(posts()).toHaveLength(1);
 
   children.set("child", invite("wrong", "someone-else@acme.test"));
-  await click("Check recipient 1");
+  await click("Check invitation 1");
   await text("Current status not confirmed.");
   expect(root.textContent).not.toContain("someone-else@acme.test");
   expect(posts()).toHaveLength(1);
@@ -666,14 +866,14 @@ if (process.env.MINI_P112_ORIGIN) it("recovers only the missing recipient and en
   await act(async () => need(workspace, "workspace label").click());
   await fill(`first@acme.test ${lostEmail}`);
   await click("Create 2 invites");
-  await text("Creation not confirmed.");
+  await text("Mini could not tell whether this invitation was made.");
   expect(codes()).toHaveLength(1);
   const firstCode = codes()[0];
-  expect(button("Replace pending invitation")).toBeUndefined();
+  expect(button("Make a new link")).toBeUndefined();
   await click("Check invitation");
-  await text("original code cannot be shown again");
+  await text("its link cannot be shown again");
   expect(codes()).toEqual([firstCode]);
-  await click("Replace pending invitation");
+  await click("Make a new link");
   await vi.waitFor(() => expect(codes()).toHaveLength(2));
   expect(codes()[0]).toBe(firstCode);
   expect(codes()[1]).not.toBe(originalCode);
@@ -691,11 +891,11 @@ if (process.env.MINI_P112_ORIGIN) it("recovers only the missing recipient and en
   expect(listing.invites.filter((i: { email: string }) => i.email === "first@acme.test")).toHaveLength(1);
   await act(async () => { render(null, root); });
   await act(async () => render(el(), root));
-  await click("Resume saved batch");
-  await text("Recipient 1: Creation confirmed");
-  await text("Recipient 2: Creation confirmed");
+  await click("Check earlier invitations");
+  await text("Invitation 1: Made");
+  await text("Invitation 2: Made");
   expect(codes()).toEqual([]);
-  await click("Check recipient 1");
+  await click("Check invitation 1");
   await text("first@acme.test: pending.");
   expect(posts()).toHaveLength(3);
 }, 10000);
@@ -802,10 +1002,10 @@ if (process.env.MINI_P113_PORTAL) it("resumes an interrupted invitation batch af
     }
     await use(other, otherCtx.account, otherPerson);
     await act(async () => render(h(InviteChecks, {}), root));
-    await text("Open saved batch");
-    await click("Open saved batch");
-    await text("There is no saved invitation batch");
-    expect(button("Check recipient 2")).toBeUndefined();
+    await text("Check earlier invitations");
+    await click("Check earlier invitations");
+    await text("There are no earlier invitations");
+    expect(button("Check invitation 2")).toBeUndefined();
     await expect(other.appRequest("GET", `/portal/${otherCtx.account}${path()}/${old.invite.id}/replacement`))
       .rejects.toMatchObject({ status: 404 });
     await act(async () => render(null, root));
@@ -814,24 +1014,24 @@ if (process.env.MINI_P113_PORTAL) it("resumes an interrupted invitation batch af
     expect(await need(fx.device.kv, "device kv").get(key, authorCtx.workspace)).toEqual(onDisk);
     const beforeOpen = fx.request.mock.calls.length;
     await act(async () => render(h(InviteChecks, {}), root));
-    await text("Open saved batch");
-    await click("Open saved batch");
+    await text("Check earlier invitations");
+    await click("Check earlier invitations");
     expect(fx.request.mock.calls.slice(beforeOpen).every(c => c[1] === "GET" && c[2] === "/me")).toBe(true);
     expect(root.querySelector("#invite-emails")).toBeNull();
-    await text("Recipient 1: Creation confirmed");
-    await text("Recipient 2: Creation uncertain");
-    await text("Recipient 3: Not attempted");
+    await text("Invitation 1: Made");
+    await text("Invitation 2: Not confirmed");
+    await text("Invitation 3: Not made");
     expect(codes()).toEqual([]);
-    expect(button("Check recipient 3")).toBeUndefined();
-    await click("Check recipient 2");
+    expect(button("Check invitation 3")).toBeUndefined();
+    await click("Check invitation 2");
     await text("lost-after-commit@acme.test: pending.");
-    await text("Recipient 2: Creation confirmed");
-    await click("Check recipient 1");
+    await text("Invitation 2: Made");
+    await click("Check invitation 1");
     await text("confirmed@acme.test: replacement pending.");
     expect(codes()).toEqual([]);
     expect(fx.request).toHaveBeenCalledWith(authorCtx.account, "GET", `${path()}/${old.invite.id}/replacement`, undefined);
     expect(posts()).toHaveLength(2);
-    await click("Forget saved batch");
+    await click("Forget these");
     await vi.waitFor(async () => expect(await need(fx.device.kv, "device kv").get(key, authorCtx.workspace)).toBeUndefined());
     const list = await author.appRequest<{ invites: { email: string; status: string }[] }>("GET", `/portal/${authorCtx.account}${path()}`);
     expect(list.invites.filter(i => i.email === "confirmed@acme.test").map(i => i.status).sort()).toEqual(["pending", "revoked"]);
@@ -870,6 +1070,65 @@ it("creates an invitation only with the finished welcome message", async () => {
   expect(posts()[0]).toEqual([fx.account, "POST", path(), expect.objectContaining({ email: "one@acme.test", message: "ようこそ" })]);
 });
 
+it("says what people get before anything is made, and hands out every link at once after", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
+    method === "POST" ? { invite: invite(String(body?.email), String(body?.email)), token: `code-${body?.email}`, url: `https://p.test/invite/${body?.email}` } : fallback(route));
+  const copied: string[] = [];
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
+  try {
+    await act(() => render(el(), root));
+    await fill("one@acme.test two@acme.test");
+    expect(root.textContent).toContain("2 people join Team as a member. Each link works for 7 days.");
+    expect(root.textContent).toContain("It sends no email itself.");
+    await click("Create 2 invites");
+    await text("2 invitations ready");
+    expect(button("Forget and close"), "nothing is left to check").toBeUndefined();
+    await vi.waitFor(() => expect(button("Copy all links")?.disabled).toBe(false));
+    await click("Copy all links");
+    await vi.waitFor(() => expect(copied).toEqual(["one@acme.test: https://p.test/invite/one@acme.test\ntwo@acme.test: https://p.test/invite/two@acme.test"]));
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it("invites again after a batch that ended well, and after one the portal said no to", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (method !== "POST") return fallback(route);
+    if (body?.email === "here@acme.test") throw new PortalError("conflict", "here@acme.test is already a member.", 409);
+    return { invite: invite("made", String(body?.email)), token: "fixture-only" };
+  });
+  const again = async (email: string) => {
+    await act(() => render(null, root));
+    await act(() => render(el(), root));
+    await fill(email);
+    await click("Create invite");
+  };
+  await again("one@acme.test");
+  await text("Invitation ready");
+  await again("here@acme.test");
+  await text("Not invited. here@acme.test is already a member.");
+  expect(button("Check invitation"), "a plain no leaves nothing to check").toBeUndefined();
+  await again("two@acme.test");
+  await text("Invitation ready");
+  expect(posts()).toHaveLength(3);
+});
+
+it("keeps a batch that is not confirmed in the way of the next one", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") throw new Error("Reply lost");
+    return fallback(route);
+  });
+  for (const email of ["one@acme.test", "two@acme.test"]) {
+    await act(() => render(null, root));
+    await act(() => render(el(), root));
+    await fill(email);
+    await click("Create invite");
+    await text(email.startsWith("one") ? "Mini could not tell whether this invitation was made." : "Choose Check earlier invitations first.");
+  }
+  expect(posts()).toHaveLength(1);
+});
+
 it("does not create invitations from an unfinished recipient address", async () => {
   fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
     method === "POST" ? { invite: invite("recipient", "finished@acme.test"), token: "fixture-only" } : fallback(route));
@@ -897,4 +1156,60 @@ it("does not create invitations from an unfinished recipient address", async () 
   });
   await vi.waitFor(() => expect(posts()).toHaveLength(1));
   expect(posts()[0]?.[3]).toMatchObject({ email: "finished@acme.test" });
+});
+
+it("has the workspace it was opened for ticked, and none that this person cannot see", async () => {
+  fx.workspaces = [{ id: "issuer-account/ws1", name: "Design", projects: [] }, { id: "issuer-account/ws2", name: "Sales", projects: [] }];
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) => route === "/me" ? me() : { workspaces: fx.workspaces });
+  const ticked = () => [...root.querySelectorAll<HTMLLabelElement>("label")].filter((l) => l.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked).map((l) => l.textContent);
+  await act(() => render(h(InviteDialog, { onClose: () => {}, onSent: () => {}, workspace: "ws2" }), root));
+  await text("Design");
+  expect(ticked()).toEqual(["Sales"]);
+  await act(() => render(null, root));
+  await act(() => render(h(InviteDialog, { onClose: () => {}, onSent: () => {}, workspace: "ws9" }), root));
+  await text("Design");
+  expect(ticked()).toEqual([]);
+});
+
+it("offers a check of earlier invitations only while one of them is not confirmed", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
+    method === "POST" ? { invite: invite("first", need(body, "body").email), token: "made-code" } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("made@acme.test");
+  await click("Create invite");
+  await text("Invitation ready");
+  await act(() => render(null, root));
+  // A batch that ended well is still on the device, and is nothing to check.
+  expect(fx.saved.size).toBe(1);
+  await act(async () => render(el(), root));
+  await text("Invite people to Team");
+  expect(button("Check earlier invitations")).toBeUndefined();
+  await act(() => render(null, root));
+  await leaveUnconfirmed();
+  await act(async () => render(el(), root));
+  await text("Some earlier invitations are not confirmed.");
+  await click("Check earlier invitations");
+  await text("Invitation 1: Not confirmed");
+  await click("Forget these");
+  await vi.waitFor(() => expect(button("Create invite")).toBeDefined());
+  expect(button("Check earlier invitations")).toBeUndefined();
+});
+
+it("keeps the end date and the message under More options, and says the end date in sight", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    method === "POST" ? { invite: invite("first", "new@acme.test") } : fallback(route));
+  await act(async () => render(el(), root));
+  const more = need(root.querySelector("details"), "more options");
+  expect(more.open).toBe(false);
+  expect(more.querySelector("summary")?.textContent).toBe("More options");
+  expect(more.querySelector("textarea")).not.toBeNull();
+  const days = need(more.querySelector("select"), "expiry");
+  expect(root.textContent).toContain("works for 7 days.");
+  await act(async () => { days.value = "30"; days.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(root.textContent).toContain("works for 30 days.");
+  // People, role and workspaces are not in it.
+  expect(more.querySelector("#invite-emails, .portal-rolecards")).toBeNull();
+  await fill("new@acme.test");
+  await click("Create invite");
+  await vi.waitFor(() => expect(posts()[0]?.[3]).toMatchObject({ expiresInDays: 30 }));
 });

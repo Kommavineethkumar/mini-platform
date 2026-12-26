@@ -320,22 +320,12 @@ impl WhatsApp {
         let http = self.http.as_ref().ok_or_else(|| transient("HTTP client unavailable"))?;
         let failed = |error: reqwest::Error| transient(creds.redact(&format!("WhatsApp file download failed: {}", error.without_url())));
         let request = http.get(url).bearer_auth(creds.access_token.as_str()).header(reqwest::header::USER_AGENT, USER_AGENT);
-        let mut response = request.send().await.map_err(failed)?;
+        let response = request.send().await.map_err(failed)?;
         let status = response.status();
         if !status.is_success() {
             return Err(transient(format!("WhatsApp file download failed (HTTP {})", status.as_u16())));
         }
-        if response.content_length().is_some_and(|length| length > max_bytes) {
-            return Err(too_large(max_bytes));
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(failed)? {
-            if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
-                return Err(too_large(max_bytes));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        Ok(bytes)
+        super::adapter::read_bounded_body(response, max_bytes, "WhatsApp", failed).await
     }
 
     /// The channel's inbox: the one saved, or a new one when there is none or its account signed out.
@@ -573,7 +563,7 @@ fn media_form(file: &FileOut<'_>, mime: &str) -> (String, Vec<u8>) {
 }
 
 fn too_large(max_bytes: u64) -> ChannelError {
-    transient(format!("the WhatsApp file is larger than {max_bytes} bytes"))
+    super::adapter::too_large("WhatsApp", max_bytes)
 }
 
 fn plain(id: &str) -> bool {

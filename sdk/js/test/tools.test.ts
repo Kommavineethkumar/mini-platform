@@ -21,7 +21,7 @@ const mk = () => { const d = mkdtempSync(join(tmpdir(), "mini-tools-")); tmp.pus
 afterEach(() => { tmp.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })); });
 
 const manifest = { schema: "mini.app/v1", id: "dev.test.demo", name: "Demo", version: "1.2.3", publisher: { id: "t", name: "T" }, entry: { ui: "ui/index.html", worker: "worker.js" }, icon: "icon.svg", views: [], actions: [], capabilities: [] };
-function fakeApp(apps: string, name: string, m: any = manifest) {
+function fakeApp(apps: string, name: string, m: unknown = manifest) {
   const dist = join(apps, name, "dist");
   mkdirSync(join(dist, "ui/assets"), { recursive: true });
   writeFileSync(join(dist, "manifest.json"), JSON.stringify(m));
@@ -140,7 +140,7 @@ describe("create-app: one template per kind (AK14)", () => {
     expect(t.manifest.extends).toEqual([{ app: "dev.mini.editor", point: "editor.keymap", range: "^1.0.0" }]);
     expect(Object.keys(t.manifest.contributes)).toEqual(["editor.keymap"]);
     expect(t.manifest.views).toBeUndefined();
-    expect(make({ kind: "plugin", host: "dev.mini.editor" }).manifest.extends[0].point).toBe("editor.extension");
+    expect(make({ kind: "plugin", host: "dev.mini.editor" }).manifest.extends[0].point).toBe("editor.command");
   });
 
   it("a pack has no worker and carries its block; a skills pack carries a skill", () => {

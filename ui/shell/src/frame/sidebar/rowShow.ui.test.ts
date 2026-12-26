@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
 // Row details (Settings › Appearance › Sidebar): a row draws from its facts and the person's show toggles (state/rowFacts.ts). With
 // the defaults a row is what it always was; a toggle removes its mark and its word, and a waiting permission is never hidden.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { EntryIcon, EntryRow } from "./rows";
 import { api } from "../../api/client";
 import { DEFAULT_ROW_SHOW, ROW_PROPS } from "../../state/rowFacts";
-import { hydrateSidebarPrefs, resetRowShow, rowShow, setRowShow } from "../../state/sidebar";
+import { hydrateSidebarPrefs, resetRowShow, rowShow, setRowShow, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
+import { apps } from "../../state/store";
 
 const root = document.createElement("div");
 document.body.appendChild(root);
@@ -20,10 +23,12 @@ const label = () => root.querySelector(".sb-r")?.getAttribute("aria-label");
 const stored = () => JSON.parse(localStorage.getItem(KEY) ?? "null") as Record<string, boolean>;
 let save: MockInstance<typeof api.saveCoreSettings>;
 
-beforeEach(() => { save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({}); });
+beforeEach(() => { apps.value = [{ id: "dev.mini.browser", enabled: true, manifest: { id: "dev.mini.browser", name: "Browser" } }] as never; save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({}); });
 afterEach(() => {
   act(() => render(null, root));
   rowShow.value = DEFAULT_ROW_SHOW;
+  sidebarEntries.value = [];
+  apps.value = [];
   localStorage.removeItem(KEY);
   vi.restoreAllMocks();
 });
@@ -64,16 +69,56 @@ it("Detail on: the subtitle sits beside the name, and for a tab its site", () =>
   expect(root.querySelector(".sb-sub")).toBeNull();
 });
 
-it("Engine is off by default; on, the chip is drawn and said; off again, neither", () => {
+const eng = () => root.querySelector(".sb-eng");
+const tip = () => root.querySelector(".sb-r")?.getAttribute("title");
+/** The open Browser tabs, by the engine each names (undefined: the one new tabs open in). */
+const open = (...badges: (string | undefined)[]) => act(() => { sidebarEntries.value = badges.map((badge, i) => tab({ id: `t${i}`, badge })); });
+
+it("one engine open: no dot and nothing said; the tooltip still names an engine that is not the usual one", () => {
+  open("Chromium", "Chromium");
   draw(tab({ badge: "Chromium" }));
-  expect(root.querySelector(".sb-engine-badge")).toBeNull();
+  expect(eng()).toBeNull();
   expect(label()).toBe("Watch, news.example");
-  act(() => setRowShow("engine", true));
-  expect(root.querySelector(".sb-engine-badge")?.textContent).toBe("Chromium");
-  expect(label()).toBe("Watch, news.example, Chromium");
-  act(() => setRowShow("engine", false));
-  expect(root.querySelector(".sb-engine-badge")).toBeNull();
+  expect(tip()).toBe("Watch\nnews.example\nOpened in Chromium");
+  open(undefined);
+  draw(tab());
+  expect(tip()).toBe("Watch\nnews.example");
+});
+
+it("two engines open: a dot on the tab that is not in the usual one, which says its engine, and it goes with the last such tab", () => {
+  open(undefined, "Chromium");
+  draw(tab({ badge: "Chromium" }));
+  expect(eng()?.getAttribute("data-engine")).toBe("chromium");
+  expect(eng()?.getAttribute("aria-label")).toBe("Opened in Chromium");
+  expect(root.querySelector(".sb-right")?.textContent).toBe("");
+  expect(label()).toBe("Watch, news.example, opened in Chromium");
+  open("Chromium");
+  expect(eng()).toBeNull();
+  open(undefined, "Chromium");
+  draw(tab());
+  expect(eng()).toBeNull();
+});
+
+it("the engine dot gives way to anything else the row has to say, and Row details turns it off", () => {
+  open(undefined, "Chromium");
+  draw(tab({ badge: "Chromium", state: { unread: true } }));
+  expect(root.querySelector(".sb-dot")).not.toBeNull();
+  expect(eng()).toBeNull();
+  draw(tab({ badge: "Chromium" }));
+  act(() => setRowShow("engineDot", false));
+  expect(eng()).toBeNull();
   expect(label()).toBe("Watch, news.example");
+});
+
+it("a choice saved for the old engine name, on or off, brings nothing back and does not hide the dot", () => {
+  open(undefined, "Chromium");
+  for (const engine of [true, false]) {
+    hydrateSidebarPrefs({ "sidebar.rowShow": { engine, detail: false } });
+    expect(rowShow.value).toEqual(DEFAULT_ROW_SHOW);
+    draw(tab({ badge: "Chromium" }));
+    expect(eng()).not.toBeNull();
+    expect(root.textContent).not.toContain("Chromium");
+  }
 });
 
 it("Badge off: an unread row with a count shows the dot instead of nothing", () => {
@@ -95,6 +140,32 @@ it("Agent mark off: the mark leaves the row's icon; an icon drawn elsewhere stil
   expect(root.querySelector(".sb-fb")).not.toBeNull();
   act(() => render(h(EntryIcon, { e, agentMark: false }), root));
   expect(root.querySelector(".sb-fb")).toBeNull();
+});
+
+it("a site's moving icon plays on the selected row only, once it is decoded, with the still one kept beside it for reduced motion", () => {
+  const icon = "data:image/png;base64,AAAA", iconMotion = "data:image/gif;base64,BBBB", imgs = () => [...root.querySelectorAll<HTMLImageElement>(".sb-fw > img")];
+  draw(tab({ icon, iconMotion }));
+  expect(imgs().map((i) => i.getAttribute("src"))).toEqual([icon]);
+  draw(tab({ icon, iconMotion, selected: true }));
+  expect(imgs().map((i) => [i.getAttribute("src"), i.className, i.hidden])).toEqual([[icon, "", false], [iconMotion, "sb-moves", true]]);
+  act(() => { imgs()[1]?.dispatchEvent(new Event("load")); });
+  expect(imgs().map((i) => [i.className, i.hidden])).toEqual([["sb-still", false], ["sb-moves", false]]);
+  // Another moving icon starts from its still again, and one that is no picture never shows.
+  draw(tab({ icon, iconMotion: `${iconMotion}CCCC`, selected: true }));
+  expect(imgs().map((i) => [i.className, i.hidden])).toEqual([["", false], ["sb-moves", true]]);
+  draw(tab({ icon, iconMotion: "https://a.example/x.gif", selected: true }));
+  expect(imgs()).toHaveLength(1);
+  draw(tab({ icon, iconMotion, selected: false }));
+  expect(imgs()).toHaveLength(1);
+});
+
+it("with motion reduced, by the setting or the system, the still icon shows in place of the moving one", () => {
+  const css = readFileSync(join(process.cwd(), "src/sidebar.css"), "utf8");
+  for (const root of [':root[data-motion="reduced"]', ':root:not([data-motion="full"])']) {
+    expect(css).toContain(`${root} .sb-fw > .sb-still { display: block; }`);
+    expect(css).toContain(`${root} .sb-fw > .sb-moves { display: none; }`);
+  }
+  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ :root:not\(\[data-motion="full"\]\) \.sb-fw > \.sb-still/);
 });
 
 it("a tab asking for permission keeps its mark with every toggle off", () => {

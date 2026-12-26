@@ -1,6 +1,8 @@
 // The session's title at the top of the screen: renamed in place by people who can write, with a quiet word beside it
 // while a change is being saved or could not be saved. Nothing shows beside the title when all is saved.
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import type { MutableRef } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { LIMITS } from "./model";
 
@@ -64,6 +66,34 @@ export function useSaveState(offline: boolean, waiting: boolean): { state: SaveS
   return { state: saveStateOf({ busy: active, slow, failed, offline, waiting, justSaved: justSaved && !failed }), track };
 }
 
+/** A title being changed: the words so far, and the title they started from. */
+export interface TitleDraft { base: string; text: string }
+
+/** The field a session's title is changed in, at the top of the session and on its row in the list: Enter or Save keeps it, Escape
+ *  or Cancel does not. Saving waits while someone else's new title has not been looked at. */
+export function TitleForm({ draft, title, input, onInput, onSave, onCancel, children }: {
+  draft: TitleDraft; /** The title as it is now. */ title: string; input: MutableRef<HTMLInputElement | null>;
+  onInput: (text: string) => void; onSave: () => void; onCancel: () => void; children?: ComponentChildren;
+}) {
+  const changed = draft.base !== title;
+  return (
+    <form class="title-edit" onSubmit={(e) => { e.preventDefault(); onSave(); }}>
+      {children}
+      <input
+        ref={input} class="inp title-input" aria-label="Session title" value={draft.text} maxLength={LIMITS.title}
+        onInput={(e) => onInput((e.currentTarget as HTMLInputElement).value.slice(0, LIMITS.title))}
+        onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); onCancel(); } }}
+      />
+      <Button size="sm" kind="primary" type="submit" disabled={changed || draft.text.trim() === ""}>Save</Button>
+      <Button size="sm" onClick={onCancel}>Cancel</Button>
+      {changed && <p class="title-changed" role="alert">The title changed to {title}. Copy your draft before cancelling.</p>}
+    </form>
+  );
+}
+
+/** From here on a title may be cut short at the top of a narrow pane, so there is a way to read it whole. */
+const LONG_TITLE = 28;
+
 interface TitleProps {
   title: string;
   /** Renames the session; absent for people who cannot write. `base` is the title the edit started from. */
@@ -74,32 +104,52 @@ interface TitleProps {
 }
 
 export function SessionTitle({ title, rename, onError, save }: TitleProps) {
-  const [draft, setDraft] = useState<{ base: string; text: string } | null>(null);
+  const [draft, setDraft] = useState<TitleDraft | null>(null);
+  /** Someone who can only look pressed a long title to read it whole. */
+  const [whole, setWhole] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   // Focus follows the edit: into the field when it opens, back to the title when it closes.
   const moved = useRef(false);
   const editing = draft !== null;
+  const refusedFrom = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const from = refusedFrom.current;
+    refusedFrom.current = null;
+    const to = input.current, doc = to?.ownerDocument;
+    if (!editing || !from || !to?.isConnected || doc !== from.ownerDocument || !doc.hasFocus() ||
+        (doc.activeElement !== doc.body && doc.activeElement !== from)) return;
+    moved.current = false;
+    to.focus();
+    to.setSelectionRange(to.value.length, to.value.length);
+  }, [editing]);
   useEffect(() => {
     if (!moved.current) return;
     if (editing) { input.current?.focus(); input.current?.select(); }
     else { moved.current = false; button.current?.focus(); }
   }, [editing]);
+  const editIntent = useRef(0);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   // Someone else renamed the session while this edit was open: the draft is kept, and saving it waits for a look.
   const changed = draft !== null && draft.base !== title;
-  const begin = () => { if (!rename) return; moved.current = true; setDraft({ base: title, text: title }); };
-  const cancel = () => { moved.current = true; setDraft(null); };
+  const begin = () => { if (!rename) return; editIntent.current++; moved.current = true; setDraft({ base: title, text: title }); };
+  const cancel = () => { editIntent.current++; moved.current = true; setDraft(null); };
   const save_ = () => {
     if (!draft || changed || !rename) return;
     const text = draft.text.trim();
     moved.current = true;
     setDraft(null);
     if (text === "" || text === draft.base) return;
-    const base = draft.base;
+    const base = draft.base, intent = ++editIntent.current;
     rename(text, base).catch((e: unknown) => {
-      if (!alive.current) return;
+      // An older write's failure must not replace (or reopen) a newer title edit.
+      if (!alive.current || editIntent.current !== intent) return;
+      // A refusal replaces the title button. Only the button that still owns focus passes it to the returned draft.
+      const from = button.current;
+      if (from?.isConnected && from.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from) {
+        refusedFrom.current = from;
+      }
       // Not confirmed: the person's words come back, against the title they started from.
       setDraft({ base, text });
       onError(e);
@@ -110,27 +160,21 @@ export function SessionTitle({ title, rename, onError, save }: TitleProps) {
   if (draft !== null) {
     // The screen keeps its one heading while the title is being edited, for people who move by headings.
     return (
-      <form class="title-edit" onSubmit={(e) => { e.preventDefault(); save_(); }}>
+      <TitleForm draft={draft} title={title} input={input} onInput={(text) => setDraft({ ...draft, text })} onSave={save_} onCancel={cancel}>
         <h1 class="sr-only">{draft.base}</h1>
-        <input
-          ref={input} class="inp title-input" aria-label="Session title" value={draft.text} maxLength={LIMITS.title}
-          onInput={(e) => setDraft({ ...draft, text: (e.currentTarget as HTMLInputElement).value.slice(0, LIMITS.title) })}
-          onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); cancel(); } }}
-        />
-        <Button size="sm" kind="primary" type="submit" disabled={changed || draft.text.trim() === ""}>Save</Button>
-        <Button size="sm" onClick={cancel}>Cancel</Button>
-        {changed && <p class="title-changed" role="alert">The title changed to {title}. Copy your draft before cancelling.</p>}
-      </form>
+      </TitleForm>
     );
   }
   return (
     <div class="title-line">
-      <h1>
+      <h1 tabIndex={-1}>
         {rename ? (
           <button
-            ref={button} type="button" class="title-button" title="Rename (F2)" aria-keyshortcuts="F2"
+            ref={button} type="button" class="title-button" title={title.length > LONG_TITLE ? `${title}\nRename (F2)` : "Rename (F2)"} aria-keyshortcuts="F2"
             onClick={begin} onKeyDown={(e) => { if (e.key === "F2") { e.preventDefault(); begin(); } }}
           >{title}</button>
+        ) : title.length > LONG_TITLE ? (
+          <button type="button" class={`title-button title-read${whole ? " whole" : ""}`} title={title} aria-expanded={whole} onClick={() => setWhole(!whole)}>{title}</button>
         ) : title}
       </h1>
       <span class="save-word" role="status">{word}</span>

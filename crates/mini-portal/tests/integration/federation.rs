@@ -225,6 +225,14 @@ fn outside_mail_reaches_the_org_a_person_chose_and_answers_stay_in_their_convers
     send(&p, &a, &first, json!({"body": "one"}));
     deliver(&p);
     assert_eq!(mailbox(&p, &b).len(), 1);
+    // A mark stays within one org's own conversation, so there are none in this one.
+    let marks = |o: &Org, conv: &str| format!("/orgs/{}/conversations/{conv}", o.id);
+    let theirs = mailbox(&p, &b)[0]["id"].as_str().unwrap().to_string();
+    for (o, conv) in [(&a, &first), (&b, &theirs)] {
+        assert_eq!(p.ok(p.get(&format!("{}/reactions", marks(o, conv)), &o.token))["canReact"], false);
+        let m = history(&p, o, conv)[0]["id"].as_str().unwrap().to_string();
+        assert_eq!(p.post(&format!("{}/messages/{m}/reactions", marks(o, conv)), &o.token, json!({"emoji": "👍", "on": true})).0, 400);
+    }
 
     let me = p.ok(p.put("/me/federation", &b.token, json!({"receiveOrg": "gamma"})));
     assert_eq!(me["receiveOrg"]["id"].as_str(), Some(gamma.as_str()));

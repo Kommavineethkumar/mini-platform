@@ -33,10 +33,10 @@ const entries: SbEntry[] = [
 
 describe("layouts and lenses", () => {
   it("offers Thread first, Rooms next, and keeps the old layouts", () => {
-    expect(LAYOUTS.map((l) => l.id)).toEqual(["thread", "rooms", "browser", "day", "stacks", "zero", "sites"]);
-    expect(LAYOUTS[0]!.label).toBe("Classic");
+    expect(LAYOUTS.map((l) => l.id)).toEqual(["thread", "rooms", "browser", "day", "stacks", "zero"]);
+    expect(LAYOUTS[0].label).toBe("Classic");
     // The old names stay as search words.
-    expect(LAYOUTS[0]!.aka).toEqual(["Thread + Lens", "Lens"]);
+    expect(LAYOUTS[0].aka).toEqual(["Thread + Lens", "Lens"]);
     expect(LAYOUTS.find((l) => l.id === "zero")).toMatchObject({ label: "To do", aka: ["Tab Zero"] });
     expect(isLayout("rooms")).toBe(true);
     expect(isLayout("thread")).toBe(true);
@@ -229,6 +229,12 @@ describe("Stacks lens", () => {
     ]);
     expect(buildLensStacks(entries, NOW, name, ctx).groups.map((g) => g.forward)).toEqual([true, true, true, true, false]);
   });
+  it("opens the focused app's own list though none of it is on screen, and never a group of tabs for that alone", () => {
+    const quiet = entries.map((e) => ({ ...e, selected: false, state: undefined }));
+    const open = (appId: string) => buildLensStacks(quiet, NOW, name, appContext(appId, [], quiet)).groups.filter((g) => g.active).map((g) => g.pile.title);
+    expect(open(NOTES)).toEqual(["Notes"]);
+    expect(open(BROWSER)).toEqual([]);
+  });
   it("leaves out favourites, and counts a selected loose tab", () => {
     const s = buildLensStacks([...entries, tab("Pinned", { pinned: true }), tab("Here", { selected: true })], NOW, name);
     expect(titles(s.loose)).not.toContain("Pinned");
@@ -263,16 +269,16 @@ describe("Tabs lens", () => {
   });
   const chat = (id: string, o: Partial<SbEntry> = {}): SbEntry => ({ appId: AGENT, id, kind: "chat", title: id, ...o });
   const ids = (list: readonly { entry: SbEntry }[] = []) => list.map((r) => r.entry.id);
-  it("never folds an old chat that waits on the person, nor its waiting run", () => {
+  it("never folds an old chat that waits on the person, whose run is the mark on its row", () => {
     const m = buildLensTabs([chat("asks", { lastActiveAt: t(9), state: { unread: true } }), { ...chat("run", { parentId: "asks", lastActiveAt: t(9), state: { agent: true } }), kind: "run" }, chat("quiet", { lastActiveAt: t(9) })], NOW);
-    expect(ids(m.rows)).toEqual(["asks", "run"]);
+    expect(ids(m.rows)).toEqual(["asks"]);
     expect(ids(m.earlier?.rows)).toEqual(["quiet"]);
   });
   it("keeps the chat its live run works in on the list, past the five slots, as the Browser layout nests it", () => {
     const recent = [1, 2, 3, 4].map((i) => chat(`c${i}`, { lastActiveAt: t(15, i) }));
     const run: SbEntry = { appId: AGENT, id: "r", kind: "run", title: "r", parentId: "c0", lastActiveAt: t(15, 30), state: { agent: true, loading: true } };
     const m = buildLensTabs([run, ...recent, chat("c0", { lastActiveAt: t(15) })], NOW);
-    expect(ids(m.rows)).toEqual(["r", "c4", "c3", "c2", "c1", "c0"]);
+    expect(ids(m.rows)).toEqual(["c4", "c3", "c2", "c1", "c0"]); // the run is the mark on c0's row
     expect(m.earlier).toBeNull();
   });
   it("keeps five recent chats and runs on the list and folds the sixth, by app rank then recency, leaving tabs alone", () => {
@@ -360,6 +366,8 @@ describe("paneMap", () => {
     const l: ShellLayout = { mode: 2, items: [item("a", "core", { viewId: "settings" }), item("b", NOTES)] };
     const namer = (appId: string, viewId: string) => (appId === "core" ? ({ settings: "Settings" })[viewId] ?? viewId : name(appId));
     expect(paneMap(l, "a", [], namer).cells.map((c) => c.title)).toEqual(["Settings", "Notes"]);
+    // A page that shows something of its own is named from the pane, which comes third.
+    expect(paneMap(l, "a", [], (_app, _view, it) => `pane ${it.id}`).cells.map((c) => c.title)).toEqual(["pane a", "pane b"]);
   });
 
   describe("paneOf", () => {
@@ -387,5 +395,14 @@ describe("paneMap", () => {
       expect(m.paneOf(own(BROWSER, "x", undefined, { state: { active: true } }))).toBeNull();
       expect(m.paneOf(own(AGENT, "x", undefined, { state: { active: true } }))).toBeNull();
     });
+  });
+});
+
+describe("many items of one app in the Tabs lens", () => {
+  const notes = Array.from({ length: 9 }, (_, i): SbEntry => ({ appId: NOTES, id: `n${i}`, kind: "item", title: `Note ${i}`, lastActiveAt: t(15, 40 - i) }));
+  it("shows the newest few and folds the rest, and leaves out the way to all of them", () => {
+    const m = buildLensTabs([tab("Lo-fi", { lastActiveAt: t(15, 20) }), ...notes, { appId: NOTES, id: "all", kind: "item", title: "All notes" }], NOW, name);
+    expect(titles(m.rows.map((r) => r.entry))).toEqual(["Note 0", "Note 1", "Note 2", "Note 3", "Note 4", "Lo-fi"]);
+    expect(titles(m.earlier!.rows.map((r) => r.entry))).toEqual(["Note 5", "Note 6", "Note 7", "Note 8"]);
   });
 });

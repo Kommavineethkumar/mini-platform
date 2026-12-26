@@ -1,6 +1,7 @@
 // A chat as a graph of sessions: branches inside one chat (edit a message and branch, or continue from a run), forks into
 // a new chat, and plans to restore what a run changed from its checkpoint. Nothing here ever deletes a turn: branching
 // keeps the thread it leaves in `conv.branches`, and a fork copies. Pure apart from the store `forkConversation` uses.
+import type { StopPoint } from "./liveboard/gates";
 import { summaryMessage } from "./compact";
 import { PATH_WRITERS } from "./files";
 import { isUnsafeSnapshot } from "./snapshots";
@@ -39,17 +40,17 @@ function turnStarts(items: readonly ConvItem[], history: readonly ModelMessage[]
   const out = new Map<number, number | undefined>();
   let h = starts.length - 1;
   for (let i = items.length - 1; i >= 0; i--) {
-    const it = items[i]!;
+    const it = items[i];
     if (it.kind !== "user") continue;
     const want = it.text.trim();
-    while (h >= 0 && want && !messageText(history[starts[h]!]!).includes(want)) h--;
+    while (h >= 0 && want && !messageText(history[starts[h]]).includes(want)) h--;
     out.set(i, h >= 0 ? starts[h] : undefined);
     if (h >= 0) h--;
   }
   return out;
 }
 
-const SUMMARY_HEAD = summaryMessage("").split("\n")[0]!;
+const SUMMARY_HEAD = summaryMessage("").split("\n")[0];
 
 type Cut = { ok: true; items: ConvItem[]; history: ModelMessage[] } | { ok: false; reason: string };
 
@@ -66,18 +67,24 @@ function cutThread(conv: Conversation, end: number): Cut {
   if (at === undefined) return { ok: false, reason: "compacted" };
   const history = clone(conv.history.slice(0, at));
   if (at === 0) {
-    const summary = blocksOf(conv.history[0]!).find((b): b is { type: "text"; text: string } => b.type === "text" && b.text.startsWith(SUMMARY_HEAD));
+    const summary = blocksOf(conv.history[0]).find((b): b is { type: "text"; text: string } => b.type === "text" && b.text.startsWith(SUMMARY_HEAD));
     // The next message is merged into this one (appendUser), the way compaction merged the summary into its turn.
     if (summary) history.push({ role: "user", content: [{ type: "text", text: summary.text }] });
   }
   return { ok: true, items: clone(items), history };
 }
 
+/** Whether the chat can be cut to just before the person's message `itemId`: not once a summary has taken that part's place. */
+export function canCutBefore(conv: Conversation, itemId: string): boolean {
+  const idx = conv.items.findIndex((it) => it.id === itemId);
+  return idx >= 0 && conv.items[idx]?.kind === "user" && turnStarts(conv.items, conv.history).get(idx) !== undefined;
+}
+
 const lastRunId = (items: readonly ConvItem[]) => [...items].reverse().find((it): it is Extract<ConvItem, { kind: "run" }> => it.kind === "run")?.runId;
 
 /** Where a cut for `itemId` ends (exclusive): before a person's message unless `includeItem`, after a run or note. */
 function cutEnd(conv: Conversation, idx: number, includeItem: boolean | undefined): number {
-  const it = conv.items[idx]!;
+  const it = conv.items[idx];
   if (it.kind === "user") {
     if (!includeItem) return idx;
     // Its whole turn: the message and what followed it up to the next message.
@@ -144,9 +151,9 @@ function pruneBranches(conv: Conversation): void {
   while (list.length > MAX_BRANCHES) {
     let oldest = -1;
     for (let i = 0; i < list.length; i++) {
-      const b = list[i]!;
+      const b = list[i];
       if (b.id === conv.activeBranchId || b.id === MAIN_BRANCH_ID) continue;
-      if (oldest < 0 || b.updatedAt < list[oldest]!.updatedAt) oldest = i;
+      if (oldest < 0 || b.updatedAt < list[oldest].updatedAt) oldest = i;
     }
     if (oldest < 0) break;
     list.splice(oldest, 1);
@@ -163,7 +170,7 @@ function pruneBranches(conv: Conversation): void {
 export function ensureMainBranch(conv: Conversation, now = Date.now()): BranchInfo {
   if (conv.branches?.length) {
     const main = conv.branches.find((b) => b.id === MAIN_BRANCH_ID);
-    if (!conv.activeBranchId || !conv.branches.some((b) => b.id === conv.activeBranchId)) conv.activeBranchId = (main ?? conv.branches[0]!).id;
+    if (!conv.activeBranchId || !conv.branches.some((b) => b.id === conv.activeBranchId)) conv.activeBranchId = (main ?? conv.branches[0]).id;
     return main ?? conv.branches.find((b) => b.id === conv.activeBranchId)!;
   }
   const main: BranchInfo = { id: MAIN_BRANCH_ID, label: "Main", createdAt: conv.createdAt, updatedAt: now, items: [], history: [] };
@@ -185,7 +192,7 @@ export function branchFromItem(conv: Conversation, itemId: string, opts: { label
   const idx = conv.items.findIndex((it) => it.id === itemId);
   if (idx < 0) return { ok: false, reason: "not_found" };
   const now = opts.now ?? Date.now();
-  const item = conv.items[idx]!;
+  const item = conv.items[idx];
   const cut = cutThread(conv, cutEnd(conv, idx, opts.includeItem));
   if (!cut.ok) return cut;
   ensureMainBranch(conv, now);
@@ -271,7 +278,7 @@ export type ForkResult = { ok: true; conversation: Conversation; forkOf: ChatFor
  * or whole. The fork is an ordinary chat in the same project, with the same pinned context and mode; the source is
  * left as it is. The fork's thread lists the source's runs: they stay the source's (see `AgentStore.ownedRuns`).
  */
-export async function forkConversation(store: AgentStore, convId: string, opts: { itemId?: string; title?: string; now?: number; newId?: NewId } = {}): Promise<ForkResult> {
+export async function forkConversation(store: AgentStore, convId: string, opts: { itemId?: string; title?: string; now?: number; newId?: NewId; /** Cut at a moment of its board instead (liveboard/moments.ts). */ cut?: Pick<Conversation, "items" | "history" | "boardSeed"> & { /** The stop points that were down then. */ gates?: StopPoint[] } } = {}): Promise<ForkResult> {
   const src = await store.getConversation(convId);
   if (!src) return { ok: false, reason: "not_found" };
   let end = src.items.length;
@@ -280,7 +287,7 @@ export async function forkConversation(store: AgentStore, convId: string, opts: 
     if (idx < 0) return { ok: false, reason: "item_not_found" };
     end = cutEnd(src, idx, true);
   }
-  const cut = cutThread(src, end);
+  const cut = opts.cut ? { ok: true as const, items: clone(opts.cut.items), history: clone(opts.cut.history) } : cutThread(src, end);
   if (!cut.ok) return cut;
   const now = opts.now ?? Date.now();
   const forkOf: ChatForkOutput["forkOf"] = { conversationId: src.id, title: src.title, ...(opts.itemId ? { itemId: opts.itemId } : {}), at: now };
@@ -301,9 +308,16 @@ export async function forkConversation(store: AgentStore, convId: string, opts: 
     ...(src.projectId ? { projectId: src.projectId } : {}),
     ...(src.projectWorkspace ? { projectWorkspace: src.projectWorkspace } : {}),
     ...(src.worktree ? { worktree: { ...src.worktree } } : {}),
+    ...(src.projectFolder ? { projectFolder: src.projectFolder } : {}),
     ...(src.memoryOff ? { memoryOff: true } : {}),
+    ...(src.canvas !== undefined ? { canvas: src.canvas } : {}),
+    ...(src.brought ? { brought: clone(src.brought) } : {}),
+    ...(src.planFirst !== undefined ? { planFirst: src.planFirst } : {}),
     ...(src.pinnedContext?.length ? { pinnedContext: clone(src.pinnedContext) } : {}),
     ...(src.interactionMode ? { interactionMode: src.interactionMode } : {}),
+    ...(src.setup ? { setup: src.setup } : {}),
+    // Another way on a board starts with that board, and keeps what the person set on it.
+    ...(opts.cut?.boardSeed ? { boardSeed: opts.cut.boardSeed, canvas: true, ...(src.tune || opts.cut.gates?.length ? { tune: { ...src.tune, floor: undefined, gates: opts.cut.gates?.length ? clone(opts.cut.gates) : undefined } } : {}) } : {}),
   };
   const saved = await store.saveConversation(conversation);
   return { ok: true, conversation: saved, forkOf };
@@ -359,7 +373,7 @@ export function forkPreview(conv: Conversation, itemId: string): ForkPreview {
 /** The checkpoint taken when a run started (the newest, if there are several). */
 export function findCheckpointForItem(conv: Conversation, runId: string): RunCheckpoint | undefined {
   const list = conv.checkpoints ?? [];
-  for (let i = list.length - 1; i >= 0; i--) if (list[i]!.runId === runId) return list[i];
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].runId === runId) return list[i];
   return undefined;
 }
 

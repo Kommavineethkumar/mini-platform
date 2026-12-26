@@ -84,6 +84,47 @@ export function withTrail<P extends { handoff: object }>(params: P, trail: reado
   return { ...params, handoff: { ...params.handoff, trail: trail.slice(-TRAIL_MAX).map((s) => ({ ...s, ...(s.back ? { back: { ...s.back } } : {}) })) } };
 }
 
+// ------------------------------------------------------------------ who sent a way back (Leave as one motion)
+
+/**
+ * The app a way back was opened from, and the place's name there, in words: what Leave as one motion lets a way back carry so
+ * the app it opens can say "From Creative · Spring launch" as a hand-off's arrival does. It sits beside the way back's own view
+ * params under one optional key, `from`, added only when the work is opened, never kept in a stop or a book. Words only: the app
+ * and one line, cut short; nothing about people, no id, no link.
+ */
+export interface TrailFrom { app: TrailApp; place: string }
+/** The key a way back carries it under. */
+export const TRAIL_FROM_KEY = "from";
+/** The place's name, at most: the arrival's line is one short line. */
+export const TRAIL_FROM_PLACE_MAX = 80;
+/** A place longer than this, before it is made one line, is not read at all: nobody's title is that long. */
+const TRAIL_FROM_READ_MAX = 2000;
+
+/**
+ * The `from` a way back's view params carry, read strictly: a record with exactly `app` (a known app, other than `here`) and
+ * `place` (words, made one line and cut to TRAIL_FROM_PLACE_MAX). Anything else (a missing, extra or wrong field, a string, an
+ * empty or huge place) is no `from`, and the way back opens as before, without the moment.
+ */
+export function readTrailFrom(params: unknown, here?: TrailApp): TrailFrom | null {
+  const p = rec(params);
+  const f = p ? rec(p[TRAIL_FROM_KEY]) : null;
+  if (!f) return null;
+  const keys = Object.keys(f);
+  if (keys.length !== 2 || !isApp(f.app) || f.app === here || typeof f.place !== "string" || f.place.length > TRAIL_FROM_READ_MAX) return null;
+  const place = cut(line(f.place), TRAIL_FROM_PLACE_MAX);
+  return place ? { app: f.app, place } : null;
+}
+
+/**
+ * A way back's view params with `from` added as their last key, or as they were when there is no place to name. The params are
+ * the receiver's own (read again there by its own rule); an app that does not know `from` opens them as before.
+ */
+export function withTrailFrom<P extends Record<string, unknown>>(params: P, app: TrailApp, place: string | null | undefined): P & { from?: TrailFrom } {
+  const words = typeof place === "string" ? cut(line(place), TRAIL_FROM_PLACE_MAX) : "";
+  if (!words) return params;
+  return { ...params, [TRAIL_FROM_KEY]: { app, place: words } };
+}
+
 // ------------------------------------------------------------------ the book an app keeps
 
 /** One thing an app made from a hand-off, by its own key (a session, a project, a board), and the trail it came with. */

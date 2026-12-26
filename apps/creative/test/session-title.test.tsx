@@ -143,6 +143,43 @@ it("brings the draft back with a notice when the rename is not confirmed, and sa
   expect(root.textContent).not.toContain("!");
 });
 
+it.each(["kept open", "cancelled"])("never restores an older rename over a newer edit that was %s", async (next) => {
+  let refuse: ((e: Error) => void) | undefined;
+  const first = new Promise<void>((_resolve, reject) => { refuse = reject; });
+  const rename = vi.fn<Rename>().mockImplementationOnce(() => first).mockResolvedValue(undefined);
+  await open({ rename });
+  const element = <T,>(v: T | null): T => {
+    if (v === null) throw new Error("Title control not found");
+    return v;
+  };
+  await key(element(titleButton()), "F2");
+  await type(element(titleInput()), "An older rename");
+  await submit();
+  expect(rename).toHaveBeenCalledExactlyOnceWith("An older rename", "Offsite ideas");
+
+  await key(element(titleButton()), "F2");
+  const draft = element(titleInput());
+  await type(draft, "The newer draft");
+  if (next === "cancelled") await key(draft, "Escape");
+  else draft.setSelectionRange(4, 4);
+
+  await act(() => { refuse?.(new Error("The earlier title did not reach the list.")); });
+  await flush();
+  if (next === "cancelled") {
+    expect(titleInput()).toBeNull();
+    expect(document.activeElement).toBe(titleButton());
+    expect(rename).toHaveBeenCalledTimes(1);
+  } else {
+    expect(titleInput()?.value).toBe("The newer draft");
+    expect(titleInput()).toBe(draft);
+    expect(document.activeElement).toBe(draft);
+    expect(draft.selectionStart).toBe(4);
+    await submit();
+    expect(rename.mock.calls).toEqual([["An older rename", "Offsite ideas"], ["The newer draft", "Offsite ideas"]]);
+  }
+  expect(root.querySelector(".creative-notice")?.textContent ?? "").not.toContain("The earlier title did not reach the list.");
+});
+
 it("says nothing beside the title while all is saved, and nothing for a quick save", async () => {
   vi.useFakeTimers();
   const rename = vi.fn<Rename>(async () => undefined);
@@ -214,4 +251,23 @@ it("leaves no copy behind when motion is off", async () => {
   document.documentElement.setAttribute("data-motion-off", "");
   expect(slideOut(root.querySelector("main.session"))).toBeNull();
   expect(document.body.querySelector(".slide-out")).toBeNull();
+});
+
+const LONG = "What we want the spring offsite in Lisbon to change for the whole team";
+it("says a long title whole on hover, with how to rename it", async () => {
+  await open({ rename: vi.fn<Rename>(async () => undefined), title: LONG });
+  expect(titleButton()?.title).toBe(`${LONG}\nRename (F2)`);
+  await act(async () => { render(null, root); });
+  await open({ rename: vi.fn<Rename>(async () => undefined) });
+  expect(titleButton()?.title).toBe("Rename (F2)");
+});
+
+it("opens a long title out on a press for someone who can only look, and never into a field", async () => {
+  await open({ readOnly: true, title: LONG });
+  const t = titleButton();
+  expect([t?.title, t?.getAttribute("aria-expanded"), t?.classList.contains("whole")]).toEqual([LONG, "false", false]);
+  await act(() => { t?.click(); });
+  expect([titleButton()?.getAttribute("aria-expanded"), titleButton()?.classList.contains("whole"), titleInput()]).toEqual(["true", true, null]);
+  await act(() => { t?.click(); });
+  expect(titleButton()?.classList.contains("whole")).toBe(false);
 });

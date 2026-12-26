@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
 vi.mock("../src/api", async importOriginal => {
   if (process.env.MINI_MY_TASKS_PORTAL) return importOriginal();
   return {
-    apiFor: () => ({ board: test.board, orgTasks: test.orgTasks, createTask: test.create }),
+    apiFor: () => ({ board: test.board, orgTasks: async (f?: { assignee?: string }) => f?.assignee ? test.orgTasks() : [], createTask: test.create }),
     whoAmI: async () => ({ id: "usr_fixture" }),
   };
 });
@@ -126,10 +126,10 @@ it.skipIf(!process.env.MINI_MY_TASKS_PORTAL)("creates one self-assigned task aga
     expect(account).toBe("fixture");
     if (method === "POST" && path === taskPath) await new Promise<void>(resolve => { send = resolve; });
     else if (method !== "GET") throw new Error("Unexpected fixture write");
-    const target = new URL(base.href.replace(/\/$/, "") + "/" + path);
+    const target = new URL(`${base.href.replace(/\/$/, "")}/${path}`);
     expect(target.origin).toBe(base.origin);
     const res = await fetch(target, {
-      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
     });
     expect(res.ok, `${method} ${path} returned ${res.status}`).toBe(true);

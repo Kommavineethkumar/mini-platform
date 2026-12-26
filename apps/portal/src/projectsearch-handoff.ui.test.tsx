@@ -11,6 +11,8 @@ vi.mock("./portal", async (original) => ({ ...(await original<typeof import("./p
 vi.mock("./host", async (original) => ({
   ...(await original<typeof import("./host")>()), mini: { context: mocks.workspace, ui: { openView: mocks.openView, toast: vi.fn() } },
 }));
+// What the team is working from is drawn from the session's projects (kept-by-teams.ui.test.tsx); this person has none, so nothing of it is read here.
+vi.mock("./session", async (original) => ({ ...(await original<typeof import("./session")>()), useSession: () => ({ account: "acct", me: { user: { id: "me" } }, org: { id: "org", workspaces: [] } }) }));
 
 beforeEach(() => {
   mocks.workspace.workspace = "fixture-workspace";
@@ -20,6 +22,167 @@ beforeEach(() => {
 /** Waits until the search shows at least one result checkbox. */
 const waitForResultCheckbox = (root: HTMLElement) =>
   vi.waitFor(() => expect(root.querySelector('input[type="checkbox"]')).not.toBeNull());
+
+it.each(["recheck", "body"])("lets an edited query supersede an abandoned result preview held at its %s", async stage => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws", workspaceName: "Team" };
+  const records = (query: string) => normSearch({ project, query, results: [
+    { id: query, title: `Note ${query}`, projectId: "p1", source: "note" },
+  ] }, "p1");
+  const detail = (query: string): Snapshot => ({ id: query, title: `Note ${query}`, projectId: "p1", workspaceId: "ws",
+    kind: "note", authorId: "u1", createdAt: 1, body: `Shared ${query}` });
+  let finishOld!: () => void, finishNew!: () => void;
+  const oldGate = new Promise<void>(r => { finishOld = r; }), newGate = new Promise<void>(r => { finishNew = r; });
+  let oldReads = 0;
+  mocks.projectSearch.mockImplementation(async (_project: string, query: string) => {
+    if (query === "old" && ++oldReads === 2 && stage === "recheck") await oldGate;
+    return records(query);
+  });
+  mocks.snapshot.mockImplementation(async (id: string) => {
+    if (id === "old") await oldGate;
+    else if (id === "new") await newGate;
+    return detail(id);
+  });
+  const btn = (label: string) => {
+    const b = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
+    if (!b) throw new Error(`Missing ${label}`);
+    return b;
+  };
+  const type = (value: string) => {
+    const el = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
+    if (!el) throw new Error("Missing query");
+    el.value = value; el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(() => { type("old"); btn("Search").click(); });
+    await waitForResultCheckbox(root);
+    await act(() => btn("Note old").click());
+    await vi.waitFor(() => expect(oldReads).toBe(2));
+    if (stage === "body") await vi.waitFor(() => expect(mocks.snapshot).toHaveBeenCalledWith("old"));
+    await act(() => type(" old "));
+    expect(btn("Search").disabled).toBe(true); // equivalent text does not abandon a preview
+    await act(() => type("new"));
+    expect(btn("Search").disabled).toBe(false);
+    await act(() => { btn("Search").click(); btn("Search").click(); });
+    await waitForResultCheckbox(root);
+    await act(() => btn("Note new").click());
+    await vi.waitFor(() => expect(mocks.snapshot).toHaveBeenCalledWith("new"));
+    await act(async () => { finishOld(); await oldGate; });
+    expect(root.querySelector('[role="dialog"]')).toBeNull();
+    expect(btn("Search").disabled).toBe(true); // the old finally cannot retire the newer preview
+    await act(() => btn("Note new").click());
+    expect(mocks.snapshot.mock.calls.map(([id]) => id)).toEqual(stage === "body" ? ["old", "new"] : ["new"]);
+    await act(async () => { finishNew(); await newGate; });
+    await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')?.textContent).toContain("Shared new"));
+    expect(root.textContent).not.toContain("Shared old");
+    expect(mocks.projectSearch.mock.calls.map(([p, q]) => [p, q])).toEqual([
+      ["p1", "old"], ["p1", "old"], ["p1", "new"], ["p1", "new"],
+    ]);
+    expect(mocks.openView).not.toHaveBeenCalled();
+  } finally {
+    finishOld(); finishNew();
+    await act(() => render(null, root)); root.remove();
+  }
+});
+
+it.each(["reordered", "outside focus", "pointer", "same order"] as const)(
+  "uses the exact keyboard-opened project result as Dialog's return target (%s)", async scenario => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const project = { id: "p1", name: "Pilot", workspaceId: "ws", workspaceName: "Team" };
+    const results = ["a", "b", "c"].map(id => ({ id, title: "Launch plan", snippet: `Evidence ${id}`, projectId: "p1", source: "note" }));
+    const list = (items: typeof results) => normSearch({ project, results: items, query: "plan" }, "p1");
+    mocks.projectSearch.mockResolvedValueOnce(list(results))
+      .mockResolvedValueOnce(list(scenario === "same order" ? results : results.slice().reverse()));
+    let release!: (snapshot: Snapshot) => void;
+    const held = new Promise<Snapshot>(resolve => { release = resolve; });
+    const snapshot: Snapshot = { id: "a", title: "Launch plan", kind: "note", projectId: "p1", authorId: "u1", createdAt: 1, body: "Exact shared body a" };
+    mocks.snapshot.mockReturnValueOnce(held);
+    const active = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      await act(() => render(<><button type="button">Independent control</button><ProjectSearch projectId="p1" projectName="Pilot" /></>, root));
+      const outside = root.querySelector("button");
+      const query = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
+      if (!outside || !query) throw new Error("Missing search controls");
+      await act(() => {
+        query.value = "plan";
+        query.dispatchEvent(new Event("input", { bubbles: true }));
+        query.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      await waitForResultCheckbox(root);
+      const rows = root.querySelector('ul[aria-label="Search results"]');
+      const selected = rows ? [...rows.querySelectorAll("li")].find(row => row.textContent?.includes("Evidence a")) : undefined;
+      const opener = selected?.querySelector("button");
+      if (!rows || !selected || !opener) throw new Error("Missing exact result");
+      const insert = rows.insertBefore.bind(rows);
+      // Model the browser's focus reset during a physical move of the connected, focused node.
+      const move = vi.spyOn(rows, "insertBefore").mockImplementation((node, sibling) => {
+        if (scenario !== "same order" && rows.contains(selected) && document.activeElement === opener) opener.blur();
+        return insert(node, sibling);
+      });
+      try {
+        opener.focus();
+        await act(() => {
+          if (scenario === "pointer") opener.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+          else opener.click();
+        });
+        await vi.waitFor(() => expect(mocks.snapshot).toHaveBeenCalledWith("a"));
+        if (scenario === "outside focus") outside.focus();
+        await act(async () => { release(snapshot); await held; });
+        const opened = () => root.querySelector('[role="dialog"]');
+        await vi.waitFor(() => expect(opened()?.textContent).toContain("Exact shared body a"));
+        await vi.waitFor(() => expect(opened()?.contains(document.activeElement)).toBe(true));
+        const dialog = opened();
+        const close = [...(dialog?.querySelectorAll("button") ?? [])].find(button => button.textContent === "Close");
+        if (!close) throw new Error("Missing preview Close");
+        await act(() => { close.focus(); close.click(); });
+        expect(root.querySelector('[role="dialog"]')).toBeNull();
+        if (scenario === "outside focus") expect(document.activeElement).toBe(outside);
+        else if (scenario === "pointer") expect(document.activeElement).toBe(document.body);
+        else expect(document.activeElement).toBe(opener);
+        expect(mocks.projectSearch.mock.calls.map(([p, q]) => [p, q])).toEqual([["p1", "plan"], ["p1", "plan"]]);
+        expect(mocks.snapshot).toHaveBeenCalledTimes(1);
+        expect(mocks.openView).not.toHaveBeenCalled();
+      } finally {
+        move.mockRestore();
+      }
+    } finally {
+      release(snapshot);
+      await act(() => render(null, root));
+      active.mockRestore();
+      root.remove();
+    }
+  },
+);
+
+it("keeps a pending Agent handoff single-flight when the text changes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws", workspaceName: "Team" };
+  const records = normSearch({ project, query: "", results: [{ id: "s", title: "Shared item", source: "note", projectId: "p1" }] }, "p1");
+  mocks.projectSearch.mockResolvedValue(records);
+  mocks.snapshot.mockResolvedValue({ id: "s", projectId: "p1", workspaceId: "ws", title: "Shared item", kind: "note", body: "Fixture" });
+  let done!: () => void;
+  const held = new Promise<void>(r => { done = r; });
+  mocks.openView.mockReturnValueOnce(held);
+  const btn = (text: string) => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === text);
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(() => btn("Search")?.click());
+    await waitForResultCheckbox(root);
+    await act(() => root.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click());
+    await act(() => btn("Ask the Agent with 1")?.click());
+    await vi.waitFor(() => expect(mocks.openView).toHaveBeenCalledTimes(1));
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
+    if (!input) throw new Error("Missing query");
+    await act(() => { input.value = "new"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(btn("Search")?.disabled).toBe(true);
+    await act(() => btn("Search")?.click());
+    expect(mocks.projectSearch).toHaveBeenCalledTimes(2);
+    await act(async () => { done(); await held; });
+    await vi.waitFor(() => expect(btn("Search")?.disabled).toBe(false));
+    expect(mocks.openView).toHaveBeenCalledTimes(1);
+  } finally { done(); await act(() => render(null, root)); root.remove(); }
+});
 
 it("only hands project search picks to Agent while their search is open", async () => {
   const root = document.createElement("div");
@@ -76,8 +239,8 @@ it("rechecks only the sources picked when Ask the Agent is clicked before repain
     await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
     await act(async () => button("Search").click());
     await waitForResultCheckbox(root);
-    const first = root.querySelector<HTMLInputElement>('[aria-label=\'Send "Old pick" to the Agent\']');
-    const second = root.querySelector<HTMLInputElement>('[aria-label=\'Send "New pick" to the Agent\']');
+    const first = root.querySelector<HTMLInputElement>('[aria-label=\'Pick "Old pick" for the Agent\']');
+    const second = root.querySelector<HTMLInputElement>('[aria-label=\'Pick "New pick" for the Agent\']');
     if (!first || !second) throw new Error("Missing result picks");
     await act(() => first.click());
     const ask = button("Ask the Agent with 1");

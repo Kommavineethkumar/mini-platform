@@ -46,6 +46,10 @@
 }
 :root[data-frame="lamp"] .lamp-apps { display: flex; flex-direction: column; gap: var(--sp-05); min-height: 0; margin-bottom: var(--sp-25); overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="lamp"] .lamp-apps::-webkit-scrollbar { display: none; }
+/* A cut edge fades (data-fade, LampFrame.tsx): the rail has no scrollbar, so the fade says there are more apps. */
+:root[data-frame="lamp"] .lamp-apps[data-fade="end"] { mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 28px), transparent); }
+:root[data-frame="lamp"] .lamp-apps[data-fade="start"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px); }
+:root[data-frame="lamp"] .lamp-apps[data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px, var(--ink) calc(100% - 28px), transparent); }
 :root[data-frame="lamp"] .lamp-rw { position: relative; display: grid; flex: none; }
 :root[data-frame="lamp"] .lamp-lib { margin-top: auto; }
 :root[data-frame="lamp"] .lamp-mew { display: grid; }
@@ -53,7 +57,7 @@
    cannot clip it. */
 :root[data-frame="lamp"] .lamp-tip {
   position: fixed; z-index: 30; /* style-ok: above the rail and the panes, under menus */ left: calc(var(--safe-left, 0px) + var(--lamp-rail) + var(--sp-2)); translate: 0 -50%; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-md);
-  background: var(--ink); color: var(--ground); font-size: var(--fs-meta); font-weight: var(--fw-medium, 500); line-height: 1.4; white-space: nowrap;
+  background: var(--ink); color: var(--ground); font-size: var(--fs-meta); font-weight: var(--fw-medium, 500); line-height: var(--lh); white-space: nowrap;
   pointer-events: none; animation: lamp-tip-in .15s ease-out;
 }
 @keyframes lamp-tip-in { from { opacity: 0; translate: -4px -50%; } }
@@ -65,6 +69,8 @@
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib, .lamp-x):focus-visible { outline: none; }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib, .lamp-x):focus-visible::after { outline: 2px solid var(--focus-ring, var(--lamp-c)); outline-offset: -2px; }
 :root[data-frame="lamp"] :is(.lamp-rb[aria-current="true"], .lamp-ib[aria-pressed="true"]) { color: var(--ink); }
+/* a tool that is on has the lamp's line under it too: a brighter grey alone did not say it */
+:root[data-frame="lamp"] .lamp-ib[aria-pressed="true"]::after { background-image: linear-gradient(var(--lamp-c), var(--lamp-c)); background-position: center calc(100% - 3px); background-size: calc(100% - 14px) 2px; background-repeat: no-repeat; }
 :root[data-frame="lamp"] .lamp-rb[data-open]::before { content: ""; position: absolute; left: calc(3px + var(--lamp-rb-in)); top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: var(--r-round); background: var(--x-dim); }
 /* The rail's marks, at the drawn square's top right: working (the mock's breathing light), else needs attention (an island that
    is not at rest, or a badge: the mock has none, so a still dot in the pack's --find). */
@@ -72,9 +78,9 @@
 :root[data-frame="lamp"] .lamp-bz { background: var(--lamp-c); box-shadow: var(--lamp-glow); animation: lamp-breathe 1.8s ease-in-out infinite; }
 :root[data-frame="lamp"] .lamp-at { background: var(--find); }
 /* An update on offer (UpdateButton, the sidebar's): its button kept, drawn small at the square's bottom right in the light's colour. */
-:root[data-frame="lamp"] .lamp-upd { position: absolute; right: calc(var(--lamp-rb-in) - 3px); bottom: calc(var(--lamp-rb-in) - 3px); width: 14px; height: 14px; background: var(--lamp-c); color: var(--ground); box-shadow: 0 0 0 1.5px var(--ground); }
+:root[data-frame="lamp"] .lamp-upd { position: absolute; right: calc(var(--lamp-rb-in) - 3px); bottom: calc(var(--lamp-rb-in) - 3px); width: 16px; height: 16px; background: var(--lamp-c); color: var(--ground); box-shadow: 0 0 0 1.5px var(--ground); }
 :root[data-frame="lamp"] .lamp-upd svg { width: 9px; height: 9px; }
-:root[data-frame="lamp"] .lamp-av { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--field); color: inherit; letter-spacing: normal; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; font-style: normal; }
+:root[data-frame="lamp"] .lamp-av { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--field); color: inherit; letter-spacing: normal; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: var(--lh-flat); font-style: normal; }
 :root[data-frame="lamp"] .lamp-me:is(:hover, :focus-visible, [aria-expanded="true"]) .lamp-av { background: var(--lamp-line); }
 
 /* ───────────── the strip: quiet titles, and the lamp that slides under the current one ───────────── */
@@ -89,15 +95,15 @@
 :root[data-frame="lamp"] .lamp-tb { position: relative; display: flex; align-items: center; flex: none; }
 :root[data-frame="lamp"] .lamp-hit {
   display: flex; align-items: center; height: var(--lamp-hit); padding: 0 var(--sp-1) 0 var(--sp-3); border: 0; background: none;
-  font: inherit; font-size: calc(12.5px * var(--text-scale, 1)); letter-spacing: normal; color: var(--x-dim); cursor: default; transition: color var(--t-swap);
+  font: inherit; font-size: var(--fs-sm); letter-spacing: normal; color: var(--x-dim); cursor: default; transition: color var(--t-swap);
 }
-:root[data-frame="lamp"] .lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
+:root[data-frame="lamp"] .lamp-hit > span:not(.frame-run) { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
 :root[data-frame="lamp"] .lamp-hit:is(:hover, :focus-visible, [aria-current="true"], .lamp-lone) { color: var(--ink); }
 /* The keyboard ring wraps the title's text with a 1px gap, not the 30px hit box: the box keeps only 4px after the text (the
    close button follows), so a ring inset into it ran through the last letter, and its lower edge covered the light under the
    current title. The text's line box is 1.15 tall so the ring's lower edge stops at the light's top (strip - 8px - 2px). */
 :root[data-frame="lamp"] .lamp-hit:focus-visible { outline: none; }
-:root[data-frame="lamp"] .lamp-hit:focus-visible > span { outline: 2px solid var(--focus-ring, var(--lamp-c)); outline-offset: 1px; border-radius: var(--r-2xs); }
+:root[data-frame="lamp"] .lamp-hit:focus-visible > span:not(.frame-run) { outline: 2px solid var(--focus-ring, var(--lamp-c)); outline-offset: 1px; border-radius: var(--r-2xs); }
 /* The lone title (the view in focus when its app lists nothing) says where you are and presses nothing. */
 :root[data-frame="lamp"] .lamp-lone { cursor: default; }
 :root[data-frame="lamp"] .lamp-tb[data-st]::before { content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: var(--r-round); background: var(--faint); }
@@ -151,7 +157,6 @@
   flex: none; align-self: flex-start; display: flex; gap: var(--sp-2); max-width: 100%; height: 28px; align-items: center; padding: 0 var(--sp-4);
   font-size: var(--fs-sm); color: var(--x-dim); cursor: grab; letter-spacing: normal; transition: color var(--t-swap); touch-action: none;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="lamp"] .lamp-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="lamp"] .lamp-tag [data-crumb] { flex: none; }
 :root[data-frame="lamp"] :is(.pane[data-focus] .lamp-tag, .lamp-tag:hover) { color: var(--muted); }
@@ -170,7 +175,7 @@
 
 /* ───────────── narrow windows ───────────── */
 @media (max-width: 720px) {
-  :root[data-frame="lamp"] .lamp-hit > span { max-width: 112px; }
+  :root[data-frame="lamp"] .lamp-hit > span:not(.frame-run) { max-width: 112px; }
 }
 @media (max-height: 560px) {
   :root[data-frame="lamp"]:not([data-pointer="coarse"]) { --lamp-rb: 28px; --lamp-rb-draw: 28px; }
@@ -202,6 +207,7 @@
   :root[data-frame="lamp"] .lamp-light, :root[data-frame="lamp"] .lamp-field::after, :root[data-frame="lamp"] .pane::before,
   :root[data-frame="lamp"] :is(.lamp-bz, .lamp-at), :root[data-frame="lamp"] .lamp-tb[data-st]::before { background: Highlight; box-shadow: none; forced-color-adjust: none; }
   :root[data-frame="lamp"] .lamp-field::before { background: CanvasText; }
+  :root[data-frame="lamp"] .lamp-ib[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   :root[data-frame="lamp"] :is(.lamp-rb[aria-current="true"], .lamp-hit[aria-current="true"], .lamp-lone) { outline: 1px solid Highlight; outline-offset: -1px; }
   :root[data-frame="lamp"] .lamp-rb[data-open]::before { background: CanvasText; forced-color-adjust: none; }
 }

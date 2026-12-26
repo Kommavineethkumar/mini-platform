@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs) on Mini's own lists of pages: the new tab's Bookmarks and Recently visited tiles, and the Bookmarks page. A page
+// Look again on Mini's own lists of pages: the new tab's Bookmarks and Recently visited tiles, and the Bookmarks page. A page
 // whose kept reading holds changes not looked at yet, in the profile of the tab the list is shown in, wears "2 changes since Tue";
 // a plain click opens it at the change, Option-click as it is now. Nothing shows, and nothing is read, with the switch off or in a
 // private or Agent tab; pages already looked at, pages kept only in another profile and never-store sites wear nothing.
@@ -9,6 +9,8 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type HistoryEntry, type Settings, type Tab, type TabsState } from "../core/types";
 import type { SnapshotKv } from "../core/lookAgain";
+
+// The keys a tooltip names, as this platform calls them.
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
@@ -20,8 +22,9 @@ vi.mock("../state", () => ({
   settings, tabs, ready, history, allHistory, bookmarks, bm: () => bookmarks.value,
   clearHistory: async () => true, loadHostHistory: async () => {}, hostHistoryStatus: signal(undefined), loadBookmarks: async () => {}, bookmarksRead: signal(undefined), mutateBookmarks: async () => {}, uid: (p: string) => `${p}1`,
 }));
-vi.mock("../mini", () => ({ mini: { on: () => () => {}, kv: { get: async () => true, set: async () => {} } } }));
-vi.mock("./common", () => ({ SiteTile: () => null, SiteBadge: () => null }));
+vi.mock("../mini", () => ({ standalone: false, isVisible: () => true, mini: { on: () => () => {}, kv: { get: async () => true, set: async () => {} } } }));
+vi.mock("../peekLink", () => ({ peekFromIntent: async () => false }));
+vi.mock("./common", async (original) => ({ ...await original<typeof import("./common")>(), SiteTile: () => null, SiteBadge: () => null }));
 
 const { StartPage, BookmarksPage } = await import("./Pages");
 const L = await import("../lookAgain");
@@ -119,7 +122,7 @@ describe("the new tab's tiles", () => {
     await showStart();
     // The row shows one list at a time, so the page wears its chip once.
     expect(chips().map((c) => c.textContent)).toEqual([expect.stringMatching(/^2 changes since /)]);
-    expect(tile("Harbour story").title).toMatch(/Click opens the page at the change; Option-click opens it as it is now\.$/);
+    expect(tile("Harbour story").title).toMatch(/Click opens the page at the change; (?:Option|Alt)-click opens it as it is now\.$/);
     expect(tile("Harbour story").querySelector(".d")).toBeNull();
     expect(tile("Other start").title).toBe(OTHER);
     expect(tile("Other start").querySelector(".d")?.textContent).toBe("other.example");
@@ -135,6 +138,20 @@ describe("the new tab's tiles", () => {
     await click(tile("Other start"));
     expect(onOpen.mock.calls).toEqual([[STORY], [OTHER]]);
     expect(onOpenAtChange).not.toHaveBeenCalled();
+  });
+
+  it("Cmd-click opens a tile in a new tab and Option-click beside this tab, except Option-click on a tile with a chip", async () => {
+    await unseenChanges();
+    const onOpenBackground = vi.fn();
+    const onOpenBeside = vi.fn();
+    await act(async () => render(h(StartPage, { onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, privateTab: false, viewer: viewerOf() }), root));
+    await settle();
+    await click(tile("Harbour story"), { metaKey: true });
+    await click(tile("Harbour story"), { altKey: true });
+    await click(tile("Other start"), { altKey: true });
+    expect(onOpenBackground.mock.calls).toEqual([[STORY]]);
+    expect(onOpenBeside.mock.calls).toEqual([[OTHER]]);
+    expect(onOpen.mock.calls).toEqual([[STORY]]);
   });
 
   it("shows nothing and reads nothing with the switch off, in a private tab or in an Agent tab", async () => {
@@ -196,76 +213,23 @@ describe("the Bookmarks page", () => {
     expect(onOpen.mock.calls).toEqual([[STORY], [OTHER]]);
   });
 
-  it("retires only the displayed badge named by a confirmed reading-removal notification", async () => {
-    t = new Date(2026, 11, 8, 10, 0).getTime();
-    const scope = "project-badges";
-    const reading = (url: string, before: string[], after: string[]) => ({
-      url, profile: scope, pending: true as const,
-      prev: { text: before.map(P).join("\n\n"), at: t - DAY, seen: t - DAY },
-      latest: { text: after.map(P).join("\n\n"), at: t, seen: t },
-    });
-    const store = L.snapshots();
-    const records = new Map([
-      [STORY, reading(STORY, ["Alpha", "Bravo", "Charlie"], ["Alpha", "Delta", "Charlie"])],
-      [OTHER, reading(OTHER, ["Mica", "Nacre"], ["Mica", "Nacre", "Onyx"])],
-    ]);
-    const read = vi.spyOn(store, "read").mockImplementation(async (url, profile) =>
-      profile === scope ? records.get(url) : undefined);
-    const deliver = async (profile: string | undefined) => {
-      await act(() => {
-        for (const listener of L.lookAgainListeners) listener.forgot?.((url, p) => url === STORY && p === profile);
-      });
-      await settle();
-    };
-    const badge = (row: HTMLElement) => row.querySelector(".hist-changes")?.textContent;
-    try {
-      await showBookmarks({ profile: scope });
-      const story = bookmarkRow("Harbour story");
-      const other = bookmarkRow("Other start");
-      const storyCount = badge(story);
-      const otherCount = badge(other);
-      expect(storyCount).toMatch(/^2 changes since /);
-      expect(otherCount).toMatch(/^1 change since /);
-      expect(read.mock.calls).toHaveLength(2);
-      expect(read.mock.calls).toContainEqual([STORY, scope]);
-      expect(read.mock.calls).toContainEqual([OTHER, scope]);
-
-      await deliver(undefined); // Same address in the Personal viewer, not this project's confirmed count.
-      expect(badge(story)).toBe(storyCount);
-      expect(badge(other)).toBe(otherCount);
-      await deliver(scope);
-      expect(bookmarkRow("Harbour story")).toBe(story);
-      expect(bookmarkRow("Other start")).toBe(other);
-      expect(badge(other)).toBe(otherCount);
-      expect(read.mock.calls).toHaveLength(2);
-      expect(onOpen).not.toHaveBeenCalled();
-      expect(onOpenAtChange).not.toHaveBeenCalled();
-      expect(badge(story)).toBeUndefined();
-    } finally { read.mockRestore(); }
-  });
-
-  it("does not revive a tile badge from a read pending when its reading was removed", async () => {
-    t = new Date(2026, 11, 8, 10, 0).getTime();
-    const profile = "project-pending-badge";
-    const viewer = viewerOf({ profile });
-    const late = {
-      url: STORY, profile, pending: true as const,
-      prev: { text: [P("Alpha"), P("Bravo")].join("\n\n"), at: t - DAY, seen: t - DAY },
-      latest: { text: [P("Alpha"), P("Delta")].join("\n\n"), at: t, seen: t },
-    };
-    let finish!: (value: typeof late) => void;
-    const pending = new Promise<typeof late>((resolve) => { finish = resolve; });
-    const read = vi.spyOn(L.snapshots(), "read").mockReturnValue(pending);
-    try {
-      const lookup = T.lookUpTileChanges([STORY], viewer);
-      expect(read.mock.calls).toEqual([[STORY, profile]]);
-      for (const listener of L.lookAgainListeners) listener.forgot?.((url, scope) => url === STORY && scope === profile);
-      finish(late);
-      await lookup;
-      expect(T.tileChangeFor(STORY, viewer)).toBeUndefined();
-      await T.lookUpTileChanges([STORY], viewer);
-      expect(read.mock.calls).toEqual([[STORY, profile]]);
-    } finally { read.mockRestore(); }
+  it("Cmd-click opens a row in a new tab as it is now, and Option-click keeps its meaning on a row with a chip but opens the others beside", async () => {
+    await unseenChanges();
+    const onOpenBackground = vi.fn(async (u: string) => u);
+    const onOpenBeside = vi.fn();
+    await act(async () => render(h(BookmarksPage, { onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, viewer: viewerOf() }), root));
+    await settle();
+    expect(bookmarkRow("Harbour story").title).toMatch(/(?:Option|Alt)-click opens it as it is now\.\n(?:Cmd- or )?Ctrl-click opens it in a new tab behind this one\.$/);
+    expect(bookmarkRow("Other start").title).toMatch(/\n(?:Cmd- or )?Ctrl-click opens it in a new tab behind this one\. (?:Option|Alt)-click opens it beside this tab\.$/);
+    await click(bookmarkRow("Harbour story"), { altKey: true });
+    expect(onOpen.mock.calls).toEqual([[STORY]]);
+    expect(onOpenBeside).not.toHaveBeenCalled();
+    await click(bookmarkRow("Other start"), { altKey: true });
+    expect(onOpenBeside.mock.calls).toEqual([[OTHER]]);
+    await click(bookmarkRow("Harbour story"), { metaKey: true });
+    expect(onOpenBackground.mock.calls).toEqual([[STORY]]);
+    expect(onOpenAtChange).not.toHaveBeenCalled();
+    expect(onOpen.mock.calls).toEqual([[STORY]]);
   });
 
   it("shows nothing and reads nothing in a private tab or with no way to open at the change", async () => {

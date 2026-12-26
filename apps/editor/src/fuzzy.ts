@@ -14,7 +14,7 @@ function matchIn(query: string, text: string, offset: number): { score: number; 
   let end = t.length - 1;
   for (let qi = q.length - 1; qi >= 0; qi--) {
     if (end < 0) return null;
-    const found = t.lastIndexOf(q[qi]!, end);
+    const found = t.lastIndexOf(q[qi], end);
     if (found < 0) return null;
     latest[qi] = found;
     end = found - 1;
@@ -22,18 +22,18 @@ function matchIn(query: string, text: string, offset: number): { score: number; 
   const positions: number[] = [];
   let score = 0, ti = 0, prev = -2;
   for (let qi = 0; qi < q.length; qi++) {
-    const c = q[qi]!;
+    const c = q[qi];
     let found = -1;
     // prefer a word-start occurrence within a short lookahead, else the next occurrence
     const first = t.indexOf(c, ti);
     if (first < 0) return null;
     found = first;
-    for (let k = first; k <= Math.min(latest[qi]!, first + 11); k++) {
-      if (t[k] === c && (k === 0 || SEP.has(text[k - 1]!) || (text[k] === text[k]!.toUpperCase() && text[k] !== text[k]!.toLowerCase()))) { found = k; break; }
+    for (let k = first; k <= Math.min(latest[qi], first + 11); k++) {
+      if (t[k] === c && (k === 0 || SEP.has(text[k - 1]) || (text[k] === text[k].toUpperCase() && text[k] !== text[k].toLowerCase()))) { found = k; break; }
     }
     positions.push(found + offset);
     if (found === prev + 1) score += 8; // consecutive
-    if (found === 0 || SEP.has(text[found - 1]!)) score += 7; // word start
+    if (found === 0 || SEP.has(text[found - 1])) score += 7; // word start
     score += 1 - Math.min(5, (found - ti)) * 0.4; // small penalty for gaps
     prev = found; ti = found + 1;
   }
@@ -56,9 +56,16 @@ export function fuzzy(query: string, path: string): Match | null {
   return inPath ? { path, score: inPath.score - path.length * 0.02, positions: inPath.positions } : null;
 }
 
-export function rankFiles(paths: string[], query: string, limit = 50): Match[] {
+/**
+ * What being in the project shown is worth. More than a long path costs, so of two files that match alike the project's comes first;
+ * less than one more letter in a row or at the start of a word, so a better match elsewhere still wins.
+ */
+export const PROJECT_BOOST = 6;
+
+/** `mine`: the files of the project shown (./desk/finding.ts), which come first among equals. */
+export function rankFiles(paths: string[], query: string, limit = 50, mine?: (path: string) => boolean): Match[] {
   const out: Match[] = [];
-  for (const p of paths) { const m = fuzzy(query.trim(), p); if (m) out.push(m); }
+  for (const p of paths) { const m = fuzzy(query.trim(), p); if (m) out.push(mine?.(p) ? { ...m, score: m.score + PROJECT_BOOST } : m); }
   out.sort((a, b) => b.score - a.score || a.path.length - b.path.length || a.path.localeCompare(b.path));
   return out.slice(0, limit);
 }

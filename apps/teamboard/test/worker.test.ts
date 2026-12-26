@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import worker, { capClient, viaOf } from "../src/worker";
-import type { BoardData } from "../src/core";
+import type { BoardData, Task } from "../src/core";
 import manifest from "../manifest.json";
 import { ME, PRIYA, fakePortal } from "./fake-portal";
 
@@ -13,15 +13,15 @@ describe("manifest", () => {
   it("declares exactly the worker's actions, with the right side effects, and the portal capability", () => {
     const declared = Object.fromEntries(manifest.actions.map((a) => [a.id, a]));
     expect(Object.keys(declared).sort()).toEqual(Object.keys(worker).sort());
-    expect(declared["teamboard.tasks.list.v1"]!.sideEffect).toBe("none");
-    for (const id of ["teamboard.task.create.v1", "teamboard.task.update.v1", "teamboard.task.comment.v1"]) expect(declared[id]!.sideEffect).toBe("external");
-    expect(declared["teamboard.fields.list.v1"]!.sideEffect).toBe("none");
-    for (const id of ["teamboard.tasks.list.v1", "teamboard.task.create.v1", "teamboard.task.update.v1"]) expect(Object.keys((declared[id]!.input as any).properties)).toContain("fields");
+    expect(declared["teamboard.tasks.list.v1"].sideEffect).toBe("none");
+    for (const id of ["teamboard.task.create.v1", "teamboard.task.update.v1", "teamboard.task.comment.v1"]) expect(declared[id].sideEffect).toBe("external");
+    expect(declared["teamboard.fields.list.v1"].sideEffect).toBe("none");
+    for (const id of ["teamboard.tasks.list.v1", "teamboard.task.create.v1", "teamboard.task.update.v1"]) expect(Object.keys((declared[id].input as any).properties)).toContain("fields");
     for (const a of manifest.actions) expect(a.handler).toBe("worker");
     // the personal board's driver, which the host starts headless: long enough for an Agent run
     expect(declared["teamboard.personal.work.v1"]).toMatchObject({ sideEffect: "local", timeoutMs: 600000 });
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["actions.invoke", "portal.api", "shell.sidebar", "storage.kv", "shell.views", "collab.messages"]);
-    expect(declared["teamboard.task.delete.v1"]!.sideEffect).toBe("destructive");
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["actions.invoke", "portal.api", "shell.sidebar", "storage.kv", "storage.person", "shell.views", "collab.messages"]);
+    expect(declared["teamboard.task.delete.v1"].sideEffect).toBe("destructive");
     expect(manifest.views.find((v) => v.id === "mine")!.slots).toEqual(["sidebar-panel"]);
   });
 });
@@ -36,19 +36,22 @@ describe("teamboard.task.create.v1", () => {
       { method: "GET", path: "projects/prj_1/board", body: undefined },
     ]);
     expect(p.tasks).toHaveLength(1);
+    // What was sent to Board can be opened from the notice (manifest `intents[].result`, CONTRACT § 3.8): the id is where it says.
+    for (const i of manifest.intents.filter((x) => x.action === "teamboard.task.create.v1")) expect(i.result).toEqual({ view: "main", params: { task: "$.task.id" } });
+    expect(task.id).toBe(p.tasks[0]?.id);
   });
 
   it("falls back to the workspace board when the context has no project", async () => {
     const p = fakePortal();
     await create({ title: "x" }, p.ctxFor({ kind: "user" }, { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" }));
-    expect(p.calls[0]!.path).toBe("workspaces/ws_1/tasks");
+    expect(p.calls[0].path).toBe("workspaces/ws_1/tasks");
   });
 
   it("resolves column names, assignees by name, email, 'me' and agent:<name>, and passes due and labels", async () => {
     const p = fakePortal();
     const a = await create({ title: "A", column: "doing", assignee: "priya", due: "2026-12-01", labels: ["Docs"] }, p.ctxFor());
     expect(a.task).toMatchObject({ column: "Doing", assignee: PRIYA.name, due: "2026-12-01", labels: ["Docs"] });
-    expect([p.tasks[0]!.assignee, p.tasks[0]!.assigneeLabel]).toEqual([`user:${PRIYA.id}`, PRIYA.name]);
+    expect([p.tasks[0].assignee, p.tasks[0].assigneeLabel]).toEqual([`user:${PRIYA.id}`, PRIYA.name]);
     expect(p.calls.find((c) => c.method === "POST")!.body.assignee).toBe(`user:${PRIYA.id}`);
     const b = await create({ title: "B", assignee: "rahul@acme.test", column: "Review" }, p.ctxFor());
     expect(b.task.assignee).toBe("Rahul Mehta");
@@ -56,7 +59,7 @@ describe("teamboard.task.create.v1", () => {
     expect(c.task.assignee).toBe("Vinny Kumar");
     const d = await create({ title: "D", assignee: "agent:Release agent" }, p.ctxFor());
     expect(d.task.assignee).toBe("agent:Release agent");
-    expect([p.tasks[3]!.assignee, p.tasks[3]!.assigneeLabel]).toEqual([null, "Release agent"]);
+    expect([p.tasks[3].assignee, p.tasks[3].assigneeLabel]).toEqual([null, "Release agent"]);
     const e = await create({ title: "E", assignee: `bot:${ME.id}/scout` }, p.ctxFor());
     expect(e.task.assignee).toBe(`bot:${ME.id}/scout`);
   });
@@ -69,6 +72,13 @@ describe("teamboard.task.create.v1", () => {
     expect(p.tasks).toHaveLength(0);
   });
 
+  it("tells an app or agent that a team's tasks are finished on the board, and says nothing of it to a person", async () => {
+    const p = fakePortal(), list = async (actor?: Parameters<typeof p.ctxFor>[0]) => (await worker["teamboard.tasks.list.v1"]({}, p.ctxFor(actor))).board.finishOnBoard;
+    expect(await list({ kind: "app", appId: "dev.mini.focus" })).toBe(true);
+    expect(await list({ kind: "agent", runId: "run_1", appId: "dev.mini.agent" })).toBe(true);
+    expect(await list()).toBeUndefined();
+  });
+
   it("says who acted: external agents and the built-in agent are recorded, people are not", async () => {
     const p = fakePortal();
     await create({ title: "From Claude" }, p.ctxFor({ kind: "external", agentId: "ag_1", name: "Claude Code" }));
@@ -78,6 +88,8 @@ describe("teamboard.task.create.v1", () => {
     expect(viaOf({ kind: "user" })).toBeUndefined();
     expect(viaOf({ kind: "external", agentId: "ag_1", name: "" })).toBe("ag_1");
     expect(viaOf({ kind: "app", appId: "dev.mini.capital" })).toBe("dev.mini.capital");
+    // an agent that calls itself by a Mini app's id is not shown as that app
+    expect(viaOf({ kind: "external", agentId: "ag_1", name: "dev.mini.checkin" })).toBe("An agent");
     // the portal takes at most 60 characters: a long name is cut, never a refused write
     expect(viaOf({ kind: "app", appId: `dev.${"x".repeat(80)}` })!.length).toBe(60);
     expect(viaOf({ kind: "external", agentId: "ag", name: `Claude\n${"y".repeat(70)}` })).toMatch(/^Claude y+$/);
@@ -98,7 +110,7 @@ describe("teamboard.task.create.v1", () => {
     // an external agent names itself: never taken for an app
     p.calls.length = 0;
     await update({ id: task.id, notes: "Spoof" }, p.ctxFor({ kind: "external", name: "dev.mini.capital", agentId: "x" } as never));
-    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Spoof", via: "dev.mini.capital" });
+    expect(p.calls.find((c) => c.method === "PATCH")?.body).toEqual({ notes: "Spoof", via: "An agent" });
   });
 
   it("surfaces the portal's refusal (a guest cannot create) with its code and message", async () => {
@@ -109,13 +121,13 @@ describe("teamboard.task.create.v1", () => {
   it("never reaches the portal outside an organisation workspace (the personal board is used instead)", async () => {
     const p = fakePortal();
     // this fake has no storage.kv, so the personal board cannot be read; personal-board.test.ts covers it with storage
-    await expect(create({ title: "x" }, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any))).rejects.toThrow(/storage\.kv/);
+    await expect(create({ title: "x" }, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as unknown))).rejects.toThrow(/storage\.kv/);
     expect(p.calls).toHaveLength(0);
   });
 
   it("a personal board it cannot read says so, and does not send you to an organisation", async () => {
     const p = fakePortal();
-    const w = await worker["teamboard.widget.due.v1"]({}, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any));
+    const w = await worker["teamboard.widget.due.v1"]({}, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as unknown));
     expect(w).toMatchObject({ kind: "empty", empty: { text: "Your board can't be read right now." } });
   });
 });
@@ -149,7 +161,7 @@ describe("naming a project", () => {
 
   it("has no projects on a personal board", async () => {
     const p = fakePortal();
-    const personal = p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any);
+    const personal = p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as unknown);
     expect(await worker["teamboard.projects.list.v1"]({}, personal)).toEqual({ projects: [] });
     await expect(create({ title: "x", project: "prj_2" }, personal)).rejects.toThrow(/no projects/);
   });
@@ -179,10 +191,35 @@ describe("teamboard.tasks.list.v1", () => {
   it("lists everything with names, columns and the board's columns", async () => {
     const { ctx } = await seeded();
     const r = await list({}, ctx);
-    expect(r.board).toEqual({ workspace: "Engineering", project: "Mini 1.4", columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }] });
+    expect(r.board).toEqual({ workspace: "Engineering", project: "Mini 1.4", projectId: "prj_1", columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }] });
     expect(r.tasks.map((t) => t.title)).toEqual(["Port reader mode", "Release notes", "Triage parity rows", "Tab sleeping"]);
-    expect(r.tasks[1]!.notes!.endsWith("…")).toBe(true);
-    expect(r.tasks[2]!.assignee).toBe("agent:Parity agent");
+    expect(r.tasks[1].notes!.endsWith("…")).toBe(true);
+    expect(r.tasks[2].assignee).toBe("agent:Parity agent");
+  });
+
+  it("says what is held up and by what where the portal knows, and nothing where it does not", async () => {
+    const { p, ctx } = await seeded();
+    const set = (n: number, o: Partial<Task>) => { p.tasks.splice(n, 1, { ...p.tasks[n], ...o } as Task); };
+    set(0, { blocked: true, blockedBy: [{ id: "tsk_x", title: "Sign the contract" }, { id: "tsk_y", title: "Pick a name", done: true }] });
+    set(1, { blocked: false, blockedBy: [] });
+    set(2, { labels: ["Blocked"] });
+    set(3, { blocked: true, blockedBy: [{ id: "tsk_x", title: "Sign the contract" }] });
+    const facts = async () => (await list({}, ctx)).tasks.map((t) => [t.blocked, t.blockedBy]);
+    expect(await facts()).toEqual([[true, ["Sign the contract"]], [false, undefined], [true, undefined], [false, undefined]]); // the last one is done
+    set(2, { labels: [] });
+    expect((await list({}, ctx)).tasks[2]).not.toHaveProperty("blocked");
+  });
+
+  it("says when the reader may not change the board, and nothing when they may", async () => {
+    const p = fakePortal();
+    const ctx = p.ctxFor();
+    expect((await list({}, ctx)).board).not.toHaveProperty("readOnly");
+    const fromPortal = ctx.cap.bind(ctx);
+    const cap: typeof ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+      const reply = await fromPortal<{ status: number; body: BoardData }>(capability, op, args);
+      return { ...reply, body: { ...reply.body, can: { ...reply.body.can, write: false } } } as T;
+    };
+    expect((await list({}, { ...ctx, cap })).board.readOnly).toBe(true);
   });
 
   it("includes only the configured completion column from the review workflow in list results", async () => {
@@ -239,7 +276,7 @@ describe("teamboard.task.update.v1", () => {
   it("rejects bad input before calling the portal", async () => {
     const p = fakePortal();
     const ctx = p.ctxFor();
-    await expect(update({ id: "nope" } as any, ctx)).rejects.toThrow(/task id/);
+    await expect(update({ id: "nope" } as never, ctx)).rejects.toThrow(/task id/);
     const { task } = await create({ title: "x" }, ctx);
     await expect(update({ id: task.id }, ctx)).rejects.toThrow(/Nothing to change/);
     await expect(update({ id: task.id, column: "Nope" }, ctx)).rejects.toThrow(/no column/);
@@ -255,7 +292,7 @@ describe("teamboard.task.comment.v1", () => {
     const { task } = await create({ title: "x" }, p.ctxFor());
     const r = await comment({ id: task.id, body: "  Done on my side  " }, p.ctxFor({ kind: "external", agentId: "a", name: "Claude Code" }));
     expect(r.comment).toMatchObject({ body: "Done on my side", via: "Claude Code" });
-    expect(p.tasks[0]!.commentCount).toBe(1);
+    expect(p.tasks[0].commentCount).toBe(1);
     await expect(comment({ id: task.id, body: "" }, p.ctxFor())).rejects.toThrow(/"body" is required/);
     await expect(comment({ id: "tsk_404", body: "hi" }, p.ctxFor())).rejects.toMatchObject({ code: "not_found" });
   });
@@ -263,11 +300,11 @@ describe("teamboard.task.comment.v1", () => {
 
 describe("capClient", () => {
   it("strips the leading slash and turns non-2xx answers into coded errors", async () => {
-    const seen: any[] = [];
-    const c = capClient({ context: { account: "acct_9", workspace: "acct_9/ws" } as any, cap: (async (cap: string, op: string, args: any) => { seen.push([cap, op, args]); return { status: 409, body: { error: { code: "conflict", message: "Move the tasks first." } } }; }) as any });
+    const seen: unknown[] = [];
+    const c = capClient({ context: { account: "acct_9", workspace: "acct_9/ws" } as never, cap: (async (cap: string, op: string, args: unknown) => { seen.push([cap, op, args]); return { status: 409, body: { error: { code: "conflict", message: "Move the tasks first." } } }; }) as never });
     await expect(c.request("PUT", "/workspaces/w/board", { columns: [] })).rejects.toMatchObject({ code: "conflict", message: "Move the tasks first." });
     expect(seen[0]).toEqual(["portal.api", "request", { account: "acct_9", method: "PUT", path: "workspaces/w/board", body: { columns: [] } }]);
-    const bare = capClient({ context: { workspace: "x" } as any, cap: (async () => ({ status: 502, body: "bad gateway" })) as any });
+    const bare = capClient({ context: { workspace: "x" } as never, cap: (async () => ({ status: 502, body: "bad gateway" })) as never });
     await expect(bare.request("GET", "me")).rejects.toMatchObject({ code: "upstream_error" });
   });
 });
@@ -394,5 +431,70 @@ describe("Schedule's bounded shared Portfolio read", () => {
     expect(await portfolioSchedule(week, after.ctx)).toMatchObject({
       kind: "week", milestones: [{ shareId: "pfs_a", title: "Release check", projectLabel: "Desktop", day: "2030-01-06" }],
     });
+  });
+});
+
+describe("choosing what a widget shows", () => {
+  const mine = worker["teamboard.widget.mine.v1"], due = worker["teamboard.widget.due.v1"];
+  const OWN = { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" } as never;
+
+  it("shows the board of the chosen project, and finishes and adds a task there", async () => {
+    const p = fakePortal();
+    await create({ title: "Runbook", project: "prj_2", assignee: "me", labels: ["Home"] }, p.ctxFor());
+    p.calls.length = 0;
+    const w = await mine({ project: "prj_2" }, p.ctxFor());
+    expect(p.calls.find((c) => c.path.endsWith("/board") || c.path.includes("/board?"))?.path).toContain("projects/prj_2/board");
+    expect(w.chosen?.gone).toBeUndefined();
+    expect(w.add?.input).toMatchObject({ assignee: "me", project: "prj_2" });
+    const tick = w.items?.[0]?.action;
+    expect(tick?.input).toMatchObject({ project: "prj_2" });
+    expect(tick?.undo.input).toMatchObject({ project: "prj_2" });
+  });
+
+  it("goes back to this board and says so when the project is gone, or in a personal workspace", async () => {
+    const p = fakePortal({ fails: { "projects/prj_9/": 404 } });
+    const w = await mine({ project: "prj_9" }, p.ctxFor());
+    expect(w.chosen).toEqual({ gone: "project" });
+    expect(w.add?.input).not.toHaveProperty("project");
+  });
+
+  it("a workspace's own board shows this person's tasks on its projects too, with the project's name, and opens them there", async () => {
+    const on = (id: string, due: string | null, more: Record<string, unknown> = {}) => ({ id, title: id, due, labels: [], column: "todo", columnName: "To do", done: false, order: 0,
+      scope: { workspace: { id: "ws_1", name: "Engineering" }, project: { id: "prj_2", name: "Borealis" } }, ...more }) as never;
+    const orgTasks = [on("late", "2020-01-02"), on("undated", null), on("finished", "2020-01-02", { done: true }),
+      on("other", "2020-01-02", { scope: { workspace: { id: "ws_2", name: "Finance" }, project: { id: "prj_7", name: "Audit" } } })];
+    const p = fakePortal({ orgTasks });
+    const soonDue = await due({}, p.ctxFor({ kind: "user" }, OWN));
+    expect(soonDue).toMatchObject({ value: 1, subtitle: "due, 1 overdue", items: [{ id: "late", tint: "danger", open: { params: { task: "late", project: "prj_2" } } }] });
+    expect(soonDue.items?.[0]?.subtitle).toMatch(/^Overdue .* · Borealis$/);
+    // Finished on its own board, which knows what that takes.
+    expect(soonDue.items?.[0]?.action).toBeUndefined();
+    expect((await mine({}, p.ctxFor({ kind: "user" }, OWN))).items?.map((i) => [i.id, i.subtitle?.replace(/^.* · /, "")])).toEqual([["undated", "Borealis"], ["late", "Borealis"]]);
+    // A label that was chosen holds for them as well, and a project that was chosen is shown alone.
+    expect((await mine({ label: "home" }, p.ctxFor({ kind: "user" }, OWN))).kind).toBe("empty");
+    expect((await mine({ project: "prj_1" }, p.ctxFor({ kind: "user" }, OWN))).kind).toBe("empty");
+  });
+
+  it("without an answer about the projects the board is shown alone", async () => {
+    const p = fakePortal({ orgTasks: [], fails: { "orgs/": 503 } });
+    await create({ title: "Here", assignee: "me" }, p.ctxFor({ kind: "user" }, OWN));
+    expect((await mine({}, p.ctxFor({ kind: "user" }, OWN))).items).toHaveLength(1);
+  });
+
+  it("a portal that does not answer is a failure, not a board that is gone", async () => {
+    const p = fakePortal({ fails: { "projects/prj_2/": 503 } });
+    await expect(due({ project: "prj_2" }, p.ctxFor())).rejects.toThrow();
+  });
+
+  it("offers the workspace's other projects, and the labels in use", async () => {
+    const p = fakePortal();
+    await create({ title: "A", labels: ["Home"] }, p.ctxFor());
+    await create({ title: "B", labels: ["home", "Ops"] }, p.ctxFor());
+    const boards = await worker["teamboard.widget.boards.v1"]({}, p.ctxFor());
+    expect(boards.choices).toContainEqual({ value: "prj_2", label: "Borealis" });
+    const labels = await worker["teamboard.widget.labels.v1"]({ label: "Gone" }, p.ctxFor());
+    expect(labels.choices.find((c) => c.value === "Home")?.hint).toBe("2 open");
+    expect(labels.choices.at(-1)).toEqual({ value: "Gone", label: "Gone", hint: "0 open" });
+    expect(await worker["teamboard.widget.boards.v1"]({}, p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as never))).toEqual({ choices: [] });
   });
 });

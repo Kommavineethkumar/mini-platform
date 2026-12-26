@@ -7,6 +7,7 @@ import { api, decideShown, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf, questionShown } from "../pages/requests/logic";
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
+import { orderedWorkspaces, workspaceGoNumber } from "../state/workspaceStepModel";
 import {
   appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
 } from "../state/store";
@@ -22,12 +23,21 @@ import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { PIN_KEY } from "./palette/pins";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
+import { homeRequests } from "../state/homeShown";
+import { entries } from "../state/sidebar";
+import { requestRowKeys } from "../state/attention";
+import { keyOf } from "../state/sidebarModel";
+import { onScreenKeys } from "../state/threadModel";
+import { columnSlots, sidePanelOf } from "../state/layout";
+import { agentPanelView } from "../state/agentPanel";
+import { useToastLift } from "./toastLift";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
 import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
 import { askGoToFor, askGoToPress } from "./tideAskGoTo";
 import { moreWaiting, moreWaitingText, requestToastOrder } from "./tideToastOrder";
-import { watchLapsedRequests } from "../state/requestLapsed";
+import { DONT_ALLOW } from "../pages/requests/logic";
+import { agentAskerName, watchLapsedRequests } from "../state/requestLapsed";
 import { watchAnsweredRequests } from "../state/requestAnswered";
 import { restoreSettled } from "../state/tideSettledKeep";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
@@ -35,12 +45,18 @@ import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimS
 import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
 import { stainLabOn } from "../state/stainLab";
+import { FolderField } from "../pages/common/FolderField";
 import { StainHint } from "../pages/common/StainHint";
-import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { validateWorkspace } from "../pages/settings/workspacesLogic";
+import { current as environment } from "../state/environments";
+import { saysTeamPlace } from "../state/teamWhere";
+import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, isNetAsk, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { appWords, askSentence, askingApp } from "../state/askWords";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
-import { activeBindings, shortcutOs } from "../state/shortcuts";
-import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord } from "../state/shortcutsModel";
+import { activeBindings, chordLabel, shortcutOs } from "../state/shortcuts";
+import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, spokenChord, TOAST_GO } from "../state/shortcutsModel";
+import { SaidWhenSettled } from "../pages/common/said";
 import { buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
 import { loadCommands } from "./commandsLoader";
 import { lassoPrefs } from "../state/lasso";
@@ -49,6 +65,7 @@ import { useStainCopies } from "./useStainCopies";
 import { decidedLedgerAction } from "./decidedLedger";
 import { useStainPlaces } from "./useStainPlaces";
 import { readStainPlaces, rereadStainPlaces } from "../state/stainPlaces";
+import "./toastRow.css";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -92,6 +109,9 @@ export function QuickStyleMount() {
 const FRESH_MS = 10 * 60 * 1000;
 const asMs = (t: number) => (t < 1e12 ? t * 1000 : t);
 
+/** Whether a request's words can stand whole in its toast: about eight lines of it. */
+const wordsFit = (words: string) => words.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 40)), 0) <= 9;
+
 /** `tide`: the Tide lab is on (command.html#tide). A request's toast then can't be put away (no close button, swipe or
  *  Esc): it is answered, or snoozed (Snooze, state/requestSnooze.ts), and its line says how long it has waited. A snoozed
  *  request is raised again when its snooze ends, and no request's toast lapses with age.
@@ -108,12 +128,28 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   const held = unionHeld(quietHeldRequests.value, focusHeldRequests.value);
   // The Requests page already lists them: no toasts on top of it.
   if (layout.value.items.some((i) => i.appId === "core" && i.viewId === "requests")) return [];
+  // So does the home page, for the ones it is showing.
+  const listed = homeRequests.value;
+  // And so does the chat that asked, while it is on screen: its card has the same way to answer. The island still says who waits.
+  const side = entries.value;
+  const here = onScreenKeys(layout.value, side);
+  const inChat = (r: ApprovalRequest) => {
+    const [key] = requestRowKeys([r], side, now);
+    const run = key ? side.find((e) => keyOf(e) === key) : undefined;
+    if (!run) return false;
+    // The app's own main view, or its panel beside another app: a run's page shows no such card.
+    const views = appById.value.get(run.appId)?.manifest.views ?? [];
+    const cards = [views[0]?.id, agentPanelView({ id: run.appId, views })];
+    const open = [...columnSlots(layout.value, layout.value.mode), sidePanelOf(layout.value)];
+    if (!open.some((v) => v?.appId === run.appId && cards.includes(v.viewId))) return false;
+    return here.has(keyOf(run)) || (!!run.parentId && here.has(keyOf({ appId: run.appId, id: run.parentId })));
+  };
   const snoozes = tide ? snoozedRequests.value : null;
   const stainLab = stainLabOn.value;
   const pending = pendingRequests.value;
   const toastable = pending
     .filter((r) => {
-      if (r.id === open || held.has(r.id) || (!snoozes && gone.has(r.id))) return false;
+      if (r.id === open || held.has(r.id) || listed.has(r.id) || inChat(r) || (!snoozes && gone.has(r.id))) return false;
       // Requests wait for an answer: age never takes the toast away, only an answer or a snooze does (so a request
       // that was never snoozed is still raised after the freshness window, and after a reload that forgot its snooze).
       if (snoozes) return snoozeState(r.id, now, snoozes) !== "snoozed";
@@ -127,7 +163,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   // Under Tide each toast's Approve is guarded from the moment it shows, and again when another request takes its place.
   const cardOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : cardFor(r));
   const audience = glanceAudience.value;
-  const wordsOf = (r: ApprovalRequest) => glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
+  const wordsOf = (r: ApprovalRequest) => glanceRequest({ summary: askSentence(r), actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
   // Tide: Go to the pane the request belongs to, when it is on screen and not in focus (frame/tideAskGoTo.ts). Its coming
   // or going starts the Approve guard again, as a change of place does.
   const goOf = (r: ApprovalRequest) => (cells ? askGoToFor(r, !wordsOf(r).reduced) : null);
@@ -151,14 +187,19 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       // Labs Stain: a request that carries a value a page showed says so, by site, before its card is opened (never while
       // someone else may be looking). Words only: it changes none of the toast's buttons.
       const stain = !seen.reduced && r.kind !== "question" ? requestStainHint(r, stainLab) : undefined;
-      const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update" && (!cells || !!line);
+      // Words it would write or send (a poll's question and answers, a note) stand beside the yes, whole: when they do not
+      // fit, the toast offers Review, whose card shows them, as it does for a cell that does not fit.
+      const words = !seen.reduced && card?.preview?.kind === "text" ? card.preview.text.trim() : "";
+      const fit = !words || (!card?.preview?.more && wordsFit(words));
+      const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update" && (!cells || !!line) && fit;
       // The guard shows: Approve is disabled until it may act (TRUST-SPEC 5.10), so a press is never taken and dropped.
       // `approve` still checks the clock itself, for a press that lands before the stack has drawn the button disabled.
       const guarded = cells && !guardArmed(r.id, now);
       const approve = () => (cells && !guardArmed(r.id) ? undefined : decide("allow_once"));
-      const sub = seen.reduced ? seen.sub : `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
+      // The line under the title does not repeat a name the title starts with ("Claude Code wants to connect to Mini").
+      const sub = seen.reduced ? seen.sub : `${seen.text.startsWith(`${actorName(r.actor)} `) ? "" : `${actorName(r.actor)} · `}${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
       const answer: StackToast["actions"] = quick
-        ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: approve, disabled: guarded }]
+        ? [{ label: DONT_ALLOW, run: () => decide("deny") }, { label: "Allow once", kind: "primary", run: approve, disabled: guarded }]
         : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }];
       // Snooze only takes the toast away for a while: the request stays pending, in the island and on the Requests page.
       // It never runs past the request's own expiry, and is not offered when the request expires too soon for one.
@@ -175,7 +216,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
         text: seen.text, sub: line2,
         actions: [...goTo, ...(tide ? [...snooze, ...answer] : answer)],
-        ...(line || stain ? { detail: <>{line && <TideCells line={line} />}{stain && <StainHint text={stain} class="toast-stain" />}</> } : {}),
+        ...(line || (quick && words) || stain ? { detail: <>{line && <TideCells line={line} />}{quick && words && <span class="toast-words" data-toast-words="">{words}</span>}{stain && <StainHint text={stain} class="toast-stain" />}</> } : {}),
         ...(tide ? { dismissible: false } : {}),
       } satisfies StackToast;
     });
@@ -283,9 +324,11 @@ export function Toasts() {
     const over = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-native]")].some((f) => intersects(tall, toWindowRect(f.getBoundingClientRect())));
     return over ? occlude("toast") : undefined;
   }, [n]);
+  // They rest above an app's message box, never on it (state/keepClear.ts).
+  useToastLift(ref, items.map((t) => t.id).join("\n"));
   return (
     <div ref={ref} class="toasts">
-      <ToastStack items={items} label="Notifications" {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id, reason) => {
+      <ToastStack items={items} label="Notifications" goShortcut={chordLabel(TOAST_GO)} {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id, reason) => {
         // Requests are never timed and never collect in the tide line.
         if (typeof id === "string" && id.startsWith("req:")) dismissedRequests.value = new Set([...dismissedRequests.value, id.slice(4)]);
         else if (reason === "timeout") toastTimedOut(id as number);
@@ -307,20 +350,20 @@ const inPalette = (typed: string): string => `${formatShortcut("Mod+K")}, then t
  * command carries it. Exported for the chord-collision tests.
  */
 export const SHORTCUTS: [string, [string, Keys][]][] = [
-  ["General", [["Command palette", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
-  ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["Focus mode (hide sidebar)", sc("Mod+Shift+\\")], ["Peek at hidden sidebar", sc("Mod+Alt+\\")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
-  ["Workspace", [["Search this workspace", inPalette("what you are looking for")], ["Switch to a workspace by name", inPalette("its name")], ["Launch a recipe", inPalette("recipe")], ["Save this workspace as a recipe", inPalette("save recipe")]]],
-  ["Palette", [["Move through results", ["↑", "↓"]], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
+  ["General", [["Command bar", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
+  ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["Focus mode (hide sidebar)", sc("Mod+Shift+\\")], ["Peek at hidden sidebar", sc("Mod+Alt+\\")], ["Show or hide side panel", sc("Mod+;")], ["Hide side panels (full view)", sc("Mod+Shift+;")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
+  ["Workspace", [["Search this workspace", inPalette("what you are looking for")], ["Switch to a workspace by name", inPalette("its name")], ["Start a workspace from a template", inPalette("template")], ["Save this workspace as a template", inPalette("save template")]]],
+  ["Palette", [["Move through results", ["↑", "↓"]], ["Move a page", ["Page Up", "Page Down"]], ["Next group of results", sc("Mod+ArrowDown")], ["Previous group of results", sc("Mod+ArrowUp")], ["First or last result", "Home or End, with the caret already at that end"], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
   ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"], ...ARRANGE_CHORDS.map((c): [string, Keys] => [c.does, sc(c.chord)])]],
 ];
 /** Said under the Ctrl+Alt rows: they are a fixed accessibility spec, so Settings › Shortcuts does not list them (docs/design/collaborative-sdk-and-accessibility.md § 6.2). */
 export const ARRANGE_FIXED_NOTE = "The Ctrl+Alt keys are fixed. They cannot be changed in Settings.";
 /** Palette rows that only exist with a lab on: "Copy as call" (labs.copycall) adds its show-calls chord. */
-export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines (Copy as call)", sc(SHOW_CALLS_KEY)]];
+export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide the command behind each action", sc(SHOW_CALLS_KEY)]];
 /** Pinned results (SRC-15) live in the window's bar, so they are listed while "The bar knows the pane" (labs.bar) is on. */
 export const PIN_ROWS: [string, Keys][] = [["Pin or unpin the selected result", sc(PIN_KEY)], ["Open the selected result's menu", "Shift+F10, the menu key, or a right click"]];
 /** "Cue sheet" (labs.cuesheet) adds its own key: open the sheet, then the next cue. */
-export const CUE_SHEET_ROWS: [string, Keys][] = [["Cue sheet: open, then next cue (in a Room)", sc(CUE_SHORTCUT)]];
+export const CUE_SHEET_ROWS: [string, Keys][] = [["Meeting plan: open, then next step (in a Room)", sc(CUE_SHORTCUT)]];
 /** The sheet's rows, with `palette` added to the Palette group. */
 const withPaletteRows = (palette: [string, Keys][]): [string, [string, Keys][]][] =>
   palette.length ? SHORTCUTS.map(([g, rows]): [string, [string, Keys][]] => [g, g === "Palette" ? [...rows, ...palette] : rows]) : SHORTCUTS;
@@ -357,7 +400,7 @@ function useRegistry(): Registry {
 const safeAvailable = (f: () => boolean): boolean => { try { return f(); } catch { return false; } };
 
 /** A key drawn the platform's way. */
-const keyCap = (chord: string): ComponentChildren => <Kbd>{formatChord(chord, shortcutOs)}</Kbd>;
+const keyCap = (chord: string): ComponentChildren => <span role="img" aria-label={spokenChord(chord, shortcutOs)}><Kbd>{formatChord(chord, shortcutOs)}</Kbd></span>;
 function rowKeys(r: SheetRow): ComponentChildren {
   if (r.noKey) return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No key</span>;
   if (r.chords.length) return r.chords.map((c, i) => <>{i > 0 && <span class="muted" aria-hidden="true"> · </span>}{keyCap(c)}</>);
@@ -367,6 +410,14 @@ function rowKeys(r: SheetRow): ComponentChildren {
   return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>;
 }
 
+/** A jump to workspace N is listed only while there is one (two workspaces show two rows, not nine). */
+function jumpExists(cmd: string): boolean {
+  const n = workspaceGoNumber(cmd);
+  return n === null || n <= orderedWorkspaces(contexts.value).length;
+}
+
+const found = (n: number) => `${n} ${n === 1 ? "action matches" : "actions match"}`;
+
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
   const reg = useRegistry();
@@ -374,22 +425,24 @@ export function ShortcutsSheet() {
   // Groups follow the command registry: keys the person moved show where they are now, keys they added show too (Settings › Shortcuts).
   const all = buildSheet({
     os: shortcutOs, bindings: activeBindings.value, registry: reg.titles, carried: reg.carried, hand: withPaletteRows(lab),
-    shown: (cmd) => LAB_KEYED[cmd]?.() ?? true, appName: (id) => appById.value.get(id)?.manifest.name,
+    shown: (cmd) => (LAB_KEYED[cmd]?.() ?? true) && jumpExists(cmd), appName: (id) => appById.value.get(id)?.manifest.name,
   });
   const groups = filterSheet(all, query, shortcutOs);
   return (
     <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}
       footer={<><span style={{ flex: 1 }} /><Button onClick={() => { shortcutsOpen.value = false; navigate("settings/shortcuts"); }}>Change keys…</Button></>}>
       <Field ariaLabel="Find a binding" placeholder="Find a binding: a name or keys" icon="search" value={query} onInput={setQuery} autoFocus />
-      {groups.length === 0 && <p class="muted" role="status">No binding matches. Try “pane” or “sidebar”.</p>}
+      {groups.length === 0 && <p class="muted" role="status" style={{ margin: 0 }}>No binding matches. Try “pane” or “sidebar”.</p>}
       <div class="sc-grid">
         {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
-          ...rows.flatMap((r) => [<span key={`${g}${r.name}`}>{r.name}</span>, <span key={`${g}${r.name}k`} class="k">{rowKeys(r)}</span>]),
+          // A list of pairs, so each action is read with its keys and the list with its length; the grid still places the cells.
+          <dl key={`${g}-rows`} class="sc-pairs">{rows.flatMap((r) => [<dt key={r.name}>{r.name}</dt>, <dd key={`${r.name}k`} class="k">{rowKeys(r)}</dd>])}</dl>,
           ...(g === "Arrange" && rows.some((r) => !!r.keys && typeof r.keys === "object" && !Array.isArray(r.keys) && r.keys.sc.startsWith("Ctrl+Alt+"))
             ? [<p key="arrange-fixed" class="muted" style={{ gridColumn: "1 / -1", margin: 0, fontSize: "var(--fs-sm)" }}>{ARRANGE_FIXED_NOTE}</p>] : []),
         ])}
       </div>
+      <SaidWhenSettled text={query.trim() && groups.length ? found(groups.reduce((n, [, rows]) => n + rows.length, 0)) : ""} />
     </Dialog>
   );
 }
@@ -398,8 +451,8 @@ export function ShortcutsSheet() {
 const actorName = (a: Actor): string => {
   switch (a.kind) {
     case "user": return "You";
-    case "app": return appById.value.get(a.appId)?.manifest.name ?? a.appId;
-    case "agent": return `Agent (${appById.value.get(a.appId)?.manifest.name ?? a.appId})`;
+    case "app": return askingApp(a.appId);
+    case "agent": return agentAskerName(appWords(a.appId));
     case "external": return a.name;
     default: return "Mini";
   }
@@ -436,7 +489,7 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
   };
   const hasPage = getPages().some((p) => p.id === "requests");
   return (
-    <Dialog title="Question" sub={`Asked by ${actorName(r.actor)}`} label="Answer the question" width={520} onClose={close}
+    <Dialog title="Question" sub={`Asked by ${actorName(r.actor)}`} label="Answer the question" width={520} still onClose={close}
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate(`requests/${r.id}`); }}>All requests</Button>}
         <span style={{ flex: 1 }} />
@@ -521,7 +574,9 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [sheet, setSheet] = useState<Offer | undefined>();
-  // Back or Escape on the scope sheet steps back to the card: the focus returns to "Always for this…", which comes back with
+  // Simple first: the longer ways to allow wait behind "More ways to allow"; once shown they stay, also after the scope sheet.
+  const [moreWays, setMoreWays] = useState(false);
+  // Back or Escape on the scope sheet steps back to the card: the focus returns to "Allow for a while…", which comes back with
   // the card's buttons, instead of falling to the page with the sheet. A focus is not a press, so the click guard is untouched.
   const sheetBack = useRef(false);
   const closeSheet = () => { sheetBack.current = true; setSheet(undefined); };
@@ -554,7 +609,8 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const places = placesOf ? { of: placesOf } : undefined;
   const placesSeen = useRef<{ of?: typeof placesOf; n: number }>({ n: 0 });
   if (placesSeen.current.of !== placesOf) placesSeen.current = { of: placesOf, n: placesSeen.current.n + 1 };
-  const armed = useClickGuard(card, keptClosed * 2 + placesSeen.current.n);
+  // The longer ways take the place of the button that showed them, so a second press meant for it never lands on one of them.
+  const armed = useClickGuard(card, keptClosed * 2 + placesSeen.current.n + (moreWays ? 0.5 : 0));
   const key = cardKey(card);
   // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
   // A Stain swap changes the send, so the card's key, and this runs again: where the person is working on the marked values
@@ -580,7 +636,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       await decideShown(r, d, limits); await refreshRequests();
       // Round two hundred and fifty-six: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line.
       const ledger = decidedLedgerAction(r.id, d);
-      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
+      toast(d === "deny" ? `Not allowed. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can take it back in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
       close();
     } catch (e) {
       const no = decideRefusal(e);
@@ -592,7 +648,8 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       setBusy(false);
     }
   };
-  const pick = (o: Offer) => { if (o.id === "always") setSheet(o); else void decide(o.decision); };
+  // An Always with no end to choose (an own-network address, a saved key to one server) names its one thing already.
+  const pick = (o: Offer) => { if (o.id === "always" && o.maxExpiryMs !== undefined) setSheet(o); else void decide(o.decision); };
   // "Send to my address instead" (Labs Stain): a swap or its undo rewrites the waiting send; the card then shows it as it is
   // now, and Allow once covers only that (the host binds it to the new input, `decideShown` passes the swaps it showed).
   const [swapErr, setSwapErr] = useState("");
@@ -613,19 +670,18 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const raw = r.detail && (typeof r.detail === "string" ? linesMasked(r.detail) : JSON.stringify(detailMasked(redactSecrets(r.detail)), null, 2));
   const hasPage = getPages().some((p) => p.id === "requests");
   return (
-    <Dialog title={card.title} sub={`${KIND_TITLE[card.kind]} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} onClose={close} class={phone ? "ac-phone-sheet" : undefined}
+    <Dialog title={card.title} sub={`${kindLabel(card, r.action)} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} still onClose={close} class={phone ? "ac-phone-sheet" : undefined}
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate("requests"); }}>All requests</Button>}
         <span style={{ flex: 1 }} />
-        {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
+        {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} more={moreWays} onMore={() => setMoreWays(true)} />}
       </>}>
-      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies} places={places}
+      <ApprovalCardBody card={saysTeamPlace(card, r, contexts.value)} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies} places={places}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
           onCancel={closeSheet} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
         {org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}
-        <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.</span>
-        {r.action && <span class="mono">{r.action}</span>}
+        <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time>.</span>
       </div>
       {raw && <details class="ac-raw"><summary>Request details</summary><div class="mono-box" role="region" tabIndex={0} aria-label="Request details">{raw}</div></details>}
       {org && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Your organisation's rules send this to its admins. You can still answer for your own device if your role allows it.</div>}
@@ -640,7 +696,7 @@ export function MoveDialog({ id }: { id: string }) {
   const item = findItem(layout.value, id);
   const close = () => { moveDialogFor.value = null; };
   const targets: { id: string; name: string; sub: string }[] = [];
-  for (const w of t?.local ?? []) targets.push({ id: w.id, name: w.name, sub: "Local" });
+  for (const w of t?.local ?? []) targets.push({ id: w.id, name: w.name, sub: "Personal" });
   for (const a of t?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) targets.push({ id: w.id, name: w.name, sub: o.name });
   const here = t?.active?.workspace;
   return (
@@ -659,18 +715,23 @@ export function NewWorkspaceDialog() {
   const [folder, setFolder] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [errs, setErrs] = useState<ReturnType<typeof validateWorkspace>>({});
+  const at = environment.value;
   const close = () => { newWorkspaceOpen.value = false; };
   const go = async () => {
-    if (!name.trim()) { setErr("Give the workspace a name."); return; }
-    setBusy(true); setErr("");
+    // The same rules as Settings › Workspaces, said beside the field they are about.
+    const e = validateWorkspace({ name, folder }, contexts.value?.local.map((w) => w.name));
+    setErrs(e); setErr("");
+    if (Object.keys(e).length) return;
+    setBusy(true);
     try { await createWorkspace(name.trim(), folder.trim() || undefined); close(); }
     catch (e) { setErr(explain(e)); setBusy(false); }
   };
   return (
-    <Dialog title="New local workspace" sub="Local workspaces stay on this Mac." width={440} onClose={close}
+    <Dialog title="New personal workspace" sub={at.kind === "remote" ? `Only you use it. It stays on ${at.name.trim() || "the remote computer"}.` : "Only you use it. It stays on this computer."} width={440} onClose={close}
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={go}>Create</Button></>}>
-      <Field label="Name" value={name} onInput={setName} placeholder="Mini planning" autoFocus onEnter={go} />
-      <Field label="Folder (optional)" value={folder} onInput={setFolder} placeholder="~/projects/mini" mono hint="Apps that work with files start here." onEnter={go} />
+      <Field label="Name" value={name} onInput={setName} error={errs.name} placeholder="Mini planning" autoFocus onEnter={go} />
+      <FolderField label="Folder (optional)" value={folder} onInput={setFolder} error={errs.folder} hint="Apps that work with files start here." onEnter={go} />
       <ErrorNote error={err} />
     </Dialog>
   );

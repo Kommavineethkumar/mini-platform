@@ -1,6 +1,6 @@
 # Quick style (Builder, Labs)
 
-**Switch:** Builder setting `labsLook`, also in Settings › Labs as "Quick style". Off by default.
+**Switch:** Builder setting `labsLook`, also in Settings › Labs as "Quick style". On while the no-code view (`labsNoCode`) is on, until the person moves this switch.
 
 ## What it does
 
@@ -24,8 +24,12 @@ Builders like Lovable offer a theme picker for this. Builder's apps already keep
   chosen so text on a filled button reads at 4.5:1 where it can.
 - The base `font-family` changes everywhere it is used, while code set in its own monospace font keeps it.
 - Scripts, comments and anything outside `<style>` are left alone.
+- An app Builder made shows Mini's own typeface, because the theme bridge sets it. There a chosen typeface is one rule in the
+  app's own style that outranks the bridge's, for the body and its headings, which the sanitizer keeps; System takes it away
+  again.
 
-When an app keeps its colours or type some other way, the panel says so and Keep asks the AI for the same change, spelled out.
+When an app keeps its colours or type some other way, the panel says that the AI makes this one, and Keep asks it for the same
+change, spelled out.
 
 References:
 - Lovable, theme and visual edits in the editor
@@ -35,13 +39,14 @@ References:
 ## Safety
 
 The live preview is the same sandboxed frame (opaque origin, the same sandbox flags and CSP). The frame only sets CSS custom
-properties and a body font on its own page, and refuses any value that could close a rule or start markup. The source change
+properties and one typeface rule on its own page, and refuses any value that could close a rule or start markup. The source change
 replaces values inside `<style>` and nothing else. No capability or permission is added.
 
-## One Edit button on the stage bar
+## One Edit mode on the stage bar
 
-When two or more of the ways to change the app by hand are on (Point at your app, Edit text in place, Quick style), they
-share one **Edit** button with a menu: "Point at a part", "Edit text" and "Style". While pointing or editing text the
-button names what is on ("Pointing", "Editing text") and a press stops it, as Esc does. With every Builder lab on, the
-stage bar holds five controls (Edit, Compare, Data, Device size, Reload), inside the six that SIMPLE_FIRST allows. A
-single way keeps its own button, so nothing is hidden behind a menu of one.
+When two or more of the ways to change the app by hand are on (Point at your app, Edit text in place, Quick style), or the
+no-code view brings all three, they sit in one mode: a switch at the left of the stage bar says **Try it** or **Edit**. In
+Edit the bar shows "Select a part", "Edit text" and "Style" in place of the data switch, Compare and Reload, so it holds at
+most five controls in either mode (six is what SIMPLE_FIRST allows). Closing Style goes back to Select a part. A single way
+keeps its own button, so there is no mode for one tool. The whole flow is in
+[Builder's no-code view](builder-no-code.md#edit-mode).

@@ -10,6 +10,7 @@ import { AutoChunkSentinel, Banner, Button, Icon, IconButton, IconSwapButton, Pi
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { foldOutputSearchCase } from "../../core/output-literal-case";
+import { linesHidden } from "../../core/redact-run";
 import type { ReadOutputResult } from "../../core/output-spill";
 import type { KvStore } from "../../core/types";
 import { copyText } from "../copy";
@@ -65,7 +66,7 @@ export function parseMatches(text: string): Match[] {
   const out: Match[] = [];
   for (const row of text.split("\n")) {
     const m = /^(\d+): ([\s\S]*)$/.exec(row);
-    if (m) out.push({ line: Number(m[1]), text: m[2]! });
+    if (m) out.push({ line: Number(m[1]), text: m[2] });
   }
   return out;
 }
@@ -260,12 +261,12 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
   // Masked, the loaded text is shown line by line with each number's digits hidden in place, so lines keep their numbers and
   // a jump still lands on its line; while more is to be read, the last line may be cut, so the number it ends on is hidden.
   const cutAtEnd = !!page && page.remaining > 0;
-  const shown = useMemo(() => (masked ? piecesMasked(text, { end: cutAtEnd }) : text), [text, masked, cutAtEnd]);
+  const shown = useMemo(() => (masked ? linesHidden(piecesMasked(text, { end: cutAtEnd })) : text), [text, masked, cutAtEnd]);
   // A matching line is a window of at most MATCH_WINDOW chars, and the last one may be cut short: either may be cut at both ends.
   const matchShown = (m: Match, i: number, all: Match[]) => {
     if (!masked) return m.text;
     const cut = m.text.length >= MATCH_WINDOW || i === all.length - 1;
-    return piecesMasked(m.text, { start: cut, end: cut });
+    return linesHidden(piecesMasked(m.text, { start: cut, end: cut }));
   };
   const lines = focusLine !== undefined ? shown.split("\n") : [];
   const hit = focusLine !== undefined && focusLine <= lines.length ? focusLine - 1 : -1;
@@ -278,7 +279,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
       </>}>
       <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
         <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
-          <Icon name="search" size={13} color="var(--muted)" />
+          <Icon name="search" size={14} color="var(--muted)" />
           <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} disabled={page === null} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
             onInput={(e) => updateQuery(e.currentTarget.value)}
             onCompositionStart={() => { queryRevision.current++; composing.current = true; setComposingText(true); setFailedJump(undefined); }}
@@ -291,8 +292,8 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
           <span class="muted" role="status" style={{ fontSize: "var(--fs-meta)", flex: "none" }}>{searchStatus}</span>
           {currentFound && currentFound.matches.length > 1 && (
             <>
-              <IconButton icon="up" size={13} label="Previous match" onClick={() => step(-1)} />
-              <IconButton icon="down" size={13} label="Next match" onClick={() => step(1)} />
+              <IconButton icon="up" size={14} label="Previous match" onClick={() => step(-1)} />
+              <IconButton icon="down" size={14} label="Next match" onClick={() => step(1)} />
             </>
           )}
         </div>
@@ -315,17 +316,23 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
         ) : page === undefined ? (
           !pageReadFailed && <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={11} />Loading…</div>
         ) : currentFound ? (
-          <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${currentFound.query}`}>
+          <div ref={body} class="out-matches">
             {currentFound.total > currentFound.matches.length && currentFound.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-05) 0 var(--sp-15)" }}>Showing the first {currentFound.matches.length} of {num(currentFound.total)} matching lines.</div>}
-            {currentFound.matches.map((m, i) => (
-              <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={(e) => void jump(m.line, currentFound.query, e.currentTarget)}>
-                <span class="muted num n">{m.line}</span>
-                <span class="t">{highlight(matchShown(m, i, currentFound.matches), currentFound.query)}</span>
-              </button>
-            ))}
+            <div role="list" aria-label={`Lines matching ${currentFound.query}`}>
+              {currentFound.matches.map((m, i) => (
+                <div role="listitem" key={`${m.line}:${i}`}>
+                  <button type="button" class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={(e) => void jump(m.line, currentFound.query, e.currentTarget)}>
+                    <span class="muted num n">{m.line}</span>
+                    <span class="t">{highlight(matchShown(m, i, currentFound.matches), currentFound.query)}</span>
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         ) : (
-          <div ref={body} class="out-body">
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+          // biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page
+          <div ref={body} class="out-body" role="region" aria-label="The output" tabIndex={0}>
             <pre class="out-text">{hit < 0 ? shown : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus" tabIndex={-1}>{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
             {page && !pageReadFailed && page.remaining > 0 && (
               <AutoChunkSentinel enabled={!busy} root={body.current} rootMargin="360px 0px" onReach={loadMore} />

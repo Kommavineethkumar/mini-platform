@@ -1,0 +1,95 @@
+/* Cover details in a PDF (Labs): the bars over the pages, the list beside them and the last step. A bar has the ink of the page as it
+   is read (light, dark or sepia); in the saved copy it is black (studio.ts). */
+.reader[data-view="page"]:has(.cover-tools) .stage { scroll-padding-bottom: 76px; }
+.reader:has(.cover-tools) :is(.readleft, .jump-back, .excerpt-chip) { display: none; }
+.cover-page { position: absolute; z-index: 2; /* style-ok: over the page's text and links, under the floating chrome */ }
+.cover-sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.cover-paper { position: absolute; inset: 0; cursor: crosshair; touch-action: pan-x pan-y pinch-zoom; }
+.cover-paper[data-words] { cursor: text; }
+.cover-pick, .cover-part, .cover-lit { position: absolute; pointer-events: none; }
+.cover-pick { border-radius: var(--r-2xs); background: color-mix(in srgb, var(--link-read) 28%, transparent); }
+.cover-part { background: color-mix(in srgb, var(--ink-read) 22%, transparent); box-shadow: 0 0 0 1px var(--ink-read); }
+.cover-lit { margin: -1px; padding: 1px; border-radius: var(--r-2xs); background: color-mix(in srgb, var(--mark) 60%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink-read) 30%, transparent); }
+.cover-bar { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--ink-read); cursor: pointer; outline: none; transition: background-color var(--dur-base) var(--ease); }
+.cover-bar[data-area] { cursor: move; touch-action: none; }
+.cover-bar:is(:focus-visible, [aria-pressed="true"]) { z-index: 1; box-shadow: 0 0 0 2px var(--page-bg), 0 0 0 4px var(--link-read); /* style-ok: the ring in the page's own link colour, so it holds in every reading mode */ }
+.cover-page[data-peek] .cover-bar { background: color-mix(in srgb, var(--ink-read) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink-read) 55%, transparent); }
+.cover-page[data-peek] .cover-bar:is(:focus-visible, [aria-pressed="true"]) { box-shadow: 0 0 0 2px var(--link-read); /* style-ok: the ring in the page's own link colour */ }
+.cover-corner { position: absolute; z-index: 2; width: 14px; height: 14px; transform: translate(-50%, -50%); box-sizing: border-box; border: 2px solid var(--page-bg); border-radius: var(--r-round); background: var(--link-read); cursor: nwse-resize; touch-action: none; /* style-ok: above the bar it belongs to, inside the page's own layer */ }
+.cover-beside { position: absolute; z-index: 3; display: flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); transform: translateY(calc(-100% - 8px)); white-space: nowrap; /* style-ok: above the bars, inside the page's own layer */ }
+.cover-beside[data-below] { transform: translateY(8px); }
+.cover-beside[data-end] { transform: translate(-100%, calc(-100% - 8px)); }
+.cover-beside[data-end][data-below] { transform: translate(-100%, 8px); }
+.cover-beside button { display: inline-flex; align-items: center; gap: var(--sp-1); height: 26px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.cover-beside button:hover { background: var(--hover); }
+.cover-beside button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+/* ---- the bar */
+.cover-tools { position: absolute; z-index: 14; left: calc(50% + (var(--pad-l, 0px) - var(--pad-r, 0px)) / 2); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-4); width: max-content; max-width: calc(100% - var(--pad-l, 0px) - var(--pad-r, 0px) - 24px); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); /* style-ok: over the pages, under the side panels and notices */ }
+.cover-status { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cover-end { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
+.cover-end .btn.primary { margin-left: var(--sp-1); }
+
+/* ---- the list */
+.cover-wait { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.cover-name label { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.cover-name > div { display: flex; align-items: center; gap: var(--sp-15); }
+.cover-name input { flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-md); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.cover-name input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.cover-name p { margin: var(--sp-15) 0 0; min-height: 1.3em; color: var(--muted); font-size: var(--fs-meta); }
+.cover-offers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); }
+.cover-offers > span { width: 100%; color: var(--muted); font-size: var(--fs-meta); }
+.cover-offers button { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; height: 26px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
+.cover-offers button:hover { background: var(--hover); }
+.cover-offers i, .cover-jump i { color: var(--muted); font-style: normal; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.side.labs .labs-body:has(.cover-row) { gap: var(--sp-3); }
+.labs-body h3 { margin: var(--sp-1) var(--sp-1) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.labs-body section > ul, .cover-each { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.cover-row { display: flex; align-items: center; gap: var(--sp-15); padding-right: var(--sp-1); border-radius: var(--r-md); }
+.cover-row:hover { background: var(--hover); }
+.cover-row > .btn { flex: none; min-width: 74px; justify-content: center; font-variant-numeric: tabular-nums; }
+.cover-what { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-1); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); line-height: 1.35; text-align: start; cursor: pointer; }
+.cover-what > svg { flex: none; color: var(--muted); }
+.cover-what > span { min-width: 0; }
+.cover-what b { display: block; font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cover-eg { display: block; color: var(--muted); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cover-each { margin: 0 0 var(--sp-1) var(--sp-4); }
+.cover-each li { display: flex; align-items: center; gap: var(--sp-1); min-height: 28px; padding-right: var(--sp-1); }
+.cover-jump { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.cover-jump:hover { background: var(--hover); }
+.cover-jump span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cover-note { display: flex; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); font-size: var(--fs-sm); line-height: 1.45; }
+.cover-note > svg { flex: none; margin-top: var(--icon-top-14); }
+
+/* ---- the last step */
+.cover-dialog p { margin: 0; }
+.cover-dialog .db { display: flex; flex-direction: column; gap: var(--sp-3); }
+.cover-small { color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; }
+.cover-checked, .cover-warn, .cover-making, .cover-file { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-sm); line-height: 1.45; }
+.cover-checked, .cover-warn { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); }
+.cover-checked { background: var(--ok-wash); }
+.cover-checked > svg { flex: none; margin-top: var(--icon-top-14); color: var(--ok-ink); }
+.cover-warn { background: var(--warn-wash); }
+.cover-warn > svg, .cover-facts svg { flex: none; margin-top: var(--icon-top-14); }
+.cover-warn span { overflow-wrap: anywhere; }
+.cover-making { align-items: center; padding: var(--sp-3) 0; }
+.cover-file b { display: block; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.cover-facts { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.cover-facts li { display: flex; gap: var(--sp-2); }
+
+@media (max-width: 640px) {
+  .cover-tools { flex-wrap: wrap; width: calc(100% - 16px); max-width: none; gap: var(--sp-05); }
+  .cover-status { flex: 1 0 100%; }
+  .cover-end { flex: 1; }
+  .cover-end .btn.primary { margin-left: auto; }
+  .cover-end > .btn.ghost { margin-left: calc(-1 * var(--sp-2)); }
+  .reader[data-view="page"]:has(.cover-tools) .stage { scroll-padding-bottom: 100px; }
+}
+/* A bar is drawn across its words as a marker would, and the words are gone when it is through. */
+@keyframes cover-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -6px 0 0); } }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .cover-bar:not([data-area], :focus-visible, [aria-pressed="true"]) { animation: cover-draw var(--dur-base) var(--ease); }
+  :root:not([data-motion="reduced"]) .cover-tools { animation: jump-back-in var(--dur-base) var(--ease) both; }
+}
+@media (forced-colors: active) { .cover-tools, .cover-beside { border: var(--bw) solid CanvasText; } .cover-bar { background: CanvasText; forced-color-adjust: none; } .cover-page[data-peek] .cover-bar { background: transparent; border: 1px solid CanvasText; } }
+@media print { .cover-tools, .cover-page { display: none; } }

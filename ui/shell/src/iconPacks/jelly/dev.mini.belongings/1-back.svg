@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Belongings, layer 1</title>
+<defs>
+  <linearGradient id="belongings-back" gradientUnits="userSpaceOnUse" x1="32" y1="20" x2="32" y2="60">
+    <stop offset="0" stop-color="#BBA500"/>
+    <stop offset="1" stop-color="#716400"/>
+  </linearGradient>
+</defs>
+<path d="M8 20H56V51A9 9 0 0 1 47 60H17A9 9 0 0 1 8 51Z" fill="url(#belongings-back)"/>
+</svg>

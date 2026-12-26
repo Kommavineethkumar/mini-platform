@@ -30,8 +30,8 @@
 .rh-step:hover, .rh-step[aria-current="step"] { background: var(--sel); }
 .rh-step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .rh-check { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-pill);
-  box-shadow: inset 0 0 0 1.5px var(--faint); /* style-ok: the empty circle's ring, drawn inside so a tick does not move it */ color: var(--on-accent); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.rh-step[data-done] .rh-check { background: var(--ink); box-shadow: none; color: var(--pop); animation: rh-tick var(--dur-slow, 320ms) var(--ease); }
+  box-sizing: border-box; border: 1.5px solid var(--faint); /* style-ok: the empty circle's ring; a border, since WebKit draws an inset shadow unevenly at this size */ color: var(--on-accent); transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.rh-step[data-done] .rh-check { background: var(--ink); border-color: var(--ink); color: var(--pop); animation: rh-tick var(--dur-slow, 320ms) var(--ease); }
 .rh-step[data-done] .rh-step-t { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
 @keyframes rh-tick { 0% { transform: scale(.6); } 60% { transform: scale(1.12); } 100% { transform: none; } }
 .rh-foot { display: flex; justify-content: flex-end; padding: var(--sp-15) var(--sp-1) 0; }
@@ -39,15 +39,16 @@
 .rh-quiet:hover { color: var(--ink); background: var(--hover); }
 .rh-quiet:focus-visible, .rh-go:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-.rh-card { width: 280px; padding: var(--sp-25) var(--sp-3); font-size: var(--fs-body); line-height: 1.4; }
+.rh-card { width: 280px; padding: var(--sp-25) var(--sp-3); font-size: var(--fs-body); line-height: var(--lh); }
 .rh-card-t { display: flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-semibold); }
 .rh-kbd { margin-left: auto; padding: 0 var(--sp-1); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair2); color: var(--muted);
-  font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.7; }
+  font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-loose); }
 .rh-card-b { margin: var(--sp-1) 0 0; color: var(--ink2); overflow-wrap: anywhere; }
 .rh-card-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-25); }
-.rh-seen { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-micro); }
+.rh-seen { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh-tight); }
 .rh-go { flex: none; padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent);
   font: inherit; font-weight: var(--fw-semibold); cursor: default; }
+.rh-go:hover { filter: brightness(1.07); }
 
 /* ───────────── the rehearsal ───────────── */
 .rh-layer { position: fixed; inset: 0; z-index: 31; /* style-ok: over panes and occlusion pictures, under the list (32) */ pointer-events: none; }
@@ -64,7 +65,7 @@
   background: color-mix(in srgb, var(--accent) 88%, transparent); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.8; white-space: nowrap; }
 .rh-ghost[data-kind="bar"] .rh-ghost-label, .rh-ghost[data-kind="bubble"] .rh-ghost-label, .rh-ghost[data-kind="switch"] .rh-ghost-label {
   top: 50%; transform: translateY(-50%); background: none; color: color-mix(in srgb, var(--accent) 80%, var(--ink)); font-size: var(--fs-sm); }
-.rh-ghost-rows { position: absolute; left: var(--sp-3); right: var(--sp-3); top: var(--sp-6, 40px); display: flex; flex-direction: column; gap: var(--sp-25); }
+.rh-ghost-rows { position: absolute; left: var(--sp-3); right: var(--sp-3); top: 36px; /* style-ok: under the label chip */ display: flex; flex-direction: column; gap: var(--sp-25); }
 .rh-ghost-rows > span { display: block; height: 8px; width: var(--w, 80%); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .rh-ghost-switch { position: absolute; right: var(--sp-2); top: 50%; width: 30px; height: 18px; border-radius: var(--r-pill); transform: translateY(-50%);
   background: color-mix(in srgb, var(--accent) 25%, transparent); transition: background-color var(--dur-base, 180ms) var(--ease); transition-delay: calc(var(--d, 0s) + .35s); }
@@ -94,6 +95,8 @@
 :root[data-motion="reduced"] :is(.rh-list, .rh-card, .rh-keys kbd, .rh-step[data-done] .rh-check) { animation: none; }
 :root[data-motion="reduced"] :is(.rh-ghost, .rh-ghost-switch, .rh-ghost-switch > span, .rh-ring-fill) { transition: none; }
 @media (forced-colors: active) {
+  .rh-list, .rh-card { border: 1px solid CanvasText; }
+  .rh-step[aria-current="step"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .rh-ghost { border-color: Highlight; background: none; }
   .rh-ring-fill { stroke: Highlight; }
   .rh-hand path { fill: Highlight; stroke: Canvas; }

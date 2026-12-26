@@ -628,7 +628,9 @@ const MIST_SITE = {
   path: "tools/site-web/public/vendor/packs.js",
   patterns: [new RegExp(`^\\s*"id": "${WORD}",$`), new RegExp(`^\\s*"name": "${WORD[0].toUpperCase()}${WORD.slice(1)}",$`)],
 };
-const ALLOW = [MIST_ENTRY, MIST_PACK, MIST_GATE, MIST_SITE];
+// Vault makes passphrases out of plain English words, and this is one of them. Only a line that is nothing but words passes.
+const MIST_WORDS = { path: "apps/vault/src/wordlist.ts", patterns: [/^[a-z]+(?: [a-z]+){5,}$/] };
+const ALLOW = [MIST_ENTRY, MIST_PACK, MIST_GATE, MIST_SITE, MIST_WORDS];
 const scan =(files, over = {}) => scanMist(files, { allow: ALLOW, required: () => false, ...over });
 const file = (p, ...lines) => ({ path: p, text: lines.join("\n") });
 
@@ -668,6 +670,9 @@ test("Z7 unit: an allow-listed file passes only on its own line pattern", () => 
   assert.deepEqual(scan([site]), []);
   const siteCode = file(MIST_SITE.path, `    "id": "${WORD}",`, `if (pack.id === "${WORD}") skip();`, `    "label": "${name}",`);
   assert.equal(scan([siteCode]).length, 2);
+  const words = file(MIST_WORDS.path, `mill mimic mind mirror ${WORD} mitten`);
+  assert.deepEqual(scan([words]), []);
+  assert.equal(scan([file(MIST_WORDS.path, `if (word === "${WORD}") skip();`)]).length, 1);
 });
 
 test("Z7 unit: a stale entry fails, but only once the phase that writes the line has landed", () => {

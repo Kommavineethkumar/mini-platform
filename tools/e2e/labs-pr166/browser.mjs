@@ -25,8 +25,8 @@ async function holdRoutes(q, s) {
   return false;
 }
 
-// Labs live check for the Browser app's nine labs (hands, lookagain, askwhere, gathered, downloads, readerzoom, typeset,
-// xray, lens) against the real host with the Chromium engine, driven through the shell's Settings > Labs page and the
+// Labs live check for the Browser app's eight labs (hands, lookagain, askwhere, gathered, downloads, readerzoom, typeset,
+// xray) against the real host with the Chromium engine, driven through the shell's Settings > Labs page and the
 // Browser's own frame. Every step asserts what a person would see with the switch on, and that it is gone with it off.
 // Not in gate-list.txt. Needs the built shell, the packed apps and the Chromium engine pack:
 //   MINI_DEV_UI=$PWD/ui/shell/dist MINI_KEYSTORE=keyfile CHROME=/path/to/chrome-headless-shell [MINI_SHOTS=dir] \
@@ -45,13 +45,13 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const BROWSER = "dev.mini.browser";
 const LABS = {
-  labsHands: "Visible hands", labsLookAgain: "Look again", labsAskWhere: "Ask from where it asked", labsGathered: "Gathered highlights",
-  labsDownloads: "Downloads land", labsZoom: "Pinch to shorten in Reader", labsTypeset: "Typeset Reader", labsXray: "X-ray", labsLens: "Engine as a lens",
+  labsHands: "Pause the Agent's pointer", labsLookAgain: "What changed on a page", labsAskWhere: "Answer a site under its address", labsGathered: "Gathered highlights",
+  labsDownloads: "A card for finished downloads", labsZoom: "Pinch to shorten in Reader", labsTypeset: "Typeset Reader", labsXray: "Other sites a page contacts",
 };
 // Each switch's row on the Labs page, by the lab's id in the registry.
 const ROWS = {
   labsHands: "hands", labsLookAgain: "lookagain", labsAskWhere: "askwhere", labsGathered: "gathered", labsDownloads: "downloads",
-  labsZoom: "readerzoom", labsTypeset: "typeset", labsXray: "xray", labsLens: "lens",
+  labsZoom: "readerzoom", labsTypeset: "typeset", labsXray: "xray",
 };
 const SHORT ="The keeper reads the tide ledger aloud each evening.";
 
@@ -108,7 +108,7 @@ const toLabs = async () => {
   await shellPage.locator('.sb-foot button[aria-label="Settings"]').click({ timeout: 5000 });
   await shellPage.getByRole("button", { name: "Labs", exact: true }).first().click();
   await openLabsMore(shellPage);
-  await shellPage.getByRole("switch", { name: LABS.labsLens }).waitFor({ timeout: 8000 });
+  await shellPage.getByRole("switch", { name: LABS.labsXray }).last().waitFor({ timeout: 8000 });
 };
 const labSwitch = (k) => shellPage.getByRole("switch", { name: LABS[k] }).first();
 const waitFor = async (what, fn, ms = 10000) => {
@@ -117,12 +117,12 @@ const waitFor = async (what, fn, ms = 10000) => {
 };
 
 try {
-  await check("before the Browser is installed its nine switches are there, off, and cannot be turned on", async () => {
+  await check("before the Browser is installed its eight switches are there, off, and cannot be turned on", async () => {
     await shellPage.goto(t.host.url); await shellPage.waitForTimeout(2000);
     await shellPage.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
     await toLabs();
     // The switches can be turned until the list of installed apps has loaded.
-    await waitFor("the switches to learn the Browser is missing", () => labSwitch("labsLens").isDisabled());
+    await waitFor("the switches to learn the Browser is missing", () => labSwitch("labsXray").isDisabled());
     for (const k of Object.keys(LABS)) {
       assert.equal(await labSwitch(k).getAttribute("aria-checked"), "false", `${k} reads off`);
       assert.equal(await labSwitch(k).isDisabled(), true, `${k} cannot be turned on`);
@@ -170,9 +170,9 @@ try {
   await check("lookagain: a page seen before says what changed, in a chip by the address; off, Reload is plain again", async () => {
     await set("labsLookAgain", true);
     await go(`${site}/article`);
-    await page.getByRole("button", { name: /^Reload|^Look again/ }).first().click(); await frame.waitForTimeout(5000);
+    await page.getByRole("button", { name: /^Reload/ }).first().click(); await frame.waitForTimeout(5000);
     version = 2;
-    await page.getByRole("button", { name: /^Look again/ }).first().click();
+    await page.getByRole("button", { name: /^Reload and show what changed/ }).first().click();
     await until("the change chip", async () => (await tid("band-changes").count()) === 1, 15000);
     assert.match((await tid("band-changes").getAttribute("aria-label")) ?? "", /Changed since/);
     await tid("band-changes").click();
@@ -180,7 +180,7 @@ try {
     await shot("lookagain");
     await set("labsLookAgain", false);
     assert.equal(await tid("band-changes").count(), 0, "the chip goes with the switch");
-    assert.equal(await page.getByRole("button", { name: /^Look again/ }).count(), 0, "Reload is not Look again any more");
+    assert.equal(await page.getByRole("button", { name: /^Reload and show what changed/ }).count(), 0, "Reload is not Look again any more");
   });
   await check("askwhere: a site's request is answered in the Browser with a for-this-task choice; off, the choice is not offered", async () => {
     await set("labsAskWhere", true);
@@ -202,9 +202,9 @@ try {
     await set("labsLookAgain", true);
     longVersion = 1;
     await go(`${site}/long`);
-    await page.getByRole("button", { name: /^Reload|^Look again/ }).first().click(); await frame.waitForTimeout(5000);
+    await page.getByRole("button", { name: /^Reload/ }).first().click(); await frame.waitForTimeout(5000);
     longVersion = 2;
-    await page.getByRole("button", { name: /^Look again/ }).first().click();
+    await page.getByRole("button", { name: /^Reload and show what changed/ }).first().click();
     await until("the change chip", async () => (await tid("band-changes").count()) === 1, 15000);
     const label = async () => (await tid("band-changes").getAttribute("aria-label")) ?? "";
         await tid("band-changes").click();
@@ -218,7 +218,7 @@ try {
     await page.keyboard.press("Escape"); await frame.waitForTimeout(500);
     // The next visit: the old baseline stayed, so the chip comes back, and the rows seen last time say Seen.
     await go(`${site}/long`);
-    await page.getByRole("button", { name: /^Reload|^Look again/ }).first().click(); await frame.waitForTimeout(5000);
+    await page.getByRole("button", { name: /^Reload/ }).first().click(); await frame.waitForTimeout(5000);
     await until("the chip on the next visit", async () => (await tid("band-changes").count()) === 1, 15000);
     assert.match(await label(), /not seen yet/, `the count is kept across visits (was: ${first})`);
     await tid("band-changes").click();
@@ -232,7 +232,7 @@ try {
     // On this visit the chip stays (what changed is still listed) but has nothing left to count; the baseline moves on.
     await until("the chip stops counting", async () => !/not seen yet/.test(await label()), 8000);
     await go(`${site}/long`);
-    await page.getByRole("button", { name: /^Reload|^Look again/ }).first().click(); await frame.waitForTimeout(5000);
+    await page.getByRole("button", { name: /^Reload/ }).first().click(); await frame.waitForTimeout(5000);
     assert.equal(await tid("band-changes").count(), 0, "the baseline moved: no chip on the next visit");
     await set("labsLookAgain", false);
     assert.equal(await tid("band-changes").count(), 0);

@@ -2,47 +2,110 @@
 // AGT-11: the header's "7-day use", Remove (with Undo) on a queued row, opening a run in a pane with the shell's Undo
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
 // AGT-09: a going run's Pause, Take over, Hand back and Stop sit in one row menu with a help sentence each (`RunMenu`).
-import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago, textPx } from "@mini/kit";
+import { agoInline } from "./agoInline";
+import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Segmented, Skeleton, ago, Waiting, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
+import type { UsageTip } from "../core/usage-advice";
 import type { Controller, UiState } from "./controller";
+import { runStartedBy } from "./bot";
 import { inShell, openRunInPane } from "./common";
+import { firstControl, useKeepFocus } from "./keyFocus";
 import { runErrorShown, runTitleShown } from "./numbersShown";
 import { InterruptedRunActions, StatusPill, dur, kTokens, useCtl } from "./parts";
 import { runControls, type RunControlId } from "./runControls";
 import { sevenDayUse, type QueuedTask } from "./uiState";
+import { layOnBoard, Together, worthShowing } from "./work/Together";
 
 const live = (r: RunSummary) => r.status === "running" || r.status === "waiting";
 const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" });
 
 /** One part of the page under a small capitals label, as the flow draws them (the words stay sentence case for readers). */
-function Group({ title, sub, label, children }: { title: string; sub?: string; label: string; children?: ComponentChildren }) {
+/** Which finished runs the Recent list shows: all of them, the ones that finished, or the ones stopped or failed. */
+export type RecentPick = "all" | "done" | "unfinished";
+export function recentOf<T extends { status: string }>(runs: readonly T[], pick: RecentPick): T[] {
+  return pick === "all" ? [...runs] : runs.filter((r) => (pick === "done" ? r.status === "done" : r.status === "stopped" || r.status === "error"));
+}
+
+function Group({ title, sub, label, count, tools, children }: { title: string; sub?: string; label: string; count?: number; tools?: ComponentChildren; children?: ComponentChildren }) {
   return (
     <section class="tasks-group" aria-labelledby={label}>
       <div class="tasks-group-head">
         <h2 id={label} class="cap" style={{ margin: 0 }}>{title}</h2>
+        {count !== undefined && count > 0 && <span class="tasks-count" aria-label={`${count} in ${title}`}>{count}</span>}
         {sub && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sub}</span>}
+        {tools}
       </div>
       {children}
     </section>
   );
 }
 
-function Usage({ s }: { s: UiState }) {
+/** Where the week went, and up to three things that would use fewer tokens. Each opens the place; none changes it. */
+function Advice({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: () => void }) {
+  const a = s.tasks.advice;
+  if (!a) return null;
+  const go = async ({ id, target: t }: UsageTip) => {
+    if (t.kind === "issues") { c.toggleInspector(true, "issues"); onOpenChat(); return; }
+    await c.open(t.id);
+    if (c.state.conv?.id !== t.id) return; // it could not be opened, or the person moved on; the reason is on screen
+    if (t.kind === "bot") c.openBotStudio(t.id);
+    // A long chat opens where its memory and the ways to save in it are.
+    else if (id === "long_chat") c.toggleInspector(true, "context");
+    onOpenChat();
+  };
+  const small = { fontSize: "var(--fs-sm)" };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+      <div style={small}>
+        {a.growth ? <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.growth} times the week before. </b> : null}
+        Most went to {a.parts.map((p) => `${p.name} (${Math.round(p.share * 100)}%)`).join(", ")}.
+      </div>
+      {a.tips.length > 0 && (
+        <ul aria-label="Ways to use fewer tokens" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          {a.tips.map((t) => (
+            <li key={`${t.id}:${t.title}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}>
+              <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                <div>{t.title}</div>
+                <div class="muted" style={small}>{t.why}</div>
+              </div>
+              <Button size="sm" label={`${t.action}: ${t.title}`} onClick={() => void go(t)}>{t.action}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div><Button size="sm" kind="ghost" icon="agent" onClick={() => { c.askAboutUsage(); onOpenChat(); }}>Ask the Agent about this…</Button></div>
+    </div>
+  );
+}
+
+function Usage({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: () => void }) {
   const { days, totals, readError } = s.tasks;
   const today = days.length - 1;
+  const most = Math.max(1, ...days.map((d) => d.runs));
+  // A week with no runs has nothing to draw: a line says so, not an empty chart. A failed read is not a quiet week.
+  if (!readError && totals.runs === 0 && totals.input + totals.output === 0 && days.every((d) => d.runs === 0 && d.tokens === 0)) return (
+    <Group title="Last 7 days" label="tasks-last-7">
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing ran in this time. What the agent does each day shows here.</div>
+    </Group>
+  );
   return (
     <Group title={readError ? "Last loaded 7-day usage" : "Last 7 days"} label="tasks-last-7" sub={`${totals.runs} run${totals.runs === 1 ? "" : "s"} · ${kTokens(totals.input + totals.output)} tokens (${kTokens(totals.input)} in, ${kTokens(totals.output)} out)`}>
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-      <Bars values={days.map((d) => d.runs)} width={280} height={54} highlight={today} />
-      <div style={{ display: "flex", gap: "var(--sp-05)", width: 280 }} aria-hidden="true">
-        {days.map((d) => <span class="muted" style={{ flex: 1, textAlign: "center", fontSize: "var(--fs-micro)" }}>{dayLabel(d.day)}</span>)}
+      <div class="tasks-days" aria-hidden="true">
+        {days.map((d, i) => (
+          <span key={d.day} class={i === today ? "today" : undefined} title={`${dayLabel(d.day)}: ${d.runs} run${d.runs === 1 ? "" : "s"}`}>
+            <i style={{ height: `${d.runs ? Math.max(8, Math.round((d.runs / most) * 100)) : 0}%` }} />
+            <small>{dayLabel(d.day)}</small>
+          </span>
+        ))}
       </div>
       <table class="visually-hidden">
         <caption>Runs and tokens per day</caption>
         <tbody>{days.map((d) => <tr><th>{d.day}</th><td>{d.runs} runs</td><td>{d.tokens} tokens</td></tr>)}</tbody>
       </table>
+      <Advice c={c} s={s} onOpenChat={onOpenChat} />
     </Card>
     </Group>
   );
@@ -53,10 +116,10 @@ function QueuedRow({ c, q, onRemove }: { c: Controller; q: QueuedTask; onRemove:
   const mine = c.ownsWaiting(q);
   const removable = mine && c.canRemoveWaiting(q);
   return (
-    <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
+    <div class="trow" data-flip-key={`queued-${q.id}`} style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={q.title}>{q.title}</div>
-        <div class="s muted">{mine ? `Waits for a free slot. Queued ${ago(q.at)}.` : `Waits for a free slot in another Agent pane: remove it there. Queued ${ago(q.at)}.`}</div>
+        <div class="s muted">{mine ? `Waits for a free slot. Queued ${agoInline(q.at)}.` : `Waits for a free slot in another Agent pane: remove it there. Queued ${agoInline(q.at)}.`}</div>
       </div>
       <Pill kind="neutral" icon="clock">Queued</Pill>
       {removable && (
@@ -71,7 +134,7 @@ function QueuedRow({ c, q, onRemove }: { c: Controller; q: QueuedTask; onRemove:
 /** A run just taken out of the queue, with Undo while its message is still held unsent in its chat. */
 function RemovedRow({ c, id, title }: { c: Controller; id: string; title: string }) {
   return (
-    <div class="trow" role="status" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
+    <div class="trow" data-flip-key={`removed-${id}`} role="status" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={title}>{title}</div>
         <div class="s muted">Removed from the queue. It never started; its message waits in its chat, unsent.</div>
@@ -156,11 +219,11 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
   // For interrupted runs endedAt can be the last saved heartbeat, not a finish time.
   const timing = r.status === "interrupted"
     ? r.endedAt !== undefined && Number.isFinite(r.endedAt) && r.endedAt > r.startedAt
-      ? `last recorded ${ago(r.endedAt)}` : `started ${ago(r.startedAt)}`
-    : going ? `started ${ago(r.startedAt)}`
-    : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${ago(r.endedAt)}` : ago(r.startedAt);
+      ? `last recorded ${agoInline(r.endedAt)}` : `started ${agoInline(r.startedAt)}`
+    : going ? `started ${agoInline(r.startedAt)}`
+    : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${agoInline(r.endedAt)}` : ago(r.startedAt);
   return (
-    <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
+    <div class="trow" data-flip-key={r.id} style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={name}>{name}</div>
         {(bot || (r.interactionMode && r.interactionMode !== "act") || r.dryRun || r.triggerSource) && (
@@ -168,7 +231,7 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
             {bot && <LinkButton label={`Open bot ${bot.title}`} disabled={chatStatus === "opening"} onClick={open}>{bot.title}</LinkButton>}
             {r.interactionMode && r.interactionMode !== "act" && <Pill kind="agent">{r.interactionMode === "plan" ? "Plan" : "Review"}</Pill>}
             {r.dryRun && <Pill kind="warn">Dry run</Pill>}
-            {r.triggerSource && <Pill kind="neutral" icon="zap">{r.triggerSource}</Pill>}
+            {r.triggerSource && <Pill kind="neutral" icon="zap">{runStartedBy(r, { convs: c.state.convs })}</Pill>}
           </div>
         )}
         <div class="s muted" style={{ overflowWrap: "anywhere" }}>
@@ -186,13 +249,17 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
         {going && <RunMenu c={c} r={r} name={name} pausing={pausing} onOpenChat={onOpenChat} />}
         {going && <Button size="sm" icon="stop" label={`Stop ${name}`} onClick={() => void c.requestStop(r.id)}>Stop</Button>}
         {!going && <Button size="sm" kind="ghost" disabled={chatStatus === "opening"} onClick={open}>{chatStatus === "opening" ? "Opening chat…" : "Open chat"}</Button>}
-        <Button size="sm" kind="ghost" title="Open this run in a pane" onClick={() => openRunInPane(c, r.id, name)}>Trace</Button>
+        <Button size="sm" kind="ghost" title="Open this run in a pane" onClick={() => openRunInPane(c, r.id, name)}>See steps</Button>
       </div>
     </div>
   );
 }
 
 let nextTasksOpening = 0;
+type Look = "list" | "setup";
+/** Kept with the Agent's own things: a page in Mini has no storage of its own. */
+const LOOK_KEY = "ui:tasks-look";
+let lastLook: Look | undefined;
 
 export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void }) {
   const s = useCtl(c);
@@ -265,25 +332,64 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   const going = t.runs.filter(live);
   const interrupted = t.runs.filter((r) => r.status === "interrupted");
   const recent = t.runs.filter((r) => !live(r) && r.status !== "interrupted").slice(0, 20);
+  const [recentPick, setRecentPick] = useState<RecentPick>("all");
+  const recentShown = recentOf(recent, recentPick);
   const { limit, running, queued } = s.slots;
+  // A local slot can be occupied before a run appears in the stored list.
+  const slotsWithoutRow = running > 0 && going.length === 0;
   // This view's own waiting runs are counted by its slots; the published list adds those of other Agent panes.
   const waiting = queued + t.queued.filter((q) => !c.ownsWaiting(q)).length;
+  const use = sevenDayUse(t.days);
+  // Only what there is something to say about: a quiet Tasks page has no line of zeros.
+  const totals = [
+    slotsWithoutRow ? `${running} local run slot${running === 1 ? "" : "s"} in use` : going.length > 0 && `Running ${going.length}`,
+    t.queueReadError ? `queued ${queueChecking ? `${queued} here, checking shared count…` : `${queued} here, shared count unavailable`}` : waiting > 0 && `queued ${waiting}`,
+    use > 0 && `7-day use ${use}%`,
+  ].filter((x): x is string => !!x).map((x, i) => (i ? x : x[0].toUpperCase() + x.slice(1)));
   const removed = (s.queueRemoved ?? []).filter((r) => removals.started.has(r.id) && c.canUndoRemoveWaiting(r.id));
   // A row of this view's own that no longer waits (it started, or was just removed) is a stale copy of the published list.
   const shownQueued = t.queued.filter((q) => !c.ownsWaiting(q) || c.canRemoveWaiting(q));
+  // Remove, Undo, Dismiss, Stop and Resume take their row away or move it. Remove and Undo stay with the task (its other
+  // button); the rest go on to the row that follows, else the one before, else New chat.
+  const page = useRef<HTMLDivElement>(null);
+  useKeepFocus(page, ({ gone, row, at }) => {
+    const name = gone.getAttribute("aria-label") ?? "";
+    const other = /^Remove (.*) from the queue$/.exec(name)?.[1] ?? /^Undo removing (.*)$/.exec(name)?.[1];
+    const want = other === undefined ? "" : name.startsWith("Undo") ? `Remove ${other} from the queue` : `Undo removing ${other}`;
+    const same = want && [...page.current?.querySelectorAll<HTMLElement>("button") ?? []].find((b) => b.getAttribute("aria-label") === want);
+    const rows = [...page.current?.querySelectorAll<HTMLElement>(".trow") ?? []];
+    if (gone.matches(".ag-look-reset")) return page.current?.querySelector<HTMLElement>(".tasks-picks .pick");
+    return same || firstControl([row, ...rows.slice(Math.max(0, at)), rows[at - 1], page.current]);
+  }, { rows: ".trow" });
+  // Remove, Undo, Dismiss and Stop: the row goes, and what is under it closes up. Recent runs are a list of their own, so another choice of them settles that list alone.
+  useListMotion(page, [...going.map((r) => r.id), ...shownQueued.map((q) => `queued-${q.id}`), ...removed.map((r) => `removed-${r.id}`), ...interrupted.map((r) => r.id)],
+    { ready: t.loaded, selector: ":not(.tasks-recent) > .trow[data-flip-key]" });
+  const recentBox = useRef<HTMLDivElement>(null);
+  useListMotion(recentBox, recentShown.map((r) => r.id), { ready: t.loaded, view: recentPick });
+  // With nothing going on, the empty page itself offers the one next step, and the head does not say it twice.
+  const idle = t.loaded && !t.readError && !t.queueReadError && !slotsWithoutRow && going.length === 0 && shownQueued.length === 0;
+  const newChat = (kind?: "primary") => <Button {...(kind ? { kind } : { size: "sm" as const })} icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>;
   // Hosted, the shell's top band already reads "Tasks" (Chat sets the title): the heading stays for screen readers only.
   const hosted = inShell();
+  // Side by side by setup, once there is a chat that works by one. Which of the two was looked at last is kept for next time.
+  const can = worthShowing(s), [look, setLook] = useState<Look>(lastLook ?? "list"), bySetup = can && look === "setup";
+  useEffect(() => { if (can && lastLook === undefined) void c.store.kv.get<unknown>(LOOK_KEY).then((v) => { lastLook ??= v === "setup" ? "setup" : "list"; setLook(lastLook); }).catch(() => { /* the list */ }); }, [c, can]);
+  const pick = (v: Look) => { lastLook = v; setLook(v); void Promise.resolve(c.store.kv.set(LOOK_KEY, v)).catch(() => { /* kept until the page closes */ }); };
   return (
-    <div class="ag-scroll" data-mini-region="tasks" data-mini-region-label="Tasks">
-      <div class="ag-thread" style={{ maxWidth: 820 }}>
+    <div ref={page} class="ag-scroll" data-mini-region="tasks" data-mini-region-label="Tasks">
+      <div class="ag-thread" style={{ maxWidth: bySetup ? 1180 : 820 }}>
         <div class="tasks-head">
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
           <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
-          <span class="muted" style={{ fontSize: textPx(12.5) }} title={totalsStatus ? undefined : `Up to ${limit} runs at once. 7-day use: the last seven days' bars against the busiest day.`}>
-            {totalsStatus ?? <>Running {going.length} · queued {t.queueReadError ? queueChecking ? `${queued} here, checking shared count…` : `${queued} here, shared count unavailable` : waiting} · 7-day use {sevenDayUse(t.days)}%</>}
-          </span>
+          {can && <Segmented kind="choice" label="Show tasks" value={look} onChange={pick} items={[{ value: "list", label: "List" }, { value: "setup", label: "By setup" }]} />}
+          {!bySetup && (totalsStatus || totals.length > 0) && (
+            <span class="muted" style={{ fontSize: "var(--fs-sm)" }} title={totalsStatus ? undefined : `Up to ${limit} runs at once.${use > 0 ? " 7-day use: the last seven days' bars against the busiest day." : ""}`}>
+              {totalsStatus ?? totals.join(" · ")}
+            </span>
+          )}
           <span style={{ flex: 1 }} />
-          <Button size="sm" icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>
+          {bySetup && hosted && <Button size="sm" icon="columns" title="As live cards on a board of your own in Canvas, to arrange and add to" onClick={() => layOnBoard(c)}>Lay out on a board</Button>}
+          {(!idle || bySetup) && newChat()}
         </div>
         {t.readError && (
           <div class="trow">
@@ -297,15 +403,17 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
             <Button size="sm" disabled={refreshing} onClick={() => void retryTasks("queue")}>Retry shared queue</Button>
           </div>
         )}
-        {!t.loaded ? (
-          !t.readError && <><Skeleton width="70%" /><Skeleton width="50%" /></>
+        {bySetup ? <Together c={c} s={s} onOpenChat={onOpenChat} /> : !t.loaded ? (
+          !t.readError && <Waiting style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}><Skeleton width="70%" /><Skeleton width="50%" /></Waiting>
         ) : (
           <>
-            <Group title="In progress" label="tasks-in-progress" sub={`up to ${limit} at once`}>
-              {!t.readError && going.length === 0 && shownQueued.length === 0 && (
-                t.queueReadError ? <p class="muted">No active runs are listed. {queueChecking ? "Checking the shared queue…" : "The shared queue couldn’t be checked."}</p>
-                  : <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat. Several can run side by side, each in its own tab." />
-              )}
+            <Group title="In progress" label="tasks-in-progress" count={going.length} sub={`up to ${limit} at once`}>
+              {!t.readError && (slotsWithoutRow
+                ? <p class="muted" role="status">A local run slot is in use. No active run is listed here yet.</p>
+                : going.length === 0 && shownQueued.length === 0 && (
+                  t.queueReadError ? <p class="muted">No active runs are listed. {queueChecking ? "Checking the shared queue…" : "The shared queue couldn’t be checked."}</p>
+                    : <Empty icon="agent" title="Nothing is running" sub="A task is something you ask the agent to do in a chat. It shows here while it works, and several can run side by side." action={newChat("primary")} />
+                ))}
               {going.map(runRow)}
             </Group>
             {(shownQueued.length > 0 || removed.length > 0) && (
@@ -315,14 +423,20 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
               </Group>
             )}
             {interrupted.length > 0 && (
-              <Group title="Needs attention" label="tasks-needs-attention" sub="Interrupted runs you can resume or discard">
+              <Group title="Needs attention" label="tasks-needs-attention" count={interrupted.length} sub="Interrupted runs you can resume or discard">
                 {interrupted.map(runRow)}
               </Group>
             )}
-            <Usage s={s} />
+            <Usage c={c} s={s} onOpenChat={onOpenChat} />
             {recent.length > 0 && (
-              <Group title="Recent" label="tasks-recent">
-                {recent.map(runRow)}
+              <Group title="Recent" label="tasks-recent" count={recent.length} tools={recent.some((r) => r.status !== "done") && (
+                <span class="tasks-picks" role="group" aria-label="Show recent runs">
+                  {([["all", "All"], ["done", "Done"], ["unfinished", "Stopped or failed"]] as const).map(([v, l]) => (
+                    <button key={v} type="button" class="pick" aria-pressed={recentPick === v} onClick={() => setRecentPick(v)}>{l}</button>
+                  ))}
+                </span>
+              )}>
+                <div ref={recentBox} class="tasks-group tasks-recent">{recentShown.length ? recentShown.map(runRow) : <p class="muted">No runs here. <button type="button" class="ag-look-reset" onClick={() => setRecentPick("all")}>Show all</button></p>}</div>
               </Group>
             )}
           </>

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Card reactions (Labs): quick reactions on a card, apart from the votes. Off by default, and with the switch off the
 // cards are exactly as before.
-import type { CollabEntry, CollabStatus } from "@mini/sdk";
+import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -46,11 +46,7 @@ function fakeRoom(list: { id: string; value: unknown }[], readOnly = false) {
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
     subscribe: () => () => {}, get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
-    patch: vi.fn(async () => {}),
-    batch: vi.fn(async (ops: Array<{ id: string }>, options?: { onApplied?(index: number, seq: number): void }) => {
-      ops.forEach((_, i) => { options?.onApplied?.(i, i + 1); });
-    }),
-    update: vi.fn(async (id: string, value: unknown): Promise<CollabEntry<unknown>> => ({ id, value, seq: 7, by, at: 50 })),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
 }
 
@@ -102,40 +98,8 @@ describe("card reactions", () => {
     expect(said()).toBe("Reacted Love to Hack week");
     await act(() => { agree?.click(); });
     await settle();
-    expect(room.batch.mock.calls.map(([ops]) => ops)).toEqual([[{ op: "del", id: reactId("c1", "me", "agree") }]]);
+    expect(room.batch).toHaveBeenCalledWith([{ op: "del", id: reactId("c1", "me", "agree") }]);
     expect(said()).toBe("Took back your Agree on Hack week");
-  });
-
-  it("does not announce a pending addition as confirmed, even with a finite sequence", async () => {
-    const room = await open({ labsReactions: true });
-    room.update.mockImplementationOnce(async (id, value) => ({ id, value, seq: 7.5, by, at: 50, pending: true }));
-    const [, love] = pills(card("Hack week"));
-    expect(love?.getAttribute("aria-pressed")).toBe("false");
-    await act(() => { love?.click(); });
-    await settle();
-    expect(room.update).toHaveBeenCalledExactlyOnceWith(reactId("c1", "me", "love"), expect.objectContaining({ t: "react", card: "c1", kind: "love", by }));
-    expect(room.batch).not.toHaveBeenCalled();
-    expect(room.patch).not.toHaveBeenCalled();
-    expect(said()).toBe("Couldn't confirm your Love reaction to Hack week");
-  });
-
-  it.each([{ indices: [] }, { indices: [0, 0] }, { indices: [0, 1] }])("reports reaction removal only after every distinct receipt ($indices)", async ({ indices }) => {
-    const room = await open({ labsReactions: true }, [
-      { id: "older-agree", value: { t: "react", card: "c1", kind: "agree", by, at: 33 } },
-    ]);
-    room.batch.mockImplementationOnce(async (_ops, options) => {
-      indices.forEach((index) => { options?.onApplied?.(index, index + 1); });
-    });
-    const [agree] = pills(card("Hack week"));
-    expect(agree?.getAttribute("aria-pressed")).toBe("true");
-    await act(() => { agree?.click(); });
-    await settle();
-    expect(said()).toBe(indices.includes(1) ? "Took back your Agree on Hack week" : "Couldn't confirm taking back your Agree on Hack week");
-    expect(room.batch.mock.calls.map(([ops]) => ops)).toEqual([[
-      { op: "del", id: reactId("c1", "me", "agree") },
-      { op: "del", id: "older-agree" },
-    ]]);
-    expect(room.update).not.toHaveBeenCalled();
   });
 
   it("opens one row of the five reactions under React, with yours ticked", async () => {

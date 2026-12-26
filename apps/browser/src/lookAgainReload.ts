@@ -1,4 +1,4 @@
-// Look again (Labs), in place of Reload (browse.html#look-again, BRW-03): on a page with a kept earlier reading, the Reload control
+// Look again, in place of Reload (browse.html#look-again, BRW-03): on a page with a kept earlier reading, the Reload control
 // reads "Look again" and ⌘R does the same. It reloads, waits for the page to be read again (src/lookAgain.ts noteLoaded), and then
 // shows what changed since the person last looked: the diff panel opens and the changed passages are marked in the page. Opening
 // the panel moves the baseline forward, as it does from the chip. With nothing to show it says so where the chip would be
@@ -7,20 +7,13 @@
 import { CHURN_VISITS, mayKeep, normalisePageUrl } from "./core/lookAgain";
 import { hasStops } from "./core/lookAgainGaps";
 import { baselineSince } from "./core/lookAgainPlace";
-import { changeNotes, hasKeptReading, lookAgainOffRevision, lookAgainOn, lookingAgain, neverHosts, nextRead, openChanges, snapshots, type LookingAgain, type ReadResult } from "./lookAgain";
+import { changeNotes, hasKeptReading, lookAgainOn, lookingAgain, neverHosts, nextRead, openChanges, snapshots, type LookingAgain, type ReadResult } from "./lookAgain";
 import { showMarks } from "./lookAgainMarks";
 import { tabs } from "./state";
 import { mini } from "./mini";
 
 let seq = 0;
 const tabOf = (tabId: string) => tabs.peek().tabs.find((t) => t.id === tabId);
-export type PageForLookAgain = (tabId: string) => {
-  wvId?: string; loading: boolean; loadStart?: number; loadCompletion?: number;
-} | undefined;
-
-const sameDocument = (a: ReturnType<PageForLookAgain>, b: ReturnType<PageForLookAgain>) =>
-  !!a === !!b && a?.wvId === b?.wvId && a?.loading === b?.loading &&
-  a?.loadStart === b?.loadStart && a?.loadCompletion === b?.loadCompletion;
 
 /** Still the same Look again, on the same page, with the switch on. */
 const stillOurs = (s: number, tabId: string, url: string) => {
@@ -34,24 +27,16 @@ const stillOurs = (s: number, tabId: string, url: string) => {
  * without reloading, when the tab's page has no kept reading or the switch is off (the caller reloads as usual then). A reload that
  * fails rejects, as Reload would, and leaves nothing behind.
  */
-export async function lookAgain(tabId: string, reload: (tabId: string) => Promise<unknown>, pageFor?: PageForLookAgain): Promise<boolean> {
+export async function lookAgain(tabId: string, reload: (tabId: string) => Promise<unknown>): Promise<boolean> {
   const tab = tabOf(tabId);
   const url = tab ? normalisePageUrl(tab.url) : null;
   if (!tab || !url || !hasKeptReading(tab)) return false;
-  const page = pageFor?.(tabId);
-  const revision = lookAgainOffRevision();
   const { account, workspace, project } = mini.context ?? {};
   const before = await snapshots().read(url, tab.profile).catch(() => undefined);
   const current = tabOf(tabId);
   // This press was for the original page and workspace. Do not fall back to reloading a replacement.
   if (!current || current.private || current.agent || current.profile !== tab.profile || normalisePageUrl(current.url) !== url
-    || !sameDocument(page, pageFor?.(tabId))
     || mini.context?.account !== account || mini.context?.workspace !== workspace || mini.context?.project !== project) return true;
-  // Keep the person's reload of this destination, but not a comparison whose baseline was retired.
-  if (!lookAgainOn.peek() || revision !== lookAgainOffRevision()) {
-    await reload(tabId);
-    return true;
-  }
   const since = before ? (before.pending && before.prev ? before.prev.seen : before.latest.seen) : Date.now();
   const s = ++seq;
   lookingAgain.value = { tabId, url, since, state: "reading", seq: s };
@@ -142,8 +127,8 @@ export async function openNewTabAtChange(target: string, profile: string | undef
 }
 
 /** What the Reload control and ⌘R do: Look again where the tab's page has a kept reading (unless `plain`), else Reload. */
-export async function reloadOrLookAgain(tabId: string, reload: (tabId: string) => Promise<unknown>, plain = false, pageFor?: PageForLookAgain): Promise<void> {
-  if (!plain && (await lookAgain(tabId, reload, pageFor))) return;
+export async function reloadOrLookAgain(tabId: string, reload: (tabId: string) => Promise<unknown>, plain = false): Promise<void> {
+  if (!plain && (await lookAgain(tabId, reload))) return;
   await reload(tabId);
 }
 

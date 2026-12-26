@@ -88,6 +88,7 @@ const press = async (label: string) => {
   await act(async () => { b.click(); });
   await tick(20);
 };
+
 const canvas = () => { const c = el.querySelector("canvas"); if (!c) throw new Error("no canvas"); return c; };
 const drag = async (type: string, x: number, y: number) => {
   await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1 })); });
@@ -141,6 +142,21 @@ describe("the notice after a delete, by keyboard", () => {
       expect(toasts()).toHaveLength(0);
       expect(document.activeElement).toBe(outside);
     } finally { outside.remove(); }
+  });
+});
+
+describe("the selection's buttons, by keyboard", () => {
+  it("Delete takes its own button away and hands focus to the board", async () => {
+    await open({ "me1:1": rect() });
+    canvas().focus();
+    await key("a", { ctrlKey: true });
+    const del = el.querySelector<HTMLButtonElement>('.sel-group button[aria-label="Delete"]');
+    del?.focus();
+    expect(document.activeElement).toBe(del);
+    await act(async () => { del?.click(); });
+    await tick(20);
+    expect(del?.isConnected).toBe(false);
+    expect(document.activeElement).toBe(canvas());
   });
 });
 

@@ -1,0 +1,5 @@
+/* Point it out: a calm row of small chips that says how many parts are picked and how many have a note. */
+.dp-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.dp-summary-chip { display: inline-flex; align-items: center; padding: var(--sp-05) var(--sp-2); border-radius: var(--c-badge-r, var(--r-pill)); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.dp-summary-chip[data-tone="done"] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
+.dp-summary-chip[data-tone="full"] { color: var(--ink); }

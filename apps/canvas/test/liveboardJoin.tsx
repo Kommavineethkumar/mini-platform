@@ -31,7 +31,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 /** What each test file's `vi.hoisted` block holds, and its `@mini/sdk` mock reads. */
 export interface JoinMocks {
   collab: unknown;
-  handlers: Map<string, (input: unknown) => unknown>;
+  handlers: Map<string, (input: unknown, ctx?: unknown) => unknown>;
   call: (action: string, input: unknown) => Promise<unknown>;
 }
 
@@ -101,6 +101,9 @@ export interface ApplyInput {
 }
 export interface ApplyOutput { applied: boolean; frame?: string; link?: string }
 
+/** Who the host says is calling when the Agent does. */
+export const AGENT = { kind: "agent", appId: "dev.mini.agent", runId: "run_x" };
+
 /**
  * Sets the joined world up before each test and takes it down after: one relay (the team's network), the Agent's storage,
  * and the real Canvas app mounted as the pane on the device where the task runs. Call once, at the top of a test file.
@@ -130,7 +133,7 @@ export function joinHarness(mocks: JoinMocks) {
     // (crates/mini-host/src/dispatch.rs, Handler::Ui); it never answers `applied: false` itself. Not waited out here.
     if (!fn) throw Object.assign(new Error("Canvas did not answer within 30 s. Is its view open?"), { code: "timeout" });
     let out: unknown;
-    await act(async () => { out = await fn(sent); });
+    await act(async () => { out = await fn(sent, { actor: AGENT }); });
     const output = wire(action, "output", out);
     crossed.push({ action, input: sent, output });
     return { status: "ok", output, invocation: `i${crossed.length}` };

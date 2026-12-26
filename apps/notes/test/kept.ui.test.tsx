@@ -121,7 +121,7 @@ describe("other apps' sections in the panel", () => {
     expect(host.querySelector(".about-error")).toBeNull();
   });
 
-  it("says nothing is kept only when no app has anything either, after they all answered", async () => {
+  it("waits for settled lookups before showing an empty panel", async () => {
     state.notesAnswer = async () => ({ subject: null, sections: [] });
     use([agent({ delayMs: 60 })], 1_000);
     await mount();
@@ -132,7 +132,27 @@ describe("other apps' sections in the panel", () => {
     use([], 40);
     state.listeners.get("context")?.({});
     await wait(20);
-    expect(text(".mini-empty .et")).toEqual(["Nothing kept about this page yet"]);
+    expect(text(".mini-empty .et")).toEqual(["No items were returned for this page"]);
+  });
+
+  it.each(["confirmed empty", "unavailable"] as const)("describes only what the Browser lookup returned (%s)", async (result) => {
+    state.notesAnswer = async () => ({ subject: null, sections: [] });
+    const about = vi.fn(() => {
+      if (result === "unavailable") throw new Error("Synthetic Browser lookup unavailable");
+      return { sections: [] };
+    });
+    const fixture = fakeHost([browser({ about })]);
+    state.client = createKeptClient({ ...fixture.deps, timeoutMs: 200 });
+
+    await mount();
+    await wait(20);
+
+    expect(about).toHaveBeenCalledTimes(1);
+    expect(fixture.catalogReads()).toBe(1);
+    expect(fixture.calls.map((call) => call.action).sort()).toEqual(["browser.kept.about.v1", "browser.kept.list.v1"]);
+    expect(text(".mini-empty .et")).toEqual(["No items were returned for this page"]);
+    expect(host.textContent).not.toContain("Synthetic Browser lookup unavailable");
+    expect(openView).not.toHaveBeenCalled();
   });
 
   it("when Notes' own lookup fails, says so, and other apps' sections still show", async () => {

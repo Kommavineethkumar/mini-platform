@@ -147,6 +147,8 @@ struct WatchArm {
 pub const DOM_EVENT_GAP: Duration = Duration::from_millis(40);
 /// Least time between two `overlayGrab` events of one page (a press is one event).
 pub const GRAB_EVENT_GAP: Duration = Duration::from_millis(300);
+/// How many failed documents a page remembers (its frames' too) until the main frame puts one's error page up.
+const DOC_FAILURES_KEPT: usize = 8;
 /// Longest `watch` lease (the page agent caps it the same way).
 pub const WATCH_MAX: Duration = Duration::from_secs(120);
 
@@ -169,12 +171,20 @@ pub struct PageAuto {
     sites: Mutex<SiteCounts>,
     /// Look again: what the current top document's response said about keeping a copy (`docCache`).
     doc: Mutex<super::sites::DocCache>,
+    /// Documents that did not arrive, by loader, with Chrome's word for why: the latest few ([`PageAuto::doc_failed`]).
+    doc_failures: Mutex<std::collections::VecDeque<(String, String)>>,
     /// Woken when a prompt opens (a dialog or a login prompt) and when an in-flight page change settles. Waiters
     /// recheck what they wait for: a wake-up says only that something may have changed.
     pub signal: tokio::sync::Notify,
     /// Page changes the agent issued (`scriptInput`, `focus`, …) whose answer has not come back yet: one paused inside
     /// a page handler (an `onfocus` alert) resumes, and keeps changing the page, once the dialog is answered.
     mutations: std::sync::atomic::AtomicUsize,
+    /// The person's last right-click in the page: when, and whether the page took it for a menu of its own.
+    menu: Mutex<Option<(Instant, bool)>>,
+    /// Addresses the host asked this page to open; the newest one is in charge of it ([`PageAuto::ask_nav`]).
+    asked: std::sync::atomic::AtomicU64,
+    /// Pictures being taken of the page while nobody looks at it (chromium/agentops.rs `FramesForCapture`).
+    pub captures: std::sync::atomic::AtomicUsize,
     /// Names of the permission hook's binding and answer function in the page.
     pub bind: String,
     pub done: String,
@@ -186,6 +196,19 @@ pub struct PageAuto {
     pub watch_event: String,
 }
 
+/// How long a right-click's notice is waited for, and how much earlier than the question it may have come.
+const MENU_WAIT: Duration = Duration::from_millis(120);
+const MENU_BEFORE: Duration = Duration::from_millis(400);
+
+/// The hook's word on a right-click (`{"m": true}`: the page took it), or `None` for any other payload.
+pub fn parse_menu_notice(payload: &str) -> Option<bool> {
+    match payload {
+        r#"{"m":true}"# => Some(true),
+        r#"{"m":false}"# => Some(false),
+        _ => None,
+    }
+}
+
 impl PageAuto {
     pub fn new(nonce: &str) -> PageAuto {
         PageAuto {
@@ -195,12 +218,43 @@ impl PageAuto {
             tracker: Mutex::new(NetTracker::default()),
             sites: Mutex::new(SiteCounts::default()),
             doc: Mutex::new(super::sites::DocCache::default()),
+            doc_failures: Mutex::default(),
             signal: tokio::sync::Notify::new(),
             mutations: std::sync::atomic::AtomicUsize::new(0),
+            menu: Mutex::new(None),
+            asked: std::sync::atomic::AtomicU64::new(0),
+            captures: std::sync::atomic::AtomicUsize::new(0),
             bind: format!("__mp_{nonce}"),
             done: format!("__md_{nonce}"),
             watch_bind: format!("__mw_{nonce}"),
             watch_event: crate::state::random_token("__me"),
+        }
+    }
+
+    // ---- the page's own right-click menu
+    /// The page-world hook says a right-click is over, and whether the page took it.
+    pub fn menu_notice(&self, taken: bool, now: Instant) {
+        *self.menu.lock().unwrap() = Some((now, taken));
+        self.signal.notify_waiters();
+    }
+
+    /// Whether the page took the right-click made just before `asked`. Its notice can come before or after the question, so it is
+    /// waited for a moment ([`MENU_WAIT`]); without one (a frame of another process, a page that stopped) the page took nothing.
+    pub async fn menu_taken(&self, asked: Instant) -> bool {
+        let until = asked + MENU_WAIT;
+        loop {
+            let woken = self.signal.notified();
+            tokio::pin!(woken);
+            woken.as_mut().enable();
+            {
+                let mut menu = self.menu.lock().unwrap();
+                if menu.is_some_and(|(at, _)| at + MENU_BEFORE >= asked) {
+                    return menu.take().is_some_and(|(_, taken)| taken);
+                }
+            }
+            if tokio::time::timeout_at(until.into(), woken).await.is_err() {
+                return false;
+            }
         }
     }
 
@@ -337,6 +391,21 @@ impl PageAuto {
     pub fn doc_commit(&self, loader: Option<&str>) {
         self.doc.lock().unwrap().commit(loader);
     }
+    /// The document of `loader` did not arrive, and `why` (`net::ERR_…`).
+    pub fn doc_failed(&self, loader: &str, why: &str) {
+        let mut failures = self.doc_failures.lock().unwrap();
+        failures.retain(|(l, _)| l != loader);
+        if failures.len() >= DOC_FAILURES_KEPT {
+            failures.pop_front();
+        }
+        failures.push_back((loader.to_string(), why.to_string()));
+    }
+    /// Why the document of `loader` did not arrive, when Chrome said so. Asked once, by the error page that took its place.
+    pub fn doc_failure(&self, loader: Option<&str>) -> Option<String> {
+        let mut failures = self.doc_failures.lock().unwrap();
+        let at = failures.iter().position(|(l, _)| Some(l.as_str()) == loader)?;
+        failures.remove(at).map(|(_, why)| why)
+    }
     /// The `docCache` result (CONTRACT § 3.1.1).
     pub fn doc_cache_read(&self) -> Value {
         let top = self.sites.lock().unwrap().top().map(str::to_string);
@@ -402,6 +471,10 @@ impl PageAuto {
     }
     pub fn dialog_open(&self) -> bool {
         self.st.lock().unwrap().prompts.values().any(|p| p.kind == PromptKind::Dialog)
+    }
+    /// Whether a dialog or a sign-in prompt waits for someone.
+    pub fn prompt_open(&self) -> bool {
+        self.dialog_open() || self.pending_of(PromptKind::Auth) > 0
     }
     /// The dialog prompt open on `session`, if any (it closed by itself).
     pub fn take_dialog_of(&self, session: &str) -> Option<String> {
@@ -514,6 +587,14 @@ impl PageAuto {
     }
 
     // ---- navigation counter
+    /// The host asks this page to open an address: the number of that ask.
+    pub fn ask_nav(&self) -> u64 {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+    }
+    /// Whether no later address was asked for since `ask`.
+    pub fn nav_in_charge(&self, ask: u64) -> bool {
+        self.asked.load(std::sync::atomic::Ordering::SeqCst) == ask
+    }
     pub fn nav_started(&self) -> u64 {
         self.st.lock().unwrap().nav_started
     }
@@ -591,6 +672,11 @@ const HOOK: &str = r#"(function () {
   try {
     Object.defineProperty(globalThis, D, { value: function (id) { var r = waiting[id]; if (r) { delete waiting[id]; r(); } }, configurable: true });
   } catch (e) { return; }
+  // A right-click, once every listener has had it: whether the page took it for a menu of its own (`parse_menu_notice`).
+  var later = setTimeout.bind(globalThis);
+  addEventListener('contextmenu', function (e) {
+    if (e.isTrusted) later(function () { try { send(e.defaultPrevented ? '{"m":true}' : '{"m":false}'); } catch (x) { /* the page is going */ } }, 0);
+  }, true);
   function ask(p) {
     return new Promise(function (res) {
       var id = (++n) + 'x' + Math.random().toString(36).slice(2, 8);
@@ -682,6 +768,22 @@ mod tests {
         assert!(a.take_if_due(&id, far).is_some());
         assert!(a.hold_prompt(&id, t0).is_none(), "gone");
         assert_eq!(held_until(t0, t0 + Duration::from_secs(3600), PromptKind::Auth), t0 + MAX_HOLD);
+    }
+
+    #[tokio::test]
+    async fn a_right_click_the_page_took_is_known_whichever_comes_first() {
+        let a = PageAuto::new("abcdef123456");
+        assert!(!a.menu_taken(Instant::now()).await, "no notice: the page took nothing");
+        a.menu_notice(true, Instant::now());
+        assert!(a.menu_taken(Instant::now()).await, "before the question");
+        assert!(!a.menu_taken(Instant::now()).await, "one notice answers once");
+        let (taken, ()) = tokio::join!(a.menu_taken(Instant::now()), async { a.menu_notice(true, Instant::now()) });
+        assert!(taken, "after it");
+        a.menu_notice(false, Instant::now());
+        assert!(!a.menu_taken(Instant::now()).await);
+        a.menu_notice(true, Instant::now());
+        assert!(!a.menu_taken(Instant::now() + Duration::from_secs(2)).await, "an old one says nothing about this one");
+        assert_eq!([r#"{"m":true}"#, r#"{"m":false}"#, r#"{"m":1}"#, r#"{"i":"a","p":"midi"}"#].map(parse_menu_notice), [Some(true), Some(false), None, None]);
     }
 
     fn ctx_info(frame: &str, isolated: bool, default: bool) -> CtxInfo {

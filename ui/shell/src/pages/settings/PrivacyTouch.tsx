@@ -23,10 +23,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { InstalledApp } from "@mini/types";
 import { Button, ErrorNote } from "@mini/kit";
 import { api } from "../../api/client";
-import { CapabilityMap } from "../common/CapabilityMap";
+import { ALLOW_AGAIN, CapabilityMap } from "../common/CapabilityMap";
 import { capabilityInfo } from "../common/capabilities";
 import { clock, humanizeId } from "../common/format";
-import { useAction, useLoad } from "../common/hooks";
+import { useAction, useLoad, useRowMotion } from "../common/hooks";
 import {
   TOUCH_UNDO_MS, USE_WINDOW_DAYS, acrossApps, agentUse, acrossSummary, andList, holdText, holderUndoable, revokeFromMap, tileName, touchAreas, undoRefusal,
   type AcrossApp, type AgentUse, type Holder, type MapRevoke, type RevokeApi,
@@ -248,8 +248,7 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
       setRecent((cur) => [...cur, x]);
       const t = setTimeout(() => { timers.current.delete(t); drop(r); }, TOUCH_UNDO_MS);
       timers.current.add(t);
-      const why = h.how === "install" ? "Allowed when it was installed, so there is no undo here" : "There is no undo here";
-      notify(withTold(`${said}. ${why}.`, h.name, tell ? await tell : false));
+      notify(withTold(`${said}. ${ALLOW_AGAIN}.`, h.name, tell ? await tell : false));
     }
     void data.reload();
   };
@@ -261,7 +260,7 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
         <AskFirst plan={askFirstPlan(holds)} unused={unusedPlan(holds, Date.now(), data.data.use)} asked={askedFirst} busy={act.busy}
           onAsk={(strike) => { void askFirstAll(strike); }} onUndo={(x) => { void undoAskFirst(x); }}
           onOpenLedger={props.navigate ? () => props.navigate?.("settings", { section: "agent", row: "trust" }) : undefined} />
-        {data.data.trust.failed && <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="touch-agents-unread">Mini couldn't read the yeses you gave agents, so this map shows apps only.</p>}
+        {data.data.trust.failed && <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="touch-agents-unread">Mini couldn't read what you allowed agents to do, so this map shows apps only.</p>}
         <CapabilityMap lines={withAgentLines(across.lines, holds)} title="Across your apps" holders={holders} picked={picked} taken={takenTiles}
           onPick={(id) => setPicked((p) => (p === id ? undefined : id))} />
         {act.error && <ErrorNote error={act.error} />}
@@ -286,18 +285,20 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
  * each with its Undo, which puts back exactly what that press took. The picked tile's own revokes are in its list instead.
  */
 function PutBacks(props: { kept: readonly Recent[]; takenOf?: (appId: string, cap: string) => Taken | undefined; onUndo: (x: Recent) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  useRowMotion(list, props.kept.map((x) => `${x.appId}-${x.cap}`));
   if (!props.kept.length) return null;
   return (
     <section class="cmap-says" aria-label="Revoked in the last 10 minutes" data-testid="touch-put-backs">
       <div class="cmap-says-h" aria-hidden="true">Revoked in the last 10 minutes</div>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
-      <ul role="list">
+      <ul role="list" ref={list}>
         {props.kept.map((x) => {
           const name = tileName(x.cap);
           // Round one hundred and three: whether the app heard it, from the window's record (touchTaken.ts).
           const t = props.takenOf?.(x.appId, x.cap);
           return (
-            <li key={`${x.appId}-${x.cap}`} data-testid="touch-put-back" data-app={x.appId} data-cap={x.cap} style={{ alignItems: "center" }}>
+            <li key={`${x.appId}-${x.cap}`} data-flip-key={`${x.appId}-${x.cap}`} data-testid="touch-put-back" data-app={x.appId} data-cap={x.cap} style={{ alignItems: "center" }}>
               <span class="cmap-says-text" style={{ flex: 1 }}>
                 <span><span style={{ fontWeight: "var(--fw-semibold)" }}>{x.name}</span>{` can no longer reach ${name}.`}</span>
                 <span class="cmap-says-notes">{[putBackRowText(x.until).replace(/^Revoked\. /, ""), t ? takenToldText(t) : ""].filter(Boolean).join(" ")}</span>
@@ -330,9 +331,9 @@ function AskFirst(props: {
       {asked && (
         <div data-testid="touch-ask-first-done" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }} role="status">
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>
-            {askFirstStruckText(asked.struck)} You can undo this for 10 minutes, or restore each one from the Trust ledger.
+            {askFirstStruckText(asked.struck)} You can undo this for 10 minutes, or restore each one from What you've allowed.
           </span>
-          <Button size="sm" disabled={asked.undoing} onClick={() => props.onUndo(asked)} label={`Undo: put back the ${n === 1 ? "yes" : `${n} yeses`} you just revoked`}>
+          <Button size="sm" disabled={asked.undoing} onClick={() => props.onUndo(asked)} label={`Undo: put back the ${n === 1 ? "permission" : `${n} permissions`} you just revoked`}>
             {asked.undoing ? "Undoing…" : "Undo"}
           </Button>
         </div>
@@ -353,14 +354,14 @@ function AskFirst(props: {
             </Button>
           )}
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="touch-unused-text">
-            {unusedText(unused)}{narrower ? " The yeses agents use stay." : ""}
+            {unusedText(unused)}{narrower ? " The permissions agents use stay." : ""}
           </span>
         </div>
       )}
       {stay && (
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="touch-ask-first-stay">{stay}</span>
-          {props.onOpenLedger && <Button size="sm" onClick={props.onOpenLedger}>Open the Trust ledger</Button>}
+          {props.onOpenLedger && <Button size="sm" onClick={props.onOpenLedger}>See what you've allowed</Button>}
         </div>
       )}
     </div>
@@ -385,6 +386,9 @@ function Picked(props: {
   const taken = (props.taken ?? []).filter((t) => !props.holders.some((h) => h.appId === t.appId));
   const takenOnly = taken.filter((t) => !gone.some((x) => x.appId === t.appId));
   // An app revoked a moment ago has its own row with Undo; it joins "not allowed now" once that row and its record go.
+  // Revoke moves an app down to where its Undo is, and Undo brings it back up; another tile is another list.
+  const list = useRef<HTMLUListElement>(null);
+  useRowMotion(list, [...props.holders, ...gone, ...takenOnly].map((x) => x.appId), { view: props.id });
   const refused = props.refused.filter((r) => !gone.some((x) => x.appId === r.appId) && !taken.some((t) => t.appId === r.appId));
   return (
     <section class="cmap-says" aria-labelledby={hid} data-testid="touch-picked" data-cap={props.id}>
@@ -394,9 +398,9 @@ function Picked(props: {
       </div>
       <div class="muted" style={{ fontSize: "var(--fs-meta)", marginBottom: "var(--sp-1)" }}>{sentence}.</div>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
-      <ul role="list">
+      <ul role="list" ref={list}>
         {props.holders.map((h) => (
-          <li key={h.appId} data-testid="touch-holder" data-app={h.appId} style={{ alignItems: "center" }}>
+          <li key={h.appId} data-flip-key={h.appId} data-testid="touch-holder" data-app={h.appId} style={{ alignItems: "center" }}>
             <span class="cmap-says-text" style={{ flex: 1 }}>
               <span style={{ fontWeight: "var(--fw-semibold)" }}>{h.name}</span>
               <span class="cmap-says-notes">{holdText(h)}</span>
@@ -411,17 +415,17 @@ function Picked(props: {
         {gone.map((x) => {
           const t = taken.find((y) => y.appId === x.appId);
           return (
-            <li key={`gone-${x.appId}`} data-testid="touch-revoked" data-app={x.appId} style={{ alignItems: "center" }}>
+            <li key={`gone-${x.appId}`} data-flip-key={x.appId} data-testid="touch-revoked" data-app={x.appId} style={{ alignItems: "center" }}>
               <span class="cmap-says-text muted" style={{ flex: 1 }}>
                 <span>{x.name}</span>
-                <span class="cmap-says-notes">{[x.r.undoable ? putBackRowText(x.until) : "Revoked. There is no undo here.", t ? takenToldText(t) : ""].filter(Boolean).join(" ")}</span>
+                <span class="cmap-says-notes">{[x.r.undoable ? putBackRowText(x.until) : `Revoked. ${ALLOW_AGAIN}.`, t ? takenToldText(t) : ""].filter(Boolean).join(" ")}</span>
               </span>
               {x.r.undoable && <Button size="sm" disabled={x.undoing} onClick={() => props.onUndo(x)} label={`Undo: allow ${name} for ${x.name} again`}>{x.undoing ? "Undoing…" : "Undo"}</Button>}
             </li>
           );
         })}
         {takenOnly.map((t) => (
-          <li key={`taken-${t.appId}`} data-testid="touch-taken" data-app={t.appId} style={{ alignItems: "center" }}>
+          <li key={`taken-${t.appId}`} data-flip-key={t.appId} data-testid="touch-taken" data-app={t.appId} style={{ alignItems: "center" }}>
             <span class="cmap-says-text muted" style={{ flex: 1 }}>
               <span>{t.appName}</span>
               <span class="cmap-says-notes">{takenText(t)}</span>
@@ -451,33 +455,35 @@ function AgentList(props: {
   onRevoke?: (h: AgentHold) => void; onUndo?: (x: RecentAgent) => void; onOpenLine?: (lineId: string) => void;
 }) {
   const gone = props.recent.filter((x) => !props.agents.some((h) => h.line.id === x.hold.line.id));
+  const list = useRef<HTMLUListElement>(null);
+  useRowMotion(list, [...props.agents.map((h) => h.line.id), ...gone.map((x) => x.hold.line.id)], { view: props.name });
   if (!props.agents.length && !gone.length) return null;
   return (
     <div data-testid="touch-agents" style={{ marginTop: "var(--sp-2)" }}>
       <div class="cmap-says-h">Agents allowed without asking</div>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
-      <ul role="list">
+      <ul role="list" ref={list}>
         {props.agents.map((h) => (
-          <li key={h.line.id} data-testid="touch-agent" data-line={h.line.id} style={{ alignItems: "center" }}>
+          <li key={h.line.id} data-flip-key={h.line.id} data-testid="touch-agent" data-line={h.line.id} style={{ alignItems: "center" }}>
             <span class="cmap-says-text" style={{ flex: 1 }}>
               <span style={{ fontWeight: "var(--fw-semibold)" }}>{h.name}</span>
               <span class="cmap-says-notes">{[holdWhat(h), holdNotes(h), unusedNote(h, Date.now(), props.use)].filter(Boolean).join(" ")}</span>
             </span>
             {h.revoke !== "undo" && props.onOpenLine && (
-              <Button size="sm" onClick={() => props.onOpenLine?.(h.line.id)} label={`Open ${h.name}'s yes for ${props.name} in the Trust ledger`}>Open</Button>
+              <Button size="sm" onClick={() => props.onOpenLine?.(h.line.id)} label={`Open ${h.name}'s permission for ${props.name} in What you've allowed`}>Open</Button>
             )}
             {h.revoke === "undo" && props.onRevoke && (
-              <Button size="sm" disabled={props.busy} onClick={() => props.onRevoke?.(h)} label={`Revoke ${h.name}'s yes for ${props.name}`}>Revoke</Button>
+              <Button size="sm" disabled={props.busy} onClick={() => props.onRevoke?.(h)} label={`Revoke ${h.name}'s permission for ${props.name}`}>Revoke</Button>
             )}
           </li>
         ))}
         {gone.map((x) => (
-          <li key={`gone-${x.hold.line.id}`} data-testid="touch-agent-revoked" data-line={x.hold.line.id} style={{ alignItems: "center" }}>
+          <li key={`gone-${x.hold.line.id}`} data-flip-key={x.hold.line.id} data-testid="touch-agent-revoked" data-line={x.hold.line.id} style={{ alignItems: "center" }}>
             <span class="cmap-says-text muted" style={{ flex: 1 }}>
               <span>{x.hold.name}</span>
               <span class="cmap-says-notes">Revoked. It will ask before it uses {props.name} again.</span>
             </span>
-            {props.onUndo && <Button size="sm" disabled={x.undoing} onClick={() => props.onUndo?.(x)} label={`Undo: put back ${x.hold.name}'s yes for ${props.name}`}>{x.undoing ? "Undoing…" : "Undo"}</Button>}
+            {props.onUndo && <Button size="sm" disabled={x.undoing} onClick={() => props.onUndo?.(x)} label={`Undo: put back ${x.hold.name}'s permission for ${props.name}`}>{x.undoing ? "Undoing…" : "Undo"}</Button>}
           </li>
         ))}
       </ul>

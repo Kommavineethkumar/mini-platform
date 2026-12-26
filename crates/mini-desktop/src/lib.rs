@@ -30,7 +30,9 @@ pub mod ipc;
 pub mod linux_display; // Linux: Wayland or X11 for this start, and the fall back to XWayland after failed Wayland starts
 pub mod login;
 pub mod magnet;
+pub mod unfold_dock; // Unfold from the Dock: the opening's plan, motion and steps (the overlay is unfold_dock_mac.rs)
 pub mod memory_pressure;
+pub mod menubar_files; // files the person picks for the menu bar window's box
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod notifications; // P3d: native OS notifications
 pub mod mackeys;
@@ -39,11 +41,16 @@ pub mod ops;
 pub mod picker;
 pub mod quit_prompt;
 pub mod registry;
+pub mod satellite; // Fledge: one Mini app in a process of its own (docs/design/fledge.md)
+pub mod screen_picture; // a picture of the screen for the menu bar window's box, only on a press
 pub mod scripts;
 pub mod shortcuts;
+pub mod start_message; // what the person reads when Mini does not start
+pub mod sysapp_icons;
 pub mod sysapps;
 pub mod titlebar;
 pub mod window_state;
+pub mod winlook; // Windows: what its windows, icons and menus look like, decided without Win32
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod cef_surface;
@@ -62,6 +69,8 @@ mod desktop_mac;
 #[cfg(target_os = "macos")]
 mod lift;
 #[cfg(target_os = "macos")]
+mod unfold_dock_mac;
+#[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 mod touch_id;
@@ -70,9 +79,22 @@ mod auto_gtk;
 #[cfg(target_os = "linux")]
 mod lift_gtk;
 #[cfg(target_os = "linux")]
+mod tips_gtk;
+#[cfg(target_os = "linux")]
+mod print_gtk;
+#[cfg(target_os = "linux")]
+mod polkit;
+#[cfg(target_os = "linux")]
 mod gtk_cookies;
 #[cfg(target_os = "linux")]
 mod gtk_appearance;
+#[cfg(target_os = "linux")]
+mod gtk_compositing;
+#[cfg(target_os = "linux")]
+mod gtk_window;
+#[cfg(target_os = "linux")]
+#[doc(hidden)] // for tests/closed_pages_x11.rs
+pub use gtk_window::free_when_closed;
 #[cfg(windows)]
 mod auto_win;
 #[cfg(windows)]
@@ -84,9 +106,14 @@ mod bgrun;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod tray;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod tray_motion;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod app;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod second_launch;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod unsaved;
+mod way_out;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use app::{run, run_with, Ready};
 

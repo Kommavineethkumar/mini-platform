@@ -20,11 +20,17 @@ pub mod handoffs;
 pub mod agent_progress;
 pub mod gateway_log;
 pub mod joint_run;
+pub mod message_questions;
+pub mod message_search;
+pub mod message_changes;
+pub mod message_marks;
+pub mod message_pins;
 pub mod messages;
 pub mod network;
 pub mod idp;
 pub mod oidc;
 pub mod orgs;
+pub mod app_sharing;
 pub mod packages;
 pub mod people;
 pub mod policy_preview;
@@ -53,6 +59,7 @@ pub mod work_orders;
 pub mod p107_fixture_dispatch;
 pub mod workspace_access;
 pub mod project_access_request;
+pub mod vibe;
 
 pub use crate::crypto::hmac_sha256;
 
@@ -113,7 +120,7 @@ impl Caller {
     /// `403 forbidden` with `detail.code = "device_pending"`: what a pending device gets from every
     /// endpoint except the ones that let it show "waiting for approval".
     pub fn pending_error(&self) -> MiniError {
-        MiniError::forbidden("This device is waiting for approval by an administrator of your organization.")
+        MiniError::forbidden("This device is waiting for approval by an administrator of your organisation.")
             .with_detail(json!({"code": "device_pending", "reason": "device_pending", "deviceId": self.device_id}))
     }
 }
@@ -131,7 +138,7 @@ pub fn hash_token(raw: &str) -> String {
 }
 
 pub fn audit(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     org_id: Option<&str>,
     actor: Option<&User>,
     action: &str,
@@ -220,21 +227,30 @@ pub fn conflict(msg: impl Into<String>) -> MiniError {
     MiniError::new(ErrorCode::Conflict, msg)
 }
 
+/// A change to somebody's access that names the role it was made from (`from`, null for nobody) is refused when that is not their role
+/// any more: a teammate changed it in the meantime, and the list the change was made on is old.
+pub fn still_their_role(from: Option<Option<&str>>, now: Option<&str>) -> MiniResult<()> {
+    if from.is_none_or(|was| was == now) {
+        return Ok(());
+    }
+    Err(conflict("Someone else changed their access in the meantime.").with_detail(json!({"code": "access_changed", "role": now})))
+}
+
 /// Org by id or slug.
-pub fn find_org(tx: &mut dyn Tx, key: &str) -> MiniResult<Org> {
+pub fn find_org(tx: &mut Tx<'_>, key: &str) -> MiniResult<Org> {
     if let Some(o) = tx.org_by_id(key)? {
         return Ok(o);
     }
     tx.org_by_slug(key)?
-        .ok_or_else(|| MiniError::not_found("Organization not found."))
+        .ok_or_else(|| MiniError::not_found("Organisation not found."))
 }
 
-pub fn find_user(tx: &mut dyn Tx, id: &str) -> MiniResult<User> {
+pub fn find_user(tx: &mut Tx<'_>, id: &str) -> MiniResult<User> {
     tx.user_by_id(id)?
         .ok_or_else(|| MiniError::not_found("User not found."))
 }
 
-pub fn user_brief(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+pub fn user_brief(tx: &mut Tx<'_>, id: &str) -> MiniResult<Value> {
     Ok(match tx.user_by_id(id)? {
         Some(u) => json!({"id": u.id, "name": u.name, "email": u.email}),
         None => json!({"id": id, "name": "Unknown", "email": null}),
@@ -259,7 +275,7 @@ pub struct DeviceIn {
 /// Creates a user. The first user of a portal becomes the operator. When `closed` is set (no
 /// self-serve), registration needs a valid invite for that email (or must be the first user).
 pub fn register(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     email: &str,
     name: &str,
     password_hash: &str,
@@ -298,7 +314,7 @@ pub struct Signup<'a> {
 /// [`register`], with the operator bootstrap check. The setup code is checked and used up in the same
 /// transaction that creates the operator, so two requests cannot both win.
 pub fn register_with_setup(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     email: &str,
     name: &str,
     password_hash: &str,
@@ -318,7 +334,7 @@ pub fn register_with_setup(
 
 /// For a new Mini device, establish organisation membership before applying the device policy.
 pub fn register_with_setup_and_device(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     signup: &Signup<'_>,
     closed: bool,
     gate: SetupGate<'_>,
@@ -383,7 +399,7 @@ pub fn register_with_setup_and_device(
 
 /// Issues a token; registers (or refreshes) a device when `device` is given.
 pub fn create_session(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     device: Option<DeviceIn>,
 ) -> MiniResult<(String, Option<Device>)> {
@@ -453,7 +469,7 @@ fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
     Some((a, b, c))
 }
 
-fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniResult<Device> {
+fn register_device(tx: &mut Tx<'_>, user: &User, d: DeviceIn, now: i64) -> MiniResult<Device> {
     let trim = |s: &str, n: usize, dflt: &str| {
         let t: String = s
             .trim()
@@ -533,13 +549,13 @@ fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniR
 }
 
 /// Looks up a bearer token. Returns the caller and whether its sliding expiry should be refreshed.
-pub fn authenticate(tx: &mut dyn Tx, raw: &str) -> MiniResult<(Caller, bool)> {
+pub fn authenticate(tx: &mut Tx<'_>, raw: &str) -> MiniResult<(Caller, bool)> {
     let (caller, stale, _) = authenticate_with_expiry(tx, raw)?;
     Ok((caller, stale))
 }
 
 /// Like [`authenticate`], also returning the token's `expires_at` timestamp (unix ms).
-pub(crate) fn authenticate_with_expiry(tx: &mut dyn Tx, raw: &str) -> MiniResult<(Caller, bool, i64)> {
+pub(crate) fn authenticate_with_expiry(tx: &mut Tx<'_>, raw: &str) -> MiniResult<(Caller, bool, i64)> {
     let unauth = || {
         MiniError::new(
             ErrorCode::Unauthenticated,
@@ -555,7 +571,7 @@ pub(crate) fn authenticate_with_expiry(tx: &mut dyn Tx, raw: &str) -> MiniResult
 
 /// Authenticate by pre-hashed SHA-256 hex token digest, returning `(caller, stale, expires_at, last_used_at)`.
 pub(crate) fn authenticate_hash(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     token_hash: &str,
 ) -> MiniResult<(Caller, bool, i64, i64)> {
     let unauth = || {
@@ -593,7 +609,7 @@ pub(crate) fn authenticate_hash(
     ))
 }
 
-pub fn touch(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<()> {
+pub fn touch(tx: &mut Tx<'_>, caller: &Caller) -> MiniResult<()> {
     let now = now_ms();
     tx.touch_token(&caller.token_id, now, now + TOKEN_TTL_MS)?;
     if let Some(d) = &caller.device_id {
@@ -602,7 +618,7 @@ pub fn touch(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<()> {
     Ok(())
 }
 
-pub fn logout(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<Value> {
+pub fn logout(tx: &mut Tx<'_>, caller: &Caller) -> MiniResult<Value> {
     tx.delete_token(&caller.token_id)?;
     audit(
         tx,
@@ -618,7 +634,7 @@ pub fn logout(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<Value> {
 
 /// Sets a new password for the signed-in user (the caller already proved the current one) and signs
 /// out every other session; the caller's own token stays valid.
-pub fn change_password(tx: &mut dyn Tx, caller: &Caller, password_hash: &str) -> MiniResult<Value> {
+pub fn change_password(tx: &mut Tx<'_>, caller: &Caller, password_hash: &str) -> MiniResult<Value> {
     tx.set_password_hash(&caller.user.id, password_hash)?;
     let revoked = tx.delete_user_tokens_except(&caller.user.id, &caller.token_id)?;
     audit(
@@ -634,7 +650,7 @@ pub fn change_password(tx: &mut dyn Tx, caller: &Caller, password_hash: &str) ->
 }
 
 /// `GET /me`: the user plus their orgs → workspaces → projects they can see.
-pub fn me(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+pub fn me(tx: &mut Tx<'_>, user: &User) -> MiniResult<Value> {
     let mut ws_roles = std::collections::HashMap::new();
     let mut proj_roles = std::collections::HashMap::new();
     for (scope, scope_id, role) in tx.scope_roles_for_user(&user.id)? {
@@ -678,7 +694,7 @@ pub fn me(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
     Ok(json!({"user": user, "orgs": orgs, "researchPacketRevisions": true, "researchPacketClosure": 1, "researchPacketPrepareReceipt": 1, "projectAnswerSharing": 1, "workshopPublication": 1, "workshopPublicationReceipt": 1, "rolloutPortalChecks": 2}))
 }
 
-pub fn my_devices(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+pub fn my_devices(tx: &mut Tx<'_>, user: &User) -> MiniResult<Value> {
     Ok(json!({"devices": tx.devices_for_user(&user.id)?}))
 }
 

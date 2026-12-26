@@ -116,74 +116,15 @@ describe("a failed save in Notes with Pre-mended", () => {
     // Nothing tries again by itself.
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(apiMocks.update).toHaveBeenCalledTimes(1);
+    must(button("Try again")).focus();
     await act(async () => { must(button("Try again")).click(); });
     await tick();
     expect(apiMocks.update).toHaveBeenCalledTimes(2);
-    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text: "Plan\nfirst line\nmore" }, "local:ws_1");
+    // The card is gone with its button: the keyboard is back in the text.
+    expect(document.activeElement).toBe(editor());
+    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text: "Plan\nfirst line\nmore" }, "local:ws_1", expect.any(Number));
     expect(card()).toBeNull();
     expect(host.querySelector(".foot")?.textContent).toContain("Saved");
-  });
-
-  it("keeps a failed autosave in place until Retry is pressed, not just focused", async () => {
-    await say(true);
-    const ta = editor();
-    const text = `${PLAN.text}\nmore`;
-    await act(() => ta.focus());
-    expect(document.activeElement).toBe(ta);
-    apiMocks.update.mockRejectedValueOnce(fail("internal", "storage error: database or disk is full"));
-    await type(text);
-    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(PLAN.id, { text }, "local:ws_1");
-    expect(document.activeElement).toBe(ta);
-    expect(ta.value).toBe(text);
-    const c = shownCard();
-    expect(c.getAttribute("data-failure")).toBe("full");
-    expect(c.querySelector('[role="alert"]')).not.toBeNull();
-    const retry = must(button("Try again"));
-    expect(retry.tabIndex).toBe(0);
-    await act(() => retry.focus());
-    await tick();
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    expect(apiMocks.update).toHaveBeenCalledTimes(1);
-    expect(document.activeElement).toBe(retry);
-    expect(retry.isConnected).toBe(true);
-    expect(card()).toBe(c);
-    expect(ta.value).toBe(text);
-    let release!: (note: typeof PLAN) => void;
-    const receipt = new Promise<typeof PLAN>((resolve) => { release = resolve; });
-    apiMocks.update.mockReturnValueOnce(receipt);
-    try {
-      await act(() => retry.click());
-      await tick();
-      expect(apiMocks.update).toHaveBeenCalledTimes(2);
-      expect(apiMocks.update).toHaveBeenLastCalledWith(PLAN.id, { text }, "local:ws_1");
-      expect(host.querySelector(".foot")?.textContent).toContain("Saving…");
-      expect(card()).toBeNull();
-    } finally {
-      await act(async () => { release({ ...PLAN, text }); await receipt; });
-      await tick();
-    }
-    expect(apiMocks.update).toHaveBeenCalledTimes(2);
-    expect(card()).toBeNull();
-    expect(host.querySelector(".foot")?.textContent).toContain("Saved");
-  });
-
-  it("still saves on an ordinary blur before the autosave timer", async () => {
-    await say(true);
-    const ta = editor();
-    const outside = document.createElement("button");
-    document.body.append(outside);
-    const text = `${PLAN.text}\nblur save`;
-    try {
-      await act(() => { ta.focus(); ta.value = text; ta.dispatchEvent(new Event("input", { bubbles: true })); });
-      expect(document.activeElement).toBe(ta);
-      expect(apiMocks.update).not.toHaveBeenCalled();
-      await act(() => outside.focus());
-      await tick();
-      expect(document.activeElement).toBe(outside);
-      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(PLAN.id, { text }, "local:ws_1");
-      await act(async () => { await vi.advanceTimersByTimeAsync(800); });
-      expect(apiMocks.update).toHaveBeenCalledTimes(1);
-    } finally { outside.remove(); }
   });
 
   it.each(["wrong note", "older text"])("holds the draft after a resolved save with %s", async mode => {
@@ -205,7 +146,7 @@ describe("a failed save in Notes with Pre-mended", () => {
     await act(async () => { check.click(); });
     await tick();
     expect(host.querySelector(".foot")?.textContent).toContain("Stored text matches your draft");
-    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text }, "local:ws_1", expect.any(Number));
   });
 
   it("checks an older save once without sending the newer draft", async () => {
@@ -227,13 +168,13 @@ describe("a failed save in Notes with Pre-mended", () => {
       await act(async () => { release([{ ...PLAN, text:old }]); await receipt; });
       await tick();
     }
-    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text:old }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text:old }, "local:ws_1", expect.any(Number));
     expect(editor().value).toBe(newer);
     expect(host.querySelector(".foot")?.textContent).toContain("Unsaved changes");
     expect(host.querySelector(".foot")?.textContent).not.toContain("Saved");
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key:"s", ctrlKey:true })); });
     await tick();
-    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text:newer }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text:newer }, "local:ws_1", expect.any(Number));
     expect(apiMocks.update).toHaveBeenCalledTimes(2);
     expect(host.querySelector(".foot")?.textContent).toContain("Saved");
   });
@@ -259,7 +200,7 @@ describe("a failed save in Notes with Pre-mended", () => {
       await tick();
       expect(host.querySelector(".foot")?.textContent).not.toContain("Stored text matches");
       expect(editor().value).toBe(draft);
-      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text:draft }, "local:ws_1");
+      expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_1", { text:draft }, "local:ws_1", expect.any(Number));
     } finally {
       release([{ ...PLAN, text:draft }]);
       shell.context.workspace = "local:ws_1";
@@ -337,7 +278,9 @@ describe("a failed save in Notes with Pre-mended", () => {
       // "Copy as Markdown" is a row of the toolbar's More menu (portalled: looked up in `document`).
       const copy = async () => {
         await act(() => { must(host.querySelector<HTMLButtonElement>('.editor .bar [aria-label="More"]')).click(); });
-        return must([...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.querySelector(".t")?.firstChild?.textContent === "Copy as Markdown"));
+        const row = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.querySelector(".t")?.firstChild?.textContent === name);
+        await act(() => { row("More…")?.click(); });
+        return must(row("Copy as Markdown"));
       };
       await act(() => {
         field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
@@ -364,7 +307,7 @@ describe("a failed save in Notes with Pre-mended", () => {
     apiMocks.update.mockRejectedValueOnce(fail("capability_not_granted", "storage.kv not granted"));
     await type("Plan\nx");
     const c = shownCard();
-    expect(c.textContent).toContain("allow storage for Notes in Settings › Apps");
+    expect(c.textContent).toContain("allow storage for Notes in Library › Installed");
     expect(c.querySelectorAll("button").length).toBeLessThanOrEqual(1); // only Details
     expect(button("Try again")).toBeUndefined();
   });

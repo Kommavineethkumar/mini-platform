@@ -16,20 +16,24 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type BoxStream<'a, T> = Pin<Box<dyn futures_core::Stream<Item = T> + Send + 'a>>;
 
 mod kinds;
+pub mod app_ids;
 pub mod schema;
 pub mod data_compat;
 pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
 pub use surfaces::SurfaceDef;
 pub mod widgets;
+pub mod widget_options; // what a person may choose about a placed widget
 pub use widgets::{normalize_widget_style, RunStats, WidgetClaim, WidgetDetail, WidgetExt, WidgetSource, WidgetStyle};
 pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
 pub mod topbar; // AK17: the `topbar` block, fixed top-bar actions
 pub mod topbar_activities; // AK18: proactive top-bar activities, triggers, limits, DND, presentation
+pub mod launcher; // commands a package adds to the launcher
 pub mod language_pack; // CR IDE4: the `pack.languagePack` block of language packs
 pub mod background; // AK11: the `background` block, triggers and budgets of services and background work
 pub use background::{BackgroundBlock, BackgroundTrigger};
 pub mod events_allowlist; // AK11/AK18: the one registry of host events third-party code may subscribe to
+pub use launcher::{LauncherArgument, LauncherBlock, LauncherCommand, LauncherOption, LauncherSearch};
 pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
@@ -38,11 +42,15 @@ pub mod desktop_capabilities;
 pub mod desktop; // `host.desktop`: the programs a grant may name, and the ones no grant reaches
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
 pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
+pub mod host_range; // how far one `net.fetch` `hosts` entry reaches (`*.com` is every site under .com)
 pub mod invoke_scope; // `actions.invoke` narrowed to named actions of other apps (`actions: ["*.kept.list.v1"]`)
 pub mod webview_data; // `host.webview` `data.clear` (CONTRACT § 3.1.1, PAR10): the arguments, their check and the answer
 pub mod webview_download; // `host.webview` `answerDownload` and `create {holdDownloads}` (CONTRACT § 3.1.1, CR F3-4)
+pub mod workspace; // docs/design/workspaces.md: personal or team, the one rule and the one name limit
+pub use workspace::{is_personal_workspace_id, workspace_name, WorkspaceKind, PERSONAL_ACCOUNT_ID, WORKSPACE_NAME_MAX};
+pub mod relay_access; // shared phone/relay pairing scope policy and snapshot filtering
 pub use action_preview::ActionPreview;
-pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
+pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, PrivateFact, PrivateNote, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
 pub const HOST_API_VERSION: &str = "v1";
@@ -57,6 +65,235 @@ pub fn now_ms() -> i64 {
 /// Prefixed random id, e.g. `new_id("req")` → `req_01J…` (uuid v7, time ordered).
 pub fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", uuid::Uuid::now_v7().simple())
+}
+
+/// Days since 1970-01-01 → `(year, month 1–12, day 1–31)` (Howard Hinnant's algorithm, UTC).
+pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+fn glob_slice<T: Copy + PartialEq>(p: &[T], t: &[T], star_tok: T, q_tok: T) -> bool {
+    let (mut pi, mut ti, mut star, mut mark) = (0usize, 0usize, None::<usize>, 0usize);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == t[ti] || p[pi] == q_tok) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == star_tok {
+            star = Some(pi);
+            mark = ti;
+            pi += 1;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == star_tok {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+/// Simple `*` / `?` glob matching with fast paths for literals, `prefix*`, and ASCII slices.
+pub fn glob_match(pattern: &str, text: &str) -> bool {
+    if pattern == "*" {
+        return true;
+    }
+    if !pattern.as_bytes().iter().any(|&b| b == b'*' || b == b'?') {
+        return pattern == text;
+    }
+    if let Some(prefix) = pattern.strip_suffix('*') {
+        if !prefix.as_bytes().iter().any(|&b| b == b'*' || b == b'?') {
+            return text.starts_with(prefix);
+        }
+    }
+    if pattern.is_ascii() && text.is_ascii() {
+        return glob_slice(pattern.as_bytes(), text.as_bytes(), b'*', b'?');
+    }
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    glob_slice(&p, &t, '*', '?')
+}
+
+#[inline]
+fn write_json_str<W: std::io::Write>(s: &str, out: &mut W) -> std::io::Result<()> {
+    if s.bytes().all(|b| b >= 0x20 && b != b'"' && b != b'\\') {
+        out.write_all(b"\"")?;
+        out.write_all(s.as_bytes())?;
+        out.write_all(b"\"")
+    } else {
+        serde_json::to_writer(out, s).map_err(std::io::Error::other)
+    }
+}
+
+/// Stream key-sorted compact JSON directly into any `io::Write` (e.g. `Sha256` hasher or a single output buffer)
+/// with zero intermediate `String` allocations per key or leaf value.
+pub fn write_canonical_json<W: std::io::Write>(v: &Value, out: &mut W) -> std::io::Result<()> {
+    match v {
+        Value::Null => out.write_all(b"null"),
+        Value::Bool(true) => out.write_all(b"true"),
+        Value::Bool(false) => out.write_all(b"false"),
+        Value::String(s) => write_json_str(s, out),
+        Value::Object(m) => {
+            out.write_all(b"{")?;
+            let sorted = m.keys().zip(m.keys().skip(1)).all(|(a, b)| a <= b);
+            if sorted {
+                for (i, (k, val)) in m.iter().enumerate() {
+                    if i > 0 {
+                        out.write_all(b",")?;
+                    }
+                    write_json_str(k, out)?;
+                    out.write_all(b":")?;
+                    write_canonical_json(val, out)?;
+                }
+            } else {
+                let mut keys: Vec<&String> = m.keys().collect();
+                keys.sort_unstable();
+                for (i, k) in keys.iter().enumerate() {
+                    if i > 0 {
+                        out.write_all(b",")?;
+                    }
+                    write_json_str(k, out)?;
+                    out.write_all(b":")?;
+                    write_canonical_json(&m[*k], out)?;
+                }
+            }
+            out.write_all(b"}")
+        }
+        Value::Array(a) => {
+            out.write_all(b"[")?;
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    out.write_all(b",")?;
+                }
+                write_canonical_json(x, out)?;
+            }
+            out.write_all(b"]")
+        }
+        Value::Number(n) => serde_json::to_writer(out, n).map_err(std::io::Error::other),
+    }
+}
+
+/// Key-sorted compact JSON serialization: equal JSON values produce identical strings regardless of key insertion order.
+pub fn canonical_json(v: &Value) -> String {
+    let mut buf = Vec::with_capacity(128);
+    let _ = write_canonical_json(v, &mut buf);
+    String::from_utf8(buf).unwrap_or_default()
+}
+
+/// Whether an `agent.highRisk` rule's `appliesTo` specifier covers `role`.
+#[inline]
+pub fn policy_applies_to(spec: &str, role: Option<&str>) -> bool {
+    let s = spec.trim();
+    if s.is_empty()
+        || s.eq_ignore_ascii_case("everyone")
+        || s.eq_ignore_ascii_case("all")
+        || s.eq_ignore_ascii_case("anyone")
+    {
+        return true;
+    }
+    let want = s.strip_suffix(['s', 'S']).unwrap_or(s);
+    role.is_some_and(|r| r.eq_ignore_ascii_case(want) || r.eq_ignore_ascii_case(s))
+}
+
+#[inline]
+fn contains_ascii_ci(hay: &str, needle: &str) -> bool {
+    let nb = needle.as_bytes();
+    if nb.is_empty() {
+        return true;
+    }
+    let hb = hay.as_bytes();
+    if nb.len() > hb.len() {
+        return false;
+    }
+    let first = nb[0].to_ascii_lowercase();
+    let end = hb.len() - nb.len();
+    for i in 0..=end {
+        if hb[i].to_ascii_lowercase() == first && hb[i..i + nb.len()].eq_ignore_ascii_case(nb) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Check if `word` (case-insensitive) appears in `hay_lower` (already lowercase) or `id`, using
+/// `str::contains` (SIMD/two-way) with zero heap allocation for ASCII words.
+#[inline]
+fn word_in_lower_or_id(hay_lower: &str, id: &str, word: &str) -> bool {
+    if word.is_ascii() {
+        if !word.bytes().any(|b| b.is_ascii_uppercase()) {
+            return hay_lower.contains(word) || contains_ascii_ci(id, word);
+        }
+        if word.len() <= 64 {
+            let mut buf = [0u8; 64];
+            for (dst, &src) in buf.iter_mut().zip(word.as_bytes()) {
+                *dst = src.to_ascii_lowercase();
+            }
+            if let Ok(low) = std::str::from_utf8(&buf[..word.len()]) {
+                return hay_lower.contains(low) || contains_ascii_ci(id, low);
+            }
+        }
+        return contains_ascii_ci(hay_lower, word) || contains_ascii_ci(id, word);
+    }
+    let w = word.to_lowercase();
+    hay_lower.contains(&w) || id.to_lowercase().contains(&w)
+}
+
+/// True iff `pat` (which contains no `*`) matches a prefix of `id` immediately followed by `.`.
+fn glob_dot_prefix(pat: &str, id: &str) -> bool {
+    if !pat.as_bytes().contains(&b'?') {
+        return id.len() > pat.len() && id.starts_with(pat) && id.as_bytes()[pat.len()] == b'.';
+    }
+    if pat.is_ascii() && id.is_ascii() {
+        let pb = pat.as_bytes();
+        let ib = id.as_bytes();
+        return ib.len() > pb.len()
+            && ib[pb.len()] == b'.'
+            && pb.iter().zip(&ib[..pb.len()]).all(|(&p, &t)| p == b'?' || p == t);
+    }
+    let mut id_chars = id.chars();
+    for pc in pat.chars() {
+        let Some(ic) = id_chars.next() else {
+            return false;
+        };
+        if pc != '?' && pc != ic {
+            return false;
+        }
+    }
+    id_chars.next() == Some('.')
+}
+
+/// Whether an `agent.highRisk` policy rule matches `(role, id, lowercase_canonical_input)`.
+pub fn policy_rule_matches(rule: &Value, role: Option<&str>, id: &str, hay_lower: &str) -> bool {
+    let Some(spec) = rule["action"].as_str() else {
+        return false;
+    };
+    let mut words = spec.split_whitespace();
+    let Some(pat) = words.next() else {
+        return false;
+    };
+    let id_hit = if !pat.as_bytes().contains(&b'*') {
+        if !pat.as_bytes().contains(&b'?') {
+            id == pat || (id.len() > pat.len() && id.starts_with(pat) && id.as_bytes()[pat.len()] == b'.')
+        } else {
+            glob_match(pat, id) || glob_dot_prefix(pat, id)
+        }
+    } else {
+        glob_match(pat, id)
+    };
+    id_hit
+        && policy_applies_to(rule["appliesTo"].as_str().unwrap_or("Everyone"), role)
+        && words.all(|w| word_in_lower_or_id(hay_lower, id, w))
 }
 
 // ---------------------------------------------------------------- errors
@@ -189,6 +426,10 @@ pub struct Manifest {
     /// `true` counts; any other value reads as false so a malformed value never refuses an install.
     #[serde(default, deserialize_with = "lenient_true", skip_serializing_if = "std::ops::Not::not")]
     pub needs_computer: bool,
+    /// The app's own capabilities it cannot do its job without (CONTRACT § 2 "Requires"). Every id is one the manifest also
+    /// declares; it grants nothing. The Library says so before an install when this computer does not offer one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_host: Option<String>,
     /// The newest Mini this app works with (inclusive, plain semver); see `min_host`.
@@ -235,7 +476,10 @@ pub struct Manifest {
     /// Plugins and packs: the host app extension points this package attaches to (design § 4.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extends: Vec<Extends>,
-    /// Plugins: what the package adds to each extension point, keyed by point id. Raw JSON until AK2 validates it against the point.
+    /// Apps: where add-ons may add something, `[{id, version, title, ui: {slot}}]` (`validate_extension_points`, kinds.rs). Kept as raw JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_points: Option<Value>,
+    /// Plugins: what the package adds to each extension point, keyed by point id. Raw JSON: the shell checks it against the point.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contributes: Option<Value>,
     /// Extensions: the WebExtension that runs inside a browser engine (design § 3). Raw JSON until AK12.
@@ -253,10 +497,16 @@ pub struct Manifest {
     /// Fixed top-bar actions shown while the app is focused (AK17, `topbar.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topbar: Option<TopbarBlock>,
+    /// Commands the package adds to the launcher (CONTRACT § 2 "Launcher commands", `launcher.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher: Option<LauncherBlock>,
     /// A short note the shell shows once to each person the first time they open this version (Labs: First look). Plain text
     /// only, shown as text and never as markup or links; it grants nothing and runs nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intro: Option<IntroBlock>,
+    /// Public Ed25519 development keys, or a single "*" for open development.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dev_keys: Vec<String>,
 }
 
 /// Most notes an `intro` may have (shown as steps: 1 of 3).
@@ -415,7 +665,7 @@ pub const SKILLS_PATH_MAX: usize = 200;
 pub const WIDGET_SIZES: &[&str] = &["s", "m", "l", "xl"];
 pub const WIDGET_MIN_REFRESH_SEC: u32 = 30;
 /// The intents every Mini knows (CONTRACT § 3.8). Apps may also use their own (`acme.thing`).
-pub const STANDARD_INTENTS: &[&str] = &["share.text", "share.url", "share.file", "open.url", "open.file", "create.note", "create.task", "ask.agent"];
+pub const STANDARD_INTENTS: &[&str] = &["share.text", "share.url", "share.file", "open.url", "open.file", "create.note", "create.task", "create.event", "ask.agent"];
 
 /// A widget (CONTRACT § 3.7).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -461,6 +711,9 @@ pub struct IntentDef {
     /// Input key → `$.path` into `data`, a template with `{$.path}` parts, or a literal. Only with `action`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub map: Option<serde_json::Map<String, Value>>,
+    /// Which own view shows what the action made, so the shell can offer "Open" after it was sent. Only with `action`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<IntentResultView>,
     /// Only for data with a `url`: the URL schemes this handler takes (`["file"]`, `["http", "https"]`).
     /// Empty: any. Lets the Editor take `open.url` for `file:` URLs without showing up for web pages.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -471,6 +724,15 @@ pub struct IntentDef {
     /// File extensions accepted by `open.file` or `share.file`; leading dots are optional.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extensions: Vec<String>,
+}
+
+/// `IntentDef.result`: the view that opens what the action made. `params` values are like `map`'s, read from the action's OUTPUT.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntentResultView {
+    pub view: String,
+    #[serde(default)]
+    pub params: serde_json::Map<String, Value>,
 }
 
 fn default_category() -> String {
@@ -499,6 +761,10 @@ pub struct Entry {
     pub ui: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker: Option<String>,
+    /// A second, small worker that answers the actions the app's own widgets read, and nothing else. A call loads its whole worker
+    /// file first, which for a large app costs more than the widget's read. `worker` has those actions too (an older Mini uses it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widget_worker: Option<String>,
 }
 
 pub const SLOTS: &[&str] = &["full-page", "pane", "dock", "sidebar-panel", "topbar-island", "window"];
@@ -566,6 +832,12 @@ pub struct ActionDef {
     /// memory). CLI, MCP and cross-app callers then need an approval (data protection, D7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads: Option<String>,
+    /// `"every-time"`: an agent's call asks the person before every single run, whatever a rule, a mode or an earlier yes says,
+    /// and only Mini's own Agent, in a chat with the person there, may ask at all (CONTRACT § 4.2). The app's worker says what
+    /// the call will do ([`DESCRIBE_CALL`]). Any other value counts as `"every-time"`: a word this host does not know is never a
+    /// way to run unasked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks: Option<String>,
     /// Trust (TRUST-SPEC.md 5.8): optional hints for the approval card (kind, undo, cost, extra Where keys).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<ActionCardHint>,
@@ -597,6 +869,8 @@ struct ActionDefWire {
     #[serde(default)]
     reads: Option<String>,
     #[serde(default)]
+    asks: Option<String>,
+    #[serde(default)]
     card: Option<ActionCardHint>,
     #[serde(default)]
     preview: Option<Value>,
@@ -616,6 +890,7 @@ impl From<ActionDefWire> for ActionDef {
             timeout_ms: w.timeout_ms,
             view: w.view,
             reads: w.reads,
+            asks: w.asks,
             card: w.card,
             preview,
         }
@@ -645,7 +920,7 @@ pub struct CapabilityRequest {
 #[serde(rename_all = "camelCase")]
 pub struct SettingDef {
     pub key: String,
-    /// string | number | boolean | enum | secret
+    /// string | number | boolean | enum | secret | json
     #[serde(rename = "type")]
     pub kind: String,
     pub title: String,
@@ -655,6 +930,52 @@ pub struct SettingDef {
     pub options: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<Value>,
+    /// The lowest value of a `number`, itself allowed. Other types ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// The highest value of a `number`, itself allowed. Other types ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// The largest value of a `json` setting, as JSON text (the same as an organisation's `json` setting on the portal).
+pub const SETTING_JSON_MAX_BYTES: usize = 64 * 1024;
+
+impl SettingDef {
+    /// Whether `v` may be saved for this setting; the refusal is a sentence for the person. `null` (which unsets a setting) is
+    /// the caller's to handle.
+    pub fn check_value(&self, v: &Value) -> MiniResult<()> {
+        let ok = match self.kind.as_str() {
+            "string" | "secret" => v.is_string(),
+            "number" => v.is_number(),
+            "boolean" => v.is_boolean(),
+            "enum" => v.as_str().is_some_and(|s| self.options.iter().any(|o| o == s)),
+            _ => true,
+        };
+        if !ok {
+            return Err(MiniError::invalid(format!("{} has the wrong type (expected {}).", self.title, self.kind)));
+        }
+        if self.kind == "number" {
+            let n = v.as_f64().unwrap_or(f64::NAN);
+            let outside = self.min.is_some_and(|m| n < m) || self.max.is_some_and(|m| n > m);
+            if let (true, Some(range)) = (outside, self.range_words()) {
+                return Err(MiniError::invalid(format!("{} must be {range}.", self.title)));
+            }
+        }
+        if self.kind == "json" && serde_json::to_vec(v).map_or(true, |b| b.len() > SETTING_JSON_MAX_BYTES) {
+            return Err(MiniError::invalid(format!("{} is too large: {} KB at most.", self.title, SETTING_JSON_MAX_BYTES / 1024)));
+        }
+        Ok(())
+    }
+
+    fn range_words(&self) -> Option<String> {
+        match (self.min, self.max) {
+            (Some(a), Some(b)) => Some(format!("from {a} to {b}")),
+            (Some(a), None) => Some(format!("{a} or more")),
+            (None, Some(b)) => Some(format!("{b} or less")),
+            (None, None) => None,
+        }
+    }
 }
 
 /// Every capability id the host knows. Unknown ids in a manifest are an install error.
@@ -689,7 +1010,55 @@ pub const CAPABILITIES: &[&str] = &[
     "channels.send",
     "host.desktop",
     "skills.write",
+    "shell.launcher",
+    "shell.settings",
+    "web.pdf",
+    "net.listen",
 ];
+
+/// What an app does with a capability, in the words a person reads when it is refused: "Habits is not allowed to use reminders
+/// and schedules." The names are the ones the Library's permission lines show (sdk/types/capabilities.ts `title`); the test
+/// below reads that table, so the two cannot drift. `None` for an id this version does not know.
+pub fn capability_use(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "storage.kv" => "use its own storage",
+        "storage.docs" => "use its own search index",
+        "storage.person" => "use your own data across workspaces",
+        "host.fs" => "use your files",
+        "host.git" => "use Git",
+        "host.pty" => "use the terminal",
+        "host.process" => "run programs on this computer",
+        "net.fetch" => "use the network",
+        "host.webview" => "show web pages",
+        "vault" => "use the vault",
+        "model" => "use AI models",
+        "condense" => "shorten or translate text",
+        "actions.invoke" => "use other apps",
+        "notify" => "show notifications",
+        "portal.api" => "use your organisation's portal",
+        "shell.views" => "open other apps",
+        "activity.read" => "read the activity log",
+        "browser.data" => "use browser data",
+        "schedule" => "use reminders and schedules",
+        "speech" => "use speech on this device",
+        "device.microphone" => "use the microphone",
+        "shell.sidebar" => "use the sidebar",
+        "host.service" => "run a helper program",
+        "host.metrics" => "see Mini's own resource use",
+        "system.read" => "see this computer's resource use",
+        "collab.messages" => "use team messages",
+        "channels.read" => "see your connected chats",
+        "channels.send" => "send messages to your chats",
+        "host.desktop" => "use other programs",
+        "skills.write" => "save skills",
+        "shell.launcher" => "change the command bar",
+        "shell.settings" => "change everyday settings",
+        "web.pdf" => "save PDFs from the web",
+        "net.listen" => "answer other programs on this computer",
+        topbar_activities::CONSENT_ID => "show top bar alerts",
+        _ => return None,
+    })
+}
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
 /// its own views, but declaring it asks the person to let the app open other apps and hand them work.)
@@ -721,6 +1090,11 @@ impl Manifest {
 
     /// Structural validation shared by host install and portal scan.
     pub fn validate(&self) -> MiniResult<()> {
+        if self.dev_keys != ["*"] && self.dev_keys.iter().any(|k| {
+            k.len() != 64 || !k.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        }) {
+            return Err(MiniError::invalid("devKeys must contain lowercase hex Ed25519 public keys or a single *"));
+        }
         if self.schema != MANIFEST_SCHEMA {
             return Err(MiniError::invalid(format!("schema must be {MANIFEST_SCHEMA}")));
         }
@@ -734,7 +1108,8 @@ impl Manifest {
             return Err(MiniError::invalid("version must be semver"));
         }
         self.host_range()?;
-        if self.data_version > 0 && self.entry.worker.is_none() {
+        // An app with its own server moves its own data when that server starts (mini-host service_data.rs).
+        if self.data_version > 0 && self.entry.worker.is_none() && !self.capabilities.iter().any(|c| c.id == "host.service" && c.constraints.get("confined") == Some(&Value::Bool(true))) {
             return Err(MiniError::invalid("dataVersion needs entry.worker: the data migration (`migrateData`) runs in the worker"));
         }
         if self.audience.as_deref().is_some_and(|a| !matches!(a, "any" | "person")) {
@@ -771,6 +1146,22 @@ impl Manifest {
             if a.handler == Handler::Worker && self.entry.worker.is_none() {
                 return Err(MiniError::invalid(format!("action {} uses a worker but entry.worker is missing", a.id)));
             }
+            if let Some(asks) = &a.asks {
+                if asks != "every-time" || a.handler != Handler::Worker {
+                    return Err(MiniError::invalid(format!("action {}: asks takes \"every-time\", on an action with handler \"worker\"", a.id)));
+                }
+            }
+        }
+        if self.entry.widget_worker.is_some() && self.entry.worker.is_none() {
+            return Err(MiniError::invalid("entry.widgetWorker needs entry.worker, which answers the same actions on an older Mini"));
+        }
+        for (i, id) in self.requires.iter().enumerate() {
+            if self.declares(id).is_none() {
+                return Err(MiniError::invalid(format!("requires names {id}, which is not one of this app's capabilities: add it to capabilities, or take it out of requires")));
+            }
+            if self.requires[..i].contains(id) {
+                return Err(MiniError::invalid(format!("requires lists {id} twice")));
+            }
         }
         for c in &self.capabilities {
             if !CAPABILITIES.contains(&c.id.as_str()) {
@@ -789,6 +1180,7 @@ impl Manifest {
                 return Err(MiniError::invalid("host.desktop can be declared only once"));
             }
         }
+        self.validate_settings()?;
         self.validate_widgets()?;
         self.validate_intents()?;
         self.validate_skills()?;
@@ -797,11 +1189,27 @@ impl Manifest {
         self.validate_retention()?;
         self.validate_surfaces()?;
         self.validate_topbar()?;
+        self.validate_launcher()?;
         self.validate_intro()?;
         self.validate_background()?;
         self.validate_widget_privacy()?;
         self.validate_sidebar_privacy()?;
         self.validate_relevance()?;
+        Ok(())
+    }
+
+    /// CONTRACT § 2 "Settings": what a number's range and a `json` setting's default promise has to hold. Everything a manifest
+    /// could say before those two existed is still accepted as it was.
+    fn validate_settings(&self) -> MiniResult<()> {
+        for s in &self.settings {
+            if s.kind == "number" && matches!((s.min, s.max), (Some(a), Some(b)) if a > b) {
+                return Err(MiniError::invalid(format!("setting {}: min is above max", s.key)));
+            }
+            let limited = s.kind == "json" || (s.kind == "number" && (s.min.is_some() || s.max.is_some()));
+            if let Some(d) = s.default.as_ref().filter(|d| limited && !d.is_null()) {
+                s.check_value(d).map_err(|e| MiniError::invalid(format!("setting {}: its default is refused: {}", s.key, e.message)))?;
+            }
+        }
         Ok(())
     }
 
@@ -1003,6 +1411,9 @@ impl Manifest {
                     if i.map.is_some() {
                         return Err(MiniError::invalid(format!("intent {}: map only applies to an action", i.intent)));
                     }
+                    if i.result.is_some() {
+                        return Err(MiniError::invalid(format!("intent {}: result only applies to an action", i.intent)));
+                    }
                     format!("view:{v}")
                 }
                 _ => return Err(MiniError::invalid(format!("intent {} needs exactly one of action or view", i.intent))),
@@ -1032,6 +1443,14 @@ impl Manifest {
                     return Err(MiniError::invalid(format!("intent {}: map has too many or invalid keys", i.intent)));
                 }
             }
+            if let Some(r) = &i.result {
+                if !self.views.iter().any(|x| x.id == r.view) {
+                    return Err(MiniError::invalid(format!("intent {}: result names the unknown view {}", i.intent, r.view)));
+                }
+                if r.params.len() > 50 || r.params.keys().any(|k| k.is_empty() || k.len() > 100) {
+                    return Err(MiniError::invalid(format!("intent {}: result.params has too many or invalid keys", i.intent)));
+                }
+            }
         }
         Ok(())
     }
@@ -1046,6 +1465,18 @@ impl Manifest {
 
     pub fn action(&self, id: &str) -> Option<&ActionDef> {
         self.actions.iter().find(|a| a.id == id)
+    }
+
+    /// The worker file that answers `action`: `entry.widgetWorker` for one a widget of this app reads, else `entry.worker`.
+    pub fn worker_for(&self, action: &str) -> Option<&str> {
+        let reads = |w: &WidgetDef| match &w.ext.source {
+            Some(s) => s.app.is_none() && s.action.as_deref() == Some(action),
+            None => w.action == action,
+        };
+        match &self.entry.widget_worker {
+            Some(small) if self.widgets.iter().any(reads) => Some(small.as_str()),
+            _ => self.entry.worker.as_deref(),
+        }
     }
 }
 
@@ -1075,7 +1506,7 @@ pub struct Scope {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Context {
-    /// Portal account id; `None` for local workspaces.
+    /// Portal account id; `None` for personal workspaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1084,12 +1515,6 @@ pub struct Context {
     pub workspace: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
-}
-
-impl Context {
-    pub fn is_local(&self) -> bool {
-        self.account.is_none()
-    }
 }
 
 // ---------------------------------------------------------------- actors
@@ -1130,6 +1555,13 @@ impl Actor {
             Actor::System => "Mini".into(),
         }
     }
+    /// The name a person reads in a question ("Agent wants to create a note"): no run id, which the request carries itself.
+    pub fn name(&self) -> String {
+        match self {
+            Actor::Agent { .. } => "Agent".into(),
+            _ => self.label(),
+        }
+    }
 }
 
 // ---------------------------------------------------------------- installed apps
@@ -1139,7 +1571,8 @@ impl Actor {
 pub struct InstalledApp {
     pub id: String,
     pub version: String,
-    pub manifest: Manifest,
+    /// Shared, not copied: a manifest is large (every action's schema), and most requests go through a copy of the whole app list.
+    pub manifest: Arc<Manifest>,
     pub scope: Scope,
     pub enabled: bool,
     /// Installed because an org/workspace template requires it.
@@ -1173,6 +1606,10 @@ pub struct InvokeRequest {
     /// the host (`Stain::parse`); a stained call is never covered by a rule or a task yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stain: Option<Value>,
+    /// What the task read in the person's own apps and this call would show to others, `{ facts: [{ text, from }], more?, seenBy }`
+    /// (`PrivateNote::parse`). Counted only from Mini's own Agent; it can only add a question, never take one away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<Value>,
     /// Trust (TRUST-HOST.md Part 5): what an external agent says the call is for (MCP `_meta.reason`). The card quotes it
     /// in its because line as the agent's words (`Claude Code says: "…"`), never in a cell and never in Mini's voice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1180,7 +1617,17 @@ pub struct InvokeRequest {
     /// Retry identity: the same caller repeating the same key never runs a side-effecting action twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
+    /// The person is in the chat this call comes from and can answer (CONTRACT § 4.2). Counted only for Mini's own Agent calling
+    /// from its open view; every other way in clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attended: bool,
 }
+
+/// The worker handler an action with `asks: "every-time"` is described by. The host adds it to its own copy of the manifest for
+/// the one call, so it is no action: nobody can list it or call it.
+pub const DESCRIBE_CALL: &str = "describeCall";
+/// The input key the host puts what the person said yes to under, for the run it allows: `{ plan }`. No caller can send it.
+pub const ASKED_KEY: &str = "$asked";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", rename_all_fields = "camelCase")]
@@ -1511,6 +1958,17 @@ pub struct LocalTurn {
     pub conversation: Option<String>,
     /// The conversation's messages in order, each as its role and its text.
     pub messages: Vec<(String, String)>,
+    /// The project folder the person gave this conversation. `None` runs the agent in an empty folder of its own.
+    pub project: Option<LocalProject>,
+}
+
+/// A project folder a local agent works in for one conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalProject {
+    /// The folder itself: found, not a link, and directly inside the workspace folder.
+    pub folder: PathBuf,
+    /// Whether the agent may change files in it without asking each time. Commands and everything outside it still ask.
+    pub edit: bool,
 }
 
 /// The document layouts that hosts can index from an app's sealed KV storage.
@@ -1554,11 +2012,71 @@ pub struct DocumentList {
     pub total: usize,
 }
 
+/// `net.fetch` wants to reach an address on the person's own network that the app did not list (`askLocal`): what the host
+/// asks the person about, once for each app and address.
+#[derive(Debug, Clone)]
+pub struct LocalReach {
+    pub actor: Actor,
+    pub app_id: String,
+    pub context: Context,
+    /// The host as the request names it, lower-cased and without brackets.
+    pub host: String,
+    pub port: u16,
+}
+
+/// How a saved secret goes into a request (`net.fetch` `attach.as`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachAs {
+    Bearer,
+    Basic,
+    Header,
+    Query,
+}
+
+/// `net.fetch` wants the host to put a saved secret into a request (`attach`): what the host checks and asks the person
+/// about, once for each app, vault item and origin.
+#[derive(Debug, Clone)]
+pub struct SecretSend {
+    pub actor: Actor,
+    pub app_id: String,
+    pub context: Context,
+    pub item_id: String,
+    pub how: AttachAs,
+    /// `http` or `https`.
+    pub scheme: String,
+    /// Lower-cased and without brackets.
+    pub host: String,
+    pub port: u16,
+}
+
+/// The secret [`HostEnv::secret_for_request`] lends to a provider for one request. Never given to an app, logged or stored;
+/// `Debug` hides it.
+#[derive(Clone)]
+pub struct LentSecret {
+    pub username: Option<String>,
+    pub secret: String,
+}
+
+impl std::fmt::Debug for LentSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LentSecret(••••••)")
+    }
+}
+
 /// What the host lends to capability providers and the worker runtime.
 pub trait HostEnv: Send + Sync {
     fn profile_dir(&self) -> PathBuf;
     /// Folder bound to a workspace (local workspaces can have one), used for `${workspace}` roots.
     fn workspace_folder(&self, context: &Context) -> Option<PathBuf>;
+    /// True only when the host read this personal workspace's record and it names no folder. An unknown workspace,
+    /// a failed read, or a folder that is set but gone from the disk is false: none of those prove there is no folder.
+    fn personal_workspace_unbound(&self, _context: &Context) -> bool {
+        false
+    }
+    /// The person's Downloads folder, where the Browser's pages save (`web.pdf/keep`). `None` when it is not known.
+    fn downloads_dir(&self) -> Option<PathBuf> {
+        None
+    }
     fn emit(&self, event: Event);
     fn log_activity(&self, event: ActivityEvent);
 
@@ -1572,6 +2090,20 @@ pub trait HostEnv: Send + Sync {
             }
         }
         Ok(out)
+    }
+    /// Non-blocking cache probe for `kv_get`. Returns `Some(val)` only when the host knows its
+    /// in-memory cache is fresh and holds `key` (present or absent), avoiding blocking-pool hops.
+    fn try_kv_get_cached(&self, _namespace: &str, _key: &str) -> Option<Option<Value>> {
+        None
+    }
+    /// Non-blocking cache probe for `kv_get_many`. Returns `Some(map)` only when the cache is
+    /// fresh and every requested key is resolved in memory.
+    fn try_kv_get_many_cached(
+        &self,
+        _namespace: &str,
+        _keys: &[&str],
+    ) -> Option<serde_json::Map<String, Value>> {
+        None
     }
     fn kv_get_prefix(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<(String, Value)>> {
         let keys = self.kv_list(namespace, prefix)?;
@@ -1671,6 +2203,18 @@ pub trait HostEnv: Send + Sync {
     /// Read a secret field from the vault for host-side use only (model keys, fills). Never return it to apps.
     fn vault_secret(&self, item_id: &str, field: &str) -> MiniResult<String>;
 
+    /// May this app reach this address on the person's own network? The host answers from the person's earlier yes, or asks
+    /// them. A host that cannot ask refuses.
+    fn allow_local_reach(&self, ask: LocalReach) -> BoxFuture<'static, MiniResult<()>> {
+        Box::pin(async move { Err(MiniError::forbidden(format!("`{}` is on your own network, and Mini cannot ask about it here", ask.host))) })
+    }
+
+    /// A saved secret for one request, after every check (the app holds `vault` and `net.fetch`, no agent is behind the
+    /// call, the vault is unlocked) and the person's yes for this app, item and origin. Host-side only.
+    fn secret_for_request(&self, _ask: SecretSend) -> BoxFuture<'static, MiniResult<LentSecret>> {
+        Box::pin(async { Err(MiniError::forbidden("saved keys cannot be used here")) })
+    }
+
     /// Read a model API key from the host's environment, live, for a provider the host surfaced from
     /// it (`apiKeyEnv`). Host-side only, like [`HostEnv::vault_secret`]; hosts limit it to known key variables.
     fn env_secret(&self, var: &str) -> MiniResult<String> {
@@ -1692,6 +2236,12 @@ pub trait HostEnv: Send + Sync {
     /// Workers expose the result as `ctx.settings` (CR R2/H5).
     fn app_settings(&self, _app_id: &str, _context: &Context) -> MiniResult<Value> {
         Ok(Value::Null)
+    }
+
+    /// The country the person chose in Settings, General, "Where you are" (`general.region`), like `IN`. Workers read it
+    /// as `miniCountry` and write dates in its order, as the app's page does. `None` where nothing is chosen.
+    fn person_country(&self) -> Option<String> {
+        None
     }
 
     /// The published org policy that applies in `context`: `{<area>: {<key>: value}}`, `{}` outside an
@@ -1767,6 +2317,100 @@ mod tests {
         .unwrap()
     }
 
+    /// `entry.widgetWorker` answers what the app's own widgets read; everything else, and every app without it, stays with `entry.worker`.
+    #[test]
+    fn a_widget_worker_answers_only_what_a_widget_of_the_app_reads() {
+        let action = |id: &str| serde_json::json!({"id": id, "title": id, "sideEffect": "none", "handler": "worker"});
+        let mut raw = serde_json::to_value(sample()).unwrap();
+        raw["actions"] = serde_json::json!([action("notes.list.v1"), action("notes.widget.recent.v1"), action("notes.widget.pinned.v1")]);
+        raw["widgets"] = serde_json::json!([
+            {"id": "recent", "title": "Recent", "action": "notes.widget.recent.v1", "sizes": ["s"]},
+            {"id": "pinned", "title": "Pinned", "source": {"action": "notes.widget.pinned.v1"}, "sizes": ["s"]}
+        ]);
+        let read = |raw: &Value| serde_json::from_value::<Manifest>(raw.clone()).unwrap();
+        assert_eq!(read(&raw).worker_for("notes.widget.recent.v1"), Some("worker.js"));
+
+        raw["entry"]["widgetWorker"] = "widget-worker.js".into();
+        let m = read(&raw);
+        m.validate().unwrap();
+        assert_eq!(m.worker_for("notes.widget.recent.v1"), Some("widget-worker.js"));
+        assert_eq!(m.worker_for("notes.widget.pinned.v1"), Some("widget-worker.js"));
+        assert_eq!(m.worker_for("notes.list.v1"), Some("worker.js"));
+        assert_eq!(serde_json::to_value(&m).unwrap()["entry"]["widgetWorker"], "widget-worker.js");
+
+        raw["entry"].as_object_mut().unwrap().remove("worker");
+        raw["actions"] = serde_json::json!([]);
+        raw["widgets"] = serde_json::json!([]);
+        assert!(read(&raw).validate().unwrap_err().message.contains("entry.widgetWorker needs entry.worker"));
+    }
+
+    fn with_settings(settings: Value) -> Result<Manifest, String> {
+        let mut raw = serde_json::to_value(sample()).unwrap();
+        raw["settings"] = settings;
+        let m: Manifest = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        m.validate().map(|_| m).map_err(|e| e.message)
+    }
+
+    #[test]
+    fn a_manifest_may_declare_json_settings_and_number_ranges() {
+        let settings = serde_json::json!([
+            {"key": "templates", "type": "json", "title": "Templates", "default": {"weekly": true}},
+            {"key": "autosave", "type": "number", "title": "Autosave seconds", "default": 10, "min": 2, "max": 60.5},
+            {"key": "sort", "type": "enum", "title": "Sort by", "options": ["recent"], "default": "recent"}
+        ]);
+        let m = with_settings(settings).unwrap();
+        // The bounds reach the shell, and a setting without them says nothing about them.
+        let out = serde_json::to_value(&m.settings).unwrap();
+        assert_eq!((out[1]["min"].as_f64(), out[1]["max"].as_f64()), (Some(2.0), Some(60.5)));
+        assert!(out[2].get("min").is_none() && out[2].get("max").is_none(), "{out}");
+        assert_eq!(serde_json::from_value::<Vec<SettingDef>>(out).unwrap(), m.settings);
+    }
+
+    #[test]
+    fn a_range_and_a_json_default_must_hold_and_older_manifests_are_read_as_before() {
+        let number = |extra: Value| {
+            let mut s = serde_json::json!({"key": "n", "type": "number", "title": "Count"});
+            s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            with_settings(serde_json::json!([s]))
+        };
+        assert_eq!(number(serde_json::json!({"min": 9, "max": 2})).unwrap_err(), "setting n: min is above max");
+        assert_eq!(number(serde_json::json!({"min": 2, "default": 1})).unwrap_err(), "setting n: its default is refused: Count must be 2 or more.");
+        assert_eq!(number(serde_json::json!({"max": 2, "default": "1"})).unwrap_err(), "setting n: its default is refused: Count has the wrong type (expected number).");
+        assert!(number(serde_json::json!({"min": "2"})).is_err(), "a bound is a number");
+        number(serde_json::json!({"min": 2, "max": 2, "default": 2})).unwrap();
+        let big = with_settings(serde_json::json!([{"key": "j", "type": "json", "title": "Rules", "default": "x".repeat(SETTING_JSON_MAX_BYTES)}]));
+        assert_eq!(big.unwrap_err(), "setting j: its default is refused: Rules is too large: 64 KB at most.");
+        // What the host never checked it still does not refuse: a default of another type, a type it does not know, bounds elsewhere.
+        with_settings(serde_json::json!([
+            {"key": "a", "type": "number", "title": "A", "default": "ten"},
+            {"key": "b", "type": "colour", "title": "B", "default": 3},
+            {"key": "c", "type": "string", "title": "C", "min": 9, "max": 2}
+        ])).unwrap();
+    }
+
+    #[test]
+    fn a_setting_refuses_a_value_outside_its_range_or_too_large_in_a_sentence() {
+        let def = |v: Value| serde_json::from_value::<SettingDef>(v).unwrap();
+        let why = |d: &SettingDef, v: Value| d.check_value(&v).err().map(|e| e.message);
+        let autosave = def(serde_json::json!({"key": "a", "type": "number", "title": "Autosave seconds", "min": 2, "max": 60}));
+        for ok in [serde_json::json!(2), serde_json::json!(60.0), serde_json::json!(2.5)] {
+            assert_eq!(why(&autosave, ok), None);
+        }
+        for out in [serde_json::json!(1.99), serde_json::json!(61), serde_json::json!(-1e300)] {
+            assert_eq!(why(&autosave, out).as_deref(), Some("Autosave seconds must be from 2 to 60."));
+        }
+        assert_eq!(why(&autosave, serde_json::json!("10")).as_deref(), Some("Autosave seconds has the wrong type (expected number)."));
+        assert_eq!(why(&SettingDef { min: None, ..autosave.clone() }, serde_json::json!(61)).as_deref(), Some("Autosave seconds must be 60 or less."));
+        assert_eq!(why(&SettingDef { max: None, ..autosave }, serde_json::json!(0.5)).as_deref(), Some("Autosave seconds must be 2 or more."));
+        let templates = def(serde_json::json!({"key": "t", "type": "json", "title": "Templates"}));
+        for ok in [serde_json::json!({"weekly": [1, "x"]}), serde_json::json!("text"), serde_json::json!(false)] {
+            assert_eq!(why(&templates, ok), None);
+        }
+        // The limit counts the JSON text: a string is its characters and two quotes.
+        assert_eq!(why(&templates, serde_json::json!("x".repeat(SETTING_JSON_MAX_BYTES - 2))), None);
+        assert_eq!(why(&templates, serde_json::json!("x".repeat(SETTING_JSON_MAX_BYTES - 1))).as_deref(), Some("Templates is too large: 64 KB at most."));
+    }
+
     #[test]
     fn rate_limited_is_a_429_with_a_snake_case_wire_code() {
         assert_eq!(ErrorCode::RateLimited.http_status(), 429);
@@ -1793,6 +2437,23 @@ mod tests {
         assert_eq!(m.declares("net.fetch").unwrap().constraints["hosts"][0], "a.example.com");
         let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
         assert_eq!(back, m);
+    }
+
+    #[test]
+    fn requires_names_only_declared_capabilities_once() {
+        let with = |v: Value| {
+            let mut raw = serde_json::to_value(sample()).unwrap();
+            raw["requires"] = v;
+            serde_json::from_value::<Manifest>(raw)
+        };
+        let declared = sample().capabilities[0].id.clone();
+        let ok = with(serde_json::json!([declared])).unwrap();
+        ok.validate().unwrap();
+        assert_eq!(serde_json::to_value(&ok).unwrap()["requires"], serde_json::json!([declared]));
+        assert!(serde_json::to_value(sample()).unwrap().get("requires").is_none(), "left out when empty");
+        assert!(with(serde_json::json!(["host.desktop"])).unwrap().validate().unwrap_err().to_string().contains("requires names host.desktop"));
+        assert!(with(serde_json::json!([declared, declared])).unwrap().validate().unwrap_err().to_string().contains("twice"));
+        assert!(with(serde_json::json!("host.pty")).is_err(), "a list, not one id");
     }
 
     #[test]
@@ -1840,6 +2501,24 @@ mod tests {
             m.capabilities.push(serde_json::from_value(json!({ "id": "host.desktop", "apps": apps })).unwrap());
         }
         assert!(m.validate().unwrap_err().message.contains("only once"));
+    }
+
+    /// Every capability has words for a refusal, never its id, and they name it as the Library does.
+    #[test]
+    fn every_capability_has_the_librarys_name_in_a_refusal() {
+        let table = include_str!("../../../sdk/types/capabilities.ts");
+        let words = |s: &str| -> Vec<String> {
+            s.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(|w| w.trim_end_matches('s').to_string()).filter(|w| w.len() > 2 && !["and", "the", "own", "it", "your", "read", "change"].contains(&w.as_str())).collect()
+        };
+        for id in CAPABILITIES {
+            let said = capability_use(id).unwrap_or_else(|| panic!("no words for {id}"));
+            assert!(!said.contains('.'), "{id} reads as an id: {said}");
+            let case = table.split(&format!("case \"{id}\":")).nth(1).unwrap_or_else(|| panic!("{id} is not in the Library's table"));
+            let title = case.split("title:").nth(1).and_then(|t| t.split("sentence").next()).unwrap();
+            let named = words(title);
+            assert!(words(said).iter().any(|w| named.contains(w)), "{id}: \"{said}\" does not name what the Library calls {title}");
+        }
+        assert_eq!(capability_use("made.up"), None);
     }
 
     #[test]
@@ -1981,7 +2660,7 @@ mod tests {
         let mut m = sample();
         let i = |v: serde_json::Value| -> IntentDef { serde_json::from_value(v).unwrap() };
         m.intents = vec![
-            i(serde_json::json!({"intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1", "map": {"text": "$.url"}})),
+            i(serde_json::json!({"intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1", "map": {"text": "$.url"}, "result": {"view": "main", "params": {"noteId": "$.id"}}})),
             i(serde_json::json!({"intent": "create.note", "title": "New note", "view": "main"})),
             i(serde_json::json!({"intent": "open.file", "title": "Open file", "action": "notes.create.v1", "types": ["application/pdf", "image/*"], "extensions": ["pdf", ".png"]})),
         ];
@@ -1994,6 +2673,11 @@ mod tests {
         assert!(bad(1, &|x| x.view = None), "one of them");
         assert!(bad(1, &|x| x.view = Some("nope".into())));
         assert!(bad(1, &|x| x.map = Some(Default::default())), "map needs an action");
+        let shows = |v: &str| Some(IntentResultView { view: v.into(), params: Default::default() });
+        assert!(bad(1, &|x| x.result = shows("main")), "result needs an action");
+        assert!(bad(0, &|x| x.result = shows("nope")), "result names a view of this app");
+        assert!(bad(0, &|x| x.result.as_mut().unwrap().params = (0..51).map(|n| (n.to_string(), Value::Null)).collect()));
+        assert!(serde_json::from_value::<IntentDef>(serde_json::json!({"intent": "share.url", "title": "T", "action": "a.b.v1", "result": {"params": {}}})).is_err(), "result needs a view");
         assert!(bad(0, &|x| x.intent = "Share URL".into()));
         assert!(bad(0, &|x| x.intent = "share".into()));
         assert!(bad(2, &|x| x.types = vec!["image/".into()]));
@@ -2217,5 +2901,51 @@ mod tests {
         let mut ok = m.clone();
         ok.intro.as_mut().unwrap().notes[0].title = "é".repeat(INTRO_TITLE_MAX);
         ok.validate().unwrap();
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_mini_contract_hot_paths() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let payload = serde_json::json!({
+            "z_key": "value with \"quotes\" and\nnewline",
+            "action": "mail.send.v1",
+            "nested": { "b": 42, "a": true, "list": [1, 2, 3, "four", { "x": "y", "k": null }] },
+            "to": ["alice@example.com", "bob@example.com"],
+            "amount": 125.50
+        });
+        let rule_hit = serde_json::json!({ "action": "mail.send external", "appliesTo": "Members" });
+        let rule_miss = serde_json::json!({ "action": "payments.wire", "appliesTo": "Everyone" });
+        let hay = canonical_json(&payload).to_ascii_lowercase();
+
+        let bench = |name: &str, iters: u64, mut f: Box<dyn FnMut()>| {
+            for _ in 0..iters.min(1000) {
+                f();
+            }
+            let t0 = Instant::now();
+            for _ in 0..iters {
+                f();
+            }
+            let ns = t0.elapsed().as_nanos() as f64 / iters as f64;
+            println!("BENCH {name:<36} {ns:>10.1} ns/op ({iters} iters)");
+        };
+
+        bench("contract::canonical_json", 50_000, Box::new(|| {
+            black_box(canonical_json(black_box(&payload)));
+        }));
+        bench("contract::policy_applies_to", 500_000, Box::new(|| {
+            black_box(policy_applies_to(black_box("Members"), black_box(Some("member"))));
+        }));
+        bench("contract::policy_rule_matches_miss", 200_000, Box::new(|| {
+            black_box(policy_rule_matches(black_box(&rule_miss), black_box(Some("member")), black_box("mail.send.v1"), black_box(&hay)));
+        }));
+        bench("contract::policy_rule_matches_hit", 200_000, Box::new(|| {
+            black_box(policy_rule_matches(black_box(&rule_hit), black_box(Some("member")), black_box("mail.send.v1"), black_box(&hay)));
+        }));
+        bench("contract::glob_match_prefix", 500_000, Box::new(|| {
+            black_box(glob_match(black_box("mail.*"), black_box("mail.send.v1")));
+        }));
     }
 }

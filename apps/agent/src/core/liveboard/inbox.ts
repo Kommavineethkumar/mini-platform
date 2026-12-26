@@ -2,7 +2,7 @@
 // it runs (a view or the worker), takes them at its next tool boundary. One record per run, next to its `ctl:` record.
 import { updateKv } from "../store";
 import type { KvStore } from "../types";
-import { MAX_EDIT_TEXT, MAX_EDITS, type BoardEdit, type BoardEditKind, type BoardTarget } from "./types";
+import { BOARD_FIELDS, MAX_EDIT_TEXT, MAX_EDITS, MAX_KEY, type BoardEdit, type BoardEditKind, type BoardField, type BoardTarget } from "./types";
 
 export const boardInboxKey = (runId: string) => `board-inbox:${runId}`;
 
@@ -32,6 +32,8 @@ export function parseEdit(raw: unknown): BoardEdit | { error: string } {
   if (typeof raw.at !== "number" || !Number.isFinite(raw.at)) return { error: `edit ${raw.id} needs at (a time in ms)` };
   if (!KINDS.includes(raw.kind as BoardEditKind)) return { error: `edit ${raw.id} needs kind: ${KINDS.join(", ")}` };
   if (raw.near !== undefined && (!Array.isArray(raw.near) || !raw.near.every((n) => typeof n === "string"))) return { error: `edit ${raw.id}: near must be a list of ids` };
+  if (raw.field !== undefined && !BOARD_FIELDS.includes(raw.field as BoardField)) return { error: `edit ${raw.id} needs field: ${BOARD_FIELDS.join(", ")}` };
+  const card = str(raw.card, MAX_KEY);
   const step = str(raw.step, 200);
   const shape = str(raw.shape, 200);
   const before = str(raw.before, MAX_EDIT_TEXT);
@@ -47,6 +49,8 @@ export function parseEdit(raw: unknown): BoardEdit | { error: string } {
     ...(before !== undefined ? { before } : {}),
     ...(after !== undefined ? { after } : {}),
     ...(near?.length ? { near } : {}),
+    ...(card ? { card } : {}),
+    ...(card && raw.field ? { field: raw.field as BoardField } : {}),
   };
 }
 

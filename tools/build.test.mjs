@@ -17,9 +17,10 @@ import {
   isWorkspaceArtifactName,
   pruneOldIncrementalSessions,
 } from "./build.mjs";
+import { raise } from "./app-version.mjs";
 import { buildJs } from "./build-js.mjs";
 
-test("local builds keep the checked-in catalog intact and pair generated packages with their catalog", async (t) => {
+test("local builds pair generated packages with their catalog, and pack again for a raised version", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "mini-local-catalog-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const apps = join(root, "apps", "example");
@@ -29,24 +30,24 @@ test("local builds keep the checked-in catalog intact and pair generated package
   writeFileSync(join(apps, "package.json"), JSON.stringify({ name: "example" }));
   writeFileSync(join(apps, "manifest.json"), JSON.stringify(manifest));
   writeFileSync(join(apps, "dist", "manifest.json"), JSON.stringify(manifest));
-  const checkedIn = join(root, "packages", "catalog.json");
-  writeFileSync(checkedIn, "checked-in reference\n");
   const run = () => buildJs({ root, quiet: true, runCheckCase: () => {} });
   await run();
   const local = join(root, "packages", ".local");
   const [entry] = JSON.parse(readFileSync(join(local, "catalog.json"), "utf8"));
   const pkg = readFileSync(join(local, "dev.test.example.minipkg"));
   assert.equal(entry.sha256, createHash("sha256").update(pkg).digest("hex"));
-  assert.equal(readFileSync(checkedIn, "utf8"), "checked-in reference\n");
-  // A pull can update the reference while the local build cache is warm.
-  writeFileSync(checkedIn, "updated upstream reference\n");
   assert.equal((await run()).skippedAll, true);
   manifest.version = "1.0.10";
   writeFileSync(join(apps, "manifest.json"), JSON.stringify(manifest));
   writeFileSync(join(apps, "dist", "manifest.json"), JSON.stringify(manifest));
   await run();
   assert.equal(JSON.parse(readFileSync(join(local, "catalog.json"), "utf8"))[0].version, manifest.version);
-  assert.equal(readFileSync(checkedIn, "utf8"), "updated upstream reference\n");
+  // A pull can bring only a change that raises the version (tools/app-version.mjs): the app is packed again, not built again.
+  raise(apps, "minor", "Something new");
+  const again = await run();
+  assert.deepEqual([again.rebuilt, again.packed], [[], ["example"]]);
+  assert.equal(JSON.parse(readFileSync(join(local, "catalog.json"), "utf8"))[0].version, "1.1.0");
+  assert.equal((await run()).skippedAll, true);
 });
 
 test("expandReverseDependents propagates workspace changes transitively without touching unrelated crates", () => {
@@ -72,14 +73,19 @@ test("invalidateCrateFingerprints removes exact hyphen and underscore Cargo fing
     mkdirSync(join(fp, "mini-host-3333444455556666"), { recursive: true });
     mkdirSync(join(fp, "tokio-4444555566667777"), { recursive: true });
 
+    for (const entry of ["mini-0123456789abcdef", "mini-assets-1111222233334444", "mini_assets-2222333344445555", "mini-host-3333444455556666"]) {
+      writeFileSync(join(fp, entry, "lib-mini"), "fresh");
+    }
     const removed = invalidateCrateFingerprints(dir, new Set(["mini", "mini-assets"]));
     assert.equal(removed, 3);
-    assert.equal(existsSync(join(fp, "mini-0123456789abcdef")), false);
+    assert.equal(existsSync(join(fp, "mini-0123456789abcdef", "lib-mini")), false);
+    // A concurrent Cargo process must still be able to finish writing dep-info.
+    writeFileSync(join(fp, "mini-0123456789abcdef", "dep-lib-mini"), "deps");
     // Compiled build.rs binary fingerprint is preserved so Cargo only re-runs build.rs instead of recompiling it.
     assert.equal(existsSync(join(fp, "mini-9999888877776666")), true);
-    assert.equal(existsSync(join(fp, "mini-assets-1111222233334444")), false);
-    assert.equal(existsSync(join(fp, "mini_assets-2222333344445555")), false);
-    assert.equal(existsSync(join(fp, "mini-host-3333444455556666")), true);
+    assert.equal(existsSync(join(fp, "mini-assets-1111222233334444", "lib-mini")), false);
+    assert.equal(existsSync(join(fp, "mini_assets-2222333344445555", "lib-mini")), false);
+    assert.equal(existsSync(join(fp, "mini-host-3333444455556666", "lib-mini")), true);
     assert.equal(existsSync(join(fp, "tokio-4444555566667777")), true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -192,6 +198,39 @@ test("buildJs stat-accelerated cache skips unchanged builds and catches edits & 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("an edit in one app rebuilds the apps it shares a runtime with, and no others", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "mini-buildjs-group-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "packages"), { recursive: true });
+  for (const [name, mini] of [["a", { runtime: "small" }], ["b", { runtime: "small" }], ["c", undefined]]) {
+    mkdirSync(join(root, "apps", name, "src"), { recursive: true });
+    writeFileSync(join(root, "apps", name, "package.json"), JSON.stringify({ name: `@mini-app/${name}`, scripts: { build: "echo ok" }, mini }));
+    writeFileSync(join(root, "apps", name, "manifest.json"), JSON.stringify({ id: `dev.test.${name}` }));
+    writeFileSync(join(root, "apps", name, "src", "main.ts"), "export const v = 1;\n");
+  }
+  const opts = {
+    root,
+    quiet: true,
+    runCheckCase: () => {},
+    runBuild: async (_root, pkgs) => {
+      for (const pkg of pkgs) {
+        mkdirSync(join(pkg.dir, "dist"), { recursive: true });
+        copyFileSync(join(pkg.dir, "manifest.json"), join(pkg.dir, "dist", "manifest.json"));
+      }
+    },
+    runPack: ({ outDir }) => {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(join(outDir, "catalog.json"), "[]\n");
+      return { packed: [], catalog: [], problems: [] };
+    },
+  };
+  assert.deepEqual((await buildJs(opts)).rebuilt, ["apps/a", "apps/b", "apps/c"]);
+  writeFileSync(join(root, "apps", "a", "src", "main.ts"), "export const v = 22;\n");
+  assert.deepEqual((await buildJs(opts)).rebuilt, ["apps/a", "apps/b"]);
+  writeFileSync(join(root, "apps", "c", "src", "main.ts"), "export const v = 22;\n");
+  assert.deepEqual((await buildJs(opts)).rebuilt, ["apps/c"]);
 });
 
 test("formatters render compact human-readable durations and sizes", () => {
@@ -309,12 +348,14 @@ test("every build consults Cargo and signs only a reported rebuild or a matching
   assert.equal(readFileSync(bin, "utf8"), "signed");
   const fp = join(target, "release/.fingerprint/mini-0123456789abcdef");
   mkdirSync(fp, { recursive: true });
+  const marker = join(fp, "bin-mini");
+  writeFileSync(marker, "fresh");
   assert.equal(run(true).status, 0);
-  assert.equal(existsSync(fp), false, "a configured build requests a relink even after a signed build");
+  assert.equal(existsSync(marker), false, "a configured build requests a relink even after a signed build");
   assert.equal(readFileSync(join(root, "calls"), "utf8"), "cargo\ncargo\n");
-  mkdirSync(fp);
+  writeFileSync(marker, "fresh");
   assert.equal(run(true, "").status, 1);
-  assert.equal(existsSync(fp), false, "disabling local signing requests a relink");
+  assert.equal(existsSync(marker), false, "disabling local signing requests a relink");
   writeFileSync(bin, "substituted");
   assert.equal(run(true).status, 1);
   assert.equal(run(false, "configured", null).status, 1);
@@ -323,9 +364,9 @@ test("every build consults Cargo and signs only a reported rebuild or a matching
   assert.equal(run(false, "configured", other).status, 1);
   assert.equal(readFileSync(other, "utf8"), "other");
   assert.equal(readFileSync(bin, "utf8"), "substituted");
-  mkdirSync(fp);
+  writeFileSync(marker, "fresh");
   assert.equal(run(true, "").status, 0);
-  assert.equal(existsSync(fp), true, "unsigned builds keep normal Cargo caching");
+  assert.equal(existsSync(marker), true, "unsigned builds keep normal Cargo caching");
 });
 
 test("cargo-gc keeps target disk usage strictly O(1) bounded across 1,000 incremental builds", async (t) => {

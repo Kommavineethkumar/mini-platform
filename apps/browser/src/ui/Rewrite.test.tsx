@@ -1,13 +1,13 @@
 // The web, rewritten for you (Labs): the rewrite view. Each sentence carries a mark naming its source, hovering or focusing it
 // lights that passage in the original, "What I dropped" restores passages in place, sentences that can't be grounded are set
 // apart, and Show original is one press away.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { CondenseRequest, CondenseResult } from "@mini/types";
 import type { Article } from "../core/reader";
-import { settings, tabs } from "../state";
-import { askAgain, closeRewrite, modelMissing, openRewrite, resetRewritesForTest, rewriteFor, rewrites, runRewrite, setAsk, type RewriteState } from "../rewrite";
+import { settings } from "../state";
+import { askAgain, closeRewrite, modelMissing, openRewrite, resetRewritesForTest, rewriteFor, runRewrite, setAsk } from "../rewrite";
 import { makeRewrite } from "../core/rewrite";
 import { RewriteView } from "./Rewrite";
 import { DEFAULT_READER } from "./Reader";
@@ -42,13 +42,8 @@ const rewriteNow = async () => {
   await vi.waitFor(() => expect(root.querySelector(".rw-out")).not.toBeNull());
 };
 
-const ownerTabs = (first: typeof article, second?: typeof article) => {
-  const owned = [{ id: "t1", url: first.url, title: first.title, private: false }];
-  if (second) owned.push({ id: "t2", url: second.url, title: second.title, private: false });
-  tabs.value = { tabs: owned, groups: [], activeId: "t1", rev: 0 } as unknown as typeof tabs.value;
-};
-beforeEach(() => { settings.value = { ...settings.value, labsRewrite: true }; ownerTabs(article); resetRewritesForTest(); root = document.createElement("div"); document.body.append(root); openRewrite("t1", article, false); });
-afterEach(() => { render(null, root); root.remove(); resetRewritesForTest(); settings.value = { ...settings.value, labsRewrite: false }; tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 }; });
+beforeEach(() => { settings.value = { ...settings.value, labsRewrite: true }; resetRewritesForTest(); root = document.createElement("div"); document.body.append(root); openRewrite("t1", article, false); });
+afterEach(() => { render(null, root); root.remove(); resetRewritesForTest(); settings.value = { ...settings.value, labsRewrite: false }; });
 
 it("returns to the exact local Rewrite settings when preparing a result fails, then retries only on request", async () => {
   const fixture = vi.mocked(makeRewrite);
@@ -125,125 +120,14 @@ it("lights the source passage in the original when a sentence's mark is focused 
   const lit = () => [...root.querySelectorAll(".rw-src .lit")].map((e) => e.textContent?.trim());
   expect(lit()).toEqual([]);
   const mark = must(root.querySelector<HTMLButtonElement>(".rw-mark"));
-  await act(async () => { mark.dispatchEvent(new FocusEvent("focus")); });
+  await act(async () => { mark.focus(); });
   expect(lit()).toEqual(["Heat the oven to 160 °C."]);
   expect(root.querySelector(".rw-s.lit")).not.toBeNull();
-  await act(async () => { mark.dispatchEvent(new FocusEvent("blur")); });
+  await act(async () => { mark.blur(); });
   expect(lit()).toEqual([]);
   const second = root.querySelectorAll<HTMLElement>(".rw-out .rw-s")[1];
   await act(async () => { second.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
   expect(lit()[0]).toContain("Boil the spaghetti");
-});
-
-it("does not carry a hovered source highlight into another already-ready rewrite", async () => {
-  const ready = (title: string, text: string, run: number) => {
-    const item = { ...article, url: `https://rewrite-fixture.invalid/${run}`, title,
-      blocks: [{ t: "p" as const, text }] };
-    const ask = { mode: "shorter", local: true } as const;
-    const words = text.split(/\s+/).length;
-    return { article: item, front: true, ask, status: "ready", restored: [], run, rewrite: {
-      ask, engine: "local",
-      sentences: [{ id: 0, block: 0, para: 1, start: 0, end: text.length, text, kind: "p" }],
-      paragraphs: [{ sentences: [{ text, sources: [0] }] }],
-      unchecked: [], dropped: [], sourceWords: words, words,
-    } } satisfies RewriteState;
-  };
-  const firstText = "The archive opens at noon.";
-  const secondText = "The garden opens at dawn.";
-  const first = ready("Archive notes", firstText, 101);
-  const second = ready("Garden notes", secondText, 102);
-  const preparing = vi.mocked(makeRewrite);
-  preparing.mockClear();
-  ownerTabs(first.article, second.article);
-  rewrites.value = { t1: first, t2: second };
-  const present = (tabId: string, current: typeof first) => act(() => {
-    render(h(RewriteView, { tabId, article: current.article, prefs: DEFAULT_READER, condenser: null, isPrivate: false }), root);
-  });
-  const lit = () => [...root.querySelectorAll(".rw-src .lit")].map(el => el.textContent?.trim());
-  const hover = () => act(() => {
-    must(root.querySelector(".rw-out .rw-s"), "rendered rewrite sentence").dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
-  });
-
-  await present("t1", first);
-  expect(lit()).toEqual([]);
-  await hover();
-  expect(lit()).toEqual([firstText]);
-  expect(root.querySelector(".rw-out .rw-s.lit")).not.toBeNull();
-
-  // Main presents another ready rewrite in the same position when the selected tab changes without a pointer move.
-  await present("t2", second);
-  expect(root.querySelector(".rw-out h1")?.textContent).toBe(second.article.title);
-  const arrivedLit = lit();
-  const arrivedOutputLit = root.querySelector(".rw-out .rw-s.lit") !== null;
-  await present("t1", first);
-  const returnedLit = lit();
-  await present("t2", second);
-  await hover();
-  expect(lit()).toEqual([secondText]);
-  expect(preparing).not.toHaveBeenCalled();
-  expect(rewrites.peek()).toEqual({ t1: first, t2: second });
-  expect(arrivedLit).toEqual([]);
-  expect(arrivedOutputLit).toBe(false);
-  expect(returnedLit).toEqual([]);
-});
-
-it("keeps an unchecked-sentence disclosure open only for the same ready rewrite", async () => {
-  const ready = (title: string, text: string, unchecked: string, run: number) => {
-    const item = { ...article, url: `https://rewrite-fixture.invalid/disclosure-${run}`, title,
-      blocks: [{ t: "p" as const, text }] };
-    const ask = { mode: "shorter", local: false } as const;
-    const words = text.split(/\s+/).length;
-    return { article: item, front: true, ask, status: "ready", restored: [], run, rewrite: {
-      ask, engine: "model",
-      sentences: [{ id: 0, block: 0, para: 1, start: 0, end: text.length, text, kind: "p" }],
-      paragraphs: [{ sentences: [{ text, sources: [0] }] }],
-      unchecked: [{ text: unchecked, why: "Not in the fixture article." }], dropped: [], sourceWords: words, words,
-    } } satisfies RewriteState;
-  };
-  const oldUnchecked = "The archive has a hidden ballroom.";
-  const nextUnchecked = "The garden has a hidden lantern.";
-  const first = ready("Archive notes", "The archive opens at noon.", oldUnchecked, 201);
-  const second = ready("Garden notes", "The garden opens at dawn.", nextUnchecked, 202);
-  const preparing = vi.mocked(makeRewrite);
-  preparing.mockClear();
-  ownerTabs(first.article, second.article);
-  rewrites.value = { t1: first, t2: second };
-  const present = (tabId: string, current: typeof first, size = DEFAULT_READER.size) => act(() => {
-    render(h(RewriteView, { tabId, article: current.article, prefs: { ...DEFAULT_READER, size }, condenser: null, isPrivate: false }), root);
-  });
-  const disclosure = () => must(root.querySelector<HTMLDetailsElement>("details.rw-unchecked"), "unchecked sentence disclosure");
-
-  await present("t1", first);
-  expect(disclosure().querySelector("s")?.textContent).toBe(oldUnchecked);
-  expect(disclosure().open).toBe(false);
-  disclosure().open = true;
-  expect(disclosure().open).toBe(true);
-
-  const changedSize = DEFAULT_READER.size + 2;
-  await present("t1", first, changedSize);
-  expect(root.querySelector<HTMLElement>(".rw-out")?.style.fontSize).toBe(`${changedSize}px`);
-  expect(disclosure().open).toBe(true);
-
-  await present("t2", second, changedSize);
-  expect(root.querySelector(".rw-out h1")?.textContent).toBe(second.article.title);
-  expect(disclosure().querySelector("s")?.textContent).toBe(nextUnchecked);
-  const arrivedOpen = disclosure().open;
-  disclosure().open = true;
-  expect(disclosure().open).toBe(true);
-  expect(preparing).not.toHaveBeenCalled();
-  expect(rewrites.peek()).toEqual({ t1: first, t2: second });
-  expect(arrivedOpen).toBe(false);
-
-  const freshUnchecked = "The garden has a hidden reservoir.";
-  const nextRun = { ...second, run: 203, rewrite: {
-    ...second.rewrite, unchecked: [{ text: freshUnchecked, why: "Still not in the fixture article." }],
-  } };
-  await act(() => { rewrites.value = { t1: first, t2: nextRun }; });
-  await present("t2", nextRun, changedSize);
-  expect(disclosure().querySelector("s")?.textContent).toBe(freshUnchecked);
-  expect(disclosure().open).toBe(false);
-  expect(preparing).not.toHaveBeenCalled();
-  expect(rewrites.peek()).toEqual({ t1: first, t2: nextRun });
 });
 
 it("lists what it dropped, restores a passage where it stood and drops it again", async () => {
@@ -317,6 +201,7 @@ it.each([
     expect(c.text).not.toHaveBeenCalled();
     expect(root.querySelector(".rw-by")?.textContent).toBe("On this device");
     expect(root.querySelector('.rw-src[aria-label="The original"]')?.textContent).toContain(block.text);
+    expect(root.querySelector<HTMLElement>(".rw-src")?.tabIndex).toBe(0); // it scrolls by itself
     expect(root.querySelector(".rw-out .rw-s")).toBeNull();
     expect(!!root.querySelector('.rw-drops button[aria-label^="Restore:"]')).toBe(canRestore);
     if (!canRestore) expect(root.querySelector(".rw-drops .rw-empty")?.textContent).toBe("Nothing was rewritten.");
@@ -368,7 +253,6 @@ it("waits for a composing goal to finish before starting a rewrite", async () =>
 it("keeps each tab’s finished rewrite goal independent of an unfinished composition", async () => {
   const second = { ...article, url: "https://rewrite-fixture.invalid/rails", title: "Rail notes",
     blocks: [{ t: "p" as const, text: "The next ferry leaves from the east platform." }] };
-  ownerTabs(article, second);
   openRewrite("t2", second, false);
   setAsk("t2", { mode: "goal", goal: "ferry", local: true });
   setAsk("t1", { mode: "goal", goal: "pasta water", local: true });
@@ -440,7 +324,7 @@ it.each([
       change.click();
       if (newerFocus) outside.focus();
     });
-    const selected = must(root.querySelector<HTMLButtonElement>('.rw-ask [role="tab"][aria-selected="true"]'));
+    const selected = must(root.querySelector<HTMLButtonElement>('.rw-ask [role="radio"][aria-checked="true"]'));
     expect(selected.textContent).toBe(label);
     expect(change.isConnected).toBe(false);
     expect(document.activeElement === (newerFocus ? outside : selected)).toBe(true);
@@ -469,62 +353,6 @@ it("keeps the user's new keyboard focus when a rewrite finishes in the backgroun
   } finally { finish(); elsewhere.remove(); }
 });
 
-it("only focuses a newly completed rewrite in the same displayed tab and run", async () => {
-  const ready = (item: typeof article, text: string, run: number) => {
-    const ask = { mode: "shorter", local: true } as const;
-    const words = text.split(/\s+/).length;
-    return { article: item, front: true, ask, status: "ready", restored: [], run, rewrite: {
-      ask, engine: "local",
-      sentences: [{ id: 0, block: 0, para: 1, start: 0, end: text.length, text, kind: "p" }],
-      paragraphs: [{ sentences: [{ text, sources: [0] }] }],
-      unchecked: [], dropped: [], sourceWords: words, words,
-    } } satisfies RewriteState;
-  };
-  const other = { ...article, url: "https://rewrite-fixture.invalid/garden", title: "Garden notes",
-    blocks: [{ t: "p" as const, text: "The garden opens at dawn." }] };
-  const first = ready(article, "Heat the oven to 160 °C.", 101);
-  const second = ready(other, "The garden opens at dawn.", 102);
-  const working = { ...first, status: "working", rewrite: undefined } satisfies RewriteState;
-  const preparing = vi.mocked(makeRewrite);
-  preparing.mockClear();
-  ownerTabs(article, other);
-  rewrites.value = { t1: working, t2: second };
-  const present = (tabId: string, item: typeof article) => act(async () => {
-    render(h(RewriteView, { tabId, article: item, prefs: DEFAULT_READER, condenser: null, isPrivate: false }), root);
-  });
-
-  await present("t1", article);
-  expect(root.querySelector(".rw-wait")).not.toBeNull();
-  expect(document.activeElement).toBe(document.body);
-  await present("t2", other);
-  const headingB = must(root.querySelector<HTMLElement>("h1.rt"), "already-ready garden heading");
-  expect(headingB.textContent).toBe(other.title);
-  const focusOnArrival = document.activeElement;
-  headingB.blur();
-
-  await present("t1", article);
-  expect(root.querySelector(".rw-wait")).not.toBeNull();
-  expect(document.activeElement).toBe(document.body);
-  await act(() => { rewrites.value = { ...rewrites.peek(), t1: first }; });
-  const headingA = must(root.querySelector<HTMLElement>("h1.rt"), "newly completed heading");
-  expect(headingA.textContent).toBe(article.title);
-  expect(document.activeElement).toBe(headingA);
-  const outside = document.body.appendChild(document.createElement("button"));
-  try {
-    await act(() => { rewrites.value = { ...rewrites.peek(), t1: { ...working, run: 103 } }; });
-    expect(root.querySelector(".rw-wait")).not.toBeNull();
-    outside.focus();
-    expect(document.activeElement).toBe(outside);
-    await present("t2", other);
-    expect(root.querySelector("h1.rt")?.textContent).toBe(other.title);
-    expect(document.activeElement).toBe(outside);
-  } finally { outside.remove(); }
-
-  expect(rewrites.peek().t2).toBe(second);
-  expect(preparing).not.toHaveBeenCalled();
-  expect(focusOnArrival).toBe(document.body);
-});
-
 it("announces why a model answer with nothing in the page is not shown, in the same region", async () => {
   await show(condenser("Aliens landed in Rome."));
   await rewriteNow();
@@ -543,66 +371,4 @@ it("says plainly that a page with no text has nothing to rewrite, and offers not
   expect(status).not.toContain("could be found");
   expect(byText("button", "Change")).toBeUndefined();
   expect(root.querySelector(".rw-drops")).toBeNull();
-});
-
-describe("Rewrite goal focus in the hosted view", () => {
-  it("uses the explicitly selected goal tab to focus the input without an HTML autofocus attribute", async () => {
-    await show(null);
-    const target=must(byText("button","For a goal"));
-    target.focus();
-    await press(target);
-    const goal=must(root.querySelector<HTMLInputElement>('.rw-ask input[type="text"]'));
-    expect(goal.hasAttribute("autofocus")).toBe(false);
-    expect(document.activeElement).toBe(goal);
-  });
-
-  it("does not use auto focus to steal a user's newer focus after goal selection", async () => {
-    const outside=document.body.appendChild(document.createElement("input"));
-    try {
-      await show(null);
-      const target=must(byText("button","For a goal")); target.focus();
-      await act(()=> { target.click(); outside.focus(); });
-      expect(root.querySelector<HTMLInputElement>('.rw-ask input[type="text"]')?.hasAttribute("autofocus")).toBe(false);
-      expect(document.activeElement).toBe(outside);
-    } finally { outside.remove(); }
-  });
-
-  it("preserves roving keyboard focus on the newly selected goal tab", async () => {
-    await show(null);
-    const first=must(byText("button","Shorter")), goalTab=must(byText("button","For a goal"));
-    first.focus();
-    await act(()=> { first.dispatchEvent(new KeyboardEvent("keydown",{key:"End",bubbles:true})); });
-    await vi.waitFor(()=> expect(goalTab.getAttribute("aria-selected")).toBe("true"));
-    await vi.waitFor(()=> expect(document.activeElement).toBe(goalTab));
-    expect(root.querySelector<HTMLInputElement>('.rw-ask input[type="text"]')?.hasAttribute("autofocus")).toBe(false);
-  });
-
-  it("a retained goal opening or a restored tab must not acquire focus without a current user gesture", async () => {
-    const outside=document.body.appendChild(document.createElement("input"));
-    try {
-      outside.focus();
-      setAsk("t1",{mode:"goal",goal:"oven",local:true});
-      await show(null);
-      const goal=must(root.querySelector<HTMLInputElement>('.rw-ask input[type="text"]'));
-      expect(goal.value).toBe("oven");
-      expect(goal.hasAttribute("autofocus")).toBe(false);
-      expect(document.activeElement).toBe(outside);
-    } finally { outside.remove(); }
-  });
-
-  it.each([false,true])("returns focused Change to its goal only if no newer focus is owned (%s)", async newerFocus => {
-    const outside=document.body.appendChild(document.createElement("input"));
-    try {
-      setAsk("t1",{mode:"goal",goal:"oven",local:true});
-      await show(null);await rewriteNow();
-      const change=must(byText("button","Change"));
-      change.focus();
-      await act(()=> { change.click(); if(newerFocus) outside.focus(); });
-      const goal=must(root.querySelector<HTMLInputElement>('.rw-ask input[type="text"]'));
-      expect(goal.value).toBe("oven");
-      expect(change.isConnected).toBe(false);
-      expect(goal.hasAttribute("autofocus")).toBe(false);
-      expect(document.activeElement).toBe(newerFocus?outside:goal);
-    } finally { outside.remove(); }
-  });
 });

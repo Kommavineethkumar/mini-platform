@@ -7,8 +7,6 @@ import { useLayoutEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
 import type { LifecycleInfo } from "@mini/sdk";
 import type { Context } from "@mini/types";
-import { FOLDER_CAP, type AccessWord } from "../src/accessTaken";
-import type { BarLike } from "../src/BarDryRun";
 import { cleanPrefs, DEFAULT_PREFS, FONT_STEP, type Prefs } from "../src/core";
 import type { ReaderSession } from "../src/session";
 import type { PageScrollerHandle } from "../src/view/PageScroller";
@@ -20,14 +18,11 @@ import * as printEngine from "../src/view/print";
 const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected a value"); return x; };
 
 type ViewCommand = { name: string; args?: unknown };
-type PreviewHandler = Parameters<NonNullable<BarLike["onPreview"]>>[0];
 const h = vi.hoisted(() => ({
   sessions: [] as ReaderSession[],
   lifecycle: undefined as ((info: LifecycleInfo) => void) | undefined,
   context: undefined as Context | undefined,
   contextListeners: new Set<() => void>(),
-  accessListeners: new Set<(word: AccessWord) => void>(),
-  preview: undefined as PreviewHandler | undefined,
   commands: new Set<(command: ViewCommand) => void>(),
   download: vi.fn((_bytes: Uint8Array, _name: string) => true),
   saved: [] as Partial<Prefs>[],
@@ -44,17 +39,14 @@ const h = vi.hoisted(() => ({
   reports: [] as number[],
   /** The page view's `onLink`, as the App last passed it: how a test follows a link. */
   onLink: null as ((t: LinkTarget) => void) | null,
+  /** What the App answers the shell with, by name. */
+  handled: {} as Record<string, (input: unknown) => unknown>,
 }));
 
 vi.mock("@mini/sdk", () => ({
   mini: {
     theme: "light", view: { params: {}, slot: "full-page" }, get context() { return h.context; },
-    on: (name: string, cb: (info: LifecycleInfo | ViewCommand | AccessWord) => void) => {
-      if (name === "access") {
-        const listener = (word: AccessWord) => cb(word);
-        h.accessListeners.add(listener);
-        return () => { h.accessListeners.delete(listener); };
-      }
+    on: (name: string, cb: (info: LifecycleInfo | ViewCommand) => void) => {
       if (name === "command") {
         h.commands.add(cb);
         return () => { h.commands.delete(cb); };
@@ -68,13 +60,7 @@ vi.mock("@mini/sdk", () => ({
       h.lifecycle = cb;
       return () => { h.lifecycle = undefined; };
     },
-    handle: () => () => {},
-    bar: {
-      onPreview: (preview: PreviewHandler) => {
-        h.preview = preview;
-        return () => { if (h.preview === preview) h.preview = undefined; };
-      },
-    },
+    handle: (name: string, fn: (input: unknown) => unknown) => { h.handled[name] = fn; return () => {}; },
     ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); } },
     intents: { initial: () => null, send: (input: unknown) => h.send(input) },
     typed: () => ({ call: () => new Promise(() => {}) }),
@@ -152,6 +138,21 @@ beforeEach(async () => {
   h.jumps.length = 0; h.points.length = 0;
 });
 afterEach(async () => { await act(async () => { render(null, host); }); });
+
+it("opens a PDF the person brought into Mini as if it was picked here, and says what is not one", async () => {
+  const openFile = vi.spyOn(session(), "openFile").mockResolvedValue(session().state);
+  const pdf = new File(["%PDF-1.4"], "paper.pdf", { type: "application/pdf" });
+  const bring = (id: string, file: File) => act(async () => { expect(h.handled["file.bring"]?.({ id, file })).toEqual({ taken: true }); });
+  await bring("1", pdf);
+  await bring("1", pdf);
+  await bring("2", new File(["a"], "list.csv"));
+  expect(openFile).toHaveBeenCalledExactlyOnceWith(pdf);
+  await vi.waitFor(async () => { await act(async () => {}); expect(host.textContent).toContain("list.csv is not a PDF."); });
+  // References from another program open a window of their own, over what is open.
+  await bring("3", new File(["@article{a, title = {Tides}}"], "library.bib"));
+  await vi.waitFor(async () => { await act(async () => {}); expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Import references"); }, 8000);
+  expect(openFile).toHaveBeenCalledOnce();
+});
 
 it.each(["current", "exit", "replacement"] as const)(
   "recovers from a held Presentation module failure (%s)",
@@ -739,6 +740,38 @@ it("waits for the Reader password composition before submitting", async () => {
   }
 });
 
+it("ties what is wrong with a PDF password to its field, and says a wrong one", async () => {
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => { reader.state = { ...before, status: "password", name: "plan.pdf", passwordRetry: false }; reader.observe(149); });
+    const field = must(host.querySelector<HTMLInputElement>('input[aria-label="PDF password"]'));
+    const why = () => document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent;
+    expect(why()).toBe("plan.pdf is password protected.");
+    expect(field.hasAttribute("aria-invalid")).toBe(false);
+    const alert = must(field.form?.querySelector('[role="alert"]'));
+    expect(alert.textContent).toBe("");
+    await act(() => { reader.state = { ...reader.state, passwordRetry: true }; reader.observe(148); });
+    expect(alert.isConnected && alert.textContent).toBe(" That password was not right.");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(why()).toContain("not right");
+  } finally { await act(() => { reader.state = before; reader.observe(149); }); }
+});
+
+it("gives the keyboard back to the password box after a wrong password", async () => {
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => { reader.state = { ...before, status: "password", name: "plan.pdf", passwordRetry: false }; reader.observe(149); });
+    await act(() => { reader.state = { ...reader.state, status: "loading" }; reader.observe(148); });
+    expect(host.querySelector('input[aria-label="PDF password"]')).toBeNull();
+    await act(() => { reader.state = { ...reader.state, status: "password", passwordRetry: true }; reader.observe(147); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("PDF password");
+  } finally { await act(() => { reader.state = before; reader.observe(149); }); }
+});
+
+it("heads the page view with the document's title", () => {
+  expect(host.querySelector("main h1")?.textContent).toBe(session().state.title);
+});
+
 it.each(["submit", "cancel"] as const)("retires the old Reader password form when another PDF opens (%s)", async action => {
   const reader = session(), before = reader.state;
   const submit = vi.spyOn(reader, "submitPassword").mockResolvedValue(before);
@@ -939,6 +972,35 @@ describe("App keys act on the state the previous key left", () => {
     expect(host.querySelector('input[aria-label="Find in PDF"]')).toBe(field);
   });
 
+  it("takes the results panel away with Find when Find brought it, and leaves one the person opened", async () => {
+    // A wide pane, which Find shares with its results. The test DOM lays nothing out, so the size is told by hand.
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() { this.cb([{ contentRect: { width: 1000, height: 700 } } as ResizeObserverEntry], this); }
+      unobserve() {}
+      disconnect() {}
+    };
+    try {
+      await act(() => { render(null, host); render(<App />, host); });
+      await settle();
+      const close = () => act(() => { must(host.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')).click(); });
+      await act(() => { key("f", { ctrlKey: true }); });
+      expect(host.querySelector(".side")).not.toBeNull();
+      await close();
+      expect(host.querySelector(".side")).toBeNull();
+      // Opened again, or never closed, the panel shows what it did before: the results of no search are an empty tab.
+      const front = () => host.querySelector('.side [role="tab"][aria-selected="true"]')?.textContent;
+      await pressAll("s");
+      expect(front()).toBe("Contents");
+      await act(() => { must([...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')].find((t) => t.textContent === "Pages")).click(); });
+      await act(() => { key("f", { ctrlKey: true }); });
+      expect(front()).toBe("Results");
+      await close();
+      expect(front()).toBe("Pages");
+    } finally { globalThis.ResizeObserver = real; }
+  });
+
   it("opens Find with the field and Close alone; the steps and options come with text", async () => {
     await act(() => { key("f", { ctrlKey: true }); });
     const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
@@ -1045,8 +1107,9 @@ it.each(["page", "reflow"] as const)("keeps a scanned PDF's pages reachable thro
       reader.observe(151);
     });
     expect(view()).toBe(start);
-    const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="Reading view (reflow)"]');
-    expect(toggle?.disabled).toBe(start === "page");
+    const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="Reading view"]');
+    // Not offered from the pages of a scan; from the reading view it is still the way back.
+    expect(!!toggle).toBe(start === "reflow");
     await pressAll("r");
     expect(view()).toBe("page");
     expect(reader.state.page).toBe(151);
@@ -1055,6 +1118,25 @@ it.each(["page", "reflow"] as const)("keeps a scanned PDF's pages reachable thro
       expect(h.saved).toEqual([]);
     }
   } finally { reader.state = before; }
+});
+
+it("leaves what needs words out of More for a scan, and keeps what works on its pages", async () => {
+  const reader = session(), before = reader.state;
+  const rows = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  const row = (words: string) => rows().find((b) => b.textContent === words);
+  try {
+    // Still reading: they are there and wait, since the words may come.
+    await act(() => { reader.state = { ...before, path: "scan.pdf", model: null, preview: null, textless: false }; reader.observe(151); });
+    await act(() => more().click());
+    expect(row("Save page to Notes")?.disabled).toBe(true);
+    await act(() => { reader.state = { ...reader.state, textless: true, extracted: before.pages }; reader.observe(152); });
+    expect(row("Save page to Notes")).toBeUndefined();
+    expect(row("Ask the Agent about this page")).toBeUndefined();
+    expect(row("Copy citation")?.disabled).toBe(false);
+    await act(() => row("More…")?.click());
+    expect(row("Save PDF to Notes")).toBeDefined();
+    expect(rows().filter((b) => b.disabled)).toEqual([]);
+  } finally { await act(() => { reader.state = before; reader.observe(149); }); }
 });
 
 describe("switching views keeps the page", () => {
@@ -1123,7 +1205,7 @@ describe("a link to a destination", () => {
       const side = rotation === 90;
       return {
         width: side ? 792 : 612, height: side ? 612 : 792,
-        convertToViewportRectangle: ([x, y]: number[]) => (side ? [y, x, y, x] : [x, 792 - y!, x, 792 - y!]),
+        convertToViewportRectangle: ([x, y]: number[]) => (side ? [y, x, y, x] : [x, 792 - y, x, 792 - y]),
       };
     };
     const doc = { numPages: 300, getDestination: async () => null, getPage: async () => ({ rotate: 0, getViewport }) };
@@ -1238,7 +1320,7 @@ it.each(["same page", "next page", "different PDF"])("keeps the reopened menu af
   try {
     await act(() => more().click());
     await act(() => { copyItem()!.click(); });
-    expect(write).toHaveBeenCalledExactlyOnceWith("[Long, p. 1]");
+    expect(write).toHaveBeenCalledExactlyOnceWith("Long. (n.d.).");
     if (destination !== "same page") await act(() => {
       if (destination === "different PDF") {
         session().state = { ...session().state, title: "Replacement PDF", generation: session().state.generation + 1 };
@@ -1249,8 +1331,8 @@ it.each(["same page", "next page", "different PDF"])("keeps the reopened menu af
     expect(copyItem()).toBeDefined();
     await act(async () => { refuse(new Error("Clipboard not available")); await pending.catch(() => {}); });
     expect(copyItem()).toBeDefined();
-    if (destination === "same page") expect(host.textContent).toContain("[Long, p. 1]");
-    else expect(host.textContent).not.toContain("[Long, p. 1]");
+    if (destination === "same page") expect(host.textContent).toContain("Long. (n.d.).");
+    else expect(host.textContent).not.toContain("Long. (n.d.).");
     expect(h.toasts).toEqual([]);
   } finally {
     refuse(new Error("Fixture cleanup"));
@@ -1304,7 +1386,7 @@ it.each(["current page", "previous page", "outside stage", "moved outside while 
       await vi.waitFor(() => expect(saveToNotes().textContent).toContain(label), { timeout:400 });
       await act(() => saveToNotes().click());
       expect(h.send).toHaveBeenCalledExactlyOnceWith({
-        intent:"share.text", data:{ title:"Long", sourceTitle:"Long", app:"Reader", path, page:2, text:wanted },
+        intent:"share.text", to:"dev.mini.notes", data:{ title:"Long", sourceTitle:"Long", app:"Reader", path, page:2, text:wanted },
       });
     } finally {
       selection.removeAllRanges();
@@ -1313,6 +1395,36 @@ it.each(["current page", "previous page", "outside stage", "moved outside while 
     }
   },
 );
+
+it("sends the passage selected on the pages with Send to…, which is there only while one is", async () => {
+  const reader = session(), original = reader.state, selection = window.getSelection() as Selection;
+  const page = document.createElement("div");
+  page.className = "page"; page.dataset.page = "2"; page.textContent = "Exact quotation";
+  const select = (node: Element) => { const r = document.createRange(); r.selectNodeContents(node); selection.removeAllRanges(); selection.addRange(r); document.dispatchEvent(new Event("selectionchange")); };
+  const row = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "Send to…");
+  h.send = vi.fn(async () => ({ ok: false, handler: null, status: "cancelled" }));
+  try {
+    const model = buildModel([1, 2].map((n) => ({ pageNumber: n, width: 612, height: 792, items: [{ str: "PRIVATE rest of the page", width: 90, transform: [12, 0, 0, 12, 20, 700] }] })));
+    await act(() => { reader.state = { ...original, title: "Long", path: "docs/long.pdf", model, pages: 2 }; reader.goto(1); });
+    host.querySelector("main .pages")?.append(page);
+    await act(() => more().click());
+    expect(saveToNotes()).toBeDefined();
+    expect(row()).toBeUndefined();
+    // The page the words are on, not the one being read.
+    await act(() => select(page));
+    await vi.waitFor(() => expect(row()).toBeDefined());
+    // "Send to…" on the shell's card beside the selection gets the same words.
+    expect(await h.handled["selection.words"]?.({})).toEqual({ text: "> Exact quotation\n\n[Long, p. 2]", title: "Long, p. 2", back: { view: "main", params: { path: "docs/long.pdf", page: 2 } } });
+    await act(() => row()?.click());
+    expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: {
+      text: "> Exact quotation\n\n[Long, p. 2]", title: "Long, p. 2", back: { view: "main", params: { path: "docs/long.pdf", page: 2 } } } });
+    expect(row()).toBeUndefined();
+    expect(document.activeElement).toBe(more());
+  } finally {
+    selection.removeAllRanges(); page.remove();
+    await act(() => { reader.state = original; reader.observe(149); });
+  }
+});
 
 it("sends Save to Notes once and does not close a reopened menu when it finishes", async () => {
   await prepareNotesPage();
@@ -1324,7 +1436,7 @@ it("sends Save to Notes once and does not close a reopened menu when it finishes
   expect(saveToNotes().disabled).toBe(false);
   await act(() => { const item = saveToNotes(); item.click(); item.click(); });
   // Notes' capture sheet opens with the page; a PDF with no workspace path is cited by title and page in the text.
-  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", data: { text: "[Long, p. 1]\n\nA synthetic passage", title: "Long", sourceTitle: "Long", app: "Reader" } });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", to: "dev.mini.notes", data: { text: "[Long, p. 1]\n\nA synthetic passage", title: "Long", sourceTitle: "Long", app: "Reader" } });
   expect(saveToNotes()).toBeUndefined();
 
   await act(() => more().click());
@@ -1995,7 +2107,7 @@ it("continues Reader Reading view Find from the chosen sidebar result", async ()
 it("discloses the limit when Reader Find can only step through the first matches in reflow", async () => {
   const model = buildModel(Array.from({ length: 201 }, (_, i) => ({
     pageNumber: i + 1, width: 612, height: 792, items: [
-      { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
+      { str: Array(10).fill("fixture").join(" "), width: 480, transform: [12, 0, 0, 12, 20, 700] },
     ],
   })));
   await act(() => {
@@ -2011,16 +2123,70 @@ it("discloses the limit when Reader Find can only step through the first matches
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   const count = () => host.querySelector(".findbar .count")?.textContent;
-  await vi.waitFor(() => expect(count()).toBe("1 of 200 shown"));
+  await vi.waitFor(() => expect(count()).toBe("1 of 2000 shown"));
+  // The count shows a moment before the effect that starts a new search at its first match; a step must come after both.
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
   const step = (shiftKey: boolean) => field.dispatchEvent(new KeyboardEvent("keydown", {
     key: "Enter", bubbles: true, cancelable: true, shiftKey,
   }));
   await act(() => { step(true); });
-  expect(count()).toBe("200 of 200 shown");
+  expect(count()).toBe("2000 of 2000 shown");
   expect(session().state.page).toBe(200);
   await act(() => { step(false); });
-  expect(count()).toBe("1 of 200 shown");
+  expect(count()).toBe("1 of 2000 shown");
   expect(session().state.page).toBe(1);
+});
+
+it("takes whole words as a selection drawn with the pointer is let go, and leaves one drawn with keys", async () => {
+  const model = buildModel([{ pageNumber: 1, width: 612, height: 792, items: [{ str: "Worms turn the soil at night", width: 200, transform: [12, 0, 0, 12, 20, 700] }] }]);
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => { reader.state = { ...reader.state, model, pages: 1 }; reader.goto(1); key("r"); });
+    const text = must(must(host.querySelector(".reflow p, .reflow [data-block-id]")).firstChild), selection = must(window.getSelection());
+    selection.setBaseAndExtent(text, 1, text, 17);
+    document.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", shiftKey: true, bubbles: true }));
+    expect(String(selection)).toBe("orms turn the so");
+    document.dispatchEvent(new MouseEvent("mouseup", { button: 0, bubbles: true }));
+    expect(String(selection)).toBe("Worms turn the soil");
+  } finally { window.getSelection()?.removeAllRanges(); await act(() => { reader.state = before; reader.observe(149); }); }
+});
+
+it("starts Find in the reading view at the page being read, and goes round to the start from the last match", async () => {
+  const model = buildModel(Array.from({ length: 6 }, (_, i) => ({
+    pageNumber: i + 1, width: 612, height: 792, items: [{ str: i === 3 ? "Nothing of it here" : "A fixture passage", width: 110, transform: [12, 0, 0, 12, 20, 700] }],
+  })));
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => { reader.state = { ...reader.state, model }; reader.goto(4); key("r"); key("f", { ctrlKey: true }); });
+    const field = must(host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')), count = () => host.querySelector(".findbar .count")?.textContent;
+    const type = (text: string) => act(() => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await type("fixture");
+    await vi.waitFor(() => expect(count()).toBe("4 of 5"));
+    await vi.waitFor(() => expect(reader.state.page).toBe(5));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    const enter = () => act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await enter(); expect([count(), reader.state.page]).toEqual(["5 of 5", 6]);
+    await enter(); expect([count(), reader.state.page]).toEqual(["1 of 5", 1]);
+  } finally { await act(() => { reader.state = before; reader.observe(149); }); }
+});
+
+it("shows how far through the document the reader is, in words and as a bar", async () => {
+  const s = session().state;
+  if (s.pages < 2) return;
+  expect(host.querySelector(".readleft")?.textContent).toMatch(new RegExp(`^${Math.round((s.page / s.pages) * 100)}% read`));
+  expect(host.querySelector(".readbar")).not.toBeNull();
+});
+
+it("opens Find in PDF on / and shows its keycap while the field is empty", async () => {
+  await act(() => { key("/"); });
+  const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+  if (!field) throw new Error("Find did not open on /");
+  expect(host.querySelector(".findbar .find-key kbd, .findbar .find-key")?.textContent).toBe("/");
+  await act(() => {
+    field.value = "fixture";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(host.querySelector(".findbar .find-key")).toBeNull();
 });
 
 describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
@@ -2081,7 +2247,8 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
     const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')];
     // At rest the sheet's row is folded behind More…, which shows it in place and moves focus to the first revealed row.
     expect(rows().some((b) => b.textContent === "Keyboard shortcuts")).toBe(false);
-    expect(rows().length).toBeLessThanOrEqual(8);
+    // Eight, and "Read aloud from the start", which is Voice's (#1585).
+    expect(rows().length).toBeLessThanOrEqual(9);
     expect(rows().at(0)?.textContent).toBe("Open file…");
     expect(rows().at(-1)?.textContent).toBe("Close PDF");
     const fold = rows().find((b) => b.textContent === "More…");
@@ -2093,6 +2260,9 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
     await act(async () => { item?.click(); });
     expect(await opened()).toBeTruthy();
     await act(async () => { field().value = "zoom"; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    // Escape empties the box first (the kit's search box), and then closes the sheet.
+    await press(field(), "Escape");
+    expect(field().value).toBe("");
     await press(field(), "Escape");
     expect(sheet()).toBeNull();
     await press(window, "?", { shiftKey: true });
@@ -2131,79 +2301,60 @@ it("does not capture a dragged PDF passage or link as a file drop", async () => 
   } finally { open.mockRestore(); }
 });
 
-it("previews a blocked different PDF while the Reader's workspace folder is taken back", async () => {
-  const reader = session(), previous = reader.state, previousDoc = reader.doc, previousContext = h.context;
-  const currentPath = "books/current-fixture.pdf";
-  const otherPath = "books/other-fixture.pdf";
-  const openPath = vi.spyOn(reader, "openPath").mockRejectedValue(new Error("A preview must not open a PDF"));
-  const openFile = vi.spyOn(reader, "openFile").mockRejectedValue(new Error("A preview must not open a file"));
-  const prepare = vi.spyOn(reader, "ensureModel").mockRejectedValue(new Error("A preview must not prepare text"));
-  const getPage = vi.fn().mockRejectedValue(new Error("A preview must not parse a PDF page"));
-  const sayAccess = (word: AccessWord) => act(() => {
-    expect(h.accessListeners.size).toBeGreaterThan(0);
-    for (const listener of h.accessListeners) listener(word);
+describe("Find brings the words back", () => {
+  const field = () => must(host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]'));
+  const count = () => host.querySelector(".findbar .count")?.textContent;
+  const type = (text: string) => act(() => { field().value = text; field().dispatchEvent(new Event("input", { bubbles: true })); });
+  const open = async () => { await act(() => { key("f", { ctrlKey: true }); }); await vi.waitFor(() => expect(document.activeElement).toBe(field())); };
+  const close = () => act(() => { must(host.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')).click(); });
+  const finds = () => vi.spyOn(session(), "findInPages").mockImplementation((q) => ({
+    hits: [{ page: 160, ordinal: 0, snippet: q }, { page: 170, ordinal: 0, snippet: q }], searched: 300, total: 300, truncated: false,
+  }));
+
+  it("opened again, it has the last words, selected, and leaves the page where it is until Enter or F3", async () => {
+    const search = finds();
+    try {
+      await open(); await type("harbour");
+      await vi.waitFor(() => expect(session().state.page).toBe(160));
+      await close();
+      await act(() => { session().observe(150); });
+      const jumps = h.jumps.length;
+      await open();
+      expect(field().value).toBe("harbour");
+      expect([field().selectionStart, field().selectionEnd]).toEqual([0, 7]);
+      await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+      expect(session().state.page).toBe(150);
+      expect(h.jumps).toHaveLength(jumps);
+      await act(() => { key("F3"); });
+      expect(count()).toBe("1 of 2"); expect(session().state.page).toBe(160);
+      await act(() => { key("F3"); });
+      expect(count()).toBe("2 of 2"); expect(session().state.page).toBe(170);
+      await act(() => { key("F3", { shiftKey: true }); });
+      expect(count()).toBe("1 of 2");
+    } finally { search.mockRestore(); }
   });
-  const preview = async (action: string, input: Record<string, string | number | boolean>) => {
-    let drawing: ReturnType<PreviewHandler> = null;
-    await act(() => { drawing = must(h.preview)({ action, input }); });
-    return must(drawing as ReturnType<PreviewHandler>);
-  };
-  const strip = () => must(host.querySelector<HTMLElement>(".bar-dry"));
-  const askOther = () => preview("reader.open.v1", { path: otherPath, page: 2 });
-  try {
-    h.context = { workspace: "fixture-workspace" };
-    reader.doc = { getPage } as unknown as PdfDocument;
-    await act(() => {
-      reader.state = { ...previous, status: "ready", path: currentPath, page: 2, title: "Current fixture", pages: 5 };
-      reader.goto(2);
-    });
-    expect(reader.folder.closed).toBe(false);
-    const allowed = await askOther();
-    expect(allowed.label).toBe("Would open another PDF at page 2");
-    expect(strip().getAttribute("data-refused")).toBeNull();
-    await act(() => { allowed.end(); });
 
-    // This is a received fake SDK observation, not a permission operation or action invocation.
-    await sayAccess({ lost: [FOLDER_CAP], back: [] });
-    expect(reader.folder.closed).toBe(true);
-    expect(host.querySelector('[data-access-taken="word"]')).not.toBeNull();
-    const refused = await askOther();
-    const held = { flag: strip().getAttribute("data-refused"), label: refused.label, words: strip().textContent };
-    await act(() => { refused.end(); });
+  it("F3 with Find closed opens it at the last words, and an emptied field is forgotten", async () => {
+    const search = finds();
+    try {
+      await open(); await type("harbour"); await close();
+      await act(() => { key("F3"); });
+      expect(field().value).toBe("harbour");
+      await type(""); await close(); await open();
+      expect(field().value).toBe("");
+    } finally { search.mockRestore(); }
+  });
 
-    // Existing pages in the same ready document remain available from memory.
-    const localPage = await preview("reader.goto.v1", { page: 3 });
-    expect(localPage.label).toBe("Would go to page 3 of 5, from page 2");
-    expect(strip().getAttribute("data-refused")).toBeNull();
-    await act(() => { localPage.end(); });
-
-    // Explicitly naming the already-open PDF still previews its ready page without a folder read.
-    const localOpen = await preview("reader.open.v1", { path: currentPath, page: 3 });
-    expect(localOpen.label).toBe(localPage.label);
-    expect(strip().getAttribute("data-refused")).toBeNull();
-    await act(() => { localOpen.end(); });
-
-    await sayAccess({ lost: [], back: [FOLDER_CAP] });
-    const again = await askOther();
-    expect(again.label).toBe(allowed.label);
-    expect(strip().getAttribute("data-refused")).toBeNull();
-    await act(() => { again.end(); });
-    expect(reader.state).toMatchObject({ status: "ready", path: currentPath, page: 2, generation: previous.generation });
-    expect(openPath).not.toHaveBeenCalled();
-    expect(openFile).not.toHaveBeenCalled();
-    expect(prepare).not.toHaveBeenCalled();
-    expect(getPage).not.toHaveBeenCalled();
-    expect(h.saved).toEqual([]);
-    expect(held.flag).toBe("true");
-    expect(held.words).toMatch(/folder|access/i);
-    expect(held.label).not.toMatch(/^Would open/i);
-  } finally {
-    if (reader.folder.closed) await sayAccess({ lost: [], back: [FOLDER_CAP] });
-    openPath.mockRestore();
-    openFile.mockRestore();
-    prepare.mockRestore();
-    reader.state = previous;
-    reader.doc = previousDoc;
-    h.context = previousContext;
-  }
+  it("looks for the words selected on the page", async () => {
+    const search = finds(), stage = must(host.querySelector<HTMLElement>("main.stage"));
+    const page = stage.appendChild(document.createElement("div"));
+    page.className = "page"; page.dataset.page = "150"; page.textContent = "the old harbour wall";
+    try {
+      window.getSelection()?.setBaseAndExtent(must(page.firstChild), 4, must(page.firstChild), 15);
+      await act(() => { key("f", { ctrlKey: true }); });
+      expect(field().value).toBe("old harbour");
+      await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+      expect(session().state.page).toBe(150);
+    } finally { page.remove(); window.getSelection()?.removeAllRanges(); search.mockRestore(); }
+  });
 });

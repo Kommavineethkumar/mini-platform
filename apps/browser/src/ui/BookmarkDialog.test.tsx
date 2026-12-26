@@ -53,7 +53,7 @@ it("names the folder in the toast", () => {
 
 it("keeps the reviewed name and folder if a bookmark save cannot be confirmed", async () => {
   let reject!: (cause: Error) => void;
-  const pending = new Promise<void>((_, no) => { reject = no; });
+  const pending = new Promise<undefined>((_, no) => { reject = no; });
   // The original regression dispatches from a synchronous callback that did not observe the promise.
   void pending.catch(() => {});
   const onSave = vi.fn(() => pending);
@@ -345,4 +345,114 @@ it("does not remove a saved bookmark while its name is being composed", async ()
     remove.click();
   });
   expect(onRemove).toHaveBeenCalledTimes(1);
+});
+
+it("suggests the folder the title names, and takes it in one press", async () => {
+  const onSave = vi.fn();
+  await act(async () => { render(h(BookmarkDialog, { title: "Travel insurance", folders, onSave, onClose: vi.fn() }), root); });
+  const chip = must(root.ownerDocument.querySelector<HTMLButtonElement>(".bm-suggest-chip"), "suggestion");
+  expect(chip.getAttribute("aria-label")).toBe("Put it in Travel");
+  await act(async () => { chip.focus(); chip.click(); });
+  expect(document.activeElement).toBe(root.querySelector("select"));
+  expect(onSave).not.toHaveBeenCalled();
+  expect(root.ownerDocument.querySelector(".bm-suggest-chip")).toBeNull();
+  expect((root.ownerDocument.querySelector("select") as HTMLSelectElement).value).toBe("f1");
+  const save = [...root.ownerDocument.querySelectorAll("button")].find((b) => b.textContent === "Save");
+  await act(async () => { save?.click(); });
+  expect(onSave).toHaveBeenCalledWith({ title: "Travel insurance", folder: "f1" });
+});
+
+it("does not move focus from the name field when the suggestion did not own it", async () => {
+  await act(() => render(h(BookmarkDialog, { title: "Travel notes", folders, onSave: vi.fn(), onClose: vi.fn() }), root));
+  const input = must(root.querySelector("input"));
+  const chip = must(root.querySelector<HTMLButtonElement>(".bm-suggest-chip"));
+  await act(() => { input.focus(); chip.click(); });
+  expect(document.activeElement).toBe(input);
+  expect(must(root.querySelector("select")).value).toBe("f1");
+});
+
+it.each([
+  { detail: 1, documentFocused: true },
+  { detail: 0, documentFocused: false },
+])("does not focus Folder for a pointer click or an inactive document: $detail/$documentFocused", async ({ detail, documentFocused }) => {
+  await act(() => render(h(BookmarkDialog, { title: "Travel notes", folders, onSave: vi.fn(), onClose: vi.fn() }), root));
+  const chip = must(root.querySelector<HTMLButtonElement>(".bm-suggest-chip"));
+  const select = must(root.querySelector("select"));
+  chip.focus();
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(documentFocused);
+  try {
+    await act(() => { chip.dispatchEvent(new MouseEvent("click", { bubbles: true, detail })); });
+    expect(select.value).toBe("f1");
+    expect(document.activeElement).not.toBe(select);
+  } finally { focused.mockRestore(); }
+});
+
+it("offers no suggestion when editing or when nothing matches", async () => {
+  await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
+  expect(root.ownerDocument.querySelector(".bm-suggest-chip")).toBeNull();
+});
+
+it("shows the site under the name, and nothing when the page has no address", async () => {
+  await act(async () => { render(h(BookmarkDialog, { title: "Ferries", url: "https://www.example.com/ferries?day=2", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
+  expect(root.ownerDocument.querySelector(".bm-site")?.textContent).toMatch(/^Site: (www\.)?example\.com$/);
+  await act(async () => { render(null, root); });
+  await act(async () => { render(h(BookmarkDialog, { title: "Ferries", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
+  expect(root.ownerDocument.querySelector(".bm-site")).toBeNull();
+});
+
+const editing = (onSave: (choice: unknown) => unknown, url = "https://ferries.fixture.invalid/2025") => act(async () => {
+  render(h(BookmarkDialog, { title: "Ferries", url, folders, onSave: onSave as never, onClose: vi.fn(), editing: { folder: "f1", onRemove: vi.fn() } }), root);
+});
+const addressField = () => must([...root.querySelectorAll("label")].find((l) => l.textContent === "Address")?.parentElement?.querySelector("input"), "Address");
+const type = (field: HTMLInputElement, text: string) => act(async () => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+const pressSave = () => act(async () => { must([...root.querySelectorAll("button")].find((b) => b.textContent === "Save"), "Save").click(); });
+
+it("changes a saved bookmark's address, written as the address field would open it", async () => {
+  const onSave = vi.fn();
+  await editing(onSave);
+  expect(addressField().value).toBe("https://ferries.fixture.invalid/2025");
+  await type(addressField(), " ferries.example/2026 ");
+  await pressSave();
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Ferries", folder: "f1", url: "https://ferries.example/2026" });
+});
+
+it("an address left alone is not sent, and is not checked again", async () => {
+  const onSave = vi.fn();
+  await editing(onSave, "HTTPS://Old.Fixture.invalid");
+  await pressSave();
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Ferries", folder: "f1" });
+});
+
+it.each(["ferry times", "", "javascript:alert(1)"])("says so when %j is not a web address, and keeps what was typed", async (typed) => {
+  const onSave = vi.fn();
+  await editing(onSave);
+  await type(addressField(), typed);
+  await pressSave();
+  expect(onSave).not.toHaveBeenCalled();
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("This is not a web address. Type one like example.com.");
+  expect(addressField().getAttribute("aria-invalid")).toBe("true");
+  expect(addressField().value).toBe(typed);
+  expect(document.activeElement).toBe(addressField());
+  await type(addressField(), "ferries.example");
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  await pressSave();
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Ferries", folder: "f1", url: "https://ferries.example/" });
+});
+
+it("says so when another bookmark has the address, and the draft can be corrected", async () => {
+  const onSave = vi.fn().mockResolvedValueOnce("address-taken");
+  await editing(onSave);
+  await type(addressField(), "taken.example");
+  await pressSave();
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Another bookmark already has this address.");
+  expect(addressField().value).toBe("taken.example");
+  await type(addressField(), "free.example");
+  await pressSave();
+  expect(onSave).toHaveBeenLastCalledWith({ title: "Ferries", folder: "f1", url: "https://free.example/" });
+});
+
+it("a new bookmark shows its site and no address to edit", async () => {
+  await act(async () => { render(h(BookmarkDialog, { title: "Docs", url: "https://docs.fixture.invalid/x", folders, onSave: vi.fn(), onClose: vi.fn() }), root); });
+  expect([...root.querySelectorAll("label")].map((l) => l.textContent)).toEqual(["Name", "Folder"]);
+  expect(root.querySelector(".bm-site")?.textContent).toContain("docs.fixture.invalid");
 });

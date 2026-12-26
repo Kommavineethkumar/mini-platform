@@ -66,11 +66,11 @@ const said = () => document.querySelector("[data-stain-kept-said]")?.textContent
 const asked = (action: string) => invoke.mock.calls.filter(([r]) => r.action === action).map(([r]) => r.input);
 const openFromLabs = async () => {
   act(() => render(h(StainKeptOpener, {}), root));
-  act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Stain kept")?.click());
+  act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Mini kept from web pages")?.click());
   await flush();
 };
 
-describe("What Stain kept hears a Forget at once while it stays open (Labs Stain)", () => {
+describe("What Mini kept from web pages hears a Forget at once while it stays open (Labs Stain)", () => {
   it("the Agent's word through Mini's window asks again at once, with no focus and within the 5 seconds; places go in order", async () => {
     await openFromLabs();
     expect(words()).toEqual(["Open note “Ferry refund”", "Open refund.md", "Open note “Ops”"]);
@@ -182,7 +182,7 @@ describe("What Stain kept hears a Forget at once while it stays open (Labs Stain
 
   it("a stained card's sheet asks nothing on a word, and a closed sheet asks nothing", async () => {
     act(() => render(h(StainKeptCardOpener, { onClose: () => {} }), root));
-    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Stain kept")?.click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Mini kept from web pages")?.click());
     await flush();
     await word();
     expect(invoke).not.toHaveBeenCalled();

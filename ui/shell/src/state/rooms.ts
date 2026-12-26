@@ -10,6 +10,7 @@ import { bundleLayout, captureLayout, cleanName, matchesSaved, parseSavedLayout,
 import { checkEntryKin } from "@mini/types";
 import { keyOf, pilesOf, timeOf, type Pile, type SbEntry } from "./sidebarModel";
 import { parseLanes, type RoomLanes } from "./lanes";
+import { mergeList, mergeParts } from "./twoWindows";
 import { parseFork, type ForkInfo } from "./forkMoment";
 import { AGENT_APP, TERMINAL_APP } from "./labs";
 
@@ -182,13 +183,21 @@ export function paneEntries(l: ShellLayout, key: PaneKey, entries: readonly SbEn
   return [...mine].sort((a, b) => Number(!!b.state?.active) - Number(!!a.state?.active) || (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
 }
 
+/**
+ * The tab a view itself says it shows: an id, null for "none, or a private one", undefined when it does not say. Two panes of
+ * one app can each publish the whole list, so a row's own active mark may be the other pane's; the view's word is better.
+ */
+export type ActiveTabOf = (viewId: string) => string | null | undefined;
+
 /** What each pane holds, as references (private entries leave a pane with no refs). */
-export function tabsOf(l: ShellLayout, entries: readonly SbEntry[], maxCols: Mode = l.mode): Partial<Record<PaneKey, PaneTabs>> {
+export function tabsOf(l: ShellLayout, entries: readonly SbEntry[], maxCols: Mode = l.mode, activeTab?: ActiveTabOf): Partial<Record<PaneKey, PaneTabs>> {
   const out: Partial<Record<PaneKey, PaneTabs>> = {};
   for (const key of PANE_KEYS) {
-    if (!viewAt(l, key, maxCols)) continue;
+    const view = viewAt(l, key, maxCols);
+    if (!view) continue;
     const list = paneEntries(l, key, entries, maxCols);
-    const act = list.find((e) => e.state?.active);
+    const said = activeTab?.(view.id);
+    const act = said === undefined ? list.find((e) => e.state?.active) : list.find((e) => e.id === said);
     const active = act ? refOf(act) : null;
     const recent = list.filter((e) => e !== act).flatMap((e) => { const r = refOf(e); return r ? [r] : []; }).slice(0, MAX_RECENT);
     out[key] = { active, recent };
@@ -198,14 +207,20 @@ export function tabsOf(l: ShellLayout, entries: readonly SbEntry[], maxCols: Mod
 
 // ---------------------------------------------------------------- building and applying
 
-export interface RoomEnv { maxCols: Mode; now: number }
+export interface RoomEnv {
+  maxCols: Mode;
+  now: number;
+  activeTab?: ActiveTabOf;
+  /** Panes still being put back to the tab they had: what the room remembers for them is kept, not what they show meanwhile. */
+  restoring?: ReadonlySet<PaneKey>;
+}
 
 /** A new room from the arrangement on screen. */
 export function roomFromArrangement(l: ShellLayout, entries: readonly SbEntry[], env: RoomEnv, o: { id: string; name: string; origin: RoomOrigin; focusedId?: string | null; stack?: string }): Room {
   const layout = captureLayout(l, env.maxCols, { id: o.id, name: o.name, kind: "bundle", pinned: false, now: env.now });
   const focus = (o.focusedId && paneKeyOf(l, o.focusedId, env.maxCols)) || "c0";
   const room: Room = {
-    id: o.id, name: cleanName(o.name) || "Room", layout, tabs: tabsOf(l, entries, env.maxCols), members: [], focus, zoom: null,
+    id: o.id, name: cleanName(o.name) || "Room", layout, tabs: tabsOf(l, entries, env.maxCols, env.activeTab), members: [], focus, zoom: null,
     origin: o.origin, pinned: false, visitedAt: env.now, visits: [env.now], createdAt: env.now, updatedAt: env.now,
   };
   if (o.stack) room.stack = o.stack;
@@ -247,16 +262,61 @@ export function syncRoom(room: Room, l: ShellLayout, entries: readonly SbEntry[]
   const narrow = room.layout.mode > env.maxCols;
   const keepLayout = narrow || !!room.zoom || (!columns(l).length && !dockOf(l));
   const layout = keepLayout ? room.layout : captureLayout(l, env.maxCols, { id: room.layout.id, name: room.name, kind: "bundle", pinned: false, now: env.now, createdAt: room.layout.createdAt });
-  const live = tabsOf(l, entries, env.maxCols);
+  const live = tabsOf(l, entries, env.maxCols, env.activeTab);
   const tabs: Partial<Record<PaneKey, PaneTabs>> = keepLayout ? { ...room.tabs } : {};
-  for (const [k, t] of Object.entries(live) as [PaneKey, PaneTabs][]) {
+  for (const [shown, t] of Object.entries(live) as [PaneKey, PaneTabs][]) {
+    // A pane shown alone sits in the first column, but its tabs are its own pane's.
+    const k = roomKeyOf(room, shown);
     const before = room.tabs[k];
-    // An app that published nothing yet keeps what the room remembered for that pane.
-    tabs[k] = !t.active && !t.recent.length && before && viewAt(l, k, env.maxCols)?.appId === paneAppOf(room, k) ? before : t;
+    // An app that published nothing yet keeps what the room remembered for that pane, and so does a pane still being restored.
+    const waiting = env.restoring?.has(k) || (!t.active && !t.recent.length);
+    tabs[k] = waiting && before && viewAt(l, shown, env.maxCols)?.appId === paneAppOf(room, k) ? before : t;
   }
   keepKin(tabs, room);
   const focusKey = focusedId ? paneKeyOf(l, focusedId, env.maxCols) : null;
   return { ...room, layout, tabs, focus: room.zoom ? room.focus : focusKey ?? room.focus, updatedAt: env.now };
+}
+
+/** The room's own pane behind a pane on screen: a pane shown alone is drawn in the first column. */
+const roomKeyOf = (room: Room, shown: PaneKey): PaneKey => (room.zoom && shown === "c0" ? room.zoom : shown);
+
+/** One pane to put back to the tab it had when the room was left. */
+export interface TabToRestore {
+  /** The room's pane. */
+  key: PaneKey;
+  /** The view on screen showing it. */
+  viewId: string;
+  ref: EntryRef;
+}
+
+/**
+ * The tabs to bring back after a room's arrangement is on screen: for each pane that still shows the app the room keeps
+ * there, the tab it was on. A pane with no tab remembered is left as it is.
+ */
+export function tabsToRestore(room: Room, l: ShellLayout, maxCols: Mode = l.mode): TabToRestore[] {
+  return PANE_KEYS.flatMap((shown) => {
+    const v = viewAt(l, shown, maxCols);
+    if (!v) return [];
+    const key = roomKeyOf(room, shown);
+    const ref = room.tabs[key]?.active;
+    return ref && ref.appId === v.appId && paneAppOf(room, key) === v.appId ? [{ key, viewId: v.id, ref }] : [];
+  });
+}
+
+/**
+ * What to do now about one tab to restore. "wait": its app has not published its rows yet. "done": the pane shows it
+ * already. "gone": it was closed since, or may not be opened now (private, hidden from view). "show": ask its pane for it.
+ */
+export function restoreStep(t: TabToRestore, entries: readonly SbEntry[], onScreen: ReadonlySet<string>, activeTab?: ActiveTabOf): "wait" | "done" | "gone" | "show" {
+  const rows = entries.filter((e) => e.appId === t.ref.appId);
+  if (!rows.length) return "wait";
+  const row = rows.find((e) => e.id === t.ref.id);
+  if (!row || isPrivate(row)) return "gone";
+  // Another pane on screen shows it now: taking it from there would change a pane that is already right.
+  if (row.ownerInstance && row.ownerInstance !== t.viewId && onScreen.has(row.ownerInstance)) return "gone";
+  const said = activeTab?.(t.viewId);
+  const active = said === undefined ? !!row.state?.active && (!row.ownerInstance || row.ownerInstance === t.viewId) : said === row.id;
+  return active ? "done" : "show";
 }
 
 /** The app a room keeps in a pane, or undefined. */
@@ -329,14 +389,14 @@ export function resizeRoom(room: Room, i: number, df: number, o: { stageW: numbe
   if (i < 0 || i + 1 >= ws.length) return room;
   const total = ws.reduce((a, b) => a + b, 0) || 1;
   const f = ws.map((w) => w / total);
-  const pair = f[i]! + f[i + 1]!;
+  const pair = f[i] + f[i + 1];
   const minF = Math.min(pair / 2, MIN_PANE / Math.max(1, o.stageW));
   const before = f.slice(0, i).reduce((a, b) => a + b, 0);
-  let seam = before + f[i]! + df;
+  let seam = before + f[i] + df;
   if (!o.free) seam = snapWeight(seam);
   seam = Math.max(before + minF, Math.min(before + pair - minF, seam));
   f[i] = seam - before;
-  f[i + 1] = pair - f[i]!;
+  f[i + 1] = pair - f[i];
   const weights = f.map((x) => Math.round(x * s.mode * 1000) / 1000);
   const panes = (s.panes ?? []).map((p) => ({ ...p, size: weights[p.col] }));
   return { ...room, layout: { ...s, weights, panes, updatedAt: o.now }, updatedAt: o.now };
@@ -382,7 +442,7 @@ export function moveRoom(s: RoomsState, id: string, to: number, now: number): Ro
   const next = [...list];
   const [r] = next.splice(from, 1);
   const at = Math.max(0, Math.min(next.length, to));
-  next.splice(at, 0, r!);
+  next.splice(at, 0, r);
   // Everything above and including the moved room becomes placed, so the order the person made holds.
   const placed = new Set(next.slice(0, at + 1).map((x) => x.id));
   return { ...s, rooms: s.rooms.map((x) => (placed.has(x.id) ? { ...x, pinned: true, order: next.findIndex((y) => y.id === x.id), ...(x.id === id ? { updatedAt: now } : {}) } : x)) };
@@ -402,7 +462,7 @@ export function placeExactly(rs: RoomsState, ids: readonly string[], now: number
 export function deleteRoom(s: RoomsState, id: string): { state: RoomsState; removed: Room | null; index: number } {
   const index = s.rooms.findIndex((r) => r.id === id);
   if (index < 0) return { state: s, removed: null, index: -1 };
-  return { state: { ...s, rooms: s.rooms.filter((r) => r.id !== id) }, removed: s.rooms[index]!, index };
+  return { state: { ...s, rooms: s.rooms.filter((r) => r.id !== id) }, removed: s.rooms[index], index };
 }
 /** Undo a delete: the room comes back with its id, at its place. Refused when the list is full or the id is in use again. */
 export function restoreRoom(s: RoomsState, room: Room, index: number): RoomsState {
@@ -500,7 +560,8 @@ export function roomRows(room: Room, entries: readonly SbEntry[], piles: readonl
 
 /** Entries in no room and no pile: the hallway, newest first. Private entries stay listed (they are only never stored). */
 export function hallway(rooms: readonly Room[], entries: readonly SbEntry[], appName: (appId: string) => string = (a) => a): { loose: SbEntry[]; piles: Pile[] } {
-  const { piles, loose } = pilesOf(entries, appName);
+  // Pinned tabs stand in the strip above the rooms (ROOMS-SPEC.md, E13), as they do in the other layouts.
+  const { piles, loose } = pilesOf(entries.filter((e) => !(e.pinned && e.kind === "tab")), appName);
   const inRoom = (e: SbEntry) => !!roomOfEntry(rooms, e);
   return {
     loose: loose.filter((e) => !inRoom(e)).sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)),
@@ -526,7 +587,7 @@ export function noteArrangement(s: RoomsState, l: ShellLayout, maxCols: Mode, no
     : { n: 1, firstAt: now, lastAt: now, ms: Math.max(0, ms), days: [day] };
   const seen = { ...s.seen, [sig]: next };
   const keys = Object.keys(seen);
-  if (keys.length > MAX_SEEN) keys.sort((a, b) => seen[a]!.lastAt - seen[b]!.lastAt).slice(0, keys.length - MAX_SEEN).forEach((k) => { delete seen[k]; });
+  if (keys.length > MAX_SEEN) keys.sort((a, b) => seen[a].lastAt - seen[b].lastAt).slice(0, keys.length - MAX_SEEN).forEach((k) => { delete seen[k]; });
   return { ...s, seen };
 }
 /** Add time on screen to an arrangement already seen (the timer ticks while the window shows it). */
@@ -610,7 +671,10 @@ function keepKin(tabs: Partial<Record<PaneKey, PaneTabs>>, before: Room): void {
   const merge = (r: EntryRef): EntryRef => {
     const was = old.get(refKey(r));
     // The links the row publishes now lead; the remembered ones follow, at most 3 in all.
-    return was ? was.reduce((ref, k) => (ref.from?.some((x) => same(x, k)) ? ref : { ...ref, from: [...(ref.from ?? []), k].slice(0, 3) }), r) : r;
+    if (!was) return r;
+    const from = [...(r.from ?? [])];
+    for (const k of was) if (from.length < 3 && !from.some((x) => same(x, k))) from.push(k);
+    return from.length === (r.from?.length ?? 0) ? r : { ...r, from };
   };
   for (const [k, t] of Object.entries(tabs) as [PaneKey, PaneTabs][]) tabs[k] = { active: t.active ? merge(t.active) : null, recent: t.recent.map(merge) };
 }
@@ -991,6 +1055,8 @@ export function parseRoom(v: unknown): Room | null {
   return room;
 }
 
+/** Is this parsed value rooms this Mini understands whole? */
+export const roomsRead = (v: unknown): boolean => isObj(v) && v.v === ROOMS_VERSION && Array.isArray(v.rooms) && v.rooms.every((r) => parseRoom(r) !== null);
 /** Validate what was stored: an unreadable store or an unknown version is empty; otherwise bad rooms are dropped and the rest kept. */
 export function parseRooms(raw: unknown): RoomsState {
   let v = raw;
@@ -1019,12 +1085,23 @@ export function parseRooms(raw: unknown): RoomsState {
   return out;
 }
 
+/** The rooms as two windows have them: `was` is what was stored before either change, `mine` this window's, `theirs` stored now. */
+export function mergeRooms(was: RoomsState, mine: RoomsState, theirs: RoomsState): RoomsState {
+  const undone = new Set(was.dismissed.filter((d) => !mine.dismissed.includes(d)));
+  const suggestedAt = Math.max(mine.suggestedAt ?? 0, theirs.suggestedAt ?? 0);
+  return {
+    v: ROOMS_VERSION, rooms: mergeList(was.rooms, mine.rooms, theirs.rooms, (r) => r.id), seen: mergeParts(was.seen, mine.seen, theirs.seen),
+    dismissed: [...new Set([...theirs.dismissed.filter((d) => !undone.has(d)), ...mine.dismissed.filter((d) => !was.dismissed.includes(d))])].slice(-MAX_DISMISSED),
+    ...(suggestedAt ? { suggestedAt } : {}),
+  };
+}
+
 /** JSON for storage, trimmed under the cap: recents go first, then visits, then sightings. */
 export function serializeRooms(s: RoomsState, max = MAX_STORED): string {
   let cur = s;
   let json = JSON.stringify(cur);
   const steps: ((x: RoomsState) => RoomsState)[] = [
-    (x) => ({ ...x, rooms: x.rooms.map((r) => ({ ...r, tabs: Object.fromEntries(Object.entries(r.tabs).map(([k, t]) => [k, { active: t!.active, recent: [] }])) })) }),
+    (x) => ({ ...x, rooms: x.rooms.map((r) => ({ ...r, tabs: Object.fromEntries(Object.entries(r.tabs).map(([k, t]) => [k, { active: t.active, recent: [] }])) })) }),
     (x) => ({ ...x, rooms: x.rooms.map((r) => ({ ...r, visits: r.visits.slice(-1) })) }),
     (x) => ({ ...x, seen: {} }),
   ];

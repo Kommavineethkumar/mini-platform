@@ -1,0 +1,182 @@
+// What each password manager's own export looks like, turned into one shape. Pure: the text of a file goes in, a list of
+// entries comes out, in the order of the file. What Vault does with them (what is already here, what is left out) is
+// transferCore.ts. The column names and the JSON shape are written from memory of each tool's export, so a file is read
+// by the names it has and never by the place of a column.
+import { parseCsv } from "./csv";
+
+export type ImportFormat = "chrome" | "firefox" | "apple" | "bitwarden" | "1password" | "lastpass" | "dashlane" | "keepass" | "proton" | "nordpass" | "other";
+
+/** One entry of a file. `kind: "other"` is a card, an identity or anything else Vault has no place for. */
+export interface FileEntry {
+  /** Its line in a CSV file, or its place in a JSON file, counted from 1. */
+  line: number;
+  kind: "login" | "note" | "other";
+  name: string;
+  /** Every address, the main one first. */
+  sites: string[];
+  username: string;
+  password: string;
+  totp: string;
+  notes: string;
+  /** Lines that have no field of their own in Vault, such as a second sign-in name. They go into the notes. */
+  extras: string[];
+}
+export interface FileRead {
+  format: ImportFormat;
+  /** What an entry is called in this kind of file. */
+  word: "row" | "item";
+  entries: FileEntry[];
+  /** A quoted field that never closes: the line it starts on. What comes after it was not read. */
+  unclosedAt?: number;
+  /** What the file has that Vault does not keep, in words: "folders". */
+  leftBehind: string[];
+}
+export type FileResult = { ok: true; file: FileRead } | { ok: false; error: string };
+
+/** The vault holds 10,000 items, so a file with more is the wrong file. */
+export const MAX_ENTRIES = 10_000;
+const TOO_MANY = "This file has more than 10,000 entries, which is more than a vault can hold. Split it and import the parts.";
+
+const LABEL: Record<ImportFormat, string> = {
+  chrome: "Chrome or a browser like it", firefox: "Firefox", apple: "Apple Passwords", bitwarden: "Bitwarden", "1password": "1Password",
+  lastpass: "LastPass", dashlane: "Dashlane", keepass: "KeePass", proton: "Proton Pass", nordpass: "NordPass", other: "a CSV file",
+};
+export const formatLabel = (format: ImportFormat): string => LABEL[format];
+
+// ------------------------------------------------------------------ CSV
+
+// Column names each export uses, lower case. The first one present wins.
+const COLUMNS = {
+  name: ["name", "title", "account"],
+  site: ["url", "login_uri", "website", "urls", "uri", "web site", "site"],
+  username: ["username", "login_username", "user", "user name", "login name", "login", "email"],
+  password: ["password", "login_password"],
+  totp: ["login_totp", "otpauth", "totp", "otpurl", "otpsecret"],
+  notes: ["note", "notes", "comments", "extra"],
+  type: ["type"],
+  folder: ["folder", "grouping", "group", "category", "vault", "tags"],
+} as const;
+type Column = keyof typeof COLUMNS;
+
+function formatOf(has: (name: string) => boolean): ImportFormat {
+  if (has("grouping") && has("extra")) return "lastpass";
+  if (has("additional_urls") || has("cardholdername")) return "nordpass";
+  if (has("vault") && has("type")) return "proton";
+  if (has("login_uri") || has("login_password")) return "bitwarden";
+  if (has("httprealm") || has("formactionorigin")) return "firefox";
+  if (has("otpsecret") || has("otpurl") || has("username2")) return "dashlane";
+  // KeePassXC and the two CSV forms KeePass itself writes.
+  if ((has("group") && has("title")) || (has("login name") && has("web site"))) return "keepass";
+  if (has("title")) return has("otpauth") && !has("favorite") && !has("tags") ? "apple" : "1password";
+  return has("name") && has("url") ? "chrome" : "other";
+}
+
+/** KeePass writes a quote inside a field as \" and a backslash as \\ in its older CSV form; the reader wants quotes doubled. */
+function plainQuotes(text: string): string {
+  const head = text.slice(0, 200).split(/[\r\n]/, 1)[0]?.toLowerCase() ?? "";
+  return head.includes('"login name"') && head.includes('"web site"') ? text.replace(/\\(["\\])/g, (_all, c: string) => (c === '"' ? '""' : c)) : text;
+}
+
+/** A cell with several addresses: a JSON list, or one after another with commas. */
+function addresses(cell: string): string[] {
+  const text = cell.trim();
+  if (text.startsWith("[")) {
+    try {
+      const list: unknown = JSON.parse(text);
+      if (Array.isArray(list)) return list.filter((s): s is string => typeof s === "string" && !!s.trim()).map((s) => s.trim());
+    } catch { /* not a list after all */ }
+  }
+  return text.split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+const NOTE_TYPES = ["note", "securenote", "secure_note"];
+const LOGIN_TYPES = ["login", "password"];
+
+export function readPasswordCsv(text: string): FileResult {
+  const csv = parseCsv(plainQuotes(text));
+  const header = csv.rows[0];
+  if (!header) return { ok: false, error: csv.unclosedAt ? "This file could not be read: a quoted field on its first line never closes." : "This file is empty." };
+  const names = header.map((h) => h.trim().toLowerCase());
+  const at = Object.fromEntries(Object.entries(COLUMNS).map(([column, aliases]) => [column, aliases.map((a) => names.indexOf(a)).find((i) => i >= 0) ?? -1])) as Record<Column, number>;
+  if (at.site < 0 || at.password < 0) {
+    return { ok: false, error: "This does not look like a password export. Vault needs a CSV file from a browser or a password manager, with a column for the site and one for the password." };
+  }
+  const format = formatOf((name) => names.includes(name));
+  if (csv.rows.length < 2 && !csv.unclosedAt) return { ok: false, error: "This file has column names but no logins under them." };
+  if (csv.rows.length - 1 > MAX_ENTRIES) return { ok: false, error: TOO_MANY };
+
+  let folders = false;
+  const entries: FileEntry[] = [];
+  for (const [r, row] of csv.rows.entries()) {
+    if (r === 0) continue;
+    const cell = (column: Column): string => (at[column] >= 0 ? row[at[column]] ?? "" : "");
+    const named = (name: string): string => row[names.indexOf(name)] ?? "";
+    const e: FileEntry = { line: csv.lines[r] ?? r + 1, kind: "login", name: cell("name").trim(), sites: [cell("site").trim()].filter(Boolean), username: cell("username").trim(), password: cell("password"), totp: cell("totp").trim(), notes: cell("notes").trim(), extras: [] };
+    const type = cell("type").trim().toLowerCase();
+    if (cell("folder").trim()) folders = true;
+    if (format === "bitwarden" || format === "proton") {
+      e.sites = addresses(cell("site"));
+      if (type && !LOGIN_TYPES.includes(type)) e.kind = NOTE_TYPES.includes(type) ? "note" : "other";
+    }
+    if (format === "bitwarden") e.extras = named("fields").split(/\r?\n/).filter((f) => f.trim());
+    if (format === "proton") {
+      const email = named("email").trim();
+      if (!e.username) e.username = email;
+      else if (email && email !== e.username) e.extras.push(`Email: ${email}`);
+    }
+    if (format === "nordpass") {
+      // A NordPass folder has a row of its own, with a name and nothing else.
+      if (type === "folder") { folders = true; continue; }
+      e.sites.push(...addresses(named("additional_urls")));
+      if (type) e.kind = LOGIN_TYPES.includes(type) ? "login" : NOTE_TYPES.includes(type) ? "note" : "other";
+      else if (named("cardnumber").trim() || named("full_name").trim()) e.kind = "other";
+      else if (e.notes && !e.password && !e.sites.length) e.kind = "note";
+    }
+    // LastPass keeps a secure note as a login for the made-up address http://sn.
+    if (format === "lastpass" && /^https?:\/\/sn\/?$/i.test(e.sites[0] ?? "")) e.kind = "note";
+    if (format === "dashlane") {
+      const more = [named("username2").trim(), named("username3").trim()].filter(Boolean);
+      if (!e.username) e.username = more.shift() ?? "";
+      if (more.length) e.extras.push(`Other sign-in names: ${more.join(", ")}`);
+    }
+    entries.push(e);
+  }
+  return { ok: true, file: { format, word: "row", entries, ...(csv.unclosedAt ? { unclosedAt: csv.unclosedAt } : {}), leftBehind: folders ? ["folders"] : [] } };
+}
+
+// ------------------------------------------------------------------ Bitwarden JSON
+
+const record = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+/** Only what the file itself says: a name every object inherits is not in the file. */
+const own = (r: Record<string, unknown>, key: string): unknown => (Object.hasOwn(r, key) ? r[key] : undefined);
+const text = (r: Record<string, unknown>, key: string): string => { const v = own(r, key); return typeof v === "string" ? v : ""; };
+const list = (r: Record<string, unknown>, key: string): unknown[] => { const v = own(r, key); return Array.isArray(v) ? v : []; };
+
+export function readBitwardenJson(json: string): FileResult {
+  let root: Record<string, unknown>;
+  try { root = record(JSON.parse(json)); } catch { return { ok: false, error: "This file is damaged, so it could not be read." }; }
+  if (own(root, "encrypted") === true) {
+    return { ok: false, error: "This Bitwarden file is encrypted, so Vault can't read it. In Bitwarden, export again and choose .json as the file format, not .json (Encrypted). That file is readable by anyone, so delete it after the import." };
+  }
+  const items = list(root, "items");
+  if (!items.length) return { ok: false, error: Array.isArray(own(root, "items")) ? "This file has no items in it." : "This does not look like a Bitwarden export. Vault can read a JSON file from Bitwarden only; from anywhere else, choose CSV." };
+  if (items.length > MAX_ENTRIES) return { ok: false, error: TOO_MANY };
+  const left = new Set<string>();
+  const entries = items.map((raw, i): FileEntry => {
+    const item = record(raw), login = record(own(item, "login")), type = own(item, "type");
+    if (text(item, "folderId") || list(item, "collectionIds").length) left.add("folders");
+    if (list(login, "fido2Credentials").length) left.add("passkeys");
+    return {
+      line: i + 1,
+      kind: type === 1 ? "login" : type === 2 ? "note" : "other",
+      name: text(item, "name").trim(),
+      sites: list(login, "uris").map((u) => text(record(u), "uri").trim()).filter(Boolean),
+      username: text(login, "username").trim(), password: text(login, "password"), totp: text(login, "totp").trim(), notes: text(item, "notes").trim(),
+      extras: list(item, "fields").map(record).filter((f) => text(f, "value")).map((f) => `${text(f, "name") || "Field"}: ${text(f, "value")}`),
+    };
+  });
+  return { ok: true, file: { format: "bitwarden", word: "item", entries, leftBehind: [...left].sort() } };
+}
+
+/** The file by what is in it, not by its name: Bitwarden's JSON starts with a brace, and no CSV header does. */
+export const readPasswordFile = (content: string): FileResult => (/^\ufeff?\s*[{[]/.test(content) ? readBitwardenJson(content) : readPasswordCsv(content));

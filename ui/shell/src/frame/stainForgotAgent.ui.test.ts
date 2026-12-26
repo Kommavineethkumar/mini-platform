@@ -127,7 +127,7 @@ describe("wired to the bridge", () => {
     return { ctx: reg.ctx, say, told, got };
   };
 
-  it("each Forget and Undo in What Stain kept tells every ready Agent frame, and no other app", async () => {
+  it("each Forget and Undo in What Mini kept from web pages tells every ready Agent frame, and no other app", async () => {
     wireStainForgotAgent();
     wireStainForgotAgent();
     const agent = frame(AGENT_APP);

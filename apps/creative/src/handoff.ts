@@ -29,7 +29,7 @@ const ID = /^[a-z0-9]{8,40}$/;
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
 const line = (s: string): string => s.replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ").trim();
-const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+export const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
 /** A new hand-off id: random, letters and digits only. */
 export function handoffId(random: () => number = Math.random): string {
@@ -41,8 +41,8 @@ export function handoffId(random: () => number = Math.random): string {
 /** The view params that open this session again, as Creative takes them (`parseParams`). */
 export interface SessionBack { session: string; title: string; kind: Kind }
 
-const byVotes = (a: CardView, b: CardView) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-const byWritten = (a: CardView, b: CardView) => a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+export const byVotes = (a: CardView, b: CardView) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+export const byWritten = (a: CardView, b: CardView) => a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** A card as a sticky note says it: its label word first, its words, and its votes in plain words when they show. */
 export function noteText(c: CardView, veiled: boolean): string {
@@ -53,31 +53,49 @@ export function noteText(c: CardView, veiled: boolean): string {
 }
 
 export interface ToCanvas {
-  handoff: { v: 1; id: string; at: number; from: "creative"; title: string; about: string; groups: { title: string; items: string[] }[]; back: SessionBack };
+  handoff: {
+    v: 1; id: string; at: number; from: "creative"; title: string; about: string; groups: { title: string; items: string[] }[]; back: SessionBack;
+    /** New cards from the session (Trail, Labs): each note's card id on `work.cards`, group by group; only with the lab on. */
+    cards?: string[][];
+    /** The selected cards as slides ("Send to", PickedBar.tsx): Canvas makes a frame of each. A Canvas that does not know it puts them on the board as notes. */
+    slides?: true;
+  };
 }
 
 /**
  * "Put on a board": one group per lane, named for it, with a note per card; most votes first when the votes show, else in
  * the order they were written. `board` must already be veiled when the votes are hidden (Session's board is), so no count
  * reaches this function then. Lanes past the board's limits keep their first cards, and the line under the title says so.
+ * Given `cardId` (Trail's lab on, cardsLink.ts), the opaque id of each note's card goes beside the groups, so the board can
+ * later tell which cards of the session it already has.
  */
-export function toCanvas(s: SessionBack, board: Board, veiled: boolean, id: string, at: number): ToCanvas {
+export function toCanvas(s: SessionBack, board: Board, veiled: boolean, id: string, at: number, cardId?: (entry: string) => string): ToCanvas {
   let room: number = SEND_LIMITS.total, cut_ = false;
+  const ids: string[][] = [];
   const groups = board.lanes.map(({ lane, cards }) => {
     const sorted = [...cards].sort(veiled ? byWritten : byVotes);
     const keep = Math.max(0, Math.min(SEND_LIMITS.groupItems, room));
     if (sorted.length > keep) cut_ = true;
     const shown = sorted.slice(0, keep);
     room -= shown.length;
+    if (cardId) ids.push(shown.map((c) => cardId(c.id)));
     return { title: lane.title, items: shown.map((c) => noteText(c, veiled)) };
   });
   const tally = veiled ? tallyOf({ cards: board.cards, votes: 0 }) : tallyOf(board);
   const about = [KIND_LABEL[s.kind], tally || "No cards", veiled ? "Votes hidden" : "", cut_ ? `The first ${SEND_LIMITS.groupItems} cards of each lane` : ""].filter(Boolean).join(" · ");
-  return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", about, groups, back: s } };
+  return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", about, groups, back: s, ...(cardId ? { cards: ids } : {}) } };
+}
+
+/** The selected cards for a board, or for slides there: their lanes alone, in the order they are on the board. */
+export function pickedToCanvas(s: SessionBack, board: Board, ids: ReadonlySet<string>, veiled: boolean, id: string, at: number, slides = false, cardId?: (entry: string) => string): ToCanvas {
+  const lanes = board.lanes.map((l) => ({ ...l, cards: l.cards.filter((c) => ids.has(c.id)) })).filter((l) => l.cards.length > 0);
+  const cards = lanes.reduce((n, l) => n + l.cards.length, 0), votes = lanes.reduce((n, l) => n + l.cards.reduce((m, c) => m + c.votes, 0), 0);
+  const { handoff } = toCanvas(s, { lanes, cards, votes }, veiled, id, at, slides ? undefined : cardId);
+  return { handoff: { ...handoff, ...(slides ? { slides: true as const } : {}) } };
 }
 
 /** The lanes whose cards say most about what to build, first: what was decided, to build or to change. */
-const LEAD: Record<Kind, readonly string[]> = {
+export const LEAD: Record<Kind, readonly string[]> = {
   brainstorm: ["decided", "shortlist", "ideas"],
   build: ["todo", "doing", "done"],
   review: ["change", "question", "good"],
@@ -162,6 +180,18 @@ export function readSessionArrival(params: unknown, now: number): Read<SessionAr
   return { ok: true, value: { id: h.id, from, title, kind: isKind(h.kind) ? h.kind : "brainstorm", cards, ...(back ? { back } : {}) } };
 }
 
+// ------------------------------------------------------------------ a session to begin (the launcher's "New" rows)
+
+/** What the form of a new session is filled with. Nothing is started by it. */
+export interface Begin { title: string; kind?: Kind }
+/** `begin: { title?, kind? }` from view params: a title on one line, cut to its length, and one of the four kinds. Null when it holds neither. */
+export function readBegin(params: unknown): Begin | null {
+  const b = rec(rec(params)?.begin);
+  if (!b) return null;
+  const title = typeof b.title === "string" ? line(b.title).slice(0, LIMITS.title).trimEnd() : "";
+  return title || isKind(b.kind) ? { title, ...(isKind(b.kind) ? { kind: b.kind } : {}) } : null;
+}
+
 /** The ids of hand-offs already offered, as stored: well-formed ids only, the newest last, at most HANDOFF_SEEN_MAX. */
 export function readSeen(stored: unknown): string[] {
   return Array.isArray(stored) ? stored.filter((s): s is string => typeof s === "string" && ID.test(s)).slice(-HANDOFF_SEEN_MAX) : [];
@@ -172,29 +202,36 @@ export const addSeen = (seen: readonly string[], id: string): string[] => [...se
 
 export interface SendHost {
   request(method: string, path: string): Promise<unknown>;
-  openView(o: { app: string; view: string; params: unknown }): void;
+  openView(o: { app: string; view: string; slot?: string; params: unknown }): void;
 }
 export type Sent = { ok: true } | { ok: false; message: string };
+/** Where Creative can send: the apps it also takes work from; Board, which only takes a link (addToTask.ts); and Notes, whose
+ *  "Save to Notes" sheet takes the recap (recapNote.ts). */
+export type SendApp = AppKey | "board" | "notes";
+const SEND_ID: Record<SendApp, string> = { ...APP_ID, board: "dev.mini.teamboard", notes: "dev.mini.notes" };
+const SEND_NAME: Record<SendApp, string> = { ...APP_NAME, board: "Board", notes: "Notes" };
+/** The view each opens in, where it is not the app's own `main`. */
+const SEND_VIEW: Partial<Record<SendApp, { view: string; slot: string }>> = { notes: { view: "capture", slot: "pane" } };
 export const APPS_PATH = "/api/v1/apps?context=current";
-export const notInstalled = (to: AppKey) => `${APP_NAME[to]} is not installed here. Install it from the Library, then try again.`;
-export const turnedOff = (to: AppKey) => `${APP_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
+export const notInstalled = (to: SendApp) => `${SEND_NAME[to]} is not installed here. Install it from the Library, then try again.`;
+export const turnedOff = (to: SendApp) => `${SEND_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
 
 /**
  * Open `to` with these params. The shell does not say whether an open worked (a refused one shows the shell's own notice), so
  * the installed apps are asked first, as Schedule's "Join in Mini" does, and a missing or switched-off app is said in plain
  * words. When the list cannot be read the view is opened anyway.
  */
-export async function sendTo(to: AppKey, params: unknown, host: SendHost): Promise<Sent> {
+export async function sendTo(to: SendApp, params: unknown, host: SendHost): Promise<Sent> {
   try {
     const apps = await host.request("GET", APPS_PATH).catch(() => null);
     if (Array.isArray(apps)) {
-      const app = apps.find((a) => rec(a)?.id === APP_ID[to]) as { enabled?: unknown } | undefined;
+      const app = apps.find((a) => rec(a)?.id === SEND_ID[to]) as { enabled?: unknown } | undefined;
       if (!app) return { ok: false, message: notInstalled(to) };
       if (app.enabled === false) return { ok: false, message: turnedOff(to) };
     }
-    host.openView({ app: APP_ID[to], view: "main", params });
+    host.openView({ app: SEND_ID[to], ...(SEND_VIEW[to] ?? { view: "main" }), params });
     return { ok: true };
   } catch (e) {
-    return { ok: false, message: `${APP_NAME[to]} could not be opened: ${e instanceof Error ? e.message : String(e)}` };
+    return { ok: false, message: `${SEND_NAME[to]} could not be opened: ${e instanceof Error ? e.message : String(e)}` };
   }
 }

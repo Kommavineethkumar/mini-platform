@@ -6,7 +6,9 @@
 // A kind whose job is to change prices or pay (coupon finders, cashback, crypto wallets) is matched to nothing on purpose, and the
 // panel says so. Pure: the live half is src/extHole.ts and the piece and its panel are ui/ExtHole.tsx.
 
+
 /** Which store a listing is on. */
+import { shiftModChord } from "./keyNames";
 export type Store = "chrome" | "firefox";
 
 /** A store listing address, read from the address alone. */
@@ -32,21 +34,21 @@ export interface Listing {
 
 /** A Browser Labs switch an offer depends on: the manifest key, the lab's id in Settings › Labs and its name. */
 export interface LabRef {
-  key: "labsXray" | "labsDownloads" | "labsLookAgain" | "labsGathered" | "labsRewrite" | "labsLens";
-  id: "xray" | "downloads" | "lookagain" | "gathered" | "rewrite" | "lens";
+  key: "labsXray" | "labsDownloads" | "labsGathered" | "labsRewrite";
+  id: "xray" | "downloads" | "gathered" | "rewrite";
   name: string;
 }
 
 /**
  * What "Use this" does. Each one only opens or shows something in Mini; none runs anything, sends anything or turns a switch on.
- * `reader` and `menu` point at what is already in the Browser; `bookmarks` opens the Bookmarks page in a new tab; `vault` opens the
+ * `reader` and `menu` point at what is already in the Browser; `readlater` opens the Read later page in a new tab; `vault` opens the
  * Vault app; `recipe` opens a recipe in Recipes (shown, not run); `appearance` opens Settings › Appearance; `lab` opens the lab's
  * own place when it is on, and Settings › Labs when it is off.
  */
 export type Target =
   | { kind: "reader" }
   | { kind: "menu"; label: string }
-  | { kind: "bookmarks" }
+  | { kind: "readlater" }
   | { kind: "vault" }
   | { kind: "recipe"; id: string }
   | { kind: "appearance" }
@@ -80,10 +82,8 @@ export interface Kind {
 const LAB = {
   xray: { key: "labsXray", id: "xray", name: "X-ray" },
   downloads: { key: "labsDownloads", id: "downloads", name: "Downloads land" },
-  lookagain: { key: "labsLookAgain", id: "lookagain", name: "Look again" },
   gathered: { key: "labsGathered", id: "gathered", name: "Gathered highlights" },
   rewrite: { key: "labsRewrite", id: "rewrite", name: "The web, rewritten for you" },
-  lens: { key: "labsLens", id: "lens", name: "Engine as a lens" },
 } as const satisfies Record<string, LabRef>;
 
 const NO_PAY = "Mini won't fill this hole: nothing in Mini changes prices, tries codes at checkout or pays for you, and no recipe will.";
@@ -118,20 +118,20 @@ export const KINDS: readonly Kind[] = [
     id: "tabs", label: "Tab manager",
     does: "groups, saves or puts to sleep the tabs you have open",
     words: ["tab manager", "tab", "tabs", "onetab", "one tab", "tab suspender", "the great suspender", "suspend tabs", "session buddy", "session manager", "toby", "workona", "tab wrangler", "tab groups"],
-    offers: [{ via: "builtin", name: "Snooze", how: "The Browser puts tabs you are not using to sleep on its own, and Snooze this tab in More puts one away until tonight, tomorrow or next week.", target: { kind: "menu", label: "Snooze this tab is in More." } }],
+    offers: [{ via: "builtin", name: "Snooze", how: "The Browser puts tabs you are not using to sleep on its own, and Snooze this tab in More puts one away until any time you pick, once or again and again.", target: { kind: "menu", label: "Snooze this tab is in More." } }],
   },
   {
     id: "reader", label: "Reader view",
     does: "shows an article without the clutter around it",
     words: ["reader view", "reader mode", "reading mode", "mercury reader", "just read", "readability", "distraction-free", "distraction free", "clutter-free", "declutter"],
-    offers: [{ via: "builtin", name: "Reader", how: "Reader mode is built in: press the Reader button on an article, and Reader settings sets the font, size and theme.", target: { kind: "reader" } }],
+    offers: [{ via: "builtin", name: "Reader", how: "Reader mode is built in: press the Reader button on an article, and Reader appearance sets the font, size and theme.", target: { kind: "reader" } }],
   },
   {
     id: "dark", label: "Dark mode",
     does: "paints web pages in dark colours",
     words: ["dark mode", "dark reader", "dark theme", "night mode", "night eye", "midnight lizard", "turn off the lights"],
     offers: [
-      { via: "builtin", name: "Reader", how: "Reader settings has a dark theme for articles. Mini does not repaint every site in dark colours.", target: { kind: "reader" } },
+      { via: "builtin", name: "Reader", how: "Reader appearance has a dark theme for articles. Mini does not repaint every site in dark colours.", target: { kind: "reader" } },
       { via: "builtin", name: "Appearance", how: "Settings › Appearance makes Mini itself dark.", target: { kind: "appearance" } },
     ],
   },
@@ -146,7 +146,7 @@ export const KINDS: readonly Kind[] = [
     does: "saves pages to read later",
     words: ["read later", "read it later", "reading list", "pocket", "raindrop", "instapaper", "bookmark manager", "bookmarks"],
     offers: [
-      { via: "builtin", name: "Bookmarks", how: "Bookmark a page with ⌘D into a folder of its own; Bookmarks lists them.", target: { kind: "bookmarks" } },
+      { via: "builtin", name: "Read later", get how() { return `${shiftModChord("B")} puts a page on your Read later list with its words, so its tab can close and you can read it offline. Read later is in More.`; }, target: { kind: "readlater" } },
       { via: "recipe", name: "Read later digest", how: "A recipe that groups your bookmarks by topic in one note, to read when you have time.", target: { kind: "recipe", id: "read-later-digest" } },
     ],
   },
@@ -167,7 +167,8 @@ export const KINDS: readonly Kind[] = [
     does: "tells you when a web page changes",
     words: ["page monitor", "website monitor", "change detection", "page changes", "website changes", "distill", "visualping", "monitor changes", "watch a page"],
     offers: [
-      { via: "lab", name: "Look again", how: "Look again keeps the text of pages you visit on this device and shows what changed since you last looked.", target: { kind: "lab", lab: LAB.lookagain } },
+      { via: "builtin", name: "Watch this page", how: "Mini looks at the page for you, also with the Browser closed, and tells you when it says what you wait for or anything new.", target: { kind: "menu", label: "Watch this page is in More." } },
+      { via: "builtin", name: "Watched pages", how: "Mini checks a page by itself and tells you, or shows what changed since your last visit.", target: { kind: "menu", label: "Watched pages" } },
       { via: "recipe", name: "Watch a web page", how: "A recipe that compares a page's text on a schedule while the Browser is open.", target: { kind: "recipe", id: "watch-page" } },
     ],
   },
@@ -184,7 +185,7 @@ export const KINDS: readonly Kind[] = [
     id: "useragent", label: "Browser switcher",
     does: "makes sites see another browser, or opens them in one",
     words: ["user-agent", "user agent", "useragent", "ie tab", "internet explorer", "open in chrome", "open in firefox", "browser switcher"],
-    offers: [{ via: "lab", name: "Engine as a lens", how: "A ring on the address says which engine draws the tab; turn it to reopen the tab in another engine and remember it for the site.", target: { kind: "lab", lab: LAB.lens } }],
+    offers: [{ via: "builtin", name: "How Mini browses", how: "How Mini browses, in More, says which engine this tab uses, reopens it in another one this computer has, and can keep one for a site.", target: { kind: "menu", label: "How Mini browses is in More." } }],
   },
   {
     id: "translator", label: "Translator",

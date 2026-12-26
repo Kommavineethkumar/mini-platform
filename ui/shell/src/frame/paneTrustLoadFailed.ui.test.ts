@@ -21,7 +21,7 @@ const APP = "dev.mini.notes";
 const DAY = 86_400_000;
 const ACTIONS = [{ id: "notes.create.v1", title: "Create note", sideEffect: "local" }, { id: "notes.delete.v1", title: "Delete note", sideEffect: "destructive" }];
 const manifest = { id: APP, name: "Notes", version: "1.0.0", views: [], actions: ACTIONS, capabilities: [] };
-const EMPTY_WORDS = "No lasting yeses reach Notes";
+const EMPTY_WORDS = "Nothing yet for Notes";
 
 let root: HTMLElement;
 let savedApps: typeof apps.value;
@@ -90,7 +90,7 @@ describe("Trust ledger for Notes when its read of the rules fails", () => {
     expect(sheet().textContent).not.toContain(EMPTY_WORDS);
     expect(sheet().textContent).not.toContain("couldn't read");
     expect(sheet().querySelector(".tl-mode")).toBeNull();
-    expect(sheet().querySelector('input[aria-label="Search the ledger"]')).toBeNull();
+    expect(sheet().querySelector('input[aria-label="Search permissions"]')).toBeNull();
     expect(rows()).toHaveLength(0);
     expect(said()).toBe("");
     expect(revoke).not.toHaveBeenCalled();
@@ -153,7 +153,7 @@ describe("Trust ledger for Notes when its read of the rules fails", () => {
     expect(c.textContent).toContain(LOAD_FAILED_TITLE);
     expect(c.textContent).toContain("The host could not read the ledger.");
     expect(document.activeElement).toBe(retry());
-    expect(summaryLine()).toBe("Until the ledger loads, only the 1 yes from your rules is shown.");
+    expect(summaryLine()).toBe("Until the list loads, only the 1 permission from your rules is shown.");
     expect(sheet().textContent).not.toContain(EMPTY_WORDS);
   });
 
@@ -171,7 +171,7 @@ describe("Trust ledger for Notes when its read of the rules fails", () => {
     expect(document.body.querySelectorAll('[role="alert"]')).toHaveLength(1);
     expect(rows()).toHaveLength(1);
     expect(rows()[0].querySelector(".tl-strike")).not.toBeNull();
-    expect(summaryLine()).toBe(`Until the ledger loads again, the 1 yes is shown as Mini last read it at ${clock(before)}. A change since then may not show yet.`);
+    expect(summaryLine()).toBe(`Until the list loads again, the 1 permission is shown as Mini last read it at ${clock(before)}. A change since then may not show yet.`);
     ruleAnswers.push(async () => [rule(), rule({ id: "r2", actionPattern: "notes.create.v1" })]);
     await pressRetry();
     expect(card()).toBeNull();
@@ -191,7 +191,7 @@ describe("Trust ledger for Notes when its read of the rules fails", () => {
     expect(card()).not.toBeNull();
     expect(sheet().textContent).not.toContain(EMPTY_WORDS);
     expect(sheet().querySelector(".tl-mode")).toBeNull();
-    expect(summaryLine()).toMatch(/^Until the ledger loads again, it is shown as Mini last read it at .+, when it held no lasting yes\. A change since then may not show yet\.$/);
+    expect(summaryLine()).toMatch(/^Until the list loads again, it is shown as Mini last read it at .+, when it held no permission\. A change since then may not show yet\.$/);
   });
 
   it("says nothing when a later read of the rules fails but the host serves the ledger, whose lines are up to date", async () => {
@@ -202,6 +202,6 @@ describe("Trust ledger for Notes when its read of the rules fails", () => {
     expect(rules).toHaveBeenCalledTimes(2);
     expect(card()).toBeNull();
     expect(rows()).toHaveLength(2);
-    expect(summaryLine()).not.toContain("Until the ledger loads");
+    expect(summaryLine()).not.toContain("Until the list loads");
   });
 });

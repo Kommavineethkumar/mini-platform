@@ -194,6 +194,54 @@ it.each(["different", "same"] as const)("keeps the private handoff draft separat
   expect(complete).not.toHaveBeenCalled();
 });
 
+it.each([
+  { state: "completed", same: false },
+  { state: "unconfirmed", same: false },
+  { state: "completed", same: true },
+] as const)("keeps only distinct private wording beside a $state saved handoff (same wording: $same)", async ({ state, same }) => {
+  const saved = { successorId: "saved-other", preparedAt: 1, startedAt: 2, instruction: "Separately saved wording", state,
+    ...(state === "completed" ? { finishedAt: 3, output: "Confirmed saved output" } : {}) };
+  const continuation = "/orgs/org/handoffs/accepted/continuation";
+  let reads = 0;
+  const request = vi.fn(async (account: string, method: string, path: string, _body?: unknown) => {
+    if (account !== context.account) throw new Error("Wrong fixture account");
+    if (method === "GET" && path === continuation) return ++reads === 1 ? receipt : { ...receipt, preparation: saved };
+    if (method === "POST" && path === `${continuation}/prepare`) throw new Error("Fixture preparation response not confirmed");
+    throw new Error("Unexpected fixture operation");
+  });
+  let contextChanged: (() => void) | undefined;
+  const complete = vi.fn();
+  const mini = { context: { ...context }, on: (_name: string, listener: () => void) => {
+    contextChanged = listener;
+    return () => {};
+  }, portal: { request }, model: { complete } };
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+  await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
+  const input = await vi.waitFor(() => need(root.querySelector("textarea"), "local handoff instruction"));
+  const local = same ? saved.instruction : "  Keep this exact private wording.\nAnd the second line.  ";
+  await act(() => { input.value = local; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => need(button("Prepare next step"), "deliberate Prepare").click());
+  expect(root.textContent).toContain("Portal did not confirm");
+  await act(async () => need(button("Check Portal"), "read-only Check Portal").click());
+  await vi.waitFor(() => expect(root.textContent).toContain(state === "completed" ? "Confirmed saved output" : "Portal has one start receipt"));
+  expect(root.textContent).toContain(saved.instruction);
+  const copy = () => root.querySelector<HTMLTextAreaElement>('[aria-label="Your instruction (different from the saved step)"]');
+  if (same) expect(copy()).toBeNull();
+  else {
+    expect(copy()?.value).toBe(local);
+    expect(copy()?.readOnly).toBe(true);
+  }
+  expect(button("Prepare next step")).toBeUndefined();
+  expect(button("Start text-only step")).toBeUndefined();
+  expect(button("Discard preparation")).toBeUndefined();
+  await act(() => { mini.context.project = "another"; contextChanged?.(); });
+  expect(root.querySelector("textarea")).toBeNull();
+  expect(request.mock.calls.map(([_account, method, path]) => [method, path])).toEqual([
+    ["GET", continuation], ["POST", `${continuation}/prepare`], ["GET", continuation],
+  ]);
+  expect(complete).not.toHaveBeenCalled();
+});
+
 const preparation = { successorId: "successor", preparedAt: 1, instruction: "Draft one short paragraph.", state: "prepared" as const };
 
 it("does not repeat an unconfirmed handoff preparation before the recovery controls paint", async () => {

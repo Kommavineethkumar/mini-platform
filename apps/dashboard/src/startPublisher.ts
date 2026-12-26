@@ -5,7 +5,8 @@
 // writes a small note; it never changes the layout, and what it writes is what is already on screen. The worker hands each card back
 // only while it is at most `START_MAX_AGE_MS` (three hours) old, and builds Recent activity itself, so that card is never from here.
 import { effect } from "@preact/signals";
-import { activityWidget } from "./core/activityWidget";
+import { activityData } from "./core/activityWidget";
+import type { Recent } from "./core/recent";
 import { noteOf, START_KEY, type DrawnWidget, type StartNote } from "./core/startWidgets";
 import type { Instance, WidgetData } from "./core/types";
 import type { Kv, Store, WState } from "./store";
@@ -20,7 +21,7 @@ export interface StartOptions {
 }
 
 /** The part of the Store the note is made from. */
-export type StartSource = Pick<Store, "doc" | "docWorkspace" | "state" | "decl" | "titleOf" | "takenText">;
+export type StartSource = Pick<Store, "doc" | "docWorkspace" | "state" | "decl" | "titleOf" | "takenText"> & Partial<Pick<Store, "dayParts" | "projectTiles">>;
 
 /** The widgets that can be handed to another app's page as `WidgetData`: an app's, a custom one, and the built-in Recent activity. */
 const handable = (inst: Instance): boolean => inst.ref.t === "app" || inst.ref.t === "custom" || (inst.ref.t === "builtin" && inst.ref.id === "activity");
@@ -39,8 +40,8 @@ export function drawnOf(store: StartSource, inst: Instance, st: WState, now: num
   if (decl?.privacy === "secret") return null; // never copied out of the Dashboard
   const at = st.at ?? now;
   const style = inst.style;
-  // Recent activity keeps the rows the Dashboard has; they are shaped here the way the worker shapes them (their summaries are private).
-  const data = inst.ref.t === "builtin" ? activityWidget(st.data, 5, at) : (st.data as WidgetData);
+  // Recent activity is shaped the way the worker shapes it, from the log alone: the names on the Dashboard's own tile stay here.
+  const data = inst.ref.t === "builtin" ? activityData((st.data as Recent).log, 5, at) : (st.data as WidgetData);
   const privacy = inst.ref.t === "builtin" ? "private" : decl?.privacy;
   return { id: inst.id, title: inst.title ?? data.title ?? store.titleOf(inst), data, privacy, ...(style ? { style } : {}), at };
 }
@@ -63,10 +64,12 @@ export function watchStart(store: StartSource, kv: Pick<Kv, "set">, o: StartOpti
     const at = now();
     const drawn: DrawnWidget[] = [];
     let loading = false;
+    const aside = store.dayParts?.aside.value, kept = store.projectTiles?.record.value;
     for (const inst of doc.items) {
-      if (!handable(inst)) continue;
+      if (!handable(inst) || aside?.has(inst.id)) continue; // kept for another part of the day (Labs): not drawn
+      if (kept && Object.hasOwn(kept, inst.id)) continue; // kept for a project: other apps and the Agent read this note, in the project or not
       const st = store.state(inst.id).value;
-      if (st.status === "loading" && st.data === undefined) loading = true;
+      if (st.status === "loading" && st.data === undefined && !st.late) loading = true;
       const one = drawnOf(store, inst, st, at);
       if (one) drawn.push(one);
     }

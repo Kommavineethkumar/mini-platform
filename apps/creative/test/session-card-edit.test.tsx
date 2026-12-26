@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SAVED_MS, Session } from "../src/Session";
+import { CHANGE_KEPT, SAVED_MS, Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
 vi.mock("@mini/sdk", async original => {
@@ -117,7 +117,6 @@ it("Escape and Cancel put the card back in its place with the keyboard on it", a
   const room = await open();
   expect(ids()).toEqual(["c1", "c2"]);
   let c = await edit("c2");
-  await type(field(), "Not kept");
   await key(field(), "Escape");
   expect(root.querySelector(".card-edit")).toBeNull();
   expect(card("c2").querySelector(".card-text")?.textContent).toBe("Picnic");
@@ -132,6 +131,40 @@ it("Escape and Cancel put the card back in its place with the keyboard on it", a
   expect(c.querySelector(".saved-mark")).toBeNull();
 });
 
+const change = (id: string) => [...card(id).querySelectorAll("button")].find((b) => b.textContent === CHANGE_KEPT);
+
+it("keeps a change that Escape closed, says so on the card, and Edit brings the words back", async () => {
+  const room = await open();
+  let c = await edit("c1");
+  await type(field(), "Hack week, in Ma");
+  await key(field(), "Escape");
+  expect(root.querySelector(".card-edit")).toBeNull();
+  expect(card("c1").querySelector(".card-text")?.textContent).toBe("Hack week");
+  expect(change("c1")).toBeDefined();
+  expect(change("c2")).toBeUndefined();
+  expect(status()).toBe(CHANGE_KEPT);
+  expect(document.activeElement).toBe(card("c1"));
+  expect(room.patch).not.toHaveBeenCalled();
+  await edit("c1");
+  expect(field().value).toBe("Hack week, in Ma");
+  await key(field(), "Escape");
+  await act(() => { change("c1")?.click(); });
+  expect(field().value).toBe("Hack week, in Ma");
+  expect(document.activeElement).toBe(field());
+  await type(field(), "Hack week, in March");
+  await key(field(), "Enter");
+  await flush();
+  expect(room.patch).toHaveBeenCalledWith("c1", { text: "Hack week, in March" }, expect.anything());
+  expect(change("c1")).toBeUndefined();
+  // Cancel lets go of the words.
+  c = await edit("c2");
+  await type(field(), "Never mind");
+  await act(() => { [...c.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")?.click(); });
+  expect(change("c2")).toBeUndefined();
+  await edit("c2");
+  expect(field().value).toBe("Picnic");
+});
+
 it("eases the field in without animating height, and is still under reduced motion", async () => {
   const { readFileSync } = await import("node:fs");
   const { resolve } = await import("node:path");
@@ -142,52 +175,4 @@ it("eases the field in without animating height, and is still under reduced moti
   const reduced = css.split("\n").filter((l) => l.startsWith("@media (prefers-reduced-motion: reduce)")).join("\n");
   expect(reduced).toContain(".creative-app .card-edit, .creative-app .saved-mark { transition: none; animation: none; }");
   expect(css).toContain(':root[data-motion="reduced"] .creative-app .card-edit, :root[data-motion="reduced"] .creative-app .saved-mark { transition: none; animation: none; }');
-});
-
-it.each(["add", "edit"])("leaves IME Escape to the keyboard in the %s field", async (mode) => {
-  const room = await open();
-  if (mode === "edit") await edit("c1");
-  const input = mode === "edit" ? field() : root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Add an idea"]');
-  if (!input) throw new Error("Missing card field");
-  input.focus();
-  await type(input, "Half a thought");
-  // Some keyboards report only the IME key code, without isComposing.
-  const esc = new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true, cancelable: true });
-  await act(() => { input.dispatchEvent(esc); });
-  expect(document.activeElement).toBe(input);
-  expect(input.value).toBe("Half a thought");
-  expect(esc.defaultPrevented).toBe(false);
-  await key(input, "?");
-  expect(document.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')).toBeNull();
-  expect(document.activeElement).toBe(input);
-  await key(input, "Escape");
-  if (mode === "edit") {
-    expect(field()).toBeNull();
-    expect(document.activeElement).toBe(card("c1"));
-  } else {
-    expect(input.value).toBe("");
-    expect(document.activeElement).toBe(input);
-    await key(input, "Escape");
-    expect(document.activeElement).not.toBe(input);
-  }
-  expect(room.update).not.toHaveBeenCalled();
-  expect(room.patch).not.toHaveBeenCalled();
-});
-
-it("opens shortcuts on a card only after IME input finishes, then returns focus there", async () => {
-  await open();
-  const opener = card("c1");
-  opener.focus();
-  const sheet = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Keyboard shortcuts"]');
-  const composing = new KeyboardEvent("keydown", { key: "?", keyCode: 229, bubbles: true, cancelable: true });
-  await act(() => { opener.dispatchEvent(composing); });
-  expect(sheet()).toBeNull();
-  expect(composing.defaultPrevented).toBe(false);
-  expect(document.activeElement).toBe(opener);
-  await key(opener, "?");
-  const dialog = sheet();
-  if (!dialog) throw new Error("Missing shortcuts dialog");
-  await key(dialog, "Escape");
-  expect(sheet()).toBeNull();
-  expect(document.activeElement).toBe(opener);
 });

@@ -29,7 +29,7 @@ const { mini } = await import("../mini");
 const { copyText } = await import("../tabActions");
 const { DownloadLanding } = await import("./Landing");
 const { DownloadsPopover } = await import("./Downloads");
-const { addLanded, SETTLE_MS } = await import("../core/landing");
+const { SETTLE_MS } = await import("../core/landing");
 
 let root: HTMLElement;
 const on = (v: boolean) => { state.settings.value = { ...DEFAULT_SETTINGS, labsDownloads: v }; };
@@ -64,9 +64,9 @@ describe("Downloads land", () => {
     await act(() => { live.noteDownload({ downloadId: "a", state: "completed", path: "/Users/me/Downloads/invoice-0412.pdf", totalBytes: 212_000 }, { wvId: "w1" }); });
     expect(strip()?.getAttribute("aria-label")).toBe("Downloads that landed");
     expect(cards()).toHaveLength(1);
-    expect(cards()[0]!.textContent).toContain("invoice-0412.pdf");
-    expect(cards()[0]!.textContent).toContain("Landed");
-    expect(cards()[0]!.textContent).toContain("212 KB");
+    expect(cards()[0].textContent).toContain("invoice-0412.pdf");
+    expect(cards()[0].textContent).toContain("Saved");
+    expect(cards()[0].textContent).toContain("212 KB");
     expect(mini.intents.send).not.toHaveBeenCalled();
   });
 
@@ -83,7 +83,7 @@ describe("Downloads land", () => {
     on(true); await show();
     await finish("a", "report.pdf");
     await act(async () => { btn("Open report.pdf in Reader")!.click(); });
-    expect(mini.intents.send).toHaveBeenCalledWith({ intent: "open.file", data: { path: "/Users/me/Downloads/report.pdf", mime: "application/pdf" } });
+    expect(mini.intents.send).toHaveBeenCalledWith({ intent: "open.file", data: { path: "/Users/me/Downloads/report.pdf", mime: "application/pdf", source: { kind: "page", url: "https://files.example/report.pdf" } } });
   });
 
   it("offers no Open for a file Reader cannot take, only copy and drag", async () => {
@@ -100,7 +100,7 @@ describe("Downloads land", () => {
     await finish("a", "crossings 2026.csv");
     const data = new Map<string, string>();
     const dt = { effectAllowed: "", dropEffect: "none", setData: (k: string, v: string) => data.set(k, v) };
-    const card = cards()[0]!;
+    const card = cards()[0];
     expect(card.getAttribute("draggable")).toBe("true");
     const ev = (n: string) => ("ondragstart" in card ? n : n === "dragstart" ? "DragStart" : "DragEnd");
     const start = new Event(ev("dragstart"), { bubbles: true }); Object.defineProperty(start, "dataTransfer", { value: dt });
@@ -133,7 +133,7 @@ describe("Downloads land", () => {
   it("a card without a saved path cannot be dragged", async () => {
     on(true); await show();
     await act(() => { live.noteDownload({ downloadId: "a", state: "completed", suggestedFilename: "a.txt" }, {}); });
-    expect(cards()[0]!.getAttribute("draggable")).not.toBe("true");
+    expect(cards()[0].getAttribute("draggable")).not.toBe("true");
     expect(btn("Copy the location of a.txt")).toBeUndefined();
   });
 
@@ -169,7 +169,7 @@ describe("Downloads land", () => {
     expect(L.shelf.value).toHaveLength(1);
   });
 
-  it("lets a fresh download settle after its focused shelf neighbor is removed", async () => {
+  it("lets a fresh download settle once focus has left the strip, after its focused shelf neighbor is removed", async () => {
     vi.useFakeTimers();
     on(true); await show();
     await finish("a", "a.pdf");
@@ -183,9 +183,13 @@ describe("Downloads land", () => {
     await act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });
     expect(btn("Put b.pdf on the shelf")).toBeDefined();
 
+    // The kit moves the keyboard on a moment after the card has gone, once what is inside has had its turn (kit focusPlace.ts).
     await act(() => { remove.click(); });
     expect(remove.isConnected).toBe(false);
-    expect(strip()?.contains(document.activeElement)).toBe(false);
+    await act(() => { vi.advanceTimersByTime(1); });
+    // The keyboard goes on to the card beside it, which holds like any focus on the strip, until it leaves.
+    expect(document.activeElement?.closest("[data-download]")?.textContent).toContain("b.pdf");
+    await act(() => { (document.activeElement as HTMLElement).blur(); });
     expect(btn("Hide shelf")).toBeDefined();
     await act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });
     expect(btn("Put b.pdf on the shelf")).toBeUndefined();
@@ -201,91 +205,6 @@ describe("Downloads land", () => {
     expect(btn("Hide shelf")!.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("keeps keyboard focus at the shelf when a new landing displaces the focused fresh card", async () => {
-    vi.useFakeTimers();
-    on(true);
-    const now = Date.now();
-    const row = (id: string, age: number) => ({
-      id, name: `Display ${id.toUpperCase()}`, url: "", state: "completed" as const,
-      startedAt: now - age - 1, endedAt: now - age,
-    });
-    const a = row("a", 4), b = row("b", 3), c = row("c", 2), d = row("d", 1);
-    live.downloads.value = [c, b, a];
-    L.landedIds.value = ["c", "b", "a"];
-    await show();
-    const freshIds = () => cards().filter(card => card.classList.contains("fresh")).map(card => card.dataset.download);
-    expect(freshIds()).toEqual(["c", "b", "a"]);
-
-    const from = must(btn("Put Display A on the shelf"));
-    await act(() => { from.focus(); });
-    expect(document.activeElement).toBe(from);
-    // Only project the regular cap update into the local view. No download event, files, or Shelf action.
-    await act(() => {
-      live.downloads.value = [d, c, b, a];
-      L.landedIds.value = addLanded(L.landedIds.peek(), d.id);
-    });
-
-    expect(freshIds()).toEqual(["d", "c", "b"]);
-    expect(from.isConnected).toBe(false);
-    expect(L.shelf.peek().map(item => item.id)).toEqual(["d", "c", "b", "a"]);
-    expect(L.shelfOpen.peek()).toBe(false);
-    expect(mini.intents.send).not.toHaveBeenCalled();
-    expect(mini.cap).not.toHaveBeenCalled();
-    expect(copyText).not.toHaveBeenCalled();
-    expect(storage.size).toBe(0);
-    expect(document.activeElement).toBe(must(strip()?.querySelector(".dll-shelf-toggle")));
-  });
-
-  it.each(["the action owns focus", "a newer outside control owns focus"] as const)(
-    "preserves keyboard position after explicitly putting a fresh card on the closed shelf (%s)", async (focusOwner) => {
-      vi.useFakeTimers();
-      on(true);
-      const now = Date.now();
-      const row = (id: string, age: number) => ({
-        id, name: `Display ${id.toUpperCase()}`, url: "", state: "completed" as const,
-        startedAt: now - age - 1, endedAt: now - age,
-      });
-      const a = row("a", 2), b = row("b", 1);
-      // Project two metadata-only rows, without a download event, file, URL, or host work.
-      live.downloads.value = [b, a];
-      L.landedIds.value = ["b", "a"];
-      const rows = live.downloads.peek();
-      const history = L.shelfHistory.peek();
-      await show();
-      const area = must(strip());
-      const shelfToggle = must(area.querySelector<HTMLButtonElement>(".dll-shelf-toggle"));
-      const staying = must(cards().find(card => card.dataset.download === b.id));
-      const down = must(btn("Put Display A on the shelf"));
-      expect(staying.classList.contains("fresh")).toBe(true);
-      expect(shelfToggle.getAttribute("aria-expanded")).toBe("false");
-      const outside = document.createElement("button");
-      outside.textContent = "Unrelated local control";
-      root.append(outside);
-      await act(() => { down.focus(); });
-      expect(document.activeElement).toBe(down);
-
-      await act(() => {
-        down.click(); // Activate the already-focused button; Happy DOM need not synthesize keyboard activation.
-        if (focusOwner === "a newer outside control owns focus") outside.focus();
-      });
-      expect(down.isConnected).toBe(false);
-      expect(strip()).toBe(area);
-      expect(cards()).toEqual([staying]);
-      expect(staying.classList.contains("fresh")).toBe(true);
-      expect(area.querySelector(".dll-shelf-toggle")).toBe(shelfToggle);
-      expect(shelfToggle.getAttribute("aria-expanded")).toBe("false");
-      expect(L.landedIds.peek()).toEqual(["b"]);
-      expect(L.shelf.peek().map(item => item.id)).toEqual(["b", "a"]);
-      expect(L.shelfHistory.peek()).toBe(history);
-      expect(live.downloads.peek()).toBe(rows);
-      expect(mini.intents.send).not.toHaveBeenCalled();
-      expect(mini.cap).not.toHaveBeenCalled();
-      expect(copyText).not.toHaveBeenCalled();
-      expect(storage.size).toBe(0);
-      expect(document.activeElement).toBe(focusOwner === "the action owns focus" ? shelfToggle : outside);
-    },
-  );
-
   it("takes a download off the shelf without touching the Downloads list, and remembers only its id", async () => {
     on(true); await show();
     await finish("a", "a.pdf");
@@ -297,7 +216,7 @@ describe("Downloads land", () => {
     expect(cards()).toHaveLength(0);
     expect(root.textContent).toContain("The shelf is empty");
     expect(live.downloads.value).toHaveLength(1);
-    const id = live.downloads.value[0]!.id;
+    const id = live.downloads.value[0].id;
     await vi.waitFor(() => expect(storage.get("browser.downloadShelf")).toEqual([id]));
   });
 

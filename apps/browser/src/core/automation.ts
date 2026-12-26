@@ -116,10 +116,22 @@ export function remapRef(oldIndex: RefIndex | undefined, oldRef: string, fresh: 
   const before = oldIndex.nodes.filter((n) => same(n, old));
   const after = fresh.filter((n) => same(n, old));
   if (after.length === 0) return null;
-  if (after.length === 1) return after[0]!.ref;
+  if (after.length === 1) return after[0].ref;
   if (after.length !== before.length) return null;
   const at = before.findIndex((n) => n.ref === oldRef);
-  return at >= 0 ? after[at]!.ref : null;
+  return at >= 0 ? after[at].ref : null;
+}
+
+/**
+ * The one element called `label` (its name, or a field's placeholder), of `role` when given: how a saved step finds its part again,
+ * where a ref would be stale. White space is squeezed; anything else has to match. Two of them is no answer: a guess is worse.
+ */
+export function refByLabel(nodes: readonly SnapNode[], label: string, role?: string): { ref: string } | { found: number } {
+  const tidy = (v: string | undefined) => (v ?? "").replace(/\s+/g, " ").trim();
+  const want = tidy(label);
+  const hits = nodes.filter((n) => (role ? n.role === role : isInteractive(n.role)) && !n.disabled && (tidy(n.name) || tidy(n.placeholder)) === want);
+  const [only] = hits;
+  return only && hits.length === 1 ? { ref: only.ref } : { found: hits.length };
 }
 
 // ---------------------------------------------------------------- fields the agent never fills

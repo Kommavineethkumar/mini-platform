@@ -41,6 +41,20 @@ describe("parseTextScale, parseDensity, parseTransparency", () => {
 });
 
 describe("the appearance message", () => {
+  it("marks the Classic icons on the root, for the kit's bots, and takes the mark off for Mini's own", async () => {
+    const { shell, root } = await ready();
+    shell.send({ type: "appearance", iconPack: "classic" });
+    await tick();
+    expect(root.attrs.get("data-icon-pack")).toBe("classic");
+    shell.send({ type: "appearance", iconPack: "neon" });
+    await tick();
+    expect(root.attrs.get("data-icon-pack")).toBe("classic");
+    shell.send({ type: "appearance", iconPack: null });
+    await tick();
+    expect(root.attrs.has("data-icon-pack")).toBe(false);
+    expect((await ready({ iconPack: "classic" })).root.attrs.get("data-icon-pack")).toBe("classic");
+  });
+
   it("writes the three values on the root and removes them on null", async () => {
     const { shell, root } = await ready();
     shell.send({ type: "appearance", textScale: 1.3, density: "compact", transparency: "reduced" });
@@ -86,6 +100,18 @@ describe("the appearance message", () => {
     expect(mini.theme).toBe("light");
     expect(root.props.size).toBe(0);
     expect(root.attrs.size).toBe(0);
+  });
+
+  it("a theme that changes while the page is open takes the first frame's colour scheme with it", async () => {
+    const { shell, root } = await ready();
+    const style = root.style as unknown as { colorScheme?: string };
+    shell.send({ type: "theme", theme: "light" });
+    await tick();
+    expect(style.colorScheme).toBeUndefined(); // a page without the boot script keeps its own style sheet's
+    style.colorScheme = "light";
+    shell.send({ type: "theme", theme: "dark" });
+    await tick();
+    expect(style.colorScheme).toBe("dark");
   });
 
   it("a root without style or attributes (a stubbed DOM) is left alone", async () => {

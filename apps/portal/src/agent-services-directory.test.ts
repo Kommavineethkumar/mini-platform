@@ -232,7 +232,7 @@ it("fails closed when the private receipt cannot be saved", async () => {
   expect(fx.saved.size).toBe(0);
 });
 
-it("clears a stale preview without substituting the latest revision", async () => {
+it("clears a stale preview without substituting the latest version", async () => {
   setup(() => { throw { status: 409, code: "conflict", message: "This service has a newer listing." }; });
   await show(); await draft(); await click("Send work order");
   await vi.waitFor(() => expect(root.textContent).toContain("newer listing"));
@@ -260,7 +260,7 @@ function testPortal(url: string) {
     req.on("error", reject); req.end(payload);
   });
 }
-if (portal) it("submits the selected listing from Portal and reads the immutable revision as the provider", async () => {
+if (portal) it("submits the selected listing from Portal and reads the immutable version as the provider", async () => {
   const call = testPortal(portal);
   const { MINI_P61_REQUESTER: requester, MINI_P61_PROVIDER: provider, MINI_P61_FROM: from } = process.env;
   if (!requester || !provider || !from) throw new Error("Fixture accounts and workspace are required");
@@ -363,9 +363,9 @@ it("requires reloading a stale edit instead of retrying it", async () => {
   await click("Manage services");
   await click("Edit Release review");
   await fill("Service name", "New title");
-  await click("Publish new revision");
+  await click("Publish new version");
   await vi.waitFor(() => expect(root.textContent).toContain("Check the current listings"));
-  expect(button("Publish new revision")?.disabled).toBe(true);
+  expect(button("Publish new version")?.disabled).toBe(true);
   expect(fx.request.mock.calls.filter(call => call[1] === "PUT")).toHaveLength(1);
 });
 
@@ -402,7 +402,7 @@ if (portal) it("publishes, revises and retires an offer through the rendered lea
   expect(first?.revision).toBe(1);
   await click("Edit Design review");
   await fill("Service name", "Design and usability review");
-  await click("Publish new revision");
+  await click("Publish new version");
   await vi.waitFor(() => expect(button("Retire Design and usability review")).toBeTruthy());
   expect((await offered()).find(item => item.id === first?.id)).toMatchObject({ name: "Design and usability review", revision: 2 });
   await click("Retire Design and usability review");

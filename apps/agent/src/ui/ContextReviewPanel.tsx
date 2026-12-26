@@ -33,7 +33,7 @@ const PROBLEM_LABEL: Record<ContextProblem, string> = {
   missing: "no longer available",
   denied: "access lost",
   scope_changed: "moved to another project",
-  destination_changed: "model or provider changed",
+  destination_changed: "model or AI service changed",
 };
 
 const LEFT_OUT_LABEL: Record<LeftOutReason, string> = {
@@ -43,7 +43,7 @@ const LEFT_OUT_LABEL: Record<LeftOutReason, string> = {
   missing: "no longer available",
   denied: "access lost",
   scope_changed: "moved to another project",
-  destination_changed: "model or provider changed",
+  destination_changed: "model or AI service changed",
 };
 
 function where(scope: { workspace?: string; project?: string }): string {
@@ -52,7 +52,7 @@ function where(scope: { workspace?: string; project?: string }): string {
 
 function destinationText(d: { provider?: string; model?: string; fallbackModel?: string }): string {
   const main = [d.provider, d.model].filter(Boolean).join(" · ") || "Default model";
-  return d.fallbackModel ? `${main} (falls back to ${d.fallbackModel})` : main;
+  return d.fallbackModel ? `${main} (backup model: ${d.fallbackModel})` : main;
 }
 
 type CapturePreview = { revision: string; source: string; excerpt: string };
@@ -82,7 +82,8 @@ function useCapturePreviews(review: UiState["contextReview"]) {
       const revision = await attachmentRevision(a);
       if (revision !== revisions.get(id)) return undefined;
       const excerpt = redactSecrets(a.excerpt ?? "").text;
-      const source = a.url ? captureSource(a.url) : "";
+      const address = a.url ?? (a.from?.kind === "page" ? a.from.url : undefined);
+      const source = address ? captureSource(address) : "";
       return source || excerpt ? [id, { revision, source, excerpt }] as const : undefined;
     });
     void Promise.allSettled(captures).then(rows => {
@@ -105,15 +106,17 @@ function ItemRow({ toggle, item, removed, state, capture, disabled }: {
           <Pill kind="neutral">{KIND_LABEL[item.kind]}</Pill>
           <span style={{ fontWeight: "var(--fw-medium)", overflowWrap: "anywhere", textDecoration: removed ? "line-through" : undefined }}>{item.label}</span>
           {item.redactions > 0 && <Pill kind="private">{item.redactions} secret{item.redactions === 1 ? "" : "s"} redacted</Pill>}
-          {bad && <Pill kind={state === "new" ? "warn" : "danger"}>{STATE_LABEL[state!]}</Pill>}
+          {bad && <Pill kind={state === "new" ? "warn" : "danger"}>{STATE_LABEL[state]}</Pill>}
           {removed && <Pill kind="neutral">Removed</Pill>}
         </div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
           {item.reason}{typeof item.tokens === "number" ? <> · <span title={TOKEN_NOTE}>{tokenText(item.tokens)}</span></> : ""}{item.bytes > 0 ? ` · ${sizeText(item.bytes)}` : ""} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
         </div>
-        {!bad && capture?.revision === item.revision && <details style={{ marginBlockStart: "var(--sp-1)" }}>
-          <summary>Captured page{capture.source ? `: ${capture.source}` : ""}</summary>
-          {capture.excerpt ? <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 180, overflow: "auto" }}>
+        {!bad && capture?.revision === item.revision && <details class="ag-fold" style={{ marginBlockStart: "var(--sp-1)" }}>
+          <summary>{capture.excerpt ? "Captured excerpt preview" : "Captured page address"}{capture.source ? `: ${capture.source}` : ""}</summary>
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          {/* biome-ignore lint/a11y/useSemanticElements: a pre keeps the excerpt's line breaks; the region role names it. */}
+          {capture.excerpt ? <pre role="region" aria-label={`Captured excerpt of ${item.label}`} tabIndex={0} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 180, overflow: "auto" }}>
             {capture.excerpt}
           </pre> : <p>No excerpt was attached.</p>}
         </details>}
@@ -142,10 +145,14 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
   const [sending, setSending] = useState<UiState["contextReview"]>();
   const refreshing = useRef<UiState["contextReview"]>();
   const [checking, setChecking] = useState<UiState["contextReview"]>();
+  const region = useRef<HTMLElement>(null);
   if (!r) return null;
-  const refresh = async () => {
+  const refresh = async (event: MouseEvent) => {
     if (refreshing.current === r) return;
     refreshing.current = r;
+    const from = event.currentTarget;
+    if (event.detail === 0 && from instanceof HTMLButtonElement && from.ownerDocument.hasFocus()
+      && from.ownerDocument.activeElement === from) region.current?.focus({ preventScroll: true });
     setChecking(r);
     try { await c.refreshReview(r); }
     finally {
@@ -172,7 +179,7 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
   const sum = runSummary(r);
   const { kept, stale } = sum;
   return (
-    <section id={REVIEW_REGION_ID} tabIndex={-1} role="region" aria-label="Context review: what this run will read" class="ag-context-review"
+    <section ref={region} id={REVIEW_REGION_ID} tabIndex={-1} role="region" aria-label="Context review: what this run will read" class="ag-context-review"
       style={{ border: "1px solid var(--line)", borderRadius: "var(--r-xl)", padding: "var(--sp-25) var(--sp-3)", margin: "0 0 var(--sp-2)", background: "var(--raised)" }}>
       <header style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline", flexWrap: "wrap" }}>
         <strong>{r.savedCheckFailed ? "Saved context review" : "What this run will read"}</strong>
@@ -182,7 +189,7 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
       </header>
       {r.notice && <p role="status" style={{ margin: "var(--sp-15) 0" }}>{r.notice}</p>}
       {r.recheck?.scopeChanged && <p role="status" style={{ margin: "var(--sp-15) 0" }}>This chat is now in a different project than when you reviewed it. Review it again.</p>}
-      {r.recheck?.destinationChanged && <p role="status" style={{ margin: "var(--sp-15) 0" }}>The model or provider changed since you reviewed it.</p>}
+      {r.recheck?.destinationChanged && <p role="status" style={{ margin: "var(--sp-15) 0" }}>The model or AI service changed since you reviewed it.</p>}
       <ErrorNote error={r.error} />
       {!r.savedCheckFailed && (rows.length === 0
         ? <p class="muted" style={{ margin: "var(--sp-15) 0" }}>This run reads nothing beyond your message.</p>
@@ -192,7 +199,7 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
       {!r.savedCheckFailed && sum.removed > 0 && <p class="muted" style={{ margin: "var(--sp-15) 0 0", fontSize: "var(--fs-sm)" }}>Removed items are not sent. Saved memory, notes and files are unchanged.</p>}
       {!r.savedCheckFailed && r.preview.denied.length > 0 && (
         <div style={{ marginTop: "var(--sp-15)" }}>
-          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Refused by the host, so the run cannot read them:</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Mini did not allow these, so the run cannot read them:</div>
           <ul aria-label="Refused items" style={{ margin: "var(--sp-05) 0 0", paddingLeft: 18 }}>
             {r.preview.denied.map((d) => <li key={d.id}>{KIND_LABEL[d.kind]}: {d.label} (access denied)</li>)}
           </ul>
@@ -204,8 +211,8 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
       <footer style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
         <Button size="sm" kind="primary" disabled={!!r.error || stale || launching || uncertain} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void launch()}>Launch</Button>
         {r.savedCheckFailed
-          ? <Button size="sm" disabled={checking === r} onClick={() => void refresh()}>Retry saved context check</Button>
-          : stale && <Button size="sm" disabled={checking === r || launching || uncertain} onClick={() => void refresh()}>Review again</Button>}
+          ? <Button size="sm" disabled={checking === r} onClick={event => void refresh(event)}>Retry saved context check</Button>
+          : stale && <Button size="sm" disabled={checking === r || launching || uncertain} onClick={event => void refresh(event)}>Review again</Button>}
         <Button size="sm" kind="ghost" disabled={launching} title={launching ? "Wait for Mini to confirm whether the run started." : undefined}
           onClick={() => { if (pending.current !== r) void c.discardReview(r); }}>Cancel review</Button>
       </footer>

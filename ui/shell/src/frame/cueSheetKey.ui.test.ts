@@ -26,7 +26,7 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, api: { ...m.api, saveCoreSettings: vi.fn(async () => ({})), coreSettings: vi.fn(async () => ({})) } };
 });
 
-describe("the key is the cue sheet's alone", () => {
+describe("the key is the plan's alone", () => {
   it("is ⌘⇧G (Ctrl+Shift+G), a default key, and clashes with nothing listed", () => {
     expect(DEFAULT_KEYS[CUE_GO]).toBe(CUE_SHORTCUT);
     expect(CUE_SHORTCUT).toBe("Mod+Shift+G");
@@ -44,11 +44,11 @@ describe("the key is the cue sheet's alone", () => {
     }
   });
 
-  it("the ⌘/ sheet lists it with the cue sheet's rows", () => {
+  it("the ⌘/ sheet lists it with the plan's rows", () => {
     expect(CUE_SHEET_ROWS[0]?.[1]).toEqual({ sc: CUE_SHORTCUT });
-    const palette = findShortcuts("cue", CUE_SHEET_ROWS).find(([g]) => g === "Palette")?.[1].map(([n]) => n);
-    expect(palette).toEqual(["Cue sheet: open, then next cue (in a Room)"]);
-    expect(findShortcuts("cue sheet")).toEqual([]); // without the lab's rows, nothing
+    const palette = findShortcuts("meeting plan", CUE_SHEET_ROWS).find(([g]) => g === "Palette")?.[1].map(([n]) => n);
+    expect(palette).toEqual(["Meeting plan: open, then next step (in a Room)"]);
+    expect(findShortcuts("meeting plan")).toEqual([]); // without the lab's rows, nothing
   });
 });
 
@@ -74,7 +74,7 @@ describe("in the frame", () => {
     vi.unstubAllGlobals();
   });
 
-  it("runs the cue sheet's command only while the lab is on", () => {
+  it("runs the plan's command only while the lab is on", () => {
     press();
     expect(run).not.toHaveBeenCalledWith(CUE_GO);
     act(() => { labCueSheet.value = true; });

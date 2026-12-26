@@ -27,9 +27,9 @@ function show(update: (...a: unknown[]) => Promise<void>, opts: { entries?: Row[
   const state = { entries: opts.entries ?? [], peers: [], status: "ready", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>;
   return act(() => render(<Home room={room} state={state} error={null} now={NOW} onOpen={() => {}} back={opts.back} backTo={opts.backTo} />, root));
 }
-const title = () => root.querySelector("form.new input:not([type=radio])") as HTMLInputElement;
+const title = () => root.querySelector("form.new input") as HTMLInputElement;
 const go = () => root.querySelector("form.new button[type=submit]") as HTMLButtonElement;
-const radio = (k: string) => root.querySelector(`input[type="radio"][data-kind="${k}"]`) as HTMLInputElement;
+const radio = (k: string) => root.querySelector(`[role="radio"][data-kind="${k}"]`) as HTMLButtonElement;
 const type = (v: string) => act(() => { title().value = v; title().dispatchEvent(new Event("input", { bubbles: true })); });
 const submit = () => (root.querySelector("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
@@ -49,7 +49,7 @@ it("keeps every hint in one line and shows the chosen one; the title suggests th
 
 it("fades the hint with opacity only, and not at all under either reduced-motion switch", () => {
   const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  expect(css).toContain(".creative-app .kind-pick-hint > span { grid-area: 1 / 1; opacity: 0; transition: opacity var(--dur-base) var(--ease); }");
+  expect(css).toContain(".creative-app .kind-pick-hint > span { grid-area: 1 / 1; opacity: 0; text-wrap: pretty; transition: opacity var(--dur-base) var(--ease); }");
   const media = css.split("\n").filter((l) => l.startsWith("@media (prefers-reduced-motion: reduce)")).join("\n");
   expect(media).toMatch(/\.creative-app \.kind-pick-hint > span \{ transition: none; \}/);
   expect(css).toMatch(/:root\[data-motion="reduced"\] \.creative-app \.kind-pick-hint > span \{ transition: none; \}/);

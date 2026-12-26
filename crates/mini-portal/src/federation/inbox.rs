@@ -119,13 +119,13 @@ pub fn aligned(d: &Delivery, sender: &Sender) -> MiniResult<()> {
 }
 
 /// Checks the delivery as a whole: anything wrong here refuses all of it.
-fn check(tx: &mut dyn Tx, d: &Delivery, sender: &Sender) -> MiniResult<()> {
+fn check(tx: &mut Tx<'_>, d: &Delivery, sender: &Sender) -> MiniResult<()> {
     aligned(d, sender)?;
     if d.v != VERSION {
         return Err(invalid(format!("This portal reads delivery version {VERSION}.")));
     }
     if !matches!(d.conversation.kind, ConversationKind::Mail | ConversationKind::Dm) {
-        return Err(coded(MiniError::invalid("Only mail and direct messages go between organizations."), "federation_kind", json!({})));
+        return Err(coded(MiniError::invalid("Only mail and direct messages go between organisations."), "federation_kind", json!({})));
     }
     let m = &d.message;
     if d.to.is_empty() || d.to.len() > MAX_MEMBERS || (d.conversation.kind == ConversationKind::Dm && d.to.len() != 1) {
@@ -145,14 +145,14 @@ fn check(tx: &mut dyn Tx, d: &Delivery, sender: &Sender) -> MiniResult<()> {
     }
     if let Some(org) = sender.org() {
         if tx.org_by_id(org)?.is_none() {
-            return Err(invalid("No such sending organization."));
+            return Err(invalid("No such sending organisation."));
         }
     }
     Ok(())
 }
 
 /// The delivery comes from the side the conversation started on, which alone decides who is in it.
-fn from_origin(tx: &mut dyn Tx, d: &Delivery, sender: &Sender) -> MiniResult<bool> {
+fn from_origin(tx: &mut Tx<'_>, d: &Delivery, sender: &Sender) -> MiniResult<bool> {
     let origin = &d.conversation.id;
     Ok(match (&origin.portal, sender) {
         (Peer::Remote(h), Sender::Remote(s)) => h == s,
@@ -167,7 +167,7 @@ fn refuse(out: &mut Received, to: &[Address], code: &str, message: &str) {
 
 /// Stores `d` (already localized: this portal's addresses bare) for its recipients, as handed over by `sender`, within
 /// `budget`.
-pub fn receive(tx: &mut dyn Tx, d: &Delivery, sender: &Sender, budget: &Budget, now: i64) -> MiniResult<Received> {
+pub fn receive(tx: &mut Tx<'_>, d: &Delivery, sender: &Sender, budget: &Budget, now: i64) -> MiniResult<Received> {
     check(tx, d, sender)?;
     let sending_org = sender.org().map(String::from);
     let from_origin = from_origin(tx, d, sender)?;
@@ -196,7 +196,7 @@ pub fn receive(tx: &mut dyn Tx, d: &Delivery, sender: &Sender, budget: &Budget, 
     for (org_id, to) in by_org {
         // An org of this portal by its id; another portal's by the slug it gives.
         if !org_policy(tx, &org_id)?.admits(&d.origin, sender.org().unwrap_or(&d.org)) {
-            refuse(&mut out, &to, "federation_denied", "The receiving organization does not accept mail from there.");
+            refuse(&mut out, &to, "federation_denied", "The receiving organisation does not accept mail from there.");
             continue;
         }
         budget.take(Class::FedOrg, &org_id)?;
@@ -214,7 +214,7 @@ pub fn receive(tx: &mut dyn Tx, d: &Delivery, sender: &Sender, budget: &Budget, 
 /// conversation's id before its origin uses it. Who may write into a copy is [`into_org`]'s to decide.
 #[allow(clippy::too_many_arguments)]
 fn copy_for(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     d: &Delivery,
     from_origin: bool,
     org_id: &str,
@@ -274,7 +274,7 @@ fn copy_for(
 
 #[allow(clippy::too_many_arguments)]
 fn into_org(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     d: &Delivery,
     from_origin: bool,
     org_id: &str,
@@ -364,6 +364,8 @@ fn into_org(
         reply_to,
         hops,
         at: now,
+        edited_at: None,
+        removed_at: None,
     };
     tx.message_insert(&row)?;
     tx.fed_message_insert(&conv.id, &key, &row.id, pending_parent.as_deref())?;
@@ -375,7 +377,7 @@ fn into_org(
 }
 
 /// The message `r` names, when it is in this conversation copy.
-fn local_message(tx: &mut dyn Tx, conv: &str, r: &super::wire::FedId) -> MiniResult<Option<MessageRow>> {
+fn local_message(tx: &mut Tx<'_>, conv: &str, r: &super::wire::FedId) -> MiniResult<Option<MessageRow>> {
     if r.portal == Peer::Local {
         if let Some(m) = tx.message_by_id(&r.id)?.filter(|m| m.conversation_id == conv) {
             return Ok(Some(m));

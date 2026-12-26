@@ -1,6 +1,6 @@
 // One app in the launcher: the tile that opens it, its update button, the arrange button and the pin toggle, and (while
 // arranging) the inline arrange bar. In the Pinned group the same markup is drawn as an icon tile (launcher.css).
-import { AppIcon, Chip, Icon, formatShortcut } from "@mini/kit";
+import { AppIcon, Chip, Icon, formatShortcut, shortcutTitle } from "@mini/kit";
 import { api } from "../../api/client";
 import type { LauncherApp } from "../../state/launcherModel";
 import type { ArrangeOption, ArrangeTarget } from "../../state/launcherArrange";
@@ -8,6 +8,7 @@ import { categoryIcon, togglePin, type LauncherGroupId } from "../../state/launc
 import { UpdateButton } from "../UpdateButton";
 import { ArrangeBar } from "./ArrangeBar";
 import { useIconLayers } from "./tileIcon";
+import { tiltMove, tiltRest } from "./tilt";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 /** The number key as aria-keyshortcuts writes it: Meta+1 on macOS, Control+1 elsewhere. */
@@ -49,7 +50,8 @@ export function Tile({ row, group, index, arranging, options, lift, gap, digit, 
     <>
       <div class="lc-row" data-app={app.id} data-index={index} data-lift={lift ? "" : undefined} data-gap={gap} data-arranging={arranging ? "" : undefined} data-default={isDefault ? "" : undefined}
         style={lift ? { transform: `translate(${lift.dx}px, ${lift.dy}px) scale(1.04)` } : undefined}>
-        <button type="button" class="lc-open" id={launcherOptionId(app.id)} onClick={() => onOpen(row)} onPointerDown={(e) => onDragStart(row, group, e as unknown as PointerEvent)}
+        <button type="button" class="lc-open" id={launcherOptionId(app.id)} onClick={() => onOpen(row)} onPointerDown={(e) => { tiltRest(e.currentTarget); onDragStart(row, group, e as unknown as PointerEvent); }}
+          onPointerMove={group === "pinned" ? (e) => tiltMove(e as unknown as PointerEvent) : undefined} onPointerLeave={group === "pinned" ? (e) => tiltRest(e.currentTarget) : undefined}
           aria-keyshortcuts={`${digit ? `${keyName(digit)} ` : ""}${group === "pinned" ? "Alt+Enter Alt+Shift+ArrowLeft Alt+Shift+ArrowRight" : "Alt+Enter"}`}
           title={`${name}\n${row.badges.map((b) => b.label).join(" · ")}${row.required ? "\nRequired by your organisation" : ""}`}>
           <span class="lc-ico" aria-hidden="true"><AppIcon src={api.iconUrl(app.id)} size={group === "pinned" ? 44 : 28} fallback={categoryIcon(app)} layers={iconLayers} /></span>
@@ -68,7 +70,7 @@ export function Tile({ row, group, index, arranging, options, lift, gap, digit, 
           // A row with no number key keeps the key's room, so the badges of every row line up in one column.
           : group !== "pinned" && <span class="lc-num lc-num-slot" aria-hidden="true">{formatShortcut("Mod+9")}</span>}
         <UpdateButton appId={app.id} class="lc-upd" />
-        <button type="button" class="lc-arr" aria-expanded={arranging} aria-label={`Choose where to open ${name}`} title="Open as… (Alt+Return)" onClick={() => onToggleArrange(row, group)}>
+        <button type="button" class="lc-arr" aria-expanded={arranging} aria-label={`Choose where to open ${name}`} title={shortcutTitle("Open as…", "Alt+Enter")} onClick={() => onToggleArrange(row, group)}>
           <Icon name="columns" size={15} />
         </button>
         <button type="button" class="lc-pin" aria-pressed={pinned} aria-label={pinned ? `Unpin ${name} from the sidebar` : `Pin ${name} to the sidebar`} title={pinned ? "Unpin from the sidebar" : "Pin to the sidebar"} onClick={() => togglePin(app)}>

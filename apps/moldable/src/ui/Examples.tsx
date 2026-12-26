@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, IconButton, Toggle } from "@mini/kit";
+import { Button, Empty, Icon, IconButton, Toggle, useListMotion } from "@mini/kit";
 import type { ExampleRow, ExampleStatus } from "../core/examples";
 import { listPages } from "../pages";
 import type { SurfaceProps } from "../services";
+import type { SurfaceId } from "./surfaces";
 import { useNav } from "./nav";
 import { StatusPill } from "./StatusPill";
 import { useExamples } from "./useExamples";
@@ -12,12 +13,24 @@ type Key = "status" | "name" | "ms" | "after" | "page";
 const COLUMNS: [Key, string][] = [["status", "Status"], ["name", "Name"], ["ms", "Time"], ["after", "Runs after"], ["page", "Page"]];
 const ORDER: Record<ExampleStatus, number> = { fail: 0, running: 1, idle: 2, pass: 3 };
 
-export function Examples(p: SurfaceProps) {
+export function Examples(p: SurfaceProps & { onOpenSurface?(s: SurfaceId): void }) {
   const { session, store } = p.services;
   const rows = useExamples(session);
   const [failedOnly, setFailedOnly] = useState(false);
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>();
   const [current, setCurrent] = useState<string>();
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || t?.closest("input, textarea, [contenteditable='true']")) return;
+      e.preventDefault();
+      search.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [pageOf, setPageOf] = useState<Map<string, string>>(new Map());
   const body = useRef<HTMLTableSectionElement>(null);
   useNav("examples", (r) => setCurrent(r.name));
@@ -29,11 +42,17 @@ export function Examples(p: SurfaceProps) {
   const failed = rows.filter((r) => r.status === "fail");
   const shown = useMemo(() => {
     const value = (r: ExampleRow): string | number => ({ status: ORDER[r.status], name: r.name.toLowerCase(), ms: r.ms ?? -1, after: r.after.join(", "), page: pageOf.get(r.origin ?? "") ?? "" })[sort?.key ?? "name"];
-    const list = failedOnly ? failed : rows;
+    const q = query.trim().toLowerCase();
+    const base = failedOnly ? failed : rows;
+    const list = q ? base.filter((r) => r.name.toLowerCase().includes(q) || (pageOf.get(r.origin ?? "") ?? "").toLowerCase().includes(q)) : base;
     return sort ? [...list].sort((a, b) => (value(a) < value(b) ? -sort.dir : value(a) > value(b) ? sort.dir : 0)) : list;
-  }, [rows, failedOnly, sort, pageOf]);
+  }, [rows, failedOnly, sort, pageOf, query]);
 
-  if (!rows.length) return <div class="sf sf-center"><Empty icon="check" title="No examples yet. Add one from a notebook page." /></div>;
+  // Sorted or filtered another way, the rows settle as a whole.
+  useListMotion(body, shown.map((r) => r.name), { view: `${failedOnly}/${sort?.key ?? ""}/${sort?.dir ?? ""}` });
+
+  if (!rows.length) return <div class="sf sf-center"><Empty icon="check" title="No examples yet" sub="An example is a small check on a notebook page. Add one there and it shows up here."
+    action={p.onOpenSurface && <Button kind="primary" onClick={() => p.onOpenSurface?.("notebook")}>Open Notebook</Button>} /></div>;
 
   const summary = failed.length ? `${failed.length} failed. First: ${failed[0].name} — ${failed[0].error}.`
     : rows.every((r) => r.status === "pass") ? `All ${rows.length} passed.` : `${rows.filter((r) => r.status === "pass").length} of ${rows.length} passed. The rest have not run.`;
@@ -45,6 +64,14 @@ export function Examples(p: SurfaceProps) {
         <Button kind="primary" icon="play" onClick={() => void session.examples.runAll()}>Run all examples</Button>
         {(failed.length > 0 || failedOnly) && <label class="sf-switch"><Toggle on={failedOnly} onChange={setFailedOnly} label="Failed only" /><span aria-hidden="true">Failed only</span></label>}
         <p role="status" class="sf-grow sf-summary">{summary}</p>
+        <label class="sf-search">
+          <Icon name="search" size={14} />
+          <input ref={search} type="search" value={query} placeholder="Find examples" aria-label="Find examples"
+            onInput={(e) => setQuery(e.currentTarget.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }} />
+          {query ? <button type="button" class="sf-search-clear" aria-label="Clear search" title="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><Icon name="x" size={12} /></button>
+            : <span aria-hidden="true"><kbd>/</kbd></span>}
+        </label>
       </div>
       <div class="sf-scroll">
         <table class="sf-table">
@@ -53,7 +80,7 @@ export function Examples(p: SurfaceProps) {
               {COLUMNS.map(([key, title]) => (
                 <th scope="col" aria-sort={sort?.key !== key ? "none" : sort.dir === 1 ? "ascending" : "descending"}>
                   <button type="button" class="sf-th" onClick={() => toggleSort(key)}>
-                    {title}{sort?.key === key && <Icon name={sort.dir === 1 ? "up" : "down"} size={11} />}
+                    {title}{sort?.key === key && <Icon name={sort.dir === 1 ? "up" : "down"} size={12} />}
                   </button>
                 </th>
               ))}
@@ -62,9 +89,9 @@ export function Examples(p: SurfaceProps) {
           </thead>
           <tbody ref={body}>
             {shown.map((r) => (
-              <tr key={r.name} aria-current={r.name === current ? "true" : undefined}>
+              <tr key={r.name} data-flip-key={r.name} aria-current={r.name === current ? "true" : undefined}>
                 <td><StatusPill status={r.status} /></td>
-                <td>{r.name}{r.error && <div class="sf-error-text">{r.error}</div>}</td>
+                <td>{r.name}{r.after.length > 0 && <div class="sf-after">Runs after {r.after.join(", ")}</div>}{r.error && <div class="sf-error-text">{r.error}</div>}</td>
                 <td class="sf-num">{r.ms === undefined ? "" : `${Math.round(r.ms)} ms`}</td>
                 <td>{r.after.join(", ")}</td>
                 <td>{pageOf.get(r.origin ?? "")}</td>
@@ -76,7 +103,7 @@ export function Examples(p: SurfaceProps) {
             ))}
           </tbody>
         </table>
-        {failedOnly && shown.length === 0 && <p class="sf-muted">No failed examples.</p>}
+        {shown.length === 0 && <p class="sf-muted">{query.trim() ? `No examples match “${query.trim()}”.` : "No failed examples."}</p>}
       </div>
     </div>
   );

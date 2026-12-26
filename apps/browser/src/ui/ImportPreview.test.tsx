@@ -6,7 +6,8 @@ import { act } from "preact/test-utils";
 
 vi.mock("../shell", () => ({ occlude: vi.fn(() => () => {}) }));
 
-const { ImportPreviewDialog, importChoiceLine, importPreviewLine } = await import("./ImportPreview");
+const { ImportPreviewDialog, ImportTabsDialog, importChoiceLine, importPreviewLine, matchFolderRows } = await import("./ImportPreview");
+const { parseTabFile } = await import("../core/tabImport");
 const { LOOSE_KEY, flattenImportTree, importFolderTree, parseBookmarkHtml, selectImport } = await import("../core/bookmarkImport");
 
 const FILE = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
@@ -130,6 +131,13 @@ describe("ImportPreviewDialog", () => {
     expect(root.querySelector(".imp-choice")?.textContent).toBe("Imports 6 bookmarks");
   });
 
+  it("one press unticks every folder, and the next ticks them again", async () => {
+    await act(async () => { button("Untick all").click(); });
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Nothing ticked");
+    await act(async () => { button("Tick all").click(); });
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Imports 6 bookmarks");
+  });
+
   it("unticking a folder leaves out its subfolders too, and Import brings in only what is ticked", async () => {
     await untick("Work");
     expect(box("Deep").checked).toBe(false);
@@ -188,6 +196,54 @@ describe("ImportPreviewDialog", () => {
     expect(onImport.mock.calls[0]?.[0].items.map((x: { title: string }) => x.title)).toEqual(["GitHub", "Bread", "Loose"]);
   });
 
+  it("names same-titled folders by their displayed ancestry and keeps that name when filtering", async () => {
+    const imp = parseBookmarkHtml(`<DL><p>
+      <DT><H3>Research</H3><DL><p><DT><H3>Review</H3><DL><p>
+        <DT><H3>Reports</H3><DL><p><DT><A HREF="https://fixture.invalid/research">Research report</A></DL><p>
+      </DL><p></DL><p>
+      <DT><H3>Operations</H3><DL><p><DT><H3>Review</H3><DL><p>
+        <DT><H3>Reports</H3><DL><p><DT><A HREF="https://fixture.invalid/ops">Operations report</A></DL><p>
+      </DL><p></DL><p>
+      <DT><H3>Recipes</H3><DL><p><DT><A HREF="https://fixture.invalid/recipes">Recipe</A></DL><p>
+    </DL><p>`);
+    await act(async () => { render(h(ImportPreviewDialog, { file: "fixture.html", imp, onImport, onClose }), root); });
+    const labels = () => [...root.querySelectorAll<HTMLLabelElement>(".imp-tree label")];
+    const input = (label: string) => must(labels().find((l) => l.textContent === label)?.querySelector("input"), label);
+    const research = "Reports 1, in Review in Research";
+    const operations = "Reports 1, in Review in Operations";
+    expect(input(research).checked).toBe(true);
+    expect(input(operations).checked).toBe(true);
+    expect(input("Recipes 1").checked).toBe(true);
+    expect(labels().find((l) => l.textContent === "Recipes 1")?.querySelector(".sr-only")).toBeNull();
+
+    const search = must(root.querySelector<HTMLInputElement>('input[role="searchbox"]'));
+    await act(() => { search.value = "Operations"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(input(operations).checked).toBe(true);
+    expect(labels().some((l) => l.textContent === research)).toBe(false);
+    await act(() => { input(operations).click(); });
+    await act(() => { search.value = ""; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(input(operations).checked).toBe(false);
+    expect(input(research).checked).toBe(true);
+    expect(onImport).not.toHaveBeenCalled();
+    await act(async () => { button("Import").click(); });
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(onImport.mock.calls[0]?.[0].items.map((x: { title: string }) => x.title)).toEqual(["Research report", "Recipe"]);
+  });
+
+  it("distinguishes a named folder from unfiled bookmarks and still combines same-name siblings", async () => {
+    const imp = parseBookmarkHtml(`<DL><p>
+      <DT><H3>Not in a folder</H3><DL><p><DT><A HREF="https://fixture.invalid/named">Named</A></DL><p>
+      <DT><A HREF="https://fixture.invalid/loose">Loose</A>
+      <DT><H3>Reports</H3><DL><p><DT><A HREF="https://fixture.invalid/first">First</A></DL><p>
+      <DT><H3>Reports</H3><DL><p><DT><A HREF="https://fixture.invalid/second">Second</A></DL><p>
+    </DL><p>`);
+    await act(async () => { render(h(ImportPreviewDialog, { file: "fixture.html", imp, onImport, onClose }), root); });
+    expect([...root.querySelectorAll(".imp-tree label")].map((l) => l.textContent)).toEqual([
+      "Not in a folder 1, top-level folder", "Reports 2", "Not in a folder 1",
+    ]);
+    expect(onImport).not.toHaveBeenCalled();
+  });
+
   it("Cancel retires the old Import action before repaint", async () => {
     await act(() => { button("Cancel").click(); button("Import").click(); });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -228,5 +284,77 @@ describe("ImportPreviewDialog", () => {
     await act(async () => { must(dialog(), "the dialog").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onImport).not.toHaveBeenCalled();
+  });
+});
+
+describe("ImportTabsDialog", () => {
+  let root: HTMLElement;
+  const onImport = vi.fn();
+  const onClose = vi.fn();
+  const list = (pinned: number, other: number) => parseTabFile(JSON.stringify([
+    ...Array.from({ length: pinned }, (_, i) => ({ url: `https://p${i}.example/`, title: `P${i}`, pinned: true })),
+    ...Array.from({ length: other }, (_, i) => ({ url: `https://o${i}.example/`, title: `O${i}` })),
+  ]));
+  const box = (name: string) => must([...root.querySelectorAll<HTMLLabelElement>("label.mini-check")].find((l) => l.textContent?.startsWith(`${name} `))?.querySelector("input"), name);
+  const labels = () => [...root.querySelectorAll(".imp-tree label")].map((l) => l.textContent);
+  const button = (text: string) => must([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text), text);
+  const show = async (imp = list(2, 3)) => { await act(async () => { render(h(ImportTabsDialog, { file: "tabs.json", imp, onImport, onClose }), root); }); };
+  beforeEach(() => { onImport.mockReset(); onClose.mockReset(); root = document.createElement("div"); document.body.appendChild(root); });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+
+  it("ImportTabsDialog starts with pinned ticked and other tabs unticked", async () => {
+    await show();
+    expect(labels()).toEqual(["Pinned tabs (2)", "Other open tabs (3)"]);
+    expect(box("Pinned tabs").checked).toBe(true);
+    expect(box("Other open tabs").checked).toBe(false);
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Opens 2 tabs · 2 pinned");
+    await act(async () => { button("Import").click(); });
+    expect(onImport).toHaveBeenCalledWith({ pinned: true, other: false });
+  });
+
+  it("ImportTabsDialog disables Import when nothing is ticked and says so", async () => {
+    await show();
+    await act(async () => { box("Pinned tabs").click(); });
+    expect(button("Import").disabled).toBe(true);
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Nothing ticked");
+    await act(async () => { box("Other open tabs").click(); });
+    expect(button("Import").disabled).toBe(false);
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Opens 3 tabs");
+  });
+
+  it("ImportTabsDialog hides a row with no tabs", async () => {
+    await show(list(0, 3));
+    expect(labels()).toEqual(["Other open tabs (3)"]);
+    expect(box("Other open tabs").checked).toBe(true);
+    await act(async () => { render(null, root); });
+    await show(list(2, 0));
+    expect(labels()).toEqual(["Pinned tabs (2)"]);
+  });
+
+  it("ImportTabsDialog blocks a second press while importing and re-enables after a failure", async () => {
+    let fail!: (e: Error) => void;
+    onImport.mockImplementationOnce(() => new Promise<void>((_, rej) => { fail = rej; }));
+    await show();
+    const go = button("Import");
+    await act(async () => { go.click(); go.click(); });
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(button("Importing…").getAttribute("aria-busy")).toBe("true");
+    await act(async () => { fail(new Error("no")); });
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
+    expect(button("Import").disabled).toBe(false);
+    onImport.mockResolvedValueOnce(undefined);
+    await act(async () => { button("Import").click(); });
+    expect(onImport).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("matchFolderRows", () => {
+  it("shows a matching folder with the folders around it and inside it, and every folder for no words", () => {
+    const rows = flattenImportTree(importFolderTree(all()).folders);
+    const names = (q: string) => rows.filter((r) => matchFolderRows(rows, q).has(r.key)).map((r) => r.name);
+    expect(names("")).toEqual(["Bookmarks bar", "Work", "Deep", "Recipes"]);
+    expect(names(" work ")).toEqual(["Bookmarks bar", "Work", "Deep"]);
+    expect(names("RECIPE")).toEqual(["Recipes"]);
+    expect(names("nothing")).toEqual([]);
   });
 });

@@ -22,8 +22,8 @@ describe("sub-agents that gave up count as failed attempts", () => {
   it("tells the parent to stop guessing after most of its helpers stopped early", async () => {
     const p = new FakePlatform({
       actions: [action("notes.list.v1")],
-      // Each child spends its only step on a tool call, so it stops at its step limit without an answer.
-      script: delegating(6, (i) => [[tool(`c${i}`, "notes__list__v1", {}), done("tool_use")]]),
+      // Each child spends its only step on a tool call, so it stops at its step limit without an answer, and says so.
+      script: delegating(6, (i) => [[tool(`c${i}`, "notes__list__v1", {}), done("tool_use")], [text("Not found so far."), done()]]),
     });
     const r = await runTurn(p, { text: "Find it", options: opts() });
     const steps = r.run.steps.filter((s) => s.virtual === "delegate");

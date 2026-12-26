@@ -6,9 +6,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OFFLINE_TEXT, Session, SKELETON_DELAY_MS } from "../src/Session";
-import { requireFixture } from "./requireFixture";
 
-const fx = vi.hoisted(() => ({ room: undefined as unknown as Promise<unknown> }));
+const fx = vi.hoisted(() => ({ room: undefined as unknown as Promise<unknown>, phase: "idle" }));
 vi.mock("@mini/sdk", async original => {
   const sdk = await original<typeof import("@mini/sdk")>();
   const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
@@ -22,13 +21,12 @@ vi.mock("@mini/sdk", async original => {
       collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: () => fx.room },
       settings: {}, on: () => () => {}, ui: { setTitle: () => {} },
     },
-    liveSession: () => ({ snapshot: () => snap, subscribe: () => () => {}, close() {}, lookAt: vi.fn() }),
+    liveSession: () => ({ snapshot: () => { snap.phase = fx.phase; return snap; }, subscribe: () => () => {}, close() {}, lookAt: vi.fn() }),
   };
 });
 
 const by = { id: "me", name: "Rico" };
-function fakeRoom(start: CollabStatus) {
-  const entries = [{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } }];
+function fakeRoom(start: CollabStatus, entries = [{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } }]) {
   const statuses = new Set<(e: { status: CollabStatus }) => void>();
   const changes = new Set<(e: { status: CollabStatus }) => void>();
   let status = start;
@@ -111,6 +109,7 @@ it("shows three placeholder lanes and one hidden status line once loading takes 
 });
 
 it("says once, calmly, that the person is offline, with no Try again the room cannot offer, and clears when back", async () => {
+  fx.phase = "ended";
   const room = fakeRoom("live");
   fx.room = Promise.resolve(room);
   await draw();
@@ -121,12 +120,34 @@ it("says once, calmly, that the person is offline, with no Try again the room ca
   expect(notices()).toHaveLength(1);
   expect(notices()[0]?.textContent).toContain(OFFLINE_TEXT);
   expect(notices()[0]?.textContent).not.toContain("!");
-  expect([...requireFixture(notices()[0], "board notice").querySelectorAll("button")].map((b) => b.textContent?.trim())).not.toContain("Try again");
+  expect([...notices()[0].querySelectorAll("button")].map((b) => b.textContent?.trim())).not.toContain("Try again");
   expect(notices()[0]?.querySelector("[role=alert], [aria-live=assertive]")).toBeNull();
   // The cards stay where they are while offline.
   expect(root.querySelector(".card .card-text")?.textContent).toBe("Hack week");
   await act(() => { room.setStatus("live"); });
   expect(notices()).toHaveLength(0);
+});
+
+it("warns a view-only teammate about a potentially older board, not about sending edits", async () => {
+  const room = fakeRoom("live");
+  room.readOnly = true;
+  fx.room = Promise.resolve(room);
+  await draw();
+  await flush();
+
+  await act(() => { room.setStatus("offline"); });
+  await flush();
+  expect(notices()).toHaveLength(1);
+  expect(notices()[0]?.textContent).toContain("This view may not include teammates’ latest changes.");
+  expect(notices()[0]?.textContent).not.toContain(OFFLINE_TEXT);
+  expect(notices()[0]?.querySelector('[aria-live="polite"]')).not.toBeNull();
+  expect(root.querySelector(".card .card-text")?.textContent).toBe("Hack week");
+  expect(room.update).not.toHaveBeenCalled();
+
+  await act(() => { room.setStatus("live"); });
+  await flush();
+  expect(notices()).toHaveLength(0);
+  expect(root.textContent).not.toContain("up to date");
 });
 
 it("gives way to a failed change while offline, and comes back once that is dismissed", async () => {
@@ -139,16 +160,16 @@ it("gives way to a failed change while offline, and comes back once that is dism
   await flush();
   expect(notices()[0]?.textContent).toContain(OFFLINE_TEXT);
 
-  await act(() => { requireFixture(root.querySelector<HTMLButtonElement>("header.bar h1 .title-button"), "session title button").click(); });
-  const input = requireFixture(root.querySelector<HTMLInputElement>("header.bar .title-input"), "title input");
+  await act(() => { root.querySelector<HTMLButtonElement>("header.bar h1 .title-button")!.click(); });
+  const input = root.querySelector<HTMLInputElement>("header.bar .title-input")!;
   await act(() => { input.value = "Spring offsite"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-  await act(() => { requireFixture(input.form, "title form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await act(() => { input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
   await flush();
   expect(notices()).toHaveLength(1);
   expect(notices()[0]?.textContent).toContain("The title was not changed");
   expect(root.textContent).not.toContain(OFFLINE_TEXT);
 
-  await act(() => { requireFixture(requireFixture(notices()[0], "board notice").querySelector<HTMLButtonElement>(".mini-banner-dismiss button"), "notice dismiss button").click(); });
+  await act(() => { notices()[0].querySelector<HTMLButtonElement>(".mini-banner-dismiss button")!.click(); });
   await flush();
   expect(notices()).toHaveLength(1);
   expect(notices()[0]?.textContent).toContain(OFFLINE_TEXT);
@@ -166,7 +187,7 @@ it("puts the offline line in a slot that eases open, with its words there at onc
     await flush();
     await act(() => { room.setStatus("offline"); });
     await flush();
-    const line = notices()[0]!;
+    const line = notices()[0];
     expect(line.textContent).toContain(OFFLINE_TEXT);
     expect(line.classList.contains("creative-offline")).toBe(true);
     expect(line.parentElement?.classList.contains("creative-offline-slot")).toBe(true);
@@ -181,6 +202,7 @@ it("puts the offline line in a slot that eases open, with its words there at onc
     await wait(600);
     expect(root.querySelectorAll(".creative-notice-exit")).toHaveLength(0);
   } finally {
+    fx.phase = "idle";
     rect.mockRestore();
     document.documentElement.removeAttribute("data-motion");
   }
@@ -202,4 +224,24 @@ it("eases the offline line and the notice exit with tokens only, and keeps both 
   }
   expect(media).toContain(".creative-notice-exit { display: none; animation: none; }");
   expect(css).toContain(':root[data-motion="reduced"] .creative-notice-exit { display: none; animation: none; }');
+});
+
+it("starts the keyboard at the session's title when it was opened from the list, and leaves it where it is otherwise", async () => {
+  fx.room = Promise.resolve(fakeRoom("live"));
+  const open = (enter: boolean) => act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} enter={enter} />, root); });
+  await open(false);
+  expect(document.activeElement).toBe(document.body);
+  await act(() => render(null, root));
+  await open(true);
+  expect(document.activeElement?.tagName).toBe("H1");
+  expect(document.activeElement?.textContent).toContain("Offsite ideas");
+});
+
+it("starts the keyboard in the first lane's field when the session it was opened on has no cards yet", async () => {
+  const room = fakeRoom("loading", []);
+  fx.room = Promise.resolve(room);
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} enter />, root); });
+  expect(document.activeElement?.tagName).toBe("H1");
+  await act(() => { room.setStatus("live"); });
+  expect(document.activeElement?.matches("section.lane .lane-add textarea")).toBe(true);
 });

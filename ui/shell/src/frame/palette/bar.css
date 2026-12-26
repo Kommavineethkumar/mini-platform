@@ -2,9 +2,6 @@
    pane: Palette.tsx sets left (its centre: the palette keeps translateX(-50%)), width and --pal-top from the pane's box,
    so the max-height rule in styles.css still keeps it clear of the window's bottom. */
 .palette.anchored .pal-head { padding: var(--sp-25) var(--sp-3); }
-.palette.anchored .pal-head .scopes { max-width: 46%; }
-/* Smaller than today's palette, so the detail panel gives the list room. */
-.palette.anchored .pal-detail { width: min(320px, 44%); }
 
 /* Following focus or a resize moves the bar; with reduced motion it jumps (the token is also 1 ms then). */
 @media (prefers-reduced-motion: no-preference) {
@@ -70,7 +67,8 @@
 .pal-seed-x:hover { background: var(--hover); color: var(--ink); }
 
 /* Nothing in Mini matches (SRC-18): one line above the ask and the web search, not the large empty state. */
-.pal-empty.pal-nomatch { padding: var(--sp-2) var(--sp-25) var(--sp-1); text-align: left; font-size: var(--fs-sm); }
+/* In line with the section headings under it (the list's own padding and the heading's), and a long unbroken word wraps. */
+.pal-empty.pal-nomatch, .pal-instead { padding: var(--sp-25) var(--sp-4) 0; text-align: start; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* A risky action's confirm step (SRC-06), in place of the Run row. */
 .pal-confirm {
@@ -85,11 +83,13 @@
   border-radius: var(--r-md);
   background: var(--warn-wash);
   box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--warn) 35%, transparent);
+  /* It asks where the row's own buttons stood: it fades in, and its buttons are at once where they are pressed. */
+  animation: mini-fade var(--dur-enter) var(--ease);
 }
 .pal-confirm-why { display: flex; gap: var(--sp-15); align-items: flex-start; font-size: var(--fs-sm); }
 
 /* Why a row is where it is ("Verb ranking must stay explainable"): a quiet note in the row's detail. */
-.pal-why { font-size: var(--fs-sm); line-height: 1.4; }
+.pal-why { font-size: var(--fs-sm); line-height: var(--lh); }
 .pal-why .lbl { margin-bottom: var(--sp-1); }
 
 /* Pinned commands (SRC-15): how often it was used, and Pin or Unpin, under the row's detail. */
@@ -108,18 +108,23 @@
 }
 .pal-answer-lines li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* A confirm step (SRC-06) where the detail is hidden (a narrow window; the floating palette is 680 px wide): the detail comes
-   up over the foot of the list while it asks, since the step's own press is the only way the row runs. */
+/* A confirm step (SRC-06) where the detail is hidden (a narrow window; the floating palette is 680 px wide): the detail stands
+   in place of the list while it asks, since the step's own press is the only way the row runs. The list keeps its place out of
+   sight (a list of one row was too short to hold the question). */
 @media (max-width: 760px) {
   .pal-body { position: relative; }
-  .pal-detail.asking {
-    display: flex;
-    position: absolute;
-    inset: auto 0 0;
-    width: auto;
-    max-height: 80%;
-    border-left: 0;
-    border-top: var(--bw) solid var(--hair);
-    background: var(--sheet);
-  }
+  .pal-detail.asking { display: flex; flex: 1; width: auto; min-width: 0; border-left: 0; }
+  .pal-body:has(> .pal-detail.asking) > .pal-results { position: absolute; inset: 0; visibility: hidden; }
 }
+/* The same over a narrow pane in a wide window: the launcher is too narrow for a list and a side, so the list has it all. */
+@container pal-root (max-width: 40em) {
+  .pal-detail:not(.asking) { display: none; }
+  .pal-detail.asking { flex: 1; width: auto; min-width: 0; border-left: 0; }
+  .pal-body:has(> .pal-detail.asking) > .pal-results { position: absolute; inset: 0; visibility: hidden; }
+}
+
+/* One example to try, where nothing was found (palette/SheetBits.tsx): in line with the sentence above it. */
+.pal-try { padding: var(--sp-05) var(--sp-4) 0; text-align: start; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pal-empty .pal-try { padding: 0; text-align: center; }
+.pal-try-it { padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: start; cursor: default; }
+.pal-try-it:hover { text-decoration: underline; }

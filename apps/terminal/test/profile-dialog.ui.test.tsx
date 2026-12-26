@@ -94,7 +94,7 @@ it("keeps the latest profile fields even when Keep is pressed before repaint", a
     await act(() => button("Edit").click());
     await act(() => {
       type("Node REPL", "Reviewed fixture");
-      type("Empty for your login shell, or e.g. fish, /usr/local/bin/bash, node", "fixture-program");
+      type("Empty for your login shell, or e.g. fish, node", "fixture-program");
       type("-l", '--name "synthetic value"');
       type("NODE_ENV=development (one per line)", "FIXTURE_MODE=sample");
       const keep = button("Keep"); keep.click(); keep.click();
@@ -184,10 +184,10 @@ it("saves an SSH host as a profile that shares one connection", async () => {
     if (!runsOn) throw new Error("Missing Runs on");
     await act(() => { runsOn.value = "ssh"; runsOn.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(() => type("Build server", "Build box"));
-    await act(() => type("deploy@build.example.com, or a name from your ssh config", "-oProxyCommand=x"));
+    await act(() => type("deploy@build.example.com", "-oProxyCommand=x"));
     expect(root.textContent).toContain("not starting with a dash");
     expect(button("Keep").hasAttribute("disabled")).toBe(true);
-    await act(() => type("deploy@build.example.com, or a name from your ssh config", "deploy@build.example.com"));
+    await act(() => type("deploy@build.example.com", "deploy@build.example.com"));
     await act(() => button("Keep").click());
     await act(() => button("Save").click());
     const saved = onSave.mock.calls[0]?.[0]?.[0];

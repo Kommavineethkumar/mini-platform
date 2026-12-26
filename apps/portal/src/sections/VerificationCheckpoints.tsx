@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill, Select } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini, toPortalError } from "../host";
 import { getAccount } from "../portal";
 import { fmtTime } from "../util";
@@ -190,11 +191,11 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
         if (!current()) return;
         showReadSnapshot(fresh);
         const newer = (fresh.acceptedRevision?.number ?? 0) > action.revision.number;
-        setError(newer ? `${message} A newer revision is accepted. You can dismiss this check on this device.` : message);
+        setError(newer ? `${message} A newer version is accepted. You can dismiss this check on this device.` : message);
         allowRetry(canWrite(fresh));
         allowDismiss(newer);
       } catch {
-        if (current()) setError(`${message} Could not refresh the accepted revision. Check again before repeating this request.`);
+        if (current()) setError(`${message} Could not refresh the accepted version. Check again before repeating this request.`);
       }
     };
     const proposal = action.kind === "proposal";
@@ -251,7 +252,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
       }
       if (current()) {
         setPending(undefined); pick(undefined); setProposalReview(false); setSelectedReview(undefined);
-        setNotice("Stopped checking the older revision on this device. Nothing was sent to Portal.");
+        setNotice("Stopped checking the older version on this device. Nothing was sent to Portal.");
       }
     } catch {
       if (current()) setError("Mini could not dismiss the local receipt. Nothing was sent to Portal.");
@@ -263,25 +264,25 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
   return <section aria-label="Verification checkpoints">
     <h4>Verification checkpoints</h4>
     <Button size="sm" disabled={working} onClick={() => { if (!running.current) { active.current = false; onClose(); } }}>Back to the timeline</Button>
-    {invalid || !current() ? <p role="alert">The Portal workspace changed. Reopen the work order.</p> : <>
+    {invalid || !current() ? <Failed error="The Portal workspace changed. Reopen the work order." /> : <>
       {working && <p role="status">{cleanup ? "Clearing this device’s check…" : "Checking with Portal…"}</p>}
-      {error && <p role="alert">{error}</p>}
-      {storageWarning && <p role="alert">{storageWarning}</p>}
+      <Failed error={error} />
+      <Failed error={storageWarning} />
       {notice && <p role="status">{notice}</p>}
       {cleanup && <Button size="sm" disabled={working} onClick={() => void retryCleanup(cleanup)}>Retry local cleanup</Button>}
       {pending && !cleanup && <>
-        <p>Saved verification action for revision {pending.revision.number}. Checking will not send it again.</p>
-        <Button size="sm" disabled={working} onClick={() => void perform(pending, "check")}>Check Portal for this verification</Button>
-        {retryAllowed && !storageWarning && <Button size="sm" disabled={working} onClick={() => void perform(pending, "write")}>Repeat this exact request</Button>}
+        <p>Mini could not tell whether your last answer for version {pending.revision.number} was sent. Checking does not send it again.</p>
+        <Button size="sm" disabled={working} onClick={() => void perform(pending, "check")}>Check whether it was sent</Button>
+        {retryAllowed && !storageWarning && <Button size="sm" disabled={working} onClick={() => void perform(pending, "write")}>Send the same request again</Button>}
         {dismissAllowed && !storageWarning && <>
           <p>This will not change anything saved in Portal.</p>
-          <Button size="sm" disabled={working} onClick={() => void dismiss(pending)}>Dismiss local check for revision {pending.revision.number}</Button>
+          <Button size="sm" disabled={working} onClick={() => void dismiss(pending)}>Stop checking version {pending.revision.number}</Button>
         </>}
       </>}
       {!snapshot && error && !pending && <Button size="sm" disabled={working} onClick={() => void read()}>Retry verification list</Button>}
-      {snapshot && !revision && <p>No accepted revision can receive a verification report.</p>}
+      {snapshot && !revision && <p>No accepted version can receive a verification report.</p>}
       {snapshot && revision && <>
-        <p>Accepted revision {revision.number}. These later reports do not change the original approval. Portal did not observe the run or which checks were repeated.</p>
+        <p>Accepted version {revision.number}. These later reports do not change the original approval. Portal did not observe the run or which checks were repeated.</p>
         {snapshot.checkpoints.length === 0 && <p>No verification reports are visible yet.</p>}
         <ul class="portal-list" aria-label="Verification reports">
           {snapshot.checkpoints.map(row => <li key={row.id}>
@@ -291,7 +292,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
             {row.review && <p>Reviewed by {row.review.by.name}. This does not approve the delivery again.</p>}
             {viewer && row.reportedBy.id !== viewer && row.state === "awaiting_review" && snapshot.canReview && !pending && !storageWarning &&
               (selectedReview?.id === row.id ? <>
-                <p>Record your review of this {OUTCOMES[row.outcome].toLowerCase()} outcome for revision {revision.number}? Both teams will be able to see it.</p>
+                <p>Record your review of this {OUTCOMES[row.outcome].toLowerCase()} outcome for version {revision.number}? Both teams will be able to see it.</p>
                 <Button size="sm" disabled={working} onClick={() => { if (liveSelectedReview.current === selectedReview) setSelectedReview(); }}>Cancel review</Button>
                 <Button size="sm" kind="primary" disabled={working} onClick={() => {
                   if (liveSelectedReview.current === selectedReview) void perform(selectedReview, "write");
@@ -310,7 +311,7 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
               }
             }} />
           {proposalReview && picked ? <>
-            <p>Report {OUTCOMES[picked].toLowerCase()} for revision {revision.number}? This shares only the outcome with its reviewer.</p>
+            <p>Report {OUTCOMES[picked].toLowerCase()} for version {revision.number}? This shares only the outcome with its reviewer.</p>
             <Button size="sm" disabled={working} onClick={() => setProposalReview(false)}>Cancel report</Button>
             <Button size="sm" kind="primary" disabled={working} onClick={() => {
               if (liveProposalReview.current !== proposalReview || running.current || !current()) return;

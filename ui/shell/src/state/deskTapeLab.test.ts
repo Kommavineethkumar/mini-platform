@@ -141,7 +141,7 @@ describe("what is stored", () => {
     const full = { getItem: () => null, setItem: () => { throw new Error("quota"); }, removeItem: () => {}, clear: () => {} };
     vi.stubGlobal("localStorage", full);
     try {
-      const said = () => toasts.value.filter((t) => /couldn't keep the tape/.test(t.text));
+      const said = () => toasts.value.filter((t) => /couldn't keep the desk history/.test(t.text));
       layout.value = split("browser", "notes");
       vi.advanceTimersByTime(TAPE_DWELL_MS + 10);
       expect(said()).toHaveLength(1);

@@ -154,6 +154,15 @@ export function refusalFor(size: number, needed: number): Refused | null {
   };
 }
 
+/**
+ * Whether a placed diagram sits inside the frame it was put in. One that does not is better on the board itself: in a
+ * frame, the part past its edge would be painted under the next frame along.
+ */
+export function insideFrame(doc: Doc, parent: ParentId, b: Box): boolean {
+  const f = parent === "root" ? undefined : doc.get(parent);
+  return !f || !isBox(f) || (b.x >= 0 && b.y >= 0 && b.x + b.w <= f.w && b.y + b.h <= f.h);
+}
+
 /** Hands out positions in a parent, each in front of the last: after everything there now, or first in a new frame. */
 function fronts(doc: Doc, tree: Tree, fresh: ReadonlySet<ParentId>): (parent: ParentId) => string {
   const last = new Map<ParentId, string>();

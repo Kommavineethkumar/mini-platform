@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CollabEntry } from "@mini/types";
 import type { ScheduleEvent } from "../src/model";
 
@@ -39,6 +39,10 @@ function joinButton(root: Element): HTMLButtonElement {
   if (!found) throw new Error("expected the Join in Mini button");
   return found;
 }
+
+// The meetings here run for ten minutes from now: close to midnight one would stand on two days of the Agenda, with a Join on each.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2024, 1, 5, 9, 30)); });
+afterEach(() => { vi.useRealTimers(); });
 
 it.each(["stay", "switch"] as const)("joins the intended Schedule occurrence when the workspace will %s", async move => {
   fx.workspace = "team:first"; fx.request.mockReset(); fx.openView.mockReset(); fx.room.mockReset();
@@ -106,7 +110,7 @@ it("shows Opening in Mini only for the Schedule occurrence actually being opened
   const root = document.body.appendChild(document.createElement("div"));
   // Agenda shows one join per event: the Up next band stays out of Agenda.
   const joins = (title: string) => [...root.querySelectorAll(".next .card, .agenda .row")].flatMap(row => {
-    const label = row.querySelector(".t, .row-title")?.textContent;
+    const label = row.querySelector(".t")?.textContent;
     const button = row.querySelector<HTMLButtonElement>("button.join");
     return label?.startsWith(title) && button ? [button] : [];
   });

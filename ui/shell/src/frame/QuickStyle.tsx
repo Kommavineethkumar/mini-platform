@@ -9,7 +9,7 @@
 // Loaded on first use (frame/Overlays.tsx `QuickStyleMount`).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useExit, useFocusScope, useOverlayReady, type MotionPref, type TextSize, Range } from "@mini/kit";
+import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useExit, useFocusScope, useKeepFocus, useOverlayReady, type MotionPref, type TextSize, Range } from "@mini/kit";
 import "./quickStyle.css";
 import { LayoutGlyph, SavedGlyph } from "./LayoutPicker";
 import { useVScrollCue } from "./paletteFit";
@@ -61,7 +61,7 @@ function RadioRow<T extends string>({ label, value, items, onChange, render, cla
     const n = k === "Home" ? 0 : k === "End" ? items.length - 1 : k === "ArrowRight" || k === "ArrowDown" ? (i + 1) % items.length : k === "ArrowLeft" || k === "ArrowUp" ? (i - 1 + items.length) % items.length : -1;
     if (n < 0) return;
     e.preventDefault();
-    onChange(items[n]!.value);
+    onChange(items[n].value);
     requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus());
   };
   const any = items.some((it) => it.value === value);
@@ -114,9 +114,25 @@ function LooksRow() {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const [err, setErr] = useState("");
+  const addLook = useRef<HTMLButtonElement>(null);
+  const cancelledFrom = useRef<HTMLElement>();
   const active = activeLook.value;
   const own = userLooks.value;
   const full = own.length >= LOOKS_MAX;
+  const cancel = (from: HTMLElement) => {
+    const doc = from.ownerDocument;
+    cancelledFrom.current = doc.hasFocus() && doc.activeElement === from ? from : undefined;
+    setNaming(false);
+    setErr("");
+  };
+  useLayoutEffect(() => {
+    if (naming) return;
+    const from = cancelledFrom.current;
+    cancelledFrom.current = undefined;
+    if (!from || from.isConnected) return;
+    const doc = from.ownerDocument;
+    if (doc.hasFocus() && doc.activeElement === doc.body) addLook.current?.focus({ preventScroll: true });
+  }, [naming]);
   const save = () => {
     const n = name.trim();
     if (!n) { setErr("Give the Look a name."); return; }
@@ -138,16 +154,19 @@ function LooksRow() {
             {!isBuiltinLook(l.id) && <button type="button" class="qs-look-x" aria-label={`Delete the Look ${l.name}`} title="Delete" onClick={() => { deleteLook(l.id); announce(`Deleted the Look ${l.name}.`); }}><Icon name="x" size={10} /></button>}
           </span>
         ))}
-        {!naming && <button type="button" class="qs-look-b add" onClick={() => setNaming(true)} disabled={full} title={full ? `You can keep ${LOOKS_MAX} Looks` : "Save what is on screen as a Look"}><Icon name="plus" size={11} />Save current as Look…</button>}
+        {!naming && <button ref={addLook} type="button" class="qs-look-b add" onClick={() => setNaming(true)} disabled={full} title={full ? `You can keep ${LOOKS_MAX} Looks` : "Save what is on screen as a Look"}><Icon name="plus" size={12} />Save current as Look…</button>}
       </div>
       {naming && (
         <form class="qs-save" aria-label="Save current as Look" onSubmit={(e) => { e.preventDefault(); save(); }}>
-          <input class="qs-input" type="text" aria-label="Look name" placeholder="Name" value={name} maxLength={LOOK_NAME_MAX} autoFocus
+          <input class="qs-input" type="text" data-own-escape="" aria-label="Look name" placeholder="Name" value={name} maxLength={LOOK_NAME_MAX} autoFocus
             aria-invalid={err ? "true" : undefined} aria-describedby={err ? "qs-look-err" : undefined}
             onInput={(e) => { setName((e.currentTarget as HTMLInputElement).value); setErr(""); }}
-            onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setNaming(false); setErr(""); } }} />
+            onKeyDown={(e) => {
+              if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+              e.preventDefault(); e.stopPropagation(); cancel(e.currentTarget);
+            }} />
           <button type="submit" class="qs-btn primary">Save</button>
-          <button type="button" class="qs-btn" onClick={() => { setNaming(false); setErr(""); }}>Cancel</button>
+          <button type="button" class="qs-btn" onClick={(e) => cancel(e.currentTarget)}>Cancel</button>
           {err && <div class="qs-err" id="qs-look-err" role="alert">{err}</div>}
         </form>
       )}
@@ -236,10 +255,19 @@ export function QuickStylePanel() {
       off?.("blur" as never); // "blur": the manager leaves focus alone
       if (why === "blur" || why === "hidden") return;
       const a = document.activeElement;
-      if (prev && prev.isConnected && (!a || a === document.body || el?.contains(a) || !a.isConnected)) prev.focus({ preventScroll: true });
+      if (prev?.isConnected && (!a || a === document.body || el?.contains(a) || !a.isConnected)) prev.focus({ preventScroll: true });
     };
   }, []);
-  useFocusScope(ref, { onEscape: closeQuickStyle, trap: true, restore: false, first: '.qs-theme [aria-checked="true"]' });
+  useFocusScope(ref, {
+    onEscape: closeQuickStyle,
+    // The Look name field answers its own Escape; the next Escape can close the panel.
+    canEscape: () => {
+      const input = ref.current?.querySelector(".qs-save input[data-own-escape]");
+      return !input || input.ownerDocument.activeElement !== input;
+    },
+    trap: true, restore: false, first: '.qs-theme [aria-checked="true"]',
+  });
+  useKeepFocus(ref); // a Look deleted or just saved takes its button or field with it
   useExit(ref); // closing leaves a fading copy (kit exit.ts, motion.css)
 
   const pref = motionPref.value;
@@ -292,7 +320,7 @@ export function QuickStylePanel() {
             <Row label="Motion"><Segmented<MotionPref> label="Motion" value={pref} onChange={chooseMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} /></Row>
             <div class="qs-switches" role="group" aria-label="Switches">
               <Switch label="Reduce motion" on={pref === "reduced" || pref === "off"} onChange={(v) => chooseMotion(v ? "reduced" : "system")} />
-              <Switch label="Reduce transparency" on={transparencyPref.value === "reduced"} onChange={setReduceTransparency} hint="Menus, the palette and the sidebar turn solid" />
+              <Switch label="Reduce transparency" on={transparencyPref.value === "reduced"} onChange={setReduceTransparency} hint="Menus, the command bar and the sidebar turn solid" />
               <Switch label="Increase contrast" on={contrastPref.value === "more"} onChange={(v) => setContrast(v ? "more" : "system")} hint="Stronger borders and secondary text, solid surfaces" />
             </div>
           </Section>
@@ -319,7 +347,7 @@ export function QuickStylePanel() {
         </div>
         <div class="qs-foot">
           {!isRuntimeWindow && <button type="button" class="qs-btn" onClick={editLayout}><Icon name="edit" size={12} />Edit layout…<span class="qs-k">{formatShortcut("Mod+Shift+E")}</span></button>}
-          {canRevert && <button type="button" class="qs-btn" onClick={() => { void revertToOriginal(); }}><Icon name="refresh" size={12} />Revert layout to original</button>}
+          {canRevert && <button type="button" class="qs-btn" onClick={() => { void revertToOriginal(); }}><Icon name="history" size={12} />Revert layout to original</button>}
           <button type="button" class="qs-btn" onClick={() => { resetAppearance(); announce("Appearance reset."); }}><Icon name="refresh" size={12} />Reset appearance</button>
           <button type="button" class="qs-btn" onClick={() => { closeQuickStyle(); openCore("settings", "appearance"); }}><Icon name="gear" size={12} />All settings…</button>
         </div>

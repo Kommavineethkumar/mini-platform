@@ -186,7 +186,7 @@ describe("the holder's window", () => {
     frame("h1", 0);
     labPaper.value = false;
     expect(followHere(id)).toBe(false);
-    expect(toasts.value.at(-1)?.text).toBe("Passing paper is off.");
+    expect(toasts.value.at(-1)?.text).toBe("“Lend or copy a pane” is off.");
     labPaper.value = true;
     followHere(id);
     endLend(id);

@@ -1,12 +1,13 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { signal } from "@preact/signals";
-import type { ContextsTree, Grant, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
-import { Banner, Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { ContextsTree, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
+import { Banner, Button, ErrorNote, Field, Icon, localKeys, Locked, Pill, Radio, reducedMotion, Section, SettingRow, Select, Table, TextArea, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
+import { hereWords } from "../common/hereWords";
+import "../common/techDetails.css";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { REVOKED_RESTORABLE, agentUse, andList, heldLines, heldSince, lastUsedByAgent, revokeOneGrant, touchAreas } from "../common/touchMap";
+import { FEW_ACTIONS, REVOKED_RESTORABLE, actionWords, actionsByApp, agentUse, andList, endedWords, heldLines, heldSince, lastUsedByAgent, namedActions, notAllowedLines, revokeOneGrant, touchAreas } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labLibRollBack, labPremended, labTypedFields } from "../../state/labSignals";
 import { probation } from "../../state/probation";
@@ -22,40 +23,33 @@ import { SurfacePicker } from "../common/SurfacePicker";
 import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow } from "../../state/updatesModel";
 import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
+import { TurnOnBackground } from "./TurnOnBackground";
 import { HostAddOns } from "./AddOnLoad";
+import { canChangeApp, changeAppInBuilder, nameAppInBuilder } from "../../state/builderHook";
 import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
+import { AllowAccess, accessLabel } from "./AllowAccess";
+import { accessRows, type AccessRow } from "./appAccess";
 import { installedCells } from "./reviewCells";
 import { DontAllowAll, useDontAllow } from "./DontAllowAll";
 import { recentUpdate, updateNote, withUpdateMarks } from "./trialTouch";
 import { UpdateTrialNote } from "./UpdateTrialNote";
 import { UNDRAWN_RESTORE_BUTTON, restorableUndrawn, restoreStopStays, undrawnAreas, undrawnLedgerText, undrawnRestoreStopped, undrawnRestoredText, undrawnText } from "./areasNote";
 import type { RestoreStop } from "./areasNote";
+import { AgentUseSection } from "../settings/AgentApps";
 import { restoreRefusal, type LedgerAreas } from "../settings/trustLogic";
 import { humanError } from "../common/errors";
 import { tellAccess, withTold } from "../../frame/touchTold";
-import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, sourceText, uninstallSub } from "./logic";
+import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, sourceText, uninstallSub } from "./logic";
 import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
 import { partMarksSay } from "../settings/partMarks";
 import { MoreOptions } from "../settings/SettingsUi";
-import { libraryFormDefs } from "./labKeys";
+import { OWN_FOCUS, focusIsLost } from "../common/keepPlace";
+import { labCountFor } from "../settings/labsGroups";
+import { isAppLabKey, isFoldedKey, libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
-
-const SETTING_CONTROL = "select, input, textarea, button, [role='switch'], [tabindex]";
-
-type SettingsVisit = { scope: string | null; typed: boolean };
-type SettingsSaved = { appVisit: string; scope: string; origin: SettingsVisit };
-// One Shell can close and reopen this page during a write. The Host keys writes by app id, not page instance.
-const pendingSettingsApps = signal<ReadonlySet<string>>(new Set());
-const settingsSavedListeners = new Set<(saved: SettingsSaved) => void>();
-function setSettingsPending(id: string, pending: boolean) {
-  const apps = new Set(pendingSettingsApps.peek());
-  if (pending) apps.add(id);
-  else apps.delete(id);
-  pendingSettingsApps.value = apps;
-}
 
 export function AppSettings(props: {
   appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string, params?: unknown) => void; toast: (t: string) => void; onGone: () => void;
@@ -66,7 +60,7 @@ export function AppSettings(props: {
   focus?: { section: string; row?: string; at?: unknown; areas?: readonly string[] };
   /** Opened from a part that names rows of these settings: show only those rows until the person shows all (appPartFilter.ts). */
   part?: AppPartFilter;
-  /** Open the usual Uninstall confirmation once the removal review has loaded (Apps that grow's "Remove…"). A new value asks again. */
+  /** Open the usual Uninstall confirmation once the removal review has loaded (Apps that grow's "Uninstall…"). A new value asks again. */
   askUninstall?: unknown;
   /** Open one line in the Trust ledger (Settings): an agent's yes this page can't revoke with Undo. */
   openLedgerLine?: (lineId: string) => void;
@@ -75,11 +69,10 @@ export function AppSettings(props: {
    * Round one hundred and seventy-two: with the app and those areas, so the ledger can show their lines.
    */
   openLedger?: (at: LedgerAreas) => void;
+  /** Open this app's group in Settings › Labs. */
+  openLabs?: (appId: string) => void;
 }) {
-  const active = props.tree?.active;
-  const appVisit = JSON.stringify([props.appId, active?.account, active?.org, active?.workspace, active?.project]);
-  // useLoad keeps its last answer during refresh. Do not display another app or workspace's form while this one loads.
-  const app = useLoad(async () => ({ visit: appVisit, data: await api.app(props.appId) }), [appVisit, appsSignal.value]);
+  const app = useLoad(() => api.app(props.appId), [props.appId, appsSignal.value]);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [saved, setSaved] = useState<Record<string, string | boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -92,6 +85,7 @@ export function AppSettings(props: {
     paintUninstallNeedsCheck(required);
   };
   const [purge, setPurge] = useState(false);
+  const save = useAction();
   const toggle = useAction();
   const revoke = useAction();
   const uninstall = useAction();
@@ -101,22 +95,32 @@ export function AppSettings(props: {
   // Bumped when "Don't allow any of it" struck or put back agent yeses, so Agents in this app reads the ledger again.
   const [agentsRead, setAgentsRead] = useState(0);
 
-  const a = app.data?.visit === appVisit ? app.data.data : undefined;
+  const a = app.data;
   // Round two hundred and sixty-two: the Granted table's Revoke. With What it can touch on, a grant given on a request (a Trust
   // line, `grant:<id>`) is struck through the ledger as the map strikes it (`revokeOneGrant`), so it can be restored from the
   // Trust ledger for 30 days; an install grant, a host without the ledger, and every grant with the lab off are deleted as before.
-  const revokeRow = async (g: Pick<Grant, "id" | "grantedBy">) => {
+  // A row is one access: Revoke takes back every yes the app holds for it, so the row then says what is true, Not allowed.
+  const revokeRow = async (r: AccessRow) => {
     const done = await revoke.run(async () => {
-      if (labTouch.peek()) return { line: await revokeOneGrant(api, g) };
-      await api.revokeGrant(g.id);
-      return { line: undefined };
+      let kept = r.held.length > 0;
+      let ended: string | undefined;
+      const heard = (answer: unknown) => { ended = endedWords(r.id, answer) ?? ended; };
+      for (const g of r.held) {
+        if (labTouch.peek()) kept = Boolean(await revokeOneGrant(api, g, heard)) && kept;
+        else { heard(await api.revokeGrant(g.id)); kept = false; }
+      }
+      return { kept, ended };
     });
-    if (done === undefined) return;
-    props.toast(done.line ? REVOKED_RESTORABLE : "Permission revoked");
     void app.reload();
+    if (done === undefined) return;
+    // The app's open views hear it at once, as they do when an area is revoked on the map.
+    const told = tellAccess(props.appId, [r.id]);
+    props.toast(withTold(done.kept ? REVOKED_RESTORABLE : done.ended ? `Permission revoked. ${done.ended}` : "Permission revoked", a?.manifest.name ?? "The app", told ? await told : false));
   };
+  // An access the person declined in a review, or revoked: Allow asks once, with the review's own words (AllowAccess.tsx).
+  const [allowing, setAllowing] = useState<string>();
   // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
-  const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appId: props.appId, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
+  const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appId: props.appId, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); }, again: "You can allow it again any time" });
   // "Don't allow any of it": one press takes back every permission given on a request and every agent yes that reaches only
   // this app, with one Undo for 10 minutes.
   // Each area it took is also that tile's own put-back for 10 minutes ("tick an area again"), keyed as the map's revokes are.
@@ -127,6 +131,7 @@ export function AppSettings(props: {
   const lastUse = useLoad(() => (labTouch.value ? api.activity({ app: props.appId, q: "capability.call", limit: 1000 })
     .then((rows) => ({ last: lastUsedByAgent(rows), use: agentUse(rows, Date.now(), 1000) })).catch(() => undefined) : Promise.resolve(undefined)),
     [props.appId, labTouch.value, a?.grants.length]);
+  const active = props.tree?.active;
   const removalReview = a?.uninstallReview;
   const installKey = a?.id === props.appId && !a.required && !app.error && removalReview?.keep && removalReview.purge
     ? JSON.stringify([a.id, scopeParam(a.scope), removalReview.keep, removalReview.purge, active?.account, active?.org, active?.workspace, active?.project])
@@ -137,7 +142,7 @@ export function AppSettings(props: {
   useEffect(() => {
     if (reviewedInstall && reviewedInstall !== installKey) setReviewedInstall(null);
   }, [reviewedInstall, installKey]);
-  // "Remove…" on a wilted tile: the same confirmation the Uninstall button opens, never an uninstall by itself.
+  // "Uninstall…" on a wilted tile: the same confirmation the Uninstall button opens, never an uninstall by itself.
   const asked = useRef<unknown>(undefined);
   useEffect(() => {
     const ask = props.askUninstall;
@@ -146,8 +151,6 @@ export function AppSettings(props: {
     setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
   }, [props.askUninstall, installKey]);
   const defs: SettingDef[] = a?.manifest.settings ?? [];
-  // The rows the form lists: a lab's switch lives in Settings › Labs, so it is not listed here as well. Save still checks hidden settings.
-  const formDefs = a ? libraryFormDefs(a.id, defs) : defs;
   // Pointing opened this page for a part: once it has loaded, bring that section (and row) into view and light it.
   const loaded = !!a;
   useEffect(() => {
@@ -178,6 +181,9 @@ export function AppSettings(props: {
   const partDefs = partF && a ? appPartDefs(partF, defs) : [];
   const partOnly = !!partF && partDefs.length > 0;
   const markDefs = !partF && marks && a ? appPartDefs(marks, defs) : [];
+  // Rows another page of Settings owns stay out of the list, unless pointing at a part has marked them.
+  const listed = a ? new Set([...libraryFormDefs(a.id, defs), ...markDefs.filter((d) => !isAppLabKey(a.id, d.key))].map((d) => d.key)) : null;
+  const formDefs = listed ? defs.filter((d) => listed.has(d.key)) : defs;
   const partStatus = useRef<HTMLSpanElement>(null);
   // Said once each time a part opens the page, not on every change of a row.
   useEffect(() => {
@@ -217,7 +223,7 @@ export function AppSettings(props: {
     if (marks || !row || typeof document === "undefined") return;
     refocus.current = null;
     document.querySelector<HTMLElement>(`[data-app-setting="${row.replace(/["\\]/g, "")}"]`)
-      ?.querySelector<HTMLElement>(SETTING_CONTROL)?.focus({ preventScroll: true });
+      ?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
   }, [marks]);
   // Said once when the marks appear, so a screen reader hears which rows are marked as the whole page comes back.
   useEffect(() => {
@@ -229,52 +235,14 @@ export function AppSettings(props: {
   }, [marks, partF, markDefs.length]);
   // Typed fields (labs.typedfields, flow SET-34): JSON settings as JSON text, numbers held to their range.
   const typed = labTypedFields.value;
-  const settingsScope = a?.id === props.appId
-    ? JSON.stringify([appVisit, a.version, a.scope.kind, a.scope.id, a.sha256, a.installedAt]) : null;
-  // Scope identifies the underlying settings, while changing the Lab opens a fresh form for that same scope.
-  const settingsVisit = useMemo<SettingsVisit>(() => ({ scope: settingsScope, typed }), [settingsScope, typed]);
-  const liveSettings = useRef<typeof settingsVisit>();
-  const loadedSettings = useRef<typeof settingsVisit>();
-  const [saveFailure, setSaveFailure] = useState<{ visit: typeof settingsVisit; error: string }>();
-  const saveError = saveFailure?.visit === settingsVisit ? saveFailure.error : undefined;
-  const saving = pendingSettingsApps.value.has(props.appId);
-  const incomingSettings = JSON.stringify(a?.settings);
-  const hydratedSettings = useRef<string>();
-  const [beforeRefresh, setBeforeRefresh] = useState<{ scope: string; data: typeof app.data }>();
-  const waitingForRefresh = beforeRefresh?.scope === settingsVisit.scope && beforeRefresh?.data === app.data;
-  const readyToSave = loadedSettings.current === settingsVisit && hydratedSettings.current === incomingSettings && !app.loading && !waitingForRefresh;
-  const uncheckedSave = useRef<SettingsSaved>();
-  useLayoutEffect(() => {
-    const refresh = (saved: SettingsSaved) => {
-      if (saved.appVisit !== appVisit) return;
-      if (!settingsVisit.scope) {
-        // Wait for the first read to identify this installation before acting on an earlier visit's success.
-        uncheckedSave.current = saved;
-        return;
-      }
-      if (saved.scope !== settingsVisit.scope) return;
-      if (saved.origin === settingsVisit && labTypedFields.peek() === settingsVisit.typed) return;
-      // Use a fresh scoped Host read, not the older form's receipt or success message.
-      // If that read fails, keep the draft but don't send the old baseline back to the Host.
-      setBeforeRefresh({ scope: settingsVisit.scope, data: app.data });
-      void app.reload();
-    };
-    const deferred = uncheckedSave.current;
-    uncheckedSave.current = undefined;
-    if (deferred) refresh(deferred);
-    settingsSavedListeners.add(refresh);
-    return () => { settingsSavedListeners.delete(refresh); };
-  }, [appVisit, settingsVisit, app.data, app.reload]);
-  useLayoutEffect(() => {
-    liveSettings.current = settingsVisit;
-    return () => { liveSettings.current = undefined; };
-  }, [settingsVisit]);
+  const settingsScope = a?.id === props.appId ? JSON.stringify([a.id, a.version, a.scope.kind, a.scope.id, typed,
+    active?.account, active?.org, active?.workspace, active?.project]) : null;
+  const loadedSettingsScope = useRef<string | null>(null);
   useEffect(() => {
-    if (!a || !settingsVisit.scope) return;
+    if (!a || !settingsScope) return;
     const v = (typed ? typedInitialValues : initialValues)(defs, a.settings);
-    const sameScope = loadedSettings.current === settingsVisit;
-    loadedSettings.current = settingsVisit;
-    hydratedSettings.current = incomingSettings;
+    const sameScope = loadedSettingsScope.current === settingsScope;
+    loadedSettingsScope.current = settingsScope;
     // Refresh the saved baseline, keeping text entered after the save started.
     setValues(current => {
       if (!sameScope) return v;
@@ -285,7 +253,7 @@ export function AppSettings(props: {
       return next;
     });
     setSaved(v); setErrors({});
-  }, [settingsVisit, incomingSettings]);
+  }, [settingsScope, JSON.stringify(a?.settings)]);
   // Pre-mended: a saved choice that is no longer one of its options blocks Save; putting that one choice back to its
   // default in the form is staged (fixPlanners.ts). Nothing is saved until Save.
   const choiceErr = labPremended.value && a ? appSettingError(defs, values) : undefined;
@@ -298,6 +266,7 @@ export function AppSettings(props: {
   if (!a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><Loading /></Body></Page>;
 
   const m = a.manifest;
+  const labCount = labCountFor(a.id);
   const rich = a as typeof a & { kind?: string; listing?: { summary?: string; screenshots?: Screenshot[] } | null; updatePolicy?: { value: string; source: "org" | "person" | "default"; locked: boolean }; updateHistory?: HistoryRow[]; updateError?: { message: string } | null };
   const shots = rich.listing?.screenshots ?? [];
   const inside = insideApp(m);
@@ -308,58 +277,29 @@ export function AppSettings(props: {
   const now = Date.now();
   const recent = labTouch.value ? recentUpdate(history, a, probation.value, now) : undefined;
   const trialNote = recent ? updateNote(recent, m.name, held, now, labLibRollBack.value) : undefined;
-  const mapLines = labTouch.value ? withUpdateMarks(held, recent) : [];
+  const access = accessRows(a as typeof a & { firstParty?: boolean }, now);
+  const mapLines = labTouch.value ? withUpdateMarks([...held, ...notAllowedLines(m.capabilities, held, access.filter((r) => r.asked && !r.allowed).map((r) => r.id))], recent) : [];
   // Round one hundred and sixty-nine: an area a stopped widget names that the map does not draw (no fixed tile, and no longer
   // held, so no "Other" tile either) gets one plain line in Granted in place of nothing lit.
   const undrawn = labTouch.value ? undrawnAreas(props.focus?.areas, m.capabilities, new Set(touchAreas(mapLines).flatMap((x) => x.tiles.map((t) => t.id)))) : [];
   const undrawnSays = undrawnText(undrawn, m.name);
   const defaultView = m.views.find((v) => v.default) ?? m.views[0];
-  const slots = slotsOf(a);
 
   const doSave = async () => {
-    const current = () => liveSettings.current === settingsVisit && labTypedFields.peek() === settingsVisit.typed;
-    if (!readyToSave || !current() || !settingsVisit.scope || pendingSettingsApps.peek().has(a.id)) return;
-    // Unedited JSON is not part of this save; the plain field may also stringify it lossily.
-    const fields = defs.filter((d) => !isJsonDef(d) || values[d.key] !== saved[d.key]);
-    const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(fields, values);
+    const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(defs, values);
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    setSettingsPending(a.id, true);
-    setSaveFailure(undefined);
-    try {
-      const receipt = await api.saveSettings(a.id, payload);
-      const savedNotice = { appVisit, scope: settingsVisit.scope, origin: settingsVisit };
-      for (const refresh of settingsSavedListeners) refresh(savedNotice);
-      if (!current()) return;
-      const resetFields = typed ? fields.filter((d) => isJsonDef(d) && payload[d.key] === null) : [];
-      if (resetFields.length) {
-        // A reset may leave the effective Host settings unchanged, so the reload alone need not hydrate it.
-        const returned = receipt && typeof receipt === "object" && !Array.isArray(receipt) ? receipt as Record<string, unknown> : undefined;
-        const reset = typedInitialValues(resetFields, returned);
-        setValues((draft) => {
-          const next = { ...draft };
-          for (const [key, value] of Object.entries(reset)) {
-            if (draft[key] === values[key]) next[key] = value;
-          }
-          return next;
-        });
-        setSaved({ ...values, ...reset });
-      } else setSaved(values);
-      props.toast("Settings saved");
-      void app.reload();
-    } catch (error) {
-      if (current()) setSaveFailure({ visit: settingsVisit, error: humanError(error) });
-    } finally {
-      setSettingsPending(a.id, false);
-    }
+    const ok = await save.run(() => api.saveSettings(a.id, payload));
+    if (ok !== undefined) { setSaved(values); props.toast("Settings saved"); void app.reload(); }
   };
 
-  // The app's own settings, every row or only a part's (Save still includes edits to rows not shown). On the whole page,
+  // The app's own settings, every row or only a part's (Save still saves every row, so nothing hidden is lost). On the whole page,
   // the rows of the part it was opened from are marked, with a line naming them.
   const marked = new Set(markDefs.map((d) => d.key));
   const markWords = marks ? partMarksSay(marks.name, markDefs.map((d) => d.title)) : "";
+  const appKey = a?.id ?? "";
   const settingsSection = (shown: SettingDef[]) => (
-    <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={!readyToSave || saving || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{saving ? "Saving…" : "Save"}</Button>}>
+    <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving…" : "Save"}</Button>}>
       {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
       {markWords && (
         <div class="app-part-marks" data-part-note="">
@@ -368,16 +308,18 @@ export function AppSettings(props: {
           <button type="button" class="btn ghost sm" onClick={hideMarks}>Hide marks</button>
         </div>
       )}
-      <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
-        {shown.map((d, i) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={i === 0} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues((current) => ({ ...current, [d.key]: v }))} /></div>)}
+      <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
+        {shown.filter((d) => !isFoldedKey(appKey, d.key)).map((d, i) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={i === 0} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues((current) => ({ ...current, [d.key]: v }))} /></div>)}
+        {(() => {
+          const folded = shown.filter((d) => isFoldedKey(appKey, d.key));
+          return folded.length > 0 && (
+            <MoreOptions name="app-settings" open={folded.some((d) => marked.has(d.key) || props.focus?.row === d.key)}>
+            {folded.map((d) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={false} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues((current) => ({ ...current, [d.key]: v }))} /></div>)}
+            </MoreOptions>
+          );
+        })()}
       </div>
-      <ErrorNote error={saveError} />
-      {waitingForRefresh && app.error && (
-        <>
-          <ErrorNote error={`Could not refresh settings: ${app.error}`} />
-          <Button kind="ghost" size="sm" onClick={() => { void app.reload(); }}>Refresh settings</Button>
-        </>
-      )}
+      <ErrorNote error={save.error} />
     </Section></div>
   );
 
@@ -405,14 +347,16 @@ export function AppSettings(props: {
     <Page>
       <Body max={900}>
         <BackLink label="Library" onClick={props.onBack} />
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-35)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-35)" }}>
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
-            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · {m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
-          {!a.enabled && <Pill>Disabled</Pill>}
+          {!a.enabled && <Pill>Off</Pill>}
+          {canChangeApp(a) && <Button onClick={() => { changeAppInBuilder(a.id); }}>Change in Builder</Button>}
+          {canChangeApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
           {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
             if (!installKey || uninstalling.current) return;
@@ -434,42 +378,22 @@ export function AppSettings(props: {
           </div>
         ) : <>
         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
+        {m.background && a.enabled && <TurnOnBackground appId={a.id} />}
 
-        {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
-        {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
-        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
+        {/* First what a person comes here to change, then what the app can reach. What it looks like and is made of comes last. */}
+        {formDefs.length > 0 && settingsSection(formDefs)}
 
-        <div data-app-section="surfaces"><SurfacePicker appId={a.id} toast={props.toast} /></div>
-        {/* Add-on performance warning (labs.addonperf): this app's add-ons, their open frames and switches, and the warning at three. */}
-        <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
-
-        <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
-          <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
-            <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
-              control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
-                : <Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} />} />
-          </div>
-          <ErrorNote error={updatePolicy.error} />
-          {/* A past failure that stands until the next update: page content (a note), not news read out on every visit. */}
-          {rich.updateError && <Banner tone="danger" role="note">The last update did not work: {rich.updateError.message}</Banner>}
-          <div data-testid="update-history">
-            <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
-            {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
-              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
-          </div>
-        </Section></div>
-
-        <div data-app-section="granted"><Section title="Granted" sub="Revoking takes effect immediately.">
+        <div data-app-section="granted"><Section title="Access" sub="What it asks to use. A change counts at once.">
           {labTouch.value && (
-            <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
+            <div class="card lib-touch" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               {trialNote && <UpdateTrialNote note={trialNote} />}
               {undrawnSays && (
-                <div class="app-areas-note" data-areas-note="" data-testid="areas-note">
+                <div {...OWN_FOCUS} class="app-areas-note" data-areas-note="" data-testid="areas-note">
                   <p>{undrawnSays}</p>
                   {props.openLedger && <UndrawnLedger appId={a.id} appName={m.name} areas={undrawn} opened={props.focus?.at} open={props.openLedger} toast={props.toast} onRestored={(back) => { setRestored({ areas: back }); void app.reload(); }} />}
                 </div>
               )}
-              <CapabilityMap lines={mapLines} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
+              <CapabilityMap brief keep={props.focus?.areas} lines={mapLines} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }} onAllow={setAllowing}
                 recent={mapRevoke.recent} taken={mapRevoke.taken} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
               {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
               <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
@@ -482,66 +406,114 @@ export function AppSettings(props: {
           {labTouch.value && <ErrorNote error={mapRevoke.error} />}
           {labTouch.value && <ErrorNote error={dontAllow.error} />}
           <ErrorNote error={revoke.error} />
-          <Table
-            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>Nothing has been granted yet. It asks when it needs something.</div>}
-            rows={a.grants}
+          <div class="lib-access"><Table
+            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: "var(--fs-sm)" }}>It asks for nothing you need to allow.</div>}
+            rows={access}
             columns={[
-              { key: "cap", title: "Capability", render: (g) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{g.capability}</span> },
-              { key: "for", title: "For", render: (g) => <span title={capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}>{capabilityInfo(g.capability, m.capabilities.find((c) => c.id === g.capability)).sentence}</span> },
-              { key: "dec", title: "Decision", render: (g) => <Pill kind={g.decision === "allow" ? "ok" : g.decision === "deny" ? "danger" : "warn"}>{g.decision === "allow" ? "Allowed" : g.decision === "deny" ? "Denied" : "Asks"}</Pill> },
-              { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
-              { key: "rev", title: "", align: "right", width: 80, render: (g) => <Button size="sm" kind="ghost" disabled={revoke.busy} onClick={() => { void revokeRow(g); }}>Revoke</Button> },
-            ]} />
+              // The plain name leads, with what it is for under it; the exact id is the name's tip, for whoever needs it. The cell
+              // wraps, so in a narrow pane the decision and its button stay in sight.
+              { key: "cap", title: "Permission", render: (r) => {
+                const c = m.capabilities.find((x) => x.id === r.id);
+                const i = capabilityInfo(r.id, c);
+                // Which actions of other apps: the map's own sentence, and past a few, every one of them listed by app under it.
+                const only = namedActions({ id: r.id, constraints: c });
+                return <span class="lib-cap"><b title={r.id}>{i.title}</b><span class="muted" title={only.length ? only.join(", ") : undefined}>{hereWords(only.length ? actionWords(only) : i.sentence)}</span>
+                  {only.length > FEW_ACTIONS && <EachAction ids={only} />}</span>;
+              } },
+              { key: "dec", title: "Decision", render: (r) => <Pill kind={!r.allowed ? "neutral" : r.grant?.decision === "allow" ? "ok" : "warn"}>{!r.allowed ? "Not allowed" : r.grant?.decision === "allow" ? "Allowed" : "Asks"}</Pill> },
+              // Only a yes given on a request ends by itself.
+              ...(access.some((r) => r.allowed && r.grant?.expiresAt) ? [{ key: "until", title: "Until", render: (r: AccessRow) => (r.allowed ? grantUntil(r.grant?.expiresAt) : "") }] : []),
+              { key: "rev", title: "", align: "right", width: 80, render: (r) => (r.allowed
+                ? <Button size="sm" kind="ghost" label={accessLabel("Revoke", r.id)} disabled={revoke.busy} onClick={() => { void revokeRow(r); }}>Revoke</Button>
+                : r.asked && <Button size="sm" label={accessLabel("Allow", r.id)} disabled={revoke.busy} onClick={() => setAllowing(r.id)}>Allow</Button>) },
+            ]} /></div>
+          {allowing && <AllowAccess appId={a.id} appName={m.name} id={allowing} asked={m.capabilities.find((c) => c.id === allowing)} toast={props.toast}
+            onAllowed={() => { void app.reload(); }} onClose={() => setAllowing(undefined)} />}
         </Section></div>
 
-        {formDefs.length > 0 && settingsSection(formDefs)}
+        <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
+          <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
+            <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
+              control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
+                : <div class="app-row-ctl"><Select ariaLabel="How this app updates" width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} /></div>} />
+          </div>
+          <ErrorNote error={updatePolicy.error} />
+          {/* A past failure that stands until the next update: page content (a note), not news read out on every visit. */}
+          {rich.updateError && <Banner tone="danger" role="note">The last update did not work: {rich.updateError.message}</Banner>}
+          <div data-testid="update-history">
+            <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
+            {history.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No updates yet.</div>
+              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted num">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
+          </div>
+        </Section></div>
+
+        <div data-app-section="surfaces"><SurfacePicker appId={a.id} toast={props.toast} /></div>
+        {/* Add-on performance warning (labs.addonperf): this app's add-ons, their open frames and switches, and the warning at three. */}
+        <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
+        {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
+        {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
+        {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
 
         {/* Action ids are technical: the list sits behind one press, each action's title first and its id under it. */}
         <MoreOptions summary="Technical details" name="actions"><Section title="Actions it exports" sub="What people, agents and the CLI can call.">
-          {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (
+          {m.actions.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It exports no actions.</div> : (
             <div>
-              {m.actions.map((act, i) => {
+              {m.actions.map((act) => {
                 const acc = agentAccess(act.sideEffect);
                 // A standing yes makes "Asks" not the whole truth: say who may run it without asking (lab only).
                 const free = labTouch.value ? agentsFor(act.id, agentYeses) : [];
                 return (
-                  <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "11px var(--sp-05)", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: textPx(12.5) }}>{act.title}{act.description ? <span class="muted"> · {act.description}</span> : null}</div>
-                      <div class="mono muted" style={{ fontSize: "var(--fs-sm)" }}>{act.id}</div>
-                      {free.length > 0 && <div data-testid="action-agent-free" style={{ fontSize: "var(--fs-sm)", color: "var(--warn-ink)" }}>{andList(free)} {free.length === 1 ? "runs" : "run"} it without asking, from your yes.</div>}
+                  <div class="lib-act">
+                    <div class="lib-act-t">
+                      <b>{act.title}</b>
+                      {act.description && <span class="muted">{act.description}</span>}
+                      <span class="mono muted">{act.id}</span>
+                      {free.length > 0 && <span data-testid="action-agent-free" class="lib-act-free">{andList(free)} {free.length === 1 ? "runs" : "run"} it without asking, from your yes.</span>}
                     </div>
-                    <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sideEffectText(act.sideEffect)}</span>
-                    <Pill kind={acc.kind}>{acc.text}</Pill>
+                    <div class="lib-act-r"><Pill kind={acc.kind}>{acc.text}</Pill><span class="muted">{sideEffectText(act.sideEffect)}</span></div>
                   </div>
                 );
               })}
             </div>
           )}
-        </Section></MoreOptions>
+        </Section>
+          {!app.loading && !app.error && a.id === props.appId && m.id === a.id && m.version === a.version && <AppConnections manifest={m} />}
+          {m.capabilities.length > 0 && <Section title="Permission names" sub="As the app's manifest writes them."><Chips items={m.capabilities.map((c) => c.id)} /></Section>}
+        </MoreOptions>
 
+        {props.openLabs && labCount > 0 && (
+          <div data-app-section="labs"><Section title="Experiments" sub={`New ideas for ${m.name}, each with its own switch.`}>
+            <div class="card app-labs" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
+              <SettingRow first title={labCount === 1 ? "1 experiment in Labs" : `${labCount} experiments in Labs`} control={<Button onClick={() => props.openLabs?.(a.id)}>See experiments</Button>} />
+            </div>
+          </Section></div>
+        )}
+
+        {/* What agents may do here, and under it what they may do without asking: one place for both. */}
+        <AgentUseSection app={{ id: a.id, name: m.name, actions: m.actions }} />
         {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
 
         <div data-app-section="data"><Section title="Data">
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
-            <SettingRow first title="Stored on this Mac" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
+            <SettingRow first title="Stored on this computer" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
             <SettingRow title="Installed for" sub={scopeLabel(a.scope, props.tree)} />
-            <SettingRow title="Comes from" sub={sourceText(a.source)} />
-            <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
-              control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
+            <SettingRow title="Comes from" sub={<span class="lib-cap1">{sourceText(a.source)}</span>} />
+            <SettingRow title="Turned on" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
+              control={a.required ? <Locked text="Managed" /> : <Toggle label={`Turn on ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>What it asks to use</div><p data-testid="capability-summary" style={{ margin: "0 0 var(--sp-15)", fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p><Chips items={m.capabilities.map((c) => c.id)} /></div>}
+        {/* The map under Access says this and more. */}
+        {!labTouch.value && m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(m.capabilities)}</p></Section>}
         </>}
       </Body>
 
       {reviewedInstall && reviewedInstall === installKey && (
-        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} disabled={uninstallNeedsCheck} error={uninstall.error}
+        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm={purge ? "Uninstall and delete data" : "Uninstall"} danger busy={uninstall.busy} disabled={uninstallNeedsCheck} error={uninstall.error}
           onConfirm={doUninstall} onClose={() => { if (!uninstalling.current) setReviewedInstall(null); }}>
           <fieldset disabled={uninstall.busy || uninstallNeedsCheck} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", margin: 0, padding: 0, border: 0 }}>
-            <Radio name="purge" checked={!purge} onChange={() => { if (!uninstalling.current) setPurge(false); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this Mac for 30 days, so reinstalling brings it back." />
-            <Radio name="purge" checked={purge} onChange={() => { if (!uninstalling.current) setPurge(true); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Delete my data now</b>} sub="Notes, settings and storage are erased. This cannot be undone." />
+            <Radio name="purge" checked={!purge} onChange={() => { if (!uninstalling.current) setPurge(false); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this computer for 30 days, so reinstalling brings it back." />
+            <Radio name="purge" checked={purge} onChange={() => { if (!uninstalling.current) setPurge(true); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Delete my data now</b>} sub={`Everything ${m.name} saved here${a.storageBytes ? ` (${bytes(a.storageBytes)})` : ""} is erased, its settings too. This cannot be undone.`} />
           </fieldset>
           {uninstallNeedsCheck && <Button size="sm" onClick={() => {
             setReviewedInstall(null);
@@ -553,34 +525,95 @@ export function AppSettings(props: {
   );
 }
 
+type LinkDeclaration = { id: string; spec: string; optional: boolean };
+
+/** Read manifest data only. A malformed list is not proof that the app declares nothing. */
+function declaredLinks(raw: unknown, value: "version" | "range"): LinkDeclaration[] | null {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return null;
+  const seen = new Set<string>();
+  const links: LinkDeclaration[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const row = item as Record<string, unknown>;
+    const { id, optional } = row;
+    const spec = row[value];
+    if (typeof id !== "string" || !id.trim() || typeof spec !== "string" || !spec.trim() || seen.has(id) ||
+        (value === "range" && optional !== undefined && typeof optional !== "boolean")) return null;
+    seen.add(id);
+    // LinkConsume declares an optional link unless it explicitly sets optional: false.
+    links.push({ id, spec, optional: optional !== false });
+  }
+  return links;
+}
+
+/** An installed manifest declares interfaces, not whether this device can use them. */
+function AppConnections({ manifest }: { manifest: Pick<Manifest, "schema" | "provides" | "consumes"> }) {
+  if (manifest.provides === undefined && manifest.consumes === undefined) return null;
+  const offers = declaredLinks(manifest.provides, "version");
+  const uses = declaredLinks(manifest.consumes, "range");
+  if (manifest.schema !== "mini.app/v1" || !offers || !uses) return (
+    <Section title="App connections">
+      <p class="muted" style={{ margin: 0 }}>Connection declarations could not be read for this installed version.</p>
+    </Section>
+  );
+  if (offers.length === 0 && uses.length === 0) return null;
+  const list = { margin: 0, paddingInlineStart: "var(--sp-4)", overflowWrap: "anywhere" } as const;
+  return (
+    <div data-testid="app-connections" style={{ marginTop: "var(--sp-3)" }}>
+      <Section title="App connections">
+        <p class="muted" style={{ margin: 0 }}>Declared by this installed version. Availability and permissions aren’t checked here.</p>
+        {offers.length > 0 && <div>
+          <h4 class="cap" style={{ margin: 0 }}>Offers to other apps</h4>
+          <ul style={list}>{offers.map((link) => <li key={link.id}><code>{link.id}</code> · Version {link.spec}</li>)}</ul>
+        </div>}
+        {uses.length > 0 && <div>
+          <h4 class="cap" style={{ margin: 0 }}>Looks for in other apps</h4>
+          <ul style={list}>{uses.map((link) => <li key={link.id}><code>{link.id}</code> · Version range {link.spec} · {link.optional ? "Optional" : "Required"}</li>)}</ul>
+        </div>}
+      </Section>
+    </div>
+  );
+}
+
+/** A choice as a person reads it: a plain lower-case word from the manifest ("recent", "most-used") as "Recent", "Most used". Anything else (a name, a code, a model) is shown as written. */
+export const optionLabel = (o: string): string => (/^[a-z]{2,}(?:[-_ ][a-z]+)*$/.test(o) ? `${o.charAt(0).toUpperCase()}${o.slice(1).replace(/[-_]/g, " ")}` : o);
+
 /** One generated settings field (L3). */
 export function SettingField({ def, value, error, first, typed, marked, onChange }: { def: SettingDef; value: string | boolean; error?: string; first?: boolean; typed?: boolean;
   /** One of the rows of the part this page was opened from (Change it by pointing): a small dot before its title. Only a mark. */
   marked?: boolean; onChange: (v: string | boolean) => void }) {
   const title = marked ? <><span class="set-part-dot app-part-mark" aria-hidden="true" />{def.title}</> : def.title;
+  // An app writes its keys for every computer ("⇧⌘Space by default"): show the ones this computer has.
+  const about = def.description === undefined ? undefined : localKeys(def.description);
   if (typed && isJsonDef(def)) {
-    // Save checks the same text and reset rules; the warning always follows the current draft.
+    // Save checks this same parse error; the warning always follows the current draft.
     const shown = jsonError(String(value));
     return (
       <div>
-        <SettingRow first={first} title={title} sub={def.description ?? "JSON"} control={
-          <div style={{ width: 260 }}><TextArea ariaLabel={def.title} hint="Leave blank to reset this setting." mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
+        <SettingRow first={first} title={title} sub={about ?? "JSON"} control={
+          <div class="app-row-ctl"><div style={{ width: 260, maxWidth: "100%" }}><TextArea ariaLabel={def.title} mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div></div>} />
         {shown && <div role="alert" data-testid="json-error" class="hint" style={{ color: "var(--danger-ink)", marginTop: "calc(-1 * var(--sp-2))", paddingBottom: "var(--sp-2)" }}>{shown}</div>}
       </div>
     );
   }
+  if (isJsonDef(def)) {
+    // The lab is off: the setting is named, so nothing seems to be missing, but there is no box that could save text over it.
+    return <SettingRow first={first} title={title} sub={def.description} control={
+      <span class="muted" data-testid="json-lab-off">To change this, turn on “JSON and number ranges in app settings” in Settings › Advanced › Labs.</span>} />;
+  }
   const range = typed ? rangeHint(def) : undefined;
   if (def.type === "boolean") {
-    return <SettingRow first={first} title={title} sub={def.description} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
+    return <SettingRow first={first} title={title} sub={about} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
   }
-  const control = def.type === "enum"
-    ? <Select width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: o }))} />
-    : <Field width={220} type={def.type === "secret" ? "password" : def.type === "number" ? "text" : "text"} value={String(value)} onInput={onChange} error={error}
-        placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />;
+  const control = <div class="app-row-ctl">{def.type === "enum"
+    ? <Select ariaLabel={def.title} width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: optionLabel(o) }))} />
+    : <Field ariaLabel={def.title} width={def.type === "number" ? 96 : 220} type={def.type === "secret" ? "password" : "text"} value={String(value)} onInput={onChange} error={error}
+        placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />}</div>;
   return (
     <div>
-      <SettingRow first={first} title={title} sub={range ? [def.description, range].filter(Boolean).join(" · ") : def.description ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
-      {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{error}</div>}
+      <SettingRow first={first} title={title} sub={range ? [about, range].filter(Boolean).join(" · ") : about ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
+      {error && def.type === "enum" && <div class="hint" role="alert" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{error}</div>}
     </div>
   );
 }
@@ -595,13 +628,25 @@ export function lightAppSetting(root: ParentNode, section: string, row?: string,
   const rowEl = row && section === "settings" ? sec?.querySelector<HTMLElement>(`[data-app-setting="${clean(row)}"]`) ?? null : null;
   const el = rowEl ?? sec;
   if (!el) return null;
-  el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  el.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   el.classList.remove("app-set-flash");
   void el.offsetWidth; // restart the animation when the same row is lit twice
   el.classList.add("app-set-flash");
   setTimeout(() => el.classList.remove("app-set-flash"), ms);
-  rowEl?.querySelector<HTMLElement>(SETTING_CONTROL)?.focus({ preventScroll: true });
+  rowEl?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
   return el;
+}
+
+/** Every action of other apps an app may use, by app and in words; the exact id is each one's tip. */
+export function EachAction({ ids }: { ids: readonly string[] }) {
+  return (
+    <details class="tech-disc lib-each" data-testid="each-action">
+      <summary>{`Show all ${ids.length}`}</summary>
+      <dl>{actionsByApp(ids).map(({ app, actions }) => (
+        <div key={app}><dt>{app.charAt(0).toUpperCase() + app.slice(1)}</dt><dd>{actions.map((x, n) => <span key={x.id} title={x.id}>{n > 0 ? ", " : ""}{x.words}</span>)}</dd></div>
+      ))}</dl>
+    </details>
+  );
 }
 
 /** Round one hundred and forty-five: the area ids an open of this page names (`areas` in its params): strings only, each once. */
@@ -635,7 +680,7 @@ export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1
   if (note) lit.push(note);
   const first = lit[0];
   if (!first) return [];
-  first.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  first.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   for (const el of lit) {
     el.classList.remove("app-set-flash");
     void el.offsetWidth; // restart the animation when the same area is lit twice
@@ -656,7 +701,7 @@ export function lightAppAreas(root: ParentNode, areas: readonly string[], ms = 1
  */
 export function landAfterRestore(doc: Document, areas: readonly string[]): HTMLElement | null {
   const active = doc.activeElement;
-  if (active && active !== doc.body && active.isConnected) return null;
+  if (active && !focusIsLost(doc)) return null;
   const sec = doc.querySelector<HTMLElement>('[data-app-section="granted"]');
   if (!sec) return null;
   const clean = (s: string) => s.replace(/["\\]/g, "");
@@ -738,7 +783,7 @@ function UndrawnLedger(props: { appId: string; appName: string; areas: readonly 
   return <>
     <p class="muted">{said}</p>
     {restorable.length > 0 && <Button size="sm" disabled={busy} onClick={() => { void restore(); }}>{busy ? "Restoring…" : UNDRAWN_RESTORE_BUTTON}</Button>}
-    <Button size="sm" kind={restorable.length ? "ghost" : undefined} onClick={() => props.open({ app: props.appId, areas: [...props.areas], at: Date.now() })}>Open the Trust ledger</Button>
+    <Button size="sm" kind={restorable.length ? "ghost" : undefined} onClick={() => props.open({ app: props.appId, areas: [...props.areas], at: Date.now() })}>See what you've allowed</Button>
     {stopped && <div class="app-areas-stopped"><ErrorNote error={stopped.text} /></div>}
   </>;
 }

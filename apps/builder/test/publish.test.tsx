@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Publish › Add to my Mini (build plan §2 Publish, phase U6): the smoke run first when the app changed, a patch bump, one app id
-// for the draft across publishes, the package sent to Mini's install review, and "Added to your Mini." with Open only once
+// for the draft across publishes, the package sent to Mini's install review, and "is in your Mini" with Open only once
 // Mini's app list has it (plan-review item 5: the review answers the person, not Builder).
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -13,9 +13,10 @@ import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
 import { isReservedId } from "../src/core/validate";
+import { revive } from "../src/core/edit";
 import { unzipStored } from "../src/core/zip";
 import { App, type Host } from "../src/ui/App";
-import { appIdFor, bumpPatch, forLocalInstall, type InstalledApp, POLL_MS, WAIT_MS } from "../src/ui/PublishMenu";
+import { appIdFor, bumpPatch, forLocalInstall, type InstalledApp, installedTurn, POLL_MS, WAIT_MS } from "../src/ui/PublishMenu";
 
 const header: AppHeader = { name: "Tally", description: "Count things.", icon: "check", permissions: [] };
 const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Tally</title></head><body><main><h1>Tally</h1></main></body></html>`;
@@ -69,11 +70,12 @@ async function until(check: () => boolean, what: string) {
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLButtonElement>("button")];
 const press = (label: string) => act(async () => { buttons().find((b) => b.textContent?.trim() === label)?.click(); });
 const publishButton = () => buttons(root.querySelector(".bd-work-head") ?? root).find((b) => b.textContent?.trim() === "Publish");
-const addRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Add to my Mini"));
+const panel = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Publish"]');
+const addRow = () => buttons(panel() ?? root).find((b) => /^(Add to|Update in) my Mini$/.test(b.textContent?.trim() ?? ""));
 const page$ = () => document.body.textContent ?? "";
 
-async function mount(over: Partial<Host> = {}) {
-  await act(async () => { render(h(App, { initial: await appDraft(), host: host(over) }), root); });
+async function mount(over: Partial<Host> = {}, initial?: Draft) {
+  await act(async () => { render(h(App, { initial: initial ?? (await appDraft()), host: host(over) }), root); });
   await settle();
 }
 async function addToMini() {
@@ -106,13 +108,122 @@ describe("version and app id", () => {
 });
 
 describe("Publish › Add to my Mini", () => {
-  it("the version goes 1.0.0 → 1.0.1 and the app id is stable across 2 publishes", async () => {
+  it("says what the app reaches outside itself before it is added, and the package asks for exactly that", async () => {
+    const weather = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Weather</title></head><body><main><h1>Weather</h1><p id="out"></p></main><script>
+mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).then((t) => { document.getElementById("out").textContent = t; }).catch((e) => { document.getElementById("out").textContent = e.message; });
+</script></body></html>`;
+    const uses = [{ id: "net.fetch" as const, reason: "Get the forecast.", hosts: ["api.open-meteo.com"] }];
+    const app = await commit(undefined, { html: weather, header: { ...header, name: "Weather", uses }, ask: "Weather", status: "done", reply: "@@SAY done", at: 1 });
+    await mount({}, { ...withApp(draftOf("focus"), app), id: "com.acme.projectabc123", name: "Weather", version: "1.0.0", surfaces: ["main"] });
+    await act(async () => { publishButton()?.click(); });
+    expect(panel()?.textContent).toContain("It will be able to send and receive data with api.open-meteo.com. Mini asks you before it is added.");
+    await act(async () => { addRow()?.click(); });
+    await until(() => sent.length === 1, "the package");
+    expect((sent[0]?.manifest as { capabilities?: unknown } | undefined)?.capabilities).toEqual([{ id: "net.fetch", hosts: ["api.open-meteo.com"], publicOnly: true, reason: "Get the forecast." }]);
+  });
+
+  it("says which version this Mini has, and offers Update and Open for it", async () => {
+    const openView = vi.fn();
+    await mount({ openView, installed: async () => [{ id: "com.acme.tally-a1b2c3", version: "1.0.3" }, { id: "dev.mini.notes", version: "2.0.0" }] }, { ...(await appDraft()), id: "com.acme.tally-a1b2c3" });
+    await act(async () => { publishButton()?.click(); });
+    await settle();
+    // Where it came from is not known, so no number is claimed.
+    expect(panel()?.textContent).toContain("In your Mini");
+    expect(addRow()?.textContent?.trim()).toBe("Update in my Mini");
+    expect(panel()?.textContent).toContain("This version replaces the one you have.");
+    expect(panel()?.textContent).not.toContain("Install it here");
+    await press("Open");
+    expect(openView).toHaveBeenCalledWith({ app: "com.acme.tally-a1b2c3", view: "main" });
+    expect(panel()).toBeNull();
+  });
+
+  it("asks Mini for its window on what an added app can do, and not before it is added", async () => {
+    const settleIn = vi.fn();
+    let rows: InstalledApp[] = [];
+    await mount({ settle: settleIn, installed: async () => rows }, { ...(await appDraft()), id: "com.acme.tally-a1b2c3" });
+    const has = () => buttons(panel() ?? undefined).some((b) => b.textContent === "Make it part of your day");
+    await act(async () => { publishButton()?.click(); });
+    await settle();
+    expect(has()).toBe(false);
+    await act(async () => { publishButton()?.click(); });
+    rows = [{ id: "com.acme.tally-a1b2c3", version: "1.0.3" }];
+    await act(async () => { publishButton()?.click(); });
+    await settle();
+    expect(has()).toBe(true);
+    await press("Make it part of your day");
+    expect(settleIn).toHaveBeenCalledWith("com.acme.tally-a1b2c3");
+    expect(panel()).toBeNull();
+  });
+
+  it("says which of the chat's versions is in this Mini, by the change it was made from", async () => {
+    const one = await appDraft();
+    const app = await commit(one.app, { html: page.replace("<main>", "<main><p>Two</p>"), header, ask: "Add two", status: "done", reply: "@@SAY done", at: 2 });
+    const first = app.turns[0]?.id ?? "";
+    const d: Draft = { ...withApp(one, app), id: "com.acme.tally-a1b2c3", version: "1.0.1", sent: [{ version: "1.0.2", turn: "not accepted" }, { version: "1.0.1", turn: first }] };
+    expect(installedTurn(d, { id: d.id, version: "1.0.1" })).toEqual({ n: 1, same: false, renamed: false });
+    expect(installedTurn(d, { id: d.id, version: "1.0.0" })).toBeNull();
+    expect(installedTurn({ ...d, sent: [{ version: "1.0.1", turn: "gone" }] }, { id: d.id, version: "1.0.1" })).toBeNull();
+    await mount({ openView: vi.fn(), installed: async () => [{ id: d.id, version: "1.0.1" }] }, d);
+    await act(async () => { publishButton()?.click(); });
+    await settle();
+    expect(panel()?.textContent).toContain("Version 1 is in your Mini");
+    expect(panel()?.textContent).toContain("Version 2 replaces version 1.");
+    expect(addRow()?.textContent?.trim()).toBe("Update in my Mini");
+  });
+
+  it("keeps what was sent with the draft, and drops a broken record of it", () => {
+    const one = { version: "1.0.1", turn: "t1" };
+    const d = { ...draftOf("focus"), sent: [one] };
+    expect(revive(JSON.parse(JSON.stringify(d)), "focus").sent).toEqual([one]);
+    // The first Builder that kept this kept one, not a list.
+    expect(revive({ ...d, sent: one }, "focus").sent).toEqual([one]);
+    expect(revive({ ...d, sent: [{ version: 3 }] }, "focus").sent).toBeUndefined();
+  });
+
+  it("does not take another app in this Mini for it", async () => {
+    await mount({ installed: async () => [{ id: "dev.mini.notes", version: "2.0.0" }] });
+    await act(async () => { publishButton()?.click(); });
+    await settle();
+    expect(panel()?.textContent).toContain("Not in your Mini yet");
+    expect(addRow()?.textContent?.trim()).toBe("Add to my Mini");
+  });
+
+  it("shows the first three things an app does in Mini, and the rest on a press", async () => {
+    const busy = page.replace("</head>", `<script type="application/json" data-mini-tables>{"deals":{"one":"deal","title":"name","fields":{"name":"text!"}}}</script></head>`)
+      .replace("</main>", `</main><script>mini.table("deals").all(); mini.inbox(function(){}); localStorage.setItem("app:widget","{}"); localStorage.setItem("app:reminders","[]");</script>`);
+    const app = await commit(undefined, { html: busy, header, ask: "Deals", status: "done", reply: "@@SAY done", at: 1 });
+    await mount({}, { ...(await appDraft()), ...withApp(draftOf("focus"), app), id: "com.acme.projectabc123", name: "Tally" });
+    await act(async () => { publishButton()?.click(); });
+    const lines = () => panel()?.querySelectorAll(".bd-about-rows > li:not(:has(button))").length;
+    expect(lines()).toBe(3);
+    const more = buttons(panel() ?? root).find((b) => /more things? it does in Mini/.test(b.textContent ?? ""));
+    expect(more).toBeTruthy();
+    // The panel opens on what Publish is for, though the "more" button stands above it.
+    expect((document.activeElement as HTMLElement | null)?.textContent).toBe("Add to my Mini");
+    await act(async () => { more?.click(); });
+    expect(lines()).toBeGreaterThan(3);
+    // The same button stays, so the keyboard keeps its place.
+    expect(more?.isConnected).toBe(true);
+    expect(more?.textContent).toBe("Show less");
+  });
+
+  it("an app that only keeps its own data gets the plain note", async () => {
+    await mount();
+    await act(async () => { publishButton()?.click(); });
+    expect(panel()?.textContent).toContain("Install it here so it opens like any other app.");
+  });
+
+  it("the version goes 1.0.0 → 1.0.1, a new one once that is added, and the app id is stable across 2 publishes", async () => {
     const smoke = vi.fn(async () => passed());
-    await mount({ smoke });
+    let accepted: InstalledApp[] = [];
+    await mount({ smoke, installed: async () => accepted });
     await addToMini();
     await until(() => sent.length === 1, "the first package");
-    expect(page$()).toContain("Sent to Mini's install review.");
-    await addToMini();
+    expect(page$()).toContain("Adding Tally to your Mini.");
+    accepted = sent.map((s) => s.manifest);
+    await act(async () => { publishButton()?.click(); });
+    await until(() => page$().includes("This version is in your Mini"), "the panel to say so");
+    await press("Add again");
     await until(() => sent.length === 2, "the second package");
     const [first, second] = sent;
     expect(first?.manifest.version).toBe("1.0.1");
@@ -135,17 +246,22 @@ describe("Publish › Add to my Mini", () => {
     expect(buttons().some((b) => b.textContent?.trim() === "Try to fix it")).toBe(true);
   });
 
-  it("says Added to your Mini, with Open, once Mini lists that version", async () => {
+  it("says the app is in your Mini, with Open, once Mini lists that version, and adds no message to Mini's own", async () => {
     const openView = vi.fn();
     let listed: InstalledApp[] = [];
     await mount({ openView, installed: async () => listed });
     await addToMini();
     await until(() => sent.length === 1, "the package");
-    expect(page$()).not.toContain("Added to your Mini.");
+    expect(page$()).toContain("Adding Tally to your Mini.");
     const m = sent[0]?.manifest;
     listed = [{ id: m?.id ?? "", version: m?.version ?? "" }];
     await act(async () => { await new Promise((r) => setTimeout(r, POLL_MS + 50)); });
-    await until(() => page$().includes("Added to your Mini."), "the Added toast");
+    await until(() => !page$().includes("Adding Tally to your Mini."), "the message to go");
+    await act(async () => { publishButton()?.click(); });
+    expect(panel()?.textContent).toContain("This version is in your Mini");
+    // The version on screen is the one installed, so opening it is the main thing to do.
+    expect(buttons(panel() ?? root).filter((b) => b.classList.contains("primary")).map((b) => b.textContent?.trim())).toEqual(["Open"]);
+    expect(buttons(panel() ?? root).some((b) => b.textContent?.trim() === "Add again")).toBe(true);
     await press("Open");
     expect(openView).toHaveBeenCalledWith({ app: m?.id, view: "main" });
   });
@@ -157,7 +273,6 @@ describe("Publish › Add to my Mini", () => {
     await until(() => sent.length === 1, "the package");
     await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_MS + POLL_MS); });
     await until(() => page$().includes("Still waiting for your OK in Mini."), "the waiting line");
-    expect(page$()).not.toContain("Added to your Mini.");
   });
 
   it("outside Mini the row is there but off", async () => {

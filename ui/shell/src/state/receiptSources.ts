@@ -4,7 +4,7 @@
 // way to open it. Nothing here sends anything anywhere.
 import { api, type RetentionView } from "../api/client";
 import { AGENT_APP, BROWSER_APP, labById, labCairn, readLab } from "./labs";
-import { clearBrowsingHistory } from "./historyCleared";
+import { clearBrowsingHistory, lookAgainKeeps } from "./historyCleared";
 import { keptLayouts, forgetLayoutHistory } from "./layoutRecallStore";
 import { RECALL_DAYS } from "./layoutRecall";
 import { daysWord, deviceWord, forgetJournal, journal, journalPrefs } from "./journalStore";
@@ -13,6 +13,7 @@ import { prune } from "./cairn";
 import { dissolve } from "./journal";
 import { TAPE_DAYS } from "./deskTape";
 import { forgetTape, keptTape } from "./deskTapeStore";
+import { OPENED_DAYS, clearOpened, openedList, reloadOpened } from "./openedLately";
 import { loadUsage } from "./usage";
 import { clearLabUse } from "./labUse";
 import { forgetAllKept, keptWorkspaces } from "./keptWorkspacesStore";
@@ -75,6 +76,24 @@ export const layoutsSource: ReceiptSource = {
   },
 };
 
+/** The launcher's "Pick up again": what was opened from it, by name (state/openedLately.ts). */
+export const openedSource: ReceiptSource = {
+  id: "opened", order: 22,
+  read(ctx) {
+    reloadOpened(ctx.now);
+    const all = openedList.peek();
+    if (!all.length) return null;
+    const since = startOfDay(ctx.now);
+    return {
+      id: "opened", label: "Things opened from the command bar", count: all.length, unit: ["thing", "things"],
+      today: all.filter((o) => o.at >= since).length,
+      where: onDevice(ctx), keepsFor: `for ${OPENED_DAYS} days`, undoable: false, forgetWhat: "what you opened from the command bar",
+      note: "Names of notes, files, pages, chats and tasks. Nothing of what is in them.",
+      forget: async () => { clearOpened(); return { forgot: true }; },
+    };
+  },
+};
+
 /** Removed workspaces whose name, folder and layout Mini kept so they can be added back (flow ACC-08). */
 export const keptWorkspacesSource: ReceiptSource = {
   id: "removed-workspaces", order: 25,
@@ -85,7 +104,7 @@ export const keptWorkspacesSource: ReceiptSource = {
     return {
       id: "removed-workspaces", label: "Removed workspaces kept to add back", count: all.length, unit: ["workspace", "workspaces"],
       today: all.filter((e) => e.removedAt >= since).length,
-      where: onDevice(ctx), keepsFor: "until you add them back or forget them", undoable: false, forgetWhat: "the removed workspaces Mini kept",
+      where: onDevice(ctx), keepsFor: "until you add them back or delete them", undoable: false, forgetWhat: "the removed workspaces Mini kept",
       note: "Each one's name, folder path and layout. Files in their folders are not part of it.",
       forget: async () => { forgetAllKept(); return { forgot: true }; },
     };
@@ -119,9 +138,9 @@ export const tapeSource: ReceiptSource = {
     if (!moments.length) return null;
     const since = startOfDay(ctx.now);
     return {
-      id: "tape", label: "Desk Tape moments", count: moments.length, unit: ["moment", "moments"],
+      id: "tape", label: "Moments in the desk history", count: moments.length, unit: ["moment", "moments"],
       today: moments.filter((m) => m.until >= since).length,
-      where: onDevice(ctx), keepsFor: `for ${TAPE_DAYS} days`, undoable: false, forgetWhat: "the desk tape",
+      where: onDevice(ctx), keepsFor: `for ${TAPE_DAYS} days`, undoable: false, forgetWhat: "the desk history",
       note: "How the desk was laid out and each page's address (host and path only, no sign-in or query). No page text. Private panes are blank.",
       forget: async () => { forgetTape(); return { forgot: true }; },
     };
@@ -138,10 +157,10 @@ export const stonesSource: ReceiptSource = {
     if (!s.stones.length && !s.notThis.length) return null;
     const since = startOfDay(ctx.now);
     return {
-      id: "stones", label: "Cairn stones in this workspace", count: live.length, unit: ["stone", "stones"],
+      id: "stones", label: "Pane notes in this workspace", count: live.length, unit: ["note", "notes"],
       today: live.filter((x) => x.createdAt >= since).length,
       where: onDevice(ctx), keepsFor: "drafts until midnight, kept ones for a day",
-      undoable: true, forgetWhat: "every stone in this workspace",
+      undoable: true, forgetWhat: "every pane note in this workspace",
       forget: async () => { const undo = forgetAllStones(); return undo ? { forgot: true, undo } : { forgot: false }; },
     };
   },
@@ -172,20 +191,33 @@ export const activitySource: ReceiptSource = {
     return {
       id: "activity", label: "Activity log today", count: rows.length, capped: rows.length >= HOST_PAGE, unit: ["entry", "entries"], today: rows.length,
       where: onDevice(ctx), keepsFor: keepsForDays(info?.days, "for as long as How long Mini keeps things says"),
-      note: held ? "Your organization sets how long this stays, so it can't be forgotten here." : "The record of what Mini and its apps did. It can't be forgotten here. Change how long it stays under How long Mini keeps things.",
+      note: held ? "Your organisation sets how long this stays, so it can't be deleted here." : "The record of what Mini and its apps did. It can't be deleted here. Change how long it stays under How long Mini keeps things.",
     };
   },
 };
 
-/** Look again (Browser lab): page text the Browser keeps. Counted and forgotten inside the Browser. */
+/** Look again (the Browser's Watched pages): page text the Browser keeps. Counted and forgotten inside the Browser. */
 export const lookAgainSource: ReceiptSource = {
   id: "lookagain", order: 70,
   async read(ctx) {
-    const lab = labById("lookagain");
+    if (!installed(BROWSER_APP) || !(await lookAgainKeeps())) return null;
+    const name = appName(BROWSER_APP, "Browser");
+    return {
+      id: "lookagain", label: "Page text kept to show what changed", where: onDevice(ctx), keepsFor: "for 30 days",
+      keptBy: { appId: BROWSER_APP, name }, note: `${capital(name)} counts and forgets these on its History page. Never from private tabs.`,
+    };
+  },
+};
+
+/** Find pages by what they said (Browser lab): the words of pages read. Counted and forgotten inside the Browser. */
+export const pageWordsSource: ReceiptSource = {
+  id: "pagewords", order: 70.5,
+  async read(ctx) {
+    const lab = labById("pagewords");
     if (!installed(BROWSER_APP) || !lab || !(await readLab(lab))) return null;
     const name = appName(BROWSER_APP, "Browser");
     return {
-      id: "lookagain", label: "Page text from Look again", where: onDevice(ctx), keepsFor: "for 30 days",
+      id: "pagewords", label: "Words of pages you read", where: onDevice(ctx), keepsFor: "for as long as their history",
       keptBy: { appId: BROWSER_APP, name }, note: `${capital(name)} counts and forgets these on its History page. Never from private tabs.`,
     };
   },
@@ -229,7 +261,7 @@ export const agentMemorySource: ReceiptSource = {
   },
 };
 
-export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, keptWorkspacesSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, downloadsSource, cookiesSource, agentMemorySource];
+export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, openedSource, keptWorkspacesSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, pageWordsSource, downloadsSource, cookiesSource, agentMemorySource];
 
 let wired = false;
 /** Add the built-in sources. Idempotent. */

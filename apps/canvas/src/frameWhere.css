@@ -1,0 +1,6 @@
+/* Where this frame went (Trail, Labs; FrameWhereMark.tsx). The panel the made mark opens is the kit's TrailWhere (trailWhere.css),
+   the one look it shares with Creative's "Where this session is" and Builder's "Where this app is"; only the mark's own part is here.
+   Live across apps (the kit's TrailLive): people are in the frame's talk now. On the mark, after its words and a hairline, the dot in
+   Creative's tint and "3 here", never cut (the words before it give way first); the ring that breathes out of the dot once is not
+   clipped by the pill. */
+.canvas-app .made-mark > .made-mark-live { flex: none; overflow: visible; margin-left: var(--sp-05); padding-left: var(--sp-1); border-left: 1px solid var(--hair); }

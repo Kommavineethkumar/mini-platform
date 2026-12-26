@@ -112,7 +112,7 @@ describe("the person's edits", () => {
 
   it("renames a stack, and an emptied name falls back to the proposed one", () => {
     const first = p.stacks[0];
-    if (!first) throw new Error("no stack");
+    if (!first) throw new Error("no group");
     const e = renameStack(NO_EDITS, "words:bengaluru", "  Trip  ");
     expect(stackName(first, e)).toBe("Trip");
     expect(stackName(first, renameStack(NO_EDITS, "words:bengaluru", "   "))).toBe("Bengaluru");
@@ -162,7 +162,7 @@ describe("the Browser call", () => {
   });
 
   it("says what it did", () => {
-    expect(tidiedWords(7, 3)).toBe("Tidied 7 tabs into 3 stacks");
-    expect(tidiedWords(1, 1)).toBe("Tidied 1 tab into 1 stack");
+    expect(tidiedWords(7, 3)).toBe("Tidied 7 tabs into 3 groups");
+    expect(tidiedWords(1, 1)).toBe("Tidied 1 tab into 1 group");
   });
 });

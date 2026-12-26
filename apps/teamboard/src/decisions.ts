@@ -17,7 +17,7 @@ export function withDecisionLabel(labels: string[], on: boolean): string[] {
 export function decisionTemplate(): string {
   return SECTIONS.map((s) => `## ${s}\n`).join("\n");
 }
-const hasTemplate = (notes: string) => /^##\s*Context\b/mi.test(notes) && /^##\s*Review date\b/mi.test(notes);
+export const hasTemplate = (notes: string) => /^##\s*Context\b/mi.test(notes) && /^##\s*Review date\b/mi.test(notes);
 
 /** Appends the skeleton after the existing notes; never twice. */
 export function applyDecisionTemplate(notes: string): string {

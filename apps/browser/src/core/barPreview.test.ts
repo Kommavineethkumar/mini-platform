@@ -32,9 +32,9 @@ describe("open an address", () => {
   it("draws nothing until an address is typed, and refuses what the action would refuse", () => {
     expect(browserDryRun(ask("browser.open.v1", { url: "  " }), ctx())).toBeNull();
     expect(browserDryRun(ask("browser.open.v1", { url: "harbour.dev" }), ctx())?.run).toMatchObject({ kind: "refused" });
-    const blocked = browserDryRun(ask("browser.open.v1", { url: "https://bad.example" }), ctx({ blocked: () => ({ title: "bad.example is blocked", text: "Your organization doesn't allow this site in the Browser." }) }));
-    expect(blocked?.run).toMatchObject({ kind: "refused", problem: "bad.example is blocked. Your organization doesn't allow this site in the Browser." });
-    expect(blocked?.label).toBe("The Browser would refuse this address: bad.example is blocked. Your organization doesn't allow this site in the Browser");
+    const blocked = browserDryRun(ask("browser.open.v1", { url: "https://bad.example" }), ctx({ blocked: () => ({ title: "bad.example is blocked", text: "Your organisation doesn't allow this site in the Browser." }) }));
+    expect(blocked?.run).toMatchObject({ kind: "refused", problem: "bad.example is blocked. Your organisation doesn't allow this site in the Browser." });
+    expect(blocked?.label).toBe("The Browser would refuse this address: bad.example is blocked. Your organisation doesn't allow this site in the Browser");
   });
   it("never counts a private tab as already showing the page", () => {
     const r = browserDryRun(ask("browser.open.v1", { url: "https://secret.example/a" }), ctx());

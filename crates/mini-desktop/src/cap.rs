@@ -7,6 +7,7 @@ use crate::registry::{Entry, Registry};
 use mini_contract::{
     new_id, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, ErrorCode, HostEnv, MiniError, MiniResult, SideEffect,
 };
+use mini_host::engines::stay_out::StayOut;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -16,7 +17,7 @@ use std::time::Duration;
 /// A validated, ownership-checked request for the main thread.
 #[derive(Debug)]
 pub enum NativeCmd {
-    Create { id: String, app_id: String, view_instance: String, window: String, url: String, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy> },
+    Create { id: String, app_id: String, view_instance: String, window: String, url: String, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String>, start_hold: Vec<String>, stay_out: Option<StayOut>, way_out: Option<u16>, page_menu: bool },
     Adopt { id: String, app_id: String, view_instance: String, fence: Option<u64> },
     /// Recheck ownership on the UI thread, after any earlier queued adoption has completed. `gen`: the page's ownership
     /// generation when the command was queued; any adoption since (even one back to `view_instance`) refuses it.
@@ -28,6 +29,8 @@ pub enum NativeCmd {
     /// `setBlocked` (BRW-20): third-party hosts the page may not load from; empty lifts the block.
     SetBlocked { id: String, hosts: Vec<String> },
     SetVisible { id: String, visible: bool },
+    /// Put this page above the other pages of its window. Order otherwise follows when each was opened.
+    Front { id: String },
     Back { id: String },
     Forward { id: String },
     Reload { id: String },
@@ -260,10 +263,16 @@ impl Core {
         let native = self.timeouts.native;
         let script = self.timeouts.script;
         match op {
-            Op::Create { url, bounds, store, view_instance, visible, third_party } => {
+            Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground, start_hold, stay_out, page_menu } => {
                 // The page goes into the window of the frame that asks (a pop-out's frame, else the main window).
                 let window = self.registry.route(&app, &view_instance)?;
                 let id = new_id("wv");
+                let way = match &stay_out {
+                    // Only a private page has a store of its own; any other shares one, way out included, with the person's pages.
+                    Some(rule) if store == Store::Private && rule.guards_connections() && crate::way_out::direct().await => Some(self.registry.way_out(&id, rule).await?),
+                    _ => None,
+                };
+                let way_out = way.as_ref().map(|w| w.port());
                 let loading = url != "about:blank";
                 self.registry.insert(
                     &id,
@@ -282,7 +291,10 @@ impl Core {
                         visible,
                     },
                 )?;
-                let cmd = NativeCmd::Create { id: id.clone(), app_id: app, view_instance, window, url, bounds, store, visible, third_party };
+                let cmd = NativeCmd::Create { id: id.clone(), app_id: app, view_instance, window, url, bounds, store, visible, third_party, start_ground, start_hold, stay_out, way_out, page_menu };
+                if let Some(way) = way {
+                    self.registry.keep_way_out(&id, way);
+                }
                 match self.send(cmd, native).await {
                     Ok(_) => Ok(json!({ "id": id, "loading": loading })),
                     Err(e) => {
@@ -309,8 +321,11 @@ impl Core {
                 self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetBounds { id: id.clone(), bounds, radius }).await?;
                 Ok(json!({}))
             }
-            Op::Show { id } => {
+            Op::Show { id, front } => {
                 self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetVisible { id: id.clone(), visible: true }).await?;
+                if front {
+                    self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Front { id: id.clone() }).await?;
+                }
                 Ok(json!({}))
             }
             Op::Hide { id } => {
@@ -397,11 +412,7 @@ impl Core {
             }
             Op::CookiesExport { store } => self.send(NativeCmd::CookiesExport { store }, script).await,
             Op::ClearStore { store, check_only } => {
-                #[cfg(target_os = "macos")]
-                let supported = crate::capabilities::current_browser().clear_project_store;
-                #[cfg(not(target_os = "macos"))]
-                let supported = false;
-                if !supported {
+                if !crate::capabilities::current_browser().clear_project_store {
                     return Err(MiniError::new(ErrorCode::UnsupportedRole, "Clearing a project profile is unavailable on this system."));
                 }
                 if check_only {
@@ -587,6 +598,7 @@ mod tests {
                     NativeCmd::UpdateInspectorTitle { page_id, title } => format!("inspector-title {page_id} {title}"),
                     NativeCmd::SetBounds { id, bounds, radius } => format!("bounds {id} {},{},{},{} r{radius}", bounds.x, bounds.y, bounds.w, bounds.h),
                     NativeCmd::SetVisible { id, visible } => format!("visible {id} {visible}"),
+                    NativeCmd::Front { id } => format!("front {id}"),
                     NativeCmd::Back { id } => format!("back {id}"),
                     NativeCmd::Forward { id } => format!("forward {id}"),
                     NativeCmd::Reload { id } => format!("reload {id}"),
@@ -1078,6 +1090,18 @@ mod tests {
         let err = run(&cap, app_call("a", "adopt", json!({"id": "wv_missing", "instance": "pane_b", "fence": -1}))).await.unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidInput);
         assert!(err.message.contains("fence"), "{}", err.message);
+    }
+
+    #[tokio::test]
+    async fn a_page_goes_above_the_others_only_when_asked_and_only_by_its_owner() {
+        let (cap, mock, _reg) = setup();
+        let id = create(&cap, "a", "pane_a").await;
+        let before = mock.seen().len();
+        run(&cap, app_call("a", "show", json!({"id": id, "viewInstance": "pane_a"}))).await.unwrap();
+        run(&cap, app_call("a", "show", json!({"id": id, "viewInstance": "pane_a", "front": true}))).await.unwrap();
+        assert_eq!(&mock.seen()[before..], [format!("visible {id} true"), format!("visible {id} true"), format!("front {id}")]);
+        assert!(run(&cap, app_call("a", "show", json!({"id": id, "viewInstance": "pane_b", "front": true}))).await.is_err());
+        assert!(run(&cap, app_call("b", "show", json!({"id": id, "viewInstance": "pane_a", "front": true}))).await.is_err());
     }
 
     #[tokio::test]

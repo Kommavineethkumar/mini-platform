@@ -8,7 +8,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LiveBar, type LiveBurstLike, type LiveReactionLike, type LiveSessionLike, type LiveSnapshotLike } from "@mini/kit";
-import { FLOAT_MS, ReactionFloat } from "../src/liveSignals";
+import { BURST_MS, FLOAT_MS, ReactionFloat } from "../src/liveSignals";
 
 const fx = vi.hoisted(() => ({ level: "full" as "full" | "reduced" | "off" }));
 vi.mock("@mini/kit", async (original) => ({ ...(await original<typeof import("@mini/kit")>()), motionLevel: () => fx.level }));
@@ -93,4 +93,34 @@ describe("touch targets", () => {
     const coarse = css.slice(start, css.indexOf("\n}", start));
     expect(coarse).toMatch(/\.creative-app \.live-bar \.btn, \.mini-menu\[aria-label="Reactions"\] \.mi \{ min-height: 44px; \}/);
   });
+});
+
+it.each(["full", "reduced"] as const)("updates the reaction announcement for a separate identical burst with %s motion", level => {
+  fx.level = level;
+  const live = fakeLive();
+  live.peer("love", "Already here");
+  act(() => render(<ReactionFloat live={live.session} />, root));
+  const region = root.querySelector('[aria-live="polite"]');
+  if (!region) throw new Error("Missing announcement region");
+  expect(region.textContent).toBe("");
+  live.peer("applause", "Priya");
+  act(() => { vi.advanceTimersByTime(BURST_MS / 2); });
+  live.peer("love", "Priya");
+  act(() => { vi.advanceTimersByTime(BURST_MS - 1); });
+  expect(region.textContent).toBe("");
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(region.textContent).toBe("Priya reacted");
+  const first = region.firstChild;
+  expect(first).not.toBeNull();
+
+  live.peer("laugh", "Priya");
+  act(() => { vi.advanceTimersByTime(BURST_MS - 1); });
+  expect(region.firstChild).toBe(first);
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(root.querySelector('[aria-live="polite"]')).toBe(region);
+  expect(region.textContent).toBe("Priya reacted");
+  expect(region.childNodes).toHaveLength(1);
+  expect(region.firstChild).not.toBe(first);
+  expect(root.querySelector(".react-float")?.getAttribute("aria-hidden")).toBe("true");
+  expect(live.session.react).not.toHaveBeenCalled();
 });

@@ -212,7 +212,7 @@ someone hosts) and be installed, updated and removed like any other package.
   pack it with `mini app pack`.
 - The shell reads the theme block of every installed, enabled pack of this type (`readInstalledPacks` in
   `state/themePack.ts`). Each passes the same checks as a file a person adds. One that fails is left out.
-- It is listed in Settings > Appearance > Theme pack after the built-ins, marked "(installed)". The Library labels the
+- It is listed in Settings › Appearance › Theme pack after the built-ins, marked "(installed)". The Library labels the
   package "Theme pack".
 - A pack whose `id` is taken by a built-in, or by an earlier installed pack, is left out. Where a person has added a
   pack of their own with the same `id`, their own is the one listed.

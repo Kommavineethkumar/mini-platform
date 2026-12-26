@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Flow SHL-25, Start in the strip: Settings › General › Window holds the "Start in the launcher strip" switch. It reads and
+// Flow SHL-25, Start in the strip: Settings › General › More options holds the "Start with the sidebar only" switch. It reads and
 // writes the core setting shell.startInStrip (flat or nested, keeping the shape the host has), says that it applies from the
 // next start, says a failed save on the page, and what it writes is what the stage reads when the next window starts.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import { api, bootstrap } from "../../api/client";
 import { apps } from "../../state/store";
 import { START_IN_STRIP_KEY } from "../../state/stageModeModel";
 import { General } from "./General";
+import { focusSetting } from "./SettingsUi";
 
 beforeAll(async () => {
   (window as unknown as Record<string, unknown>).__MINI__ = Object.freeze({ token: "shell-token", hostUrl: "http://127.0.0.1:7410", desktop: false, platform: "linux" });
@@ -42,13 +43,15 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-describe("Settings › Window › Start in the launcher strip (SHL-25)", () => {
-  it("sits in a Window group, off by default, with a named switch and a line that says it applies from the next start", async () => {
+describe("Settings › General › Start in the launcher strip (SHL-25)", () => {
+  it("sits under More options, off by default, with a named switch and a line that says it applies from the next start", async () => {
     await mount();
-    const group = must(row().closest(".set-group") ?? row().parentElement?.parentElement, "the row's group");
-    expect(group.textContent).toContain("Window");
+    const fold = must(row().closest<HTMLDetailsElement>("details.set-disc"), "the fold around the row");
+    expect(fold.open).toBe(false);
+    act(() => { focusSetting("start-in-strip", root); });
+    expect(fold.open).toBe(true);
     expect(row().querySelector(".ti")?.textContent).toContain("Start with the sidebar only");
-    expect(row().querySelector(".su")?.textContent).toBe("Open Mini as a 300 px strip when it has no panes to restore. From the next start.");
+    expect(row().querySelector(".su")?.textContent).toBe("From the next start, when there is nothing to reopen.");
     expect(toggle().getAttribute("aria-label")).toBe("Start with the sidebar only");
     expect(toggle().getAttribute("aria-checked")).toBe("false");
   });
@@ -60,7 +63,7 @@ describe("Settings › Window › Start in the launcher strip (SHL-25)", () => {
     expect(about.getAttribute("aria-expanded")).toBe("true");
     // A floating tip beside the title, not a block of help text under the row.
     const tip = must(row().querySelector('[role="tooltip"]'), "the row's tip");
-    expect(tip.textContent).toContain("Only the sidebar shows");
+    expect(tip.textContent).toContain("only the sidebar");
     // Simple first: a raw setting key is never shown to people.
     expect(tip.textContent).not.toContain("shell.startInStrip");
   });
@@ -69,6 +72,8 @@ describe("Settings › Window › Start in the launcher strip (SHL-25)", () => {
     core = { [START_IN_STRIP_KEY]: true };
     await mount();
     expect(toggle().getAttribute("aria-checked")).toBe("true");
+    // In use, so its fold is open and it can be seen.
+    expect(row().closest<HTMLDetailsElement>("details.set-disc")?.open).toBe(true);
     act(() => { render(null, root); });
     core = { shell: { startInStrip: true } };
     await mount();

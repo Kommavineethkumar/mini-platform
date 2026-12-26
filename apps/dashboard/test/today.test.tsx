@@ -58,7 +58,7 @@ const button = (re: RegExp) => [...root.querySelectorAll("button")].find((b) => 
 const row = (id: string) => [...root.querySelectorAll(".td-i")].find((li) => li.querySelector(".li-t")?.textContent === id)!;
 
 describe("Dashboard Ask the Agent", () => {
-  const input = () => root.querySelector<HTMLInputElement>('[aria-label="Ask the agent anything"]')!;
+  const input = () => root.querySelector<HTMLTextAreaElement>('[aria-label="Ask the Agent, or write something down"]')!;
   const type = (value: string) => act(() => { const el = input(); el.value = value; el.dispatchEvent(new Event("input", { bubbles:true })); });
   const submit = () => input().form!.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
   const mountAsk = async (askAgent: HostApi["askAgent"]) => {
@@ -76,11 +76,36 @@ describe("Dashboard Ask the Agent", () => {
     try {
       await type("My first question");
       await act(() => { submit(); submit(); });
-      expect(ask.mock.calls).toEqual([["My first question"]]);
+      expect(ask.mock.calls).toEqual([["My first question", undefined, true]]);
       await type("My next private question");
       await act(async () => { finish("cancelled"); await Promise.resolve(); });
       expect(input().value).toBe("My next private question");
       expect(ask).toHaveBeenCalledTimes(1);
+    } finally { s.dispose(); }
+  });
+
+  it("consumes a repeated Enter on a restored Agent draft, without intercepting a fresh press or composition", async () => {
+    const ask = vi.fn(async () => "cancelled" as const);
+    const s = await mountAsk(ask);
+    const key = (key: string, repeat = false, isComposing = false, keyCode = 0) =>
+      new KeyboardEvent("keydown", { key, repeat, isComposing, keyCode, bubbles: true, cancelable: true });
+    try {
+      await type("Keep the original after cancel");
+      await act(async () => { submit(); await Promise.resolve(); });
+      expect(input().value).toBe("Keep the original after cancel");
+      const held = key("Enter", true);
+      input().dispatchEvent(held);
+      expect(held.defaultPrevented).toBe(true);
+      for (const permitted of [key("Enter", false, true), key("Enter", true, true), key("Enter", true, false, 229), key("a", true)]) {
+        input().dispatchEvent(permitted);
+        expect(permitted.defaultPrevented).toBe(false);
+      }
+      expect(ask.mock.calls).toEqual([["Keep the original after cancel", undefined, true]]);
+      await act(async () => { input().dispatchEvent(key("Enter")); await Promise.resolve(); });
+      expect(ask).toHaveBeenCalledTimes(2);
+      const newline = new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true });
+      input().dispatchEvent(newline);
+      expect(newline.defaultPrevented).toBe(false);
     } finally { s.dispose(); }
   });
 
@@ -95,28 +120,34 @@ describe("Dashboard Ask the Agent", () => {
         field.dispatchEvent(new Event("input", { bubbles: true }));
         submit(); submit();
       });
-      expect(ask.mock.calls).toEqual([["Final question"]]);
+      expect(ask.mock.calls).toEqual([["Final question", undefined, true]]);
       expect(input().value).toBe("Final question");
     } finally { s.dispose(); }
   });
 
-  it("does not discard a typed draft when a suggestion is selected", async () => {
+  it("a suggestion asks at once, and makes way for the places once something is typed", async () => {
     const ask = vi.fn(async () => "intent" as const);
     const s = await mountAsk(ask);
+    // Not a new Mini: the Agent was asked before.
+    await act(() => { s.noteSetup("asked"); });
     try {
+      await act(() => button(/^What needs my attention today/)?.click());
+      expect(ask.mock.calls).toEqual([["What needs my attention today?", undefined, true]]);
       await type("Leave this draft here");
-      await act(() => button(/^What needs my attention today/)!.click());
-      expect(input().value).toBe("Leave this draft here");
-      expect(ask.mock.calls).toEqual([["What needs my attention today?"]]);
+      expect(button(/^What needs my attention today/)).toBeUndefined();
+      expect(button(/^Note$/)).toBeDefined();
+      await type("");
+      expect(button(/^What needs my attention today/)).toBeDefined();
     } finally { s.dispose(); }
   });
+
 });
 
 describe("Today card", () => {
   it("draws seven labelled lines with a status badge each", async () => {
     const s = new Store({ host: host(), kv }); await s.load();
     draw(s);
-    expect([...root.querySelectorAll(".td-i .li-t")].map((e) => e.textContent)).toEqual(["Meetings", "Requests", "Agent runs", "Bot fleet", "Focus", "Due soon", "Next routines"]);
+    expect([...root.querySelectorAll(".td-i .li-t")].map((e) => e.textContent)).toEqual(["Meetings", "Requests", "Agent runs", "Bots", "Focus", "Due soon", "Next routines"]);
     expect(root.querySelector('[role="status"]')?.textContent).toBe("3 things need you");
     expect(row("Requests").textContent).toContain("1 waiting");
     expect(row("Meetings").textContent).toContain("Next: Standup with Dana, 10:30");
@@ -149,7 +180,7 @@ describe("Today card", () => {
     expect(h.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "run", params: { runId: "run1" } });
     await act(() => { button(/^Focus:/)!.click(); });
     expect(h.openView).toHaveBeenLastCalledWith({ app: "core", view: "library" });
-    await act(() => { button(/^Bot fleet:/)!.click(); });
+    await act(() => { button(/^Bots:/)!.click(); });
     expect(h.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "main" });
     await act(() => { button(/^Meetings:/)?.click(); });
     expect(h.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main" });
@@ -168,7 +199,7 @@ describe("Today card", () => {
     expect(row("Due soon").getAttribute("data-state")).toBe("hidden");
     expect(row("Meetings").getAttribute("data-state")).toBe("hidden");
     expect(row("Meetings").textContent).toContain("Hidden while someone else may be looking");
-    expect(row("Bot fleet").textContent).toContain("Hidden");
+    expect(row("Bots").textContent).toContain("Hidden");
     expect(row("Requests").textContent).toContain("1 waiting");
     s.dispose();
   });
@@ -197,16 +228,80 @@ describe("Layouts dialog", () => {
     expect(text(/^Layouts/)).toBeUndefined();
     await act(() => press(/^More$/));
     await act(() => press(/^Layouts…$/));
-    await vi.waitFor(() => { expect(document.body.textContent).toContain("Command Center: the Today briefing"); });
+    await vi.waitFor(() => { expect(document.body.textContent).toContain("Your day in one place, with Needs you"); }, { timeout: 8000 }); // the dialogs are a chunk of their own, loaded on first use
     expect(text(/^Use the Today layout$/)).toBeTruthy();
     await act(() => { text(/^Use the Minimal layout$/)!.click(); });
     expect(modal.value).toBeNull();
     expect(s.doc.value!.items.map((i) => (i.ref as { id: string }).id)).toEqual(["greeting", "needs-you", "clock"]);
     await act(() => press(/^More$/));
     await act(() => press(/^Layouts…$/));
-    await act(() => { text(/^Add Today and Bot fleet$/)!.click(); });
+    await act(() => { text(/^Add Today and Bots$/)!.click(); });
     expect((s.doc.value!.items[0].ref as { id: string }).id).toBe("today");
     expect(s.toastText.value).toContain("Added Today.");
     s.dispose();
+  });
+});
+
+describe("Today briefing summary after individual source checks", () => {
+  const runAction = "agent.runs.list.v1";
+  const focusAction = "focus.widget.active.v1";
+  const checks = [
+    { fail: runAction, label: "Agent runs", request: false, summary: "Couldn’t check everything" },
+    { fail: focusAction, label: "Focus", request: false, summary: "Couldn’t check everything" },
+    { fail: null, label: null, request: false, summary: "You're all caught up" },
+    { fail: focusAction, label: "Focus", request: true, summary: "1 thing needs you" },
+  ];
+
+  it.each(checks)("announces $summary with source failure $fail and a waiting request: $request", async ({ fail, label, request, summary }) => {
+    const invokeRead = vi.fn(async (action: string, _input: unknown) => {
+      if (action === fail) throw new Error("Could not read this source.");
+      if (action === runAction) return { runs: [] };
+      if (action === focusAction) return { kind: "markdown", markdown: "Focus · Idle" };
+      throw new Error(`Unexpected source read: ${action}`);
+    });
+    const invokePerson = vi.fn(async () => ({}));
+    const openView = vi.fn();
+    const requests = vi.fn(async (): ReturnType<HostApi["requests"]> => ({
+      ok: true, requests: request ? [{ id: "r1", kind: "action", summary: "Review sample", risk: "low", createdAt: 1 }] : [],
+    }));
+    const h = host({
+      async widgets() {
+        return { source: "widgets", decls: [
+          { appId: "dev.mini.agent", appName: "Agent", id: "runs", title: "Runs", action: "agent.widget.runs.v1", sizes: ["m"], defaultSize: "m", refreshSec: 60 },
+          { appId: "dev.mini.focus", appName: "Focus", id: "active", title: "Focus", action: focusAction, sizes: ["m"], defaultSize: "m", refreshSec: 60 },
+        ] };
+      },
+      requests, invokeRead, invokePerson, openView,
+    });
+    const set = vi.fn(async () => {});
+    const pane = { v: 1, customs: {}, edited: true, seeded: [], items: [{ id: "clock", ref: { t: "builtin", id: "clock" }, size: "s" }] };
+    let now = at(9);
+    const store = new Store({ host: h, kv: { async get(key) { return key === "dashboard.v1" ? pane : null; }, set }, now: () => now });
+    try {
+      await store.load();
+      now += 3_000;
+      invokeRead.mockClear(); requests.mockClear();
+      const input = await store.loadBuiltin("today") as BriefingInput;
+      await act(() => draw(store, input));
+      expect(invokeRead.mock.calls).toHaveLength(2);
+      expect(invokeRead.mock.calls).toEqual(expect.arrayContaining([[runAction, { limit: 20 }], [focusAction, {}]]));
+      expect(requests).toHaveBeenCalledTimes(1);
+      expect(row("Focus").getAttribute("data-state")).toBe(fail === focusAction ? "error" : "idle");
+      expect(row("Agent runs").getAttribute("data-state")).toBe(fail === runAction ? "error" : "idle");
+      if (label) {
+        const item = row(label);
+        const target = item.querySelector("button");
+        expect(target?.getAttribute("aria-label")).toBe(`${label}: Could not read this source.`);
+        target?.click();
+        expect(openView.mock.calls).toEqual([[{ app: label === "Focus" ? "dev.mini.focus" : "dev.mini.agent", view: "main", params: undefined }]]);
+      } else expect(openView).not.toHaveBeenCalled();
+      expect(invokeRead).toHaveBeenCalledTimes(2);
+      expect(requests).toHaveBeenCalledTimes(1);
+      expect(invokePerson).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      expect(root.querySelector('[role="status"]')?.textContent).toBe(summary);
+    } finally {
+      store.dispose();
+    }
   });
 });

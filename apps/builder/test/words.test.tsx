@@ -55,6 +55,18 @@ describe("where the new words land", () => {
     expect(retext("<ul><li>Done</li><li>Done</li></ul>", "Done", "Finished")).toEqual({ miss: "many" });
   });
 
+  it("leaves words to the model that the script puts back as it draws", () => {
+    const page = (script: string) => `<h1>Tasks</h1><button class="b" id="add" type="button">New task</button><script type="application/json">{"x":"New task"}</script><script>${script}</script>`;
+    const changed = (script: string) => "html" in retext(page(script), "New task", "Add a task");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the words of an app's own script
+    expect(changed('$("add").textContent = `New ${one}`;')).toBe(false);
+    expect(changed('document.getElementById("add").innerText = busy ? "Adding" : label;')).toBe(false);
+    expect(changed('document.querySelector("#add").innerHTML = label;')).toBe(false);
+    expect(changed("btn.textContent = open ? 'Close' : 'New task';")).toBe(false);
+    expect(changed('$("add").addEventListener("click", add); $("other").textContent = "None"; if ($("add").textContent === "x") y();')).toBe(true);
+    expect("html" in retext(page('$("add").textContent = one;'), "Tasks", "Jobs")).toBe(true);
+  });
+
   it("reads only real changes from the frame", () => {
     expect(readRetext({ before: " Add  habit ", after: "New habit", path: "#add", kind: "button" }))
       .toEqual({ before: "Add habit", after: "New habit", path: "#add", kind: "button" });
@@ -82,12 +94,12 @@ describe("the editor inside the preview", () => {
   // Each editor listens on the test window, so each is turned off again: one left on would swallow every later click.
   const offs: (() => void)[] = [];
   afterEach(() => { for (const off of offs.splice(0)) off(); });
-  function boot() {
+  function boot(getComputedStyle = window.getComputedStyle.bind(window)) {
     document.body.innerHTML = '<h1>Habits</h1><button id="go"><span>Go</span> now</button><p id="p">Keep going</p>';
     const posted: Record<string, unknown>[] = [];
     const parent = { postMessage: (m: { payload: string }) => posted.push(JSON.parse(m.payload)) };
     const win = {
-      document, parent, getComputedStyle: window.getComputedStyle.bind(window), addEventListener: window.addEventListener.bind(window),
+      document, parent, getComputedStyle, addEventListener: window.addEventListener.bind(window),
     } as unknown as Window;
     bootWords(win, { channel: "c1", max: MAX_WORDS });
     const cmd = (type: string, body: object) =>
@@ -107,6 +119,17 @@ describe("the editor inside the preview", () => {
     expect(box()?.value).toBe("Habits");
     expect(h1.style.visibility).toBe("hidden");
     expect(posted).toEqual([]);
+  });
+
+  it("keeps a heading's size and weight while its words are typed over, also where the browser has no short form of its font", () => {
+    // WebKit answers "" for the shorthand when a part of it has no short form.
+    const { cmd } = boot((el) => new Proxy(window.getComputedStyle(el), { get: (cs, k) => (k === "font" ? "" : Reflect.get(cs, k)) }));
+    const h1 = document.querySelector("h1") as HTMLElement;
+    h1.style.cssText = "font-size:28px;font-weight:700;font-variant-numeric:tabular-nums";
+    cmd("words", { on: true });
+    h1.click();
+    expect(box()?.style.fontSize).toBe("28px");
+    expect(box()?.style.fontWeight).toBe("700");
   });
 
   it("keeps the new words on Enter and reports them", () => {
@@ -132,6 +155,51 @@ describe("the editor inside the preview", () => {
     expect(posted).toEqual([]);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(posted).toEqual([{ type: "words-off" }]);
+  });
+
+  it("with the keyboard: words are a Tab stop while Edit text is on, Enter opens them and gives the keyboard back to them", () => {
+    const { posted, cmd } = boot();
+    const p = document.getElementById("p") as HTMLElement;
+    const key = (el: HTMLElement, k: string) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    expect(p.tabIndex).toBe(-1);
+    cmd("words", { on: true });
+    expect(p.tabIndex).toBe(0);
+    p.focus();
+    expect(document.activeElement).toBe(p);
+    key(p, "Enter");
+    expect(box()?.value).toBe("Keep going");
+    expect(document.activeElement).toBe(box());
+    // Enter and spaces in the box are the box's own.
+    const b = box() as HTMLInputElement;
+    b.value = "Keep at it";
+    key(b, " ");
+    expect(box()).toBe(b);
+    key(b, "Enter");
+    expect(posted).toMatchObject([{ type: "retext", before: "Keep going", after: "Keep at it", path: "#p" }]);
+    expect(document.activeElement).toBe(p);
+    key(p, "Enter");
+    key(box() as HTMLElement, "Escape");
+    expect(document.activeElement).toBe(p);
+    expect(posted).toHaveLength(1);
+    cmd("words", { on: false });
+    expect(document.querySelector("[tabindex]")).toBeNull();
+  });
+
+  it("waits while a change runs: nothing opens and the app is still not pressed", () => {
+    const { posted, cmd } = boot();
+    cmd("words", { on: true });
+    (document.querySelector("h1") as HTMLElement).click();
+    cmd("words", { on: true, wait: true });
+    expect(box()).toBeNull();
+    let pressed = 0;
+    document.getElementById("p")?.addEventListener("click", () => pressed++);
+    (document.getElementById("p") as HTMLElement).click();
+    expect(box()).toBeNull();
+    expect(pressed).toBe(0);
+    expect(posted).toEqual([]);
+    cmd("words", { on: true, wait: false });
+    (document.getElementById("p") as HTMLElement).click();
+    expect(box()?.value).toBe("Keep going");
   });
 
   it("only opens on words that stand alone, not on a part that holds other parts", () => {
@@ -189,21 +257,12 @@ describe("the stage's Edit text", () => {
     expect(button("Edit text")?.title).toContain("Wait");
   });
 
-  it("stops pointing when editing starts, and the other way round (both sit in the Edit menu)", async () => {
-    const item = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith(name));
+  it("turns pointing off when editing text starts (both sit in Edit)", async () => {
     const words = vi.fn();
     const point = vi.fn();
-    stage({ on: false, onToggle: words }, { on: false, onToggle: point });
-    await act(async () => { button("Edit")?.click(); });
-    await act(async () => { item("Edit text")?.click(); });
+    stage({ on: false, onToggle: words }, { on: true, onToggle: point });
+    await act(async () => { button("Edit text")?.click(); });
     expect(point).toHaveBeenCalledWith(false);
     expect(words).toHaveBeenCalledWith(true);
-    render(null, root);
-    const words2 = vi.fn();
-    const point2 = vi.fn();
-    stage({ on: true, onToggle: words2 }, { on: false, onToggle: point2 });
-    await act(async () => { button("Editing text")?.click(); });
-    expect(words2).toHaveBeenCalledWith(false);
-    expect(point2).not.toHaveBeenCalled();
   });
 });

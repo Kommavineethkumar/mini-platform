@@ -461,3 +461,49 @@ impl DesktopBackend for MacBackend {
         });
     }
 }
+
+/// The kind of an accessibility value that holds a point (AXValue.h).
+const VALUE_KIND_POINT: u32 = 1;
+/// How long the Dock may take to answer while Mini is opening: a slow answer means the opening guesses instead.
+const DOCK_TIMEOUT_SECONDS: f32 = 0.15;
+
+/// Mini's own tile in the Dock, in screen points from the top left (for Unfold's flight from the Dock), read through
+/// accessibility. Only when Mini is already allowed to use it: this never asks. None when it is not allowed, the Dock
+/// does not answer quickly, or Mini has no tile.
+pub(crate) fn own_dock_tile() -> Option<(f64, f64, f64, f64)> {
+    // SAFETY: a plain query of this process's permission; it shows nothing.
+    if unsafe { AXIsProcessTrusted() } == 0 {
+        return None;
+    }
+    autoreleasepool(|_| {
+        let apps = objc2_app_kit::NSWorkspace::sharedWorkspace().runningApplications();
+        let dock = apps.to_vec().into_iter().find(|a| a.bundleIdentifier().is_some_and(|b| b.to_string() == "com.apple.dock"))?;
+        // SAFETY: `processIdentifier` is a plain property that returns a process id.
+        let pid: i32 = unsafe { msg_send![&*dock, processIdentifier] };
+        // SAFETY: the call returns an element this caller owns; it does not talk to the program yet.
+        let element = unsafe { owned(AXUIElementCreateApplication(pid)) }?;
+        let quick = |e: &AnyObject| {
+            // SAFETY: `e` is an accessibility element; a refusal leaves the system's own timeout.
+            unsafe { AXUIElementSetMessagingTimeout(raw(e), DOCK_TIMEOUT_SECONDS) };
+        };
+        quick(&element);
+        let own = objc2_app_kit::NSRunningApplication::currentApplication().localizedName()?.to_string();
+        let lists = elements(&element, "AXChildren").ok()?;
+        for list in lists.iter().filter(|l| role(l).ok().as_deref() == Some("AXList")) {
+            quick(list);
+            for item in elements(list, "AXChildren").ok()? {
+                quick(&item);
+                if text(&item, "AXSubrole").as_deref() != Some("AXApplicationDockItem") || text(&item, "AXTitle").as_deref() != Some(own.as_str()) {
+                    continue;
+                }
+                let value = attribute(&item, "AXPosition").ok()??;
+                let mut at = objc2_foundation::NSPoint { x: 0.0, y: 0.0 };
+                // SAFETY: the value is checked to be an accessibility value, and `at` is the struct its point kind is read into.
+                let read = unsafe { CFGetTypeID(raw(&value)) == AXValueGetTypeID() && AXValueGetValue(raw(&value), VALUE_KIND_POINT, (&mut at as *mut objc2_foundation::NSPoint).cast()) != 0 };
+                let (w, h) = size(&item);
+                return (read && w > 0.0 && h > 0.0).then_some((at.x, at.y, w, h));
+            }
+        }
+        None
+    })
+}

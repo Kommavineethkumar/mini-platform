@@ -4,12 +4,16 @@ import { ApprovalCard, Button, Icon, LinkButton, Pill, Spinner, type ApprovalCel
 import type { JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { numbersMasked } from "../core/stain-number";
-import type { AskQuestionPart, RiskClass, Step } from "../core/types";
+import type { AskQuestionPart, RiskClass, Run, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
-import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
+import { openRequests, openView, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
 import type { Controller } from "./controller";
 import { DiffView } from "./DiffView";
+import { keptWords } from "./keptWords";
+import { messageBox, useKeepFocus } from "./keyFocus";
 import { StainValues } from "./StainValues";
+import { landWords } from "./motion";
+import { type AskPart, useAskHere } from "./team/askHere";
 import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
 
 function expiresIn(at?: number): string {
@@ -31,7 +35,7 @@ export function inputHint(input: unknown): string {
   return t.length > 90 ? `“${t.slice(0, 89)}…”` : `“${t}”`;
 }
 
-export const Dot = () => <span style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)", marginTop: "var(--sp-15)", flex: "none" }} />;
+export const Dot = () => <span class="ask-dot" style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)", marginTop: "var(--sp-15)", flex: "none" }} />;
 
 // ---------------------------------------------------------------- requests
 
@@ -69,30 +73,127 @@ export function RiskPill({ risk }: { risk?: RiskClass }) {
   return <Pill kind={r.kind} icon={r.kind === "danger" || r.kind === "warn" ? "warn" : undefined}>{r.label}</Pill>;
 }
 
-const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
+const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "inherit", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
 
 /**
- * What the call would send, a line for each field, under the card. Round two hundred and eighteen: a field that is a card or
+ * What the call would send in words, a line for each field. Round two hundred and eighteen: a field that is a card or
  * routing number, or holds a card number in its words, shows it masked (`numbersMasked`), before any line is cut; the call
  * itself is unchanged.
  */
 export function inputPreview(input: unknown): string {
-  if (input === undefined || input === null) return "";
-  if (typeof input === "string") return numbersMasked(input).slice(0, 600);
-  if (typeof input !== "object") return numbersMasked(String(input));
-  const rows = Object.entries(input as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && v !== "");
-  if (!rows.length) return "";
-  return rows.slice(0, 8).map(([k, v]) => {
-    let s: string;
-    try {
-      s = typeof v === "string" ? v : JSON.stringify(v) ?? String(v);
-    } catch {
-      s = String(v);
-    }
-    s = numbersMasked(s.replace(/\s+/g, " ").trim());
-    return `${k}: ${s.length > 160 ? s.slice(0, 159) + "…" : s}`;
-  }).join("\n") + (rows.length > 8 ? `\n… ${rows.length - 8} more` : "");
+  return previewFields(input).map((f) => (f.label === undefined ? f.text : `${f.label}:${f.text.includes("\n") ? "\n" : " "}${f.text}`)).join("\n");
 }
+
+/**
+ * The fields of the call, each apart. The model writes the values, line breaks included, so the card draws every field on its
+ * own with its name set off: a value whose words imitate a field ("To: …" inside a message) stays inside that value.
+ */
+export function previewFields(input: unknown): { label?: string; text: string }[] {
+  if (input === undefined || input === null || input === "") return [];
+  if (typeof input === "string") return [{ text: cutSaying(numbersMasked(input)) }];
+  if (typeof input !== "object") return [{ text: numbersMasked(String(input)) }];
+  const rows = Object.entries(input as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && v !== "");
+  // Who gets it comes first, whatever order the model wrote the call in.
+  const first = (k: string) => { const at = RECIPIENTS.indexOf(k.toLowerCase()); return at < 0 ? RECIPIENTS.length : at; };
+  const said = rows.sort(([a], [b]) => first(a) - first(b)).slice(0, PREVIEW_ROWS).map(([k, v]) => {
+    const raw = valueWords(v), line = raw.replace(/\s+/g, " ");
+    // A number broken over two lines is found only with the lines joined: then the joined words are shown, masked.
+    const kept = numbersMasked(raw), joined = numbersMasked(line);
+    const s = cutSaying(kept.replace(/\s+/g, " ") === joined ? kept : joined);
+    return { label: fieldWord(k), text: s };
+  });
+  return rows.length > PREVIEW_ROWS ? [...said, { text: `… ${rows.length - PREVIEW_ROWS} more` }] : said;
+}
+
+const PREVIEW_ROWS = 20;
+/** The most of one field the card shows. The box scrolls, so a whole mail fits; past this it says how much is left out. */
+const PREVIEW_TEXT = 4000;
+const cutSaying = (s: string): string => (s.length > PREVIEW_TEXT ? `${s.slice(0, PREVIEW_TEXT)}…\n(${(s.length - PREVIEW_TEXT).toLocaleString("en-US")} more characters are not shown here)` : s);
+const RECIPIENTS: readonly string[] = ["to", "recipient", "recipients", "cc", "bcc"];
+/** A field of the call as a person names it; any other is its own name in words ("sourceTitle" reads "Source title"). */
+const FIELD_WORDS: Readonly<Record<string, string>> = {
+  cc: "Copy to (Cc)", bcc: "Hidden copy to (Bcc)", body: "Text", markdown: "Text", content: "Text", url: "Web address", path: "File", cmd: "Command", cwd: "In folder", id: "ID",
+  permanent: "Delete for good",
+};
+function fieldWord(key: string): string {
+  const known = Object.hasOwn(FIELD_WORDS, key) ? FIELD_WORDS[key] : undefined;
+  if (known) return known;
+  const words = key.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
+}
+/** One thing of a list in a line: its name first, then what else is said of it, and last the ids, which say nothing to a person. */
+function recordWords(o: Record<string, unknown>): string | null {
+  const fields = Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "" && v !== false);
+  if (!fields.length || fields.some(([, v]) => typeof v === "object")) return null;
+  const rank = (k: string) => (/^(?:title|name|text)$/.test(k) ? 0 : /^id$|Id$/.test(k) ? 2 : 1);
+  return fields.sort(([a], [b]) => rank(a) - rank(b)).map(([k, v]) => (rank(k) === 0 ? oneLine(v) : v === true ? fieldWord(k).toLowerCase() : said(k, v))).join(", ");
+}
+/** One small field of a thing in a list: "at 09:30", "60 min", any other by its name. */
+const said = (k: string, v: unknown): string => (k === "start" ? `at ${oneLine(v)}` : k === "minutes" ? `${oneLine(v)} min` : `${fieldWord(k).toLowerCase()} ${oneLine(v)}`);
+const oneLine = (v: unknown): string => String(v).replace(/\s+/g, " ").trim();
+/** "2026-12-26" as "Sat, Dec 26, 2026", and with its time when it has one. Any other text is not a day. */
+function dayWords(v: string): string | undefined {
+  const m = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::00)?)?$/.exec(v.trim());
+  if (!m) return undefined;
+  const [y, mo, d, h, min] = m.slice(1).map(Number) as [number, number, number, number, number], at = new Date(y, mo - 1, d, h || 0, min || 0);
+  if (at.getMonth() !== mo - 1 || at.getDate() !== d) return undefined;
+  const day = at.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  return m[4] === undefined ? day : `${day}, ${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
+/** A field's value as words: text as it is written, a list of texts parted by commas, a list of things with a line each, yes and no; anything else as data. */
+function valueWords(v: unknown): string {
+  if (typeof v === "string") return dayWords(v) ?? v.replace(/\r\n?/g, "\n").trim();
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (Array.isArray(v) && !v.length) return "none";
+  if (Array.isArray(v) && v.length && v.every((x) => typeof x === "string")) return v.join(", ");
+  if (Array.isArray(v) && v.length && v.every((x) => typeof x === "object" && x !== null && !Array.isArray(x))) {
+    const lines = v.map((x) => recordWords(x as Record<string, unknown>));
+    if (lines.every((l) => l !== null)) return lines.map((l) => `• ${l}`).join("\n");
+  }
+  try {
+    return JSON.stringify(v) ?? String(v);
+  } catch {
+    return String(v);
+  }
+}
+
+/** The title or name an app gave the item with this id, in one result: the first record found, a few levels down. */
+function nameIn(output: unknown, id: string): string | undefined {
+  const queue: [unknown, number][] = [[output, 0]];
+  for (let seen = 0; queue.length && seen < 2000; seen++) {
+    const [v, depth] = queue.shift() ?? [];
+    if (!v || typeof v !== "object" || depth === undefined) continue;
+    const o = v as Record<string, unknown>;
+    if (!Array.isArray(v) && o.id === id) {
+      const name = [o.title, o.name].find((x): x is string => typeof x === "string" && !!x.trim());
+      if (name) return name.replace(/\s+/g, " ").trim();
+    }
+    if (depth < 5) for (const x of Object.values(o)) queue.push([x, depth + 1]);
+  }
+  return undefined;
+}
+
+/**
+ * Which item a waiting call is about, when the call itself holds only an id: the name the same app gave that id in what this
+ * chat's runs read before (newest first). Only that app's own results count, so another tool cannot name it. Undefined when
+ * none did: the card then says that it cannot tell, and never guesses.
+ */
+export function askedItem(step: Pick<Step, "action" | "input">, runs: readonly Run[]): string | undefined {
+  const id = step.input && typeof step.input === "object" ? (step.input as { id?: unknown }).id : undefined;
+  const app = step.action?.split(".")[0];
+  // An MCP server's tools all begin with "mcp", whoever wrote them.
+  if (typeof id !== "string" || !id || !app || app === "mcp") return undefined;
+  for (const run of [...runs].sort((a, b) => b.startedAt - a.startedAt)) {
+    for (const s of [...run.steps].reverse()) {
+      if (s.kind !== "tool" || s.status !== "ok" || s.simulated || s.action?.split(".")[0] !== app) continue;
+      const name = nameIn(s.output, id);
+      if (name) return name;
+    }
+  }
+  return undefined;
+}
+/** The What line of a call that names its item by an id nobody can read, when it changes or deletes something. */
+export const ITEM_UNKNOWN = "Not named here. Ask the agent which one if you are not sure";
 
 /**
  * The host's card for a waiting request, read once per request (`threadCard.ts`) and again each time the host rewrote the
@@ -144,8 +245,22 @@ export function requestSource(c: Pick<Controller, "state"> | undefined, source?:
   return conv?.bot ? conv.title.trim() || "This bot" : "Agent";
 }
 
-/** The line under a request card: where else it is waiting, and where it is answered. */
-export const REQUEST_NOTE = "This is also in Requests. You allow or deny it in the review.";
+/**
+ * Why a change inside Mini still asks in a chat set to make changes (Vibe): the host uses the stricter of the chat's mode and
+ * Mini's own agent mode, which starts as Ask, and rules can ask too. The run's own drop to Ask first (a page tried to
+ * instruct it) has its own words elsewhere.
+ */
+export const heldByMini = (run: Pick<Run, "mode" | "guard"> | undefined, risk: RiskClass | undefined): boolean =>
+  run?.mode === "full" && !run.guard?.downgradedFrom && risk === "write_local";
+
+/** Says no to this request and gives the agent something else to do, in one go. */
+const STEER_LABEL = "No, do this instead…";
+/** Over the fields a waiting call carries. */
+export const PREVIEW_LABEL = "What it would use";
+/** The line under a request card: where else it is waiting. */
+export const REQUEST_NOTE = "This is also in Requests. If nobody answers in time, it is not done.";
+/** The card's one primary button. This pane never decides: the button says that the answer is given in the review it opens. */
+const REVIEW_LABEL = "Review to allow or deny";
 
 /**
  * Whether a What cell only says the card's title again ("What: Create a note" under "Create a note"): such a row is left
@@ -183,7 +298,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   // Round two hundred and eighteen: the step's title as the card shows it, a card or routing number in it masked.
   const stepTitle = numbersMasked(step.title);
   const what = stepTitle.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
-  const preview = step.diff ? "" : swaps ? (swapped === undefined ? "" : inputPreview(swapped)) : inputPreview(step.input);
+  const fields = step.diff ? [] : previewFields(swaps ? swapped : step.input);
   // "Review in Editor": the proposed change with where the request came from, shown read-only in the Editor.
   // One send at a time (a double click sends once); the Editor also shows a step id only once.
   const review = reviewFor(step, runId, c.state?.conv, (c as Partial<Controller>).mini?.context);
@@ -194,7 +309,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     setSending(true);
     try { setSent(await sendReviewToEditor(c, review)); } finally { setSending(false); }
   };
-  // "Deny & steer" stops the run and sends a new direction, so it is offered only for the run this pane's session is on.
+  // "No, do this instead" stops the run and sends a new direction, so it is offered only for the run this pane's session is on.
   const session = (c as Partial<Controller>).session;
   const chat = c.state?.conv;
   const scopeKey = () => {
@@ -214,6 +329,10 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     deciding.current = true;
     return true;
   };
+  // Escape in the direction box gives the keyboard back to its button; once the card is settled it goes to the message box.
+  const root = useRef<HTMLDivElement>(null);
+  useKeepFocus(root, () => [...root.current?.querySelectorAll<HTMLElement>("button[aria-expanded]") ?? []].find((b) => b.textContent?.startsWith(STEER_LABEL)) ?? messageBox(),
+    { only: ".ask-text, .req", whenBack: true });
   const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
   const steer = async (form: HTMLFormElement) => {
     const field = steerField.current;
@@ -221,7 +340,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     // Closing or composing takes effect before repaint; submit uses the input the person just finished.
     if (!steerOpen.current || composingDirection.current || !t || !canSteer || !session || said || !claim()) return;
     setSteering(false);
-    setSaid("Denied. Sending your direction instead…");
+    setSaid("You said no. Sending what you wrote instead…");
     // A run that waits on a request cannot be steered, and a message sent while it stops would stay queued:
     // stop it, wait until it has ended, then send the new direction as the next message.
     session.stop();
@@ -232,14 +351,15 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
         return;
       }
       const ok = await c.send(`Instead, do: ${t}`, { literal: true });
-      setSaid(ok ? "Denied. Your direction was sent." : "The run was stopped, but your direction could not be sent. Send it from the composer.");
+      setSaid(ok ? "You said no, and the agent has what you wrote." : "The run was stopped, but your direction could not be sent. Send it from the composer.");
     } catch {
       setSaid("The run was stopped, but your direction could not be sent. Send it from the composer.");
     }
   };
-  // "Block in this chat": a deny rule for this action in this chat (it only ever narrows what the agent may do), then the run
+  // "Always say no in this chat": a deny rule for this action in this chat (it only ever narrows what the agent may do), then the run
   // stops; allowing stays with the shell's review.
-  const canBlock = canSteer && !!step.action && typeof (c as Partial<Controller>).addPermissionRule === "function";
+  // Not for a list of changes: a rule against lists would only make Mini ask about each change by itself.
+  const canBlock = canSteer && !!step.action && !step.together && typeof (c as Partial<Controller>).addPermissionRule === "function";
   const block = async () => {
     const actionPattern = step.action;
     if (!canBlock || !session || !actionPattern || said || !claim()) return;
@@ -259,7 +379,8 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   };
   // Without the host's card the cells carry only what the step already says; a cell without data is left out, never guessed.
   const hint = inputHint(swaps ? swapped : step.input);
-  const app = step.action && step.kind === "tool" ? step.action.split(".")[0] : undefined;
+  // The app by its own name ("Notes"); the id's first word only when the catalog does not hold the action.
+  const app = step.action && step.kind === "tool" ? c.state?.actions?.find((a) => a.id === step.action)?.appName || step.action.split(".")[0] : undefined;
   const placed = review?.path ?? step.diff?.path;
   const place = placed === undefined ? undefined : numbersMasked(placed);
   const where: ApprovalCell | undefined = place ? (app ? { text: place, sub: app } : place) : app;
@@ -267,17 +388,37 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const expires = expiresIn(step.requestExpiresAt);
   const riskClass = card?.riskClass ?? step.risk;
   const title = card?.title ?? stepTitle.split(" · ")[0];
-  const whatCell: ApprovalCell = card ? card.what.text : hint ? { text: stepTitle, sub: hint } : stepTitle;
+  // The compact card draws no sub line: a What that only repeats the title gives its place to the words of the input, or
+  // is left out when all the input holds is an id (the review shows the item itself).
+  const asked = swaps ? swapped : step.input;
+  const words = hint && typeof asked === "object" ? inputHint({ ...asked, id: undefined }) : "";
+  // Which item, when the call holds only its id, and the words it carries, when the host's What only repeats the title.
+  const here = (runId ? c.state?.runs?.[runId]?.conversationId : undefined) ?? c.state?.conv?.id;
+  const item = askedItem({ action: step.action, input: asked }, Object.values(c.state?.runs ?? {}).filter((r): r is Run => !!r && r.conversationId === here));
+  const onlyId = !!asked && typeof asked === "object" && "id" in asked && !words;
+  const named = item ? numbersMasked(item) : "";
+  const about = named ? `“${named}”${words && !words.includes(named) ? `, ${words}` : ""}` : words || (onlyId && riskClass && riskClass !== "read" ? ITEM_UNKNOWN : "");
+  const whatCell: ApprovalCell = card
+    ? (sameAsTitle(card.what.text, title) ? about || card.what.text : named && !card.what.text.includes(named) ? `${card.what.text}: “${named}”` : card.what.text)
+    : sameAsTitle(stepTitle, title) ? about || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
+  // The box under the card: every field the call carries, unless the title or the What line already shows the only one whole.
+  const only = fields.length === 1 ? fields[0]?.text ?? "" : "";
+  const inTitle = only.length > 0 && !only.includes("\n") && (title.includes(`“${only}”`) || title.includes(`'${only}'`) || title.endsWith(` ${only}`));
+  const whole = fields.length === 1 && !fields[0]?.text.includes("\n") && (onlyId || inTitle || (!!words && !words.endsWith("…”") && whatCell === about));
+  // A row that only starts what the box under the card shows in full is left out: the words are read there.
+  // So is one whose words the title already has.
+  const inBox = !!words && whatCell === words && ((fields.length === 1 && only.includes("\n")) || title.includes(words.replace(/^“|”$/g, "")));
   return (
-    <div class="req-thread req-card">
+    // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
+    <div ref={root} class="req-thread req-card" role="group" aria-label={`${requestSource(c, source)} asks to: ${title}${app && !title.includes(app) ? `, in ${app}` : ""}`} tabIndex={-1} data-waits={step.id}>
       <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
         kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
         riskLabel={riskClass ? RISK[riskClass].label : undefined}
-        what={sameAsTitle(whatCell, title) ? undefined : whatCell} where={card ? card.where.text : where}
+        what={inBox || sameAsTitle(whatCell, title) ? undefined : whatCell} where={card ? card.where.text : where}
         undo={card ? card.undo.text : undo.text} undoState={card ? card.undo.state : undo.state}
         expires={expires || undefined} expiresAt={step.requestExpiresAt ? new Date(step.requestExpiresAt).toISOString() : undefined}
         attrs={{ "data-card": card ? "host" : "step" }}
-        decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel="Review"
+        decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel={REVIEW_LABEL}
         note={<>
           {card?.agentId && (
             <span class="req-agent-id" data-outside={card.agentId.outside ? "" : undefined} title={card.agentId.agent}>
@@ -287,9 +428,15 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           {REQUEST_NOTE}
         </>}
         actions={canSteer && !said ? <>
-          <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steerOpen.current)}>Deny & steer…</Button>
-          {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
+          <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steerOpen.current)}>{STEER_LABEL}</Button>
+          {canBlock && <Button size="sm" kind="ghost" label={`Always say no in this chat: ${what}`} onClick={() => void block()}>Always say no in this chat</Button>}
         </> : undefined} />
+      {heldByMini(runId ? c.state?.runs?.[runId] : undefined, riskClass) && (
+        <div class="muted" role="note" style={{ fontSize: "var(--fs-meta)" }}>
+          This chat may make changes, but Mini's own agent setting or a rule asks first.{" "}
+          <LinkButton onClick={() => openView(c, { app: "core", view: "settings", params: { section: "agent", row: "agent-mode" } })}>Open the setting</LinkButton>
+        </div>
+      )}
       {/* Round two hundred and twenty-one: the diff is what the call would write; a card or routing number in it is shown masked. */}
       {step.diff && <DiffView diff={step.diff} collapsedLines={12} maskNumbers />}
       <StainValues step={step} c={c} runId={runId} />
@@ -303,7 +450,15 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           </span>}
         </div>
       )}
-      {preview && preview.includes("\n") && <pre class="req-preview" aria-label="What it would send" style={previewBox}>{preview}</pre>}
+      {card?.private && <div class="req-private" role="note"><Icon name="warn" size={14} /><span>{card.private}</span></div>}
+      {fields.length > 0 && !whole && <div class="req-what">
+        <div class="muted">{PREVIEW_LABEL}</div>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, and the keyboard must reach what is past its edge */}
+        {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
+        <pre class="req-preview" role="region" tabIndex={0} aria-label={PREVIEW_LABEL} style={previewBox}>
+          {fields.map((f, i) => <span key={i} class="req-field">{f.label !== undefined && <><b>{`${f.label}:`}</b>{f.text.includes("\n") ? "\n" : " "}</>}{f.text}</span>)}
+        </pre>
+      </div>}
       {steering && !said && (
         <form class="ask-text" onSubmit={(e) => { e.preventDefault(); void steer(e.currentTarget); }}>
           <input class="inp" aria-label="What the agent should do instead" placeholder="Instead, do…" value={text} maxLength={ANSWER_TEXT_MAX}
@@ -318,10 +473,10 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
               e.stopPropagation();
               if (!e.isComposing && e.keyCode !== 229 && !composingDirection.current) setSteering(false);
             }} />
-          <Button type="submit" size="sm" disabled={steerComposing || !text.trim()}>Deny and send</Button>
+          <Button type="submit" size="sm" disabled={steerComposing || !text.trim()}>Say no and send this</Button>
         </form>
       )}
-      {said && <div role="status" class="muted ask-note">{said}</div>}
+      <div role="status" class={said ? "muted ask-note" : "visually-hidden"}>{said}</div>
     </div>
   );
 }
@@ -362,7 +517,8 @@ export function formatAnswers(parts: AskQuestionPart[], picks: Picks, texts: Tex
     const out = lines(max);
     if (out.length <= ANSWER_TEXT_MAX) return out;
   }
-  return lines(40).slice(0, ANSWER_TEXT_MAX);
+  // Let the form detect overflow instead of dropping someone's selections or final answers.
+  return lines(40);
 }
 
 const picked: JSX.CSSProperties = { background: "var(--agent-wash)", color: "var(--agent-ink)", boxShadow: "inset 0 0 0 1.5px var(--agent)" };
@@ -407,7 +563,7 @@ function QuestionPart({ q, n, total, picks, texts, busy, readOnly, onPick, onTex
                   {on && (multi ? <Icon name="check" size={9} stroke={2} /> : <span style={{ width: 5, height: 5, borderRadius: "var(--r-round)", background: "currentColor" }} />)}
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-                  <span>{numbersMasked(ch.label)}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
+                  <span>{numbersMasked(ch.label)}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>Recommended</span>}</span>
                   {ch.description && <span class="muted" style={{ fontSize: "var(--fs-meta)", whiteSpace: "normal" }}>{numbersMasked(ch.description)}</span>}
                 </span>
               </button>
@@ -432,13 +588,19 @@ function questionScope(c: Controller): string {
   return JSON.stringify([c.state?.conv?.id, ctx?.account, ctx?.org, ctx?.workspace, ctx?.project]);
 }
 
+interface Written { text: string; picks: Picks; texts: Texts }
+const NOTHING_WRITTEN: Written = { text: "", picks: {}, texts: {} };
+/** Answers begun and not sent, by question: the card goes when the person opens another chat to look something up. */
+const unsentAnswers = keptWords<Written>();
+
 /** The model asked you something (ask_user): its choices as chips, a short answer box, Cancel. Answered through the shell. */
 export function AskCard({ step, c }: { step: Step; c: Controller }) {
   const scope = questionScope(c);
-  return <QuestionCard key={JSON.stringify([scope, step.id, step.request])} step={step} c={c} scope={scope} />;
+  const id = JSON.stringify([scope, step.id, step.request]);
+  return <QuestionCard key={id} id={id} step={step} c={c} scope={scope} />;
 }
 
-function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: string }) {
+function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Controller; scope: string }) {
   const active = useRef(true);
   const owner = useRef(c);
   owner.current = c;
@@ -462,13 +624,23 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
   // typed answer to any other (bridgeMsg's `allowText === true`).
   const handoff = !!kind && !choices.length && ask?.allowText !== true;
   const allowText = !handoff && ask?.allowText === true;
-  const [text, setText] = useState("");
-  const [picks, setPicks] = useState<Picks>({});
-  const [texts, setTexts] = useState<Texts>({});
+  const [begun] = useState(() => unsentAnswers.get(c, id) ?? NOTHING_WRITTEN);
+  const [text, setText] = useState(begun.text);
+  const [picks, setPicks] = useState<Picks>(begun.picks);
+  const [texts, setTexts] = useState<Texts>(begun.texts);
   const [state, setState] = useState<{ busy?: string; error?: string; done?: string; unconfirmed?: { message: string; choice?: string } }>({});
   const submitted = useRef(false);
   const canEdit = () => current() && !submitted.current;
-  const latest = useRef<{ text: string; picks: Picks; texts: Texts; composing: boolean }>({ text: "", picks: {}, texts: {}, composing: false });
+  // An answered question has nothing left to press: the keyboard goes on in the message box.
+  const root = useRef<HTMLDivElement>(null);
+  useKeepFocus(root, messageBox, { whenBack: true });
+  const latest = useRef<{ text: string; picks: Picks; texts: Texts; composing: boolean }>({ ...begun, composing: false });
+  /** What is written so far waits for the card to come back; words that look like a key or password are not held on to. */
+  const keep = () => {
+    const { text, picks, texts } = latest.current;
+    const words = [text, ...Object.values(texts)].join("\n");
+    unsentAnswers.set(c, id, looksLikeSecret(words) || (!words.trim() && !Object.values(picks).some((p) => p.length)) ? undefined : { text, picks, texts });
+  };
   const [composing, setComposing] = useState(false);
   const compose = (on: boolean) => {
     if (!canEdit()) return;
@@ -485,6 +657,7 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
     submitted.current = true;
     setState({ busy: what });
     const r = await answerQuestion(step.request, decision, reply);
+    if (r.ok) unsentAnswers.set(c, id, undefined);
     if (!current()) return;
     if (r.ok) setState({ done: decision === "deny" ? "Cancelled. The agent carries on without an answer." : "Answered. The agent carries on…" });
     else if (r.unconfirmed && !ask?.waitFor) {
@@ -506,22 +679,28 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
     if (!canEdit()) return;
     const prev = latest.current.picks;
     const had = prev[q.id] ?? [];
-    const selected = !partAllowsMultiple(q) ? [id] : had.includes(id) ? had.filter(x => x !== id) : [...had, id];
-    const next = { ...prev, [q.id]: selected };
+    setPicked(q, !partAllowsMultiple(q) ? [id] : had.includes(id) ? had.filter(x => x !== id) : [...had, id]);
+  };
+  const setPicked = (q: AskQuestionPart, selected: string[]) => {
+    if (!canEdit()) return;
+    const next = { ...latest.current.picks, [q.id]: selected };
     latest.current.picks = next;
     setPicks(next);
+    keep();
     clearError();
   };
   const writeText = (value: string) => {
     if (!canEdit()) return;
     latest.current.text = value.slice(0, ANSWER_TEXT_MAX);
     setText(latest.current.text);
+    keep();
     clearError();
   };
   const writePart = (id: string, value: string) => {
     if (!canEdit()) return;
     latest.current.texts = { ...latest.current.texts, [id]: value };
     setTexts(latest.current.texts);
+    keep();
     clearError();
   };
   const unanswered = (picked: Picks, written: Texts) =>
@@ -535,20 +714,44 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
       setState({ error: parts.length === 1 ? "Pick a choice or write an answer." : `Answer every question first (${parts.length - stillMissing} of ${parts.length} answered).` });
       return;
     }
-    void send("answer", { text: formatAnswers(parts, picks, texts) }, "all");
+    const text = formatAnswers(parts, picks, texts);
+    if (text.length > ANSWER_TEXT_MAX) {
+      setState({ error: "These answers are too long to send together. Shorten the text or select fewer options. This reply was not sent." });
+      return;
+    }
+    void send("answer", { text }, "all");
   };
+  // In a team, a teammate can be asked too. What they answer is filled in here for the person to send, never sent for them.
+  const askParts: AskPart[] = multi ? parts.map((q) => ({ id: q.id, prompt: q.prompt, choices: partChoices(q), many: partAllowsMultiple(q), text: q.allowText === true }))
+    : [{ prompt: ask?.prompt ?? "", choices, many: false, text: allowText }];
+  const team = useAskHere(c, step, askParts, shellHere && !state.done && !kind, (part, reply) => {
+    const picked = (reply.picks ?? []).flatMap((i) => part.choices[i] ?? []), ids = picked.map((x) => x.id);
+    if (part.id === undefined) {
+      // A choice with a remark goes in as words, whole: the remark alone would lose what they chose.
+      if (reply.text) { writeText([...picked.map((x) => x.label), reply.text].join(". ")); const box = root.current?.querySelector<HTMLInputElement>(".ask-text input"); box?.focus(); landWords(box); }
+      return;
+    }
+    const q = parts.find((x) => x.id === part.id);
+    if (!q) return;
+    if (ids.length) setPicked(q, ids);
+    landWords(root.current?.querySelectorAll<HTMLElement>(".ask-part")[parts.indexOf(q)]);
+    if (part.text && reply.text) writePart(q.id, reply.text.replace(/\s+/g, " ").slice(0, PART_TEXT_MAX));
+  });
   const typed = multi ? Object.values(texts).join("\n") : text;
   // Round two hundred and fifty-four: the agent's own words (its question, each part's question, every choice's label and
   // description) are shown with a card or routing number masked (`numbersMasked`), as the request card shows a call's; the
   // choice sent is its id and a typed reply quotes them as written (`formatAnswers`), so nothing the shell is sent changes.
   const prompt = ask?.prompt === undefined ? undefined : numbersMasked(ask.prompt);
+  // A question in paragraphs: the first is the question, the rest says more under it.
+  const [head, ...more] = prompt?.split(/\n\s*\n/) ?? [];
   const sub = [kind ? `${WAIT_LABEL[kind] ?? "Needs you"}${handoff ? ", then press Done." : ", then answer to let it carry on."}` : "", shellHere ? expiresIn(step.requestExpiresAt) : `Answer in Requests. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ");
   return (
-    <div class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`}>
+    <div ref={root} class="req ask-card" role="group" aria-label={`The agent asks: ${prompt ?? "a question"}`} tabIndex={-1} data-waits={step.id}>
       <Dot />
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>
-          <div class="q">{prompt ?? "The agent has a question"}</div>
+          <div class="q">{head ?? "The agent has a question"}</div>
+          {more.map((t) => <div key={t} class="ask-more">{t}</div>)}
           {sub.trim() && <div class="sub">{sub}</div>}
         </div>
         {shellHere && !state.done && multi && (
@@ -560,6 +763,7 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
             <div class="ask-acts">
               <Button type="submit" size="sm" kind="primary" disabled={busy || composing}>{state.busy === "all" ? "Sending…" : parts.length === 1 ? "Send answer" : "Send answers"}</Button>
               <Button size="sm" kind="ghost" disabled={busy} onClick={() => void send("deny", {}, "deny")}>{state.busy === "deny" ? "Cancelling…" : "Cancel"}</Button>
+              {team.button}
               {parts.length > 1 && <span class="muted num" style={{ fontSize: "var(--fs-meta)" }}>{parts.length - missing} of {parts.length} answered</span>}
               <span style={{ flex: 1 }} />
               <LinkButton onClick={requests}>Open in Requests</LinkButton>
@@ -593,6 +797,7 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
             <div class="ask-acts">
               {handoff && <Button size="sm" kind="primary" disabled={busy} onClick={() => void send("answer", { done: true }, "done")}>{state.busy === "done" ? "Sending…" : "Done"}</Button>}
               <Button size="sm" kind="ghost" disabled={busy} onClick={() => void send("deny", {}, "deny")}>{state.busy === "deny" ? "Cancelling…" : "Cancel"}</Button>
+              {team.button}
               <span style={{ flex: 1 }} />
               <LinkButton onClick={requests}>Open in Requests</LinkButton>
             </div>
@@ -601,6 +806,7 @@ function QuestionCard({ step, c, scope }: { step: Step; c: Controller; scope: st
         {shellHere && !state.done && allowText && (multi ? parts.some((q) => q.allowText === true) : true) && (looksLikeSecret(typed)
           ? <div class="ask-note ask-warn" role="status"><Icon name="warn" size={12} /> This looks like a key or password. The agent sees it as plain text: send it only if you mean to.</div>
           : <div class="muted ask-note">Never type passwords here.</div>)}
+        {team.below}
         {state.done && <div class="muted ask-note" role="status"><Icon name="check" size={12} /> {state.done}</div>}
         {state.error && <div class="ask-error" role="alert">{state.error}</div>}
         {state.unconfirmed && <div class="ask-error" role="alert">

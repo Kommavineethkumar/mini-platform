@@ -9,6 +9,7 @@ use crate::native::Native;
 use crate::tray::{self, Tray};
 use mini_contract::Event as HostEvent;
 use mini_host::background::{Background, Glance, Snapshot};
+use mini_host::own_apps::OwnApps;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -190,12 +191,41 @@ impl Wait {
     }
 }
 
+/// How often Mini looks at how many standalone apps (Fledge's satellites) are open.
+pub(crate) const STANDALONE_EVERY: Duration = Duration::from_secs(2);
+
+/// The standalone apps' watcher: tells the main thread how many are open whenever that changes
+/// ([`UserEvent::Standalone`]), and once more when a start for them (`--for-own-apps`) has waited
+/// [`background::FIRST_BEAT_WAIT`] for the first, so the engine can end when nothing needs it
+/// ([`background::engine_done`]). Runs on the host's runtime until the event loop is gone.
+pub(crate) async fn watch_standalone(own: Arc<OwnApps>, proxy: EventLoopProxy<UserEvent>, for_own_apps: bool) {
+    let started = Instant::now();
+    let mut waited = !for_own_apps;
+    let mut last: Option<usize> = None;
+    loop {
+        tokio::time::sleep(STANDALONE_EVERY).await;
+        let open = own.live_count();
+        let first_wait_over = !waited && started.elapsed() >= background::FIRST_BEAT_WAIT;
+        if last == Some(open) && !first_wait_over {
+            continue;
+        }
+        waited |= first_wait_over;
+        last = Some(open);
+        if proxy.send_event(UserEvent::Standalone(open)).is_err() {
+            return;
+        }
+    }
+}
+
 /// What the main thread knows at launch without reading the counts: the settings (enough for `start_hidden` and closing
 /// the window), and "locked" until the watcher's first full snapshot says otherwise, so nothing shows or watches what it
 /// should not in between.
 pub(crate) fn startup_snapshot(bg: &Background) -> Snapshot {
     Snapshot { prefs: bg.prefs(), glance: Glance { locked: true, ..Default::default() } }
 }
+
+/// How long an answer to "may the icon move?" holds while it moves.
+const MOVES_AGE: Duration = Duration::from_secs(5);
 
 /// The main-thread side. One per process.
 pub(crate) struct BgRuntime {
@@ -204,18 +234,65 @@ pub(crate) struct BgRuntime {
     facts: SharedFacts,
     snap: Snapshot,
     tray: Option<Tray>,
-    /// What the icon should carry; kept here so an icon made later starts with it.
+    /// What the main shell's glance model says for the icon; kept here so an icon made later starts with it.
     mark: crate::glance::TrayMark,
+    working: bool,
+    /// Whether the icon moves, and when it was last asked whether it may.
+    lively: crate::unfold_dock::Pref,
+    moves_read: Option<std::time::Instant>,
     /// macOS: is the Dock icon shown now?
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     dock_shown: bool,
     /// Is the icon or a window on screen? The watcher reads less often while nothing is.
     shown: watch::Sender<bool>,
+    /// Fledge's satellites (none in a desktop rehearsal): while any is open, closing or quitting Mini keeps its engine.
+    own_apps: Option<Arc<OwnApps>>,
+    /// Mini's engine runs only for standalone apps, with no window of its own (started for them, or the person quit Mini
+    /// while they were open), until a window of Mini's is on screen again.
+    serving_standalone: bool,
+    /// The person quit Mini while standalone apps were open, and has not opened a window of Mini's since.
+    quit_asked: bool,
 }
 
 impl BgRuntime {
     pub fn new(proxy: EventLoopProxy<UserEvent>, bg: Background, facts: SharedFacts, snap: Snapshot) -> Self {
-        BgRuntime { proxy, bg, facts, snap, tray: None, mark: Default::default(), dock_shown: true, shown: watch::channel(true).0 }
+        BgRuntime { proxy, bg, facts, snap, tray: None, mark: Default::default(), working: false, lively: Default::default(), moves_read: None, dock_shown: true, shown: watch::channel(true).0, own_apps: None, serving_standalone: false, quit_asked: false }
+    }
+
+    /// Count Fledge's satellites through the host's own record of their beats.
+    pub fn with_own_apps(mut self, own_apps: Arc<OwnApps>) -> Self {
+        self.own_apps = Some(own_apps);
+        self
+    }
+
+    /// Standalone apps open now.
+    pub fn standalone(&self) -> usize {
+        self.own_apps.as_ref().map_or(0, |o| o.live_count())
+    }
+
+    /// This run was started for standalone apps (`--for-own-apps`): no window and no Dock icon of Mini's own.
+    pub fn started_for_own_apps(&mut self) {
+        self.serving_standalone = true;
+    }
+
+    /// The person quit Mini while standalone apps use it, and its windows have gone: the engine stays for them, with no
+    /// Dock icon of Mini's own, and ends with the last of them even if background Mini is on.
+    pub fn step_back(&mut self) {
+        self.serving_standalone = true;
+        self.quit_asked = true;
+    }
+
+    /// What decides whether Mini's engine ends now ([`background::engine_done`]).
+    pub fn engine(&self, native: &Native, standalone: usize, seen_standalone: bool, for_own_apps: bool, since_launch: Duration) -> background::Engine {
+        background::Engine {
+            own_window: native.main_visible() || native.pop_count() > 0,
+            background: background::background_usable(&self.snap.prefs, self.icon_shown()),
+            quit_asked: self.quit_asked,
+            standalone,
+            seen_standalone,
+            for_own_apps,
+            since_launch,
+        }
     }
 
     /// The last snapshot applied (at launch: the settings only, see `startup_snapshot`).
@@ -234,11 +311,51 @@ impl BgRuntime {
         self.shown.send_if_modified(|v| std::mem::replace(v, now) != now);
     }
 
-    /// The main shell's glance model changed what is waiting: redraw the icon's mark.
-    pub fn set_mark(&mut self, mark: crate::glance::TrayMark) {
-        self.mark = mark;
+    /// The main shell's glance model changed what is waiting or whether something is at work: redraw the icon.
+    pub fn set_glance(&mut self, mark: crate::glance::TrayMark, working: bool) {
+        (self.mark, self.working) = (mark, working);
+        self.draw_look();
+    }
+
+    /// Whether the icon moves (lab `labs.unfold`, the motion setting): the shell said so, or this is a start with what it said last.
+    pub fn set_motion(&mut self, pref: crate::unfold_dock::Pref) {
+        self.lively = pref;
+        self.moves_read = None;
+    }
+
+    /// Keep the icon's movement going. Says when the event loop has to come back for it; `None` while the icon rests.
+    pub fn tick_icon(&mut self, now: std::time::Instant) -> Option<std::time::Instant> {
+        // The system's own wishes (reduced motion, power saving) are read when something starts to move and now and then while it does.
+        if self.moves_read.is_none_or(|t| now.saturating_duration_since(t) > MOVES_AGE && self.tray.as_ref().is_some_and(|t| t.is_due(now))) {
+            self.read_moves(now);
+        }
+        self.tray.as_mut()?.tick(now)
+    }
+
+    fn read_moves(&mut self, now: std::time::Instant) {
+        self.moves_read = Some(now);
         if let Some(t) = self.tray.as_mut() {
-            t.set_mark(mark);
+            t.set_moves(tray::moves(self.lively));
+        }
+    }
+
+    /// The menu bar window comes out of the icon.
+    pub fn icon_opened(&mut self) {
+        self.read_moves(std::time::Instant::now());
+        if let Some(t) = self.tray.as_mut() {
+            t.press();
+        }
+    }
+
+    /// The icon as the glance model and the snapshot (is background work paused?) have it now.
+    fn draw_look(&mut self) {
+        let g = &self.snap.glance;
+        let look = crate::glance::TrayLook { face: crate::glance::tray_face(self.working, g.paused_until.is_some(), g.locked), mark: self.mark };
+        if self.tray.as_ref().is_some_and(|t| t.look() != look) {
+            self.read_moves(std::time::Instant::now());
+        }
+        if let Some(t) = self.tray.as_mut() {
+            t.set_look(look);
         }
     }
 
@@ -247,10 +364,15 @@ impl BgRuntime {
         self.tray.is_some()
     }
 
+    /// Where the icon is on screen, when there is one and the system says.
+    pub fn icon_rect(&self) -> Option<(f64, f64, f64, f64)> {
+        self.tray.as_ref().and_then(Tray::rect)
+    }
+
     /// A new snapshot from the host: draw or remove the icon, redraw its menu.
     pub fn apply(&mut self, snap: Snapshot) {
         self.snap = snap;
-        let want = self.snap.prefs.keep_running && self.snap.prefs.allowed;
+        let want = background::wants_icon(&self.snap.prefs);
         if want && self.tray.is_none() {
             // The icon is made only where something will draw it; a host that vanished leaves "keep running" stored but unusable.
             let host = tray::host_available();
@@ -272,8 +394,19 @@ impl BgRuntime {
         }
         if let Some(t) = self.tray.as_mut() {
             t.update(&self.snap);
-            t.set_mark(self.mark);
         }
+        self.draw_look();
+    }
+
+    /// A tray host came or went: put the icon up, or take it down, and let Settings know which it is.
+    #[cfg(target_os = "linux")]
+    pub fn tray_host_changed(&mut self) {
+        let host = tray::host_available();
+        if host.is_err() && self.tray.take().is_some() {
+            tracing::info!("the system tray is gone, and Mini's icon with it");
+        }
+        self.set_tray_fact(host);
+        self.apply(self.snap.clone());
     }
 
     fn set_tray_fact(&self, tray: Result<(), String>) {
@@ -284,15 +417,22 @@ impl BgRuntime {
         }
     }
 
-    /// The main window asked to close (its close button, Cmd-W, the shell's own close, Alt-F4). It hides while a pop-out is
-    /// open (whatever the background setting) or background Mini is usable; otherwise Mini quits.
+    /// The main window asked to close (its close button, Cmd-W, the shell's own close, Alt-F4). It hides while a pop-out or
+    /// a standalone app is open (whatever the background setting) or background Mini is usable; otherwise Mini quits.
     pub fn close_main(&mut self, native: &mut Native) -> CloseDecision {
         let other_pops = native.pop_count();
-        let d = background::close_decision(&Closing { is_main: true, prefs: self.snap.prefs, icon_shown: self.icon_shown(), main_visible: native.main_visible(), other_pops });
+        let standalone = self.standalone();
+        let d = background::close_decision(&Closing { is_main: true, prefs: self.snap.prefs, icon_shown: self.icon_shown(), main_visible: native.main_visible(), other_pops, standalone });
         if d == CloseDecision::HideMain {
             native.hide_main();
-            let why = if background::background_usable(&self.snap.prefs, self.icon_shown()) { "background" } else { "other windows" };
-            tracing::info!(windows = other_pops, why, "the main window is hidden and Mini keeps running");
+            let why = if other_pops > 0 {
+                "other windows"
+            } else if standalone > 0 {
+                "standalone apps"
+            } else {
+                "background"
+            };
+            tracing::info!(windows = other_pops, standalone, why, "the main window is hidden and Mini keeps running");
         }
         d
     }
@@ -305,20 +445,31 @@ impl BgRuntime {
             icon_shown: self.icon_shown(),
             main_visible: native.main_visible(),
             other_pops: native.pop_count().saturating_sub(1),
+            standalone: self.standalone(),
         })
     }
 
     /// Show the main window (the icon, a second launch, macOS reopen).
     pub fn open(&mut self, native: &Native, target: &EventLoopWindowTarget<UserEvent>) {
+        self.serving_standalone = false;
+        self.quit_asked = false;
         self.set_dock(true, target);
         native.focus_main();
     }
 
-    /// Macos: the Dock icon is hidden while no window is open in background mode (activation policy accessory) and returns with the next.
-    /// Elsewhere there is no Dock, and this does nothing.
+    /// Macos: the Dock icon is hidden while no window is open in background mode, or while Mini only serves standalone apps
+    /// (activation policy accessory), and returns with the next window. Elsewhere there is no Dock, and this does nothing.
     pub fn sync_dock(&mut self, native: &Native, target: &EventLoopWindowTarget<UserEvent>) {
+        let (main_visible, pops) = (native.main_visible(), native.pop_count());
+        if main_visible || pops > 0 {
+            // A window of Mini's is on screen again, however it came: Mini is itself again.
+            self.serving_standalone = false;
+            self.quit_asked = false;
+        }
         let active = self.icon_shown() && self.snap.prefs.keep_running;
-        let shown = background::dock_visible(active, native.main_visible(), native.pop_count());
+        // The count is read only while no window of Mini's is open, when it can matter.
+        let serving = !main_visible && pops == 0 && (self.serving_standalone || self.standalone() > 0);
+        let shown = background::dock_visible(active, serving, main_visible, pops);
         self.set_dock(shown, target);
     }
 

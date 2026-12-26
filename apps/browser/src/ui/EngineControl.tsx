@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Spinner } from "@mini/kit";
 import { shortName, siteOf, usable } from "../engines/model";
 import { currentEngine, engineAction, engineBusy, engineById, engines, saveRule, siteRules } from "../engines/registry";
@@ -61,26 +61,26 @@ export function EngineItems({ tab, onDone }: { tab: EngineTabContext; onDone(): 
       return <MenuItem key={engine.id} icon="cpu" check={engine.id === here} disabled={!engine.available || driving || !!issue}
         sub={issue}
         onClick={() => { if (engine.id === here) onDone(); else if (!issue) switchThisTab(engine.id); }}>
-        {issue ? shortName(engine) : engineBusy(engine) ? `${shortName(engine)} · ${engine.download?.phase}`
+        {issue || engine.id === here ? shortName(engine) : engineBusy(engine) ? `${shortName(engine)} · ${phaseWords(engine.download?.phase ?? "")}`
           : usable(engine) ? `Switch to ${shortName(engine)}` : `Download ${shortName(engine)} (${bytes(engine.downloadBytes)}) and switch`}
       </MenuItem>;
     })}
     <EngineProgress tabId={tab.id} inline />
     {engines.value.filter(engineBusy).filter((e) => !pendingSwitches.value[tab.id] || pendingSwitches.value[tab.id].engineId !== e.id).map((e) => <div class="engine-progress" key={e.id}>
-      <span>{shortName(e)} · {e.download?.phase} {bytes(e.download?.received ?? 0)}{e.download?.total ? ` / ${bytes(e.download.total)}` : ""}</span>
+      <span>{shortName(e)} · {phaseWords(e.download?.phase ?? "")} {bytes(e.download?.received ?? 0)}{e.download?.total ? ` / ${bytes(e.download.total)}` : ""}</span>
       <progress max={e.download?.total || 1} value={e.download?.total ? e.download.received : undefined} />
-      <button onClick={() => void engineAction({ action: "cancel", engineId: e.id }).catch(report)}>Cancel</button>
+      <button type="button" onClick={() => void engineAction({ action: "cancel", engineId: e.id }).catch(report)}>Cancel</button>
     </div>)}
-    {engines.value.filter((e) => e.startError).map((engine) => <MenuItem key={`repair:${engine.id}`} onClick={() => void engineAction({ action: "repair", engineId: engine.id }).catch(report)}>Repair {shortName(engine)}</MenuItem>)}
+    {engines.value.filter((e) => e.startError).map((engine) => <MenuItem key={`repair:${engine.id}`} icon="refresh" onClick={() => void engineAction({ action: "repair", engineId: engine.id }).catch(report)}>Repair {shortName(engine)}</MenuItem>)}
     {usableEngines.length > 0 && (more ? <>
       <span ref={revealed} hidden />
       {host && !tab.private && <>
         <MenuSep />
         {usableEngines.map((engine) => <MenuItem key={`site:${engine.id}`} icon="pin" disabled={driving} onClick={() => setSiteEngine(engine.id)}>Always open {host} in {shortName(engine)}</MenuItem>)}
-        {ruled && <MenuItem disabled={driving} onClick={() => setSiteEngine(null)}>Stop opening {host} in {shortName(engineById(ruled))}</MenuItem>}
+        {ruled && <MenuItem icon="x" disabled={driving} onClick={() => setSiteEngine(null)}>Stop opening {host} in {shortName(engineById(ruled))}</MenuItem>}
       </>}
       <MenuSep />
-      {usableEngines.map((engine) => <MenuItem key={`default:${engine.id}`} check={currentEngine.value === engine.id} onClick={() => {
+      {usableEngines.map((engine) => <MenuItem key={`default:${engine.id}`} icon="plus" check={currentEngine.value === engine.id} onClick={() => {
         onDone();
         if (currentEngine.value !== engine.id) void engineAction({ action: "switch", engineId: engine.id, copyCookies: true }).catch(report);
       }}>Use {shortName(engine)} for {engine.features?.profiles === false ? "new Personal tabs" : "all new tabs"}</MenuItem>)}
@@ -92,7 +92,15 @@ export function EngineItems({ tab, onDone }: { tab: EngineTabContext; onDone(): 
 const progressError = (request: PendingSwitch, downloadError?: string) =>
   request.error || (request.phase === "download" || request.phase === "error" ? downloadError : undefined);
 
+/** A step of getting an engine ready, in everyday words; one Mini doesn't know yet shows as the host said it. */
+const PHASE_WORDS: Record<string, string> = {
+  queued: "Waiting to download", downloading: "Downloading", verifying: "Checking the download", unpacking: "Unpacking", extracting: "Unpacking", installing: "Installing",
+  preparing: "Getting ready", warming: "Starting", starting: "Starting", switching: "Switching this tab",
+};
+export const phaseWords = (phase: string): string => PHASE_WORDS[phase] ?? phase;
+
 export function EngineProgress({ tabId, inline = false }: { tabId: string; inline?: boolean }) {
+  const cancelNote = useId();
   const request = pendingSwitches.value[tabId];
   if (!request || (request.dismissed && !inline)) return null;
   const engine = engineById(request.engineId), download = engine?.download;
@@ -115,14 +123,16 @@ export function EngineProgress({ tabId, inline = false }: { tabId: string; inlin
   return <div class={`engine-progress ${inline ? "inline" : "banner"}`}>
     {!error && <Spinner />}
     <div class="engine-progress-detail">
-      <span role="status">{error || `${shortName(engine)} · ${downloading ? download?.phase ?? "Preparing download" : request.phase}`}</span>
+      <span role="status">{error || `${shortName(engine)} · ${downloading ? (download?.phase ? phaseWords(download.phase) : "Preparing download") : phaseWords(request.phase)}`}</span>
       {!error && downloading && <>
         <progress aria-label="Engine download progress" max={total || 1} value={total ? Math.min(received, total) : undefined} />
         <small>{`${bytes(received)}${total ? ` / ${bytes(total)} · ${Math.min(100, Math.round(received / total * 100))}%` : ""}`}</small>
       </>}
       {!error && !downloading && <small>Your page will switch when ready</small>}
+      {!error && request.phase !== "switching" && <small id={cancelNote}>Applies to all tabs waiting for this engine.</small>}
     </div>
-    {error ? <button onClick={retry}>Retry</button> : <button disabled={request.phase === "switching"} onClick={cancel}>Cancel</button>}
+    {error ? <button type="button" onClick={retry}>Retry</button> : <button type="button" disabled={request.phase === "switching"}
+      aria-describedby={request.phase === "switching" ? undefined : cancelNote} onClick={cancel}>Cancel setup</button>}
     {!inline && <IconButton icon="x" label="Dismiss engine progress" onClick={() => { if (current()) dismissEngineProgress(tabId); }} />}
   </div>;
 }

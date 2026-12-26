@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, fingerSized } from "../src/recolour";
-import { requireFixture } from "./fixtures/requireFixture";
 
 const css = readFileSync(join(__dirname, "..", "src", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -27,7 +26,7 @@ function block(query: string, needle: string): string {
   }
 }
 /** The declarations of every rule in `body` whose selector matches `sel`. */
-const decls = (body: string, sel: RegExp) => [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => sel.test(requireFixture(m[1], "CSS selector"))).map((m) => requireFixture(m[2], "CSS declarations")).join(";");
+const decls = (body: string, sel: RegExp) => [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => sel.test(m[1])).map((m) => m[2]).join(";");
 
 describe("touch targets", () => {
   const coarse = block("(pointer: coarse)", ".colour-chip");
@@ -57,7 +56,7 @@ describe("touch targets", () => {
 
   it("keeps the mouse sizes outside the coarse block", () => {
     expect(css).toMatch(/\.canvas-app \.colour-chip \{[^}]*width: 28px; height: 28px;/);
-    expect(css).toMatch(/\.canvas-app \.review-swatch \{ width: 20px; height: 20px;/);
+    expect(css).toMatch(/\.canvas-app \.review-swatch \{ width: 24px; height: 24px;/);
   });
 
   it("presses toolbar buttons and swatches to .96 with the fast token, on a finger only", () => {
@@ -70,7 +69,7 @@ describe("touch targets", () => {
 
   it("eases colours only with the fast token and the theme's ease", () => {
     for (const m of coarse.matchAll(/transition: ([^;]+);/g)) {
-      for (const part of requireFixture(m[1], "transition list").split(/,\s*/)) expect(part).toMatch(/^(color|background-color|transform) var\(--dur-fast\) var\(--ease\)$/);
+      for (const part of m[1].split(/,\s*/)) expect(part).toMatch(/^(color|background-color|transform) var\(--dur-fast\) var\(--ease\)$/);
     }
   });
 
@@ -123,7 +122,7 @@ describe("touch: sheets and the text being typed", () => {
 describe("less motion", () => {
   const media = block("(prefers-reduced-motion: reduce)", ".colour-chip");
   const reduced = [...css.matchAll(/(:root\[data-motion="reduced"\][^{]*)\{([^}]*)\}/g)];
-  const inReduced = (sel: RegExp, decl: RegExp) => reduced.some((m) => sel.test(requireFixture(m[1], "CSS selector")) && decl.test(requireFixture(m[2], "CSS declarations")));
+  const inReduced = (sel: RegExp, decl: RegExp) => reduced.some((m) => sel.test(m[1]) && decl.test(m[2]));
 
   it("turns the sheets, the press and the swatch transition off for the system setting", () => {
     expect(decls(media, /\.layers-pane, \.canvas-app \.chat\.feedback/)).toMatch(/animation: none/);

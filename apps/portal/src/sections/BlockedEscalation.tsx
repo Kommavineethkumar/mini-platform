@@ -1,8 +1,8 @@
 // "Waiting on a decision" (Prompt 59): why a job is held up, who the escalation went to, and the
 // acknowledgement both teams see. Shown inside Home's "Needs you", Approvals and the Agent runs; not a feed of its own.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Pill, textPx } from "@mini/kit";
-import { Async, useBusy, useNow, useResource } from "../kitx";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Pill } from "@mini/kit";
+import { Async, Failed, useBusy, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
 import { fmtTime } from "../util";
 import { acknowledgeDecision, blockedDecisions, resolveDecision } from "../escalationApi";
@@ -10,6 +10,7 @@ import {
   ESC_STATUS_LABEL, ackWords, actionsFor, blockedWhy, deadlineLabel, escStatus, rejectionWords, resolutionWords, routedWords, sortDecisions,
   type EscDecision, type EscStatus,
 } from "../escalation";
+import { answered, Rows } from "../moves";
 
 const KIND: Record<EscStatus, "ok" | "warn" | "danger" | "neutral" | "progress"> = {
   waiting: "neutral", blocked: "danger", unrouted: "danger", routed: "warn", acknowledged: "progress", resolved: "ok",
@@ -17,44 +18,46 @@ const KIND: Record<EscStatus, "ok" | "warn" | "danger" | "neutral" | "progress">
 
 export const WAITING_TITLE = "Waiting on a decision";
 
+export type DecisionSummary = { count: number; check: "checking" | "unavailable" | "settled" };
+
 /**
  * `hideEmpty` (Home): nothing at all is rendered while there is nothing to decide, and the heading sits one level lower,
- * inside the list that hosts it. `onCount` reports how many decisions are listed, so the host can count them and choose
- * its own empty state.
+ * inside the list that hosts it. `onSummary` separates the visible count from the current check for the host empty state.
  */
-export function BlockedEscalation({ org, routedToMe = false, workOrderId, hideEmpty = false, onCount }: {
-  org: string; routedToMe?: boolean; workOrderId?: string; hideEmpty?: boolean; onCount?: (count: number) => void;
+export function BlockedEscalation({ org, routedToMe = false, workOrderId, hideEmpty = false, onSummary }: {
+  org: string; routedToMe?: boolean; workOrderId?: string; hideEmpty?: boolean; onSummary?: (summary: DecisionSummary) => void;
 }) {
   const s = useSession();
   const account = s.account;
   const meId = s.me.user.id;
   // A scope change is not a refresh: never keep the previous scope's rows on screen.
-  return <ScopedBlockedJobs key={JSON.stringify([account, meId, org, routedToMe, workOrderId])} {...{ account, meId, org, routedToMe, workOrderId, hideEmpty, onCount }} />;
+  return <ScopedBlockedJobs key={JSON.stringify([account, meId, org, routedToMe, workOrderId])} {...{ account, meId, org, routedToMe, workOrderId, hideEmpty, onSummary }} />;
 }
 
-function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId, hideEmpty, onCount }: {
-  account: string; meId: string; org: string; routedToMe: boolean; workOrderId?: string; hideEmpty: boolean; onCount?: (count: number) => void;
+function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId, hideEmpty, onSummary }: {
+  account: string; meId: string; org: string; routedToMe: boolean; workOrderId?: string; hideEmpty: boolean; onSummary?: (summary: DecisionSummary) => void;
 }) {
   const now = useNow();
   const res = useResource(() => blockedDecisions(account, org, { routedToMe, workOrderId }), [], false, ["tasks"]);
   const count = res.data?.length ?? 0;
-  useEffect(() => { onCount?.(count); }, [count]);
-  useEffect(() => () => onCount?.(0), []);
+  const check = res.loading || res.data === undefined && !res.error ? "checking" : res.error ? "unavailable" : "settled";
+  useLayoutEffect(() => { onSummary?.({ count, check }); }, [count, check, onSummary]);
+  const visible = count === 0 && res.error ? { ...res, data: undefined } : res;
   // On Home an empty list is not a panel: no heading, no "nothing here" line. A failed read still says so.
   if (hideEmpty && count === 0 && !res.error) return null;
   const Heading = hideEmpty ? "h4" : "h2";
   return (
     <section aria-label={WAITING_TITLE} style={{ marginBottom: "var(--sp-4)" }}>
-      <Heading style={{ fontSize: hideEmpty ? "var(--fs-body)" : "var(--fs-lead)", margin: "0 0 var(--sp-2)" }}>{WAITING_TITLE}</Heading>
-      <Async res={res} rows={2} isEmpty={(l) => l.length === 0} empty={<p class="muted">Nothing is waiting on a decision. A job that needs one before its deadline shows up here.</p>}>
+      <Heading style={{ fontSize: hideEmpty ? "var(--fs-body)" : "var(--fs-title)", fontWeight: "var(--fw-semibold)", margin: "0 0 var(--sp-2)" }}>{WAITING_TITLE}</Heading>
+      <Async res={visible} rows={2} isEmpty={(l) => l.length === 0} empty={<p class="muted">Nothing is waiting on a decision. A job that needs one before its deadline shows up here.</p>}>
         {(list) => (
-          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+          <Rows keys={sortDecisions(list).map((d) => JSON.stringify([d.workOrderId, d.id]))} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             {sortDecisions(list).map((d) => (
               <li key={JSON.stringify([d.workOrderId, d.id])}>
                 <DecisionCard d={d} account={account} meId={meId} now={now} onChanged={res.reload} />
               </li>
             ))}
-          </ul>
+          </Rows>
         )}
       </Async>
     </section>
@@ -97,6 +100,7 @@ function DecisionCard({ d: listed, account, meId, now, onChanged }: { d: EscDeci
         setProblem(null);
         try { await fn(); }
         catch (e) { setProblem(rejectionWords(e)); }
+        answered();
         await onChanged();
       });
     } finally { writing.current = false; }
@@ -131,24 +135,22 @@ function DecisionCard({ d: listed, account, meId, now, onChanged }: { d: EscDeci
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <b>{d.decisionRef}</b>
         <Pill kind={KIND[status]} dot>{ESC_STATUS_LABEL[status]}</Pill>
-        <span class="muted" style={{ fontSize: textPx(12.5) }}>{d.requesterTeam.name} → {d.deciderTeam.name}</span>
+        <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{d.requesterTeam.name} → {d.deciderTeam.name}</span>
       </div>
       {blockedWhy(d) && <p style={{ margin: 0 }}>{blockedWhy(d)}</p>}
       {d.status === "pending" && (
-        <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>
+        <p class="muted" style={{ margin: 0, fontSize: "var(--pt-fs-sm)" }}>
           {deadlineLabel(d, now)} ({fmtTime(d.deadlineAt)}). Time passing is never approval.
         </p>
       )}
-      <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>
+      <p class="muted" style={{ margin: 0, fontSize: "var(--pt-fs-sm)" }}>
         Primary owner: {owners.primary?.name ?? "not named"}{owners.primaryAway ? " (away)" : ""}. Fallback: {owners.fallback?.name ?? "not named"}.
       </p>
       {routedWords(d) && <p style={{ margin: 0 }}>{routedWords(d)}</p>}
       {ackWords(d) && <p role="status" style={{ margin: 0 }}>{ackWords(d)}</p>}
       {resolutionWords(d) && <p style={{ margin: 0 }}>{resolutionWords(d)}</p>}
       {problem && (
-        <p role="alert" style={{ margin: 0, color: "var(--danger, #b3261e)" }}>
-          {problem.late ? "Too late. " : ""}{problem.message}
-        </p>
+        <Failed error={`${problem.late ? "Too late. " : ""}${problem.message}`} />
       )}
       {(can.acknowledge || can.resolve) && (
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>

@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { markReady, registerFrame } from "../frame/bridge";
 import { APP_LOOKS_KEY, APP_LOOKS_LS, APP_LOOKS_MAX, appTextSize, appearanceMessage, appLooks, appLooksFromSettings, effectiveLook, isAppId, lookMessages, parseAppLooks, resetAllAppLooks, resetAppLook, setAppLook, startAppLookBridge } from "./appLooks";
 import { withBoot } from "../frame/AppFrame";
-import { BUILTIN_PACKS, packById, packLook, setThemePack, userPacks, type ThemePack } from "./themePack";
+import { BUILTIN_PACKS, packById, packLook, setThemePack, themePackPref, userPacks, type ThemePack } from "./themePack";
 import { themePref } from "./store";
+import { packStrength, strengthenPack } from "./packStrength";
 import { ACCENTS, APPEARANCE_GRACE_MS, contrastPref, densityPref, setAppearanceDepsForTests, syncAppearance, transparencyPref } from "./appearance";
 
 let saved: [string, unknown][] = [];
@@ -91,6 +92,19 @@ describe("effectiveLook and lookMessages", () => {
     expect(lookMessages("dev.c.app", "light", looks, "blue", "system", night, false).accent).not.toEqual({ accent: night.light.accent, onAccent: night.light.onAccent });
     // Light and dark differ.
     expect(lookMessages("dev.c.app", "light", looks, "system", "system", night, false).pack.tokens).toMatchObject({ ground: night.light.ground });
+  });
+  it("an app gets the pack at the chosen strength, and the written pack at Medium", () => {
+    const night = BUILTIN_PACKS.find((p) => p.id === "night");
+    if (!night) throw new Error("no built-in pack night");
+    const was = themePackPref.value;
+    try {
+      themePackPref.value = "night";
+      expect(lookMessages("dev.c.app", "light").pack.tokens).toMatchObject({ ground: night.light.ground });
+      packStrength.value = "low";
+      const low = lookMessages("dev.c.app", "light").pack.tokens;
+      expect(low).toMatchObject({ ground: strengthenPack(night, "low").light.ground, ink: night.light.ink });
+      expect(low?.ground).not.toBe(night.light.ground);
+    } finally { packStrength.value = "medium"; themePackPref.value = was; }
   });
   it("the pack message sends no layout, even for a pack that names a field place", () => {
     const night = nightPack();
@@ -297,9 +311,10 @@ describe("the frame an app hears", () => {
 
 describe("Text size, density and Reduce transparency reach apps", () => {
   it("appearanceMessage: null at the defaults, the multiplier and the two words otherwise", () => {
-    expect(appearanceMessage("default", "comfortable", "system")).toEqual({ textScale: null, density: null, transparency: null });
-    expect(appearanceMessage("larger", "compact", "reduced")).toEqual({ textScale: 1.3, density: "compact", transparency: "reduced" });
-    expect(appearanceMessage("default", "comfortable", "full")).toEqual({ textScale: null, density: null, transparency: "full" });
+    expect(appearanceMessage("default", "comfortable", "system")).toEqual({ textScale: null, density: null, transparency: null, iconPack: null });
+    expect(appearanceMessage("larger", "compact", "reduced")).toEqual({ textScale: 1.3, density: "compact", transparency: "reduced", iconPack: null });
+    expect(appearanceMessage("default", "comfortable", "full")).toEqual({ textScale: null, density: null, transparency: "full", iconPack: null });
+    expect(appearanceMessage("default", "comfortable", "system", "classic").iconPack).toBe("classic");
     expect(appearanceMessage("small", "comfortable", "system").textScale).toBe(0.9);
     expect(appearanceMessage("large", "comfortable", "system").textScale).toBe(1.15);
   });

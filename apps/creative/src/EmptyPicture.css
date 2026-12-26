@@ -1,0 +1,65 @@
+/* Empty places in Creative (EmptyPicture.tsx): a small pile of blank cards in the session's colour where an empty lane's
+   cards will go. Kit tokens for colour, type, spacing and time; the pixel sizes are the picture's own geometry. Only
+   transform and opacity move (the translate, rotate and scale properties). Each card has a resting place (--rest-*); the
+   states below only set where it goes (--pic-*), so under reduced motion the pile stays at rest and nothing moves. */
+.creative-app .lane-pic { position: relative; display: block; flex: none; width: 76px; height: 50px; pointer-events: none; }
+.creative-app .lane-pic-card {
+  position: absolute; inset: 0; box-sizing: border-box; width: 40px; height: 28px; margin: auto;
+  border: 1px solid var(--hair2); border-radius: var(--r-sm); background: var(--ground);
+  translate: var(--pic-x, var(--rest-x)) var(--pic-y, var(--rest-y)); rotate: var(--pic-r, var(--rest-r)); opacity: var(--pic-o, 1);
+  transition: translate var(--dur-slow) var(--ease-pop), rotate var(--dur-slow) var(--ease-pop), opacity var(--dur-base) var(--ease);
+  animation: creative-pic-deal var(--dur-slow) var(--ease-pop) backwards;
+}
+.creative-app .lane-pic-back { --rest-x: -10px; --rest-y: 3px; --rest-r: -12deg; border-color: transparent; background: var(--k-wash); }
+.creative-app .lane-pic-mid { --rest-x: 9px; --rest-y: 2px; --rest-r: 9deg; animation-delay: calc(var(--dur-slow) / 4); }
+.creative-app .lane-pic-top {
+  --rest-x: 0px; --rest-y: -2px; --rest-r: -3deg; display: flex; flex-direction: column; justify-content: center; gap: var(--sp-1);
+  padding-block: 0; padding-inline: var(--sp-4) var(--sp-15); border-color: var(--k); background: var(--c-card-c, var(--raised));
+  animation-delay: calc(var(--dur-slow) / 2);
+}
+.creative-app .lane-pic-glyph { position: absolute; left: 4px; top: 4px; display: grid; color: var(--k-ink); }
+.creative-app .lane-pic-line { position: relative; display: block; height: 2px; overflow: hidden; border-radius: var(--r-pill); background: var(--hair2); }
+.creative-app .lane-pic-short { width: 60%; }
+/* What is typed in the add field fills the top card's lines, the first and then the second, in the session's colour. */
+.creative-app .lane-pic-line::after {
+  content: ""; position: absolute; inset: 0; background: var(--k); transform-origin: left center;
+  transform: scaleX(clamp(0, calc(var(--pic-fill, 0) * 2), 1)); transition: transform var(--dur-base) var(--ease);
+}
+.creative-app .lane-pic-short::after { transform: scaleX(clamp(0, calc(var(--pic-fill, 0) * 2 - 1), 1)); }
+.creative-app .lane-pic-plus {
+  position: absolute; right: 9px; bottom: 1px; display: grid; place-items: center; width: 18px; height: 18px; box-sizing: border-box;
+  border: 1px solid var(--k); border-radius: var(--r-round); background: var(--ground); color: var(--k-ink);
+  scale: var(--pic-s, 1); opacity: var(--pic-o, 1);
+  transition: scale var(--dur-slow) var(--ease-pop), opacity var(--dur-base) var(--ease);
+  animation: creative-pic-pop var(--dur-slow) var(--ease-pop) backwards; animation-delay: calc(var(--dur-slow) * 3 / 4);
+}
+/* Reduced motion: dealt at rest, and it stays there whatever the person does; only a fade may still show. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-app .lane-pic .lane-pic-card { translate: var(--rest-x) var(--rest-y); rotate: var(--rest-r); transition: none; animation: none; }
+  :root:not([data-motion="full"]) .creative-app .lane-pic .lane-pic-plus { scale: 1; transition: none; animation: none; }
+  :root:not([data-motion="full"]) .creative-app .lane-pic .lane-pic-line::after { transition: none; animation: none; }
+}
+:root[data-motion="reduced"] .creative-app .lane-pic .lane-pic-card { translate: var(--rest-x) var(--rest-y); rotate: var(--rest-r); transition: none; animation: none; }
+:root[data-motion="reduced"] .creative-app .lane-pic .lane-pic-plus { scale: 1; transition: none; animation: none; }
+:root[data-motion="reduced"] .creative-app .lane-pic .lane-pic-line::after { transition: none; animation: none; }
+/* Nearing a lane you can write in lifts its top card towards you and fans the pile out a little. */
+.creative-app .lane:is(:hover, :focus-within) .lane-pic:not([data-readonly]) .lane-pic-back { --pic-x: -14px; --pic-r: -17deg; }
+.creative-app .lane:is(:hover, :focus-within) .lane-pic:not([data-readonly]) .lane-pic-mid { --pic-x: 13px; --pic-r: 13deg; }
+.creative-app .lane:is(:hover, :focus-within) .lane-pic:not([data-readonly]) .lane-pic-top { --pic-y: -6px; --pic-r: 0deg; }
+.creative-app .lane:is(:hover, :focus-within) .lane-pic:not([data-readonly]) .lane-pic-plus { --pic-s: 1.12; }
+/* Writing: the top card settles straight and lowers towards the add field, as if it were about to be laid down there. */
+.creative-app .lane:is(*) .lane-pic[data-typing]:not([data-readonly]) .lane-pic-top { --pic-y: 4px; --pic-r: 0deg; }
+.creative-app .lane:is(*) .lane-pic[data-typing]:not([data-readonly]) .lane-pic-plus { --pic-o: 0; --pic-s: .6; }
+/* A card dragged over the lane: the pile parts to make room for it. */
+.creative-app .lane.drop-over .lane-pic:not([data-readonly]):not([data-typing]) .lane-pic-back { --pic-x: -20px; --pic-r: -20deg; }
+.creative-app .lane.drop-over .lane-pic:not([data-readonly]):not([data-typing]) .lane-pic-mid { --pic-x: 19px; --pic-r: 18deg; }
+.creative-app .lane.drop-over .lane-pic:not([data-readonly]):not([data-typing]) .lane-pic-top { --pic-y: -10px; --pic-r: 0deg; --pic-o: .4; }
+/* Someone who can only read: the same pile, still and a little faint, above the lane's words. */
+.creative-app .lane-pic[data-readonly] { opacity: .7; }
+.creative-app .lane-empty:has(> .lane-pic) { display: grid; justify-items: center; gap: var(--sp-2); }
+@keyframes creative-pic-deal { from { opacity: 0; translate: 0 10px; rotate: 0deg; } }
+@keyframes creative-pic-pop { from { opacity: 0; scale: .4; } }
+@media (forced-colors: active) { .creative-app .lane-pic .lane-pic-card, .creative-app .lane-pic .lane-pic-plus { border-color: CanvasText; } .creative-app .lane-pic .lane-pic-line::after { background: CanvasText; } }
+/* The recap with no votes yet says how to vote, drawing the vote button's arrow in a small pill like the one on a card. */
+.creative-app .recap-nudge { font-size: var(--fs-sm); }
+.creative-app .recap-nudge-vote { display: inline-grid; place-items: center; margin-inline: var(--sp-05); padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--k-ink); vertical-align: middle; }

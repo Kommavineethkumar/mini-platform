@@ -99,6 +99,49 @@ describe("the pointer inside the preview", () => {
     expect(posted[0]).toMatchObject({ type: "pointed", kind: "button", text: "Go now", path: "#go", add: false });
     document.querySelector("li")?.click();
     expect(posted[1]).toMatchObject({ type: "pointed", kind: "row" });
+    // The words of a part with one piece of text; in a row with several, those that were pressed.
+    expect(posted[0]).toMatchObject({ words: "Go now" });
+    document.body.insertAdjacentHTML("beforeend", '<ul><li id="many"><b>Water  the\n plants</b> <button>Done</button></li></ul>');
+    (document.querySelector("#many > b") as HTMLElement).click();
+    expect(posted[2]).toMatchObject({ kind: "row", path: "#many", words: "Water the plants" });
+    (document.getElementById("many") as HTMLElement).click();
+    expect(posted[3]).not.toHaveProperty("words");
+    expect(readPointed(posted[2] as Record<string, unknown>)?.words).toBe("Water the plants");
+    for (const words of [7, "", "x".repeat(301)]) expect(readPointed({ ...(posted[2] as object), words })).not.toHaveProperty("words");
+  });
+
+  it("with the keyboard: a part that takes no focus of its own is a Tab stop while Point is on, and Enter picks it", async () => {
+    const { posted, cmd } = boot();
+    const li = document.querySelector("li") as HTMLElement;
+    const enter = (el: HTMLElement, o: KeyboardEventInit = {}) => {
+      const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...o });
+      el.focus();
+      el.dispatchEvent(e);
+      return e;
+    };
+    expect(li.hasAttribute("tabindex")).toBe(false);
+    cmd("point", { on: true });
+    expect(li.tabIndex).toBe(0);
+    enter(li);
+    expect(document.activeElement).toBe(li);
+    expect(posted).toHaveLength(1);
+    // What the model is told of the part is the app's own markup.
+    expect(posted[0]).toMatchObject({ type: "pointed", kind: "row", text: "One", html: "<li>One</li>", add: false });
+    // On a button the key picks it once and never presses it.
+    expect(enter(document.getElementById("go") as HTMLElement, { shiftKey: true }).defaultPrevented).toBe(true);
+    expect(posted).toHaveLength(2);
+    expect(posted[1]).toMatchObject({ kind: "button", add: true });
+    // A row the app draws later can be reached too.
+    document.querySelector("ul")?.insertAdjacentHTML("beforeend", "<li>Two</li>");
+    await new Promise((r) => setTimeout(r, 0));
+    const later = document.querySelectorAll("li")[1] as HTMLElement;
+    expect(later.tabIndex).toBe(0);
+    enter(later);
+    expect(posted[2]).toMatchObject({ kind: "row", text: "Two" });
+    cmd("point", { on: false });
+    expect(document.querySelector("[tabindex]")).toBeNull();
+    enter(document.getElementById("go") as HTMLElement);
+    expect(posted).toHaveLength(3);
   });
 
   it("ignores commands from anywhere but the parent on its own channel", () => {

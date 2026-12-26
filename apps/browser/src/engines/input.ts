@@ -88,8 +88,43 @@ export function inspectShortcut(e: ModsLike & { key: string; code?: string }): "
   if (!(e.metaKey || e.ctrlKey)) return null;
   const code = e.code || `Key${e.key.toUpperCase()}`;
   if (code === "KeyI" && ((e.metaKey && (e.altKey || e.shiftKey)) || (e.ctrlKey && e.shiftKey))) return "open";
-  if (code === "KeyC" && e.shiftKey) return "pick";
+  if (code === "KeyC" && e.shiftKey && !e.altKey) return "pick";
   return null;
+}
+/** ⌥⇧⌘C / Ctrl+Alt+Shift+C: copy the page link as Markdown. By the physical key (Option changes what C types), and not AltGr+Shift+C. */
+export function markdownLinkShortcut(e: ModsLike & { key: string; code?: string; getModifierState?: (k: string) => boolean }): boolean {
+  if (!(e.metaKey || e.ctrlKey) || !e.altKey || !e.shiftKey || e.getModifierState?.("AltGraph")) return false;
+  return (e.code || `Key${e.key.toUpperCase()}`) === "KeyC";
+}
+/** ⌥⇧⌘S / Ctrl+Alt+Shift+S: send the page to an app the person picks. By the physical key, as ⌥⇧⌘C beside it. */
+export function sendPageShortcut(e: ModsLike & { key: string; code?: string; getModifierState?: (k: string) => boolean }): boolean {
+  if (!(e.metaKey || e.ctrlKey) || !e.altKey || !e.shiftKey || e.getModifierState?.("AltGraph")) return false;
+  return (e.code || `Key${e.key.toUpperCase()}`) === "KeyS";
+}
+/** ⌥⌘F / Ctrl+Alt+F: Find in all tabs. By the physical key, not with Shift, and not AltGr+F (a letter or a bracket on some keyboards). */
+export function findInTabsShortcut(e: ModsLike & { key: string; code?: string; getModifierState?: (k: string) => boolean }): boolean {
+  if (!(e.metaKey || e.ctrlKey) || !e.altKey || e.shiftKey || e.getModifierState?.("AltGraph")) return false;
+  return (e.code || `Key${e.key.toUpperCase()}`) === "KeyF";
+}
+/** ⌥⌘T: a new tab in the active tab's group. The Mac only: Ctrl+Alt+T is the Linux terminal and AltGr+T on some Windows layouts. */
+export function newTabInGroupShortcut(e: ModsLike & { key: string; code?: string }): boolean {
+  if (!e.metaKey || e.ctrlKey || !e.altKey || e.shiftKey) return false;
+  return (e.code || `Key${e.key.toUpperCase()}`) === "KeyT";
+}
+/**
+ * ⌘Return / Ctrl+Return: back to the pinned page. Never in a text field (the address field's own ⌘Return asks Mini, and a web form
+ * may use it to submit), nor while an input method is composing, nor on a held key.
+ */
+export function backToPinShortcut(e: ModsLike & { key: string; target?: EventTarget | null; isComposing?: boolean; keyCode?: number; repeat?: boolean }): boolean {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key !== "Enter") return false;
+  if (e.isComposing || e.keyCode === 229 || e.repeat) return false;
+  return !(e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]"));
+}
+/** ⇧⌘B / Ctrl+Shift+B: save this page to Read later. The letter as typed; the physical key only on a layout that types no Latin letters. */
+export function readLaterShortcut(e: ModsLike & { key: string; code?: string }): boolean {
+  if (!(e.metaKey || e.ctrlKey) || (e.metaKey && e.ctrlKey) || !e.shiftKey || e.altKey) return false;
+  const k = e.key.toLowerCase();
+  return k === "b" || (!/^[a-z]$/.test(k) && e.code === "KeyB");
 }
 /** ⌥⌘K / Ctrl+Alt+K: what agents saved for this site. Not with Shift, and not AltGr+K (a letter on some keyboards). */
 export function agentStorageShortcut(e: ModsLike & { key: string; code?: string; getModifierState?: (k: string) => boolean }): boolean {
@@ -97,7 +132,7 @@ export function agentStorageShortcut(e: ModsLike & { key: string; code?: string;
   return (e.code || `Key${e.key.toUpperCase()}`) === "KeyK";
 }
 export function isAppShortcut(e: ModsLike & { key: string; code?: string }): boolean {
-  if (inspectShortcut(e) || agentStorageShortcut(e)) return true;
+  if (inspectShortcut(e) || agentStorageShortcut(e) || markdownLinkShortcut(e) || sendPageShortcut(e) || findInTabsShortcut(e) || newTabInGroupShortcut(e) || readLaterShortcut(e)) return true;
   if ((e.altKey || e.metaKey) && ["ArrowLeft", "ArrowRight"].includes(e.key)) return true;
   if (!(e.metaKey || e.ctrlKey)) return false;
   return ["t", "n", "w", "l", "f", "d", "r", ",", "[", "]", "{", "}", "=", "+", "-", "0", "q", "h", "m"].includes(e.key.toLowerCase()) || /^[1-9]$/.test(e.key) || (e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code ?? "")) || (e.shiftKey && !e.altKey && (e.code === "KeyP" || e.key.toLowerCase() === "p"));

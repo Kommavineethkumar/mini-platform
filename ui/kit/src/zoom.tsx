@@ -5,7 +5,7 @@
 //
 // The shortened text is display only: the item never changes what it was given, and copying, editing or sending still use the
 // source. An item that is `locked` (a private tab, say) asks before its text goes to a model.
-import type { ComponentChildren, JSX } from "preact";
+import type { ComponentChildren } from "preact";
 import { createContext } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
@@ -37,40 +37,28 @@ export const PINCH_IDLE_MS = 320;
 /**
  * Hears pinches on `el`: a trackpad pinch (Ctrl + wheel in Chromium and WebView2, `gesture*` events in WebKit) and Alt + minus /
  * Alt + equals from the keyboard (not while typing). Calls `step("out")` to shrink and `step("in")` to grow, once per gesture.
- * Returns a function that stops listening.
+ * Returns a function that stops listening. `keys: false` hears only the pinch.
  */
-export function listenForPinch(el: HTMLElement, step: (dir: "in" | "out") => void, ownerOf?: () => string | symbol | undefined): () => void {
+export function listenForPinch(el: HTMLElement, step: (dir: "in" | "out") => void, o: { keys?: boolean } = {}): () => void {
   let sum = 0, stepped = false, timer: ReturnType<typeof setTimeout> | undefined;
-  let gesture = false;
-  let owner = ownerOf?.();
-  const refreshOwner = ownerOf ? () => {
-    const next = ownerOf();
-    if (next === owner) return;
-    owner = next;
-    clearTimeout(timer);
-    sum = 0;
-    stepped = false;
-    gesture = false;
-  } : undefined;
   const settle = () => { clearTimeout(timer); timer = setTimeout(() => { sum = 0; stepped = false; }, PINCH_IDLE_MS); };
   const wheel = (e: WheelEvent) => {
     if (!e.ctrlKey) return;
-    refreshOwner?.();
     e.preventDefault(); // otherwise the pinch zooms the whole page
     settle();
     if (stepped) return;
     sum += e.deltaY;
     if (Math.abs(sum) >= PINCH_STEP) { stepped = true; step(sum > 0 ? "out" : "in"); }
   };
-  const gStart = (e: Event) => { refreshOwner?.(); e.preventDefault(); gesture = true; stepped = false; };
+  let gesture = false;
+  const gStart = (e: Event) => { e.preventDefault(); gesture = true; stepped = false; };
   const gChange = (e: Event) => {
-    refreshOwner?.();
     e.preventDefault();
     const scale = (e as Event & { scale?: number }).scale ?? 1;
     if (!gesture || stepped) return;
     if (scale <= 0.8) { stepped = true; step("out"); } else if (scale >= 1.25) { stepped = true; step("in"); }
   };
-  const gEnd = () => { refreshOwner?.(); gesture = false; stepped = false; };
+  const gEnd = () => { gesture = false; stepped = false; };
   const key = (e: KeyboardEvent) => {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
     const t = e.target as HTMLElement | null;
@@ -82,7 +70,7 @@ export function listenForPinch(el: HTMLElement, step: (dir: "in" | "out") => voi
   el.addEventListener("gesturestart", gStart);
   el.addEventListener("gesturechange", gChange);
   el.addEventListener("gestureend", gEnd);
-  el.addEventListener("keydown", key);
+  if (o.keys !== false) el.addEventListener("keydown", key);
   return () => {
     clearTimeout(timer);
     el.removeEventListener("wheel", wheel);
@@ -99,7 +87,7 @@ const LEVEL_WORDS: Record<ZoomLevel, string> = { full: "Full text", short: "Shor
  * A region whose long items shorten together. Controlled: the app keeps `level` (so it can remember it) and gets `onLevel`.
  * With no `condenser` (the switch is off, or the app lacks `condense`) it draws its children as they are and hears nothing.
  */
-export function ZoomRegion({ level, onLevel, condenser, label, target, gestureOwner, announceLevel = true, children, class: cls, ...rest }: {
+export function ZoomRegion({ level, onLevel, condenser, label, target, children, class: cls, ...rest }: {
   level: ZoomLevel;
   onLevel(level: ZoomLevel): void;
   condenser: Condenser | null;
@@ -107,34 +95,27 @@ export function ZoomRegion({ level, onLevel, condenser, label, target, gestureOw
   label?: string;
   /** A wider element to hear the pinch on (the scroller around the region), so a pinch in its margins counts too. */
   target?: () => HTMLElement | null;
-  /** An optional identity for pending gestures on a scroller reused by different content. */
-  gestureOwner?: string;
-  /** Disable the level announcement when one item reports its actual result. */
-  announceLevel?: boolean;
   children: ComponentChildren;
   class?: string;
   [attr: string]: unknown;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Revisiting an owner starts a new gesture, even if no input arrived in the intervening visit.
-  const gestureVisit = useMemo(() => gestureOwner === undefined ? undefined : Symbol(), [gestureOwner]);
-  const live = useRef({ level, onLevel, gestureVisit });
-  live.current = { level, onLevel, gestureVisit };
-  const tracksOwner = gestureOwner !== undefined;
+  const live = useRef({ level, onLevel });
+  live.current = { level, onLevel };
   useEffect(() => {
     const el = target?.() ?? ref.current;
     if (!el || !condenser) return;
     return listenForPinch(el, (dir) => {
       const next = stepZoom(live.current.level, dir);
       if (next !== live.current.level) live.current.onLevel(next);
-    }, tracksOwner ? () => live.current.gestureVisit : undefined);
-  }, [!!condenser, tracksOwner]);
+    });
+  }, [!!condenser]);
   const value = useMemo<ZoomCtx>(() => ({ level: condenser ? level : "full", condenser }), [level, condenser]);
   return (
     <ZoomContext.Provider value={value}>
-      <div ref={ref} tabIndex={condenser ? -1 : undefined} {...rest} class={`zoom-region${cls ? ` ${cls}` : ""}`} data-zoom={value.level}>
+      <div ref={ref} {...rest} class={`zoom-region${cls ? ` ${cls}` : ""}`} data-zoom={value.level}>
         {children}
-        {condenser && announceLevel && <span class="zoom-sr" role="status" aria-live="polite">{level === "full" ? "" : `${label ? `${label}: ` : ""}${LEVEL_WORDS[level].toLowerCase()}`}</span>}
+        {condenser && <span class="zoom-sr" role="status" aria-live="polite">{level === "full" ? "" : `${label ? `${label}: ` : ""}${LEVEL_WORDS[level].toLowerCase()}`}</span>}
       </div>
     </ZoomContext.Provider>
   );
@@ -175,7 +156,7 @@ const messageOf = (e: unknown) => (e && typeof e === "object" && "message" in e 
  * `children` is the item drawn in full. At `short` and `line` the item shows the shortened words, the ones kept from the source
  * in place and the new ones fading in, with how long the source is and a way back to all of it.
  */
-export function Condensed({ text, kind = "text", keep, children, locked, lockedNote = "This is private. Shorten it with your model anyway?", outcomeLabel, class: cls }: {
+export function Condensed({ text, kind = "text", keep, children, locked, lockedNote = "This is private. Shorten it with your model anyway?", class: cls }: {
   text: string;
   kind?: CondenseKind;
   /** Passages that survive `short` word for word (the reader's highlights, a code block); they show marked. */
@@ -184,16 +165,12 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
   /** Ask before this text goes to a model (a private tab). */
   locked?: boolean;
   lockedNote?: string;
-  /** Optional actual-result announcement for a region that contains one item. */
-  outcomeLabel?: string;
   class?: string;
 }) {
   const { level: regionLevel, condenser } = useContext(ZoomContext);
-  // "Show all" belongs to this visit to the region level, not a later return to the same level.
-  const visit = useMemo(() => ({}), [regionLevel]);
-  const [own, setOwn] = useState<typeof visit | null>(null);
-  const showAll = own === visit;
-  const level = showAll ? "full" : regionLevel;
+  // "Show all" on one item, until the region's level changes again.
+  const [own, setOwn] = useState<{ at: ZoomLevel; level: ZoomLevel } | null>(null);
+  const level = own && own.at === regionLevel ? own.level : regionLevel;
   const clip = useMemo(() => clipForCondense(text), [text]);
   const want: CondenseLevel | null = condenser && worthCondensing(clip.text, level) ? (level as CondenseLevel) : null;
   const keepList = useMemo(() => (want === "short" && keep?.length ? keepPassages(clip.text, keep) : []), [want, clip.text, (keep ?? []).join("\u0000")]);
@@ -218,62 +195,40 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
     return () => { live = false; };
   }, [key, blocked, retry]);
 
-  const backControl = useRef<HTMLButtonElement>(null);
-  const keyboardToggle = useRef<{ button: HTMLButtonElement; region: HTMLElement; again: boolean; visit: typeof visit; from: typeof state }>();
+  // Every link here goes once it is pressed: the keyboard goes on to the one that comes in its place, not to the page.
+  const item = useRef<HTMLDivElement>(null), owed = useRef(false);
+  const press = (go: () => void) => (e: MouseEvent) => { owed.current = document.activeElement === e.currentTarget; go(); };
   useLayoutEffect(() => {
-    const request = keyboardToggle.current;
-    if (!request) return;
-    const stop = () => { keyboardToggle.current = undefined; };
-    if (!request.region.isConnected || request.visit !== visit) { stop(); return; }
-    const doc = request.button.ownerDocument;
-    const active = doc.activeElement;
-    if (active && active !== doc.body && active !== request.button) { stop(); return; }
-    if (!request.button.isConnected) {
-      const replacement = backControl.current;
-      if (!replacement?.isConnected) {
-        // Pending has no item action. Keep focus in this region, and never move it on settlement.
-        request.region.focus({ preventScroll: true });
-        stop();
-        return;
-      }
-      replacement.focus({ preventScroll: true });
-      request.button = replacement;
-    }
-    // The first render can briefly show the previous ready result before the effect publishes loading.
-    if (!request.again || state !== request.from) stop();
-  }, [showAll, state, visit]);
+    if (!owed.current) return;
+    const at = document.activeElement, link = item.current?.querySelector<HTMLElement>(".zoom-meta .zoom-link");
+    // Still on its way: the link comes with the words.
+    if (!link && item.current && (!at || at === document.body)) return;
+    owed.current = false;
+    if (link && (!at || at === document.body)) link.focus({ preventScroll: true });
+  });
 
   const back = regionLevel !== "full" && (
-    <button key="zoom-back" ref={backControl} type="button" class="zoom-link" onClick={(e) => {
-      const button = e.currentTarget;
-      const region = button.closest<HTMLElement>(".zoom-region");
-      if (region && button.ownerDocument.activeElement === button) keyboardToggle.current = { button, region, again: showAll, visit, from: state };
-      setOwn(showAll ? null : visit);
-    }}>
+    <button type="button" class="zoom-link" onClick={press(() => setOwn(level === "full" ? null : { at: regionLevel, level: "full" }))}>
       {level === "full" ? "Shorten again" : "Show all"}
     </button>
   );
-  const original = <>{children}</>;
-  const announce = (body: JSX.Element, message = "") => outcomeLabel && condenser
-    ? <>{body}<span key="zoom-outcome-status" class="zoom-sr" role="status" aria-live="polite">{message ? `${outcomeLabel}: ${message}` : ""}</span></>
-    : body;
-  if (!want) return announce(showAll && regionLevel !== "full"
-    ? <div class={`zoom-item${cls ? ` ${cls}` : ""}`}>{children}<div class="zoom-meta">{back}</div></div>
-    : original);
+  if (!want) return own && own.at === regionLevel && regionLevel !== "full"
+    ? <div ref={item} class={`zoom-item${cls ? ` ${cls}` : ""}`}>{children}<div class="zoom-meta">{back}</div></div>
+    : <>{children}</>;
 
   const wrap = (body: ComponentChildren, meta: ComponentChildren, extra = "") => (
-    <div class={`zoom-item${extra}${cls ? ` ${cls}` : ""}`} data-level={want}>
+    <div ref={item} class={`zoom-item${extra}${cls ? ` ${cls}` : ""}`} data-level={want}>
       {body}
       <div class="zoom-meta">{meta}</div>
     </div>
   );
-  if (blocked) return announce(wrap(children, <><span>{lockedNote}</span><button type="button" class="zoom-link" onClick={() => setAllowed(review)}>Shorten</button></>));
+  if (blocked) return wrap(children, <><span>{lockedNote}</span><button type="button" class="zoom-link" onClick={press(() => setAllowed(review))}>Shorten</button></>);
   const cur = state && state.key === key ? state : null;
-  if (!cur || cur.status === "loading") return announce(wrap(children, <span class="zoom-busy">Shortening…</span>, " zoom-pending"));
-  if (cur.status === "error") return announce(wrap(children, <><span>Couldn't shorten this: {cur.message}</span><button type="button" class="zoom-link" onClick={() => setRetry((n) => n + 1)}>Try again</button></>));
+  if (!cur || cur.status === "loading") return wrap(children, <span class="zoom-busy">Shortening…</span>, " zoom-pending");
+  if (cur.status === "error") return wrap(children, <><span>Couldn't shorten this: {cur.message}</span><button type="button" class="zoom-link" onClick={press(() => setRetry((n) => n + 1))}>Try again</button></>);
   const r = cur.result;
-  if (r.unchanged) return announce(original, "full text unchanged");
-  return announce(wrap(
+  if (r.unchanged) return <>{children}</>;
+  return wrap(
     <p class="zoom-text">
       <span class="zoom-sr">{r.text}</span>
       {marked(keptWords(clip.text, r.text), r.text, keepList).map((t, i) => (
@@ -283,5 +238,5 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
     </p>,
     <><span>{zoomCaption(want, r.sourceWords)}{clip.clipped ? " (the first part)" : ""}</span>{back}</>,
     " zoom-shrunk",
-  ), LEVEL_WORDS[want].toLowerCase());
+  );
 }

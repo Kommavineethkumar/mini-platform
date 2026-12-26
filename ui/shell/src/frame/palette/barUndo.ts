@@ -104,7 +104,7 @@ export function undoAction(u: BarUndo | null, catalog: readonly ActionInfo[], wo
 export function undoItem(u: BarUndo, a: ActionInfo, now: number): PaletteItem {
   const when = formatRelativeTime(u.at, now);
   return {
-    id: `${UNDO_PREFIX}${u.id}`, kind: "view", icon: "history",
+    id: `${UNDO_PREFIX}${u.id}`, kind: "view", icon: "undo",
     title: `Undo ${u.from}`,
     sub: [u.line ?? a.title, u.appName, when].filter(Boolean).join(" · "),
     data: { undo: u, action: a },

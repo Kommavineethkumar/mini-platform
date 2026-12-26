@@ -367,7 +367,15 @@ pub struct Listing {
     pub decided_by: Option<String>,
     pub decided_at: Option<i64>,
     pub note: Option<String>,
+    /// The people of the workspace or project it is for, by user id. `None`: everyone who can see the scope.
+    pub people: Option<Vec<String>>,
 }
+
+str_enum!(
+    /// What an inbox row about a shared app says (docs/design/builder-share.md): someone shared one with the reader, someone
+    /// asks the reader to let one be shared, or the reader's own request was answered.
+    ListingNoticeKind { Shared => "app_shared", Review => "app_review", Decided => "app_decided" }
+);
 
 str_enum!(
     /// What a staged rollout stages. Only `app` (a catalog package) has a catalog to gate today; `kit` is reserved for team
@@ -756,6 +764,10 @@ pub struct SnapshotRow {
     /// Pinned to its project's home (project-scoped snapshots only): when, and by whom.
     pub pinned_at: Option<i64>,
     pub pinned_by: Option<String>,
+    /// 1 for everything shared once. Only an organisation page (`kind` `page`) is ever changed, and each change adds one.
+    pub revision: i64,
+    pub updated_at: Option<i64>,
+    pub updated_by: Option<String>,
 }
 
 str_enum!(
@@ -1342,6 +1354,10 @@ pub struct MessageRow {
     pub reply_to: Option<String>,
     pub hops: i64,
     pub at: i64,
+    /// When its author last corrected it.
+    pub edited_at: Option<i64>,
+    /// When its author took it back: `body` is then only the sentence that says so.
+    pub removed_at: Option<i64>,
 }
 
 /// What an `org_notifications` row points at.
@@ -1351,8 +1367,9 @@ pub enum NotificationAbout<'a> {
     TaskComment { task: &'a str, comment: &'a str },
     /// A mention in a message.
     Message { conversation: &'a str, message: &'a str },
-    /// The task was assigned to `assignee`: the recipient, or one of the recipient's bots.
-    TaskAssigned { task: &'a str, assignee: &'a Address },
+    /// The task was assigned to `assignee`: the recipient, or one of the recipient's bots. `via`: the agent, or the team's rule, that
+    /// did it for the sender.
+    TaskAssigned { task: &'a str, assignee: &'a Address, via: Option<&'a str> },
     /// The bot `assignee` the recipient gave the task to moved its work to `state` (done, failed, waiting for its owner).
     TaskWork { task: &'a str, assignee: &'a Address, state: WorkState },
     /// Someone asked for the high-risk task's approval, and the recipient is one who can decide it.

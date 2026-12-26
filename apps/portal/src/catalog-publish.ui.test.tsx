@@ -167,30 +167,47 @@ it("validates and publishes the current Catalog package path before repaint", as
   }
 });
 
-it("does not carry Catalog rows from one status filter into another", async () => {
+it("says status and place as one sentence with counts in its choices, without asking the portal again", async () => {
   fixture.isAdmin = true;
   const listing = {
-    id: "listing-1", packageId: "fixture-app", version: "1.0.0", name: "Old listing under All", scopeKind: "org",
+    id: "listing-1", packageId: "fixture-app", version: "1.0.0", name: "Approved listing", scopeKind: "org",
     scopeId: "fixture-org", status: "approved", availability: "available", requestedByName: "Fixture Author", requestedAt: 1,
   };
-  let release!: (rows: unknown[]) => void;
-  const held = new Promise<unknown[]>(resolve => { release = resolve; });
-  fixture.listings.mockImplementation((_org: string, status: string) => status === "pending" ? held : Promise.resolve([listing]));
+  fixture.listings.mockResolvedValue([
+    listing, { ...listing, id: "listing-2", name: "Pending listing", status: "pending" }, { ...listing, id: "listing-3", name: "Returned listing", status: "rejected", scopeKind: "user", scopeId: null, requestedByName: "Rosa" },
+  ]);
   const root = document.body.appendChild(document.createElement("div"));
-  const filter = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find(b => b.textContent?.trim() === name);
+  const pick = (label: string) => must(root.querySelector<HTMLSelectElement>(`.portal-sentence select[aria-label="${label}"]`), label);
+  const choose = (label: string, value: string) => act(() => { const el = pick(label); el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  const choices = (label: string) => [...pick(label).options].map(o => o.textContent);
+  const rows = () => [...root.querySelectorAll('table[aria-label="Catalog listings"] tbody tr')].map(r => r.textContent ?? "");
   try {
     await act(async () => render(<Catalog />, root));
-    await vi.waitFor(() => expect(root.textContent).toContain("Old listing under All"));
-    expect(filter("Pending")).toBeDefined();
-    await act(() => filter("Pending")?.click());
-    expect(filter("Pending")?.getAttribute("aria-selected")).toBe("true");
-    expect(root.textContent).not.toContain("Old listing under All");
-    expect(root.textContent).not.toContain("No pending listings");
-    release([{ ...listing, id: "listing-2", name: "Pending listing", status: "pending" }]);
-    await vi.waitFor(() => expect(root.textContent).toContain("Pending listing"));
-    expect(root.textContent).not.toContain("Old listing under All");
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    const said = must(root.querySelector('.sr-only[role="status"]'), "line for what is found");
+    expect(said.textContent).toBe("");
+    // Statuses nothing has are not offered, and "Sent back" is what the status pill calls it.
+    expect(choices("Status")).toEqual(["All (3)", "Pending (1)", "Approved (1)", "Sent back (1)"]);
+    expect(choices("For")).toEqual(["Anyone", "Everyone in Fixture", "Private"]);
+    expect(root.querySelector(".portal-sentence")?.textContent).toContain("With any status,");
+    await choose("For", "user ");
+    expect(rows()).toHaveLength(1);
+    expect(choices("Status")).toEqual(["All (1)", "Sent back (1)"]);
+    await act(() => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Clear")?.click());
+    expect(rows()).toHaveLength(3);
+    await choose("Status", "pending");
+    expect(root.querySelector(".portal-sentence")?.textContent).toContain("Waiting for review,");
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain("Pending listing");
+    expect(fixture.listings).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(said.textContent).toBe("1 listing found"));
+    const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "listing search");
+    await act(() => { search.value = "rosa"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.textContent).toContain("No listings match");
+    await vi.waitFor(() => expect(said.textContent).toBe("No listings match"));
+    await act(() => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Show all apps")?.click());
+    expect(rows()).toHaveLength(3);
   } finally {
-    release([]);
     await act(() => render(null, root));
     root.remove();
   }
@@ -299,7 +316,7 @@ async function openTemplates(root: HTMLElement) {
   const more = root.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
   if (!more) throw new Error("Missing More actions button");
   await act(() => more.click());
-  expect(labelledSelect(root, "Show").value).toBe("listings");
+  expect(root.querySelector<HTMLSelectElement>('select[aria-label="Show"]')?.value).toBe("listings");
   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === "Templates");
   if (!item) throw new Error("Missing Templates in More actions");
   await act(() => item.click());
@@ -329,8 +346,11 @@ it("checks exact published onboarding sources in Catalog without changing the wo
     expect(fixture.publishedSettings).not.toHaveBeenCalled();
     await act(() => namedButton(root, "Required").click());
     const check = namedButton(root, "Check published onboarding settings");
+    // The answer comes into a line that was there before it, so it is read out.
+    const said = must(publishedPanel(root)?.querySelector('[role="status"]'), "line for the answer");
     await act(() => { check.click(); check.click(); });
     await vi.waitFor(() => expect(publishedPanel(root)?.textContent).toContain("Inherited Notes"));
+    expect(said.textContent).toContain("Inherited Notes");
     const rows = [...(publishedPanel(root)?.querySelectorAll("li") ?? [])].map(li => li.textContent);
     expect(rows).toEqual([
       "Inherited Notes · Organisation template", "Workspace Canvas · Workspace override",

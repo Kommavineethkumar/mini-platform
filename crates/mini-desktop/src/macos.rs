@@ -189,9 +189,10 @@ define_class!(
             }
         }
 
+        /// The app menu's Quit (⌘Q): the person's quit, which steps back while standalone apps use Mini.
         #[unsafe(method(miniQuit:))]
         fn quit(&self, _sender: Option<&AnyObject>) {
-            self.post(UserEvent::Quit);
+            self.post(UserEvent::UserQuit);
         }
 
         /// A window became covered or uncovered: the loop re-decides what it wakes up for.
@@ -759,6 +760,53 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     MenuController { target, app_menu_top, app_submenu }
 }
 
+// ---------------------------------------------------------------- a standalone app's menu (Fledge)
+
+/// The menu bar of a standalone Mini app (the Fledge satellite, `satellite.rs`): the app menu (Hide, Hide Others, Show
+/// All, Quit), Edit (so Command-C and Command-V reach the web view) and Window. Every item goes up the responder chain;
+/// nothing here talks to a host. The returned menu stays the app's main menu.
+pub fn install_standalone_menu(mtm: MainThreadMarker, app_name: &str) -> Retained<NSMenu> {
+    let cmd = NSEventModifierFlags::Command;
+    let opt = NSEventModifierFlags::Option;
+    let none = NSEventModifierFlags::empty();
+    let app_items = [
+        item(mtm, &format!("Hide {app_name}"), Some(sel!(hide:)), "h", cmd, None),
+        item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h", cmd | opt, None),
+        item(mtm, "Show All", Some(sel!(unhideAllApplications:)), "", none, None),
+        NSMenuItem::separatorItem(mtm),
+        item(mtm, &format!("Quit {app_name}"), Some(sel!(terminate:)), "q", cmd, None),
+    ];
+    let (app_top, _) = submenu(mtm, app_name, &app_items);
+    let (edit_top, edit_menu) = submenu(mtm, "Edit", &[]);
+    fill_menu(mtm, &edit_menu, &edit_menu_model());
+    let window_items = [
+        item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m", cmd, None),
+        item(mtm, "Zoom", Some(sel!(performZoom:)), "", none, None),
+        item(mtm, "Close", Some(sel!(performClose:)), "w", cmd, None),
+    ];
+    let (window_top, window_menu) = submenu(mtm, "Window", &window_items);
+    let bar = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
+    for top in [&app_top, &edit_top, &window_top] {
+        bar.addItem(top);
+    }
+    let app = NSApplication::sharedApplication(mtm);
+    app.setMainMenu(Some(&bar));
+    app.setWindowsMenu(Some(&window_menu));
+    bar
+}
+
+/// A plain modal error alert, for a standalone app that could not open its window. Does nothing off the main thread.
+pub fn alert(title: &str, text: &str) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+    let alert = objc2_app_kit::NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(text));
+    alert.runModal();
+}
+
 // ---------------------------------------------------------------- Dock menu
 
 /// What Mini adds to the Dock icon's menu (right-click or long-press). The Dock lists the open windows and Quit by
@@ -934,6 +982,48 @@ pub fn configure_quick_entry_panel(window: &Window, corner_radius: f64) -> bool 
     true
 }
 
+/// A panel that stays while the person works elsewhere: on every Space, beside another app's full screen, and not taken away with the
+/// transient windows when Mission Control opens.
+pub fn keep_in_view(window: &Window) {
+    let Some(win) = ns_window(window) else { return };
+    win.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::IgnoresCycle);
+}
+
+/// Where the pointer is, in Tao logical top-left coordinates.
+pub fn mouse_point() -> Option<(f64, f64)> {
+    let primary_h = primary_screen_height(MainThreadMarker::new()?)?;
+    let pt = NSEvent::mouseLocation();
+    Some((pt.x, primary_h - pt.y))
+}
+
+/// Show or take away what macOS draws for a floating panel: the glass behind its page and the shadow round it. Without them a page that
+/// paints nothing is a window nobody sees, which is how the menu bar window starts to unfold.
+pub fn show_panel(window: &Window, on: bool) {
+    let Some(win) = ns_window(window) else { return };
+    if let Some(glass) = win.contentView().and_then(|c| vibrancy_view(&c)) {
+        glass.setHidden(!on || crate::engine_warmup::low_power_mode());
+    }
+    win.setHasShadow(on);
+    match_backing_to_shadow(win);
+    win.invalidateShadow();
+}
+
+/// Another height for a window, its top edge staying where it is.
+pub fn set_height(window: &Window, height: f64) {
+    if let Some(win) = ns_window(window) {
+        let mut frame = win.frame();
+        frame.origin.y += frame.size.height - height;
+        frame.size.height = height;
+        win.setFrame_display(frame, true);
+    }
+}
+
+pub fn set_alpha(window: &Window, alpha: f64) {
+    if let Some(win) = ns_window(window) {
+        win.setAlphaValue(alpha);
+    }
+}
+
 /// Style the notch island's window: above the menu bar (so it can sit in the notch strip), on every Space but not over
 /// another app's full screen, out of the window cycle, with no shadow and no glass. The page draws the black shape.
 pub fn configure_island_panel(window: &Window) {
@@ -944,6 +1034,20 @@ pub fn configure_island_panel(window: &Window) {
     win.setHasShadow(false);
     win.setOpaque(false);
     win.setBackgroundColor(Some(&NSColor::clearColor()));
+}
+
+/// Move and size a window in one step, at once. `r` is in Tao logical top-left coordinates. Tao's own calls are queued on
+/// the main thread, one for the size and one for the place, so the window is seen between the two.
+pub fn place_window(window: &Window, r: crate::magnet::Rect) {
+    let Some(primary_h) = MainThreadMarker::new().and_then(primary_screen_height) else { return };
+    if let Some(win) = ns_window(window) {
+        let mut frame = win.frame();
+        frame.origin.x = r.x;
+        frame.origin.y = primary_h - (r.y + r.h);
+        frame.size.width = r.w;
+        frame.size.height = r.h;
+        win.setFrame_display(frame, true);
+    }
 }
 
 /// Put a window on screen without making it the key window or bringing Mini to the front.
@@ -1264,7 +1368,13 @@ pub fn is_full_screen(window: &Window) -> bool {
 /// Enter macOS full screen (its own Space), as the View menu's item does, unless `window` is in it already. Call it on
 /// a window that is on screen: a hidden one does not take native full screen well. Does nothing off the main thread.
 pub fn enter_full_screen(window: &Window) {
-    if MainThreadMarker::new().is_none() || is_full_screen(window) {
+    set_full_screen(window, true);
+}
+
+/// Enter (`on`) or leave full screen with the same native toggle as the View menu's item, and do nothing when the window is
+/// already as wanted. Does nothing off the main thread.
+pub fn set_full_screen(window: &Window, on: bool) {
+    if MainThreadMarker::new().is_none() || is_full_screen(window) == on {
         return;
     }
     if let Some(win) = ns_window(window) {

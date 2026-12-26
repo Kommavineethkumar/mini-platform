@@ -416,7 +416,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     : startPhase === "unconfirmed" || preparation?.state === "unconfirmed" ? "The outcome of this start is unconfirmed."
     : closedAttempt ? "Nothing starts automatically." : "Nothing is running.";
   return (
-    <main ref={page} tabIndex={-1} aria-label="Accepted handoff" style={{ padding: "var(--sp-5)", display: "flex", flexDirection: "column", gap: "var(--sp-35)", overflowY: "auto" }}>
+    <main ref={page} tabIndex={-1} class="ag-doc" aria-label="Accepted handoff" style={{ padding: "var(--sp-5)", display: "flex", flexDirection: "column", gap: "var(--sp-35)", overflowY: "auto" }}>
       {!p && instruction && viewIsCurrent.current() && (
         <div>
           <p>Portal has not confirmed the preparation. You can copy your instruction while checking again.</p>
@@ -448,7 +448,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
               <div>
                 <b>Prepared next step</b>
                 <p style={{ whiteSpace: "pre-wrap" }}>{preparation.instruction}</p>
-                {preparation.state === "prepared" && instruction.trim() && instruction.trim() !== preparation.instruction.trim() && viewIsCurrent.current() && (
+                {instruction.trim() && instruction.trim() !== preparation.instruction.trim() && viewIsCurrent.current() && (
                   <div>
                     <p>Your wording is different from the saved step above. You can copy it without changing that step.</p>
                     <textarea class="inp" rows={3} aria-label="Your instruction (different from the saved step)" readOnly value={instruction} />

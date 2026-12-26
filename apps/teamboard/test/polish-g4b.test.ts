@@ -8,8 +8,8 @@ describe("team board polish", () => {
   it("styles the live-collaboration select and disclosures like the rest of the toolbar", () => {
     const src = read("../src/Collaboration.tsx");
     expect(src).toMatch(/class="inp sm collab-follow"\s+aria-label="Follow teammate"/);
-    expect(src.match(/class="collab-disclosure"/g)?.length ?? 0).toBe(2);
-    expect(src).toMatch(/<details ref=\{disclosure\} class="collab-disclosure" onToggle/);
+    expect(src.match(/class="collab-disclosure[" ]/g)?.length ?? 0).toBe(2);
+    expect(src).toMatch(/<details ref=\{disclosure\} class="collab-disclosure set-disc tb-mentions" onToggle/);
     expect(css).toMatch(/\.collab-disclosure > summary \{[^}]*cursor: pointer/);
   });
   it("labels date rows in the muted key style", () => {
@@ -33,4 +33,16 @@ describe("mention select size", () => {
     const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
     expect(css).toContain(".inp.sm { height: var(--icon-hit)");
   });
+});
+
+it("keeps long archived mail subjects readable within the conversation log", () => {
+  expect(css).toMatch(/\.tb-in-subject \{[^}]*overflow-wrap: anywhere;/);
+});
+
+it("keeps long delivery-notice destinations readable within the note", () => {
+  expect(css).toMatch(/\.tb-in-notice \{[^}]*overflow-wrap: anywhere;/);
+});
+
+it("wraps Board Mail member addresses instead of hiding their distinguishing suffixes", () => {
+  expect(css).toMatch(/\.tb-in-members code \{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
 });

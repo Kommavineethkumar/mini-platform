@@ -35,6 +35,32 @@ describe("team bot card", () => {
   const root = document.createElement("div");
   afterEach(() => { act(() => render(null, root)); root.remove(); });
 
+  it("offers a keyboard-focusable bot details control and unclips instructions longer than 100 lines", async () => {
+    document.body.append(root);
+    const instructions = [...Array.from({ length: 120 }, (_, i) => `Instruction ${i + 1}`), "Final agreement"].join("\n");
+    const onAdd = vi.fn();
+    act(() => render(h(BotCard, { bot: bot({ instructions, recommendedModel: "recommended",
+      allowedActions: ["a", "b", "c", "d", "e", "last"] }),
+      scope: "Platform", onAdd, onEdit: () => {}, onDelete: () => {} }), root));
+    const details = root.querySelector<HTMLButtonElement>('[aria-label="Show details for Standup bot"]');
+    if (!details) throw Error("Missing explicit bot details control");
+    const text = [...root.querySelectorAll(".muted")].find(el => el.textContent?.endsWith("Final agreement")) as HTMLElement;
+    expect(details.getAttribute("aria-expanded")).toBe("false");
+    expect(text.style.overflow).toBe("hidden");
+    expect(root.querySelector('[aria-label="Allowed actions"]')?.textContent).not.toContain("last");
+    details.focus();
+    await act(() => details.click());
+    expect(root.querySelector('[aria-label="Hide details for Standup bot"]')).toBe(details);
+    expect(document.activeElement).toBe(details);
+    expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect(text.style.overflow).toBe("");
+    expect(root.querySelector('[aria-label="Allowed actions"]')?.textContent).toContain("last");
+    await act(() => details.click());
+    expect(text.style.overflow).toBe("hidden");
+    expect(document.activeElement).toBe(details);
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
   it("shows the owner line and a You can use pill", () => {
     document.body.append(root);
     act(() => render(h(BotCard, { bot: bot(), scope: "Platform", access: "Owner Aiko Tanaka · Platform can use", onAdd: async () => undefined, onEdit: () => {}, onDelete: () => {} }), root));

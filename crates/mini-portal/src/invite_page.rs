@@ -6,7 +6,12 @@ use axum::{
 use mini_contract::ErrorCode;
 use serde_json::Value;
 
-use crate::{http::PortalState, review_page::asset, service::orgs};
+use crate::{http::PortalState, review_page::{asset, asset_with}, service::orgs};
+
+/// The review page's policy, plus pictures written into the page itself: the organisation's logo. An SVG shown by `<img>`
+/// runs no script and loads nothing, so a logo cannot act on this page.
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; \
+                   base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 pub(crate) async fn private_response(mut res: Response) -> Response {
     // Also cover early rejections from the preview rate limiter and path extractor.
@@ -21,6 +26,27 @@ pub(crate) async fn script() -> Response {
 
 fn escaped(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// The organisation's logo as an `<img>`, or nothing. Every byte that is not a letter or a digit is percent-encoded, so the
+/// logo's own text can never leave the attribute it sits in.
+pub(crate) fn logo(org: &Value) -> String {
+    let Some(svg) = org["logoSvg"].as_str().map(str::trim).filter(|s| s.starts_with("<svg") || s.starts_with("<?xml")) else {
+        return String::new();
+    };
+    let mut data = String::with_capacity(svg.len() * 2);
+    for b in svg.bytes() {
+        if b.is_ascii_alphanumeric() { data.push(b as char) } else { data.push_str(&format!("%{b:02X}")) }
+    }
+    format!(r#"<img class="org-logo" alt="" width="48" height="48" src="data:image/svg+xml;charset=utf-8,{data}">"#)
+}
+
+/// The organisation's colour for the page's script to use (the policy allows no inline style), or nothing.
+fn colour(org: &Value) -> String {
+    org["color"].as_str()
+        .filter(|c| c.len() == 7 && c.starts_with('#') && c.bytes().skip(1).all(|b| b.is_ascii_hexdigit()))
+        .map(|c| format!(r#"<meta name="org-colour" content="{c}">"#))
+        .unwrap_or_default()
 }
 
 fn form(preview: &Value) -> String {
@@ -42,6 +68,9 @@ fn form(preview: &Value) -> String {
 
 pub(crate) async fn landing(State(s): State<PortalState>, Path(token): Path<String>) -> Response {
     let preview = s.store.read(move |tx| orgs::preview_invite(tx, &token)).await;
+    // Only an invitation that can still be used shows whose it is.
+    let (colour, logo) = preview.as_ref().ok().filter(|p| p["status"] == "pending")
+        .map(|p| (colour(&p["org"]), logo(&p["org"]))).unwrap_or_default();
     let (status, content) = match preview {
         Ok(p) if p["status"] == "pending" => (StatusCode::OK, form(&p)),
         Ok(p) if p["status"] == "accepted" => (StatusCode::OK, include_str!("invite_ui/recover.html").into()),
@@ -55,8 +84,8 @@ pub(crate) async fn landing(State(s): State<PortalState>, Path(token): Path<Stri
         Err(e) if e.code == ErrorCode::NotFound => (StatusCode::NOT_FOUND, "<h1>This invitation is invalid.</h1>".into()),
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "<h1>Unable to load the invitation. Try again later.</h1>".into()),
     };
-    let html = format!(r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mini invitation</title><link rel="stylesheet" href="../review/app.css"><main><p>Mini Portal · <span id="host"></span></p>{content}</main><script type="module" src="assets/app.js"></script></html>"#);
-    (status, asset("text/html; charset=utf-8", html)).into_response()
+    let html = format!(r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mini invitation</title>{colour}<link rel="stylesheet" href="../review/app.css"><main><p>Mini Portal · <span id="host"></span></p>{logo}{content}</main><script type="module" src="assets/app.js"></script></html>"#);
+    (status, asset_with("text/html; charset=utf-8", CSP, html)).into_response()
 }
 
 #[cfg(test)]
@@ -71,5 +100,22 @@ mod tests {
         assert!(body.contains("Join A &amp; B"));
         assert!(body.contains("Workspaces: &lt;Sales&gt;"));
         assert!(body.contains(r#"value="a&quot;@example.org" readonly"#));
+    }
+
+    #[test]
+    fn an_organisations_look_cannot_add_markup() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><text>"><b id=x></text></svg>"#;
+        let img = logo(&serde_json::json!({"logoSvg": svg}));
+        assert!(img.starts_with("<img class=\"org-logo\"") && img.ends_with("\">"), "{img}");
+        assert_eq!(img.matches('<').count(), 1, "the logo's own markup is encoded: {img}");
+        assert_eq!(img.matches('"').count(), 10, "no quote of the logo's own: {img}");
+        assert_eq!(colour(&serde_json::json!({"color": "#1f4fd1"})), "<meta name=\"org-colour\" content=\"#1f4fd1\">");
+        for bad in [Value::Null, "<b>".into(), "".into()] {
+            assert_eq!(logo(&serde_json::json!({"logoSvg": bad})), "");
+        }
+        for bad in [Value::Null, "red".into(), "#12\"><b".into(), "#12345é".into()] {
+            assert_eq!(colour(&serde_json::json!({"color": bad})), "");
+        }
+        assert!(CSP.contains("img-src data:") && !CSP.contains("unsafe-inline"));
     }
 }

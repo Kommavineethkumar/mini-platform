@@ -109,8 +109,9 @@ export function jumpPage(typed: string, count: number, perView: number): number 
     const zero = PAGE_ZEROES.find(base => code >= base && code < base + 10);
     return zero === undefined ? digit : String(code - zero);
   });
-  const n = Number.parseInt(digits, 10);
-  if (!Number.isFinite(n) || String(n) !== digits) return null;
+  const canonical = digits.replace(/^0+(?=[0-9])/, "");
+  const n = Number.parseInt(canonical, 10);
+  if (!Number.isFinite(n) || String(n) !== canonical) return null;
   return viewStart(Math.max(1, Math.min(count, n)) - 1, perView, count);
 }
 

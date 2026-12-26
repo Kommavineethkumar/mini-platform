@@ -108,3 +108,25 @@ describe("closing from the row", () => {
     expect(state.said).toEqual([]);
   });
 });
+
+describe("something open that is not a tab", () => {
+  const file = (extra: Partial<SbEntry> = {}): SbEntry => ({ appId: "dev.mini.files", id: "open:a.txt", kind: "item", title: "a.txt", ...extra });
+  const draw = (e: SbEntry) => act(() => { render(h(EntryRow, { node: { entry: e, children: [] }, onMenu: () => {} } as never), root); });
+  const x = () => root.querySelector<HTMLButtonElement>('button[aria-label="Close a.txt"]');
+
+  it("has a × when its app says it can be closed, which sends close and not the action", async () => {
+    await draw(file({ actions: [{ id: "close", label: "Close" }] }));
+    expect(root.querySelector('button[aria-label="More for a.txt"]')).toBeNull();
+    await act(async () => { must(x()).click(); await flush(); });
+    expect(sent()).toEqual([["close", null]]);
+  });
+
+  it("has none otherwise: a pin or a task is not something to close", async () => {
+    await draw(file());
+    expect(x()).toBeNull();
+    await draw(file({ actions: [{ id: "unpin", label: "Unpin" }] }));
+    expect(x()).toBeNull();
+    await draw(file({ kind: "task", actions: [{ id: "close", label: "Close" }] }));
+    expect(x()).toBeNull();
+  });
+});

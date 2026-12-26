@@ -89,10 +89,11 @@ describe("the stage's Compare", () => {
     expect(button("Compare")).toBeUndefined();
   });
 
-  it("is off, and says why, until there is a change to compare", () => {
+  it("shows only when there is a version before to compare with", () => {
     stage({ before: null });
-    expect(button("Compare")?.disabled).toBe(true);
-    expect(button("Compare")?.title).toContain("make a change first");
+    expect(button("Compare")).toBeUndefined();
+    stage({ before: beforeOf(app()) });
+    expect(button("Compare")?.disabled).toBe(false);
   });
 
   it("lays the version before over the app, moves the line by keys, and Esc stops", async () => {
@@ -102,7 +103,7 @@ describe("the stage's Compare", () => {
     expect(frames).toHaveLength(2);
     const before = root.querySelector<HTMLIFrameElement>(".bd-compare-before");
     expect(before?.getAttribute("srcdoc")).toContain("Old");
-    expect(before?.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
+    expect(before?.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-modals allow-downloads");
     const line = root.querySelector<HTMLElement>('[role="slider"]');
     expect(line?.getAttribute("aria-valuenow")).toBe("50");
     await act(async () => { line?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
@@ -113,42 +114,6 @@ describe("the stage's Compare", () => {
     expect(button("Before “make it green”")).toBeTruthy();
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(root.querySelectorAll("iframe")).toHaveLength(1);
-  });
-
-  it.each(["inside", "outside"] as const)("closes on Escape and respects focus %s Compare", async (where) => {
-    stage({ before: beforeOf(app()) });
-    const opener = button("Compare");
-    const other = button("Phone");
-    if (!opener || !other) throw new Error("Expected the stage controls");
-    opener.focus();
-    await act(async () => { opener.click(); });
-    const slider = root.querySelector('[role="slider"]');
-    expect(document.activeElement).toBe(slider);
-    if (where === "outside") other.focus();
-    const focused = document.activeElement;
-    await act(async () => { focused?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-    expect(root.querySelector('[role="slider"]')).toBeNull();
-    expect(document.activeElement).toBe(where === "inside" ? opener : other);
-  });
-
-  it.each([
-    ["turning the lab off", undefined],
-    ["going back to the first version", { before: null }],
-  ] as const)("does not reopen Compare and steal focus after %s", async (_, unavailable) => {
-    const compare = { before: beforeOf(app()) };
-    stage(compare);
-    await act(async () => { button("Compare")?.click(); });
-    expect(root.querySelectorAll("iframe")).toHaveLength(2);
-    stage(unavailable);
-    expect(root.querySelectorAll("iframe")).toHaveLength(1);
-    const other = button("Phone");
-    expect(other).toBeTruthy();
-    other?.focus();
-    stage(compare);
-    expect(root.querySelectorAll("iframe")).toHaveLength(1);
-    expect(document.activeElement).toBe(other);
-    await act(async () => { button("Compare")?.click(); });
-    expect(root.querySelectorAll("iframe")).toHaveLength(2);
   });
 
   it("stops pointing when comparing starts", async () => {

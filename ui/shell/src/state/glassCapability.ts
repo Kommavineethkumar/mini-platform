@@ -78,7 +78,7 @@ const LABELS: Record<GlassPlatform, Partial<Record<GlassMaterial, string>>> = {
     mica: "This PC gets Mica: the window takes its colour from your wallpaper.",
     frosted: "This PC gets a frosted backdrop. Windows 11 draws Mica.",
   },
-  linux: { tinted: "Linux gets a tinted solid." },
+  linux: { tinted: "On Linux, Mini draws a tinted solid instead of glass." },
   browser: { tinted: "In a browser Mini draws a tinted solid. The desktop app draws real glass where the system can." },
 };
 

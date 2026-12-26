@@ -4,8 +4,11 @@
 //
 // Everything here is pure: what an Inspect edit may write, which frame holds a shape, and where comment markers sit.
 // Edits go through the canvas room like any other change, so they are undoable and everyone on the board sees them live.
+import { cardName, cardOf } from "./cards";
+import { thingName, thingOf } from "./things";
 import { kindName } from "./kinds";
-import { MAX_TEXT, FILLS, hasField, isKnown, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Line, type Shape, type ShapeId, type Tree, textOf } from "./model";
+import { isLocked } from "./layerFlags";
+import { MAX_TEXT, FILLS, hasField, isConnector, isKnown, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Line, type Shape, type ShapeId, type Tree, textOf } from "./model";
 import type { FrameTally, ThreadView } from "./feedback";
 
 /** The Canvas app's own Labs switch (manifest setting `labsReviewRound`, off by default; also in Settings › Labs). */
@@ -19,6 +22,10 @@ export const FILL_LABEL: Record<Fill, string> = {
 /** A shape as a person would name it: its kind, and for text its first line. */
 export function shapeName(s: { kind: string; text?: unknown } | undefined): string {
   if (!s) return "a removed shape";
+  const card = cardOf(s as Shape);
+  if (card) return `${cardName(card)}: ${card.title.slice(0, 40)}`;
+  const thing = thingOf(s as Shape, false);
+  if (thing) return thingName(thing, undefined, 40);
   const line = s.kind === "text" ? (textOf(s)?.trim().split("\n")[0] ?? "").slice(0, 40) : "";
   return line ? `Text: ${line}` : kindName(s.kind);
 }
@@ -44,14 +51,40 @@ export const LAYER_SNIPPET = 24;
  * words (a sticky's text, a frame's title, a connector's label) so look-alike rows can be told apart.
  * A kind this build does not know is named by its stored kind and never shows its text.
  */
-export function layerName(s: { kind: string; text?: unknown; notInApp?: unknown }): string {
+export function layerName(s: { kind: string; text?: unknown; notInApp?: unknown }, most = LAYER_SNIPPET): string {
   const line = firstLine(s);
   // Keeping the board in step (Labs): a part no longer in the app says so here too, not only in its colour.
   const gone = s.notInApp && isKnown(s) ? ", not in the app now" : "";
   if (!line) return `${kindName(s.kind)}${gone}`;
-  const chars = [...line];
-  const snippet = chars.length > LAYER_SNIPPET ? `${chars.slice(0, LAYER_SNIPPET).join("").trimEnd()}…` : line;
-  return `${kindName(s.kind)}: ${snippet}${gone}`;
+  // A card of another app's thing: by what the board holds. The board on screen says how it is now too (useThings.tsx `name`).
+  const thing = thingOf(s as Shape, false);
+  if (thing) return `${thingName(thing, undefined, most)}${gone}`;
+  const card = cardOf(s as Shape), chars = [...(card?.title ?? line)];
+  const snippet = chars.length > most ? `${chars.slice(0, most).join("").trimEnd()}…` : chars.join("");
+  return `${card ? cardName(card) : kindName(s.kind)}: ${snippet}${gone}`;
+}
+
+/** The panel cuts a row's words where its own edge falls; this only keeps a page of text out of it. */
+const ROW_SNIPPET = 120;
+/** A row of Layers: a connector with no words of its own is named by what it joins, so ten of them do not all read "Connector". */
+export function layerRowName(s: Shape | undefined, get: (id: ShapeId) => Shape | undefined): string {
+  if (!s) return "";
+  if (!isConnector(s) || firstLine(s)) return layerName(s, ROW_SNIPPET);
+  const end = (e: Connector["from"]) => { const at = "shape" in e ? get(e.shape) : undefined; return at ? firstLine(at) || kindName(at.kind) : ""; };
+  const from = end(s.from), to = end(s.to);
+  return from && to ? `${layerName(s)}: ${from} to ${to}` : layerName(s);
+}
+
+/** What the eye reads off the board and a row's indent, after its name: the ends of a connector whose name does not say both, the frame a shape is in, and whether it is locked or hidden. */
+export function layerWhere(id: ShapeId, { doc, tree, off }: { doc: Doc; tree: Tree; off?: ReadonlySet<ShapeId> }): string {
+  const s = doc.get(id);
+  if (!s) return "";
+  const named = (of: ShapeId) => { const at = doc.get(of); return at ? layerName(at) : "a removed shape"; };
+  const end = (e: Connector["from"]) => ("shape" in e ? named(e.shape) : "");
+  const ends = isConnector(s) && !layerRowName(s, (of) => doc.get(of)).startsWith(`${layerName(s)}: `) ? [end(s.from), end(s.to)] : [];
+  const joins = ends[0] && ends[1] ? `, from ${ends[0]} to ${ends[1]}` : ends[0] ? `, from ${ends[0]}` : ends[1] ? `, to ${ends[1]}` : "";
+  const parent = tree.parents.get(id);
+  return `${joins}${parent && parent !== "root" ? `, in ${named(parent)}` : ""}${isLocked(s) ? ", locked" : ""}${off?.has(id) ? ", hidden" : ""}`;
 }
 
 // ------------------------------------------------------------------ Inspect

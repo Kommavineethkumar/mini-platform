@@ -1,7 +1,6 @@
 //! Package manager: parse/verify `.minipkg`, install review, unpack, scopes, settings, local catalog.
 
 use crate::state::{sha256_hex, HostState, PendingReview};
-use include_dir::Dir;
 use mini_contract::{
     new_id, now_ms, Actor, Context, ErrorCode, Event, Grant, InstalledApp, Manifest, MiniError, MiniResult, RuleDecision,
     Scope, ScopeKind, AUTO_GRANTED,
@@ -11,6 +10,8 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub mod additions;
+pub mod dev_patch;
 pub mod migrate;
 #[cfg(feature = "first-party-release-review")]
 pub mod release_review;
@@ -22,10 +23,6 @@ pub const MAX_PACKAGE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 const REVIEW_TTL_MS: i64 = 60 * 60 * 1000;
-
-pub fn local_packages() -> &'static Dir<'static> {
-    crate::bundled::bundled().local_packages
-}
 
 pub struct ParsedPackage {
     pub manifest: Manifest,
@@ -113,10 +110,11 @@ pub(crate) fn parse_package_manifest(bytes: Vec<u8>) -> MiniResult<(ParsedPackag
             return Err(bad(format!("entry.ui {ui} is missing from the package")));
         }
     }
-    if let Some(w) = &manifest.entry.worker {
+    for (label, file) in [("entry.worker", &manifest.entry.worker), ("entry.widgetWorker", &manifest.entry.widget_worker)] {
+        let Some(w) = file else { continue };
         check_entry_name(w)?;
         if zip.by_name(w).is_err() {
-            return Err(bad(format!("entry.worker {w} is missing from the package")));
+            return Err(bad(format!("{label} {w} is missing from the package")));
         }
     }
     // The syntax of `minHost` and `maxHost` only. Whether this Mini is inside the range is `check_host_range`, called by the install,
@@ -205,6 +203,10 @@ fn check_entry_name(name: &str) -> MiniResult<()> {
 /// Unpack to `<profile>/packages/<id>/<sha256>/`. A published generation is never overwritten.
 pub fn unpack(state: &HostState, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
     let base = state.packages_dir().join(&pkg.manifest.id);
+    unpack_into(&base, pkg)
+}
+
+fn unpack_into(base: &Path, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
     let dest = base.join(&pkg.sha256);
     let marker = dest.join(".sha256");
     let matches = || std::fs::read_to_string(&marker).is_ok_and(|s| s.trim() == pkg.sha256);
@@ -212,7 +214,7 @@ pub fn unpack(state: &HostState, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
         return if matches() { Ok(dest) } else { Err(MiniError::internal("The installed package generation is damaged.")) };
     }
     let io = |e: std::io::Error| MiniError::internal(format!("Could not unpack the package: {e}"));
-    std::fs::create_dir_all(&base).map_err(io)?;
+    std::fs::create_dir_all(base).map_err(io)?;
     let tmp = base.join(format!(".tmp-{}", new_id("u")));
     std::fs::create_dir_all(&tmp).map_err(io)?;
     let result = (|| -> MiniResult<()> {
@@ -296,7 +298,7 @@ pub fn resolve_scope(state: &HostState, kind: ScopeKind, id: Option<String>) -> 
         ScopeKind::User => None,
         ScopeKind::Workspace => Some(id.unwrap_or(ctx.workspace)),
         ScopeKind::Project => Some(id.or(ctx.project).ok_or_else(|| bad("No active project for a project install."))?),
-        ScopeKind::Org => Some(id.or(ctx.org).ok_or_else(|| bad("No active organization."))?),
+        ScopeKind::Org => Some(id.or(ctx.org).ok_or_else(|| bad("No active organisation."))?),
         ScopeKind::Public => return Err(bad("Apps cannot be installed with public scope.")),
     };
     Ok(Scope { kind, id })
@@ -462,22 +464,38 @@ pub fn list_json_view(state: &HostState, ctx: &Context, view: ManifestView) -> M
         .collect())
 }
 
+/// `GET /api/v1/apps` for an app, which may only see which apps are here: each row of [`list_json`] without its
+/// manifest and where it came from.
+pub fn overview_rows(state: &HostState, ctx: &Context) -> MiniResult<Vec<Value>> {
+    Ok(visible_installs(state, ctx)?
+        .into_iter()
+        .map(|(_, installs)| runtime_guard(installs[0].clone()))
+        .map(|a| json!({ "id": a.id, "name": a.manifest.name, "version": a.version, "icon": icon_url(&a.id), "kind": a.manifest.effective_kind(), "enabled": a.enabled, "required": a.required }))
+        .collect())
+}
+
 pub fn visible_app_arc(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Option<Arc<InstalledApp>>> {
     let rev = state.store.app_revision();
-    let key = (id.to_string(), ctx.workspace.clone(), ctx.project.clone(), ctx.org.clone());
     if let Ok(g) = state.caches.visible_apps.read() {
         if g.0 == rev {
-            if let Some(hit) = g.1.get(&key) {
+            let lookup = crate::state::VisibleAppLookup(id, &ctx.workspace, ctx.project.as_deref(), ctx.org.as_deref());
+            if let Some(hit) = g.1.get(&lookup as &dyn crate::state::VisibleAppKeyRef) {
                 return Ok(hit.clone());
             }
         }
     }
     let computed = visible_app_uncached(state, ctx, id)?.map(Arc::new);
     if let Ok(mut g) = state.caches.visible_apps.write() {
-        if g.0 != rev || g.1.len() > 256 {
+        if g.0 != rev || g.1.len() > 2048 {
             g.0 = rev;
             g.1.clear();
         }
+        let key = crate::state::VisibleAppKey {
+            id: id.into(),
+            workspace: ctx.workspace.as_str().into(),
+            project: ctx.project.as_deref().map(Into::into),
+            org: ctx.org.as_deref().map(Into::into),
+        };
         g.1.insert(key, computed.clone());
     }
     Ok(computed)
@@ -572,7 +590,7 @@ pub fn manifest_json(m: &mini_contract::Manifest, view: ManifestView) -> Value {
 /// The shell reads the rest lazily: `GET /apps/{id}` (settings, the full manifest) and `GET /actions` (input schemas).
 mod slim {
     use mini_contract::{
-        ActionDef, ActionPreview, CapabilityRequest, Consume, Entry, Handler, IntentDef, IntroBlock, Manifest, PackBlock, Provide, Publisher, SideEffect, SurfaceDef, TopbarBlock, ViewDef, WidgetDef,
+        ActionDef, ActionPreview, CapabilityRequest, Consume, Entry, Handler, IntentDef, IntroBlock, LauncherBlock, Manifest, PackBlock, Provide, Publisher, SideEffect, SurfaceDef, TopbarBlock, ViewDef, WidgetDef,
     };
     use serde::Serialize;
     use serde_json::{Map, Value};
@@ -613,9 +631,15 @@ mod slim {
         #[serde(skip_serializing_if = "Option::is_none")]
         topbar: Option<&'a TopbarBlock>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        launcher: Option<&'a LauncherBlock>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         intro: Option<&'a IntroBlock>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        extension_points: Option<&'a Value>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         needs_computer: bool,
+        #[serde(skip_serializing_if = "<[_]>::is_empty")]
+        requires: &'a [String],
     }
 
     #[derive(Serialize)]
@@ -686,11 +710,18 @@ mod slim {
                 pack: m.pack.as_ref(),
                 surfaces: &m.surfaces,
                 topbar: m.topbar.as_ref(),
+                launcher: m.launcher.as_ref(),
                 intro: m.intro.as_ref(),
+                extension_points: m.extension_points.as_ref(),
                 needs_computer: m.needs_computer,
+                requires: &m.requires,
             }
         }
     }
+}
+
+fn icon_url(id: &str) -> String {
+    format!("/api/v1/apps/{id}/icon")
 }
 
 /// [`app_json`] with the manifest in `view`.
@@ -699,7 +730,7 @@ pub fn app_json_view(app: &InstalledApp, view: ManifestView) -> Value {
         "id": app.id,
         "version": app.version,
         "name": app.manifest.name,
-        "icon": format!("/api/v1/apps/{}/icon", app.id),
+        "icon": icon_url(&app.id),
         "iconLayers": icon_layer_count(&app.manifest),
         "kind": app.manifest.effective_kind(),
         "manifest": manifest_json(&app.manifest, view),
@@ -718,17 +749,48 @@ pub fn app_json_view(app: &InstalledApp, view: ManifestView) -> Value {
     v
 }
 
+/// What an action of one of Mini's own apps is called, installed or not: the bundled catalogue's titles, read once.
+pub(crate) fn bundled_action_name(id: &str) -> Option<mini_contract::invoke_scope::ActionName> {
+    type Names = std::collections::HashMap<String, (std::sync::Arc<str>, String)>;
+    static NAMES: std::sync::OnceLock<Names> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        parse_local_catalog()
+            .into_iter()
+            .flat_map(|p| {
+                let app: std::sync::Arc<str> = p.manifest.name.as_str().into();
+                p.manifest.actions.into_iter().map(move |a| (a.id, (app.clone(), a.title)))
+            })
+            .collect()
+    });
+    names.get(id).map(|(app, title)| mini_contract::invoke_scope::ActionName { app: app.to_string(), title: title.clone() })
+}
+
+/// The names of the actions `c` lists, for the shell's own sentence (`actionNames`: id to `{app, title}`). `None` for every
+/// other capability. An action of an app that is not in the bundled catalogue is left out; the shell knows the installed ones.
+pub(crate) fn action_names(c: &mini_contract::CapabilityRequest) -> Option<Value> {
+    if c.id != "actions.invoke" {
+        return None;
+    }
+    let list = c.constraints.get(mini_contract::invoke_scope::KEY)?.as_array()?;
+    let named: serde_json::Map<String, Value> = list
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(|id| bundled_action_name(id).map(|n| (id.to_string(), json!({ "app": n.app, "title": n.title }))))
+        .collect();
+    (!named.is_empty()).then_some(Value::Object(named))
+}
+
 pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
     let as_agent = c.constraints.get("as").and_then(|v| v.as_str()) == Some("agent");
     match c.id.as_str() {
         "actions.invoke" if as_agent => "Can act as your agent".into(),
         "actions.invoke" if c.constraints.contains_key(mini_contract::invoke_scope::KEY) => {
-            mini_contract::invoke_scope::review_label(&c.constraints).unwrap_or_else(|| "Can use actions of other apps".into())
+            mini_contract::invoke_scope::review_label(&c.constraints, bundled_action_name).unwrap_or_else(|| "Can use actions of other apps".into())
         }
         "actions.invoke" => "Can use actions of other apps".into(),
         id if id == mini_contract::topbar_activities::CONSENT_ID => mini_contract::topbar_activities::CONSENT_LABEL.into(),
         "storage.kv" => "Keep its own data".into(),
-        "storage.person" => "Keep notes that follow you into every workspace (never shared with an organization)".into(),
+        "storage.person" => "Keep notes that follow you into every workspace (never shared with an organisation)".into(),
         "host.fs" => {
             let mode = c.constraints.get("mode").and_then(|v| v.as_str()).unwrap_or("r");
             let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());
@@ -739,7 +801,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
             let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());
             // The same words as the shell's install review (ui/shell/src/pages/common/capabilities.ts).
             if mode == "rw" {
-                format!("See and change (stage, commit, worktrees) git repositories in {roots}")
+                format!("See and change (stage, commit, worktrees, fetch and push) git repositories in {roots}")
             } else {
                 format!("See (status, diffs, history) git repositories in {roots}")
             }
@@ -748,15 +810,25 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "host.process" => "Run programs on this computer".into(),
         "host.service" => {
             let cmds = c.constraints.get("commands").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty());
+            if c.constraints.get("confined").and_then(|v| v.as_bool()) == Some(true) {
+                return format!("Run its own program in the background with {}. It can use only this app's own files and data, and cannot reach the internet", cmds.unwrap_or_default());
+            }
             match cmds {
                 Some(cmds) => format!("Run helper programs in the background: {cmds}"),
                 None => "Run helper programs in the background".into(),
             }
         }
-        "net.fetch" => format!(
-            "Connect to {}",
-            c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into())
-        ),
+        "net.fetch" => {
+            let hosts = c.constraints.get("hosts").map(|v| v.to_string()).unwrap_or_else(|| "the internet".into());
+            // `*.com` reads like one site and is every site under .com, so it is said in words too.
+            let wide = mini_contract::host_range::wide_words(&c.constraints);
+            let hosts = if wide.is_empty() { hosts } else { format!("{hosts} ({})", wide.join(" and ")) };
+            if c.constraints.get("askLocal").and_then(|v| v.as_bool()) == Some(true) {
+                format!("Connect to {hosts} and, if you say yes each time, addresses on your own network")
+            } else {
+                format!("Connect to {hosts}")
+            }
+        }
         "host.webview" => "Show web pages".into(),
         "host.metrics" if c.constraints.get("manage").and_then(|v| v.as_bool()) == Some(true) => {
             "See how much memory, processor and disk space Mini itself uses (never other programs), open the folder of its caches and clear the ones it can rebuild".into()
@@ -766,19 +838,23 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "host.desktop" => crate::desktop_gate::review_label(&c.constraints),
         "vault" => "Ask you each time before it fills or lists your saved passwords and keys, or generates verification codes".into(),
         "model" => "Use your AI models".into(),
-        "condense" => "Shorten text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
+        "condense" => "Shorten or translate text it shows you with your AI model, for display only (it cannot ask the model anything else)".into(),
         "notify" => "Show notifications".into(),
+        "web.pdf" => "Save a PDF you choose, from a public web address or your Downloads, into the PDFs folder of your workspace".into(),
         "speech" => "Download speech models to this computer when you ask, and remove them".into(),
-        "portal.api" => "Act on your organization's portal".into(),
+        "portal.api" => "Act on your organisation's portal".into(),
         "collab.messages" => "Read and send your team chats, mentions and mail as you".into(),
         "channels.read" => "See which chat channels are connected".into(),
         "channels.send" => "Send you messages through your connected chat channels".into(),
-        "skills.write" => "Save a skill to your skills folder after you approve it".into(),
+        "skills.write" => "Save and change skills in your skills folder after you approve it".into(),
+        "shell.launcher" => "Arrange your command bar and add commands to it. You are asked before one first runs".into(),
+        "shell.settings" => "Change how Mini looks, where it opens and Do Not Disturb. Mini's own apps only".into(),
         "shell.views" => "Open other apps and hand them what to do (for example, ask the Agent)".into(),
         "schedule" => "Run its own actions on a schedule while Mini is open".into(),
         "device.microphone" => "Use your microphone while you talk to it".into(),
         "activity.read" => "Read the activity log".into(),
         "browser.data" => "Read browser history and bookmarks".into(),
+        "net.listen" => "Answer other programs on this computer, at an address only this computer can reach, while its window is open".into(),
         other => other.into(),
     }
 }
@@ -806,7 +882,7 @@ pub fn capability_lines(m: &Manifest, source: &str) -> Vec<Value> {
         .capabilities
         .iter()
         .map(|c| {
-            json!({
+            let mut line = json!({
                 "id": c.id,
                 "reason": c.reason,
                 "constraints": c.constraints,
@@ -814,7 +890,11 @@ pub fn capability_lines(m: &Manifest, source: &str) -> Vec<Value> {
                 "autoGranted": AUTO_GRANTED.contains(&c.id.as_str()),
                 // Accepting it does not allow silent use: each use raises a request (CONTRACT § 3).
                 "perUse": c.id == "vault",
-            })
+            });
+            if let Some(names) = action_names(c) {
+                line["actionNames"] = names;
+            }
+            line
         })
         .collect();
     // AK18: proactive alerts are consent-gated; the line is derived from `topbar.activities`, not declared as a capability.
@@ -841,10 +921,22 @@ pub fn review_json(r: &PendingReview) -> Value {
         "capabilities": caps,
         "expiresAt": r.created_at + REVIEW_TTL_MS,
     });
+    // The icon the package brings, so the person sees the app they are adding: it is not installed, so nothing serves it yet.
+    if let Some(icon) = package_icon(r) {
+        out["icon"] = json!(icon);
+    }
+    let downloads: Vec<String> = crate::service_data::downloads(m).iter().filter_map(|r| r.offer()).collect();
+    if !downloads.is_empty() {
+        out["downloads"] = json!(downloads);
+    }
     if m.background.is_some() {
         // AK11: what working in the background means, in plain words (derived from `background`, not a capability).
         let fp = crate::bgwork::first_party_source(m, &r.source);
         out["background"] = json!({ "lines": m.background_review_lines(fp), "needsEnable": !fp, "firstParty": fp });
+    }
+    if !r.asks_less.is_empty() {
+        // Actions an agent would be asked about less than in the installed copy. To read, not to switch: they come with the version.
+        out["asksLess"] = json!(r.asks_less);
     }
     if let Some(u) = &r.update {
         // An update: `added` are the permissions the new version asks for that the installed one did not (the shell marks them).
@@ -860,6 +952,17 @@ pub fn review_json(r: &PendingReview) -> Value {
         ));
     }
     out
+}
+
+/// The icon file inside a package under review, as the app's icon address will serve it once it is installed. The page draws it as an
+/// image, never as markup. `None` when it is missing, over the size of a layer or not an SVG.
+fn package_icon(r: &PendingReview) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(&r.bytes)).ok()?;
+    let file = zip.by_name(r.manifest.icon.as_deref().unwrap_or("icon.svg")).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_ICON_LAYER_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
+    let svg = icon_layer_text(bytes)?;
+    Some(if is_first_party_source(&r.source) { svg } else { crate::icon_tile::tiled(&r.manifest.id, &svg).unwrap_or(svg) })
 }
 
 /// Where a package came from, for takeover checks. Sources are identities, not display names: the bundled catalogue and any
@@ -954,7 +1057,8 @@ fn namespace_refusal(manifest: &Manifest, source: &str, what: &str) -> MiniError
 fn bundled_hashes() -> &'static std::collections::HashSet<String> {
     static HASHES: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
     HASHES.get_or_init(|| {
-        local_packages().files().filter(|f| f.path().extension().is_some_and(|e| e == "minipkg")).map(|f| sha256_hex(f.contents())).collect()
+        let bundled = crate::bundled::bundled();
+        (bundled.local_package_ids)().into_iter().filter_map(bundled.local_package).map(|bytes| sha256_hex(&bytes)).collect()
     })
 }
 
@@ -1038,6 +1142,24 @@ pub fn quarantine_namespace_violations(state: &HostState) -> MiniResult<Vec<Stri
     Ok(off)
 }
 
+/// The bundled packages' checksums by id. Every start reads them before the window opens, so the manifests around them, nearly
+/// all of the catalogue, are passed over and not built.
+#[cfg(not(feature = "bundled-catalog-from-disk"))]
+fn bundled_checksums() -> std::collections::HashMap<String, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Row {
+        package_id: String,
+        sha256: String,
+    }
+    let rows: Vec<Row> = serde_json::from_slice(&crate::bundled::bundled().local_catalog()).unwrap_or_default();
+    rows.into_iter().map(|r| (r.package_id, r.sha256)).collect()
+}
+#[cfg(feature = "bundled-catalog-from-disk")]
+fn bundled_checksums() -> std::collections::HashMap<String, String> {
+    local_catalog().into_iter().filter_map(|l| Some((l.package_id, l.sha256?))).collect()
+}
+
 /// At startup: refresh any installed first-party (`local`) app whose bundled `.minipkg` changed at the same
 /// version without adding permissions (for example when Mini ships refreshed icons or UI bundles under the same
 /// semver). Preserves scope, enabled/required flags, grants, settings, and KV data.
@@ -1046,20 +1168,14 @@ pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
     if installed.is_empty() {
         return Vec::new();
     }
-    let catalog = local_catalog();
-    let mut catalog_sha: std::collections::HashMap<&str, &str> = std::collections::HashMap::with_capacity(catalog.len());
-    for item in &catalog {
-        if let Some(sha) = item.sha256.as_deref() {
-            catalog_sha.insert(item.package_id.as_str(), sha);
-        }
-    }
+    let catalog_sha = bundled_checksums();
     let mut refreshed = Vec::new();
     for prev in installed {
         if !is_first_party(&prev) {
             continue;
         }
         // Fast path: compare against the build-time precomputed catalog SHA-256 without copying or hashing the .minipkg bytes.
-        if let Some(&expected_sha) = catalog_sha.get(prev.id.as_str()) {
+        if let Some(expected_sha) = catalog_sha.get(prev.id.as_str()) {
             if prev.sha256.eq_ignore_ascii_case(expected_sha) {
                 let marker_ok = std::fs::read_to_string(prev.dir.join(".sha256"))
                     .map(|s| s.trim().eq_ignore_ascii_case(expected_sha))
@@ -1069,15 +1185,15 @@ pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
                 }
             }
         }
-        let Ok(slice) = local_package_slice(&prev.id) else { continue };
-        let bundled_sha = sha256_hex(slice);
+        let Ok(bytes) = local_package_bytes(&prev.id) else { continue };
+        let bundled_sha = sha256_hex(&bytes);
         let marker_ok = std::fs::read_to_string(prev.dir.join(".sha256"))
             .map(|s| s.trim().eq_ignore_ascii_case(&bundled_sha))
             .unwrap_or(false);
         if prev.sha256.eq_ignore_ascii_case(&bundled_sha) && marker_ok {
             continue;
         }
-        if let Some(id) = refresh_one_with_sha(state, prev, slice.to_vec(), Some(bundled_sha)) {
+        if let Some(id) = refresh_one_with_sha(state, prev, bytes, Some(bundled_sha)) {
             refreshed.push(id);
         }
     }
@@ -1128,7 +1244,7 @@ fn refresh_one_with_sha(state: &HostState, prev: InstalledApp, bytes: Vec<u8>, p
     let app = InstalledApp {
         id: prev.id.clone(),
         version: pkg.manifest.version.clone(),
-        manifest: pkg.manifest,
+        manifest: pkg.manifest.into(),
         scope: prev.scope.clone(),
         enabled: prev.enabled,
         required: prev.required,
@@ -1195,7 +1311,7 @@ pub fn catalog_entry_allowed(entry: &Value) -> bool {
 
 /// Action ids are global: refuse a package that declares one another installed app declares.
 pub(crate) fn check_action_ids(state: &HostState, manifest: &Manifest) -> MiniResult<()> {
-    for other in state.store.app_list()? {
+    for other in state.cached_apps()?.iter() {
         if other.id == manifest.id {
             continue;
         }
@@ -1285,9 +1401,11 @@ pub fn begin_install_with_options(
     // is shown to the person first (a background block still does nothing until turned on). An unchanged reinstall keeps the answer
     // already given, so it is not asked again. Mini's own apps (a first-party source) are trusted and never asked (D23.1).
     let same_scope = state.store.app_get(&pkg.manifest.id, &scope)?;
-    let prev_manifest = same_scope.as_ref().map(|a| &a.manifest);
+    let prev_manifest = same_scope.as_ref().map(|a| &*a.manifest);
     let third_party = !is_first_party_source(source);
-    let force_review = third_party && (background_new_or_changed(prev_manifest, &pkg.manifest) || alerts_new_or_changed(prev_manifest, &pkg.manifest));
+    // So is one whose actions an agent could run with fewer questions than the copy in this scope.
+    let asks_less = prev_manifest.filter(|_| third_party && replaces.is_none()).map(|p| crate::updates::asks_less(p, &pkg.manifest)).unwrap_or_default();
+    let force_review = third_party && (background_new_or_changed(prev_manifest, &pkg.manifest) || alerts_new_or_changed(prev_manifest, &pkg.manifest) || !asks_less.is_empty());
     let needs_review = replaces.is_some() || pkg.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str())) || force_review;
     if !needs_review || ((auto_accept || (trusted_bundle && crate::bgwork::first_party_source(&pkg.manifest, source))) && replaces.is_none()) {
         let has_alerts = mini_contract::topbar_activities::has_triggers(&pkg.manifest);
@@ -1302,6 +1420,7 @@ pub fn begin_install_with_options(
         return Ok(InstallOutcome::Installed(Box::new(finish_install(state, pkg, scope, source, required, &accepted)?)));
     }
     let review = PendingReview {
+        asks_less,
         replaces,
         id: new_id("rev"),
         bytes: pkg.bytes,
@@ -1428,6 +1547,59 @@ struct InstallTarget<'a> {
     update: Option<crate::updates::UpdateInfo>,
 }
 
+/// One decision about what `app` asks for, as a review writes it. `constraints` are always the manifest's own.
+fn decision_grant(app: &InstalledApp, capability: &str, constraints: Value, decision: RuleDecision, granted_by: String, expires_at: Option<i64>) -> Grant {
+    Grant {
+        id: new_id("gr"),
+        app_id: app.id.clone(),
+        capability: capability.into(),
+        constraints,
+        scope: app.scope.clone(),
+        decision,
+        granted_by,
+        created_at: now_ms(),
+        expires_at,
+    }
+}
+
+/// The person allows one capability of an installed app from its page in the Library, after they had declined or revoked it
+/// (`POST /apps/{id}/grants`, shell only). It writes what the review would have written had they said yes there: the installed
+/// version must declare the capability, and the limits are read from that manifest, never from the caller. What the
+/// organisation switched off stays off. A capability the app can already use is left as it is, and the answer's `false` says
+/// nothing changed. Blocking (SQLite).
+pub fn allow_capability(state: &HostState, id: &str, capability: &str) -> MiniResult<(Grant, bool)> {
+    // The same lock as an install, update, rollback and uninstall: the manifest read here is the one the decision is for.
+    let lock = app_lock(id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let app = find_app(state, id)?.ok_or_else(|| MiniError::not_found("That app is not installed."))?;
+    let name = &app.manifest.name;
+    let alerts = mini_contract::topbar_activities::CONSENT_ID;
+    let constraints = if capability == alerts && mini_contract::topbar_activities::has_triggers(&app.manifest) && !is_first_party(&app) {
+        json!({})
+    } else {
+        let declared = app.manifest.declares(capability).ok_or_else(|| {
+            MiniError::new(ErrorCode::CapabilityNotDeclared, format!("{name} does not ask for this, so there is nothing to allow."))
+        })?;
+        if AUTO_GRANTED.contains(&capability) {
+            return Err(MiniError::invalid(format!("{name} already has this. Mini gives it to every app that asks.")));
+        }
+        Value::Object(declared.constraints.clone())
+    };
+    if crate::policy::capability_blocked(state, capability)? {
+        let what = mini_contract::capability_use(capability).unwrap_or("do this");
+        return Err(MiniError::new(ErrorCode::DeniedByRule, format!("Your organisation does not let apps {what}, so it can't be allowed here."))
+            .with_detail(json!({ "reason": "org_policy", "capability": capability })));
+    }
+    let own = |g: &&Grant| g.capability == capability && g.scope == app.scope && g.granted_by != crate::dispatch::GRANTED_BY_REQUEST;
+    let live = state.store.grants_for(&app.id, capability)?;
+    if let Some(g) = live.iter().find(own).filter(|g| g.decision == RuleDecision::Allow) {
+        return Ok((g.clone(), false));
+    }
+    let grant = decision_grant(&app, capability, constraints, RuleDecision::Allow, "user".into(), None);
+    state.store.grant_replace(&grant, crate::dispatch::GRANTED_BY_REQUEST)?;
+    Ok((grant, true))
+}
+
 fn finish_authorized_install(
     state: &HostState,
     pkg: ParsedPackage,
@@ -1439,6 +1611,12 @@ fn finish_authorized_install(
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
     check_previous(previous.as_ref())?;
+    // An app with its own server is mostly updated from a file, by the person or the agent who builds it. Another version of it
+    // is an update like any other: it is checked first and the version before stays for a day.
+    let update = update.or_else(|| {
+        let prev = previous.as_ref().filter(|p| crate::service_data::has_own_data(&p.manifest) && p.version != pkg.manifest.version)?;
+        Some(crate::updates::UpdateInfo { from: prev.version.clone(), added: vec![], via: "review".into() })
+    });
     // A version that reads an older shape of data than the installed one wrote cannot open it, and data too large to keep a copy
     // of cannot be moved: both are refused before anything changes.
     migrate::check_before(state, previous.as_ref(), &pkg.manifest)?;
@@ -1447,7 +1625,7 @@ fn finish_authorized_install(
     let app = InstalledApp {
         id: pkg.manifest.id.clone(),
         version: pkg.manifest.version.clone(),
-        manifest: pkg.manifest,
+        manifest: pkg.manifest.into(),
         scope: scope.clone(),
         enabled: previous.as_ref().map(|p| p.enabled).unwrap_or(true),
         required: required || previous.as_ref().map(|p| p.required).unwrap_or(false),
@@ -1471,22 +1649,28 @@ fn finish_authorized_install(
                 Some(g) => (g.decision, g.granted_by.clone(), g.expires_at),
                 None => (RuleDecision::Deny, "user".to_string(), None),
             },
+            // An "always allow" to one kind of vault use is not the install's answer: it is kept beside it, below. An app that has nothing
+            // else (an update before this kept only one of the two) may still ask.
+            Accepted::Keep if c.id == "vault" => match old_grants.iter().find(|g| g.capability == c.id && g.granted_by != crate::dispatch::GRANTED_BY_REQUEST) {
+                Some(g) => (g.decision, g.granted_by.clone(), g.expires_at),
+                None if old_grants.iter().any(|g| g.capability == c.id && g.decision == RuleDecision::Allow) => (RuleDecision::Allow, "user".to_string(), None),
+                None => (RuleDecision::Deny, "user".to_string(), None),
+            },
             Accepted::Keep => match old_grants.iter().find(|g| g.capability == c.id) {
                 Some(g) => (g.decision, g.granted_by.clone(), g.expires_at),
                 None => (RuleDecision::Deny, "user".to_string(), None),
             },
         };
-        candidate_grants.push(Grant {
-            id: new_id("gr"),
-            app_id: app.id.clone(),
-            capability: c.id.clone(),
-            constraints: Value::Object(c.constraints.clone()),
-            scope: scope.clone(),
-            decision,
-            granted_by,
-            created_at: now_ms(),
-            expires_at,
-        });
+        candidate_grants.push(decision_grant(&app, &c.id, Value::Object(c.constraints.clone()), decision, granted_by, expires_at));
+    }
+    // Own-network addresses and saved keys the person said always to: an update of the same app from the same place keeps them.
+    if previous.as_ref().is_some_and(|p| p.source == app.source) {
+        let vault = candidate_grants.iter().any(|g| g.capability == "vault" && g.decision == RuleDecision::Allow);
+        for g in old_grants.iter().filter(|g| crate::net_ask::kept_by_update(g, &app.manifest) && (g.capability != "vault" || vault)) {
+            // The new id no longer leads to the card, so what it was a yes to is written down.
+            let constraints = if g.capability == "vault" { json!({ "op": crate::caps::vault_yes_op(state, g) }) } else { g.constraints.clone() };
+            candidate_grants.push(Grant { id: new_id("gr"), constraints, ..g.clone() });
+        }
     }
     // AK18: the person's answer to the "alerts in the top bar" line, kept like a capability grant (`proactive.rs` reads it).
     if mini_contract::topbar_activities::has_triggers(&app.manifest) && !is_first_party(&app) {
@@ -1498,17 +1682,7 @@ fn finish_authorized_install(
             Accepted::KeepAndAllowReviewed(_) => old_grants.iter().find(|g| g.capability == id).map(|g| g.decision),
         };
         if let Some(decision) = decision {
-            candidate_grants.push(Grant {
-                id: new_id("gr"),
-                app_id: app.id.clone(),
-                capability: id.into(),
-                constraints: json!({}),
-                scope: scope.clone(),
-                decision,
-                granted_by: "user".into(),
-                created_at: now_ms(),
-                expires_at: None,
-            });
+            candidate_grants.push(decision_grant(&app, id, json!({}), decision, "user".into(), None));
         }
     }
     // On a refusal below, drop the unpacked files of the new version (unless the installed copy uses the same folder).
@@ -1536,6 +1710,27 @@ fn finish_authorized_install(
             return Err(e);
         }
     }
+    // An app with its own server: no server of it runs from here until the new version is recorded, and what it saved is copied
+    // first, so there is always a way back (service_data.rs). Without a copy there is no update.
+    let mut data_copy = None;
+    let _servers = match &previous {
+        Some(prev) if crate::service_data::has_own_data(&prev.manifest) => {
+            let held = state.services.hold(&app.id);
+            match crate::service_data::keep_copy(&state.services, &app.id, &prev.version) {
+                Ok(copy) => data_copy = copy,
+                Err(e) => {
+                    drop_files(Some(prev));
+                    let msg = format!("{} {} was not installed, so {} stays. {}", app.manifest.name, app.version, prev.version, e.message);
+                    if update.is_some() {
+                        crate::updates::record_failure(state, &app.id, &app.version, &msg, &prev.version);
+                    }
+                    return Err(MiniError { message: msg, ..e });
+                }
+            }
+            Some(held)
+        }
+        _ => None,
+    };
     // The old version's work has stopped and the new one is not yet recorded: move the stored data to the shape the new version
     // reads. From here until the new record is written, other writes to the app's data are refused (the hold). If the migration
     // fails the data is put back, and the old version stays with it exactly as it was.
@@ -1572,7 +1767,7 @@ fn finish_authorized_install(
     // fails nothing of it was written: the old record and grants stay, and so must the data and files they read.
     let installed = match (&previous, &update) {
         // An update keeps the old files, grants and (if it moved them) the data from before, for the rollback (updates.rs).
-        (Some(prev), Some(info)) => crate::updates::on_updated(state, prev, &app, &old_grants, &candidate_grants, info, migration.as_ref()),
+        (Some(prev), Some(info)) => crate::updates::on_updated(state, prev, &app, &old_grants, &candidate_grants, info, migration.as_ref(), data_copy.as_deref()),
         _ => state.store.app_install(&app, &candidate_grants, None),
     };
     if let Err(e) = installed {
@@ -1602,6 +1797,18 @@ fn finish_authorized_install(
         None,
     );
     state.emit(Event::new("apps.changed", json!({ "appId": app.id, "change": "installed" })));
+    // The language its server needs, which the review named: on its way before the app is first opened.
+    if state.store.grants_for(&app.id, crate::service::CAPABILITY).is_ok_and(|g| g.iter().any(|g| g.decision == RuleDecision::Allow)) {
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            for r in crate::service_data::downloads(&app.manifest) {
+                rt.spawn(async move {
+                    if let Err(e) = mini_caps::runtimes::ensure(r).await {
+                        tracing::warn!(runtime = %r.id, error = %e.message, "a language could not be downloaded; the app tries again when it opens");
+                    }
+                });
+            }
+        }
+    }
     Ok(app)
 }
 
@@ -1844,6 +2051,8 @@ pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Swe
     let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
     // Process tasks are reached directly, not through `state.pty`: host.process is registered without a terminal backend.
     let processes = mini_caps::kill_owned_processes(id);
+    // What it answers other programs with (`net.listen`) ends too; the port is free a moment later.
+    mini_caps::stop_owned_listeners(id);
     let still_running = if terminals + processes > 0 {
         settle_terminals(
             || owned_terminals_alive(id) + mini_caps::running_owned_processes(id),
@@ -1885,6 +2094,31 @@ pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Swe
         None,
     );
     Ok(json!({ "id": id, "stillRunning": still_running, "stopped": { "workerCalls": worker_calls, "terminals": terminals, "processes": processes, "uiInvocations": ui_invocations, "tokens": tokens } }))
+}
+
+/// The person took an access of an app back (its grant is gone from the store): what that access is keeping running ends too, as it does
+/// when the app is turned off. Terminals are hung up (and killed a moment later if they ignore it), programs and what the app answers
+/// others with are stopped. Helper programs (`host.service`) and folder watches follow the same change elsewhere (service.rs,
+/// schedule/watching.rs). Nothing ends while another install of the app still has the access: work belongs to the app, not to one
+/// install. Returns how many terminals or programs were running. It does not wait for them, so it can be called anywhere.
+pub(crate) fn access_taken(state: &HostState, id: &str, capability: &str) -> MiniResult<usize> {
+    // Even when the app keeps it: whoever is waiting looks again for itself.
+    state.taken.send_modify(|n| *n = n.wrapping_add(1));
+    let still = state.store.apps_by_id(id)?.iter().any(|app| app.enabled && crate::dispatch::grant_constraints(state, app, capability).is_ok());
+    if still {
+        return Ok(0);
+    }
+    Ok(end_work_of(state, id, capability))
+}
+
+/// End what `capability` keeps running for an app. How many terminals, programs or listeners that was.
+pub(crate) fn end_work_of(state: &HostState, id: &str, capability: &str) -> usize {
+    match capability {
+        "host.pty" => state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0),
+        "host.process" => mini_caps::kill_owned_processes(id),
+        mini_caps::listen::CAPABILITY => mini_caps::stop_owned_listeners(id),
+        _ => 0,
+    }
 }
 
 /// One lock per app id: uninstall, upgrade, rollback and disable of one app run one after the other, so two
@@ -1958,7 +2192,11 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
     let scope = Scope { kind: ScopeKind::User, id: None };
     // Linking over an app that is already there (`mini app dev` after each build) is told apart from a first link: the shell
     // reloads the open views of a relinked app, and has nothing to reload for one that was just added.
-    let relinked = state.store.app_get(&manifest.id, &scope)?.is_some();
+    let installs = state.store.apps_by_id(&manifest.id)?;
+    if installs.iter().any(|app| app.source != DEV_SOURCE || app.required || app.scope != scope || app.dir.starts_with(state.packages_dir())) {
+        return Err(MiniError::forbidden("This app is installed. Use mini app dev --patch with the original package or choose a new app id."));
+    }
+    let relinked = !installs.is_empty();
     state.store.grants_delete_for_app(&manifest.id, Some(&scope))?;
     for c in &manifest.capabilities {
         if AUTO_GRANTED.contains(&c.id.as_str()) {
@@ -1993,7 +2231,7 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
     let app = InstalledApp {
         id: manifest.id.clone(),
         version: manifest.version.clone(),
-        manifest,
+        manifest: manifest.into(),
         scope,
         enabled: true,
         required: false,
@@ -2049,24 +2287,17 @@ pub fn put_app_settings(state: &HostState, app: &InstalledApp, patch: &Value) ->
             .iter()
             .find(|d| &d.key == k)
             .ok_or_else(|| bad(format!("Unknown setting {k}.")))?;
-        let ok = v.is_null()
-            || match def.kind.as_str() {
-                "string" | "secret" => v.is_string(),
-                "number" => v.is_number(),
-                "boolean" => v.is_boolean(),
-                "enum" => v.as_str().map(|s| def.options.iter().any(|o| o == s)).unwrap_or(false),
-                _ => true,
-            };
-        if !ok {
-            return Err(bad(format!("{} has the wrong type (expected {}).", def.title, def.kind)));
-        }
         if v.is_null() {
             stored.as_object_mut().map(|m| m.remove(k));
         } else {
+            def.check_value(v)?;
             stored[k] = v.clone();
         }
     }
+    let before_rev = state.store.kv_app_settings_revision();
     state.store.kv_set("core:app-settings", &app.id, &stored)?;
+    let after_rev = state.store.kv_app_settings_revision();
+    state.update_cached_app_settings(&app.id, std::sync::Arc::new(stored), before_rev, after_rev);
     crate::stain_origins::settings_changed(state, &app.id);
     let current = app_settings(state, app)?;
     state.emit(Event::new("app.settings", json!({ "appId": app.id, "settings": current })).for_app(&app.id));
@@ -2097,17 +2328,17 @@ pub(crate) struct LocalParsed {
 pub(crate) fn parse_local_catalog() -> Vec<LocalParsed> {
     #[cfg(feature = "bundled-catalog-from-disk")]
     {
-        let mut rows = parse_catalog_rows(crate::bundled::bundled().local_catalog);
+        let mut rows = parse_catalog_rows(&crate::bundled::bundled().local_catalog());
         for row in &mut rows {
-            if let Ok(bytes) = local_package_slice(&row.listing.package_id) {
-                row.listing.sha256 = Some(sha256_hex(bytes));
+            if let Ok(bytes) = local_package_bytes(&row.listing.package_id) {
+                row.listing.sha256 = Some(sha256_hex(&bytes));
             }
         }
         rows
     }
     #[cfg(not(feature = "bundled-catalog-from-disk"))]
     {
-        parse_catalog_rows(crate::bundled::bundled().local_catalog)
+        parse_catalog_rows(&crate::bundled::bundled().local_catalog())
     }
 }
 
@@ -2117,7 +2348,7 @@ fn parse_catalog_rows(catalog: &[u8]) -> Vec<LocalParsed> {
     if catalog.is_empty() {
         return Vec::new();
     }
-    let Ok(items) = serde_json::from_slice::<Vec<Value>>(catalog) else {
+    let Ok(items) = serde_json::from_slice::<Vec<Value>>(&catalog) else {
         tracing::warn!("embedded local catalog is not valid; local catalog is empty");
         return Vec::new();
     };
@@ -2173,8 +2404,8 @@ mod catalog_row_tests {
 
     #[test]
     fn every_bundled_row_parses() {
-        let catalog = crate::bundled::bundled().local_catalog;
-        let rows = serde_json::from_slice::<Vec<Value>>(catalog).map(|r| r.len()).unwrap_or(0);
+        let catalog = crate::bundled::bundled().local_catalog();
+        let rows = serde_json::from_slice::<Vec<Value>>(&catalog).map(|r| r.len()).unwrap_or(0);
         assert_eq!(parse_local_catalog().len(), rows, "a bundled catalogue row does not parse");
     }
 }
@@ -2185,18 +2416,13 @@ pub fn local_catalog() -> Vec<LocalListing> {
     CACHED.get_or_init(|| parse_local_catalog().into_iter().map(|p| p.listing).collect()).clone()
 }
 
-pub fn local_package_slice(package_id: &str) -> MiniResult<&'static [u8]> {
+/// A bundled package's bytes, exactly as it was packed.
+pub fn local_package_bytes(package_id: &str) -> MiniResult<Vec<u8>> {
     if !package_id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-') {
         return Err(bad("Invalid package id."));
     }
-    let f = local_packages()
-        .get_file(format!("{package_id}.minipkg"))
-        .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))?;
-    Ok(f.contents())
-}
-
-pub fn local_package_bytes(package_id: &str) -> MiniResult<Vec<u8>> {
-    Ok(local_package_slice(package_id)?.to_vec())
+    (crate::bundled::bundled().local_package)(package_id)
+        .ok_or_else(|| MiniError::not_found(format!("{package_id} is not in the local catalog.")))
 }
 
 /// One file under `listing/` of a package in the bundled catalogue (a screenshot), for the Library's cards and pages.
@@ -2211,7 +2437,7 @@ pub fn local_listing_file(package_id: &str, file: &str) -> Option<Vec<u8>> {
         }
     }
     let res = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let mut f = zip.by_name(&format!("listing/{file}")).ok()?;
         if f.size() > crate::listing::MAX_SCREENSHOT_BYTES {
@@ -2273,7 +2499,7 @@ pub fn local_icon_layer(package_id: &str, n: usize) -> Option<String> {
         }
     }
     let svg = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let name = {
             let m = zip.by_name("manifest.json").ok()?;
@@ -2305,7 +2531,7 @@ pub fn local_icon(package_id: &str) -> Option<String> {
         }
     }
     let svg = (|| {
-        let bytes = local_package_slice(package_id).ok()?;
+        let bytes = local_package_bytes(package_id).ok()?;
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let name = {
             let m = zip.by_name("manifest.json").ok()?;
@@ -2466,14 +2692,22 @@ mod express_install_tests {
     }
 
     #[tokio::test]
-    async fn totp_use_by_an_app_creates_a_credential_request() {
+    async fn totp_use_by_an_app_creates_a_credential_request_once_it_may_ask() {
         let dir = tempfile::tempdir().unwrap();
         let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap();
         let state = &host.state;
         let scope = Scope { kind: ScopeKind::User, id: None };
         let InstallOutcome::Installed(mut app) = begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), scope, "local", false, true).unwrap() else { panic!("install") };
-        app.manifest.capabilities.push(serde_json::from_value(json!({"id": "vault", "reason": "Verification codes"})).unwrap());
+        Arc::make_mut(&mut app.manifest).capabilities.push(serde_json::from_value(json!({"id": "vault", "reason": "Verification codes"})).unwrap());
         state.store.app_upsert(&app).unwrap();
+        // Declared but never accepted: refused, with nothing for the person to answer.
+        let refused = crate::caps::call(state, Actor::App { app_id: app.id.clone() }, app.id.clone(), None, "vault", "totpCode", json!({})).await;
+        assert!(matches!(refused, Err(e) if e.code == ErrorCode::CapabilityNotGranted));
+        assert!(state.store.request_list(None, 10).unwrap().is_empty());
+        state.store.grant_insert(&Grant {
+            id: "grant_vault".into(), app_id: app.id.clone(), capability: "vault".into(), constraints: json!({}),
+            scope: Scope { kind: ScopeKind::User, id: None }, decision: RuleDecision::Allow, granted_by: "user".into(), created_at: 1, expires_at: None,
+        }).unwrap();
         let mut events = state.events.subscribe();
         let state = state.clone();
         let app_id = app.id.clone();
@@ -2498,12 +2732,12 @@ mod express_install_tests {
         let state = &host.state;
         let scope = Scope { kind: ScopeKind::User, id: None };
         let InstallOutcome::Installed(mut app) = begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), scope.clone(), "local", false, true).unwrap() else { panic!("install") };
-        app.manifest.capabilities.push(serde_json::from_value(json!({"id": "vault", "reason": "A glance"})).unwrap());
+        Arc::make_mut(&mut app.manifest).capabilities.push(serde_json::from_value(json!({"id": "vault", "reason": "A glance"})).unwrap());
         state.store.app_upsert(&app).unwrap();
         let call = |state: std::sync::Arc<crate::state::HostState>| { let app_id = app.id.clone(); async move {
             crate::caps::call(&state, Actor::App { app_id: app_id.clone() }, app_id, None, "vault", "status", json!({})).await
         } };
-        // Declared but not granted: refused, as every vault op but the per-use ones is.
+        // Declared but not granted: refused, as every vault op is.
         assert!(matches!(call(state.clone()).await, Err(e) if e.code == ErrorCode::CapabilityNotGranted));
         state.store.grant_insert(&Grant {
             id: "grant_vault".into(), app_id: app.id.clone(), capability: "vault".into(), constraints: json!({}),
@@ -2568,7 +2802,7 @@ mod express_install_tests {
         };
         std::fs::write(app.dir.join(".sha256"), "0".repeat(64)).unwrap();
         app.sha256 = "0".repeat(64);
-        app.manifest.data_version += 1;
+        Arc::make_mut(&mut app.manifest).data_version += 1;
         state.store.app_upsert(&app).unwrap();
         migrate::set_recorded(state, &app.id, app.manifest.data_version).unwrap();
 
@@ -2819,7 +3053,7 @@ mod express_install_tests {
                 migrate::check_open(state, &other).unwrap();
                 // A final workspace edit lands between the next preflight and the write hold.
                 let mut candidate = app.clone();
-                candidate.manifest.data_version = to;
+                Arc::make_mut(&mut candidate.manifest).data_version = to;
                 migrate::check_before(state, Some(&app), &candidate.manifest).unwrap();
                 state.store.kv_set(&workspace, "late", &json!("keep this")).unwrap();
                 let hold = migrate::Hold::new(state, &app.id);

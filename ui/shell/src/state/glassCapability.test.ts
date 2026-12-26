@@ -19,7 +19,7 @@ describe("what Glass is on this machine", () => {
     expect(on({ platform: "windows", windows: 11 }).label).toContain("Mica");
   });
   it("is a tinted solid on Linux and in a browser", () => {
-    expect(on({ platform: "linux" })).toEqual({ material: "tinted", label: "Linux gets a tinted solid.", reason: null });
+    expect(on({ platform: "linux" })).toEqual({ material: "tinted", label: "On Linux, Mini draws a tinted solid instead of glass.", reason: null });
     expect(on({ platform: "browser" }).material).toBe("tinted");
   });
   it("turns into a tinted solid that says why under Reduce transparency and battery saver", () => {

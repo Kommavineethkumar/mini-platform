@@ -8,11 +8,11 @@ import { snapshot } from "./fixtures";
 function ctx(over: Record<string, (args: any) => unknown> = {}) {
   const calls: { capability: string; op: string; args: any }[] = [];
   const c = {
-    actor: { kind: "app", appId: "dev.mini.sysmon" }, context: {}, settings: {}, log: () => {},
+    actor: { kind: "app", appId: "dev.mini.sysmon" }, context: {}, settings: {}, app: { version: "9.8.7" }, log: () => {},
     async invoke() { throw new Error("unused"); },
     async cap(capability: string, op: string, args: any) {
       calls.push({ capability, op, args });
-      if (over[op]) return over[op]!(args);
+      if (over[op]) return over[op](args);
       if (op === "snapshot") return snapshot();
       if (op === "history") return { intervalMs: 2000, capacity: 150, samples: [{ t: 1, cpu: 1, rssBytes: 1, g: {} }, { t: 2, cpu: 2, rssBytes: 1, g: {} }] };
       return {};
@@ -37,8 +37,8 @@ describe("worker actions", () => {
   it("report waits for a fresh reading and holds no personal data", async () => {
     const { c, calls } = ctx();
     const r = await run("sysmon.report.v1", c);
-    expect(calls[0]!.args).toEqual({ wait: true });
-    expect(r.report).toContain(`System Monitor ${manifest.version}`);
+    expect(calls[0].args).toEqual({ wait: true });
+    expect(r.report).toContain("System Monitor 9.8.7");
     expect(r.report).not.toMatch(/https?:|@|\/Users\//);
   });
   it("opens and clears only the caches category", async () => {

@@ -15,6 +15,8 @@ type VirtualAsks = { slots: ReadonlyMap<string, number>; width: number };
 const NONE: Edges = { left: null, right: null };
 
 const chipEls = (strip: HTMLElement): HTMLElement[] => [...strip.querySelectorAll<HTMLElement>("[data-tab-id]")];
+/** The whole chip's place: its tab and the buttons beside it. */
+const chipBox = (tab: HTMLElement) => (tab.closest(".br-chip") ?? tab).getBoundingClientRect();
 
 function measure(strip: HTMLElement | null, lines: Readonly<Record<string, string>>, virtual?: VirtualAsks): Edges {
   if (!strip || Object.keys(lines).length === 0) return NONE;
@@ -24,7 +26,7 @@ function measure(strip: HTMLElement | null, lines: Readonly<Record<string, strin
   for (const el of chipEls(strip)) {
     const id = el.dataset.tabId;
     if (!id || !Object.hasOwn(lines, id)) continue;
-    const r = el.getBoundingClientRect();
+    const r = chipBox(el);
     chips.push({ id, left: r.left, right: r.right });
     measured?.add(id);
   }
@@ -81,7 +83,7 @@ export function revealChip(strip: HTMLElement, id: string): boolean {
   const el = chipEls(strip).find((c) => c.dataset.tabId === id);
   if (!el) return false;
   const v = strip.getBoundingClientRect();
-  const r = el.getBoundingClientRect();
+  const r = chipBox(el);
   const dx = revealDelta({ left: v.left, right: v.right }, { left: r.left, right: r.right }, EDGE_PAD);
   if (dx !== 0) {
     if (typeof strip.scrollBy === "function") strip.scrollBy({ left: dx, behavior: reducedMotion() ? "auto" : "smooth" });

@@ -74,7 +74,7 @@ const where = (w: Pick<BotMemWall, "roomName">) => (w.roomName ? `another room (
 export function botMemCustomsNote(walled: readonly BotMemWall[], room: string | undefined): string {
   if (!walled.length) return "";
   const lines = walled.map((w) => `${w.count === 1 ? "1 key" : `${w.count} keys`} of this bot's memory ${w.count === 1 ? "was" : "were"} written in ${where(w)} and ${w.count === 1 ? "stays" : "stay"} there.`);
-  const ask = isHallway(room) ? "The hallway reads only what belongs to no room; if the task needs them, suggest the person ask in that room." : "If the task needs them, suggest the person ask in that room.";
+  const ask = isHallway(room) ? "A run outside their rooms reads only what belongs to no room; if the task needs them, suggest the person ask in that room." : "If the task needs them, suggest the person ask in that room.";
   return `Customs: ${lines.join(" ")} ${ask}`;
 }
 

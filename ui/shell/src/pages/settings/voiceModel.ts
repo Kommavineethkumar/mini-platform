@@ -50,8 +50,11 @@ export function readVoicePrefs(raw: Record<string, unknown> | null | undefined):
 export const mergeVoiceSettings = (cur: Record<string, unknown> | null | undefined, patch: Partial<VoicePrefs>): Record<string, unknown> => ({ ...(cur ?? {}), ...patch });
 
 /** Engine choices: automatic, the browser's recognition, then each model provider (the app picks a speech model from it). */
-export function engineOptions(providers: readonly { id: string }[], current: string): { value: string; label: string }[] {
-  const out = [{ value: "", label: "Automatic" }, { value: "browser", label: "Browser speech recognition" }, ...providers.map((p) => ({ value: p.id, label: p.id }))];
-  if (current && !out.some((o) => o.value === current)) out.push({ value: current, label: `${current} (not found)` });
+export function engineOptions(providers: readonly { id: string }[] | null | undefined, current: string): { value: string; label: string }[] {
+  const out = [{ value: "", label: "Automatic" }, { value: "browser", label: "Browser speech recognition" }, ...(providers ?? []).map((p) => ({ value: p.id, label: p.id }))];
+  if (current && !out.some((o) => o.value === current)) {
+    const status = providers === undefined ? "checking…" : providers === null ? "couldn’t check" : "not listed";
+    out.push({ value: current, label: `${current} (${status})` });
+  }
   return out;
 }

@@ -3,14 +3,15 @@
 // (answered in the shell's review, as from the card in the thread), what came of it for a moment after, dictation where
 // the device offers speech recognition, Research and Ensemble as removable chips, and where the run works under the box.
 // The pure part is shades.ts. Nothing here lets the agent do more: a request is reviewed exactly as before.
-import { Button, Chip, Icon } from "@mini/kit";
+import { Button, Chip, Icon, shortcutTitle } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { RiskPill } from "./AskCard";
 import { answerQuestion, inShell, reviewRequest } from "./askBridge";
 import { openRequests } from "./common";
+import { glide } from "./motion";
 import type { Controller, UiState } from "./controller";
 import { crewColor, crewOn } from "../core/crew";
-import { afterword, crewLine, dictationError, elapsed, endLine, latestRunId, nowLine, recognitionCtor, shadesOn, stepById, withDictation, type CrewLine, type Recognition, type RecognitionCtor } from "./shadesModel";
+import { DICTATE_CHORD, afterword, crewLine, dictationEndNote, dictationError, elapsed, endLine, joinDictation, latestRunId, nowLine, recognitionCtor, shadesOn, stepById, tidyDictation, type CrewLine, type Recognition, type RecognitionCtor } from "./shadesModel";
 
 /** The lab's switch, followed live (a fake controller in a test, or an older SDK, reads as off). */
 export function useShades(c: Controller): boolean {
@@ -28,7 +29,7 @@ export function useShades(c: Controller): boolean {
 function showInThread(sel: string): void {
   const all = document.querySelectorAll<HTMLElement>(`.ag-thread ${sel}`);
   const el = all[all.length - 1];
-  el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  el?.scrollIntoView?.({ block: "center", behavior: glide() });
   el?.focus?.();
 }
 
@@ -36,13 +37,9 @@ function showInThread(sel: string): void {
 export const AFTERWORD_MS = 6000;
 
 /** The live line over the box: what the run is doing and for how long, or what it waits on from you. */
-/** `quiet`: Porthole is on and its card says what the run is doing, so the plain working line is left to it; a request
+/** `quiet`: the live preview in the chat (Labs: Porthole) says what the run is doing, so the plain working line is left to it; a request
  *  waiting for you and what came of it still dock here. */
 export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; quiet?: boolean }) {
-  return <NowStripVisit key={s.conv?.id ?? ""} c={c} s={s} quiet={quiet} />;
-}
-
-function NowStripVisit({ c, s, quiet }: { c: Controller; s: UiState; quiet: boolean }) {
   const runId = s.session.running ? s.session.runId : undefined;
   const run = runId ? s.runs[runId] : undefined;
   const line = nowLine(run);
@@ -60,7 +57,7 @@ function NowStripVisit({ c, s, quiet }: { c: Controller; s: UiState; quiet: bool
   // What came of a request or question the line showed: read from its step once it no longer waits, and said for a
   // moment (before the working line: it is the newer news).
   const shown = useRef<{ runId: string; stepId: string; ask: boolean } | undefined>(undefined);
-  const [after, setAfter] = useState<{ runId: string; text: string } | undefined>(undefined);
+  const [after, setAfter] = useState<string | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const waiting = line && (line.kind === "request" || line.kind === "ask") ? line : undefined;
@@ -74,24 +71,18 @@ function NowStripVisit({ c, s, quiet }: { c: Controller; s: UiState; quiet: bool
       setAfter(undefined);
       return;
     }
-    if (runId && prev?.runId !== runId) {
-      shown.current = undefined;
-      clearTimeout(timer.current);
-      setAfter(undefined);
-      return;
-    }
     if (!prev) return;
     shown.current = undefined;
     const said = afterword(stepById(s.runs[prev.runId], prev.stepId), prev.ask);
     if (!said) return;
-    setAfter({ runId: prev.runId, text: said });
+    setAfter(said);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setAfter(undefined), AFTERWORD_MS);
   }, [waitingId, runId]);
   if (line?.kind === "request") {
     return (
       <section class="ag-shade-now wait" role="status" aria-label={`Waiting for you: ${line.text}`}>
-        <Icon name="hand" size={13} color="var(--warn-ink)" />
+        <Icon name="hand" size={14} color="var(--warn-ink)" />
         <span class="ag-shade-k">Waiting for you</span>
         <span class="ag-shade-t" title={line.text}>{line.text}</span>
         <RiskPill risk={line.risk} />
@@ -106,12 +97,11 @@ function NowStripVisit({ c, s, quiet }: { c: Controller; s: UiState; quiet: bool
     const step = stepById(run, line.stepId);
     return <AskLine key={JSON.stringify([run?.id, line.stepId, step?.request])} c={c} line={line} step={step} now={now} />;
   }
-  const caption = after && (!runId || after.runId === runId) ? after.text : undefined;
-  if (caption) {
+  if (after) {
     return (
       <div class="ag-shade-now done" role="status">
-        <Icon name={caption.startsWith("Denied") || caption.startsWith("Not answered") || caption.startsWith("Skipped") ? "x" : "check"} size={13} color="var(--muted)" />
-        <span class="ag-shade-t" title={caption}>{caption}</span>
+        <Icon name={after.startsWith("Not allowed") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={14} color="var(--muted)" />
+        <span class="ag-shade-t" title={after}>{after}</span>
       </div>
     );
   }
@@ -162,7 +152,7 @@ function AskLine({ c, line, step, now }: { c: Controller; line: { text: string; 
   };
   return (
     <section class="ag-shade-now wait" role="status" aria-label={line.text}>
-      <Icon name="info" size={13} color="var(--agent-ink)" />
+      <Icon name="info" size={14} color="var(--agent-ink)" />
       <span class="ag-shade-t" title={state.error ?? state.done ?? line.text}>{state.error ?? state.done ?? line.text}</span>
       <span class="ag-shade-time" aria-hidden="true">{elapsed(now - line.since)}</span>
       <span style={{ flex: 1 }} />
@@ -199,24 +189,23 @@ function CrewStrip({ crew }: { crew: CrewLine }) {
  */
 function EndStrip({ c, s, watched }: { c: Controller; s: UiState; watched: { current: string | undefined } }) {
   const runId = latestRunId(s.conv?.items);
-  // A session can start before its run is known; don't announce the previous turn as this run's outcome.
-  const run = runId && (!s.session.running || s.session.runId === runId) ? s.runs[runId] : undefined;
-  const end = endLine(run);
+  const run = runId ? s.runs[runId] : undefined;
+  const end = endLine(run, s.foreignStop);
   const [fresh, setFresh] = useState<string | undefined>(undefined);
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!end || end.kind === "failed" || watched.current !== end.runId) return;
+    if (!end || end.kind === "failed" || end.kind === "stopped" || watched.current !== end.runId) return;
     watched.current = undefined;
     setFresh(end.runId);
     const t = setTimeout(() => setFresh(undefined), AFTERWORD_MS);
     return () => clearTimeout(t);
   }, [end?.runId, end?.kind]);
   if (!end || dismissed === end.runId) return null;
-  if (end.kind === "failed") {
+  if (end.kind === "failed" || end.kind === "stopped") {
     return (
       <section class="ag-shade-now ended" role="status" aria-label={end.text}>
-        <Icon name="warn" size={13} color="var(--warn-ink)" />
+        <Icon name={end.kind === "stopped" ? "stop" : "warn"} size={14} color={end.kind === "stopped" ? "var(--muted)" : "var(--warn-ink)"} />
         <span class="ag-shade-t" title={end.text}>{end.text}</span>
         <span style={{ flex: 1 }} />
         {end.retry && (
@@ -231,7 +220,7 @@ function EndStrip({ c, s, watched }: { c: Controller; s: UiState; watched: { cur
   if (fresh !== end.runId) return null;
   return (
     <div class={`ag-shade-now done${end.kind === "limit" ? " limit" : ""}`} role="status">
-      <Icon name={end.kind === "limit" ? "info" : "check"} size={13} color="var(--muted)" />
+      <Icon name={end.kind === "limit" ? "info" : "check"} size={14} color="var(--muted)" />
       <span class="ag-shade-t" title={end.text}>{end.text}</span>
     </div>
   );
@@ -268,23 +257,41 @@ export interface Dictation {
   listening: boolean;
   seconds: number;
   error?: string;
+  /** Words said once listening stopped by itself (the person did not stop it), until they start again. */
+  note?: string;
+  /** Whether any words have been heard since it started: until then the line asks for some. */
+  heard: boolean;
   start(): void;
   stop(): void;
   /** Stop and drop anything still to come (the message was sent: late words must not refill the box). */
   abort(): void;
+  /**
+   * The box's text changed by something other than dictation (typing, a pick, a paste): later words go after it, and the
+   * phrase still being recognised, already on screen, is not added a second time. Ignores the text dictation itself wrote.
+   */
+  edited(value: string): void;
+  /** Shows what was heard while `onText` held it back (it answered `false`), once the box can take it. */
+  release(): void;
 }
 
 /**
  * Dictation into the box with the device's speech recognition. `base` is the box's text when it starts; every word
  * heard so far is shown after it through `onText`, and stop keeps them. Where the device has no speech recognition,
- * `supported` is false and nothing is offered.
+ * `supported` is false and nothing is offered. `onText` answers `false` to hold a result back (the box is mid-composition
+ * of an input method); `release` shows it later.
  */
-export function useDictation(onText: (text: string) => void, ctor: RecognitionCtor | null = recognitionCtor(), target?: object): Dictation & { begin(base: string): void } {
+export function useDictation(onText: (text: string) => unknown, ctor: RecognitionCtor | null = recognitionCtor(), target?: object): Dictation & { begin(base: string): void } {
   const [listening, setListening] = useState(false);
   const [started, setStarted] = useState(0);
   const [now, setNow] = useState(0);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [note, setNote] = useState<string | undefined>(undefined);
+  const [heard, setHeard] = useState(false);
+  /** Set when the person ends this session (Stop, Escape, the chord): then the device's end is no news. */
+  const byPerson = useRef(false);
   const rec = useRef<Recognition | null>(null);
+  /** The running session's way to take a person's edit and to show a held result; nothing when not listening. */
+  const session = useRef<{ edited(value: string): void; release(): void } | null>(null);
   const live = useRef(onText);
   live.current = onText;
   useEffect(() => {
@@ -297,11 +304,13 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
   const drop = () => {
     const r = rec.current;
     rec.current = null;
+    session.current = null;
     try { r?.abort(); } catch { /* not started */ }
   };
   useLayoutEffect(() => {
     setListening(false);
     setError(undefined);
+    setNote(undefined);
     return drop;
   }, [target, !!ctor]);
   const begin = (base: string) => {
@@ -313,16 +322,49 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
     r.interimResults = true;
     r.maxAlternatives = 1;
     let finals = "";
+    let interim = "";
     let code = "";
+    /** The text dictation last put in the box, and the part of it that is still a guess, so an edit can tell them apart. */
+    let shown = base;
+    let shownInterim = "";
+    let held = false;
+    let anyWords = false;
+    const show = () => {
+      // Only the display is tidied: `finals` and `interim` stay as heard, so marks never compound between updates.
+      const full = tidyDictation(finals + interim, base, r.lang);
+      const settled = tidyDictation(finals, base, r.lang);
+      const text = joinDictation(base, full);
+      if (live.current(text) === false) { held = true; return; }
+      held = false;
+      shown = text;
+      // The part of the box that is still a guess, as the box now spells it (empty when tidying changed the words before it).
+      shownInterim = full.startsWith(settled) ? full.slice(settled.length).trim() : "";
+    };
     r.onresult = (e) => {
       if (rec.current !== r) return;
-      let interim = "";
+      interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
         if (!res) continue;
         if (res.isFinal) finals += `${res[0].transcript} `; else interim += res[0].transcript;
       }
-      live.current(withDictation(base, finals + interim));
+      if (!anyWords && (finals + interim).trim()) { anyWords = true; setHeard(true); }
+      show();
+    };
+    session.current = {
+      edited: (value) => {
+        if (rec.current !== r || value === shown) return;
+        // What is in the box now is the new start: the words heard so far are in it, except the guess still on screen.
+        const at = shownInterim ? value.lastIndexOf(shownInterim) : -1;
+        const head = at >= 0 ? value.slice(0, at) : value;
+        const tail = at >= 0 ? value.slice(at + shownInterim.length) : "";
+        base = head + (/\s$/.test(head) ? tail.replace(/^\s+/, "") : tail);
+        finals = "";
+        shown = value;
+        shownInterim = "";
+        if (held) show();
+      },
+      release: () => { if (rec.current === r && held) show(); },
     };
     r.onerror = (e) => { if (e.error !== "aborted") code = e.error; };
     r.onend = () => {
@@ -330,40 +372,53 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
       rec.current = null;
       setListening(false);
       if (code && code !== "no-speech") setError(dictationError(code));
+      else setNote(dictationEndNote(anyWords, byPerson.current));
     };
     rec.current = r;
+    byPerson.current = false;
     setError(undefined);
+    setNote(undefined);
+    setHeard(false);
     setStarted(Date.now());
     setNow(Date.now());
     setListening(true);
     try { r.start(); } catch { rec.current = null; setListening(false); setError(dictationError("")); }
   };
-  const stop = () => { try { rec.current?.stop(); } catch { /* not started */ } };
-  const abort = () => { drop(); setListening(false); };
-  return { supported: !!ctor, listening, seconds: listening ? Math.max(0, Math.floor((now - started) / 1000)) : 0, error, begin, start: () => begin(""), stop, abort };
+  const stop = () => { byPerson.current = true; try { rec.current?.stop(); } catch { /* not started */ } };
+  const abort = () => { drop(); setListening(false); setNote(undefined); };
+  const edited = (value: string) => session.current?.edited(value);
+  const release = () => session.current?.release();
+  return { supported: !!ctor, listening, seconds: listening ? Math.max(0, Math.floor((now - started) / 1000)) : 0, error, note, heard, begin, start: () => begin(""), stop, abort, edited, release };
 }
 
-/** The microphone in the box's toolbar, and while it listens a moving line with the time in place of the toolbar's pickers. */
-export function DictateButton({ d, onStart }: { d: Dictation; onStart: () => void }) {
+/** The microphone in the box's toolbar (`onEscape` is where the focus goes when Escape stops it), and while it listens a moving line with the time in place of the toolbar's pickers. */
+export function DictateButton({ d, onStart, onEscape }: { d: Dictation; onStart: () => void; onEscape?: () => void }) {
   if (!d.supported) return null;
   return d.listening ? (
-    <button type="button" class="pick ag-shade-mic on" aria-pressed="true" aria-label="Stop dictation" title="Stop dictation" onClick={() => d.stop()}>
-      <Icon name="mic" size={13} />
+    <button type="button" class="pick ag-shade-mic on" aria-pressed="true" aria-label="Stop dictation" title={shortcutTitle("Stop dictation", DICTATE_CHORD)} onClick={() => d.stop()}
+      // A tap on the microphone leaves the focus here, not in the box: Escape stops listening from here too, and the words stay.
+      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); d.stop(); onEscape?.(); } }}>
+      <Icon name="mic" size={14} />
     </button>
   ) : (
-    <button type="button" class="pick ag-shade-mic" aria-pressed="false" aria-label="Dictate" title="Dictate: speak, and your words go into the box" onClick={onStart}>
-      <Icon name="mic" size={13} />
+    <button type="button" class="pick ag-shade-mic" aria-pressed="false" aria-label="Dictate" title={shortcutTitle("Dictate: speak, and your words go into the box", DICTATE_CHORD)} onClick={onStart}>
+      <Icon name="mic" size={14} />
     </button>
   );
 }
 
-/** What the toolbar shows while dictation listens. */
+/** How long without a word before the line says nothing has been heard yet. */
+export const SILENT_MS = 8_000;
+
+/** What the toolbar shows while dictation listens: the time, and until words arrive a line asking for some. */
 export function Listening({ d }: { d: Dictation }) {
   const m = Math.floor(d.seconds / 60);
   const sec = String(d.seconds % 60).padStart(2, "0");
+  const say = d.heard ? undefined : d.seconds * 1000 >= SILENT_MS ? "Nothing heard yet" : "Say something";
   return (
     <span class="ag-shade-listen" role="status" aria-label={`Listening, ${m}:${sec}`}>
-      <span class="ag-shade-wave" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i style={{ animationDelay: `${(i % 6) * 90}ms` }} />)}</span>
+      <span class={d.heard ? "ag-shade-wave" : "ag-shade-wave ag-shade-quiet"} aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i style={{ animationDelay: `${(i % 6) * 90}ms` }} />)}</span>
+      {say && <span class="ag-shade-say">{say}</span>}
       <span class="ag-shade-time">{m}:{sec}</span>
     </span>
   );

@@ -83,12 +83,12 @@ describe("Welcome and the opening steps", () => {
     expect(need('[data-path="me"]').classList.contains("lead")).toBe(true);
     expect(need('[data-path="me"]').textContent).toContain("Recommended");
     expect(document.querySelector('[data-path="me"] [data-onb-quick]')).toBe(button("Quick start"));
-    expect(document.querySelector('[data-path="me"] [data-onb-guided]')).toBe(button(/^Get started/));
+    expect(document.querySelector('[data-path="me"] [data-onb-guided]')).toBe(button(/^Choose each step/));
     expect(document.querySelector('input[name="workspace-name"]')).toBeNull();
     auditAria();
   });
 
-  it("moves between the cards with the arrow keys, and Enter or a click opens the chosen one in place", async () => {
+  it("moves between the cards with the arrow keys, and the chosen one is open in place, so Tab reaches its button", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     const radio = (v: string) => need<HTMLButtonElement>(`[data-path="${v}"] [role="radio"]`);
@@ -98,12 +98,11 @@ describe("Welcome and the opening steps", () => {
     expect(radio("me").getAttribute("aria-checked")).toBe("false");
     expect([radio("me"), radio("org"), radio("portal")].map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
     expect(document.activeElement).toBe(radio("org"));
-    // Moving does not open: For me's buttons are gone, and Join has none yet.
+    // For me's buttons are gone and Join has its own: a choice with nothing to press after it is a dead end for the keyboard.
     expect(button("Quick start")).toBeUndefined();
-    expect(document.querySelector("[data-onb-path-open]")).toBeNull();
-    await key(radio("org"), "Enter");
+    expect(document.querySelector('[data-path="org"] [data-onb-continue="org"]')).not.toBeNull();
     expect(document.querySelector("[data-onb-path-open]")?.getAttribute("data-onb-path-open")).toBe("org");
-    expect(need('[data-path="org"]').textContent).toContain("You see what your organisation manages");
+    expect(need('[data-path="org"]').textContent).toContain("You see who invited you");
     expect(radio("org").getAttribute("aria-describedby")).toBe("onb-path-org");
     expect(text()).toContain("Welcome to Mini");
     await key(radio("org"), "End");
@@ -112,13 +111,11 @@ describe("Welcome and the opening steps", () => {
     expect(document.querySelector("[data-onb-path-open]")?.getAttribute("data-onb-path-open")).toBe("portal");
     await key(radio("portal"), "Home");
     expect(radio("me").getAttribute("aria-checked")).toBe("true");
-    expect(button("Quick start")).toBeUndefined(); // one card is open at a time: Team portal was the last one opened
-    await key(radio("me"), " ");
     expect(button("Quick start")).toBeTruthy();
     auditAria();
   });
 
-  it("Continue on Join my organisation walks that path: the name first, then the team step with Join chosen", async () => {
+  it("Continue on Join my organisation walks that path: the name first, then joining, and nobody is asked twice who it is for", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     await click(document.querySelector('[data-path="org"] [role="radio"]'));
@@ -127,8 +124,9 @@ describe("Welcome and the opening steps", () => {
     expect(document.querySelector('input[name="workspace-name"]')).not.toBeNull();
     await click(button(/^Continue/));
     await settle();
-    expect(text()).toContain("Working with a team?");
-    expect(need('[data-mode="org"] [role="radio"]').getAttribute("aria-checked")).toBe("true");
+    expect(text()).toContain("Join your organisation");
+    expect(document.querySelector("[data-mode]")).toBeNull();
+    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "org", step: "account" });
   });
 
   it("Enter on an open card runs its button: Set up a team portal continues", async () => {
@@ -147,43 +145,38 @@ describe("Welcome and the opening steps", () => {
     const m = mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     expect(document.querySelector("[data-onb-primary]")).toBe(button("Quick start"));
-    expect(button(/^Get started/)?.classList.contains("primary")).toBe(false);
-    expect(text()).toContain("Get started walks you through the workspace name, browser engine, starter apps and model");
+    expect(button(/^Choose each step/)?.classList.contains("primary")).toBe(false);
+    expect(text()).toContain("Pick the workspace name, how Mini browses, the starter apps and the model yourself");
     await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     await settle(60);
     expect(m.seed).toHaveBeenCalledWith("local:ws_1");
     expect(m.install).toHaveBeenCalled();
   });
 
-  it("Get started still opens the guided flow, and the Welcome copy names Quick start as the default", async () => {
+  it("Choose each step still opens the guided flow, and the Welcome copy names Quick start as the default", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    expect(text()).toContain("Quick start sets everything up in one step");
-    await click(button(/^Get started/));
+    expect(text()).toContain("Quick start adds the starter apps");
+    expect(text()).not.toContain("every built-in app");
+    await click(button(/^Choose each step/));
     expect(text()).not.toContain("Welcome to Mini");
     expect(document.querySelector('input[name="workspace-name"]')).not.toBeNull();
   });
 
-  it("asks about a team after the name: three choices as a radio group, moved with the arrow keys", async () => {
+  it("on your own, the name leads straight to the choices about Mini: Welcome already asked who it is for", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    await click(button(/^Get started/));
+    await click(button(/^Choose each step/));
     await click(button("Continue"));
     await settle();
-    const radios = [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')];
-    expect(radios.map((r) => r.textContent)).toEqual([expect.stringContaining("Just me for now"), expect.stringContaining("Join my organisation"), expect.stringContaining("Set up a team portal")]);
-    expect(must(radios[0]).getAttribute("aria-checked")).toBe("true");
-    expect(radios.map((r) => r.getAttribute("tabindex"))).toEqual(["0", "-1", "-1"]);
-    await act(() => { must(radios[0]).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
-    expect(must(document.querySelector('[data-mode="org"] [role="radio"]')).getAttribute("aria-checked")).toBe("true");
-    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "org", step: "team" });
-    auditAria();
+    expect(text()).not.toContain("Working with a team?");
+    expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "engine" });
   });
 
   it("shows the typed name and the picked apps to the locked sidebar before applying them", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    await click(button(/^Get started/));
+    await click(button(/^Choose each step/));
     const input = document.querySelector('input[name="workspace-name"]') as HTMLInputElement;
     await act(() => { input.value = "Studio"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(setupDraft.value).toMatchObject({ workspaceName: "Studio", apps: [] });
@@ -249,12 +242,12 @@ describe("Welcome and the opening steps", () => {
     expect(ids.sort()).toEqual(DEFAULT_APPS.map((x) => `dev.mini.${x}`).sort());
     for (const c of m.install.mock.calls) expect(c[1]).toEqual({ kind: "user", trustFirstParty: true });
     expect(document.querySelectorAll('.onb-row[data-state="installed"]')).toHaveLength(DEFAULT_APPS.length);
-    expect(text()).toContain("You're all set");
-    expect(text()).toContain("Quick start done");
+    expect(text()).toContain("You’re all set");
+    expect(text()).toContain("What do you want to do first?");
     expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "done", express: true });
     // The recovery key is offered, not required.
     expect(document.querySelector('[data-recovery="pending"]')?.textContent).toContain("Save recovery key");
-    expect(button(/Start using Mini|Open Dashboard/)?.disabled).toBe(false);
+    expect(button("Just look around")?.disabled).toBe(false);
     auditAria();
   });
 
@@ -269,10 +262,10 @@ describe("Welcome and the opening steps", () => {
     expect(m.auto).not.toHaveBeenCalled();
   });
 
-  it("seeds the customized personal workspace when continuing", async () => {
+  it("seeds the customised personal workspace when continuing", async () => {
     const m = mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    await click(button(/^Get started/));
+    await click(button(/^Choose each step/));
     await click(button("Continue"));
     await settle();
     expect(m.seed).toHaveBeenCalledWith("local:ws_1");
@@ -286,12 +279,12 @@ describe("Welcome and the opening steps", () => {
     expect(m.rename).not.toHaveBeenCalled();
   });
 
-  it("Get started walks the steps, starting with the workspace name", async () => {
+  it("Choose each step walks the steps, starting with the workspace name", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    await click(button(/^Get started/));
+    await click(button(/^Choose each step/));
     expect(text()).toContain("Name your workspace");
-    expect(text()).toContain("Step 1 of 5");
+    expect(text()).toContain("Step 1 of 4");
     expect(JSON.parse(must(localStorage.getItem(PROGRESS_KEY)))).toMatchObject({ start: "me", step: "workspace" });
   });
 });
@@ -386,7 +379,7 @@ describe("Model step: zero-config", () => {
     expect(m.auto).toHaveBeenCalledWith({ kind: "ollama" });
     expect(must(document.querySelector('[data-detect="rt:ollama"]')).textContent).toContain("Connected");
     expect(text()).not.toContain("The key is in the vault");
-    expect(text()).toMatch(/Browser, Notes, Files, Editor, Terminal, Recipes, Vault and Team Board work right away/);
+    expect(text()).toMatch(/Browser, Notes, Files, Editor, Terminal, Recipes, Vault and Board work right away/);
     auditAria();
   });
 
@@ -395,7 +388,7 @@ describe("Model step: zero-config", () => {
     await act(() => { render(h(ModelStep, ctx()), root); });
     await settle();
     expect(text()).toContain("Nothing found on this computer");
-    expect(button("Skip for now")).toBeTruthy();
+    expect(button("Do it later")).toBeTruthy();
   });
 });
 
@@ -415,10 +408,8 @@ describe("Team portal: 1-click launcher", () => {
   };
   const openPortalSetup = async () => {
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root); });
-    await click(button(/^Get started/));
-    await click(button("Continue"));
-    await settle();
-    await click(root.querySelector('[data-mode="portal"] button'));
+    await click(root.querySelector('[data-path="portal"] [role="radio"]'));
+    await click(root.querySelector('[data-onb-continue="portal"]'));
     await click(button("Continue"));
     await settle();
   };
@@ -557,7 +548,8 @@ describe("Team portal: 1-click launcher", () => {
     expect(field("Setup code (optional)").value).toBe("");
     await click(button("Back"));
     await click(button("Team server"));
-    expect(text()).toContain("--public-url https://mini.example.com");
+    expect(text()).toContain("mini portal --data ~/mini-portal --listen 127.0.0.1:7420");
+    expect(text()).not.toContain("LOCAL-CODE");
     await click(button("Enter portal address"));
     expect(field("Portal address").value).toBe("");
     await click(button("Create an account"));
@@ -573,7 +565,7 @@ describe("Team portal: 1-click launcher", () => {
     expect(text()).toContain("Use your portal’s HTTPS address");
     expect(register).not.toHaveBeenCalled();
     await click(button("Back"));
-    expect(button("Team server")?.getAttribute("aria-selected")).toBe("true");
+    expect(button("Team server")?.getAttribute("aria-checked")).toBe("true");
     expect(start).not.toHaveBeenCalled();
   });
 
@@ -604,7 +596,7 @@ describe("Relay after setup", () => {
     expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
   });
 
-  it("offers the Library on the last screen when no app is installed, beside the one primary button", async () => {
+  it("offers the Library on the last screen when no app is installed, beside Just look around", async () => {
     mockHost();
     const c = ctx();
     localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, start: "me", step: "done" }));
@@ -613,21 +605,22 @@ describe("Relay after setup", () => {
     expect(text()).toContain("No apps yet. Add some from the Library.");
     const library = button("Open Library");
     expect(library?.className).not.toContain("primary");
-    expect([...document.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Start using Mini"]);
+    expect(document.querySelectorAll("button.primary")).toHaveLength(0);
+    expect(button("Just look around")).toBeTruthy();
     await click(library);
     expect(c.navigate).toHaveBeenCalledWith("library");
     expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
     auditAria();
   });
 
-  it("leaves the Library button out once an app is installed: Open Dashboard is the next step", async () => {
+  it("leaves the Library button out once an app is installed: Just look around opens it", async () => {
     mockHost();
     const before = appsSignal.value;
     appsSignal.value = [{ id: "dev.mini.dashboard", enabled: true, manifest: { name: "Dashboard" } }] as never;
     try {
       await act(() => { render(h(Done, { ...ctx(), picked: [] }), root); });
       await settle();
-      expect(button("Open Dashboard")).toBeTruthy();
+      expect(button("Just look around")).toBeTruthy();
       expect(button("Open Library")).toBeUndefined();
     } finally { appsSignal.value = before; }
   });
@@ -673,5 +666,63 @@ describe("client: onboarding host calls", () => {
     expect(urls).toEqual(["POST /models/providers/auto-connect", "GET /portal/local", "POST /portal/local/start", "POST /portal/local/stop"]);
     expect(bodies[0]).toEqual({ kind: "ollama" });
     expect(bodies[2]).toEqual({ listen: "127.0.0.1:7420", seedDemo: true });
+  });
+});
+
+describe("Portal status before a setup choice", () => {
+  const unknown = "Couldn’t check whether a local portal is already running.";
+  const fixture = async () => {
+    const c = ctx({ start: "portal" });
+    const onConnect = vi.fn();
+    const start = vi.spyOn(api, "localPortalStart");
+    const stop = vi.spyOn(api, "localPortalStop");
+    const connect = vi.spyOn(api, "connectAccount");
+    await act(() => { render(h(PortalHelp, { ...c, onConnect }), root); });
+    return () => {
+      expect(start).not.toHaveBeenCalled();
+      expect(stop).not.toHaveBeenCalled();
+      expect(connect).not.toHaveBeenCalled();
+      expect(onConnect).not.toHaveBeenCalled();
+    };
+  };
+
+  it("announces an unanswered local read without presuming it is stopped", async () => {
+    const read = vi.spyOn(api, "localPortal")
+      .mockRejectedValueOnce(new Error("Private fixture diagnostics"))
+      .mockResolvedValue({ running: true, listenUrl: "http://127.0.0.1:7444", dataDir: "" });
+    const noActions = await fixture();
+    await vi.waitFor(() => expect(text()).not.toContain("Checking for a running portal…"));
+    const currentStatus = () => [...root.querySelectorAll('[role="status"]')].map(n => n.textContent?.trim());
+    expect(currentStatus()).toContain(unknown);
+    expect(text()).not.toContain("Private fixture diagnostics");
+    expect(needButton("Start local portal").disabled).toBe(false);
+    expect(needButton("Try with demo data").disabled).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await click(needButton("Team server"));
+    expect(text()).not.toContain(unknown);
+    expect(needButton("Enter portal address").disabled).toBe(false);
+    await click(needButton("This computer"));
+    expect(currentStatus()).toContain(unknown);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // The already-existing read retry on focus resolves the uncertainty without taking a setup action.
+    await act(() => { window.dispatchEvent(new Event("focus")); });
+    await vi.waitFor(() => expect(button("Connect to portal")).toBeTruthy());
+    expect(currentStatus()).not.toContain(unknown);
+    expect(button("Try with demo data")).toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(2);
+    noActions();
+  });
+
+  it.each([false, true])("does not imply uncertainty after the host confirms running is %s", async running => {
+    const read = vi.spyOn(api, "localPortal").mockResolvedValue({ running, dataDir: "", ...(running ? { listenUrl: "http://127.0.0.1:7444" } : {}) });
+    const noActions = await fixture();
+    await vi.waitFor(() => expect(text()).not.toContain("Checking for a running portal…"));
+    expect(text()).not.toContain(unknown);
+    expect(needButton(running ? "Connect to portal" : "Start local portal").disabled).toBe(false);
+    expect(Boolean(button("Try with demo data"))).toBe(!running);
+    expect(read).toHaveBeenCalledTimes(1);
+    noActions();
   });
 });

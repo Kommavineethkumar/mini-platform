@@ -10,24 +10,20 @@ import { useEffect, useId, useReducer, useRef } from "preact/hooks";
 import { AppIcon, Icon, longTip } from "@mini/kit";
 import { api } from "../../../api/client";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
-import { categoryIcon, openApp } from "../../../state/launcher";
+import { categoryIcon } from "../../../state/launcher";
 import { focused, itemTitle, openCore } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewAction, useSplit, WindowBand } from "../actions";
+import { AccountMenuButton, attention, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewAction, useSplit, WindowBand } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import { useNarrow } from "../narrow";
 import type { FrameDef, PaneHeadProps } from "../registry";
+import { appStatusLabel, entryHint, paneKind, SCROLL_MARGIN, RowRun, SplitButton, TabCloseButton, useScrollMore, WorkingStatusPill } from "../shared";
 import { useOptimisticCurrent } from "../useCurrent";
 import { CLOSED, isOpen, lensOf, reduceRuler, type RulerEvent } from "./lens";
-
-const AGENT = "dev.mini.agent";
-const BROWSER = "dev.mini.browser";
-/** The current row keeps this much room above and below it when the run scrolls to show it. */
-const SCROLL_MARGIN = 28;
 
 // ───────────── the lens: --m on every row, from the pointer's y ─────────────
 
@@ -61,18 +57,15 @@ function useLens(nav: { current: HTMLElement | null }) {
 
 /** A list's row: the mark and the name, which activates the entry; a tab also has a close button. */
 function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick: (e: SbEntry) => void }) {
-  const hint = e.subtitle ? `${e.title}, ${e.subtitle}` : e.title;
+  const hint = entryHint(e);
   return (
     <li class="ruler-row" data-st={rowState(e)}>
       <button type="button" class="ruler-hit" title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <i class="ruler-mark" aria-hidden="true" />
         <span class="ruler-lb"><span>{e.title}</span></span>
+        <RowRun e={e} />
       </button>
-      {e.kind === "tab" && (
-        <button type="button" class="frame-hit ruler-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => void closeEntry(e)}>
-          <Icon name="x" size={11} stroke={2} />
-        </button>
-      )}
+      <TabCloseButton entry={e} class="ruler-x" size={11} stroke={2} />
     </li>
   );
 }
@@ -82,7 +75,7 @@ function AppRow({ entry, onPick }: { entry: ChromeApp; onPick: () => void }) {
   const { app, open, current, working } = entry;
   const { props, menu } = useAppButton(app);
   const needs = attention(app.id);
-  const label = `${app.manifest.name}${working ? ", working" : needs ? ", needs attention" : ""}`;
+  const label = appStatusLabel(entry, needs, "none");
   const click = props.onClick;
   return (
     <li class="ruler-row" data-st={working ? "working" : needs ? "new" : undefined}>
@@ -138,6 +131,7 @@ function Ruler() {
   const nav = useRef<HTMLElement>(null);
   const cover = useRef<HTMLButtonElement>(null);
   const run = useRef<HTMLDivElement>(null);
+  const base = useRef<HTMLElement>(null);
   const noMark = useRef<HTMLElement>(null);
   const listsId = useId();
   const lens = useLens(nav);
@@ -157,17 +151,10 @@ function Ruler() {
   useIndicator(run, noMark, '.ruler-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
   // Rows hidden below the run's end mark it (data-more), so ruler.css fades the last row instead of cutting it silently.
-  useEffect(() => {
-    const el = run.current;
-    if (!el) return;
-    const mark = () => el.toggleAttribute("data-more", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
-    mark();
-    const ro = new ResizeObserver(mark);
-    ro.observe(el);
-    for (const c of el.children) ro.observe(c);
-    el.addEventListener("scroll", mark, { passive: true });
-    return () => { ro.disconnect(); el.removeEventListener("scroll", mark); };
-  }, [lists]);
+  useScrollMore(run, [lists], "attr", true);
+  // The apps scroll too when there are more than fit: the current one is brought into view, and a cut end fades the same way.
+  useIndicator(base, noMark, '.ruler-hit[aria-current="true"]', appId, { axis: "y", scrollMargin: SCROLL_MARGIN });
+  useScrollMore(base, [apps.length], "attr", true);
 
   // While open: a press outside closes it, and so does focus landing outside it, except in a menu its own keys opened
   // (the Layout and account menus are drawn in the overlay layer, not inside the ruler: the ruler stays open under them).
@@ -236,7 +223,7 @@ function Ruler() {
             <ListSection key={l.kind} list={l} currentKey={currentKey} add={l.kind === addTo ? add : null} onPick={pick} />
           ))}
         </div>
-        <section class="ruler-sec ruler-base" data-kind="app">
+        <section ref={base} class="ruler-sec ruler-base" data-kind="app">
           <h3 class="ruler-h"><span>Apps</span></h3>
           <ul aria-label="Apps">
             {apps.map((a) => <AppRow key={a.app.id} entry={a} onPick={() => send({ type: "pick" })} />)}
@@ -268,22 +255,6 @@ export function RulerChrome() {
 
 // ───────────── a pane head: title, the field's line, tools ─────────────
 
-/**
- * Shows "Agent is working" while the focused pane's app has a working island entry, for any app (the mock shows it only for the
- * Agent because the Agent is the only app there that publishes one, and in the shell any app can), and never inside the Agent's
- * own pane, which shows its own work.
- */
-function WorkingStatus({ item }: { item: PaneHeadProps["item"] }) {
-  const entry = frameApps.value.find((a) => a.app.id === item.appId);
-  if (!entry?.working || item.appId === AGENT) return null;
-  const label = `${entry.app.manifest.name} is working`;
-  return (
-    <button type="button" class="frame-hit ruler-status" aria-label={label} title={label} onClick={() => openApp(entry.app)}>
-      <i class="ruler-caret" aria-hidden="true" /><span>{label}</span>
-    </button>
-  );
-}
-
 /** In an open menu or on its click-catching backdrop (overlay layer): it belongs to the ruler key that opened it. */
 function inMenu(t: EventTarget | null): boolean {
   return t instanceof Element && !!t.closest(".mini-menu, .mini-menu-backdrop");
@@ -293,7 +264,7 @@ export function RulerPaneHead({ item, focusedPane, onPointerDown }: PaneHeadProp
   const app = itemTitle(item).app;
   const title = viewTitle(item);
   const split = useSplit();
-  const kind = item.appId === BROWSER ? "browser" : item.appId === AGENT ? "agent" : "app";
+  const kind = paneKind(item.appId);
   return (
     <div class="ruler-head" data-app={kind} onPointerDown={onPointerDown} title="Drag to move this view"
       data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
@@ -303,12 +274,8 @@ export function RulerPaneHead({ item, focusedPane, onPointerDown }: PaneHeadProp
       </h2>
       {kind !== "agent" && <FrameField item={item} class="ruler-field" variant="bare" />}
       <div class="ruler-tools">
-        {focusedPane && <WorkingStatus item={item} />}
-        {split && (
-          <button type="button" class="frame-hit ruler-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-            <Icon name="split" size={17} stroke={1.6} />
-          </button>
-        )}
+        {focusedPane && <WorkingStatusPill item={item} class="ruler-status" marker={<i class="ruler-caret" aria-hidden="true" />} />}
+        <SplitButton split={split} class="frame-hit ruler-ib" size={17} stroke={1.6} />
         <MoreActionsButton class="frame-hit ruler-ib">
           <Icon name="more" size={17} stroke={1.6} />
         </MoreActionsButton>

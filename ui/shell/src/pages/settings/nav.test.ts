@@ -16,7 +16,7 @@ describe("the Settings nav model", () => {
   });
 
   it("gives every Section id exactly one nav item and tab", () => {
-    expect(TYPE_IDS).toHaveLength(24);
+    expect(TYPE_IDS).toHaveLength(25);
     expect([...SECTIONS].sort()).toEqual([...TYPE_IDS].sort());
     expect(new Set(SECTIONS).size).toBe(SECTIONS.length);
     for (const id of TYPE_IDS) {
@@ -43,7 +43,8 @@ describe("the Settings nav model", () => {
     expect(at("vault")).toEqual(["Privacy and security", "Vault"]);
     expect(at("labs")).toEqual(["Advanced", "Labs"]);
     expect(at("shortcuts")).toEqual(["General", "Shortcuts"]);
-    expect(navItemById("general")?.tabs.map((t) => t.section)).toEqual(["general", "shortcuts"]);
+    expect(at("tabs")).toEqual(["General", "Tabs"]);
+    expect(navItemById("general")?.tabs.map((t) => t.section)).toEqual(["general", "tabs", "shortcuts"]);
     expect(navItemById("agent")?.tabs.map((t) => [t.section, !!t.advanced])).toEqual([["agent", false], ["models", false], ["lasso", false], ["agents", true], ["mcp-servers", true]]);
     expect(navItemById("advanced")?.tabs.map((t) => t.section)).toEqual(["engine", "running", "diagnostics", "developer", "labs"]);
     // An item with one section is named as its section; the less-used tabs are always last.
@@ -61,6 +62,7 @@ describe("the Settings nav model", () => {
   it("names where a section is", () => {
     expect(sectionPath("general")).toBe("General");
     expect(sectionPath("shortcuts")).toBe("General › Shortcuts");
+    expect(sectionPath("tabs")).toBe("General › Tabs");
     expect(sectionPath("models")).toBe("Agent › Models");
     expect(sectionPath("nowhere")).toBeUndefined();
     expect(sectionNames("models")).toEqual(["Models", "Agent"]);
@@ -98,5 +100,9 @@ describe("search reads the nav's names", () => {
     expect(searchSettings(sections, "recovery key")[0]).toMatchObject({ value: "privacy", row: "recovery-key" });
     expect(searchSettings(sections, "sidebar layout")[0]).toMatchObject({ value: "appearance", row: "sidebar-layout" });
     expect(searchSettings(sections, "experiments")[0]).toMatchObject({ value: "labs", row: "labs-experiments" });
+    expect(searchSettings(sections, "sleep idle tabs")[0]).toMatchObject({ value: "tabs", row: "tab-sleep" });
+    expect(searchSettings(sections, "tidy tabs")[0]).toMatchObject({ value: "tabs", row: "tab-tidy-auto" });
+    expect(searchSettings(sections, "tab memory limit")[0]).toMatchObject({ value: "tabs", row: "tab-memory" });
+    expect(searchSettings(sections, "horizontal tabs")[0]).toMatchObject({ value: "tabs", row: "tab-layout" });
   });
 });

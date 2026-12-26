@@ -18,14 +18,23 @@ export const MAX_CHANGED_APP = 80;
  */
 export interface ChangedMark { at: number; app?: string }
 
+/**
+ * Ask the board (Trail, Labs; askLink.ts): a thread that an app opened rather than a person, a question Builder put to the
+ * board. When, the app, and `ask: true`; never who. A thread with it has no author, and a thread never has both.
+ */
+export interface AppMark { app: "builder"; at: number; ask: true }
+
 export interface Author { id: string; name: string }
 /** A thread's first comment. `frame` is the frame's id: the thread follows it through moves, resizes and reparenting. */
 export interface Thread {
   kind: "thread";
   frame: ShapeId;
-  author: Author;
+  /** Who wrote it. Absent only on a question from an app (`fromApp`), which no person wrote. */
+  author?: Author;
   text: string;
   created: number;
+  /** Ask the board (Trail, Labs): the thread is a question from Builder, written by no person. Never with an author. */
+  fromApp?: AppMark;
   /** Who closed the thread and when; null while it is open. */
   resolved: { by: Author; at: number } | null;
   /**
@@ -35,6 +44,23 @@ export interface Thread {
   shape?: ShapeId;
   /** Closing the loop (Trail, Labs): marked "Changed in Builder"; absent or null when it is not. One per thread. */
   changed?: ChangedMark | null;
+  /** Whom this thread asks to look (asks.ts). Optional: a Canvas from before it shows the thread as any other. */
+  ask?: Ask | null;
+}
+/**
+ * One teammate asked to look, one per thread; asking someone else takes its place. Answered is not kept here: it is a reply of
+ * theirs after `after` (or any, when there was none yet), so a Canvas from before asks answers by an ordinary reply.
+ */
+export interface Ask {
+  to: Author; by: Author; at: number;
+  /** The id their notice in the board's chat was sent under, so its line there can open this thread. */
+  note: string;
+  /** The last reply there was when they were asked. */
+  after?: ReplyId;
+  /** When they said they are on it. */
+  on?: number;
+  /** The ids of the notices before this one, when the same question was asked again: their lines open this thread too. */
+  earlier?: string[];
 }
 export type VersionId = `v:${string}`;
 export const isVersionId = (id: unknown): id is VersionId => typeof id === "string" && /^v:[a-z0-9]{8,32}$/.test(id);
@@ -70,8 +96,14 @@ export function validNote(id: string, value: unknown): string | null {
   if (!isRecord(value)) return "not a comment";
   const kind = m[1] === "t" ? "thread" : "reply";
   if (value.kind !== kind) return "the kind does not match the id";
-  const who = authorProblem(value.author);
-  if (who) return who;
+  // A question from an app has no author, and nothing written by a person carries an app's mark.
+  if (value.fromApp !== undefined) {
+    if (kind !== "thread" || !isAppMark(value.fromApp)) return "the app mark is malformed";
+    if (value.author !== undefined) return "a question from an app has no author";
+  } else {
+    const who = authorProblem(value.author);
+    if (who) return who;
+  }
   if (typeof value.text !== "string") return "the text is missing";
   const text = textProblem(value.text);
   if (text) return text;
@@ -88,7 +120,22 @@ export function validNote(id: string, value: unknown): string | null {
   if (r !== null && (!isRecord(r) || authorProblem(r.by) || !isTime(r.at))) return "the resolution is malformed";
   const c = value.changed;
   if (c !== undefined && c !== null && !isChangedMark(c)) return "the Builder mark is malformed";
+  if (value.ask !== undefined && value.ask !== null && !isAsk(value.ask)) return "the ask is malformed";
   return null;
+}
+
+/** What a later Canvas adds to an ask is let through: refusing it would hide the whole thread here. */
+/** The most earlier notices of one question that are kept. */
+export const EARLIER_MAX = 5;
+export function isAsk(a: unknown): a is Ask {
+  return isRecord(a) && !authorProblem(a.to) && !authorProblem(a.by) && isTime(a.at) && typeof a.note === "string" && /^[A-Za-z0-9-]{8,64}$/.test(a.note) &&
+    (a.after === undefined || (typeof a.after === "string" && NOTE_ID.test(a.after) && a.after[0] === "r")) && (a.on === undefined || isTime(a.on)) &&
+    (a.earlier === undefined || (Array.isArray(a.earlier) && a.earlier.length <= EARLIER_MAX && a.earlier.every((n) => typeof n === "string" && n.length <= 64)));
+}
+
+/** An app's mark on a question: exactly Builder, a time and `ask: true`; nothing else, so no person can ride along in it. */
+export function isAppMark(c: unknown): c is AppMark {
+  return isRecord(c) && Object.keys(c).length === 3 && c.app === "builder" && isTime(c.at) && c.ask === true;
 }
 
 /** A mark holds a time and maybe an app's name, nothing else: no person can ride along in it. */

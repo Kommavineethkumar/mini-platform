@@ -27,9 +27,9 @@ export function XrayCutDone({ cls, pad = false, step, undoable, page, widen, onC
     onStep(null);
   };
   return (
-    <div class={cls} style={{ ...rowStyle, flexWrap: "wrap", paddingTop: pad ? "var(--sp-1)" : undefined }}>
+    <div class={cls} style={{ ...rowStyle, flexWrap: "wrap", gap: "var(--sp-05) var(--sp-2)", paddingTop: pad ? "var(--sp-1)" : undefined }}>
       <span style={{ minWidth: 0 }}>{stepLine(step, undoable.length, page, widen?.isPrivate ?? false)}</span>
-      <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
+      <span class="xray-acts" style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)", marginInlineStart: "auto" }}>
         <Button size="sm" kind="ghost" title="Reload this page" onClick={onReload}>Reload</Button>
         {canWiden && widen && <Button size="sm" kind="ghost" title={widenTitle(undoable, page, widen.isPrivate)} onClick={() => { widen.onEverywhere(undoable, true); onStep({ sites: undoable, everywhere: true }); }}>{WIDEN_BUTTON}</Button>}
         <Button size="sm" kind="ghost" title={stepUndoTitle(step, undoable, page)} onClick={undo}>Undo</Button>

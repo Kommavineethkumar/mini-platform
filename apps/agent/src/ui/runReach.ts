@@ -8,11 +8,13 @@
 //   write_external, send_publish      → a write outside Mini (it reached past the device: a site, a mail, an MCP server)
 //   destructive, credential           → in Mini or outside by the action's declared side effect (`external`, or a
 //                                       `browser.` / `mcp.` action, is outside); with no side effect known: not classified
-// The loop's own tools (`Step.virtual`: ask, delegate, plan, review, handoff, surface) touch nothing themselves: "loop".
+// The loop's own tools (`Step.virtual`: ask, delegate, plan, review, handoff, surface; its own list, plan and goal,
+// `isUpkeepStep`) touch nothing themselves: "loop".
 // A local agent's report (`kind: "agent"`) is work Mini did not run and cannot check: not classified.
 // Only steps that finished `ok` and were really carried out count as reads or writes; a dry run's simulated write counts as
 // simulated, a denied step as not allowed, a failed or stopped one as failed, and one still going as pending.
 import { classifyActionRisk } from "../core/permissions";
+import { isUpkeepStep } from "../core/virtual-names";
 import type { ActionInfo, RiskClass, Run, Step } from "../core/types";
 
 export type Reach = "read" | "mini" | "outside" | "loop" | "unclassified";
@@ -46,10 +48,10 @@ type Info = Pick<ActionInfo, "id" | "sideEffect">;
 const isOutsideAction = (action: string) => /^(mcp|browser)\./.test(action);
 
 /** Where one step reached, by its recorded risk (or the classifier) and the action's declared side effect. */
-export function stepReach(step: Pick<Step, "kind" | "action" | "risk" | "virtual" | "input">, info?: Pick<ActionInfo, "sideEffect">): Reach {
+export function stepReach(step: Pick<Step, "kind" | "action" | "risk" | "virtual" | "input"> & Partial<Pick<Step, "title" | "virtualKind">>, info?: Pick<ActionInfo, "sideEffect">): Reach {
   if (step.kind === "agent") return "unclassified";
   if (step.kind !== "tool") return "loop";
-  if (step.virtual) return "loop";
+  if (step.virtual || isUpkeepStep(step)) return "loop";
   const action = step.action ?? "";
   if (!action) return "unclassified";
   const risk: RiskClass = step.risk ?? classifyActionRisk(action, info, step.input);
@@ -98,9 +100,12 @@ export function runReach(steps: readonly Step[], actions: readonly Info[] = []):
 
 const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
 
-/** The line under the big number: "3 reads · 1 write in Mini · 0 outside Mini", then only the other counts there are. */
+/** The line under the big number: "3 reads · 1 write in Mini". Only the counts there are, so a run that read says just that. */
 export function reachLine(t: ReachTally): string {
-  const parts = [n(t.read, "read"), `${n(t.mini, "write")} in Mini`, `${t.outside} outside Mini`];
+  const parts: string[] = [];
+  if (t.read) parts.push(n(t.read, "read"));
+  if (t.mini) parts.push(`${n(t.mini, "write")} in Mini`);
+  if (t.outside) parts.push(`${t.outside} outside Mini`);
   if (t.simulated) parts.push(`${t.simulated} simulated`);
   if (t.denied) parts.push(`${t.denied} not allowed`);
   if (t.failed) parts.push(`${t.failed} failed`);
@@ -110,11 +115,23 @@ export function reachLine(t: ReachTally): string {
   return parts.join(" · ");
 }
 
-export type Reversibility = { label: "Reversible" | "Not reversible" | "Can't tell"; kind: "ok" | "warn" | "neutral"; why: string };
+/** What an action does, for the line under its name on the run page, in place of the contract's word for it. */
+export function sideEffectWords(sideEffect: string): string {
+  switch (sideEffect) {
+    case "none": return "only reads";
+    case "local": return "makes changes in Mini";
+    case "external": return "acts outside Mini";
+    case "destructive": return "can delete";
+    default: return sideEffect;
+  }
+}
+
+export type Reversibility = { label: "Reversible" | "Nothing to undo" | "Not reversible" | "Can't tell"; kind: "ok" | "warn" | "neutral"; why: string };
 
 /**
  * Whether what the run did can be undone. Not reversible as soon as one write reached outside Mini (a sent mail stays
- * sent). Reversible when it changed nothing, or changed only things in Mini and kept a checkpoint of what it replaced.
+ * sent). Nothing to undo when it changed nothing. Reversible when it changed only things in Mini and kept a checkpoint of
+ * what it replaced.
  * Otherwise (a step that could not be classified, a failure whose effect is unknown, in-Mini writes without a checkpoint,
  * or a run still going) it cannot tell.
  */
@@ -125,13 +142,13 @@ export function runReversibility(run: Pick<Run, "status" | "checkpointId" | "dry
   if (t.unclassified > 0) return { label: "Can't tell", kind: "neutral", why: `${n(t.unclassified, "step")} could not be classified from the record.` };
   if (t.failedOutside > 0) return { label: "Can't tell", kind: "neutral", why: `${n(t.failedOutside, "step")} that reached for outside Mini failed; whether it took effect is not known.` };
   if (t.failedWrites > 0 && !run.checkpointId) return { label: "Can't tell", kind: "neutral", why: `${n(t.failedWrites, "write")} failed part-way, and no checkpoint was kept to put things back.` };
-  if (t.mini === 0 && t.failedWrites === 0) return { label: "Reversible", kind: "ok", why: run.dryRun || t.simulated ? "A dry run: nothing was changed." : "Nothing was changed." };
+  if (t.mini === 0 && t.failedWrites === 0) return { label: "Nothing to undo", kind: "neutral", why: run.dryRun || t.simulated ? "A dry run: nothing was changed." : "Nothing was changed." };
   if (!run.checkpointId) return { label: "Can't tell", kind: "neutral", why: "It changed things in Mini but kept no checkpoint." };
   return { label: "Reversible", kind: "ok", why: "Only things in Mini changed; the run's checkpoint keeps what they replaced." };
 }
 
 /** The receipt's short table: when, cost, what changed, what left Mini. */
-export function receiptRows(o: { started: string; finished?: string; lastRecorded?: string; cost: string; tokens: string; t: ReachTally; checkpoint: boolean; grants: number }): [string, string][] {
+export function receiptRows(o: { started: string; finished?: string; lastRecorded?: string; cost: string; t: ReachTally; checkpoint: boolean; grants: number }): [string, string][] {
   const { t } = o;
   const confirmedChanges = t.mini === 0
     ? t.simulated ? `Nothing (${n(t.simulated, "write")} simulated)` : "Nothing"
@@ -144,7 +161,7 @@ export function receiptRows(o: { started: string; finished?: string; lastRecorde
     : unconfirmedOutside ? "Not confirmed" : "Nothing";
   const rows: [string, string][] = [
     ["Started", o.finished ? `${o.started}, finished ${o.finished}` : o.started],
-    ["Cost", `${o.cost} · ${o.tokens}`],
+    ["Cost", o.cost],
     ["Steps", `${t.steps}${t.loop ? ` (${t.loop} the agent's own)` : ""}${t.denied ? ` · ${t.denied} not allowed` : ""}${t.failed ? ` · ${t.failed} failed` : ""}`],
     ["Changed", changed],
     ["Left Mini", outside],

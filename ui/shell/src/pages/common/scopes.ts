@@ -39,7 +39,7 @@ export function findActive(tree: ContextsTree | undefined): Found | undefined {
 
 /** Scopes a person may install into from the active context (L2 "Install for"). */
 export function installScopes(tree: ContextsTree | undefined): ScopeOption[] {
-  const out: ScopeOption[] = [{ value: "user", scope: { kind: "user" }, label: "Just me", hint: "Only you, in every workspace on this Mac." }];
+  const out: ScopeOption[] = [{ value: "user", scope: { kind: "user" }, label: "Just me", hint: "Only you, in every workspace on this computer." }];
   const f = findActive(tree);
   const a = tree?.active;
   if (!f || !a?.workspace) return out;

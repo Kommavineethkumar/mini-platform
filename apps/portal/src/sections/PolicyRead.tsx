@@ -4,8 +4,9 @@
 //  - PolicyReadsAs, beside the policy editor: the same sentences, rebuilt live from the form on screen, marked where the
 //    draft is tighter or looser than what is in force.
 // Both only read. Neither saves, publishes nor sends anything; the editor's own Save draft and Publish buttons are unchanged.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Button, Icon, Pill, Section } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini } from "../host";
 import { fmtTime, plural } from "../util";
 import type { PolicyArea, Values } from "../policy";
@@ -34,7 +35,7 @@ const META = { fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" } as const;
 function Line({ s, source, change, was }: { s: PolicySentence; source?: string; change?: Change; was?: string }) {
   return (
     <li class="portal-row" data-sentence={s.id} data-change={change} style={{ alignItems: "flex-start", gap: "var(--sp-25)", padding: "var(--sp-2) 0" }}>
-      <span aria-hidden="true" style={{ color: s.locks ? "var(--ink)" : "var(--muted)", paddingTop: "var(--sp-05)", flex: "none" }}><Icon name={s.locks ? "lock" : "info"} size={13} /></span>
+      <span aria-hidden="true" style={{ color: s.locks ? "var(--ink)" : "var(--muted)", paddingTop: "var(--sp-05)", flex: "none" }}><Icon name={s.locks ? "lock" : "info"} size={14} /></span>
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ ...TEXT, display: "block", color: s.isDefault && !change ? "var(--muted)" : undefined }}>{s.text}</span>
         {s.forYou && <span class="muted" style={{ ...META, display: "block" }}><b style={{ fontWeight: "var(--fw-medium)" }}>For you: </b>{s.forYou}</span>}
@@ -51,41 +52,23 @@ const SR = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip
 const FIRST = 6;
 
 /** Home, for every member: what the organisation's published policy sets, as sentences. */
-export function PolicyYouCanRead({ policies, orgName, failure, loading = false, onRetry }: {
+export function PolicyYouCanRead({ policies, orgName, failed = false, loading = false, onRetry }: {
   policies: Record<string, PublishedArea | null | undefined> | undefined;
   orgName: string;
-  /** Identity of the latest failed read, kept while a replacement read is pending. */
-  failure?: object;
+  /** The policy could not be loaded: say so, with a way to try again, instead of showing nothing. */
+  failed?: boolean;
   loading?: boolean;
-  onRetry?: () => Promise<void>;
+  onRetry?: () => void;
 }) {
   const [defaults, setDefaults] = useState(false);
   const [all, setAll] = useState(false);
-  const [retrying, setRetrying] = useState<object | null>(null);
-  const retryInFlight = useRef<object | null>(null);
-  useEffect(() => () => { retryInFlight.current = null; }, []);
-
-  const retry = async () => {
-    if (!onRetry || !failure || loading || retryInFlight.current === failure) return;
-    retryInFlight.current = failure;
-    setRetrying(failure);
-    try { await onRetry(); }
-    finally {
-      if (retryInFlight.current === failure) {
-        retryInFlight.current = null;
-        setRetrying(null);
-      }
-    }
-  };
-  const trying = loading && !!failure && retrying === failure;
   if (!policies) {
-    if (!trying && (loading || !failure)) return null;
+    if (!failed) return null;
     return (
       <Section title="What your organisation sets">
-        <div role={trying ? "status" : "alert"} style={TEXT}>
-          {trying ? `Checking what ${orgName} sets. The rules still apply.` : `Portal could not load what ${orgName} sets, so it is not shown here. The rules still apply.`}
-        </div>
-        {onRetry && <div><Button size="sm" disabled={trying} onClick={() => void retry()}>{trying ? "Trying…" : "Try again"}</Button></div>}
+        <Failed error={`Portal could not load what ${orgName} sets, so it is not shown here. The rules still apply.`}>
+          {onRetry && <Button size="sm" disabled={loading} onClick={onRetry}>{loading ? "Trying…" : "Try again"}</Button>}
+        </Failed>
       </Section>
     );
   }

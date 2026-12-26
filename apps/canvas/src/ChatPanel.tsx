@@ -1,24 +1,35 @@
 // The canvas's chat panel: the room's channel (chat.ts), a composer with @ suggestions of the people here and in the
 // channel, sends that wait offline, and the read mark kept while the panel is open and the window is shown.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, EmptyState, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges } from "@mini/kit";
-import type { Kv } from "@mini/sdk";
+import { Button, Dialog, EmptyState, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges, useTeamWords, LinkButton } from "@mini/kit";
+import { mini, type Kv } from "@mini/sdk";
 import { addressParts, noticeText, userAddress, type Address } from "@mini/types";
 
 /** Someone on the canvas now (a room peer). */
 type Peer = { id: string; name: string };
 import { encodeMentions, mentionQuery, rowKey, segments, suggest, type Person } from "./chat";
 import { useCanvasChat, type CanvasChat } from "./panelHooks";
+import { usePanelLeaves } from "./panelLeaves";
 export { useCanvasChat, type CanvasChat };
 
-const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+/** Today's messages say the time; an older one says its day too. */
+export const chatTime = (at: number, now = Date.now()) => {
+  const d = new Date(at), clock = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date(now).toDateString() ? clock : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${clock}`;
+};
+/** Messages one person sends within this long read as one run, with their name said once. */
+const RUN_MS = 5 * 60_000;
+type Item = CanvasChat["items"][number];
+export const continuesRun = (before: Item | undefined, m: Item) => !!before && !before.notice && !m.notice && !m.pending && !before.pending &&
+  !!m.from && before.from === m.from && m.at - before.at < RUN_MS && new Date(m.at).toDateString() === new Date(before.at).toDateString();
 
 function Body({ text, names, me }: { text: string; names: CanvasChat["names"]; me: Address | null }) {
+  const mark = useTeamWords(mini.words), seen = new Set<string>();
   return (
     <p class="chat-body">
       {segments(text).map((s, i) => ("mention" in s
         ? <span key={i} class="mention" data-me={s.mention === me ? "" : undefined}>@{names[s.mention] ?? "someone"}</span>
-        : s.text))}
+        : mark(s.text, seen)))}
     </p>
   );
 }
@@ -30,13 +41,16 @@ const validDraft = (value: SavedDraft) => value.v === 1 && typeof value.id === "
   value.picked.every(p => p && typeof p.name === "string" && addressParts(p.address)?.kind === "user");
 type DraftStorage = { kv: Kv; workspace: string; key: string };
 
-export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible = true, closeRequest }: {
+export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible = true, closeRequest, opens }: {
   chat: CanvasChat; peers: readonly Peer[]; onClose: () => void; draftStorage?: DraftStorage;
   /** Presentation and History leave Chat mounted but keep its messages out of view. */
   readingVisible?: boolean;
+  /** What a line opens: the comment it told someone of (useAsks.ts). */
+  opens?: ((clientId: string | undefined) => (() => void) | null) | undefined;
   /** Toolbar dismissal goes through the same draft review as the header. */
   closeRequest?: { current?: (() => void) | undefined };
 }) {
+  const leaves = usePanelLeaves<HTMLElement>();
   const [draft, setDraft] = useState("");
   const [picked, setPicked] = useState<Person[]>([]);
   const currentDraft = useRef<{ text: string; picked: Person[] }>({ text: "", picked: [] });
@@ -256,16 +270,22 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     return () => document.removeEventListener("visibilitychange", markReadAtEnd);
   }, [chat.items, chat.status, readingVisible]);
   useLayoutEffect(() => { followingLatest.current = true; setNewBelow(false); }, [chat.identity, chat.status]);
-  const lastRow = useRef<{ view: string; key: string | undefined } | null>(null);
+  const lastRow = useRef<{ view: string; visible: boolean; key: string | undefined; peerSeq: number } | null>(null);
   useLayoutEffect(() => {
     const el = list.current, last = chat.items.at(-1);
-    const before = lastRow.current;
-    lastRow.current = { view: JSON.stringify([chat.identity, chat.status, readingVisible]), key: last && rowKey(last) };
+    const view = JSON.stringify([chat.identity, chat.status]);
+    const before = lastRow.current?.view === view ? lastRow.current : null;
+    // Pending sends stay at the end of the log. Only a new confirmed teammate sequence means new messages below.
+    const peerSeq = chat.items.reduce((max, message) => !message.pending && !message.notice && message.from && message.from !== chat.me
+      ? Math.max(max, message.seq) : max, 0);
+    // Keep the last presented peer sequence while this same chat is parked. Returning to another
+    // chat still starts quietly, and only a continuously visible log animates a changed tail.
+    lastRow.current = { view, visible: readingVisible, key: last && rowKey(last),
+      peerSeq: readingVisible ? Math.max(before?.peerSeq ?? 0, peerSeq) : before?.peerSeq ?? peerSeq };
     if (!el || !readingVisible) return;
-    // Only a row added at the end of the same open view is new; anything else is a fresh look at the chat.
-    const arrived = !!last && before?.view === lastRow.current.view && before.key !== lastRow.current.key;
+    const arrived = !!last && !!before?.visible && before.key !== lastRow.current.key;
     if (followingLatest.current) toLatest(el, arrived);
-    else if (arrived && !last.pending && !last.notice && last.from && last.from !== chat.me) setNewBelow(true);
+    else if (before && peerSeq > before.peerSeq) setNewBelow(true);
   }, [chat.identity, chat.status, chat.items, readingVisible]);
   // The log is the "ready" branch only, so the status is part of the key: the box is attached when the branch appears.
   useScrollEdges(list, `${chat.status}:${chat.items.length}`);
@@ -384,6 +404,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
       const address = currentActive.current;
       const index = address === null ? 0 : choices.findIndex(p => p.address === address);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        // Modified arrows belong to the text field's native selection and caret commands.
+        if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
         e.preventDefault();
         const next = index < 0 ? (e.key === "ArrowDown" ? 0 : choices.length - 1)
           : (index + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length;
@@ -400,7 +422,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   };
 
   return (
-    <aside class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat" onKeyDown={(e) => {
+    <aside ref={leaves} class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat" onKeyDown={(e) => {
       // Escape closes Chat (on a phone, the cover) as its close button does, unless a field, list or dialog used it.
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || composing.current || e.repeat || closeReview) return;
       e.preventDefault();
@@ -434,8 +456,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
       {problem && <p role="alert" class="chat-note">{problem}</p>}
       {readFailure && <div class="chat-note">
         <p role="alert">This device could not read the saved draft.</p>
-        <Button type="button" size="sm" onClick={() => {
+        <Button type="button" size="sm" onClick={event => {
           if (closed.current || activeReadFailure.current !== readFailure) return;
+          const source = event.currentTarget, title = heading.current;
+          // The retry control disappears while the local draft is read again.
+          if (readingNow.current && source instanceof HTMLButtonElement && source.isConnected && title?.isConnected && title.ownerDocument.hasFocus() &&
+              title.ownerDocument.activeElement === source) title.focus({ preventScroll: true });
           setReadFailure();
           setReadAttempt(n => n + 1);
         }}>Retry reading draft</Button>
@@ -457,19 +483,22 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
             {!chat.items.length && <div class="chat-note panel-empty"><EmptyState icon="users" title="No messages yet" sub="Say something to the people on this board." /></div>}
             <ol ref={list} class="mini-scroll-fade" onScroll={(e) => updateFollowing(e.currentTarget)}
               onWheel={readerScrolls} onPointerDown={readerScrolls} onTouchStart={readerScrolls} onKeyDown={readerScrolls}>
-              {chat.items.filter(m => !m.pending || !chat.refusals.some(row => row.clientId === m.clientId)).map((m) => {
+              {chat.items.filter(m => !m.pending || !chat.refusals.some(row => row.clientId === m.clientId)).map((m, i, rows) => {
                 // The portal's own line ("not delivered"): not something anyone here wrote.
                 if (m.notice) return <li key={rowKey(m)} class="chat-note" role="note"><Icon name="warn" size={12} /> {noticeText(m.notice)}</li>;
+                const run = continuesRun(rows[i - 1], m);
+                const comment = m.pending ? null : opens?.(m.clientId);
                 const mine = m.from === chat.me, failed = m.pending ? chat.failed[m.clientId] : undefined;
                 return (
-                  <li key={rowKey(m)} class="chat-msg" data-pending={m.pending ? "" : undefined} data-mine={mine ? "" : undefined}>
-                    <div class="chat-meta">
+                  <li key={rowKey(m)} class="chat-msg" data-pending={m.pending ? "" : undefined} data-mine={mine ? "" : undefined} data-run={run ? "" : undefined}>
+                    <div class={run ? "chat-meta sr-only" : "chat-meta"}>
                       <span class="chat-who">{mine ? "You" : (m.from && chat.names[m.from]) ?? "Someone"}</span>
                       {m.pending
                         ? <span class="chat-state">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
-                        : <time class="num">{time(m.at)}</time>}
+                        : <time class="num">{chatTime(m.at)}</time>}
                     </div>
                     <Body text={m.body} names={chat.names} me={chat.me} />
+                    {comment && <Button size="sm" kind="ghost" class="flush" icon="chat" onClick={comment}>Open the comment</Button>}
                   </li>
                 );
               })}
@@ -525,7 +554,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
               </ul>
             )}
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
+          <div class="chat-send">
             <Button type="submit" kind="primary" size="sm" disabled={!editable || !!held || !draft.trim()}>Send</Button>
           </div>
           {/* Send stands alone; keeping a draft on this device waits here, open by itself when there is a draft or a problem. */}
@@ -540,7 +569,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
           )}
         </form>
       ) : <>
-        <p class="chat-note">You can read this chat but not write in it.</p>
+        <p class="chat-note">You can read this chat but not write in it. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>
         {availableDraft && <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
           <textarea class="inp" aria-label="Saved unsent chat draft" rows={2} readOnly value={availableDraft.text} />
           <Button type="button" size="sm" disabled={!editable} onClick={() => void discardDraft()}>Discard saved draft</Button>

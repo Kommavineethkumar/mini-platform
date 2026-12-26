@@ -6,7 +6,7 @@ import manifest from "../manifest.json";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import worker from "../src/worker";
-import { MAX_ROWS, PROJECTS_KEY, describeDraft, draftsWidget, projectRows } from "../src/widgets";
+import { MAX_ROWS, PROJECTS_KEY, draftsWidget, nextStep, projectRows } from "../src/widgets";
 
 function fakeKv(initial: Record<string, unknown> = {}, failMany = false) {
   const store = new Map(Object.entries(initial));
@@ -50,29 +50,43 @@ describe("Drafts widget shaping", () => {
     expect(projectRows("x")).toEqual([]);
     expect(projectRows([{ id: "a", name: "A", blueprint: "b", updatedAt: 1 }, null, { id: "", name: "x", updatedAt: 2 }, { id: "c", name: 3, updatedAt: 3 }, { id: "d", name: "D", updatedAt: 9 }, { id: "e", name: "E", updatedAt: NaN }])).toEqual([{ id: "d", name: "D", updatedAt: 9 }, { id: "a", name: "A", updatedAt: 1 }]);
   });
-  it("describes a draft by its parts and survives a draft that is not one", () => {
-    expect(describeDraft({ surfaces: ["main", "widget", "evil"], capabilities: [{ id: "storage.kv" }, { id: "net.fetch" }], version: "1.2.0" })).toBe("view, widget · 2 permissions · v1.2.0");
-    expect(describeDraft({ surfaces: [], capabilities: [{}] })).toBe("1 permission");
-    expect(describeDraft({})).toBe("no permissions");
-    expect(describeDraft(null)).toBe("");
-    expect(describeDraft("x")).toBe("");
+  it("says what is next for a draft, and nothing for one that is not a draft", () => {
+    const turn = (id: string, status = "done") => ({ id, status });
+    const app = (head: number, ...turns: object[]) => ({ app: { head, turns } });
+    expect(nextStep({ asked: "A tea timer" })).toMatch(/press Make it/);
+    expect(nextStep({ visual: {}, asked: "x" })).toBe("Look it over, then add it");
+    expect(nextStep({})).toBe("Look it over, then add it");
+    expect(nextStep({ asked: "x", ...app(0, turn("t1")) })).toBe("Built. Add it to Mini");
+    expect(nextStep({ ...app(0, turn("t1"), turn("t2", "failed")) })).toMatch(/failed/);
+    expect(nextStep({ ...app(0, turn("t1"), turn("t2", "stopped")) })).toMatch(/was stopped/);
+    expect(nextStep({ ...app(0, turn("t1")), sent: [{ version: "1", turn: "t1" }] })).toMatch(/^Up to date$/);
+    expect(nextStep({ ...app(1, turn("t1"), turn("t2")), sent: [{ version: "1", turn: "t1" }] })).toBe("Changed since you added it");
+    for (const bad of [null, "x", undefined]) expect(nextStep(bad)).toBe("");
+    expect(nextStep({ app: "odd" })).toBe("Built. Add it to Mini");
+  });
+  it("takes a description, which only starts a draft", () => {
+    for (const w of [draftsWidget([], {}), draftsWidget([{ id: "p", name: "Solo", updatedAt: 5 }], {})]) {
+      expect(w.add).toMatchObject({ id: "builder.draft.create.v1", field: "sentence" });
+      expect((w.add.done ?? "").length).toBeLessThanOrEqual(80);
+    }
+    expect(manifest.actions.find((a) => a.id === "builder.draft.create.v1")?.sideEffect).toBe("local");
   });
   it("is empty with a next step when there are no drafts", () => {
     const w = draftsWidget([], {});
     expect(w.kind).toBe("empty");
-    expect(w.empty!.text).toMatch(/Start from a blueprint/);
+    expect(w.empty!.text).toMatch(/Say what you need/);
     expect(checkWidgetData(w)).toBeNull();
   });
   it("one draft, many drafts truncated, odd and long names", () => {
     const one = draftsWidget([{ id: "p", name: "Solo", updatedAt: 5 }], { p: { surfaces: ["main"], capabilities: [], version: "0.1.0" } }, 10);
     expect(one.items).toHaveLength(1);
-    expect(one.items![0]).toMatchObject({ title: "Solo", subtitle: "view · no permissions · v0.1.0", private: true });
+    expect(one.items![0]).toMatchObject({ title: "Solo", subtitle: "Look it over, then add it", private: true, open: { app: "dev.mini.builder", view: "main", params: { project: "p" } } });
     expect(one.glance.text).toBe("1 draft");
     const rows = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, name: i === 0 ? "x".repeat(200) : i === 1 ? "   " : `<b>${i}</b>`, updatedAt: 100 - i }));
     const many = draftsWidget(rows, {});
     expect(many.items).toHaveLength(MAX_ROWS);
-    expect(many.items![0]!.title.length).toBeLessThanOrEqual(60);
-    expect(many.items![1]!.title).toBe("Untitled app");
+    expect(many.items![0].title.length).toBeLessThanOrEqual(60);
+    expect(many.items![1].title).toBe("Untitled app");
     expect(many.footer!.text).toBe("4 more");
     expect(many.glance.text).toBe("9 drafts");
     expect(checkWidgetData(many)).toBeNull();
@@ -92,9 +106,9 @@ describe("Drafts widget worker", () => {
     expect(checkWidgetData(w)).toBeNull();
     expect(w.kind).toBe("list");
     expect(w.items!.map((i) => i.title)).toEqual(["Standup notes", "Release tracker"]);
-    expect(w.items![0]!.id).toBe(b.projectId);
-    expect(w.items![1]!.id).toBe(a.projectId);
-    expect(w.items![0]!.subtitle).toMatch(/permission/);
+    expect(w.items![0].id).toBe(b.projectId);
+    expect(w.items![1].id).toBe(a.projectId);
+    expect(w.items![0].subtitle).toMatch(/add it/);
     expect(calls.every((c) => c.startsWith("storage.kv.get"))).toBe(true);
     expect(JSON.stringify(w).length).toBeLessThan(50 * 1024);
   });
@@ -112,7 +126,7 @@ describe("Drafts widget worker", () => {
     const { ctx } = fakeKv({ [PROJECTS_KEY]: [{ id: "p", name: "P", blueprint: "b", updatedAt: 1 }], "project:p": "garbage" });
     const w = await worker["builder.widget.drafts.v1"](undefined, ctx);
     expect(w.items![0]).toMatchObject({ title: "P" });
-    expect(w.items![0]!.subtitle).toBeUndefined();
+    expect(w.items![0].subtitle).toBeUndefined();
   });
   it("still lists the projects when the drafts cannot be read", async () => {
     const { ctx } = fakeKv({ [PROJECTS_KEY]: [{ id: "p", name: "P", blueprint: "b", updatedAt: 1 }], "project:p": draftOf("focus") }, true);

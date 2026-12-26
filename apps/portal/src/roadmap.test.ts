@@ -2,11 +2,13 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { agenda, buildRoadmap, dayNum, dayOf, markWords, moveFocus, pctAt } from "./roadmap";
-import { rollupProjects } from "./projects";
+import { agenda, buildRoadmap, dayNum, dayOf, markWords, moveFocus, pctAt, scrollToToday, todayOutside } from "./roadmap";
+import { rollupProjects, type ProjectRow } from "./projects";
 import type { MeWorkspace, Milestone, Project } from "./types";
 
 import { Roadmap } from "./sections/Roadmap";
+import { ProjectSheet } from "./sections/ProjectSheet";
+import { SessionProvider, type Session } from "./session";
 
 const must = <T>(value: T | null | undefined, what: string): T => {
   if (value == null) throw new Error(`missing ${what}`);
@@ -49,7 +51,7 @@ describe("buildRoadmap", () => {
     expect(b.marks.find((m) => m.id === "m2")).toMatchObject({ closed: true, overdue: false, tone: "ok" });
   });
   it("draws the bar from the first mark (or today) to the target", () => {
-    expect(r.lanes[0]!.bar).toEqual({ from: dayNum("2026-11-01"), to: dayNum("2027-01-15") });
+    expect(r.lanes[0].bar).toEqual({ from: dayNum("2026-11-01"), to: dayNum("2027-01-15") });
   });
   it("spans whole months around every mark, at least three months", () => {
     expect(dayOf(r.start)).toBe("2026-09-01");
@@ -67,15 +69,15 @@ describe("agenda", () => {
   it("lists every mark in date order, grouped by month", () => {
     const g = agenda(buildRoadmap(rows, miles, TODAY), "en-GB");
     expect(g.map((x) => x.month)).toEqual(["2026-10", "2026-11", "2026-12", "2027-01"]);
-    expect(g[0]!.marks.map((m) => m.id)).toEqual(["m2", "target:p_b"]);
+    expect(g[0].marks.map((m) => m.id)).toEqual(["m2", "target:p_b"]);
   });
 });
 
 describe("markWords and keyboard movement", () => {
   const r = buildRoadmap(rows, miles, TODAY, "en-GB");
   it("says what, when and how far along", () => {
-    expect(markWords(r.lanes[0]!.marks[0]!, TODAY, "en-GB")).toBe("Alpha: milestone M0, 1 Nov 2026, 10 days overdue, 1 of 4 tasks done");
-    expect(markWords(r.lanes[0]!.marks[2]!, TODAY, "en-GB")).toMatch(/^Alpha: target date, 15 Jan 2027, in 65 days/);
+    expect(markWords(r.lanes[0].marks[0], TODAY, "en-GB")).toBe("Alpha: milestone M0, 1 Nov 2026, 10 days overdue, 1 of 4 tasks done");
+    expect(markWords(r.lanes[0].marks[2], TODAY, "en-GB")).toMatch(/^Alpha: target date, 15 Jan 2027, in 65 days/);
   });
   it("moves within a lane and to the nearest mark in the next lane", () => {
     expect(moveFocus(r, { lane: 0, mark: 0 }, "ArrowRight")).toEqual({ lane: 0, mark: 1 });
@@ -85,6 +87,33 @@ describe("markWords and keyboard movement", () => {
     expect(moveFocus(r, { lane: 1, mark: 0 }, "ArrowDown")).toBeNull();
     expect(moveFocus(r, { lane: 0, mark: 0 }, "x")).toBeNull();
   });
+});
+
+it("names distinct known workspaces for duplicate Roadmap projects without changing the exact milestone target", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const open = vi.fn();
+  const design = { ...must(rows[0], "Design project"), name: "Pilot", workspaceName: "Design" };
+  const research = { ...must(rows[1], "Research project"), name: "Pilot", workspaceId: "ws_scoped_research", workspaceName: "Research", targetDate: design.targetDate };
+  const duplicates = [design, research];
+  const draw = (projects: ProjectRow[]) => act(() => render(h(Roadmap, { rows: projects, today: TODAY, onOpen: open }), root));
+  const marks = () => [...root.querySelectorAll<HTMLButtonElement>("button.portal-roadmap-mark")];
+  loadMilestones.mockReset().mockImplementation(async (id: string) => [ms(id, "2026-12-01")]);
+  try {
+    await draw(duplicates);
+    await vi.waitFor(() => expect(marks()).toHaveLength(4));
+    const target = marks().find(b => b.getAttribute("aria-label")?.startsWith("Pilot · Research: milestone"));
+    expect(marks().some(b => b.getAttribute("aria-label")?.startsWith("Pilot · Design: milestone"))).toBe(true);
+    expect(root.textContent).not.toContain("ws_scoped_research");
+    await act(() => must(target, "exact Research milestone").click());
+    expect(open.mock.calls).toEqual([["p_b", "milestones", "p_b"]]);
+    await draw([design, { ...research, workspaceName: "Design" }]);
+    expect(marks().every(b => b.getAttribute("aria-label")?.startsWith("Pilot:"))).toBe(true);
+    expect(loadMilestones.mock.calls).toEqual([["p_a"], ["p_b"]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    loadMilestones.mockReset();
+  }
 });
 
 it("does not call a roadmap empty while milestone reads failed", async () => {
@@ -173,7 +202,7 @@ it.each([false, true])("still loads later visible milestones after first-batch f
     const mark = root.querySelector<HTMLButtonElement>('[aria-label*="SERVED LATER"]');
     expect(mark).not.toBeNull();
     await act(() => mark?.click());
-    expect(onOpen.mock.calls).toEqual([["p_6", "milestones"]]);
+    expect(onOpen.mock.calls).toEqual([["p_6", "milestones", "served later"]]);
   } finally {
     await act(() => render(null, root));
     root.remove();
@@ -217,7 +246,7 @@ it("keeps a confirmed undated project visible while a same-name project’s mile
       return button!;
     });
     await act(() => restored.click());
-    expect(open.mock.calls).toEqual([["p_confirmed"], ["p_unknown", "milestones"]]);
+    expect(open.mock.calls).toEqual([["p_confirmed"], ["p_unknown", "milestones", "restored target"]]);
     expect(named("Launch")).toHaveLength(1);
     expect(root.textContent).not.toContain("Could not load every project’s milestones");
     expect(loadMilestones.mock.calls).toEqual([["p_confirmed"], ["p_unknown"], ["p_confirmed"], ["p_unknown"]]);
@@ -287,6 +316,166 @@ it("keeps one logical Roadmap tab stop when dates are re-ordered", async () => {
     const label = must(root.querySelector<HTMLButtonElement>('button[aria-label$="Open details"]'), "label");
     await act(() => { label.focus(); label.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
     expect(document.activeElement).toBe(label);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    loadMilestones.mockReset();
+  }
+});
+
+it("opens a known project target before its milestone read finishes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const open = vi.fn();
+  let finish!: (list: Milestone[]) => void;
+  const held = new Promise<Milestone[]>(resolve => { finish = resolve; });
+  loadMilestones.mockReset().mockReturnValue(held);
+  const mark = (word: RegExp) => [...root.querySelectorAll<HTMLButtonElement>(".portal-roadmap-mark")]
+    .find(b => word.test(b.getAttribute("aria-label") ?? ""));
+  try {
+    await act(() => render(h(Roadmap, { rows: rows.filter(r => r.key === "p_a"), today: TODAY, onOpen: open }), root));
+    const target = must(mark(/target date/i), "known project target during milestone loading");
+    expect(root.textContent).toContain("Showing project target dates while milestones load");
+    expect(root.textContent).not.toContain("No project here");
+    expect(root.textContent).not.toContain("Not on the roadmap yet");
+    await act(() => target.click());
+    expect(open.mock.calls).toEqual([["p_a", "overview"]]);
+    await act(async () => { finish([ms("release review", "2027-01-08")]); await held; });
+    const milestone = must(await vi.waitFor(() => { const m = mark(/RELEASE REVIEW/); expect(m).toBeDefined(); return m; }), "fresh milestone");
+    expect(mark(/target date/i)).toBeDefined();
+    expect(root.textContent).not.toContain("while milestones load");
+    await act(() => milestone.click());
+    expect(open.mock.calls).toEqual([["p_a", "overview"], ["p_a", "milestones", "release review"]]);
+    expect(loadMilestones.mock.calls).toEqual([["p_a"]]);
+  } finally {
+    finish([]); await act(() => render(null, root)); root.remove(); loadMilestones.mockReset();
+  }
+});
+
+it("does not present a previously empty roadmap as still empty during a fresh milestone check", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let finish!: (list: Milestone[]) => void;
+  const held = new Promise<Milestone[]>(resolve => { finish = resolve; });
+  loadMilestones.mockReset().mockResolvedValueOnce([]).mockReturnValueOnce(held);
+  try {
+    await act(() => render(h(Roadmap, { rows: rows.filter(r => r.key === "p_c"), today: TODAY, onOpen: vi.fn() }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("No project here has a target date"));
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
+    await vi.waitFor(() => expect(loadMilestones).toHaveBeenCalledTimes(2));
+    expect(root.textContent).not.toContain("No project here has a target date");
+    expect(root.textContent).not.toContain("Not on the roadmap yet");
+    expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    await act(async () => { finish([ms("new milestone", "2027-02-03")]); await held; });
+    await vi.waitFor(() => expect(root.querySelector('[aria-label*="NEW MILESTONE"]')).not.toBeNull());
+    expect(loadMilestones.mock.calls).toEqual([["p_c"], ["p_c"]]);
+  } finally {
+    finish([]); await act(() => render(null, root)); root.remove(); loadMilestones.mockReset();
+  }
+});
+
+it("shows the exact linked milestone before same-title siblings, and preserves keyboard focus when restoring the usual order", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = must(rows.find(r => r.key === "p_a"), "project");
+  const session = { account: "acct", me: { user: { id: "u" } }, org: { id: "org", workspaces: tree }, role: "member" } as Session;
+  const early = { ...ms("earlier", "2027-01-01"), title: "Launch", description: "Early review" };
+  const later = { ...ms("later", "2027-01-20", "closed"), title: "Launch", description: "Final review" };
+  const mount = (id?: string) => act(() => render(h(SessionProvider, { session }, h(ProjectSheet, { key: id ?? "ordinary", row,
+    initialTab: "milestones", initialMilestone: id, today: TODAY, tasks: [], onClose() {}, onChanged: async () => {} })), root));
+  const list = () => [...root.querySelectorAll('ul[aria-label="Milestones for Alpha"] > li')];
+  const selected = () => list().filter(li => li.textContent?.includes("From roadmap"));
+  loadMilestones.mockReset().mockResolvedValue([early, later]);
+  try {
+    await mount("later");
+    await vi.waitFor(() => expect(list()).toHaveLength(2));
+    expect(selected()).toEqual([list()[0]]);
+    expect(list()[0]?.textContent).toContain("Final review");
+    expect(list()[0]?.textContent).toContain("Closed");
+    expect(list()[1]?.textContent).toContain("Early review");
+    const toggle = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Selected milestone first");
+    const order = must(toggle(), "ordering control");
+    expect(order.getAttribute("aria-pressed")).toBe("true");
+    order.focus();
+    await act(() => order.click());
+    expect(document.activeElement).toBe(order);
+    expect(order.getAttribute("aria-pressed")).toBe("false");
+    expect(selected()).toEqual([list()[1]]);
+    expect(list()[0]?.textContent).toContain("Early review");
+    await act(() => order.click());
+    expect(selected()).toEqual([list()[0]]);
+
+    let finish!: (value: typeof early[]) => void;
+    loadMilestones.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await mount("no-longer-listed");
+    expect(root.textContent).not.toContain("isn't in this list");
+    expect(toggle()).toBeUndefined();
+    await act(() => finish([early, later]));
+    await vi.waitFor(() => expect(root.textContent).toContain("isn't in this list"));
+    expect(selected()).toEqual([]);
+    expect(list()).toHaveLength(2);
+    await mount();
+    await vi.waitFor(() => expect(list()).toHaveLength(2));
+    expect(selected()).toEqual([]);
+    expect(root.textContent).not.toContain("isn't in this list");
+    expect(toggle()).toBeUndefined();
+  } finally {
+    await act(() => render(null, root)); root.remove(); loadMilestones.mockReset();
+  }
+});
+
+describe("opening at today", () => {
+  it("puts today a quarter into the months beside the project names, and never before the start", () => {
+    expect(scrollToToday(900, 200, 1000)).toBe(500);
+    expect(scrollToToday(260, 200, 1000)).toBe(0);
+  });
+  it("says which way today is once it is off screen or under the names", () => {
+    expect(todayOutside(900, 200, 1000, 500)).toBeNull();
+    expect(todayOutside(900, 200, 1000, 750)).toBe("earlier");
+    expect(todayOutside(1300, 200, 1000, 0)).toBe("later");
+  });
+  it("offers Today only while it is out of view, and goes there", async () => {
+    const root = document.body.appendChild(document.createElement("div"));
+    loadMilestones.mockReset().mockImplementation(async (id: string) => miles.get(id) ?? []);
+    const rect = (left: number, right: number) => ({ left, right, width: right - left, top: 0, bottom: 0, height: 0, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const boxOf = () => must(root.querySelector<HTMLElement>(".portal-roadmap"), "timeline");
+    // Laid out by hand: a box of 1000, names of 200, and today 900 from the content's start.
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const scrolled = this.closest(".portal-roadmap")?.scrollLeft ?? 0;
+      return this.matches(".portal-roadmap-todaylabel") ? rect(890 - scrolled, 910 - scrolled) : this.matches(".portal-roadmap-name") ? rect(0, 200) : rect(0, 1000);
+    });
+    const wide = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+    const today = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Today");
+    try {
+      await act(() => render(h(Roadmap, { rows, today: TODAY, onOpen: vi.fn() }), root));
+      expect(boxOf().scrollLeft).toBe(500);
+      expect(today()).toBeUndefined();
+      await act(() => { boxOf().scrollLeft = 850; boxOf().dispatchEvent(new Event("scroll")); });
+      await act(() => must(today(), "Today button").click());
+      await vi.waitFor(() => expect(boxOf().scrollLeft).toBe(500));
+      await act(() => { boxOf().dispatchEvent(new Event("scroll")); });
+      expect(today()).toBeUndefined();
+    } finally {
+      spy.mockRestore(); wide.mockRestore();
+      await act(() => render(null, root));
+      root.remove();
+      loadMilestones.mockReset();
+    }
+  });
+});
+
+it("calls nothing on a closed project's lane late or off track", async () => {
+  const closed = (status: ProjectRow["status"]) => rows.map((r) => r.key === "p_a" ? { ...r, status, health: "off_track" as const, targetDate: "2026-11-05", open: 3 } : r).filter((r) => r.key === "p_a");
+  for (const status of ["completed", "archived"] as const) {
+    const lane = must(buildRoadmap(closed(status), miles, TODAY).lanes[0], "lane");
+    expect(lane.marks.some((m) => m.overdue || m.tone === "danger")).toBe(false);
+    expect(lane.tone).not.toBe("danger");
+  }
+  const root = document.body.appendChild(document.createElement("div"));
+  loadMilestones.mockReset().mockResolvedValue([]);
+  try {
+    await act(() => render(h(Roadmap, { rows: closed("completed"), today: TODAY, onOpen: vi.fn() }), root));
+    const name = must(root.querySelector(".portal-roadmap-name button"), "name");
+    expect(name.textContent).toContain("Completed");
+    expect(name.textContent).not.toContain("Off track");
+    expect(name.getAttribute("aria-label")).toBe("Alpha, Completed. Open details");
   } finally {
     await act(() => render(null, root));
     root.remove();

@@ -1,6 +1,7 @@
 // The `handler: "ui"` actions: what the Agent (and Notes, through the agent) can do with a PDF the Reader has open.
 // They are answered by the Reader view; when it is not open the shell mounts it hidden to answer (CONTRACT § 4), so an
 // agent run does not need the person to open anything first. Every handler reads the same reading model the person sees.
+import type { UiHandlerCtx } from "@mini/sdk";
 import { buildOutline, chapterAt, citation, readingMinutes, searchModel, textSlice } from "./reading/queries";
 import type { DocState } from "./session";
 import { requirePdfPath } from "./policy";
@@ -24,11 +25,17 @@ export interface Ui {
   pickFile(): void;
   focusFind(): void;
   toggleReflow(): void;
+  /** Notes beside the open PDF (notebook/); false when none is open, or it is not in the workspace. */
+  takeNotes?(): boolean;
   selectionText(): string;
   /** Block id to scroll to in the reflow view, or null if not rendered. */
   gotoBlock(id: string): boolean;
+  /** The person is about to be taken to `page`: keep the way back to where they are. Absent in fakes that only answer. */
+  leaving?(page: number): void;
   view(): "page" | "reflow";
   mode(): string;
+  /** The comments of the review in front, as far as the person sees them. */
+  reviewComments?(ask: { from?: unknown; limit?: unknown; open?: unknown }): Promise<unknown>;
 }
 
 const intOr = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : fallback);
@@ -172,6 +179,11 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
       return { ...meta(s), ...citation(s.title, model, page, input.quote), open: s.path ? { app: "dev.mini.reader", view: "main", params: { path: s.path, page } } : null };
     },
 
+    async "reader.review.comments.v1"(input: { from?: number; limit?: number; open?: boolean }) {
+      if (!ui.reviewComments) throw new Error("Reader cannot show reviews here.");
+      return ui.reviewComments({ from: input?.from, limit: input?.limit, open: input?.open });
+    },
+
     async "reader.goto.v1"(input: { path?: string; page?: number; blockId?: string }) {
       const s = await target(input?.path);
       let page = input?.page === undefined ? 0 : pageIn(input.page, s.pages);
@@ -183,6 +195,7 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
       }
       if (!page) throw new Error("Give a `page` or a `blockId`.");
       requireDocument(s.generation);
+      ui.leaving?.(page);
       session.goto(page);
       if (input?.blockId) ui.gotoBlock(input.blockId);
       return { ...meta(s), page: session.state.page };
@@ -190,6 +203,12 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
 
     async "reader.open.picker.v1"() { ui.pickFile(); return { opened: true }; },
     async "reader.find.open.v1"() { ui.focusFind(); return { focused: true }; },
+    async "reader.notes.beside.v1"(_input?: unknown, ctx?: UiHandlerCtx) {
+      // It opens another app beside the person, and may make a note: only their own press does.
+      if (ctx && (ctx.actor?.kind !== "user" || ctx.task)) throw new Error("Only you can run this from the command bar.");
+      if (!ui.takeNotes?.()) throw new Error("Open a PDF from your workspace first.");
+      return { opened: true };
+    },
     async "reader.reflow.toggle.v1"() { ui.toggleReflow(); return { view: ui.view() }; },
   };
 }

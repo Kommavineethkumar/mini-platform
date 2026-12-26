@@ -3,19 +3,11 @@
 // (core/place.ts). While the lab is on, the Browser tells the shell, in memory only, roughly how far down its page each kept
 // spot is, so Mini's Places section can draw it (ui/shell/src/state/gravitySpots.ts). Only a share of the page in twentieths:
 // never the page's words, the offsets or the page's height. Pure; placeMarks.ts posts it.
+import { GRAVITY_SPOTS, MARK_STEPS, MAX_PLACE_MARKS, type PlaceMark } from "@mini/sdk/gravity";
 import { hasSpot, isMoved, morePlaces, type Spot } from "./place";
 import type { Tab } from "./types";
 
-/** The message the shell reads (the same name as `GRAVITY_SPOTS` in ui/shell/src/state/gravitySpotsMsg.ts). */
-export const GRAVITY_SPOTS = "gravity.spots";
-
-/** One kept spot: the tab's row id, which of its page's places (null for the first), and how far down the page (0 to 1). */
-export interface PlaceMark { row: string; place: string | null; at: number }
-
-/** How fine the share is: never finer than a twentieth of the page. */
-export const MARK_STEPS = 20;
-/** At most this many marks in one message (the shell reads no more). */
-export const MAX_PLACE_MARKS = 200;
+export { GRAVITY_SPOTS, MARK_STEPS, MAX_PLACE_MARKS, type PlaceMark };
 
 /** How far down its page a spot is, in twentieths; null for a spot that never knew the page's height. */
 export function shareOf(spot: Spot): number | null {

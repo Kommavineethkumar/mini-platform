@@ -1,0 +1,7 @@
+/* The light a pane arrives with (glowOpen.ts): one canvas over the stage, from the new pane's outer edge to a little past
+   the divider. A picture only: presses go through, and it is taken away when it has played. */
+.glow-open { position: absolute; pointer-events: none; z-index: 9; /* style-ok: over app frames (1, 5), grips (6), the seam mark (7) and cables (8, cables.css), under the occlusion pictures (20), drop zones (45), dialogs and menus */ }
+/* The script asks for the motion level itself; these cover a level that changes under it. */
+:root[data-motion="reduced"] .glow-open { display: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .glow-open { display: none; } }
+@media (forced-colors: active) { .glow-open { display: none; } }

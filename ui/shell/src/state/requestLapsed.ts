@@ -35,6 +35,7 @@ import { getPages } from "./pages";
 import { appById, eventTaps, layout, navigate, openView, pendingRequests, toast } from "./store";
 import { tellFromOneWindow, watchTideWindows } from "./tideOneWindow";
 import { clearSettled, noteSettled, settledShort } from "./tideSettled";
+import { appWords, askingApp } from "./askWords";
 import { summaryShown } from "./summaryShown";
 
 /** Mini's own Agent app and its steer action (apps/agent/manifest.json). */
@@ -51,12 +52,15 @@ const TOLD_MAX = 64;
 /** Host times may be seconds or milliseconds. */
 const asMs = (t: number) => (t < 1e12 ? t * 1000 : t);
 
+/** "Agent (Coder)" for another agent app; the Agent itself is only "Agent", never "Agent (Agent)". */
+export const agentAskerName = (app: string): string => (app === "Agent" ? "Agent" : `Agent (${app})`);
+
 /** The person-facing name of whoever asked. */
 export function askerName(r: Pick<ApprovalRequest, "actor">, appName: (id: string) => string | undefined): string {
   const a = r.actor;
   switch (a.kind) {
-    case "app": return appName(a.appId) ?? a.appId;
-    case "agent": return `the Agent (${appName(a.appId) ?? a.appId})`;
+    case "app": return askingApp(a.appId, appName(a.appId));
+    case "agent": return `the ${agentAskerName(appName(a.appId) ?? appWords(a.appId))}`;
     case "external": return a.name || "an outside agent";
     case "user": return "you";
     default: return "Mini";

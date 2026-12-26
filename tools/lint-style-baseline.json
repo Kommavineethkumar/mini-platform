@@ -344,9 +344,6 @@
       "fontSize": 12,
       "spacing": 7
     },
-    "apps/remote/src/qr.ts": {
-      "color": 2
-    },
     "apps/remote/src/styles.css": {
       "color": 9,
       "fontSize": 2,
@@ -439,6 +436,9 @@
     },
     "ui/kit/src/motion.css": {
       "duration": 2
+    },
+    "ui/kit/src/qr.ts": {
+      "color": 2
     },
     "ui/kit/src/tactile.css": {
       "radius": 2,

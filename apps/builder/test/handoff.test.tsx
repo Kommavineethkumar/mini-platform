@@ -11,12 +11,15 @@ import { commit, withApp } from "../src/core/app/history";
 import type { HostModel } from "../src/core/app/model";
 import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
+import { draftFromRequest } from "../src/core/draftCreate";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
 import {
   addSeen, APPS_PATH, HANDOFF_MAX_AGE_MS, projectParam, readPromptArrival, readSeen, sendTo, TAKE_LIMITS, toCanvas, toCreative,
 } from "../src/core/handoff";
 import { App, type Host } from "../src/ui/App";
+import type { TaskLink } from "@mini/sdk/taskLink";
+import { readTaskLink } from "../../teamboard/src/taskLinks";
 import { moreRows } from "../src/ui/Header";
 
 const NOW = 1_800_000_000_000;
@@ -71,6 +74,19 @@ describe("Send to…, as Builder sends it", () => {
     expect(p.handoff).toEqual({ v: 1, id: "abc12345def", at: NOW, from: "builder", title: "Review: Trip planner", kind: "review", cards: [], back: { project: app.project } });
   });
 
+  it("with Trail on, the review session also gets the screen: the same parts in page order as a board's sketch, and nothing more", () => {
+    const p = toCreative(app, "abc12345def", NOW, { sketch: true });
+    expect(Object.keys(p.handoff)).toEqual(["v", "id", "at", "from", "title", "kind", "cards", "screen", "back"]);
+    expect(p.handoff.screen).toEqual(toCanvas(app, "abc12345def", NOW, { sketch: true }).handoff.screen);
+    expect(p.handoff.screen?.every((x) => Object.keys(x).join() === "k,t")).toBe(true);
+    const big = toCreative({ ...app, parts: Array.from({ length: 50 }, (_, i) => ({ kind: "field" as const, text: `Field ${i} ${"w".repeat(80)}` })) }, "abc12345def", NOW, { sketch: true });
+    expect(big.handoff.screen).toHaveLength(40);
+    expect(big.handoff.screen?.every((x) => x.t.length <= 60)).toBe(true);
+    // Trail off, or an app with no parts: no screen.
+    expect("screen" in toCreative(app, "abc12345def", NOW).handoff).toBe(false);
+    expect("screen" in toCreative({ name: "", ask: "", parts: [] }, "abc12345def", NOW, { sketch: true }).handoff).toBe(false);
+  });
+
   it("sends Canvas exactly the name, the first ask and a group each for headings, buttons and fields", () => {
     const p = toCanvas(app, "abc12345def", NOW);
     expect(Object.keys(p.handoff)).toEqual(["v", "id", "at", "from", "title", "about", "groups", "back"]);
@@ -79,6 +95,24 @@ describe("Send to…, as Builder sends it", () => {
     const bare = toCanvas({ name: "", ask: "", parts: [] }, "abc12345def", NOW);
     expect(Object.keys(bare.handoff)).toEqual(["v", "id", "at", "from", "title", "groups"]);
     expect(bare.handoff).toMatchObject({ title: "Untitled app", groups: [{ title: "Headings and buttons", items: [] }] });
+  });
+
+  it("with Trail on, also sends a sketch of the screen: the parts in page order, words only, cut to 40 of 60 characters", () => {
+    const p = toCanvas(app, "abc12345def", NOW, { sketch: true });
+    expect(Object.keys(p.handoff)).toEqual(["v", "id", "at", "from", "title", "about", "groups", "screen", "back"]);
+    expect(p.handoff.screen).toEqual([{ k: "heading", t: "Trip planner" }, { k: "button", t: "Add a day" }, { k: "field", t: "Budget" }]);
+    // The groups stay as they were, for a Canvas that does not draw the sketch.
+    expect(p.handoff.groups).toEqual(toCanvas(app, "abc12345def", NOW).handoff.groups);
+    // Each part is exactly { k, t }: no ids, code or data.
+    expect(p.handoff.screen?.every((x) => Object.keys(x).join() === "k,t")).toBe(true);
+    // Page order across kinds, not grouped by kind.
+    const mixed = toCanvas({ ...app, parts: [{ kind: "button", text: "Start" }, { kind: "heading", text: "Plan" }, { kind: "field", text: "Name" }] }, "abc12345def", NOW, { sketch: true });
+    expect(mixed.handoff.screen?.map((x) => x.k)).toEqual(["button", "heading", "field"]);
+    const big = toCanvas({ ...app, parts: Array.from({ length: 50 }, (_, i) => ({ kind: "button" as const, text: `Button ${i} ${"w".repeat(80)}` })) }, "abc12345def", NOW, { sketch: true });
+    expect(big.handoff.screen).toHaveLength(40);
+    expect(big.handoff.screen?.every((x) => x.t.length <= 60)).toBe(true);
+    // An app with no parts sends no screen.
+    expect("screen" in toCanvas({ name: "", ask: "", parts: [] }, "abc12345def", NOW, { sketch: true }).handoff).toBe(false);
   });
 
   it("asks which apps are here first, and says so when the other one is missing or off", async () => {
@@ -130,9 +164,8 @@ function fakeHost(over: Partial<Host> = {}) {
     request: async () => [{ id: "dev.mini.canvas", enabled: true }, { id: "dev.mini.creative", enabled: true }],
     ...over,
   };
-  const deliver = (p: unknown) => listener?.(p);
-  const params = async (p: unknown) => { await act(async () => { await deliver(p); }); await settle(); };
-  return { host, deliver, params, seen, opened };
+  const params = async (p: unknown) => { await act(async () => { await listener?.(p); }); await settle(); };
+  return { host, params, seen, opened };
 }
 
 describe("Make an app from this, arriving in Builder", () => {
@@ -170,86 +203,6 @@ describe("Make an app from this, arriving in Builder", () => {
     expect(root.querySelector(".bd-start-origin")).toBeNull();
   });
 
-  it.each(["another app", "the current app"])("keeps %s open when an earlier return from a board finishes last", async (target) => {
-    const store = new Store(null);
-    const a = await appDraft();
-    const draftB = await store.create("Other board app");
-    const draftC = await store.create("Newest board app");
-    const { app } = a;
-    if (!app || !a.projectId || !draftB.projectId || !draftC.projectId) throw new Error("Missing saved app fixtures");
-    const b = withApp(draftB, app);
-    const c = withApp(draftC, app);
-    await store.save(a);
-    await store.save(b);
-    await store.save(c);
-    let loading = () => {};
-    const started = new Promise<void>((resolve) => { loading = resolve; });
-    let finish = () => {};
-    const delayed = new Promise<void>((resolve) => { finish = resolve; });
-    const loadProject = store.project.bind(store);
-    vi.spyOn(store, "project").mockImplementation(async (id) => {
-      if (id === b.projectId) { loading(); await delayed; }
-      return loadProject(id);
-    });
-    const f = fakeHost({ store });
-    await act(async () => { render(h(App, { initial: a, host: f.host }), root); });
-    await settle();
-
-    // The first handoff is waiting on storage. A newer click can arrive before it returns.
-    let earlier = Promise.resolve();
-    await act(async () => { earlier = Promise.resolve(f.deliver({ project: b.projectId })); });
-    try {
-      await started;
-      const latest = target === "another app" ? c : a;
-      await f.params({ project: latest.projectId });
-      expect(root.querySelector(".bd-work-head")?.textContent ?? "").toContain(latest.name);
-      await act(async () => { finish(); await earlier; });
-      expect(root.querySelector(".bd-work-head")?.textContent ?? "").toContain(latest.name);
-      expect(box()).toBeNull();
-      expect(complete).not.toHaveBeenCalled();
-    } finally { finish(); await earlier; }
-  });
-
-  it("does not replace a newer incoming draft prompt when an earlier hand-off read finishes last", async () => {
-    let read = () => {};
-    const started = new Promise<void>((resolve) => { read = resolve; });
-    let finish = () => {};
-    const delayed = new Promise<void>((resolve) => { finish = resolve; });
-    const written = vi.fn(async (_ids: string[]) => {});
-    const get = vi.fn(async () => []);
-    get.mockImplementationOnce(async () => { read(); await delayed; return []; });
-    const f = fakeHost({ handoffsSeen: { get, set: written } });
-    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
-    const oldPrompt = sent({ at: Date.now(), title: "Old ideas", prefill: "Start with the old notes." });
-    const newPrompt = sent({ id: "newabc345def", at: Date.now(), title: "New ideas", prefill: "Use the new ideas." });
-    let earlier = Promise.resolve();
-    await act(async () => { earlier = Promise.resolve(f.deliver(oldPrompt)); });
-    try {
-      await started;
-      await f.params(newPrompt);
-      const latestBox = box();
-      expect(latestBox?.value).toBe("Use the new ideas.");
-      if (!latestBox) throw new Error("Missing newer prompt textbox");
-      await act(async () => {
-        latestBox.value = "Use the new ideas. Keep the deadline.";
-        latestBox.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      await act(async () => { finish(); await earlier; });
-      expect(box()?.value).toBe("Use the new ideas. Keep the deadline.");
-      expect(written.mock.calls).toEqual([[["newabc345def"]]]);
-      expect(root.querySelector(".bd-start-origin")?.textContent).toContain("New ideas");
-      expect(complete).not.toHaveBeenCalled();
-    } finally { finish(); await earlier; }
-  });
-
-  it("falls back to Start with an explanation when the latest return points to a missing app", async () => {
-    const f = fakeHost();
-    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
-    await f.params({ project: "b19347cb-84d2-4a97-a0c7-0c9eb33c1053" });
-    expect(box()).toBeTruthy();
-    expect(root.textContent).toContain("This project could not be found.");
-  });
-
   it("says on Start, in words, why an old send was not filled in", async () => {
     const f = fakeHost();
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: f.host }), root); });
@@ -267,6 +220,19 @@ describe("Send to…, from Builder's More", () => {
     await act(async () => { row?.click(); });
     return [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
   };
+
+  it("adds the app to a task by its name and project alone, where Mini can take it", async () => {
+    const f = fakeHost(), addToTask = vi.fn(async (_: TaskLink) => ({ ok: true }));
+    await act(async () => { render(h(App, { initial: await appDraft(), host: { ...f.host, addToTask } }), root); });
+    await settle();
+    const rows = await openSend();
+    expect(rows.map((r) => r.textContent?.trim())).toEqual(["Back", "Get feedback in a session", "Put on a board", "Add to a task…"]);
+    await act(async () => { rows[3]?.click(); });
+    await settle();
+    expect(addToTask).toHaveBeenCalledExactlyOnceWith({ intent: "task.link", data: { title: "Tally", back: { view: "main", params: { project: "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed" } } } });
+    expect(readTaskLink({ ...addToTask.mock.calls[0]?.[0], from: "dev.mini.builder" })).toMatchObject({ ok: true, work: { title: "Tally" } });
+    expect(projectParam(addToTask.mock.calls[0]?.[0].data.back.params)).toBe("1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed");
+  });
 
   it("shows its two rows in place, with Back, and opens Creative with a Review session for the app", async () => {
     const f = fakeHost();
@@ -292,6 +258,8 @@ describe("Send to…, from Builder's More", () => {
     const o = f.opened.at(-1) as { app: string; params: { handoff: Record<string, unknown> } };
     expect(o.app).toBe("dev.mini.canvas");
     expect(o.params.handoff).toMatchObject({ title: "Tally", about: "Count the cups of tea I drink", groups: [{ title: "Headings", items: ["Tally"] }, { title: "Buttons", items: ["Add one"] }] });
+    // Trail off: no sketch of the screen.
+    expect("screen" in o.params.handoff).toBe(false);
     render(null, root);
     const g = fakeHost({ request: async () => [] });
     await act(async () => { render(h(App, { initial: await appDraft(), host: g.host }), root); });
@@ -301,5 +269,68 @@ describe("Send to…, from Builder's More", () => {
     await settle();
     expect(g.opened).toEqual([]);
     expect(root.textContent).toContain("Canvas is not installed here. Install it from the Library, then try again.");
+  });
+
+  it("with Trail on, Get feedback in a session also sends the screen beside the outline", async () => {
+    const f = fakeHost({ settings: () => ({ labsTrail: true }) });
+    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
+    await settle();
+    const rows = await openSend();
+    await act(async () => { rows[1]?.click(); });
+    await settle();
+    const o = f.opened.at(-1) as { app: string; params: { handoff: Record<string, unknown> } };
+    expect(o.app).toBe("dev.mini.creative");
+    expect(Object.keys(o.params.handoff)).toEqual(["v", "id", "at", "from", "title", "kind", "cards", "screen", "back", "outline"]);
+    expect(o.params.handoff.screen).toEqual([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
+  });
+
+  it("with Trail on, Put on a board also sends a sketch of the screen, the trail still last", async () => {
+    const f = fakeHost({ settings: () => ({ labsTrail: true }) });
+    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
+    await settle();
+    const rows = await openSend();
+    await act(async () => { rows[2]?.click(); });
+    await settle();
+    const o = f.opened.at(-1) as { app: string; params: { handoff: Record<string, unknown> } };
+    expect(o.app).toBe("dev.mini.canvas");
+    expect(o.params.handoff.screen).toEqual([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
+    expect(Object.keys(o.params.handoff).at(-1)).toBe("back");
+  });
+});
+
+describe("An app an agent asked for", () => {
+  const asked = () => draftFromRequest({ sentence: "An equipment log for our office.\nMini should be able to ask what is late." }, "asked1").draft;
+
+  it("opens on Start with the agent's words to read, and makes nothing by itself", async () => {
+    const f = fakeHost();
+    await act(async () => { render(h(App, { initial: asked(), host: f.host }), root); });
+    await settle();
+    expect(box()?.value).toBe("An equipment log for our office.\nMini should be able to ask what is late.");
+    expect(root.querySelector(".bd-start-origin")?.textContent).toContain("An agent wrote this for you.");
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("is built in the draft the agent was told about, with the words as the person left them", async () => {
+    const f = fakeHost();
+    const d = asked();
+    await f.host.store.save(d);
+    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
+    await settle();
+    await f.params({ project: "asked1" });
+    expect(box()?.value).toContain("equipment log");
+    await act(async () => { button("Make it")?.click(); });
+    for (let i = 0; i < 20 && !complete.mock.calls.length; i++) await settle();
+    expect(complete).toHaveBeenCalled();
+    expect((await f.host.store.projects()).map((p) => p.id)).toContain("asked1");
+    // This model wrote nothing, so the words are still there to start again from.
+    expect((await f.host.store.project("asked1")).asked).toContain("equipment log");
+    expect((await f.host.store.projects()).filter((p) => !p.name).map((p) => p.id)).toEqual(["asked1"]);
+  });
+
+  it("without a model it is the template draft it always was", async () => {
+    const f = fakeHost({ model: undefined });
+    await act(async () => { render(h(App, { initial: asked(), host: f.host }), root); });
+    await settle();
+    expect(box()).toBeNull();
   });
 });

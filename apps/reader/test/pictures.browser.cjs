@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('pictures', async ({ page, openDoc, frames, rectOf, mounted, topOf, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, turned, afterTurn, settledFrom, allDrawn }) => {
+run('pictures', async ({ page, openDoc, frames, rectOf, topOf, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, turned, afterTurn, settledFrom, allDrawn }) => {
   // ---- D. kept pictures ---------------------------------------------------------------------------------------
   await openDoc('docs/long.pdf', DEEP);
   await topOf(DEEP);

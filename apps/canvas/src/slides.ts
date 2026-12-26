@@ -5,6 +5,8 @@
 //
 // Following a presenter: the presenter's `PresentState` travels on their presence (collab.ts `liveOf`,
 // `livePresent`), never in the document, and `followSlide` says where a follower stands.
+import type { ExportScope } from "./exportScope";
+import { isHidden } from "./layerFlags";
 import { isBox, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 
 /** Where a presentation stands. Small and serialisable on purpose (see the note on following above). */
@@ -12,7 +14,7 @@ export interface PresentState { slide: ShapeId | null; index: number }
 
 /** Every top-level frame, in layers order: the deck before anything is skipped. */
 export function slideOrder(doc: Doc, tree: Pick<Tree, "children">): ShapeId[] {
-  return (tree.children.get("root") ?? []).filter((id) => doc.get(id)?.kind === "frame");
+  return (tree.children.get("root") ?? []).filter((id) => { const s = doc.get(id); return s?.kind === "frame" && !isHidden(s); });
 }
 
 /** The deck as presented: the order without the skipped frames. */
@@ -73,4 +75,15 @@ export function followSlide(order: readonly ShapeId[], slides: readonly ShapeId[
 export function slideCount(slides: readonly ShapeId[], state: PresentState): string {
   const here = slideAt(slides, state);
   return here.slide === null ? "No slides" : `${here.index + 1} of ${slides.length}`;
+}
+
+/**
+ * The frames an export makes slides of: with the whole board, the deck as it presents; with a selection, its frames in
+ * the deck's order; with one frame, that one. A frame picked by hand is a slide even when presenting skips it.
+ */
+export function slidesIn(doc: Doc, tree: Tree, scope: ExportScope): ShapeId[] {
+  if (scope.kind === "frame") return doc.get(scope.id)?.kind === "frame" ? [scope.id] : [];
+  const order = slideOrder(doc, tree);
+  if (scope.kind === "selection") { const ids = new Set(scope.ids); return order.filter((id) => ids.has(id)); }
+  return slidesShown(order, slidesSkipped(doc, order));
 }

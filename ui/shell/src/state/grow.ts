@@ -1,6 +1,6 @@
 // Apps that grow (lab `labs.grow`, portal.html "Apps that grow"; CRITIQUE row 2/2/4): the pure model. Library › Installed draws
 // each installed app as a tile whose size follows how much it helps you (how often you open it and how long it has your focus in
-// the last 30 days) and which fades, then wilts, when you stop opening it. A wilted app may carry a quiet "Remove it?" nudge; only
+// the last 30 days) and which fades, then wilts, when you stop opening it. A wilted app may carry a quiet "Uninstall it?" nudge; only
 // the person's press there starts removal, through the app's own Uninstall and its confirmation. Every tile says why it is the
 // size it is in one sentence, so size is never the only signal.
 //
@@ -205,7 +205,7 @@ export interface GrowTile {
   weeks: number;
   /** One plain sentence: why the tile is this size (and why it is fading or wilted). */
   sentence: string;
-  /** Show the quiet "Remove it?" nudge. */
+  /** Show the quiet "Uninstall it?" nudge. */
   nudge: boolean;
 }
 
@@ -301,7 +301,7 @@ export function growTile(app: GrowAppFacts, rec: GrowApp | undefined, since: num
 }
 
 /** The nudge on a wilted tile. */
-export const nudgeText = (weeks: number) => `You haven't opened this in ${weeksText(weeks)}. Remove it?`;
+export const nudgeText = (weeks: number) => `You haven't opened this in ${weeksText(weeks)}. Uninstall it?`;
 
 // --- Weeks from now (a preview) ---------------------------------------------------------------------------------------------
 /** Midnight of the day `n` days after the day of `t` (noon in between, so a daylight-saving change never lands on the wrong day). */

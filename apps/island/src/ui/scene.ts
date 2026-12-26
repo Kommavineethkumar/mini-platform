@@ -3,7 +3,7 @@
 // ~12 fps for calm faces (waiting, muted, error), and not at all otherwise. The DOM is touched only for transforms and opacity.
 import type { Face } from "../core/types";
 import { drawAurora, drawNight, drawWave, type Mood } from "./draw";
-import { BAR_H, Fold, layersAt, orbAt, place, type Layers, type Place } from "./fold";
+import { BAR_H, Fold, layersAt, orbAt, place, waveSpan, type Layers, type Place } from "./fold";
 import { EXTENT, Orb } from "./orb";
 import { HUES, wallTime } from "./palette";
 
@@ -20,6 +20,8 @@ export interface Els {
   night: HTMLCanvasElement;
   aurora: HTMLCanvasElement;
   wave: HTMLCanvasElement;
+  /** The caption's last piece of text: the wave begins after it. */
+  words: HTMLElement;
   orbBox: HTMLElement;
   barUi: HTMLElement;
   stageUi: HTMLElement;
@@ -49,6 +51,7 @@ export class Scene {
   private lastK = -1;
   private stageSide = 0;
   private waveWidth = 0;
+  private chipRight = 296;
   private lastNight = "";
   private lastAurora = "";
   private lastBarUi = "";
@@ -71,6 +74,8 @@ export class Scene {
   setDark(on: boolean) { this.dark = on; this.wake(); }
   setStill(on: boolean) { this.still = on; this.wake(); }
   setVisible(on: boolean) { this.visible = on; if (on) this.wake(); else this.halt(); }
+  /** How far from the right edge the shell's "Mic in use" chip begins. */
+  setChip(px: number) { if (px !== this.chipRight) { this.chipRight = px; this.layWave(); } }
   setSafeLeft(px: number) { if (px !== this.safeLeft) { this.safeLeft = px; this.resize(); } }
 
   /** The iframe's size changed (the bar became the stage, the window was resized). */
@@ -83,10 +88,16 @@ export class Scene {
     this.stageSide = S;
     this.els.root.style.setProperty("--st", `${Math.round(this.pl.stage.y + this.pl.stage.d / 2 + 34)}px`);
     this.els.root.style.setProperty("--cap-l", `${Math.round(this.pl.bar.x + this.pl.bar.d / 2 + 16)}px`);
-    const waveLeft = this.pl.bar.x + 24;
-    this.waveWidth = Math.max(0, this.vw - 296 - 12 - waveLeft);
-    this.els.wave.style.left = `${waveLeft}px`;
-    this.els.wave.style.width = `${this.waveWidth}px`;
+    this.layWave();
+  }
+
+  /** The words, the bar or the shell's chip changed size: the wave takes the room between them. */
+  layWave() {
+    const left = this.els.root.getBoundingClientRect().left;
+    const span = waveSpan(this.els.words.getBoundingClientRect().right - left, this.vw - this.chipRight);
+    this.waveWidth = span.width;
+    this.els.wave.style.left = `${span.left}px`;
+    this.els.wave.style.width = `${span.width}px`;
     this.wake();
   }
 

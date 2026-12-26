@@ -1,9 +1,8 @@
 // The web, rewritten for you (Labs, `labsRewrite`): the rewrites open in Reader, one per tab, held in memory only. Nothing
 // here is written to storage, and the article is never changed: closing the rewrite, leaving Reader or going to another page
 // forgets it. A private tab is never rewritten, not even on this device. The logic is in core/rewrite.ts, the view in ui/Rewrite.tsx.
-import { effect, signal } from "@preact/signals";
+import { signal } from "@preact/signals";
 import type { Article, Block } from "./core/reader";
-import { isWebUrl } from "./core/url";
 import { settings, tabs } from "./state";
 import type { Rewrite, RewriteAsk, RewriteCondenser } from "./core/rewrite";
 
@@ -29,24 +28,8 @@ let runSequence = 0;
 export const modelMissing = signal<string | null>(null);
 
 /** The rewrite is allowed for this tab right now: the Labs setting is on and the tab itself (not a caller's say-so) is not private. */
-const allowed = (tabId: string, isPrivate: boolean): boolean => {
-  const tab = tabs.value.tabs.find((t) => t.id === tabId);
-  return !isPrivate && settings.value.labsRewrite && !!tab && !tab.private && isWebUrl(tab.url);
-};
-
-// A painted rewrite and its pending answer end on the first observed Off or loss of the readable tab. Returning to the
-// same ID or turning On does not restore them, and a late refusal must not affect this session's model choice.
-effect(() => {
-  const on = settings.value.labsRewrite;
-  const all = tabs.value.tabs;
-  const cur = rewrites.peek();
-  const next: Record<string, RewriteState> = {};
-  for (const [id, state] of Object.entries(cur)) {
-    const tab = all.find((t) => t.id === id);
-    if (on && tab && !tab.private && isWebUrl(tab.url)) next[id] = state;
-  }
-  if (Object.keys(next).length !== Object.keys(cur).length) rewrites.value = next;
-});
+const allowed = (tabId: string, isPrivate: boolean): boolean =>
+  !isPrivate && settings.value.labsRewrite && !tabs.value.tabs.find((t) => t.id === tabId)?.private;
 
 const patch = (tabId: string, p: Partial<RewriteState>) => {
   const cur = rewrites.value[tabId];
@@ -61,7 +44,7 @@ export function rewriteFor(tabId: string, article: Article): RewriteState | unde
 
 /** Open (or bring back to the front) the rewrite of this article. A private tab gets nothing. */
 export function openRewrite(tabId: string, article: Article, isPrivate: boolean): boolean {
-  if (!allowed(tabId, isPrivate)) return false;
+  if (isPrivate || tabs.value.tabs.find((t) => t.id === tabId)?.private) return false;
   const cur = rewriteFor(tabId, article);
   rewrites.value = { ...rewrites.value, [tabId]: cur ? { ...cur, front: true } : { article, front: true, ask: { mode: "shorter" }, status: "asking", restored: [], run: 0 } };
   return true;
@@ -94,7 +77,7 @@ export function toggleRestored(tabId: string, id: string): void {
  */
 export async function runRewrite(tabId: string, blocks: readonly Block[], condenser: RewriteCondenser | null, isPrivate: boolean): Promise<void> {
   const cur = rewrites.value[tabId];
-  if (cur?.status !== "asking" || blocks !== cur.article.blocks || !allowed(tabId, isPrivate)) return;
+  if (!cur || !allowed(tabId, isPrivate)) return;
   const run = ++runSequence;
   const ask: RewriteAsk = modelMissing.value ? { ...cur.ask, local: true } : cur.ask;
   patch(tabId, { status: "working", run, restored: [], rewrite: undefined, preparationFailed: undefined });

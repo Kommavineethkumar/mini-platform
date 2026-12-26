@@ -67,7 +67,7 @@ it("says plainly when the pressed value is not in the list, and highlights nothi
   await flush();
   expect(document.querySelector("[data-stain-row]")).toBeNull();
   expect(said()).toBe(notKeptSaid("harbourferries.example"));
-  expect(said()).toBe("This value from harbourferries.example is not in the list now. Stain keeps what the Agent read for a day.");
+  expect(said()).toBe("This value from harbourferries.example is not in the list now. Mini keeps what the Agent read on web pages for a day.");
   // Round ninety-two: a value that is in the list also has the one quiet Forget this value, beside its row's Forget.
   act(() => render(null, root));
   act(() => render(h(StainKeptSheet, { onClose: () => {}, focus: { value: "EUR 22.00", origin: "harbourferries.example" } }), root));
@@ -161,7 +161,7 @@ it("Forget all asks the Agent for all after the sheet forgot, silent on failure,
     expect(forgetKept).toHaveBeenLastCalledWith("all");
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { all: true, undo: true } });
-    expect(said()).toBe("Forgot everything Stain kept.");
+    expect(said()).toBe("Forgot everything kept from web pages.");
     expect(document.querySelector(".mini-error, [role=alert]")).toBeNull();
     expect(heard).toHaveBeenCalledTimes(1);
     stop();
@@ -295,7 +295,7 @@ it("the row's own Forget for the pressed value takes Forget this value away, and
   await flush();
   act(() => all(document.querySelector('[role="dialog"].mini-dialog'))?.click());
   await flush();
-  expect(said()).toBe("Forgot everything Stain kept.");
+  expect(said()).toBe("Forgot everything kept from web pages.");
   expect(document.querySelector("button.stain-forget-mark")).toBeNull();
 });
 
@@ -384,7 +384,7 @@ it("Undo that came too late or with the lab off says so, is not heard, and the k
   await flush();
   expect(invoke).toHaveBeenCalledTimes(1);
   expect(said()).toBe(markUndoLabOffSaid);
-  expect(said()).toBe("Stain is off, so nothing was marked again.");
+  expect(said()).toBe("“Warn before web text is sent” is off, so nothing was marked again.");
   expect(undoButton()).toBeNull();
   expect(document.activeElement?.classList.contains("stain-kept-close")).toBe(true);
   expect(heard).toHaveBeenCalledTimes(2);
@@ -459,7 +459,7 @@ it("the row's Forget for the pressed value and Forget all take Undo away", async
   await flush();
   act(() => all(document.querySelector('[role="dialog"].mini-dialog'))?.click());
   await flush();
-  expect(said()).toBe("Forgot everything Stain kept.");
+  expect(said()).toBe("Forgot everything kept from web pages.");
   expect(undoButton()).toBeNull();
 });
 

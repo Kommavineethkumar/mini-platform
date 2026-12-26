@@ -1,7 +1,8 @@
+import type { RefObject } from "preact";
 import { useState, useRef, useLayoutEffect, useMemo } from "preact/hooks";
 import { Button, Pill, Section, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, useNow, useResource } from "../kitx";
+import { Async, EmptyState, Failed, Note, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { mini, toPortalError } from "../host";
@@ -9,6 +10,8 @@ import { boardContext } from "../projects";
 import { SnapshotBody } from "./Shared";
 import { viewOfSnapshot } from "../collab";
 import { handoffStatus, type RunHandoff, type RunHandoffAction } from "../runHandoffs";
+import { Rows } from "../moves";
+import { useWaiting } from "../waiting";
 
 export function RunHandoffs({ account, org }: { account: string; org: string }) {
   const s = useSession();
@@ -17,7 +20,15 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
   return <ScopedRunHandoffs key={scope} account={account} org={org} />;
 }
 
+/** Links to one offer (a row in Needs you) that were followed: coming back to this tab does not open the offer again. */
+const followed = new WeakSet<object>();
+
 type ResponseDraft = { choice: string; step: string };
+
+function focusReviewTitle(source: HTMLButtonElement, title: HTMLSpanElement | null) {
+  const doc = source.ownerDocument;
+  if (title?.isConnected && title.ownerDocument === doc && source.isConnected && doc.hasFocus() && doc.activeElement === source) title.focus();
+}
 
 function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const s = useSession();
@@ -39,13 +50,24 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const active = useRef<typeof open>(null);
   const sequence = useRef(0);
   const responseDraft = useRef<{ key: string; draft: ResponseDraft }>();
-  const reviewOffer = (id: string | null) => {
-    if (id === active.current?.id) return;
+  const reviewTitle = useRef<HTMLSpanElement>(null);
+  const keyboardReviewFrom = useRef<HTMLButtonElement | null>(null);
+  const reviewOffer = (id: string | null, source?: HTMLButtonElement) => {
+    if (id === active.current?.id) {
+      if (source && open === active.current) focusReviewTitle(source, reviewTitle.current);
+      return;
+    }
+    keyboardReviewFrom.current = source ?? null;
     const next = id === null ? null : { id, selection: ++sequence.current };
     active.current = next;
     responseDraft.current = undefined;
     setOpen(next);
   };
+  useLayoutEffect(() => {
+    const source = keyboardReviewFrom.current;
+    keyboardReviewFrom.current = null;
+    if (source) focusReviewTitle(source, reviewTitle.current);
+  }, [open]);
   const receipts = useRef(new Map<string, RunHandoff>());
   const inboxActive = useRef(false);
   const decisionsInFlight = useRef(new Set<string>());
@@ -92,6 +114,24 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const view = hidingAfterFailure.current ? { ...res, data: undefined, loadedAt: undefined } : res;
   const latestList = useRef(view.data);
   latestList.current = view.data;
+  const waiting = useWaiting(), link = s.nav?.params, wanted = link?.handoff;
+  const [linkGone, setLinkGone] = useState(false);
+  const linked = useRef(false);
+  useLayoutEffect(() => {
+    if (!wanted || !view.data || res.loading || followed.has(link)) return;
+    followed.add(link);
+    const side = (["received", "sent"] as const).find(d => view.data?.[d].some(row => row.id === wanted));
+    setLinkGone(!side);
+    if (side) { setDirection(side); reviewOffer(wanted); linked.current = true; }
+  }, [wanted, view.data, res.loading]);
+  // The row that was pressed is gone with its page: the keyboard and the eye go to the offer.
+  useLayoutEffect(() => {
+    const title = reviewTitle.current, doc = title?.ownerDocument;
+    if (!linked.current || !title || !doc) return;
+    linked.current = false;
+    title.scrollIntoView?.({ block: "nearest" });
+    if (doc.activeElement === doc.body || !doc.activeElement) title.focus({ preventScroll: true });
+  });
   const listed = view.data?.[direction] ?? [];
   const rows = listed.map(confirmed);
   const current = rows.find((row) => row.id === open?.id);
@@ -117,34 +157,36 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   };
 
   return (
-    <Section title="Run handoffs" sub="Review what a teammate chose to share before taking responsibility. A decision here does not start an Agent run." gap={12}>
+    <Section title="Handed-over work" sub="Look at what a teammate shares with you before you take their agent's work over. Your answer here does not start an agent." gap={12}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
         <Segmented label="Handoff direction" value={direction} onChange={(d) => { reviewOffer(null); setDirection(d); }}
           items={[{ value: "received", label: "Received" }, { value: "sent", label: "Sent" }]} />
         <Button kind="ghost" disabled={res.loading} onClick={() => void refresh()}>Refresh handoffs</Button>
       </div>
-      <Async res={view} isEmpty={() => !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
+      {linkGone && <p role="status">This offer is no longer here. The sender may have taken it back.</p>}
+      {res.loading && view.data && !rows.length && <p role="status">Checking {direction} handoffs…</p>}
+      <Async res={view} isEmpty={() => !res.loading && !rows.length} empty={<EmptyState icon="agent" title="Nothing handed over" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
         {() => !res.error && rows.length ? (
-          <ul class="portal-list" aria-label={direction === "received" ? "Received handoffs" : "Sent handoffs"}>
+          <Rows keys={rows.map((offer) => offer.id)} view={direction} class="portal-list" aria-label={direction === "received" ? "Received handoffs" : "Sent handoffs"}>
             {rows.map((offer) => {
               const person = direction === "received" ? offer.from : offer.to;
               const status = offer.status === "offered" && offer.expiresAt <= now ? "expired" : offer.status;
               return (
                 <li class="portal-row" key={offer.id}>
-                  <button type="button" class="portal-rowbtn" aria-current={offer.id === open?.id ? "true" : undefined} onClick={() => reviewOffer(offer.id)}>
-                    <span style={{ flex: 1 }}><b>{offer.task}</b>
+                  <button type="button" class="portal-rowbtn" aria-current={offer.id === open?.id ? "true" : undefined} onClick={e => reviewOffer(offer.id, e.detail === 0 ? e.currentTarget : undefined)}>
+                    <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}><b>{offer.task}</b>
                       <span class="muted" style={{ display: "block" }}>{placeOf(offer)}</span>
                       <span class="muted" style={{ display: "block" }}>{direction === "received" ? "From" : "To"} {person.name ?? s.nameOf(person.id)}</span>
                     </span>
-                    <Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill>
+                    <span class="pt-row-tags"><Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill></span>
                   </button>
                 </li>
               );
             })}
-          </ul>
+          </Rows>
         ) : null}
       </Async>
-      {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} place={placeOf(current)} now={now}
+      {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} place={placeOf(current)} now={now} titleRef={reviewTitle}
         refreshing={res.loading || !!behind} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
         keptDraft={keptDraft} rememberDraft={rememberDraft}
         decisionPending={pendingDecisions.has(current.id)} onBeginDecision={beginDecision} onEndDecision={endDecision}
@@ -154,6 +196,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
           const previous = receipts.current.get(receipt.id);
           if (previous && previous.version >= receipt.version) return;
           receipts.current.set(receipt.id, receipt);
+          waiting.lookAtOffers(true);
           const data = latestList.current;
           if (data) {
             const next = { received: data.received.map(confirmed), sent: data.sent.map(confirmed) };
@@ -165,8 +208,8 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   );
 }
 
-function Review({ account, offer, place, now, refreshing, refresh, currentReview, onExpired, onReceipt, decisionPending, onBeginDecision, onEndDecision, decisionUnconfirmed, onUnconfirmed, keptDraft, rememberDraft }: {
-  account: string; offer: RunHandoff; place: string; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
+function Review({ account, offer, place, now, titleRef, refreshing, refresh, currentReview, onExpired, onReceipt, decisionPending, onBeginDecision, onEndDecision, decisionUnconfirmed, onUnconfirmed, keptDraft, rememberDraft }: {
+  account: string; offer: RunHandoff; place: string; now: number; titleRef: RefObject<HTMLSpanElement>; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
   onReceipt: (offer: RunHandoff) => void;
   decisionPending: boolean; decisionUnconfirmed: boolean; onUnconfirmed: (offer: RunHandoff) => void; onBeginDecision: (offer: RunHandoff) => boolean; onEndDecision: (id: string) => void;
   keptDraft?: ResponseDraft | undefined;
@@ -252,12 +295,15 @@ function Review({ account, offer, place, now, refreshing, refresh, currentReview
     }
   }
 
-  async function openEvidence(id: string, retry?: object) {
+  async function openEvidence(id: string, retry?: object, retryFrom?: EventTarget | null) {
     if (!live.current || evidenceRequest.current !== (retry ?? null) || !currentReview() || s.account !== account ||
         bare(s.org.id) !== offer.orgId || (!recipient && !sender)) return;
     const request = {};
     evidenceRequest.current = request;
     const current = () => live.current && evidenceRequest.current === request && currentReview();
+    // The focused retry is replaced by the loading state; keep the keyboard in its own sheet.
+    if (retry && retryFrom instanceof HTMLButtonElement && retryFrom.isConnected && retryFrom.ownerDocument.hasFocus() &&
+        retryFrom.ownerDocument.activeElement === retryFrom) retryFrom.closest<HTMLElement>('aside[role="dialog"]')?.focus({ preventScroll: true });
     setEvidence({ state: "loading" });
     try {
       const content = await api.readHandoffEvidence(account, offer, id, current);
@@ -291,12 +337,12 @@ function Review({ account, offer, place, now, refreshing, refresh, currentReview
   };
 
   return (
-    <Section title={offer.task} sub={`${place} · ${status === "offered" ? `Respond by ${fmtTime(offer.expiresAt)}` : handoffStatus[status]}`} gap={10}>
+    <Section title={<span ref={titleRef} tabIndex={-1}>{offer.task}</span>} sub={`${place} · ${status === "offered" ? `Respond by ${fmtTime(offer.expiresAt)}` : handoffStatus[status]}`} gap={10}>
       {offer.note && <div style={{ whiteSpace: "pre-wrap" }}>{offer.note}</div>}
       {offer.completedSteps.length > 0 && <div><b>Completed steps</b><ul>{offer.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
       {offer.evidence.length > 0 && <div><b>Shared evidence</b><ul>{offer.evidence.map((item) => (
         <li key={item.snapshotId}>{item.accessible
-          ? <Button size="sm" kind="ghost" disabled={refreshing} onClick={() => void openEvidence(item.snapshotId)}>{evidenceLabel(item)}</Button>
+          ? <Button class="pt-flush" size="sm" kind="ghost" disabled={refreshing} onClick={() => void openEvidence(item.snapshotId)}>{evidenceLabel(item)}</Button>
           : <span>You don’t have access to this evidence.</span>}</li>
       ))}</ul></div>}
       <div><b>Decision needed</b><p>{offer.decision.question}</p></div>
@@ -326,23 +372,24 @@ function Review({ account, offer, place, now, refreshing, refresh, currentReview
       {status === "offered" && sender && <Button disabled={disabled} onClick={() => void decide("withdraw")}>Withdraw offer</Button>}
       {status === "accepted" && <Note icon="check">Portal recorded the handoff. No Agent run was started by this decision.</Note>}
       {status === "accepted" && offer.choice && <div><b>Recorded decision:</b> {offer.choice}</div>}
-      {status === "accepted" && recipient && recipientWorkspace && !missingEvidence && (
+      {status === "accepted" && recipient && (recipientWorkspace && !missingEvidence ? (
         <Button disabled={refreshing || openingPreview} onClick={() => void openAgentPreview()}>
           {openingPreview ? "Opening Agent preview…" : "Preview in Agent"}
         </Button>
-      )}
+      ) : !refreshing && <p class="muted" role="status">{!recipientWorkspace
+        ? "Agent preview needs this project in your current workspace list."
+        : "Agent preview needs access to all shared evidence. Refresh handoffs after access changes."}</p>)}
       {evidence && !refreshing && <Sheet title="Shared evidence" onClose={closeEvidence}
         footer={<Button onClick={closeEvidence}>Back to handoff</Button>}>
         {evidence.state === "loading" ? <p role="status">Checking shared evidence…</p>
           : evidence.state === "ready" ? <SnapshotBody view={viewOfSnapshot(evidence.content)} reviewsUnavailable />
-          : <><p role="alert">Shared evidence could not be confirmed.</p>
-            <Button size="sm" onClick={() => void openEvidence(evidence.id, evidence.request)}>Retry shared evidence</Button></>}
+          : <Failed error="Shared evidence could not be confirmed."><Button size="sm" onClick={e => void openEvidence(evidence.id, evidence.request, e.detail === 0 ? e.currentTarget : null)}>Retry shared evidence</Button></Failed>}
       </Sheet>}
       {decisionUnconfirmed && status === "offered" && <>
         <p role="status">Portal did not confirm this handoff decision. Check what Portal recorded without sending it again.</p>
         <Button size="sm" disabled={busy || refreshing || decisionPending} onClick={() => void checkDecision()}>Check handoff decision</Button>
       </>}
-      {error && <div role="alert">{error}</div>}
+      <Failed error={error} />
     </Section>
   );
 }

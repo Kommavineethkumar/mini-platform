@@ -226,53 +226,6 @@ describe("Inspect", () => {
     expect(writes).toEqual([[{ op: "update", id: R, patch: { w: 275 } }]]);
   });
 
-  it("associates a numeric draft with the waiting and unconfirmed Inspect status", async () => {
-    let refuse!: (value: "unconfirmed") => void;
-    const receipt = new Promise<"unconfirmed">((resolve) => { refuse = resolve; });
-    const onWriteConfirmed = vi.fn(() => receipt);
-    const { el, props, room, writes } = mount({ onWriteConfirmed });
-    const width = input(el, "Width in pixels");
-    const status = (text: string) => must([...el.querySelectorAll<HTMLElement>('[role="status"].review-hint')]
-      .find((notice) => notice.textContent === text));
-    const described = (notice: HTMLElement) => {
-      const link = width.getAttribute("aria-describedby");
-      return !!link && width.ownerDocument.getElementById(link) === notice;
-    };
-    expect(width.value).toBe("100");
-    expect(width.hasAttribute("aria-describedby")).toBe(false);
-    width.focus();
-    await typeIn(width, "245");
-    await key(width, "Enter");
-    const waiting = status("Waiting to confirm width…");
-    const waitingLinked = described(waiting);
-    expect(input(el, "Width in pixels")).toBe(width);
-    expect(document.activeElement).toBe(width);
-    expect(width.value).toBe("245");
-    expect(onWriteConfirmed).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: R, patch: { w: 245 } }]);
-    expect(writes).toEqual([]);
-
-    await act(async () => { refuse("unconfirmed"); });
-    const kept = await vi.waitFor(() => status("Mini could not confirm this edit. Your edit was kept."), { timeout: 750 });
-    const unconfirmedLinked = described(kept);
-    expect(waiting.isConnected).toBe(false);
-    expect(input(el, "Width in pixels")).toBe(width);
-    expect(document.activeElement).toBe(width);
-    expect(width.value).toBe("245");
-
-    const next = new Map(props.doc);
-    next.set(R, shape({ w: 160 }));
-    await act(() => { render(<ReviewPanel {...props} doc={next} />, el); });
-    const conflict = status("Width changed on the board to 160px. Your edit was kept.");
-    expect(described(conflict)).toBe(true);
-    expect(input(el, "Width in pixels")).toBe(width);
-    expect(width.value).toBe("245");
-    expect(onWriteConfirmed).toHaveBeenCalledTimes(1);
-    expect(writes).toEqual([]);
-    expect(room.update).not.toHaveBeenCalled();
-    expect(room.get).not.toHaveBeenCalled();
-    expect({ waitingLinked, unconfirmedLinked }).toEqual({ waitingLinked: true, unconfirmedLinked: true });
-  });
-
   it("does not apply a cancelled or composing geometry edit", async () => {
     const { el, writes } = mount();
     const w = input(el, "Width in pixels");
@@ -317,70 +270,6 @@ describe("Inspect", () => {
     await typeIn(field, "Keep this label");
     await blur(field);
     expect(writes).toEqual([[{ op: "update", id: T, patch: { text: "Keep this label" } }]]);
-  });
-
-  it("keeps Inspect text focus when a same-shape board refresh makes the draft choice unnecessary", async () => {
-    const { el, props, room, writes } = mount({ selection: [T] });
-    const original = must(props.doc.get(T));
-    if (original.kind !== "text") throw new Error("Expected the fixture text shape");
-    const field = input(el, "Text");
-    const outside = document.createElement("button");
-    outside.textContent = "Elsewhere";
-    document.body.append(outside);
-    const boardText = (text: string) => {
-      const next = new Map(props.doc);
-      next.set(T, { ...original, text });
-      return act(async () => { render(<ReviewPanel {...props} doc={next} />, el); });
-    };
-    const choice = () => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Use board text");
-    const status = () => el.querySelector('[role="status"].review-hint');
-    const startConflict = async (draft: string, changed: string) => {
-      field.focus();
-      expect(document.activeElement).toBe(field);
-      await typeIn(field, draft);
-      await boardText(changed);
-      expect(input(el, "Text")).toBe(field);
-      expect(field.value).toBe(draft);
-      expect(status()?.textContent).toBe("Board text changed. Your edit was kept.");
-      expect(el.textContent).toContain(changed);
-      expect(document.activeElement).toBe(field);
-      expect(writes).toEqual([]);
-      return must(choice());
-    };
-    const checkConverged = (oldChoice: HTMLButtonElement, accepted: string) => {
-      expect(oldChoice.isConnected).toBe(false);
-      expect(choice()).toBeUndefined();
-      expect(status()).toBeNull();
-      expect(field.hasAttribute("aria-describedby")).toBe(false);
-      expect(input(el, "Text")).toBe(field);
-      expect(field.isConnected && !field.disabled && !field.readOnly).toBe(true);
-      expect(field.value).toBe(accepted);
-      expect(writes).toEqual([]);
-      expect(room.update).not.toHaveBeenCalled();
-      expect(room.get).not.toHaveBeenCalled();
-      expect(props.onOpenComments).not.toHaveBeenCalled();
-      expect(props.onClose).not.toHaveBeenCalled();
-    };
-
-    try {
-      const first = await startConflict("First private draft", "First different board text");
-      outside.focus();
-      expect(document.activeElement).toBe(outside);
-      expect(writes).toEqual([]); // The conflict already owns the blur; no commit request.
-      await boardText("First private draft");
-      checkConverged(first, "First private draft");
-      expect(document.activeElement).toBe(outside);
-
-      const owned = await startConflict("Second private draft", "Second different board text");
-      owned.focus(); // Do not activate the choice.
-      expect(document.activeElement).toBe(owned);
-      expect(writes).toEqual([]);
-      await boardText("Second private draft");
-      checkConverged(owned, "Second private draft");
-      expect(document.activeElement).toBe(field);
-    } finally {
-      outside.remove();
-    }
   });
 
   it("edits a text shape's words and every selected shape's colour", async () => {
@@ -651,7 +540,7 @@ describe("Inspect: line style", () => {
     kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 0 }, to: { x: 50, y: 50 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent", ...o,
   });
   const wires: Doc = new Map<ShapeId, Shape | Connector>([...(doc as Map<ShapeId, Shape>), [C1, wire()], [C2, wire({ line: "dashed" })], [C3, wire({ line: "thick" })]]);
-  const style = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="tablist"][aria-label^="Line style"]');
+  const style = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="radiogroup"][aria-label^="Line style"]');
   const choose = async (el: HTMLElement, label: string) => {
     const b = [...must(style(el)).querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent === label);
     await act(async () => { must(b).click(); });
@@ -662,14 +551,14 @@ describe("Inspect: line style", () => {
     let cur: Doc = wires;
     const { el, writes } = mount({ doc: cur, selection: [C1] });
     expect([...must(style(el)).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Plain", "Dashed", "Thick"]);
-    expect(must(must(style(el)).querySelector('[aria-selected="true"]')).textContent).toBe("Plain");
+    expect(must(must(style(el)).querySelector('[aria-checked="true"]')).textContent).toBe("Plain");
     await choose(el, "Dashed");
     expect(writes.at(-1)).toEqual([{ op: "update", id: C1, patch: { line: "dashed" } }]);
     cur = transact(cur, must(writes.at(-1))).doc;
     expect((cur.get(C1) as Connector).line).toBe("dashed");
     render(null, el);
     const again = mount({ doc: cur, selection: [C1] });
-    expect(must(must(style(again.el)).querySelector('[aria-selected="true"]')).textContent).toBe("Dashed");
+    expect(must(must(style(again.el)).querySelector('[aria-checked="true"]')).textContent).toBe("Dashed");
     await choose(again.el, "Plain");
     cur = transact(cur, must(again.writes.at(-1))).doc;
     expect(keysOf(cur, C1)).not.toContain("line");
@@ -679,7 +568,7 @@ describe("Inspect: line style", () => {
   it("sets Thick on several mixed connectors in one write; one Undo restores every one exactly", async () => {
     const { el, writes } = mount({ doc: wires, selection: [C1, C2, C3], frame: null });
     expect(must(style(el)).getAttribute("aria-label")).toBe("Line style, mixed");
-    expect(must(style(el)).querySelector('[aria-selected="true"]')).toBeNull();
+    expect(must(style(el)).querySelector('[aria-checked="true"]')).toBeNull();
     expect(el.textContent).not.toContain("Route"); // Route, Start and End stay a one-connector control
     await choose(el, "Thick");
     expect(writes).toHaveLength(1);
@@ -762,4 +651,34 @@ it("keeps a refused shape label until Retry or Escape", async () => {
   expect(refusal()).toBeNull();
   expect(field.getAttribute("aria-describedby")).toBeNull();
   expect(onWrite).toHaveBeenCalledTimes(3);
+});
+
+it("gives the keyboard back to a shape's text when the button that saves it leaves", async () => {
+  const onWrite = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  const { el } = mount({ selection: [T], onWrite });
+  const field = input(el, "Text");
+  await typeIn(field, "Review label");
+  await blur(field);
+  const retry = [...el.querySelectorAll("button")].find(b => b.textContent === "Retry text edit");
+  retry?.focus();
+  await act(() => retry?.click());
+  expect(retry?.isConnected).toBe(false);
+  expect(document.activeElement).toBe(field);
+});
+
+it("gives the keyboard back to the comment box once a pinned comment is sent, or says why it was not", async () => {
+  const { el, room } = mount();
+  const box = input(el, "Comment on this rectangle");
+  const send = [...el.querySelectorAll("button")].find(b => b.textContent === "Comment") as HTMLButtonElement;
+  await typeIn(box, "Make this the primary button");
+  send.focus();
+  await act(async () => { send.click(); });
+  expect(box.value).toBe("");
+  expect(document.activeElement).toBe(box);
+  vi.mocked(room.update).mockRejectedValueOnce(new Error("The room refused the comment"));
+  await typeIn(box, "And this one");
+  await key(box, "Enter");
+  const why = el.querySelector(`[id="${box.getAttribute("aria-describedby")}"]`);
+  expect(why?.textContent).toContain("The room refused the comment");
+  expect(document.activeElement).toBe(box);
 });

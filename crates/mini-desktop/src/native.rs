@@ -13,10 +13,13 @@
 
 mod appearance;
 mod auxiliary;
+pub use auxiliary::MenubarAsk;
 mod browser;
 mod inspector;
+mod live_card;
 mod overlays;
 mod pages;
+mod piece;
 mod shell;
 mod stores;
 
@@ -35,12 +38,14 @@ use crate::magnet;
 use crate::memory_pressure::PressureLevel;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
 use crate::binding::{notice_request, rebind_steps, restore_may_switch, settle, Binding, NoticeClick, RebindStep, Environments, Generation, OpenFor, Remembered, Settle, SwitchReply, Ticket};
+use mini_host::engines::clean_download_name;
 use mini_host::environments::BindError;
 use mini_host::os::Os;
 use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, EnvironmentId, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
 use crate::geometry::{self, Viewport};
 use crate::occlusion::{Effect, Mode, Occlusion, Shot};
 use crate::ops::{allow_child_navigation, scheme_of, Bounds, Store};
+use mini_host::engines::stay_out::StayOut;
 use crate::registry::Registry;
 use crate::scripts;
 use mini_contract::{ErrorCode, MiniError, MiniResult};
@@ -73,6 +78,9 @@ type ReplySlot = Arc<Mutex<Option<Reply>>>;
 pub enum NativeNote {
     /// A snapshot for occlusion in window `win`: base64 JPEG ([`crate::occlusion::SNAPSHOT_FORMAT`]), or why it failed.
     Shot { win: String, gen: u64, id: String, data: Result<String, String> },
+    /// Files are held over the menu bar window, or were let go on it: what its page is told ([`crate::menubar_files::drops`]).
+    #[cfg(target_os = "linux")]
+    MenubarDrop(Value),
     /// The shell page of window `win` started loading (a reload): whatever it held is gone.
     ShellLoading { win: String },
     /// The web content process behind window `win`'s shell page ended (macOS took its memory back, or it crashed): the
@@ -80,6 +88,12 @@ pub enum NativeNote {
     ShellGone { win: String },
     /// The person pressed a pointer in a native page. Its owning shell receives no DOM event.
     PagePress { page: String, owner_gen: u64 },
+    /// The person pressed a shell shortcut, a Ctrl+Tab step or a run key in a native page: run `script` (one of the
+    /// guarded calls in `scripts.rs`, built from a fixed name) in the shell of `window`.
+    PageShell { window: String, script: String },
+    /// A Browser page made before the person last moved a run key has loaded another document, whose script starts with the keys
+    /// the page was made with: tell it the ones they have now.
+    PageKeysStale { page: String },
     /// Pop-out `win`'s shell answered warm handoff `seq` (`__MINI_SHELL__.popParams` returned `accepted`). `answer_opener`:
     /// the `opener` window's `window.open` request `nonce` still waits for this answer; false for a *late* answer (the opener
     /// was already told `unconfirmed`), which still counts for what the window holds (`Pop::params`).
@@ -91,6 +105,8 @@ pub enum NativeNote {
     PopHandoffUnconfirmed { opener: String, win: String, nonce: String },
     /// A background scan of the installed applications finished ([`Native::refresh_system_apps`]).
     SystemAppsScanned(Vec<crate::sysapps::SystemApp>),
+    /// Some of the pictures that window `win` asked for ([`Native::send_system_app_icons`]).
+    SystemAppIcons { win: String, icons: Vec<(String, crate::sysapp_icons::Icon)> },
     /// An agent call found no agent in the document: run it again with the bundle ([`AgentCall::run`]).
     AgentNeedsBundle(AgentCall),
 }
@@ -268,6 +284,8 @@ struct Child {
     /// The window the page lives in (`main` or a pop-out's id).
     window: String,
     store: Store,
+    /// The event the page's own script listens for to learn which run keys the person moved (Browser pages of theirs only).
+    keys_event: Option<String>,
     /// Last bounds the app asked for, in shell CSS pixels (where a snapshot is painted).
     bounds: Bounds,
     /// Last snapped window-coordinate bounds applied to the native view, to skip redundant OS layout calls.
@@ -285,6 +303,11 @@ impl Child {
     fn set_visible(&self, visible: bool) -> MiniResult<()> {
         if self.last_native_visible.get() == Some(visible) {
             return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if !visible {
+            use gtk::prelude::Cast;
+            crate::lift_gtk::leave_keyboard(self.view.webview().upcast_ref());
         }
         self.view.set_visible(visible).map_err(to_mini)?;
         #[cfg(target_os = "macos")]
@@ -550,6 +573,7 @@ impl WinCtx {
     fn full_min(&self) -> (f64, f64) {
         match self.kind {
             WinKind::Main => (MIN_WIDTH, MIN_HEIGHT),
+            WinKind::Pop(ref p) if piece::is_piece(&p.app_id, &p.view_id) => piece::MIN,
             WinKind::Pop(_) => (POP_MIN_WIDTH, POP_MIN_HEIGHT),
         }
     }
@@ -692,20 +716,28 @@ pub const MENUBAR_WINDOW: &str = "menubar";
 /// The notch island window (macOS, `island.notch`).
 pub const ISLAND_WINDOW: &str = "island";
 
+/// The live card's own window (Labs, `labs.sitecards`): one part of a web page, above other windows, wherever the person puts it.
+pub const LIVE_CARD_WINDOW: &str = "livecard";
+
 /// How an auxiliary window is dressed.
 #[derive(Debug, Clone, Copy)]
 enum AuxStyle {
-    /// Floating glass panel with this corner radius (palette, menu bar popover).
-    Glass(f64),
-    /// The quick-entry palette: floating glass that takes the keyboard without activating Mini (macOS; elsewhere as `Glass`).
+    /// The palette and the menu bar window: a floating glass panel with this corner radius that takes the keyboard without activating
+    /// Mini (macOS; elsewhere a plain floating window).
     QuickEntry(f64),
+    /// A live card: the page fills the window and draws its rounded corners; above other windows, on every Space, and it takes the
+    /// keyboard only from a press in it.
+    LiveCard(f64),
     /// The notch island: above the menu bar, no glass, no shadow; the page draws the shape.
     Island,
 }
 const PALETTE_W: f64 = 680.0;
 const PALETTE_H: f64 = 470.0;
-const MENUBAR_W: f64 = 328.0;
+const MENUBAR_W: f64 = 360.0;
+/// The height a popover opens at until its page has said how tall its content is (`menubar.size`), and the bounds it is fitted within.
 const MENUBAR_H: f64 = 380.0;
+const MENUBAR_MIN_H: f64 = 200.0;
+const MENUBAR_MAX_H: f64 = 600.0;
 /// How long a hidden palette or menu bar popover keeps its webview (and the WebContent process behind it): reopening
 /// within this is instant; after it the window is let go and the next open builds it again, as its first open did.
 const AUX_KEEP_HIDDEN: std::time::Duration = std::time::Duration::from_secs(60);
@@ -740,9 +772,10 @@ impl AuxIdle {
 
 /// Whether a palette or menu bar popover is let go now: never while shown, nor if it was never hidden on a platform
 /// that releases (`idle` unset); otherwise once hidden for [`AUX_KEEP_HIDDEN`], or at once when memory is tight
-/// (`pressure` Warning or worse).
-fn aux_release_due(shown: bool, idle: AuxIdle, now: Instant, pressure: PressureLevel) -> bool {
-    !shown && idle.deadline().is_some() && (pressure >= PressureLevel::Warning || idle.due(now))
+/// (`pressure` Warning or worse). One with something in it that exists nowhere else (`holds`) goes only when memory is critical.
+fn aux_release_due(shown: bool, idle: AuxIdle, holds: bool, now: Instant, pressure: PressureLevel) -> bool {
+    let due = if holds { pressure >= PressureLevel::Critical } else { pressure >= PressureLevel::Warning || idle.due(now) };
+    !shown && idle.deadline().is_some() && due
 }
 
 struct AuxWin {
@@ -753,6 +786,8 @@ struct AuxWin {
     shown: bool,
     /// Palette and menu bar popover only: when this hidden window is let go.
     idle: AuxIdle,
+    /// Its page says a picture or copied text waits in it, unsent.
+    holds: bool,
     /// The window takes the keyboard without activating Mini (the quick-entry palette on macOS).
     non_activating: bool,
 }
@@ -766,8 +801,21 @@ pub struct Native {
     palette: Option<AuxWin>,
     /// Floating menu bar extra popover window (`menubar`).
     menubar: Option<AuxWin>,
+    /// The height last fitted to the popover's content, and where it hangs: the tray icon and the screen's work area.
+    menubar_h: f64,
+    menubar_state: auxiliary::Menubar,
+    /// Whether that window unfolds from its icon (lab `labs.unfold`).
+    unfold: crate::unfold_dock::Pref,
+    /// The popover is off the screen while the system takes a picture for it or shows the file dialog: one at a time, and its page (the
+    /// words in the box) is kept meanwhile.
+    aside: bool,
+    /// Pictures of the screen are turned on in Labs (`labs.winpicture`); only Windows asks (crate::screen_picture::offered).
+    picture_lab: bool,
     /// The notch island window (`island`): exists only while the setting is on.
     island: Option<AuxWin>,
+    /// The live card's own window (`livecard`): exists only while it is on screen.
+    live_card: Option<AuxWin>,
+    live_card_state: live_card::Place,
     /// `island.notch` as the host last reported it.
     island_on: bool,
     /// The island shows its expanded card (the pointer is over it).
@@ -856,6 +904,8 @@ pub struct Native {
     environments: Environments,
     /// The main window's title on local.
     local_title: String,
+    /// What the main window shows now, as its shell last said (Linux: the first half of its title).
+    main_page: String,
     effects: crate::platform::WindowEffects,
 }
 
@@ -873,6 +923,9 @@ pub struct MainView<'a> {
     pub environments: Environments,
     /// The environment the main window was on at the last quit (`None`: local).
     pub environment: Option<EnvironmentId>,
+    /// A script for the main window's first page when this start opens with Unfold's flight from the Dock
+    /// (unfold_dock.rs): the page then leaves its own opening out.
+    pub opening: Option<String>,
 }
 
 /// What building one shell webview needs besides the window.
@@ -898,12 +951,23 @@ struct ShellSpec {
 /// The platform as the shell names it (`window.__MINI__.platform`).
 const PLATFORM: &str = Os::current().id();
 
+/// The main window's native title: what is open in it, then the window's own name.
+fn main_window_title(page: &str, name: &str) -> String {
+    if page.is_empty() || page == name { name.to_string() } else { format!("{page} - {name}") }
+}
+
+/// Whether the window is in full screen. On Linux the window manager's word counts, not the last request: it can end full
+/// screen by itself.
+fn is_full_screen(window: &Window) -> bool {
+    if cfg!(target_os = "linux") { Current::full_screen(window) } else { window.fullscreen().is_some() }
+}
+
 /// The geometry of a window while it is normal; when it is maximized, full screen or minimized, the last
 /// normal geometry (with the maximized flag). The environment is carried over from `last`: geometry never changes it.
 pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
     let maximized = window.is_maximized();
     // In full screen the frame from before it stays, and so does whether that frame was maximized.
-    let full = window.fullscreen().is_some() || Current::full_screen(window);
+    let full = is_full_screen(window) || Current::full_screen(window);
     if full {
         return WindowState { fullscreen: true, ..last };
     }
@@ -911,8 +975,13 @@ pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
         return WindowState { maximized, fullscreen: false, ..last };
     }
     let sf = window.scale_factor();
-    let size = window.inner_size().to_logical::<f64>(sf);
-    let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
+    let size = Current::content_size(window);
+    let pos = if Current::places_windows() {
+        window.outer_position().ok().map(|p| p.to_logical::<f64>(sf))
+    } else {
+        // Wayland names no place (it reads 0, 0): keep the one a start under X11 left.
+        last.x.zip(last.y).map(|(x, y)| LogicalPosition::new(x, y))
+    };
     WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false, fullscreen: false, environment: last.environment }
 }
 
@@ -948,9 +1017,14 @@ pub fn downloads_dir() -> Option<PathBuf> {
     crate::win::downloads_dir()
 }
 
-/// `$HOME/Downloads`, created on demand.
+/// `$HOME/Downloads`, created on demand. Linux: the desktop's own folder (`xdg-user-dirs`), whatever its name is.
 #[cfg(not(windows))]
 pub fn downloads_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = mini_host::linux_desktop::downloads_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(dir);
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     let dir = home.join("Downloads");
     let _ = std::fs::create_dir_all(&dir);
@@ -972,22 +1046,35 @@ pub fn download_path(downloads: &Path, wanted: &Path) -> PathBuf {
     (1u32..).map(|n| downloads.join(format!("{stem} ({n}){ext}"))).find(|p| !taken(p)).unwrap_or(path)
 }
 
-/// Keep a download inside the downloads folder, whatever name the page suggested.
+/// Keep a download inside the downloads folder, whatever name the page suggested, and without hidden characters in that name.
 fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
+    let name = wanted.file_name().and_then(|n| n.to_str());
     if wanted.parent() == Some(downloads) && wanted.file_name().is_some() {
-        return wanted.to_path_buf();
+        return match name {
+            Some(n) if clean_download_name(n) != n => downloads.join(named_or_default(clean_download_name(n))),
+            _ => wanted.to_path_buf(),
+        };
     }
-    let name = wanted
-        .file_name()
-        .and_then(|n| n.to_str())
-        .filter(|n| !n.is_empty() && *n != "." && *n != "..")
-        .unwrap_or("download");
-    downloads.join(name)
+    downloads.join(named_or_default(name.map(clean_download_name).unwrap_or_default()))
+}
+
+/// Whether the name the engine suggested has hidden characters that [`confine_download`] takes out.
+fn hides_characters(wanted: &Path) -> bool {
+    wanted.file_name().and_then(|n| n.to_str()).is_some_and(|n| clean_download_name(n) != n)
+}
+
+/// The name itself, or "download" when nothing usable is left of it.
+fn named_or_default(name: String) -> String {
+    if name.is_empty() || name == "." || name == ".." {
+        "download".to_string()
+    } else {
+        name
+    }
 }
 
 impl Native {
     pub fn new(view: MainView<'_>, registry: Registry, sink: Arc<dyn EventSink>) -> anyhow::Result<Native> {
-        let MainView { window, profile, dev_tools, desktop_services, make_ipc, notify, effects, ground, environments, environment } = view;
+        let MainView { window, profile, dev_tools, desktop_services, make_ipc, notify, effects, ground, environments, environment, opening } = view;
         let vibrant = effects.vibrant();
         #[allow(unused_mut)]
         let mut contexts = Contexts::new(profile);
@@ -1001,18 +1088,20 @@ impl Native {
         let main_runtime_id = crate::ipc::new_runtime_id();
         let mut bridges = crate::ipc::Bridges::default();
         let main_sender = bridges.issue(MAIN_WINDOW, binding.env);
+        let mut setup = ShellSetup::for_binding(
+            &binding,
+            &scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: &main_runtime_id },
+            dev_tools,
+            &ipc_nonce,
+            vibrant,
+        );
+        setup.scripts.extend(opening.map(|source| InitScript { source, main_frame_only: true }));
         let spec = ShellSpec {
             ground,
             window_id: MAIN_WINDOW.to_string(),
             env: binding.env,
             url: binding.url.clone(),
-            setup: ShellSetup::for_binding(
-                &binding,
-                &scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: &main_runtime_id },
-                dev_tools,
-                &ipc_nonce,
-                vibrant,
-            ),
+            setup,
             host_url: binding.url.clone(),
             dev_tools,
             desktop_services,
@@ -1052,9 +1141,16 @@ impl Native {
             inspectors: BTreeMap::new(),
             palette: None,
             menubar: None,
+            menubar_h: MENUBAR_H,
+            menubar_state: auxiliary::Menubar::default(),
+            unfold: crate::unfold_dock::Pref::load(profile),
+            aside: false,
+            picture_lab: false,
             island: None,
             island_on: false,
             island_expanded: false,
+            live_card: None,
+            live_card_state: live_card::Place::default(),
             desktop_services,
             clipboard: crate::clipboard::ClipboardHistory::default(),
             system_apps: Vec::new(),
@@ -1109,6 +1205,7 @@ impl Native {
             bridges,
             environments,
             local_title,
+            main_page: String::new(),
             effects,
         })
     }
@@ -1242,7 +1339,7 @@ impl Native {
     pub fn restore_main_size(&self) {
         let w = &self.windows[MAIN_WINDOW];
         let window = &w.window;
-        if window.is_maximized() || window.fullscreen().is_some() {
+        if window.is_maximized() || is_full_screen(window) {
             return;
         }
         let monitors = monitors_of(window);
@@ -1284,14 +1381,14 @@ impl Native {
     pub fn stage(&mut self, id: &str, op: StageOp) {
         let Some(w) = self.windows.get_mut(id) else { return };
         let window = &w.window;
-        if window.fullscreen().is_some() {
+        if is_full_screen(window) {
             return;
         }
         if window.is_maximized() {
             window.set_maximized(false);
         }
         let sf = window.scale_factor();
-        let size = window.inner_size().to_logical::<f64>(sf);
+        let size = Current::content_size(window);
         let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
         let full_min = w.full_min();
         let width = match op {
@@ -1304,9 +1401,9 @@ impl Native {
                 strip_width(width, full_min.0)
             }
             StageOp::Full => {
-                let width = full_stage_width(w.full_width.take(), size.width, full_min.0, monitor_of(window).map(|m| m.2));
-                window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
-                width
+                // The full stage's minimum comes back only once the window is wide again (below). GTK grows a narrower window
+                // to a new minimum by itself, and that size arrived after the one asked for: the window came back 960 wide.
+                full_stage_width(w.full_width.take(), size.width, full_min.0, monitor_of(window).map(|m| m.2))
             }
         };
         if (width - size.width).abs() >= 0.5 {
@@ -1316,6 +1413,9 @@ impl Native {
                 window.set_outer_position(LogicalPosition::new(p.x, p.y));
             }
         }
+        if matches!(op, StageOp::Full) {
+            window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
+        }
         tracing::debug!(window = %id, ?op, width, "stage resize");
     }
 
@@ -1324,12 +1424,12 @@ impl Native {
     pub fn grow(&mut self, id: &str, edge: GrowEdge, by: f64) {
         let Some(w) = self.windows.get(id) else { return };
         let window = &w.window;
-        if window.is_maximized() || window.fullscreen().is_some() || window.is_minimized() || w.full_width.is_some() {
+        if window.is_maximized() || is_full_screen(window) || window.is_minimized() || w.full_width.is_some() {
             return;
         }
         let GrowEdge::Right = edge;
         let sf = window.scale_factor();
-        let size = window.inner_size().to_logical::<f64>(sf);
+        let size = Current::content_size(window);
         let Some(pos) = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf)) else { return };
         let width = grown_width(pos.x, size.width, by, monitor_of(window));
         if width - size.width >= 0.5 {
@@ -1362,7 +1462,7 @@ impl Native {
     pub fn window_rects(&self) -> Vec<(String, magnet::Rect)> {
         self.windows
             .iter()
-            .filter(|(id, w)| (id.as_str() != MAIN_WINDOW || self.main_visible()) && !w.window.is_minimized() && w.window.fullscreen().is_none())
+            .filter(|(id, w)| (id.as_str() != MAIN_WINDOW || self.main_visible()) && !w.window.is_minimized() && !is_full_screen(&w.window))
             .filter_map(|(id, w)| {
                 let sf = w.window.scale_factor();
                 let pos = w.window.outer_position().ok()?.to_logical::<f64>(sf);
@@ -1380,6 +1480,11 @@ impl Native {
     /// How many pop-out windows are open (they count as windows for the Dock icon and for "the last window").
     pub fn pop_count(&self) -> usize {
         self.windows.values().filter(|w| matches!(w.kind, WinKind::Pop(_))).count()
+    }
+
+    /// The pop-out windows open now, by id.
+    pub fn pop_ids(&self) -> Vec<String> {
+        self.windows.iter().filter(|(_, w)| matches!(w.kind, WinKind::Pop(_))).map(|(id, _)| id.clone()).collect()
     }
 
     /// The start of a login-item launch: the window exists (the shell loads in it) but is not shown.
@@ -1461,6 +1566,8 @@ impl Native {
             None => place_pop(self.pop_states.get(&key), anchor, open, &monitors),
         };
 
+        let small = piece::is_piece(&req.app_id, &req.view_id);
+        let geometry = if small { piece::place(placed, geometry, req.params.as_ref()) } else { geometry };
         let mut wb = WindowBuilder::new()
             .with_title(req.title.clone())
             .with_inner_size(LogicalSize::new(geometry.width, geometry.height))
@@ -1471,8 +1578,14 @@ impl Native {
         }
         // The same title bar as the main window (titlebar.rs): on macOS transparent over glass with the traffic lights in the
         // shell's slim bar; on Windows and Linux the native one.
-        wb = crate::titlebar::TitleBar::current().apply(wb);
+        wb = if small {
+            let wb = crate::titlebar::piece_builder(&req.title, geometry.width, geometry.height).with_min_inner_size(LogicalSize::new(piece::MIN.0, piece::MIN.1));
+            match (geometry.x, geometry.y) { (Some(x), Some(y)) => wb.with_position(LogicalPosition::new(x, y)), _ => wb }
+        } else {
+            crate::titlebar::TitleBar::current().apply(wb)
+        };
         let window = Rc::new(self.effects.build_pop(wb, target).map_err(|e| format!("Mini could not open a new window: {e}"))?);
+        Current::dress(&window);
 
         let id = format!("win_{}", self.next_window);
         self.next_window += 1;
@@ -1507,6 +1620,10 @@ impl Native {
             }
         };
         window_chrome(&window, &main, true);
+        #[cfg(target_os = "macos")]
+        if small {
+            crate::macos::keep_in_view(&window);
+        }
         self.bridges.install(&sender);
         set_view_devtools(&main, self.developer_mode);
         Current::focus_os_window(&window);
@@ -1588,13 +1705,27 @@ impl Native {
         Some(closed)
     }
 
-    /// A pop-out's native title follows its view's title.
-    pub fn set_pop_title(&mut self, id: &str, title: &str) {
+    /// A pop-out's native title follows its view's title. On Linux the main window's does too ("Notes - Mini"): the title
+    /// bar, the taskbar and the window switcher there show nothing else. (macOS hides it, Windows draws no title bar.)
+    pub fn set_window_title(&mut self, id: &str, title: &str) {
+        if id == MAIN_WINDOW {
+            if Os::current().is_linux() {
+                self.main_page = title.trim().to_string();
+                self.show_main_title();
+            }
+            return;
+        }
         if let Some(WinCtx { window, kind: WinKind::Pop(p), .. }) = self.windows.get_mut(id) {
             if !title.trim().is_empty() && p.title != title {
                 p.title = title.to_string();
                 Current::set_pop_title(window, title);
             }
+        }
+    }
+
+    fn show_main_title(&self) {
+        if let Some(w) = self.win(MAIN_WINDOW) {
+            w.window.set_title(&main_window_title(&self.main_page, &w.binding.main_title(&self.local_title)));
         }
     }
 
@@ -1682,7 +1813,7 @@ impl Native {
             .iter()
             .map(|(id, w)| {
                 let sf = w.window.scale_factor();
-                let size = w.window.inner_size().to_logical::<f64>(sf);
+                let size = Current::content_size(&w.window);
                 let pos = w.window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
                 let pages = self.children.values().filter(|c| &c.window == id).count();
                 let (kind, app, view, title, runtime, views) = match &w.kind {
@@ -2089,6 +2220,8 @@ impl Native {
         window_chrome(window, &main, pop);
         set_view_devtools(&main, self.developer_mode);
         if !pop {
+            // What the old shell showed is gone; the new one says what it shows.
+            self.main_page.clear();
             window.set_title(&binding.main_title(&self.local_title));
         }
         let Some(w) = self.windows.get_mut(win) else { return };
@@ -2119,7 +2252,7 @@ impl Native {
             return;
         }
         if win == MENUBAR_WINDOW {
-            self.hide_menubar();
+            self.menubar_blurred();
             return;
         }
         if self.is_inspector(win) || !self.windows.contains_key(win) {
@@ -2130,11 +2263,27 @@ impl Native {
         }
     }
 
+    /// Window `win` came to the front: its shell hears it, also when the keyboard is inside an app. Only a script; it never
+    /// moves focus. Not limited like `window_blurred`: the last of a burst is the one that counts.
+    pub fn window_fronted(&mut self, win: &str) {
+        if win == PALETTE_WINDOW || win == MENUBAR_WINDOW || self.is_inspector(win) || !self.windows.contains_key(win) {
+            return;
+        }
+        self.run_in_shell_of(win, &scripts::window_focus_script());
+    }
+
     /// Run a script in one window's shell.
     pub fn run_in_shell_of(&self, win: &str, script: &str) {
         if let Some(w) = self.win(win) {
             let _ = w.main.evaluate_script(script);
         }
+    }
+
+    /// The system's folder dialog over window `win`. False when Mini shows no such window; `done` is then not called.
+    pub fn pick_folder(&self, win: &str, done: crate::picker::Done) -> bool {
+        let Some(w) = self.windows.get(win) else { return false };
+        crate::picker::pick_folder(&w.window, done);
+        true
     }
 
     pub fn tile_active_window(&mut self, op: crate::window_state::TileOp, target: &EventLoopWindowTarget<UserEvent>) -> Option<String> {
@@ -2160,7 +2309,7 @@ impl Native {
             return None;
         }
         let w = self.windows.get_mut(&win_id)?;
-        if w.window.fullscreen().is_some() {
+        if is_full_screen(&w.window) {
             return None;
         }
         if w.window.is_maximized() {
@@ -2170,7 +2319,7 @@ impl Native {
         let full_min = w.full_min();
         w.window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
         let sf = w.window.scale_factor();
-        let size = w.window.inner_size().to_logical::<f64>(sf);
+        let size = Current::content_size(&w.window);
         let pos = w.window.outer_position().ok().map(|p| p.to_logical::<f64>(sf)).unwrap_or(LogicalPosition::new(0.0, 0.0));
         let cx = pos.x + size.width / 2.0;
         let cy = pos.y + size.height / 2.0;
@@ -2237,6 +2386,9 @@ impl Native {
         if let Some(i) = &self.island {
             i.window.set_visible(false);
         }
+        if let Some(c) = &self.live_card {
+            c.window.set_visible(false);
+        }
     }
 
     pub fn shutdown(&mut self) {
@@ -2253,6 +2405,7 @@ impl Native {
             self.by_tao.remove(&i.window.id());
             i.window.set_visible(false);
         }
+        self.close_live_card();
         let ids: Vec<String> = self.children.keys().cloned().collect();
         for id in ids {
             let _ = self.close(&id);
@@ -2613,6 +2766,72 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn the_menu_bar_window_opens_closes_and_never_reopens_on_the_press_that_closed_it() {
+        use super::auxiliary::{menubar_press as press, MenubarPress as P};
+        let ms = |n| Some(std::time::Duration::from_millis(n));
+        assert_eq!(press(false, false, false, None), P::Open);
+        assert_eq!(press(true, false, true, None), P::Close, "the same press closes it");
+        // The press on the icon (Windows), or the held key (X11), takes the keyboard: that closes the window before the press is reported.
+        assert_eq!(press(false, false, false, ms(120)), P::Nothing);
+        assert_eq!(press(false, false, false, ms(900)), P::Open, "a later press is a new one");
+        // Kept open, it comes to the front first and closes only when it already had the keyboard.
+        assert_eq!(press(true, true, false, ms(9000)), P::Focus);
+        assert_eq!(press(true, true, true, None), P::Close);
+        assert_eq!(press(true, true, false, ms(120)), P::Close, "this press took the keyboard from it");
+        assert_eq!(press(false, true, false, ms(120)), P::Open);
+    }
+
+    #[test]
+    fn a_drag_tears_the_menu_bar_window_off_and_a_slipped_click_does_not() {
+        use super::auxiliary::{torn, Drag};
+        let now = std::time::Instant::now();
+        assert!(!Drag::No.moves(now), "Mini moving it is no drag");
+        assert!(Drag::Held.moves(now));
+        assert!(Drag::Let(now).moves(now + std::time::Duration::from_millis(100)), "X11 reports the move after the button is up");
+        assert!(!Drag::Let(now).moves(now + std::time::Duration::from_secs(2)));
+        assert!(!torn(None, (500.0, 300.0)), "it was never put anywhere");
+        assert!(!torn(Some((1072.0, 30.0)), (1074.0, 35.0)));
+        assert!(torn(Some((1072.0, 30.0)), (1072.0, 39.0)));
+        assert!(torn(Some((1072.0, 30.0)), (900.0, 30.0)));
+        use crate::capabilities::Display;
+        assert!(super::auxiliary::drag_tells_no_place(Display::Wayland), "a window never learns where it is there, so the drag itself has to count");
+        for d in [Display::X11, Display::AppKit, Display::Win32] {
+            assert!(!super::auxiliary::drag_tells_no_place(d), "{d:?} reports the move");
+        }
+    }
+
+    #[test]
+    fn the_menu_bar_window_leaves_the_way_it_came_and_never_by_force() {
+        use super::auxiliary::{leave, Fade, Leave};
+        use crate::unfold_dock::{Motion, Pref};
+        let now = Instant::now();
+        let lab = Pref { on: true, ..Pref::default() };
+        let (hangs, elsewhere) = (true, false);
+        assert!(matches!(leave(lab, false, false, hangs, now), Some(Leave::Fold(by)) if by > now && by <= now + Duration::from_millis(500)), "back into its icon, soon, whatever its page does");
+        // Without the lab, or kept somewhere else, it fades where the system can do that.
+        let fades = |l: Option<Leave>| if cfg!(windows) { l.is_none() } else { matches!(l, Some(Leave::Fade(_))) };
+        assert!(fades(leave(lab, false, false, elsewhere, now)) && fades(leave(Pref::default(), false, false, hangs, now)));
+        // Less motion, Mini's own setting or the system's, and anything that needs it off the screen: at once, as before.
+        for (pref, calm, at_once) in [
+            (lab, true, false),
+            (Pref { motion: Motion::Reduced, ..lab }, false, false),
+            (Pref { motion: Motion::Off, ..lab }, false, false),
+            (Pref { motion: Motion::Reduced, ..Pref::default() }, false, false),
+            (lab, false, true),
+            (Pref { motion: Motion::Full, ..lab }, true, true),
+        ] {
+            assert_eq!((leave(pref, calm, at_once, hangs, now), leave(pref, calm, at_once, elsewhere, now)), (None, None), "{pref:?} {calm} {at_once}");
+        }
+        assert!(matches!(leave(Pref { motion: Motion::Full, ..lab }, true, false, hangs, now), Some(Leave::Fold(_))), "the person asked Mini for full motion");
+        // A fade only gets fainter, and ends.
+        let f = Fade::new(now);
+        let steps: Vec<_> = (0..20).map(|i| f.at(now + Duration::from_millis(10 * i))).collect();
+        assert_eq!(steps[0], Some(1.0));
+        assert!(steps.windows(2).all(|w| w[1].unwrap_or(0.0) <= w[0].unwrap_or(0.0)));
+        assert_eq!(f.at(now + Duration::from_millis(140)), None);
+    }
+
+    #[test]
     fn a_hidden_palette_is_let_go_after_the_grace_period_and_not_before() {
         let t0 = Instant::now();
         let mut idle = AuxIdle::default();
@@ -2687,7 +2906,7 @@ mod tests {
         assert_eq!(native.matches(concat!("ground: ", "self.ground,")).count(), 2, "the pop-out and the environment rebuild");
         // The shell's Ground message reaches the live web view and is kept for those later shells.
         let app = include_str!("app.rs");
-        let arm = &app[app.find("ShellIpc::Window(WindowOp::Ground { rgb, dark }) => {").expect("the Ground arm")..];
+        let arm = &app[app.find("ShellIpc::Window(WindowOp::Ground(ground)) => {").expect("the Ground arm")..];
         assert!(arm[..arm.find("ShellIpc::Window(WindowOp::Backdrop").expect("the next arm")].contains("native.set_ground(&win, ground)"));
         let appearance = include_str!("native/appearance.rs");
         assert!(appearance.contains("self.ground = Some(ground);") && appearance.contains(".set_background_color((r, g, b, 255))"));
@@ -2707,10 +2926,10 @@ mod tests {
         let mut idle = AuxIdle::default();
         idle.hidden(t0, PressureLevel::Normal);
         // Released the moment it is hidden: 0 ms of the 60 s grace kept.
-        assert!(aux_release_due(false, idle, t0, PressureLevel::Warning));
-        assert!(aux_release_due(false, idle, t0, PressureLevel::Critical));
+        assert!(aux_release_due(false, idle, false, t0, PressureLevel::Warning));
+        assert!(aux_release_due(false, idle, false, t0, PressureLevel::Critical));
         // Never hidden (or not on a platform that releases): nothing to let go, whatever the pressure.
-        assert!(!aux_release_due(false, AuxIdle::default(), t0, PressureLevel::Critical));
+        assert!(!aux_release_due(false, AuxIdle::default(), false, t0, PressureLevel::Critical));
     }
 
     #[test]
@@ -2718,9 +2937,9 @@ mod tests {
         let t0 = Instant::now();
         let mut idle = AuxIdle::default();
         idle.hidden(t0, PressureLevel::Normal);
-        assert!(!aux_release_due(false, idle, t0, PressureLevel::Normal));
-        assert!(!aux_release_due(false, idle, t0 + AUX_KEEP_HIDDEN - Duration::from_millis(1), PressureLevel::Normal));
-        assert!(aux_release_due(false, idle, t0 + AUX_KEEP_HIDDEN, PressureLevel::Normal));
+        assert!(!aux_release_due(false, idle, false, t0, PressureLevel::Normal));
+        assert!(!aux_release_due(false, idle, false, t0 + AUX_KEEP_HIDDEN - Duration::from_millis(1), PressureLevel::Normal));
+        assert!(aux_release_due(false, idle, false, t0 + AUX_KEEP_HIDDEN, PressureLevel::Normal));
     }
 
     #[test]
@@ -2735,12 +2954,24 @@ mod tests {
         // Its deadline is the hide itself, so the loop's `next_deadline() <= now` check ticks and lets it go: 0 ms, not 60 s.
         assert_eq!(idle.deadline(), Some(t1));
         assert!(idle.due(t1));
-        assert!(aux_release_due(false, idle, t1, level));
+        assert!(aux_release_due(false, idle, false, t1, level));
         // Back at Normal, a hide keeps the full grace period again.
         idle.shown();
         idle.hidden(t1, PressureLevel::Normal);
         assert_eq!(idle.deadline(), Some(t1 + AUX_KEEP_HIDDEN));
-        assert!(!aux_release_due(false, idle, t1, PressureLevel::Normal));
+        assert!(!aux_release_due(false, idle, false, t1, PressureLevel::Normal));
+    }
+
+    #[test]
+    fn a_popover_with_something_unsent_in_it_is_let_go_only_when_memory_is_critical() {
+        let t0 = Instant::now();
+        let mut idle = AuxIdle::default();
+        idle.hidden(t0, PressureLevel::Normal);
+        let hours = t0 + Duration::from_secs(4 * 3600);
+        assert!(!aux_release_due(false, idle, true, hours, PressureLevel::Normal), "a picture waits as long as the words do");
+        assert!(!aux_release_due(false, idle, true, hours, PressureLevel::Warning));
+        assert!(aux_release_due(false, idle, true, t0, PressureLevel::Critical));
+        assert!(aux_release_due(false, idle, false, hours, PressureLevel::Normal), "sent, removed or locked away: as any other");
     }
 
     #[test]
@@ -2750,10 +2981,10 @@ mod tests {
         // Even with a stale deadline left over, a shown window stays, at any pressure and any time.
         idle.hidden(t0, PressureLevel::Normal);
         for level in [PressureLevel::Normal, PressureLevel::Warning, PressureLevel::Critical] {
-            assert!(!aux_release_due(true, idle, t0 + Duration::from_secs(3600), level));
+            assert!(!aux_release_due(true, idle, false, t0 + Duration::from_secs(3600), level));
         }
         idle.shown();
-        assert!(!aux_release_due(true, idle, t0, PressureLevel::Critical));
+        assert!(!aux_release_due(true, idle, false, t0, PressureLevel::Critical));
     }
 
     #[test]
@@ -3122,6 +3353,27 @@ mod tests {
         assert_eq!(confine_download(dl, Path::new("/")), PathBuf::from("/home/me/Downloads/download"));
         assert_eq!(confine_download(dl, Path::new("..")), PathBuf::from("/home/me/Downloads/download"));
 
+        // Hidden and right-to-left characters never reach the disk: the saved name is the one a person is shown.
+        assert_eq!(
+            confine_download(dl, Path::new("/home/me/Downloads/photo\u{202E}gpj.exe")),
+            PathBuf::from("/home/me/Downloads/photogpj.exe")
+        );
+        assert_eq!(
+            confine_download(dl, Path::new("/etc/in\u{200B}voice\u{FEFF}.pdf")),
+            PathBuf::from("/home/me/Downloads/invoice.pdf")
+        );
+        assert_eq!(confine_download(dl, Path::new("/home/me/Downloads/\u{202E}\u{2066}")), PathBuf::from("/home/me/Downloads/download"));
+        // The page's suggestion is told apart from a clean one, so the row can say characters were taken out.
+        assert!(hides_characters(Path::new("/home/me/Downloads/photo\u{202E}gpj.exe")));
+        assert!(!hides_characters(Path::new("/home/me/Downloads/photo.jpg")));
+        assert!(!hides_characters(Path::new("/home/me/Downloads/👨\u{200D}👩.png")));
+        // Letters of other scripts and emoji, including ones built with a joiner, are left alone.
+        assert_eq!(confine_download(dl, Path::new("/home/me/Downloads/résumé 📄.pdf")), PathBuf::from("/home/me/Downloads/résumé 📄.pdf"));
+        assert_eq!(
+            confine_download(dl, Path::new("/home/me/Downloads/👨\u{200D}👩.png")),
+            PathBuf::from("/home/me/Downloads/👨\u{200D}👩.png")
+        );
+
         // A name already in the folder is never reused, so a second save never replaces (or fails on) the first.
         let dir = tempfile::tempdir().unwrap();
         let dl = dir.path();
@@ -3148,4 +3400,12 @@ mod tests {
             assert!(!inspector_navigation_allowed(url, 43211), "{url}");
         }
     }
+}
+
+#[test]
+fn the_main_windows_title_says_what_is_open() {
+    assert_eq!(main_window_title("Notes", "Mini"), "Notes - Mini");
+    assert_eq!(main_window_title("", "Mini"), "Mini");
+    assert_eq!(main_window_title("Mini", "Mini"), "Mini", "never the name twice");
+    assert_eq!(main_window_title("Notes", "Studio: Mini"), "Notes - Studio: Mini");
 }

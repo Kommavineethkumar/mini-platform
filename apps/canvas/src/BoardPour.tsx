@@ -3,9 +3,9 @@
 // selection onto the pill keeps a copy in the pocket (the shapes stay on the board); from the pocket it pours back out.
 // The pocket lives while the board is open; nothing of it is stored or sent.
 import type { ComponentChild, JSX, RefObject } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { PourMenu, frameHidden, pourLab, usePourPocket, type CollabPeerLike, type PourHandle, type PourTile, type RectLike } from "@mini/kit";
+import { PourMenu, pourLab, usePourPocket, type CollabPeerLike, type PourHandle, type PourTile, type RectLike } from "@mini/kit";
 import { boundsOfAll } from "./fit";
 import { DEFAULT_SIZE, KINDS, type BoxKind } from "./kinds";
 import { topLevel, type DocOp, type Rect, type ShapeId } from "./model";
@@ -33,11 +33,6 @@ const glyph = (kind: BoxKind) => (
 );
 
 export interface BoardPourArgs {
-  /** A new room or a same-room replacement gets a new ephemeral pocket. */
-  room: object | null;
-  generation: number;
-  /** Capture the current board, so a deferred menu choice can't write into its successor. */
-  target(): (() => boolean) | null;
   readOnly: boolean;
   peers: readonly CollabPeerLike[];
   stageRef: RefObject<HTMLDivElement>;
@@ -52,60 +47,17 @@ export interface BoardPourArgs {
   fits(more: number): boolean;
   nextId(): ShapeId;
   setSelection(ids: ShapeId[]): void;
-  say(text: string): void;
 }
 
 /** The menu for the stage, or null while the switch is off (or the board is view only). */
 export function useBoardPour(a: BoardPourArgs): JSX.Element | null {
-  const [{ on, epoch }, setLab] = useState(() => {
-    try { return { on: pourLab(mini.settings), epoch: 0 }; }
-    catch { return { on: false, epoch: 0 }; /* not hosted yet */ }
-  });
-  const lab = useRef({ on, epoch });
-  useEffect(() => {
-    const off = mini.on("settings", (s) => {
-      const on = pourLab(s);
-      if (on === lab.current.on) return;
-      // Retire accepted but deferred tiles even if Off and On share a render.
-      lab.current = { on, epoch: lab.current.epoch + 1 };
-      setLab(lab.current);
-    });
-    return () => { off(); lab.current = { ...lab.current, epoch: lab.current.epoch + 1 }; };
-  }, []);
-  const previous = useRef<{ on: boolean; room: BoardPourArgs["room"]; generation: number; stage: HTMLDivElement | null } | null>(null);
-  const stage = a.stageRef.current;
-  const was = previous.current;
-  // Turning the Lab off removes the dock too, so the ordinary dismissal's Add pill is no longer a destination.
-  const owner = !on && was?.on && !a.readOnly && was.room === a.room && was.generation === a.generation && stage === was.stage
-    ? stage?.ownerDocument.activeElement : null;
-  const dock = owner?.closest(".pour-dock");
-  const canvas = dock && dock.parentElement === stage ? stage?.querySelector("canvas") : null;
-  const target = canvas && owner?.isConnected ? a.target() : null;
-  useLayoutEffect(() => {
-    previous.current = { on, room: a.room, generation: a.generation, stage: a.stageRef.current };
-    if (!owner || owner.isConnected || !canvas?.isConnected || canvas.parentElement !== stage || !target?.()) return;
-    const doc = canvas.ownerDocument;
-    if (owner.ownerDocument !== doc || doc.activeElement !== doc.body || !doc.hasFocus() ||
-      frameHidden(doc) || canvas.closest("[hidden], [inert]")) return;
-    canvas.focus({ preventScroll: true });
-  });
-  const visit = useRef({ room: a.room, generation: a.generation, key: 0 });
-  if (visit.current.room !== a.room || visit.current.generation !== a.generation) {
-    visit.current = { room: a.room, generation: a.generation, key: visit.current.key + 1 };
-  }
-  return <BoardPour key={visit.current.key} args={a} live={on && !a.readOnly}
-    tileVisitIsCurrent={() => lab.current.on && lab.current.epoch === epoch} />;
-}
-
-function BoardPour({ args: a, live, tileVisitIsCurrent }: { args: BoardPourArgs; live: boolean; tileVisitIsCurrent: () => boolean }): JSX.Element | null {
+  const [on, setOn] = useState(() => { try { return pourLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => setOn(pourLab(s))), []);
   const pocket = usePourPocket<BoardPiece>();
   const handle = useRef<PourHandle | null>(null);
   const args = useRef(a);
   args.current = a;
-  const target = a.target();
-  const visitTarget = useRef(target);
-  visitTarget.current = target;
-  const current = () => target?.() === true;
+  const live = on && !a.readOnly;
 
   // A world box on screen: where the stage is, plus where the view is.
   const onScreen = (r: Rect): RectLike | null => {
@@ -137,7 +89,6 @@ function BoardPour({ args: a, live, tileVisitIsCurrent }: { args: BoardPourArgs;
       const m = dragging(), h = handle.current;
       if (!m || !h) return;
       h.thirsty(false);
-      if (visitTarget.current?.() !== true) return;
       if (!h.over(e.clientX, e.clientY)) return;
       const d = keepOf(m.ids, { x: m.dx, y: m.dy });
       // The shapes go back to where they were: the pocket keeps a copy and the board keeps its shapes.
@@ -157,7 +108,6 @@ function BoardPour({ args: a, live, tileVisitIsCurrent }: { args: BoardPourArgs;
     icon: glyph(kind),
     hint: `Shortcut: ${KINDS[kind].tool.key.toUpperCase()}`,
     run: () => {
-      if (!tileVisitIsCurrent() || !current()) return null;
       const size = DEFAULT_SIZE[kind], c = middle();
       const rect = { x: Math.round(c.x - size.w / 2), y: Math.round(c.y - size.h / 2), ...size };
       args.current.create(kind, rect);
@@ -174,10 +124,7 @@ function BoardPour({ args: a, live, tileVisitIsCurrent }: { args: BoardPourArgs;
       pocket={{
         items: pocket.items,
         empty: pocket.empty,
-        isCurrent: () => tileVisitIsCurrent() && current(),
-        announceSuccess: false,
         pour: (item) => {
-          if (!tileVisitIsCurrent() || !current()) return null;
           const { store, fits, commit, nextId, setSelection } = args.current;
           const piece = item.data;
           if (!fits(piece.shapes.length)) return null;
@@ -185,8 +132,6 @@ function BoardPour({ args: a, live, tileVisitIsCurrent }: { args: BoardPourArgs;
           const { ops, ids } = pourOps(doc, tree, piece, nextId, middle());
           if (!commit(ops)) return null;
           setSelection(ids);
-          // Admission to the board, not the availability of an animation target, owns this cue.
-          args.current.say(`Poured back ${item.label}.`);
           const b = pieceBounds(piece), c = middle();
           return onScreen({ x: c.x - b.w / 2, y: c.y - b.h / 2, w: b.w, h: b.h });
         },

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildDraft, buildPreview, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee,
+  buildDraft, buildPreview, debriefMarkdown, editLine, handoffNotes, looksSensitive, renameTerm, resolveAssignee, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, taskTitle,
   type Member,
 } from "../src/core/debrief";
-import { DebriefSession, MAX_DEBRIEF_MS, type DebriefPlatform } from "../src/session/debrief";
+import { DebriefSession, localDay, MAX_DEBRIEF_MS, type DebriefPlatform } from "../src/session/debrief";
 import type { Clip, Recording } from "../src/platform/recorder";
 
 const MEMBERS: Member[] = [
@@ -29,15 +29,33 @@ const FIXTURE =
 const draftOf = (members: Member[] = MEMBERS) => buildDraft({ id: "d1", transcript: FIXTURE, today: "2026-11-21", members, project: PROJECT });
 
 describe("debrief draft", () => {
+  it("keeps every thing to do as a task, however many a long debrief holds", () => {
+    const d = buildDraft({ id: "d", transcript: Array.from({ length: 80 }, (_, i) => `Priya will check item ${i + 1}. Item ${i + 1} went well.`).join(" "), today: "2026-11-21", members: MEMBERS });
+    expect([d.tasks.length, d.summary.length, d.tasks.at(-1)?.text]).toEqual([80, 80, "Priya will check item 80"]);
+    expect(new Set(d.tasks.map((t) => t.id)).size).toBe(80);
+  });
+  it("makes one task of a thing that is said twice in the same words", () => {
+    const d = buildDraft({ id: "d", transcript: "Remind me to call the caterer. It went well. Remind me to call the caterer! We should ask Ben.", today: "2026-11-21" });
+    expect([d.tasks.map((t) => t.text), d.summary.map((l) => l.text)]).toEqual([["Remind me to call the caterer", "Ask Ben"], ["It went well."]]);
+  });
   it("splits a transcript into a summary, open questions and proposed tasks", () => {
     const d = draftOf();
     const visible = d.summary.filter((l) => !d.excerpts.find((x) => x.id === l.from)!.removed).map((l) => l.text);
     expect(visible).toEqual(["We finished the export pipeline and it is running on the staging data.", "The retry logic held up under the synthetic load test."]);
     expect(d.questions.map((l) => l.text)).toEqual(["Do we know if the vendor supports the new format?", "who owns the on-call rota."]);
     expect(d.tasks.map((t) => t.text)).toEqual([
-      "Priya will write the rollback runbook", "Sam should check the dashboards on Monday", "Assign the cleanup of old buckets to Marta", "We need to update the readme before the demo",
+      "Priya will write the rollback runbook", "Sam should check the dashboards on Monday", "Assign the cleanup of old buckets to Marta", "Update the readme before the demo",
     ]);
     expect(d.keepTranscript).toBe(false);
+  });
+
+  it("names a task by what is to be done, not by how it was said", () => {
+    const said: [string, string][] = [
+      ["I need to call the van driver tomorrow.", "Call the van driver tomorrow"], ["and then we should book the hall", "Book the hall"], ["Let's ask Ravi", "Ask Ravi"],
+      ["I'll send the invoice", "Send the invoice"], ["We're going to paint the door", "Paint the door"], ["TODO: we still have to pay Meena", "Pay Meena"],
+      ["Meena will send the address by Monday", "Meena will send the address by Monday"], ["We will not ship on Friday", "We will not ship on Friday"], ["We should be ready by nine", "We should be ready by nine"], ["I will", "I will"],
+    ];
+    for (const [from, to] of said) expect(taskTitle(from), from).toBe(to);
   });
 
   it("removes what looks like a secret or a number before the person even looks", () => {
@@ -52,11 +70,11 @@ describe("debrief draft", () => {
   it("only proposes an assignee for an exact spoken match, never from pronouns or ambiguous names", () => {
     const d = draftOf();
     const who = Object.fromEntries(d.tasks.map((t) => [t.text.split(" ")[0] + t.id, t.assignee]));
-    expect(who["Priyat1"].member?.id).toBe("u1"); // "Priya will …": one Priya
-    expect(who["Samt2"].member).toBeNull(); // two Sams
-    expect(who["Samt2"].note).toMatch(/Sam Lee or Sam Ito/);
-    expect(who["Assignt3"].member?.id).toBe("u4"); // explicit "assign … to Marta"
-    expect(who["Wet4"].member).toBeNull(); // "We need to"
+    expect(who.Priyat1.member?.id).toBe("u1"); // "Priya will …": one Priya
+    expect(who.Samt2.member).toBeNull(); // two Sams
+    expect(who.Samt2.note).toMatch(/Sam Lee or Sam Ito/);
+    expect(who.Assignt3.member?.id).toBe("u4"); // explicit "assign … to Marta"
+    expect(who.Updatet4.member).toBeNull(); // "We need to"
     for (const s of ["I will send it", "Someone should check", "He will call them", "They need to decide", "It will ship Friday"]) expect(resolveAssignee(s, MEMBERS).member).toBeNull();
     expect(resolveAssignee("Zed will do it", MEMBERS)).toMatchObject({ member: null, heard: "Zed" });
     expect(resolveAssignee("Priya will do it", [])).toMatchObject({ member: null, heard: "Priya" });
@@ -412,5 +430,59 @@ describe("debrief session", () => {
     f.s.setAssignee("t2", "u2");
     f.s.showPreview();
     expect(f.s.state.preview!.items.filter((i) => i.kind === "task").map((i) => i.assignee?.name)).toEqual(["Priya Nair", "Sam Lee"]);
+  });
+});
+
+it("names a debrief by the day on the person's own calendar", () => {
+  expect(localDay(new Date(2026, 11, 24, 0, 30).getTime(), "en-GB")).toBe("24 December 2026");
+  expect(localDay(new Date(2026, 0, 5, 23, 30).getTime(), "en-US")).toBe("January 5, 2026");
+});
+
+describe("the debrief as text for another app", () => {
+  it("is clean markdown: a summary, open questions and tasks to tick", () => {
+    const d = setTaskAssignee(buildDraft({ id: "d1", transcript: FIXTURE, today: "2026-11-21", members: MEMBERS, project: PROJECT }), "t2", "u2");
+    expect(debriefMarkdown(d)).toEqual({
+      title: "Debrief 2026-11-21",
+      blocked: [],
+      text: `## Summary
+
+- We finished the export pipeline and it is running on the staging data.
+- The retry logic held up under the synthetic load test.
+
+## Open questions
+
+- Do we know if the vendor supports the new format?
+- who owns the on-call rota.
+
+## Tasks
+
+- [ ] Priya will write the rollback runbook (Priya Nair)
+- [ ] Sam should check the dashboards on Monday (Sam Lee)
+- [ ] Assign the cleanup of old buckets to Marta (Marta Gomez)
+- [ ] Update the readme before the demo`,
+    });
+  });
+
+  it("works without a project, and holds exactly the lines the project preview would", () => {
+    let d = buildDraft({ id: "d1", transcript: FIXTURE, today: "2026-11-21" });
+    d = editLine(d, "tasks", "t1", { included: false });
+    d = editLine(d, "summary", "s1", { text: "  The export\n is done.  " });
+    d = setExcerptRemoved(d, d.questions[0]?.from ?? "", true);
+    for (const keep of [false, true]) {
+      d = setKeepTranscript(d, keep);
+      const text = debriefMarkdown(d).text, preview = buildPreview(setProject(d, PROJECT, []));
+      const lines = text.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.replace(/^- (\[ \] )?/, ""));
+      const shared = [...(preview?.items[0]?.notes ?? "").split("\n").filter((l) => l.startsWith("- ")).map((l) => l.slice(2)), ...(preview?.items ?? []).slice(1).map((i) => i.title)];
+      expect(lines).toEqual(shared);
+      expect(text.includes("## Transcript")).toBe(keep);
+      for (const gone of ["hunter2", "4111", "vendor", "rollback"]) if (gone !== "rollback" || !keep) expect(text).not.toContain(gone);
+    }
+  });
+
+  it("is held back when nothing is left, or when something that looks like a secret is in it", () => {
+    let d = buildDraft({ id: "d1", transcript: "All done.", today: "2026-11-21" });
+    expect(debriefMarkdown(editLine(d, "summary", "s1", { included: false })).blocked).toEqual(["There is nothing to share: every line was removed."]);
+    d = editLine(d, "summary", "s1", { text: "Call +1 415 555 0100 22" });
+    expect(debriefMarkdown(d).blocked).toHaveLength(1);
   });
 });

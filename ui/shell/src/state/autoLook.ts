@@ -229,7 +229,7 @@ export function moveRule(id: string, dir: -1 | 1): boolean {
   const rules = [...autoPref.peek().rules];
   const i = rules.findIndex((r) => r.id === id), j = i + dir;
   if (i < 0 || j < 0 || j >= rules.length) return false;
-  [rules[i], rules[j]] = [rules[j]!, rules[i]!];
+  [rules[i], rules[j]] = [rules[j], rules[i]];
   saveAuto({ ...autoPref.peek(), rules });
   return true;
 }

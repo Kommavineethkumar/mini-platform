@@ -8,10 +8,11 @@ import { act } from "preact/test-utils";
 import { api, bootstrap } from "../../api/client";
 import { apps } from "../../state/store";
 import { labA11yPreview } from "../../state/labs";
+import { setToolsSide, toolsSide } from "../../state/toolsPanel";
 import { hideSidebarOnCollapse, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarTint } from "../../state/store";
 import { Appearance } from "./Appearance";
 import { General } from "./General";
-import { MoreOptions, Setting, focusSetting } from "./SettingsUi";
+import { MoreOptions, Setting, focusSetting, focusSettingSoon } from "./SettingsUi";
 
 beforeAll(async () => {
   (window as unknown as Record<string, unknown>).__MINI__ = Object.freeze({ token: "shell-token", hostUrl: "http://127.0.0.1:7410", desktop: false, platform: "linux" });
@@ -72,6 +73,13 @@ describe("Settings › General › More options", () => {
     vi.spyOn(api, "catalog").mockResolvedValue([]);
     apps.value = [];
   });
+
+  it("starts with what a person wants on the first day, then how Mini opens", async () => {
+    await mount();
+    await vi.waitFor(() => expect(root.querySelector('[data-setting="start-page"]')).not.toBeNull());
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-setting]")].map((r) => r.dataset.setting);
+    expect(rows.filter((r) => ["bring-in", "welcome-tour", "start-page", "reopen-windows", "tips"].includes(r ?? ""))).toEqual(["bring-in", "welcome-tour", "start-page", "reopen-windows", "tips"]);
+  });
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it("keeps Layout mode, My layout and Quicklinks under a closed disclosure, and the start page in front", async () => {
@@ -114,26 +122,69 @@ describe("Settings › Appearance › Look", () => {
     expect(look.open).toBe(false);
     for (const id of ["auto-look", "auto-rules", "app-looks"]) expect(look.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
     expect(disc("theme-pack-more").querySelector('[data-testid="your-packs"]')).not.toBeNull();
-    for (const id of ["look", "theme", "font", "accent", "density", "theme-pack", "sidebar-layout"]) expect(must(root.querySelector(`[data-setting="${id}"]`), id).closest("details"), id).toBeNull();
+    for (const id of ["text-size", "theme", "font", "accent", "density", "theme-pack", "sidebar-layout"]) expect(must(root.querySelector(`[data-setting="${id}"]`), id).closest("details"), id).toBeNull();
   });
 
-  it("switches a collapsed sidebar between icons and hidden and remembers the choice when expanded", async () => {
+  it("leaves out Look and the remote sessions row while there is nothing for them to control, and shows them to a search that asks", async () => {
+    vi.spyOn(api, "relay").mockResolvedValue({ status: { state: "stopped" }, config: { autoStart: false, publicHostname: "" } } as never);
+    await mount();
+    for (const id of ["look", "topbar-relay"]) {
+      expect(root.querySelector(`[data-setting="${id}"]`), id).toBeNull();
+      const stop = focusSettingSoon(id, root, { every: 5 });
+      for (let i = 0; i < 4; i++) await settle();
+      stop();
+      expect(must(root.querySelector(`[data-setting="${id}"]`), id).classList.contains("set-flash"), id).toBe(true);
+    }
+  });
+
+  it("shows the remote sessions row once remote access is in use", async () => {
+    vi.spyOn(api, "relay").mockResolvedValue({ status: { state: "running", sessions: 0 }, config: { autoStart: false, publicHostname: "" } } as never);
+    await mount();
+    expect(root.querySelector('[data-setting="topbar-relay"]')).not.toBeNull();
+  });
+
+  it("keeps the rarer accessibility choices behind one press, open by itself once one is set", async () => {
+    await mount();
+    const more = disc("a11y-more");
+    expect(more.open).toBe(false);
+    for (const id of ["transparency", "targets", "color-filter", "color-vision"]) expect(more.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
+    for (const id of ["text-size", "motion", "contrast"]) expect(must(root.querySelector(`[data-setting="${id}"]`), id).closest("details"), id).toBeNull();
+    act(() => { expect(focusSetting("targets", root)).toBe(true); });
+    expect(more.open).toBe(true);
+  });
+
+  it("moves the side panel between the right of the window and the sidebar", async () => {
+    await mount();
+    const pick = (label: string) => {
+      const buttons = root.querySelectorAll<HTMLButtonElement>(`[data-setting="side-panel"] button`);
+      act(() => must([...buttons].find(b => b.textContent === label), label).click());
+    };
+    try {
+      pick("Inside the sidebar");
+      expect(toolsSide.value).toBe("left");
+      pick("Right of the window");
+      expect(toolsSide.value).toBe("right");
+    } finally {
+      setToolsSide("right");
+    }
+  });
+  it("switches a hidden sidebar between icons and hidden and remembers the choice when expanded", async () => {
     await mount();
     const pick = (id: string, label: string) => {
       const buttons = root.querySelectorAll<HTMLButtonElement>(`[data-setting="${id}"] button`);
       act(() => must([...buttons].find(b => b.textContent === label), label).click());
     };
     try {
-      pick("sidebar", "Collapsed");
+      pick("sidebar", "Hidden");
       expect(sidebarHidden.value).toBe(true);
       expect(sidebarCollapsed.value).toBe(false);
       pick("sidebar-collapse", "Show icons");
       expect(sidebarHidden.value).toBe(false);
       expect(sidebarCollapsed.value).toBe(true);
-      pick("sidebar", "Expanded");
+      pick("sidebar", "Open");
       expect(sidebarCollapsed.value).toBe(false);
       expect(localStorage.getItem("mini.hideSidebarOnCollapse")).toBe("false");
-      pick("sidebar", "Collapsed");
+      pick("sidebar", "Hidden");
       expect(sidebarCollapsed.value).toBe(true);
       pick("sidebar-collapse", "Hide completely");
       expect(sidebarHidden.value).toBe(true);

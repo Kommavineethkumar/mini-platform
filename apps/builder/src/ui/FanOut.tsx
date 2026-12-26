@@ -6,6 +6,7 @@
 // itself (core/fanOut.ts), without a model.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useKeepFocus } from "./keepFocus";
 import { Icon } from "@mini/kit";
 import { MAX_LINES, fanOut, foldOf, keptDrafts, keptNote, linesOf, noteFor, textOf, tileOf, type Answer, type Line, type Source, type Tile } from "../core/fanOut";
 import type { Draft } from "../core/types";
@@ -133,6 +134,12 @@ export function FanOut({ draft, onApply, onKeep, onUsed, onClose, preview, start
     heads[(i + step + heads.length) % heads.length]?.focus();
   };
 
+  // A tile whose words were changed keeps the keyboard, and so does the note when it is tucked away or brought back.
+  useKeepFocus(root, ({ row, at }) => {
+    const tile = row ?? grid.current?.querySelectorAll<HTMLElement>(".fo-tile")[at];
+    return tile?.querySelector<HTMLElement>('[aria-label^="Change the words"]') ?? note.current?.querySelector<HTMLElement>('.fo-tab, [aria-label="Tuck the note away"]');
+  }, { rows: ".fo-tile", only: ".fo-edit, .fo-note" });
+
   // The note can be dragged by its title, and stays inside the Fan out area.
   const drag = (e: PointerEvent) => {
     if ((e.target as HTMLElement).closest("button") || e.button !== 0) return;
@@ -236,14 +243,14 @@ export function FanOut({ draft, onApply, onKeep, onUsed, onClose, preview, start
         style={nudge.x || nudge.y ? `transform:translate(${nudge.x}px,${nudge.y}px)` : undefined}>
         {tucked ? (
           <button type="button" class="fo-tab" onClick={() => setTucked(false)} aria-label="Show Builder's note">
-            <Icon name="wand" size={14} />
+            <Icon name="puzzle" size={14} />
             <span>Builder</span>
             {tiles && after.kind === "none" && <span class="fo-dot" aria-hidden="true" />}
           </button>
         ) : (
           <>
             <div class="fo-note-h" onPointerDown={drag}>
-              <Icon name="wand" size={14} />
+              <Icon name="puzzle" size={14} />
               <b>Builder</b>
               <span class="grow" />
               <button type="button" class="fo-icon" aria-label={side === "right" ? "Move the note to the left" : "Move the note to the right"} title="Move to the other side"

@@ -38,7 +38,7 @@ describe("rollouts", () => {
     const session = { org: { id: "org/one", name: "Org" }, role: "member", isOperator: false } as Session;
     document.body.append(root);
     act(() => render(h(SessionProvider, { session }, h(Rollouts, {})), root));
-    await vi.waitFor(() => expect(root.textContent).toContain("No visible rollouts"));
+    await vi.waitFor(() => expect(root.textContent).toContain("No rollouts yet"));
     expect(root.textContent).not.toContain("Start a rollout");
   });
 });

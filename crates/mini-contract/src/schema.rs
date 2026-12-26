@@ -15,8 +15,8 @@ use serde_json::{json, Value};
 /// Top-level manifest fields this version of Mini knows. `mini app check` warns about any other.
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "iconLayers", "category", "entry", "views", "actions", "capabilities",
-    "settings", "orgSettings", "roles", "needsComputer", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
-    "extends", "contributes", "webExtension", "pack", "background", "topbar", "intro",
+    "settings", "orgSettings", "roles", "needsComputer", "requires", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
+    "extends", "extensionPoints", "contributes", "webExtension", "pack", "background", "topbar", "launcher", "intro", "devKeys",
 ];
 
 const SEMVER: &str = r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$";
@@ -29,6 +29,27 @@ fn string(desc: &str) -> Value {
 
 fn object(desc: &str) -> Value {
     json!({ "type": "object", "description": desc })
+}
+
+/// `widgets[].options`: what a person may choose about a placed widget (`widget_options.rs` has the rules across fields).
+fn widget_options() -> Value {
+    use crate::widget_options::{CHOICES_MAX, KINDS, OPTIONS_MAX, OPTION_LABEL_MAX};
+    json!({ "type": "array", "maxItems": OPTIONS_MAX, "description": "What a person may choose about the widget where they put it. The answers are the input of its runs.", "items": {
+        "type": "object", "required": ["id", "label", "kind"],
+        "properties": {
+            "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$", "description": "The key in the widget's input." },
+            "label": { "type": "string", "minLength": 1, "maxLength": OPTION_LABEL_MAX },
+            "kind": { "enum": KINDS },
+            "choices": { "type": "array", "minItems": 1, "maxItems": CHOICES_MAX, "description": "A choice: what is always offered, first what the widget shows when nothing is chosen.", "items": {
+                "type": "object", "required": ["value", "label"], "properties": { "value": { "type": "string" }, "label": { "type": "string" }, "hint": { "type": "string" } }
+            } },
+            "from": { "type": "string", "description": "A choice: one of the app's own actions with side effect none that answers more choices." },
+            "title": { "type": "boolean", "description": "A choice, at most one of the options: what is chosen is the card's title, in place of the widget's own." },
+            "default": { "description": "What counts when nothing is chosen. Required for a number." },
+            "min": { "type": "number" },
+            "max": { "type": "number" }
+        }
+    } })
 }
 
 /// The schema as a JSON value.
@@ -61,7 +82,7 @@ pub fn manifest_json_schema() -> Value {
             "kind": { "enum": kinds, "description": "Optional. The kind is derived from the rest of the manifest; declare it only to say what you mean. A kind that disagrees is an install error. See developer/kinds.md." },
             "entry": {
                 "type": "object",
-                "properties": { "ui": string("HTML entry of the views, for example ui/index.html."), "worker": string("Headless ES module, for example worker.js. A pack has none.") }
+                "properties": { "ui": string("HTML entry of the views, for example ui/index.html."), "worker": string("Headless ES module, for example worker.js. A pack has none."), "widgetWorker": string("A second, small ES module with only the actions the app's own widgets read, for example widget-worker.js: Mini then runs those there and does not load all of worker.js for them. worker.js has them too.") }
             },
             "views": { "type": "array", "items": {
                 "type": "object", "required": ["id", "title"],
@@ -71,7 +92,7 @@ pub fn manifest_json_schema() -> Value {
                     "default": { "enum": crate::surfaces::view_slots() },
                     "keepAlive": { "type": "boolean" },
                     "outsideLinks": { "type": "boolean", "description": "A mini://open link clicked outside Mini may open this view. Off when absent." },
-                    "unlisted": { "type": "boolean", "description": "Not offered on its own in the command palette: a view that only makes sense opened by an app with params. It still opens through openView, intents and links. Off when absent." }
+                    "unlisted": { "type": "boolean", "description": "Not offered on its own in the command bar: a view that only makes sense opened by an app with params. It still opens through openView, intents and links. Off when absent." }
                 }
             } },
             "actions": { "type": "array", "items": {
@@ -85,7 +106,8 @@ pub fn manifest_json_schema() -> Value {
                     "handler": { "enum": ["worker", "ui"] },
                     "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 600000 },
                     "view": string("For handler ui: the view that answers the action."),
-                    "reads": { "const": "sealed" }
+                    "reads": { "const": "sealed" },
+                    "asks": { "const": "every-time", "description": "Mini's Agent asks the person before every run, and nobody else but the person may run it. Needs handler worker and a describeCall handler in the worker." }
                 }
             } },
             "capabilities": { "type": "array", "items": {
@@ -109,17 +131,20 @@ pub fn manifest_json_schema() -> Value {
             "settings": { "type": "array", "items": {
                 "type": "object", "required": ["key", "type", "title"],
                 "properties": {
-                    "key": { "type": "string" }, "type": { "enum": ["string", "number", "boolean", "enum", "secret"] },
+                    "key": { "type": "string" }, "type": { "enum": ["string", "number", "boolean", "enum", "secret", "json"] },
                     "title": { "type": "string" }, "description": { "type": "string" },
-                    "options": { "type": "array", "items": { "type": "string" } }, "default": {}
+                    "options": { "type": "array", "items": { "type": "string" } }, "default": {},
+                    "min": { "type": "number", "description": "number: the lowest value, itself allowed." },
+                    "max": { "type": "number", "description": "number: the highest value, itself allowed." }
                 }
             } },
             "orgSettings": { "type": "array", "description": "Settings organisation admins configure for the app." },
             "roles": { "type": "array", "items": { "enum": ["desktop", "server"] } },
             "needsComputer": { "type": "boolean", "description": "The app only makes sense on a computer, not in the phone shell." },
+            "requires": { "type": "array", "uniqueItems": true, "items": { "enum": CAPABILITIES }, "description": "The app's own capabilities it cannot do its job without, for example host.pty. Each one is also listed in capabilities. The Library says so before an install when this computer does not offer one." },
             "minHost": { "type": "string", "pattern": SEMVER, "description": "The oldest Mini this app works with (inclusive)." },
             "maxHost": { "type": "string", "pattern": SEMVER, "description": "The newest Mini this app works with (inclusive)." },
-            "dataVersion": { "type": "integer", "minimum": 0, "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused." },
+            "dataVersion": { "type": "integer", "minimum": 0, "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused. An app with its own confined server changes its data itself; the number tells Mini to give the earlier version the copy from before the update when the person goes back." },
             "hostApi": string("Supported Mini versions (Rust semver requirement)."),
             "widgets": { "type": "array", "items": {
                 "type": "object", "required": ["id", "title"],
@@ -141,7 +166,8 @@ pub fn manifest_json_schema() -> Value {
                         "action": { "type": "string" }, "app": { "type": "string" }, "input": { "type": "object" },
                         "kv": { "type": "string", "maxLength": 200 }, "url": { "type": "string", "pattern": "^https://" }
                     } },
-                    "needs": { "type": "array", "items": { "type": "string" }, "description": "Capabilities the widget's runs may use: fewer than the app has, never more." }
+                    "needs": { "type": "array", "items": { "type": "string" }, "description": "Capabilities the widget's runs may use: fewer than the app has, never more." },
+                    "options": widget_options()
                 }
             } },
             "intents": { "type": "array", "items": {
@@ -151,14 +177,20 @@ pub fn manifest_json_schema() -> Value {
                     "title": { "type": "string", "minLength": 1, "maxLength": 100 },
                     "action": { "type": "string" }, "view": { "type": "string" },
                     "map": { "type": "object" },
+                    "result": { "type": "object", "required": ["view"], "description": "Only with action: which own view shows what the action made. params values are $.path or templates into the action's output.", "properties": { "view": { "type": "string" }, "params": { "type": "object", "maxProperties": 50 } } },
                     "schemes": { "type": "array", "maxItems": 10, "items": { "type": "string", "pattern": r"^[a-z0-9+.-]{1,32}$" } },
                     "types": { "type": "array", "maxItems": 32, "items": { "type": "string", "pattern": r"^[A-Za-z0-9-]+/(\*|[A-Za-z0-9.+-]+)$" } },
                     "extensions": { "type": "array", "maxItems": 32, "items": { "type": "string", "pattern": r"^\.?[A-Za-z0-9._-]{1,32}$" } }
                 },
-                "oneOf": [ { "required": ["action"], "not": { "required": ["view"] } }, { "required": ["view"], "not": { "anyOf": [ { "required": ["action"] }, { "required": ["map"] } ] } } ]
+                "oneOf": [ { "required": ["action"], "not": { "required": ["view"] } }, { "required": ["view"], "not": { "anyOf": [ { "required": ["action"] }, { "required": ["map"] }, { "required": ["result"] } ] } } ]
             } },
             "surfaces": crate::surfaces::json_schema(),
             "topbar": crate::topbar::topbar_schema(),
+            "launcher": crate::launcher::launcher_schema(),
+            "devKeys": {
+                "description": "Public keys allowed to patch this install in developer mode. Omit to lock.",
+                "oneOf": [{"const": ["*"]}, {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}]
+            },
             "intro": {
                 "type": "object", "required": ["notes"],
                 "description": "Labs: First look. A short note shown once to each person the first time they open this version. Plain text only, never markup or links.",
@@ -205,6 +237,15 @@ pub fn manifest_json_schema() -> Value {
                     "app": { "type": "string", "pattern": APP_ID, "description": "Host app id, for example dev.mini.editor." },
                     "point": { "type": "string", "pattern": LINK_ID, "maxLength": 64, "description": "Extension point id the host declares, for example editor.keymap." },
                     "range": { "type": "string", "description": "Host point versions this package works with, for example ^1.0.0." }
+                }
+            } },
+            "extensionPoints": { "type": "array", "maxItems": crate::kinds::EXTENSION_POINTS_MAX, "description": "Apps: where add-ons may add something. An add-on names one of these points in its own extends.", "items": {
+                "type": "object", "required": ["id", "version", "title", "ui"],
+                "properties": {
+                    "id": { "type": "string", "pattern": LINK_ID, "maxLength": 64, "description": "For example editor.command." },
+                    "version": { "type": "string", "pattern": r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$" },
+                    "title": { "type": "string", "minLength": 1, "maxLength": crate::kinds::POINT_TITLE_MAX },
+                    "ui": { "type": "object", "required": ["slot"], "properties": { "slot": { "enum": crate::kinds::POINT_SLOTS } } }
                 }
             } },
             "contributes": object("Plugins: what the package adds to each extension point, keyed by point id."),
@@ -265,8 +306,8 @@ mod tests {
         // Adding a field to `Manifest` breaks this destructuring on purpose: add it to the schema and KNOWN_FIELDS too.
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, icon_layers: _, category: _, entry: _, views: _, actions: _,
-            capabilities: _, settings: _, org_settings: _, roles: _, needs_computer: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
-            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _, intro: _,
+            capabilities: _, settings: _, org_settings: _, roles: _, needs_computer: _, requires: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
+            provides: _, consumes: _, retention: _, kind: _, extends: _, extension_points: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, launcher: _, audience: _, intro: _, dev_keys: _,
         } = Manifest::default();
         let schema = manifest_json_schema();
         let mut props: Vec<&str> = schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
@@ -274,7 +315,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 39, "38 manifest fields plus $schema");
+        assert_eq!(known.len(), 43, "42 manifest fields plus $schema");
     }
 
     #[test]

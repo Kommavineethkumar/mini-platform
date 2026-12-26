@@ -85,7 +85,7 @@ describe("Accounts: a device waiting for approval", () => {
 });
 
 describe("General: the start page", () => {
-  it("is a choice for the person, and a fixed statement when the organization decided", async () => {
+  it("is a choice for the person, and a fixed statement when the organisation decided", async () => {
     const core = vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.startPage": "library" });
     await mount(General);
     expect(root.querySelector("select, [role=combobox], button[aria-haspopup]")).not.toBeNull();
@@ -137,7 +137,7 @@ describe("General: the start page, flow ACC-22", () => {
     expect(row).toContain("Set by your organisation");
     expect(row).toContain("Fieldwork Studio · Dashboard");
     expect(row).toContain("Your admin chose this. You can still open a new tab any time.");
-    expect(row).not.toContain("Your organization decides");
+    expect(row).not.toContain("Your organisation decides");
   });
 });
 
@@ -147,7 +147,7 @@ describe("Appearance: sidebar color", () => {
     const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
     await mount(Appearance);
     // One title per row: the select is named by aria-label, not by a second visible label (B02).
-    const select = root.querySelector('select[aria-label="Sidebar color"]') as HTMLSelectElement;
+    const select = root.querySelector('select[aria-label="Sidebar colour"]') as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(["clear", "orange", "green", "blue"]);
     await act(async () => { select.value = "green"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     await settle();
@@ -203,32 +203,35 @@ describe("Appearance: sidebar options follow the theme frame (D-08)", () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     themePackPref.value = null;
     await mount(Appearance);
-    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="tablist"][aria-label="${l}"]`), l).not.toBeNull();
-    expect(root.querySelector('select[aria-label="Sidebar color"]')).not.toBeNull();
+    for (const l of ["Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="radiogroup"][aria-label="${l}"]`), l).not.toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar layout"]')).not.toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar colour"]')).not.toBeNull();
     expect(text()).not.toContain("apply to the Classic look");
   });
   it("Pearl keeps only Sidebar colour, and says why the rest are gone", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     themePackPref.value = "pearl";
     await mount(Appearance);
-    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="tablist"][aria-label="${l}"]`), l).toBeNull();
-    expect(root.querySelector('select[aria-label="Sidebar color"]')).not.toBeNull();
+    for (const l of ["Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="radiogroup"][aria-label="${l}"]`), l).toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar layout"]')).toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar colour"]')).not.toBeNull();
     expect(text()).toContain("only Sidebar colour applies, the other sidebar options apply to the Classic look");
   });
   it("Tint keeps only Sidebar colour (its frame honours it), and says why the rest are gone", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     themePackPref.value = "tint";
     await mount(Appearance);
-    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="tablist"][aria-label="${l}"]`), l).toBeNull();
+    for (const l of ["Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="radiogroup"][aria-label="${l}"]`), l).toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar layout"]')).toBeNull();
     expect(root.querySelector('[aria-label="Sidebar transparency"]')).toBeNull();
-    expect(root.querySelector('select[aria-label="Sidebar color"]')).not.toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar colour"]')).not.toBeNull();
     expect(text()).toContain("only Sidebar colour applies");
   });
   it("Shapes has no sidebar at all", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     themePackPref.value = "shapes";
     await mount(Appearance);
-    expect(root.querySelector('select[aria-label="Sidebar color"]')).toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar colour"]')).toBeNull();
     expect(text()).toContain("Shapes has no sidebar");
   });
 });

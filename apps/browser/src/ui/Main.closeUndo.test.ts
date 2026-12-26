@@ -1,6 +1,6 @@
 // Close a tab with Undo in the Browser's own view (flow TAB-03): Cmd+W (and the tab strip's ×) closes the tab at once and a
 // quiet toast says "Closed “…”." with Undo; Undo brings that very tab back in front with its id and opener. A private tab is
-// never kept, so it gets no toast. A used Undo is retired; a fresh Undo after an independent reopen says so on the failure toast.
+// never kept, so it gets no toast. A second Undo after the tab is back says so on the failure toast.
 import { afterEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -91,7 +91,8 @@ it.each([
     expect(tabs.peek().activeId).toBe(first);
     await press();
     await replacedWith(next);
-    expect(tabIds()).not.toContain(first);
+    // The next tab is shown first; the close itself finishes right after.
+    await act(async () => { await vi.waitFor(() => expect(tabIds()).not.toContain(first)); });
 
     await press(true); await press(true);
     expect(close).toHaveBeenCalledExactlyOnceWith(first);
@@ -100,8 +101,8 @@ it.each([
 
     await press();
     await replacedWith(sentinel);
+    await act(async () => { await vi.waitFor(() => expect(tabIds()).not.toContain(next)); });
     expect(close.mock.calls).toEqual([[first], [next]]);
-    expect(tabIds()).not.toContain(next);
     expect(toastButton(root, "Undo")).toBeUndefined();
   } finally {
     act(() => render(null, root));
@@ -111,7 +112,7 @@ it.each([
   }
 });
 
-it("one Undo offer cannot be used twice", async () => {
+it("Undo pressed after the tab came back another way says so on the failure toast", async () => {
   await init(); await boot({ wipePrivate: false });
   await dispatch({ type: "open", id: "t_cu_twice", url: "https://twice.example/", title: "Twice", now: Date.now() });
   const say = vi.fn();
@@ -124,23 +125,8 @@ it("one Undo offer cannot be used twice", async () => {
   expect(tabs.value.tabs.filter((t) => t.id === "t_cu_twice")).toHaveLength(1);
   run(); await wait(150);
   expect(tabs.value.tabs.filter((t) => t.id === "t_cu_twice")).toHaveLength(1);
-  expect(fail).not.toHaveBeenCalled();
+  expect(fail).toHaveBeenCalledWith(expect.stringContaining("can’t be brought back"));
   expect(say).toHaveBeenCalledTimes(1);
-});
-
-it("an unused Undo pressed after the tab came back another way says so on the failure toast", async () => {
-  const { reopenClosed } = await import("../tabActions");
-  await init(); await boot({ wipePrivate: false });
-  const id = "t_cu_other_way";
-  await dispatch({ type: "open", id, url: "https://other-way.example/", title: "Other way", now: Date.now() });
-  const say = vi.fn<typeof quietToast>(), fail = vi.fn();
-  expect(await closeTabWithUndo(id, { toast: say, toastError: fail })).toBe(true);
-  const run = say.mock.calls[0]?.[1]?.run;
-  if (!run) throw new Error("Missing Undo action");
-  expect((await reopenClosed()).map(row => row.id)).toEqual([id]);
-  run();
-  await vi.waitFor(() => expect(fail).toHaveBeenCalledExactlyOnceWith("That tab can’t be brought back now. It may be open again already."));
-  expect(tabs.value.tabs.filter(tab => tab.id === id)).toHaveLength(1);
 });
 
 it.each(["read", "write"] as const)("notices an ordinary close with an unconfirmed history %s without offering Undo", async failure => {

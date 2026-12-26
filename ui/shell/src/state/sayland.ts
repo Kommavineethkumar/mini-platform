@@ -24,8 +24,8 @@ export type Landing = { kind: "now" } | { kind: "wait"; reason: string };
 export function landingFor(c: CaptureWire, w: { current: string | null; rooms: readonly { id: string; name: string }[] }): Landing {
   if (c.room === null || c.room === w.current) return { kind: "now" };
   const room = w.rooms.find((r) => r.id === c.room);
-  if (room) return { kind: "wait", reason: `It lands when ${room.name} is open on the Mac.` };
-  return { kind: "wait", reason: `${c.roomName || "That Room"} is not in the workspace open on the Mac. It lands when it is open.` };
+  if (room) return { kind: "wait", reason: `It lands when ${room.name} is open on your computer.` };
+  return { kind: "wait", reason: `${c.roomName || "That Room"} is not in the workspace open on your computer. It lands when it is open.` };
 }
 
 /** One capture that landed: enough to take it back (the same line out of the same app). */
@@ -61,7 +61,7 @@ export function withResult(s: SayState, r: LandResult): SayState {
 }
 
 export const resultOf = (c: CaptureWire, state: ResultState, reason?: string): LandResult =>
-  ({ id: c.id, state, roomName: c.roomName || "what is open on the Mac", to: c.to, ...(reason ? { reason } : {}) });
+  ({ id: c.id, state, roomName: c.roomName || "what is open on your computer", to: c.to, ...(reason ? { reason } : {}) });
 
 /** Take a capture in: false when it was seen before (the phone sent it again). */
 export function admit(s: SayState, c: CaptureWire): SayState | null {

@@ -184,6 +184,22 @@ describe("Full view of the card on screen", () => {
     expect(root.textContent).not.toContain(OFF_SCREEN_TEXT);
   });
 
+  it("does not attribute a removed card to the host while the session is still live", async () => {
+    const cards = [cardRow("a", "Hack week"), cardRow("b", "Customer day")];
+    const room = await open(cards);
+    await live(hosting("a"));
+    await click(fullButton());
+    expect(dialog()).toBeTruthy();
+
+    // A teammate removes the card. The host's spotlight and running session were not changed.
+    cards.splice(0, 1);
+    await act(() => { room.change(); });
+    expect(dialog()).toBeNull();
+    expect(root.querySelector(".creative-notice")?.textContent).toContain("This card is no longer on screen.");
+    expect(root.textContent).not.toContain("The host took");
+    expect(room.update).not.toHaveBeenCalled();
+  });
+
   it("votes through the same path as the card, with the same count", async () => {
     const room = await open([cardRow("a", "Hack week"), voteRow("a")]);
     await live(viewer("a"));
@@ -240,4 +256,50 @@ describe("Full view of the card on screen", () => {
     await press("f");
     expect(dialog()).toBeNull();
   });
+});
+
+it("replaces its vote control when the host shows a different card, leaving a neutral key target", async () => {
+  const room = await open([cardRow("a", "Same outline"), cardRow("b", "Same outline")]);
+  await live(viewer("a"));
+  await click(fullButton());
+  const screen = dialog();
+  const held = screen?.querySelector<HTMLButtonElement>(".focus-vote");
+  expect(held).toBeTruthy();
+  await act(() => held?.focus());
+  expect(document.activeElement).toBe(held);
+  await live(viewer("b"));
+  expect(dialog()).toBe(screen);
+  const next = screen?.querySelector<HTMLButtonElement>(".focus-vote");
+  expect(next).toBeTruthy();
+  expect(held?.isConnected).toBe(false);
+  expect(document.activeElement).toBe(screen);
+  expect(room.update).not.toHaveBeenCalled();
+  await click(next);
+  expect(room.update).toHaveBeenCalledOnce();
+  expect(room.update).toHaveBeenCalledWith(voteId("b", "me"), expect.objectContaining({ t: "vote", card: "b" }));
+});
+
+it("keeps focus for the same presented card and never takes it from Close on replacement", async () => {
+  const list = [cardRow("a", "Hack week"), cardRow("b", "Customer day")];
+  const room = await open(list);
+  await live(viewer("a"));
+  await click(fullButton());
+  const screen = dialog() as HTMLElement;
+  const held = screen.querySelector<HTMLButtonElement>(".focus-vote");
+  expect(held).toBeTruthy();
+  await act(() => held?.focus());
+  list.push(voteRow("a"));
+  await act(() => room.change());
+  expect(screen.querySelector(".focus-vote")).toBe(held);
+  expect(document.activeElement).toBe(held);
+  expect(held?.getAttribute("aria-label")).toBe("Vote for Hack week, 1 vote");
+  const close = named(screen, "Close");
+  expect(close).toBeTruthy();
+  await act(() => close?.focus());
+  await live(viewer("b"));
+  expect(document.activeElement).toBe(close);
+  expect(dialog()).toBe(screen);
+  expect(room.update).not.toHaveBeenCalled();
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(room.batch).not.toHaveBeenCalled();
 });

@@ -29,8 +29,9 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .mini-approval-badge { max-width: 100%; font-family: var(--mono); background: var(--agent-wash); color: var(--agent-ink); }
+/* A block, not a flex row: a long bot or person name ends in an ellipsis instead of a cut letter. */
+.mini-approval-badge { display: inline-block; line-height: var(--sp-5); }
 .mini-approval[data-who="guest"] .mini-approval-badge { background: var(--private-wash); color: var(--ink2); }
-.mini-approval-who { text-transform: uppercase; }
 .mini-approval-risk { flex: none; padding: 0; }
 .mini-approval-risk[data-risk="low"] { color: var(--ok-ink); }
 .mini-approval-risk[data-risk="medium"] { color: var(--warn-ink); }
@@ -40,14 +41,14 @@
 .mini-approval-title {
   display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0;
   font-family: var(--font); font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
-  letter-spacing: var(--track-title); overflow-wrap: anywhere;
+  letter-spacing: var(--track-title); overflow-wrap: anywhere; text-wrap: balance;
 }
-.mini-approval-title svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.mini-approval-title svg { flex: none; margin-top: var(--icon-top-14); color: var(--muted); }
 .mini-approval[data-kind="delete"] .mini-approval-title svg, .mini-approval[data-kind="pay"] .mini-approval-title svg { color: var(--danger-ink); }
 
 .mini-approval-because {
-  margin: 0; padding-left: var(--sp-25); border-left: var(--bw-strong) solid var(--accent);
-  color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh);
+  margin: 0; padding-inline-start: var(--sp-25); border-inline-start: var(--bw-strong) solid var(--accent);
+  color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; overflow-wrap: anywhere;
 }
 
 /* Four cells, two by two; a hairline between them is drawn by each cell's own edge, so a translucent --raised (liquid)
@@ -61,7 +62,7 @@
 .mini-approval-cell:nth-child(-n+2) { border-bottom: var(--bw) solid var(--hair); }
 .mini-approval-cell dt { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-micro); }
 .mini-approval-cell dd { display: flex; align-items: flex-start; gap: var(--sp-1); margin: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-.mini-approval-cell dd svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.mini-approval-cell dd svg { flex: none; margin-top: var(--icon-top-12); color: var(--muted); }
 .mini-approval-val { display: grid; gap: var(--sp-05); min-width: 0; }
 .mini-approval-sub { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .mini-approval-cell[data-undo="partly"] dd svg { color: var(--warn-ink); }
@@ -83,6 +84,10 @@
 
 .mini-approval-verbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .mini-approval-verbs .btn { min-height: var(--hit); }
+/* The card is as wide as its place, whatever its words: "Always for <a long folder name>" wraps in its button instead of widening every row
+   past the card's edge. */
+.mini-approval { grid-template-columns: minmax(0, 1fr); }
+.mini-approval-verbs > .btn { max-width: 100%; white-space: normal; overflow-wrap: break-word; padding-block: var(--sp-1); line-height: var(--lh-tight); }
 /* Inert verbs (busy, or a grant inside the click-through guard) are aria-disabled so they keep focus; they look disabled
    and do not press or lift. */
 .mini-approval .mini-approval-verbs .btn[aria-disabled="true"] { opacity: var(--op-disabled); cursor: default; transform: none; filter: none; }
@@ -94,15 +99,15 @@
 .mini-approval-status[data-result] { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .mini-approval-status[data-result="allow"] { color: var(--ok-ink); }
 .mini-approval-status[data-result="deny"] { color: var(--muted); }
-.mini-approval-error { display: flex; align-items: flex-start; gap: var(--sp-15); color: var(--danger-ink); font-size: var(--fs-meta); }
-.mini-approval-error svg { flex: none; margin-top: var(--sp-05); }
-.mini-approval-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
+.mini-approval-error { display: flex; align-items: flex-start; gap: var(--sp-15); color: var(--danger-ink); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.mini-approval-error svg { flex: none; margin-top: var(--icon-top-12); }
+.mini-approval-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); text-wrap: pretty; overflow-wrap: anywhere; }
 
 @media (forced-colors: active) {
   .mini-approval { border: var(--bw) solid CanvasText; }
   .mini-approval[data-who="guest"] { border-width: var(--bw-strong); }
   .mini-approval-badge, .mini-approval-cells { border: var(--bw) solid CanvasText; }
-  .mini-approval-because { border-left-color: Highlight; }
+  .mini-approval-because { border-inline-start-color: Highlight; }
   .mini-approval-cell[data-undo="no"] dd, .mini-approval-cell[data-undo="no"] dd svg { color: CanvasText; }
   .mini-approval .mini-approval-verbs .btn[aria-disabled="true"] { color: GrayText; }
 }

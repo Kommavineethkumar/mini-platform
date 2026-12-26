@@ -1,9 +1,9 @@
-// One row of the person's Dashboard widgets under the new tab page's tiles, drawn by the kit's widget renderer. Quiet: no row
-// at all when there is nothing to show, one "Open Dashboard" link beside it when there is. When the Dashboard has widgets but none
-// is fresh, the row's place holds one quiet line that is itself the link, never old numbers.
+// One row of the person's Dashboard widgets at the foot of the new tab page, drawn by the kit's widget renderer. Quiet: no row
+// at all when there is nothing to show, one way to the Dashboard beside it when there is. When the Dashboard has widgets but none
+// is fresh, the row explains why and offers the Dashboard, never old numbers.
 import { signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { GlanceBody, HiddenBody, Icon, RedactedBody, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { GlanceBody, HiddenBody, Icon, RedactedBody, useCountdown, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
 import { widgetPreset, type AudienceContext, type RedactedWidget } from "@mini/types";
 import { mini } from "../mini";
 import { settings } from "../state";
@@ -37,7 +37,7 @@ type Item = { title?: string; redacted?: boolean };
 /** One widget at the level the audience allows: `mini.redactWidget` decides, this only draws what it returns. */
 function Body({ w }: { w: StartWidgetCard }) {
   void audience.value; // subscribe: `mini.redactWidget` reads the current audience
-  const r: RedactedWidget = mini.redactWidget(w.data, w.privacy, "dashboard");
+  const r: RedactedWidget = mini.redactWidget(useCountdown(w.data), w.privacy, "dashboard"); // the time left is right at every level
   if (r.level === "hidden") return <HiddenBody text={hiddenText(r.limitedBy)} />;
   if (r.level === "glance") return r.glance?.text ? <GlanceBody text={r.glance.text} icon={r.glance.icon} tint={r.glance.tint} /> : <HiddenBody text={hiddenText(r.limitedBy)} />;
   const d = (r.data ?? {}) as Record<string, unknown>;
@@ -51,14 +51,11 @@ function Body({ w }: { w: StartWidgetCard }) {
 export function StartWidgets({ privateTab }: { privateTab: boolean }) {
   const on = settings.value.startWidgets !== false;
   const epoch = startWidgetsEpoch.value;
-  const eligible = useRef(false);
-  eligible.current = !privateTab && on;
-  useEffect(() => {
-    let live = true;
-    if (eligible.current) { wireAudience(); void loadStartWidgets(() => live && eligible.current); }
-    return () => { live = false; };
-  }, [privateTab, on, epoch]);
+  useEffect(() => { if (!privateTab && on) { wireAudience(); void loadStartWidgets(); } }, [privateTab, on, epoch]);
   const [expiryCheck, setExpiryCheck] = useState(0);
+  const cards = useRef<HTMLDivElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const expiryFocus = useRef<{ from: HTMLElement; workspace?: string; epoch: number }>();
   const now = Date.now();
   const state = startWidgets.value;
   const cached = privateTab || !on ? [] : startWidgetsHere(state);
@@ -66,13 +63,28 @@ export function StartWidgets({ privateTab }: { privateTab: boolean }) {
   const nextExpiry = Math.min(...widgets.map(w => Math.floor(w.at + START_WIDGETS_MAX_AGE_MS) + 1));
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
-    const check = () => setExpiryCheck(n => n + 1);
+    const check = () => {
+      const row = cards.current;
+      const doc = row?.ownerDocument;
+      const from = doc?.activeElement;
+      expiryFocus.current = doc?.hasFocus() && from instanceof HTMLElement && row?.contains(from)
+        ? { from, workspace: state.workspace, epoch } : undefined;
+      setExpiryCheck(n => n + 1);
+    };
     // One local expiry at a time; it never refreshes the Dashboard.
     const timer = setTimeout(check, Math.max(0, Math.min(0x7fffffff, nextExpiry - Date.now())));
     const visible = () => { if (!document.hidden && Date.now() >= nextExpiry) check(); };
     document.addEventListener("visibilitychange", visible);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", visible); };
-  }, [nextExpiry, expiryCheck]);
+  }, [nextExpiry, expiryCheck, epoch, state.workspace]);
+  useLayoutEffect(() => {
+    const focus = expiryFocus.current;
+    expiryFocus.current = undefined;
+    if (!focus || privateTab || !on || focus.epoch !== epoch || focus.workspace !== mini.context?.workspace || focus.from.isConnected) return;
+    // A focused widget that expired has gone, but its Dashboard button still belongs to this same page and workspace.
+    const doc = focus.from.ownerDocument;
+    if (doc.hasFocus() && doc.activeElement === doc.body) openButton.current?.focus({ preventScroll: true });
+  }, [expiryCheck, epoch, privateTab, on]);
   if (privateTab || !on) return null;
   const openDashboard = () => open({ app: DASHBOARD_APP, view: "main", slot: "full-page" }, "the Dashboard");
   if (!widgets.length) {
@@ -81,9 +93,9 @@ export function StartWidgets({ privateTab }: { privateTab: boolean }) {
     return (
       <section class="start-picks start-widgets" aria-label="Your Dashboard">
         <div class="start-picks-head">
-          <span />
-          <button type="button" class="start-link" onClick={openDashboard}>
-            Open Dashboard to bring your widgets back here <Icon name="right" size={12} />
+          <span class="start-note">Widgets are out of date here.</span>
+          <button ref={openButton} type="button" class="start-link" onClick={openDashboard}>
+            Open Dashboard<Icon name="right" size={12} />
           </button>
         </div>
       </section>
@@ -92,12 +104,12 @@ export function StartWidgets({ privateTab }: { privateTab: boolean }) {
   return (
     <section class="start-picks start-widgets" aria-label="Your Dashboard">
       <div class="start-picks-head">
-        <span />
-        <button type="button" class="start-link" onClick={openDashboard}>
-          Open Dashboard <Icon name="right" size={12} />
+        <h2 class="start-picks-title">Dashboard</h2>
+        <button ref={openButton} type="button" class="start-link" aria-label="Open Dashboard" onClick={openDashboard}>
+          Open<Icon name="right" size={12} />
         </button>
       </div>
-      <div class="start-widgets-row">
+      <div ref={cards} class="start-widgets-row">
         {widgets.map((w) => <WidgetCard key={w.id} size="s" title={w.title} body={<Body w={w} />} label={w.title} style={w.style} preset={widgetPreset(w.style?.preset)} />)}
       </div>
     </section>

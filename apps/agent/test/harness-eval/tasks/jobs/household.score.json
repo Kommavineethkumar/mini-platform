@@ -1,0 +1,8 @@
+{
+  "tasks": {
+    "a dinner called off, and everything taken back": { "passed": true, "modelCalls": 13, "toolCalls": 15, "usd": 0.0832 },
+    "the rest of the month at home, only looked at": { "passed": true, "modelCalls": 3, "toolCalls": 5, "usd": 0.0337 },
+    "a week away from home": { "passed": true, "modelCalls": 5, "toolCalls": 12, "usd": 0.0587 },
+    "habits that rest while a trip is on": { "passed": true, "modelCalls": 5, "toolCalls": 7, "usd": 0.0522 }
+  }
+}
