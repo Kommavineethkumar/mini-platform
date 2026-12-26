@@ -4,6 +4,8 @@ import { samePerson } from "./freeTime";
 import { shortLength, startsIn, timeLeft } from "./lengths";
 import { dayKey, rangeLabel, repeatSaid, startOfDay, type Occurrence, type Person } from "./model";
 import { hasOthers, type Turnout } from "./replies";
+import { waySaid, type Way } from "./travel";
+import { splitWhere } from "./where";
 import { daysOf, isWholeDays, lastDayOf } from "./wholeDays";
 
 /** How far ahead it counts down: later than that, the date says enough. */
@@ -21,6 +23,10 @@ export interface Look {
   /** "Maya, Priya and 3 more". Empty for an event of one person alone. */
   who: string;
   coming: string | null;
+  /** The room or the address. Empty when nobody said. */
+  where: string;
+  /** "Leave by 2:35 PM, back at 5:10 PM", while it is ahead: this person's own. */
+  way: string;
   notes: string;
   /** The site of its join link. */
   site: string | null;
@@ -48,20 +54,22 @@ export function whoSaid(people: readonly Person[], me?: Person): string {
   return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
 }
 
-export function lookOf(o: Occurrence, x: { now: number; hour12: boolean; who?: Turnout | undefined; me?: Person | undefined }): Look {
+export function lookOf(o: Occurrence, x: { now: number; hour12: boolean; who?: Turnout | undefined; me?: Person | undefined; way?: Way | null | undefined }): Look {
   const v = o.value, whole = isWholeDays(v);
   const all = [v.host, ...v.attendees].filter((p, i, list) => list.findIndex((q) => samePerson(p, q)) === i);
   // This person first, as "You".
   const mine = all.find((p) => x.me && samePerson(p, x.me)), people = mine ? [mine, ...all.filter((p) => p !== mine)] : all;
   const stands = v.end <= x.now ? { said: "Over", now: false } : whole ? null : v.start <= x.now ? { said: timeLeft(v.end - x.now), now: true }
     : v.start - x.now <= AHEAD ? { said: startsIn(v.start - x.now), now: false } : null;
-  const notes = (v.notes ?? "").replace(/\n{2,}/g, "\n").trim();
+  // An older event says its place in the first line of its notes: said once, as the place.
+  const at = splitWhere(v), notes = at.notes.replace(/\n{2,}/g, "\n").trim();
   let site: string | null = null;
   try { site = v.link ? new URL(v.link).hostname.replace(/^www\./, "") : null; } catch { /* a link nobody can open is not shown */ }
   return {
     title: v.title, kind: kindSaid(v), stands, when: whenSaid(v, x.now, x.hour12), repeat: repeatSaid(v),
     people: people.length > 1 ? people : [], who: people.length > 1 ? whoSaid(people, x.me) : "",
     coming: x.who && x.who.coming !== null && hasOthers(x.who) ? `${x.who.coming} coming` : null,
+    where: at.where, way: v.start > x.now ? waySaid(v, x.way ?? null, x.hour12) : "",
     notes: notes.length > NOTES_MAX ? `${notes.slice(0, NOTES_MAX).trimEnd()}…` : notes, site, onlyMe: o.private,
   };
 }
