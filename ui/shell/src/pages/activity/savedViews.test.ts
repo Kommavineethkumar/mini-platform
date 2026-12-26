@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 // Saved views on this device: what is damaged or a newer Mini's stays as it is.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { activityViews, parseViews, PLAIN, refreshViews, removeView, renameView, saveView, sameFilter, suggestName, VIEWS_KEY, viewById } from "./views";
+import { savedViews, parseViews, PLAIN, refreshViews, removeView, renameView, saveView, sameFilter, suggestName, VIEWS_KEY, viewById } from "./savedViews";
 
-const own = () => activityViews.value.views.map((v) => v.name);
+const own = () => savedViews.value.views.map((v) => v.name);
 beforeEach(() => { localStorage.clear(); refreshViews(); });
 
 describe("saved views", () => {

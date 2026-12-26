@@ -8,7 +8,7 @@ import type { ActivityEvent, ActivityTally } from "@mini/types";
 import { api } from "../../api/client";
 import { ActivityPage } from "../activity";
 import { dayKey, dayStart, hourName, stepDay } from "../activity/day";
-import { refreshViews } from "../activity/views";
+import { refreshViews } from "../activity/savedViews";
 import { clock } from "../common/format";
 import { invalidateLoadCache } from "../common/hooks";
 import type { PageProps } from "../common/shell";
@@ -67,7 +67,7 @@ const button = (name: string | RegExp): HTMLButtonElement => {
 const press = (name: string | RegExp) => act(() => { button(name).click(); });
 const open = async (params: Record<string, unknown> = {}) => {
   act(() => { render(h(ActivityPage, { navigate() {}, openApp() {}, toast, params } as unknown as PageProps), root); });
-  await until(() => lines().length > 0 || !!root.querySelector(".act-day"));
+  await until(() => lines().length > 0 || !!root.querySelector(".act-one"));
 };
 
 describe("one day of Activity", () => {
@@ -84,7 +84,7 @@ describe("one day of Activity", () => {
     reads = [];
     act(() => { cell(last - 20).click(); });
     await until(() => lines().length === 3 && !!root.querySelector(".act-story"));
-    expect(document.activeElement).toBe(root.querySelector(".act-day h2"));
+    expect(document.activeElement).toBe(root.querySelector(".act-one h2"));
     // What lies between the day and today is never read.
     expect(reads.length).toBeGreaterThan(0);
     expect(reads.every((r) => r.since === dayStart(past) && (r.before as number) <= dayStart(past, 24))).toBe(true);
@@ -104,7 +104,7 @@ describe("one day of Activity", () => {
     await until(() => lines().length === 3);
     press("Overview");
     await until(() => lines().length === 60);
-    expect(root.querySelector(".act-day")).toBeNull();
+    expect(root.querySelector(".act-one")).toBeNull();
   });
 
   it("goes a day back and forth, never past today or the start of the log", async () => {
@@ -175,7 +175,7 @@ describe("saved views and export", () => {
     const blobs: Blob[] = [];
     vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { blobs.push(b as Blob); return "blob:x"; });
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    await open({ view: "not-allowed" });
+    await open({ saved: "not-allowed" });
     await until(() => lines().length === 1);
     for (const row of ["Spreadsheet (CSV)", "JSON file"]) {
       press("Export list");

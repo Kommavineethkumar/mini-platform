@@ -4,14 +4,14 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Field, IconButton, MenuItem, Popover } from "@mini/kit";
 import type { PageProps } from "../common/shell";
 import { numbersMasked } from "../../state/stainNumber";
-import { NAME_MAX, PLAIN, READY_VIEWS, activityViews, cleanName, refreshViews, removeView, renameView, sameFilter, saveView, suggestName, type ActivityView, type ViewFilter } from "./views";
+import { NAME_MAX, PLAIN, READY_VIEWS, savedViews, cleanName, refreshViews, removeView, renameView, sameFilter, saveView, suggestName, type SavedView, type ViewFilter } from "./savedViews";
 
 /** The person's own chips in sight; the rest are one press away. */
 const SHOWN = 5;
 
 export function SavedViews({ filter, mayKeep, onPick, words, toast }: { filter: ViewFilter; /** False while an hour of a day is picked, which a view does not hold. */ mayKeep: boolean; onPick: (f: ViewFilter) => void; words: Parameters<typeof suggestName>[1]; toast: PageProps["toast"] }) {
   useEffect(() => refreshViews(), []);
-  const own = activityViews.value.views;
+  const own = savedViews.value.views;
   const [naming, setNaming] = useState<"" | "new" | (string & {})>("");
   const [text, setText] = useState("");
   const [all, setAll] = useState(false);
@@ -35,7 +35,7 @@ export function SavedViews({ filter, mayKeep, onPick, words, toast }: { filter: 
     } else if (failed(renameView(naming, name))) return;
     done();
   };
-  const remove = (v: ActivityView) => {
+  const remove = (v: SavedView) => {
     const r = removeView(v.id);
     if ("why" in r) { failed(r.why); return; }
     focusChip();
@@ -48,7 +48,7 @@ export function SavedViews({ filter, mayKeep, onPick, words, toast }: { filter: 
       <Button kind="ghost" onClick={done}>Cancel</Button>
     </form>
   );
-  const chip = (v: ActivityView) => <Chip key={v.id} pressed={on?.id === v.id} title={on?.id === v.id ? "Show everything again" : undefined} onClick={() => onPick(on?.id === v.id ? PLAIN : v.filter)}>{numbersMasked(v.name)}</Chip>;
+  const chip = (v: SavedView) => <Chip key={v.id} pressed={on?.id === v.id} title={on?.id === v.id ? "Show everything again" : undefined} onClick={() => onPick(on?.id === v.id ? PLAIN : v.filter)}>{numbersMasked(v.name)}</Chip>;
   return (
     <div ref={box} class="act-views">
       <ChipGroup label="Saved views">

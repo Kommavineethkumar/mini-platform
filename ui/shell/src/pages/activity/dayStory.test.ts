@@ -5,7 +5,7 @@ import { clock } from "../common/format";
 import { clockParam, dayKey, dayStart, readDay, stepDay } from "./day";
 import { applyFilter, boundsOf, exportSheet } from "./logic";
 import { listNames } from "./names";
-import { comparable, hoursOf, hourWords, moreWords, storyOf, trendLines, WEEK_MS } from "./story";
+import { comparable, hoursOf, hourWords, moreWords, storyOf, trendLines, WEEK_MS } from "./dayStory";
 
 const DAY = "2026-12-24";
 const at = (h: number, m = 0) => dayStart(DAY, h) + m * 60_000;

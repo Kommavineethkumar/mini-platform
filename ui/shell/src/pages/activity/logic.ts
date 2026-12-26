@@ -11,7 +11,7 @@ import { REMINDER_FIRE } from "../../state/reminderTimersModel";
 import { numbersMasked } from "../../state/stainNumber";
 import { detailMasked, linesMasked } from "../../state/trustModel";
 import { dayOf, dayStart, stepDay } from "./day";
-export { readWho } from "./views";
+export { readWho } from "./savedViews";
 
 export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number>; /** The days are this computer's own (a host that can also tell of one day). */ local?: boolean }
 

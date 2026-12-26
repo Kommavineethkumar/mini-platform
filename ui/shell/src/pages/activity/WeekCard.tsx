@@ -13,7 +13,7 @@ import { useLoad } from "../common/hooks";
 import { AppIcon, ErrorState, Loading } from "../common/ui";
 import { dayPlain } from "./day";
 import type { Filter } from "./logic";
-import { GROUPS, GROUP_NAME, comparable, groupOf, moreWords, seen, trendLines, weekWindows, type TrendLine } from "./story";
+import { GROUPS, GROUP_NAME, comparable, groupOf, moreWords, seen, trendLines, weekWindows, type TrendLine } from "./dayStory";
 
 const APPS = 5;
 const WHO_ICON = { you: "user", agent: "agent", app: "box", system: "cpu" } as const;

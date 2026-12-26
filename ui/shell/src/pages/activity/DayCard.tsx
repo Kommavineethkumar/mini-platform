@@ -1,4 +1,4 @@
-// One day of Activity: a strip of its 24 hours with who acted in each, and the day in a few plain sentences (story.ts). The host
+// One day of Activity: a strip of its 24 hours with who acted in each, and the day in a few plain sentences (dayStory.ts). The host
 // counts it (`GET /activity/stats?windows=`), so a day of thousands of events reads none of them here. An hour and a sentence are
 // buttons that narrow the list below to just the events they are about; a second press lets go.
 import type { JSX } from "preact";
@@ -12,7 +12,7 @@ import { plural } from "../common/format";
 import { useLoad } from "../common/hooks";
 import { clockParam, dayKey, dayPlain, dayStart, dayTitle, hourName, readDay, stepDay } from "./day";
 import type { Filter } from "./logic";
-import { GROUPS, GROUP_NAME, hoursOf, hourWords, isNarrowed, seen, storyOf, type Hour, type Narrow, type Sentence } from "./story";
+import { GROUPS, GROUP_NAME, hoursOf, hourWords, isNarrowed, seen, storyOf, type Hour, type Narrow, type Sentence } from "./dayStory";
 
 /** Sentences in sight: a few over are shown too, since a row to show two more takes the room of one. */
 const SENTENCES = 6, OVER = 2;
@@ -40,13 +40,13 @@ export function DayCard({ day, onDay, names, filter, onNarrow, tick, takeFocus }
   const goToday = () => { onDay(today); nav.current?.querySelector("button")?.focus(); };
 
   return (
-    <section class="card act-day" aria-label={dayTitle(day)}>
-      <div class="act-day-head">
-        <div class="act-day-title">
+    <section class="card act-one" aria-label={dayTitle(day)}>
+      <div class="act-one-head">
+        <div class="act-one-title">
           <h2 ref={title} tabIndex={-1}>{dayTitle(day)}</h2>
           <span class="muted" aria-live="polite">{rows ? `${total ? plural(total, "event") : "No events"}${lookUps ? `, and ${plural(lookUps, "look-up")} made for you` : ""}` : "Reading the day…"}</span>
         </div>
-        <div ref={nav} class="act-day-nav">
+        <div ref={nav} class="act-one-nav">
           <IconButton icon="left" label="Previous day" disabled={!!first && day <= first} onClick={() => onDay(stepDay(day, -1))} />
           <DateField ariaLabel="Day" value={day} min={first} max={today} onInput={pick} />
           <IconButton icon="right" label="Next day" disabled={day >= today} onClick={() => onDay(stepDay(day, 1))} />
@@ -54,8 +54,8 @@ export function DayCard({ day, onDay, names, filter, onNarrow, tick, takeFocus }
         </div>
       </div>
       {!rows && stats.error ? <ErrorState error={stats.error} cause={stats.cause} onRetry={stats.reload} title="Mini cannot read this day" safe="Nothing was changed. The list below still works." />
-        : rows && !total ? <p class="act-day-none muted">{first && day < first ? `Mini's log here starts on ${dayPlain(oldest as number)}, so there is nothing to tell of this day.` : lookUps ? "Nothing but look-ups, such as a search asking each app. They changed nothing." : day === today ? "Nothing has happened in Mini yet today." : "Nothing happened in Mini on this day."}</p>
-        : <div class="act-day-body" data-reading={rows ? undefined : ""}>
+        : rows && !total ? <p class="act-one-none muted">{first && day < first ? `Mini's log here starts on ${dayPlain(oldest as number)}, so there is nothing to tell of this day.` : lookUps ? "Nothing but look-ups, such as a search asking each app. They changed nothing." : day === today ? "Nothing has happened in Mini yet today." : "Nothing happened in Mini on this day."}</p>
+        : <div class="act-one-body" data-reading={rows ? undefined : ""}>
             <Strip hours={hours} picked={filter.hours} onHour={(h) => narrow({ actor: "all", app: "", show: "", hours: [h, h + 1] })} />
             {filter.hours && <div><Chip icon="clock" removeLabel="Show the whole day again" onRemove={() => onNarrow({ actor: filter.actor, app: filter.app, show: filter.show })}>{`${hourName(filter.hours[0])} to ${hourName(filter.hours[1])}`}</Chip></div>}
             {story.length > 0 && <ul class="act-story" aria-label="The day in short">
@@ -91,8 +91,8 @@ function Strip({ hours, picked, onHour }: { hours: readonly Hour[]; picked?: rea
     row.current?.querySelector<HTMLElement>(`[data-hour="${to}"]`)?.focus();
   };
   return (
-    <div class="act-strip">
-      <div class="act-strip-top" aria-hidden="true"><span class="num">{max.toLocaleString()}</span></div>
+    <div class="act-clock">
+      <div class="act-clock-top" aria-hidden="true"><span class="num">{max.toLocaleString()}</span></div>
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would draw a form's frame round a chart */}
       <div ref={row} class="act-hours" role="group" aria-label="Who acted, hour by hour" onKeyDown={keys}>
         {hours.map((h) => <HourBar key={h.hour} hour={h} max={max} stop={h.hour === stop} on={!!picked && h.hour >= picked[0] && h.hour < picked[1]} dim={!!picked} onPress={() => { setAt(h.hour); onHour(h.hour); }} />)}

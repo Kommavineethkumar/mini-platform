@@ -37,7 +37,7 @@ import { ExportMenu } from "./ExportMenu";
 import { SavedViews } from "./SavedViews";
 import { WeekCard } from "./WeekCard";
 import { clockParam, dayKey, dayOf, dayShort, readDay } from "./day";
-import { PLAIN, readRange, readShow, viewById, type ViewFilter } from "./views";
+import { PLAIN, readRange, readShow, viewById, type ViewFilter } from "./savedViews";
 import { useOlderMatches } from "./older";
 import { whyFailed } from "./whyFailed";
 import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, exportSheet, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, type ShowKey, eventLine } from "./logic";
@@ -156,13 +156,13 @@ export function ActivityPage(props: PageProps) {
   // A link: a saved view first, then whatever else it names (`day`, `who`, `app`, `show`, `range`, `week`). `ask` tells one link from the same one again.
   const link = props.params;
   useEffect(() => {
-    const view = viewById(link?.view), linkedDay = readDay(link?.day), linkedShow = readShow(link?.show), linkedRange = linkedDay ? `day:${linkedDay}` as const : readRange(link?.range);
-    if (view) pickView(view.filter);
+    const saved = viewById(link?.saved), linkedDay = readDay(link?.day), linkedShow = readShow(link?.show), linkedRange = linkedDay ? `day:${linkedDay}` as const : readRange(link?.range);
+    if (saved) pickView(saved.filter);
     if (linkedShow !== undefined) setShow(linkedShow);
     if (linkedRange) setRange(linkedRange);
     if (link?.week) { setWeek(true); if (day && !linkedRange) setRange(lastRange.current); }
     if (typeof link?.app === "string") setApp(link.app);
-  }, [link?.view, link?.day, link?.show, link?.range, link?.week, link?.app, link?.ask]);
+  }, [link?.saved, link?.day, link?.show, link?.range, link?.week, link?.app, link?.ask]);
   const [sel, setSel] = useState<string | undefined>();
 
   // New rows arrive with the host's `activity.appended` events (the shell bumps `activityTick`), so reload on the tick, not on a timer.

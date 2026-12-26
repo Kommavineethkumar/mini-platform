@@ -13,7 +13,7 @@ One switch in the page's head picks what stands above the list. The summary neve
 | Week by week | The last 7 days beside the 7 before, by who and by app. A row narrows the list to it. |
 | One day | 24 hours with who acted in each, and the day in a few sentences. An hour and a sentence narrow the list to just those events. |
 
-* **Nothing is made up.** Every sentence (`story.ts`) is built from counts and times the host tallied, and carries the filter that
+* **Nothing is made up.** Every sentence (`dayStory.ts`) is built from counts and times the host tallied, and carries the filter that
   shows its events. No model writes any of it.
 * **Look-ups** (reads made in your own name, such as a search asking each app) are left out of the hours, the sentences and the
   weeks, as the list leaves them out. The day says how many there were.
@@ -45,5 +45,5 @@ file, and with words that would run as a formula kept as words) or JSON (each ev
 
 `navigate("activity", …)` and `POST /views/open {appId: "core", viewId: "activity", params}` take `id` (one event), `day`
 (`2026-12-24`, `today` or `yesterday`), `week: true`, `who`, `app`, `show` (`changes`, `decisions`, `denied`, `failed`), `range`
-(`today`, `7d`, `30d`, `90d`) and `view` (a saved view's id: `not-allowed`, `failed`, `agent-changes`, or one of your own). The command
+(`today`, `7d`, `30d`, `90d`) and `saved` (a saved view's id: `not-allowed`, `failed`, `agent-changes`, or one of your own). The command
 bar has "Your day in Mini", "This week against last week" and every saved view (`frame/activityPageCommands.ts`).
