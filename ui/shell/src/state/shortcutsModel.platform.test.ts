@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   assign, bindingOf, bindings, buildCatalog, canonical, checkChord, conflicts, defaultKeyOf, dispatchFor, EXTRA_COMMANDS, groupOf, LAST_APP, platformKeys, REOPEN_PANE, SIDEBAR_GO, TOAST_GO,
-  nativeAcceleratorOf, reservedChords, resetTo, WIDGET_GLANCE, WORKSPACE_JUMPS, workspaceGoCommand, type Os,
+  nativeAcceleratorOf, reservedChords, resetTo, WIDGET_GLANCE, spaceGoCommand, WORKSPACE_JUMPS, workspaceGoCommand, type Os,
 } from "./shortcutsModel";
+import { SPACE_JUMPS } from "./spacesModel";
 
 const OSES: Os[] = ["mac", "windows", "linux"];
 const palette = [{ name: "makeStack", title: "Make a group from the picked tabs…", keywords: ["stack"] }];
@@ -25,7 +26,9 @@ describe("platform defaults: make a stack, back to the last app and the workspac
       expect(checkChord("Mod+Shift+T", REOPEN_PANE, "key", assign({}, REOPEN_PANE, "key", null, o), o).kind).toBe("ok");
       expect(checkChord("Mod+Shift+T", "makeStack", "key", {}, o).kind).toBe("reserved");
     }
-    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 7);
+    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 7 + SPACE_JUMPS + 2);
+    expect(platformKeys("mac")[spaceGoCommand(2)]).toBe("Ctrl+Alt+2");
+    expect(platformKeys("linux")[spaceGoCommand(2)]).toBe("Alt+Shift+2");
   });
 
   it("have a key for the menu bar window, listed with Mini's own and written as the desktop registers it", () => {

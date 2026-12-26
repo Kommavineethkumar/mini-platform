@@ -69,6 +69,7 @@ export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded
 import type { ProjectEnv } from "./projectEnv";
 import type { PlaceAsk, PlaceCopied } from "./placeCopy";
 import type { PickItem } from "./projectPick";
+import type { AppKeyMove } from "./appKeyMoves";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
@@ -1072,7 +1073,7 @@ export type BridgeMessage =
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
   // `view.resume`: the params were already applied by an earlier document of this view; `view.handoff`: the id of a
   // pop-out handoff in `params` that no document has completed yet (answer it with `handoff.done` once applied).
-  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
+  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; appKeys?: AppKeyMove[]; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
   // Shell-multiplexed host events (100+ apps sharing the shell's single `/api/v1/events` WebSocket).
   | { mini: 1; type: "events.sub"; types: string[] }
   | { mini: 1; type: "host.event"; event: MiniEvent }
@@ -1124,6 +1125,9 @@ export type BridgeMessage =
   // now, less any this app uses itself. Sent after `init` and whenever the list changes (an empty list: none). `keys` are the default
   // names still on their default chord; `chords` are the ones the person moved (Settings › Shortcuts), each as what its press looks like.
   | { mini: 1; type: "shell.runkeys"; keys: RunKey[]; chords?: RunChord[] }
+  // Shell → app: the keys of this app the person moved in Settings (./appKeyMoves), all of them each time (an empty list: none).
+  // Sent whenever they change; `init` carries them as `appKeys` when there are any.
+  | { mini: 1; type: "shell.appkeys"; moves: AppKeyMove[] }
   // One of those run keys (./shellKeys `runKeyOf`, or the `key` of a chord above) pressed while this frame had keyboard focus and not
   // taken by the app: its name only. The shell runs it only if it is on the list it sent this frame and the frame has the keyboard.
   | { mini: 1; type: "shell.run"; key: string }

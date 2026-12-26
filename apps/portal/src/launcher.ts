@@ -16,6 +16,7 @@ import { SNAPSHOT_KINDS, findSnapshots, snapshotIcon, snapshotLabel, snapshotMet
 import type { Place } from "./itemDiscussions";
 import { pageParam } from "./orgPages";
 import { isAdminRole } from "./perms";
+import { foundBy, foundWords } from "./profile";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, canPostUpdate, isClosed, isHealth, isStatus } from "./projects";
 import { TEAM_PLACES, inTurn, isProject, isWith, itemAt, itemWords, placesOf, teamItems, type NamedPlace, type TeamItem } from "./teamItems";
 import type { MeWorkspace } from "./types";
@@ -149,15 +150,19 @@ function workspaceItems(q: string, workspaces: readonly MeWorkspace[]): Launcher
 function peopleItems(raw: unknown, q: string, me: string, guest: boolean, now: number): LauncherItem[] {
   const rows = list(raw, "people").filter(isRecord).flatMap((p) => {
     const id = idOf(p.userId), email = line(p.email, 200), name = line(p.name, 160) || email;
-    return id && name ? [{ id, name, email, guest: p.role === "guest", about: line(p.title, 160) || (typeof p.role === "string" && p.role !== "member" ? roleWord(p.role) : "") }] : [];
+    // What they can help with or speak, where that is what was typed: it says why they are in the list.
+    const by = guest ? undefined : foundBy(p.found), found = by ? line(foundWords(by), 160) : "";
+    return id && name ? [{ id, name, email, found: looksLikeSecret(found) ? "" : found, guest: p.role === "guest", about: line(p.title, 160) || (typeof p.role === "string" && p.role !== "member" ? roleWord(p.role) : "") }] : [];
   });
-  return rows.sort(nearest(q)).slice(0, LAUNCHER_CAPS.people).map((p) => {
+  const typed = words(q), named = (r: { name: string }) => Number(typed.every((w) => r.name.toLowerCase().includes(w)));
+  const near = nearest(q);
+  return rows.sort((a, b) => named(b) - named(a) || near(a, b)).slice(0, LAUNCHER_CAPS.people).map((p) => {
     const message: LauncherAction = { do: "open", title: "Write a message", icon: "mail", view: "main", params: { section: "messages", to: p.email || p.name, at: String(now) } };
     // A guest sees names and no more, so there is no page about a person to open, and the Portal takes no message from them.
     const open: LauncherAction = { do: "open", title: guest ? "Open People" : "Open person", icon: "user", view: "main", params: guest ? { section: "people" } : { section: "people", person: p.id } };
     // Their sheet knows the boards both work on, and only then opens the form. A guest is given nothing.
     const give: LauncherAction[] = p.guest ? [] : [{ do: "open", title: "Give a task…", icon: "check", view: "main", params: { section: "people", person: p.id, give: String(now) } }];
-    const about = p.id === me ? "You" : p.about;
+    const about = [p.id === me ? "You" : p.about, p.found].filter(Boolean).join(" · ");
     return { id: `person:${p.id}`, title: p.name, icon: "user", ...(about ? { subtitle: about } : {}), actions: p.id === me || guest ? [open] : [open, message, ...give] };
   });
 }
