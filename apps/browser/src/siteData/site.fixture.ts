@@ -7,7 +7,7 @@ export function web(pages: Record<string, Page | string>, window = true) {
   const page = (url: string): Page | undefined => { const p = pages[url]; return typeof p === "string" ? { body: p } : p; };
   let open = "";
   const words = (html: string) => html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, "").replace(/<[^>]+>/g, "\n").replace(/\n+/g, "\n").trim();
-  const cap = async (capability: string, op: string, a: Record<string, any> = {}): Promise<any> => { // biome-ignore lint/suspicious/noExplicitAny: a stand-in for the host
+  const cap = async (capability: string, op: string, a: Record<string, any> = {}): Promise<any> => {
     switch (`${capability}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(a.key)) ?? null };
       case "storage.kv/set": kv.set(a.key, structuredClone(a.value)); return {};

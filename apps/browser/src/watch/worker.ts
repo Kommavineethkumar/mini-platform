@@ -1,11 +1,9 @@
 // The page watcher's actions, answered by the Browser's headless worker, so all of it works with no Browser view open.
 // What each takes and answers is documented in docs/design/page-watch.md; the deciding is core/step.ts, the reading load.ts.
-import { dayOf, type Conditions, type Power } from "../core/backgroundLimits";
+import { dayOf, type Power } from "../core/backgroundLimits";
 import { readPartRef, type PartRef } from "../core/pagePart";
 import { onNeverList, readNeverList, NEVER_KV_KEY } from "../core/lookAgain";
-import { KV, type Tab, type TabsState } from "../core/types";
 import type { ParsedPost } from "../../../articles/src/core/feed";
-import { carriesSignIn } from "@mini/types/pageAddress";
 import { quietUntil, readPrefs } from "../core/updateSummary";
 import { atOf, everyOf, everyWords, isDue, tickMinutes } from "./core/cadence";
 import { lasting, readingProblem } from "./core/health";
@@ -22,7 +20,7 @@ import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX,
 import { plansOn } from "../shop/core/plans";
 import { settleAnswer } from "../pageAnswer/core/step";
 import { enoughFor as drawnFor, kept, readFor, whole, type Reader } from "../pageAnswer/read";
-import { blockedFor, BROWSER, conditions, flag, ownerOf, pageToWatch, tabOf, withinLimits } from "./limits";
+import { blockedFor, BROWSER, flag, ownerOf, pageToWatch, tabOf, withinLimits } from "./limits";
 import { loadPage, type Blocked, type Loaded } from "./load";
 export { blockedFor, ownerOf, pageToWatch, withinLimits } from "./limits";
 import { loadPosts, postsHere } from "./posts/load";
@@ -156,7 +154,6 @@ async function syncSchedule(ctx: Ctx, watches: readonly Watch[], behind = false)
   await ctx.cap("schedule", "set", { id: TICK_ID, action: TICK_ACTION, every: `${every}m`, enabled: true, label: "Check the pages you watch" });
 }
 
-/** Free memory, a busy processor, the battery and "Pause background work" (core/backgroundLimits.ts). An older Mini cannot say: nothing waits then. */
 // ------------------------------------------------------------------ one check
 
 export async function askModel(ctx: Ctx, text: string, system = SYSTEM, maxTokens = 300): Promise<unknown> {
