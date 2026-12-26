@@ -112,6 +112,17 @@ export class Shelf {
     this.change(f, (l) => heldNow(l, on.id, h));
     this.d.toast(`Updated “${on.name}”`, "Undo", () => this.change(f, (l) => heldNow(l, on.id, heldOf(on))));
   }
+  /**
+   * A view writes down what it found by itself (its column, the order of the values), because a card is about to be moved. That is no
+   * change of how the person sees it, so a saved view that is on as it was saved holds it from now on too.
+   */
+  pinned(f: OpenFile, act: () => void): void {
+    const v = this.desk.view(f), on = this.on(f, v), same = !!v && !!on && !this.moved(v, on), was = v?.look;
+    act();
+    if (!v || !on || !same || v.look === was) return;
+    const h = pack(v.shown, v);
+    if (packed(h)) this.change(f, (l) => heldNow(l, on.id, h), true);
+  }
   rename(f: OpenFile, id: string, name: string): void { this.change(f, (l) => changed(l, id, { name: cleanName(name) })); }
   /** Says which one the new one is. */
   duplicate(f: OpenFile, id: string): string | undefined {

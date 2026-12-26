@@ -72,7 +72,7 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
   /** Where the keyboard goes once this is drawn, also when nothing else changed. */
   const [, draw] = useReducer((n: number) => n + 1, 0), want = useRef<{ row?: number; day: number } | null>(null);
   /** The column that was found is the chosen one from the first change on: emptying its last cell must not take it away. */
-  const pin = () => { if (colOf(shown, set.date) < 0) onSet({ date: refOf(shown, date) }); };
+  const pin = () => { if (colOf(shown, set.date) < 0) desk.saved.pinned(p.file, () => onSet({ date: refOf(shown, date) })); };
   const cannot = () => { if (canType) setStill((s) => s || "say"); };
   const onDay = (row: number): number | null => { const k = shown.key(row, date); return k === null ? null : Math.floor(k / 86_400_000); };
   /** Puts a row on a day. With the keyboard the calendar goes along; under the pointer it stays where it is. */

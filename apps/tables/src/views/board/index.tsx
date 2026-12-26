@@ -38,7 +38,7 @@ function Board({ by, been: b, ...p }: ViewProps & { by: number; been: Been }) {
   // ---- what is kept of the columns -----------------------------------------------------------------------------
   const named = lanes.filter((l) => l.key !== REST), order = named.map((l) => l.label);
   const keep = (change: Partial<Kept>) => onSet({ by: refOf(shown, by), per: keeping(shown, set.per, by, { order, ...change }) });
-  const pin = () => { if (colOf(shown, set.by) < 0 || order.join("\n") !== kept.order.join("\n")) keep({}); };
+  const pin = () => { if (colOf(shown, set.by) < 0 || order.join("\n") !== kept.order.join("\n")) desk.saved.pinned(p.file, () => keep({})); };
   const shift = (key: string, to: number) => {
     const from = named.findIndex((l) => l.key === key), next = [...order];
     if (from < 0 || to < 0 || to >= next.length || from === to) return;

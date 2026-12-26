@@ -45,7 +45,7 @@ function Gallery({ by, ...given }: ViewProps & { by: number }) {
   const sums = useMemo(() => (grouped && adding(shown.columns[deck.figure]) ? new Map(lanes.map((l) => [l.key, sumOn(shown, deck.figure, l.rows)])) : undefined), [lanes, deck.figure]);
   const order = lanes.filter((l) => l.key !== REST).map((l) => l.label), hue = lanesHues(lanes);
   const keep = (change: Partial<Kept>) => onSet({ per: keeping(shown, set.per, by, { order, ...change }) });
-  const pin = () => { if (order.join("\n") !== kept.order.join("\n")) keep({}); };
+  const pin = () => { if (order.join("\n") !== kept.order.join("\n")) p.desk.saved.pinned(file, () => keep({})); };
   const isShut = (key: string): boolean => grouped && kept.shut.includes(key), fold = (key: string) => keep({ shut: isShut(key) ? kept.shut.filter((k) => k !== key) : [...kept.shut, key] });
 
   // ---- where they stand ---------------------------------------------------------------------------------------------

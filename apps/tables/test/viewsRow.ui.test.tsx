@@ -145,6 +145,19 @@ describe("a view with a row beside it", () => {
     expect([!!one(".cal-small"), document.activeElement === card()]).toEqual([false, true]);
   });
 
+  it.each(["board", "calendar"])("moves a card on a saved %s, which is no change of the view", async (kind) => {
+    await start(PLAN); await see(kind);
+    await act(async () => { desk().saved.save("Mine"); }); await wait();
+    await act(async () => { all(".cal-near button").at(0)?.click(); }); await wait();
+    await act(async () => { one('.table-area [data-row="0"].rc-card, .cal [data-row="0"]')?.focus(); });
+    await key("ArrowRight", { altKey: true });
+    expect([desk().view()?.shown.text(0, 1), desk().view()?.shown.text(0, 2)]).not.toEqual(["Open", "03/03/2026"]);
+    expect(one(".view-on")?.getAttribute("aria-label")).toBe("View: Mine");
+    // Another column to stand under is one.
+    await act(async () => { desk().setChoices(kind, { by: { col: "Task" }, date: { col: "Cost" } }); }); await wait();
+    expect(one(".view-on")?.getAttribute("aria-label")).toBe("View: Mine, changed since you saved it");
+  });
+
   it("leaves Find for the view that is on", async () => {
     await start(PLAN); await see("board");
     const find = one<HTMLInputElement>(".find input");
