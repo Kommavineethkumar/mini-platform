@@ -262,3 +262,24 @@ describe("the day it comes out", () => {
     expect(listText(rows, TODAY)).toContain("Hamnet, film, out 9 Jan 2027");
   });
 });
+
+describe("lists of their own", () => {
+  const lists = async () => (await run("watchread.list.v1", {})).lists;
+  it("are written as they are there already, filtered by, renamed, taken away and brought back", async () => {
+    await run("watchread.add.v1", { name: "Dune", kind: "book", lists: ["Book club", "Sci-fi"] }); await run("watchread.add.v1", { name: "Emma", kind: "book", lists: ["book CLUB", "Book club"] }); await add("Heat film");
+    await run("watchread.move.v1", { name: "emma", to: "finished" }); expect(await lists()).toEqual([{ name: "Book club", count: 2, finished: 1 }, { name: "Sci-fi", count: 1, finished: 0 }]);
+    expect(await names({ list: "book club" })).toEqual(["Dune", "Emma"]); expect((await run("watchread.pick.v1", { list: "Book club" })).title?.name).toBe("Dune");
+    const before = store(), renamed = await run("watchread.lists.change.v1", { list: "book club", to: "Tuesday" }); expect(renamed).toMatchObject({ list: "Tuesday", count: 2 }); await undo(renamed.undo); expect(store()).toBe(before);
+    const gone = await run("watchread.lists.change.v1", { list: "Book club", to: "" }); expect(gone).toMatchObject({ list: null, count: 2 }); expect((await lists()).map((l) => l.name)).toEqual(["Sci-fi"]); await undo(gone.undo); expect((await lists()).map((l) => l.count)).toEqual([2, 1]);
+    await expect(run("watchread.lists.change.v1", { list: "Sci-fi", to: "book club" })).rejects.toThrow("already"); await expect(run("watchread.lists.change.v1", { list: "Nope", to: "x" })).rejects.toThrow("There is “Book club”, “Sci-fi”"); await expect(run("watchread.lists.change.v1", { list: "Sci-fi" })).rejects.toThrow("new name");
+    await expect(run("watchread.add.v1", { name: "X", lists: ["x".repeat(41)] })).rejects.toThrow("at most 40");
+  });
+  it("change hundreds at once", async () => {
+    for (let i = 0; i < 700; i++) host.kv.set(`w:t${i}`, { v: 1, id: `t${i}`, name: `Film ${i}`, kind: "film", added: "2025-01-01", lists: ["Old"] });
+    const r = await run("watchread.lists.change.v1", { list: "Old", to: "" }); expect(r.count).toBe(700); await undo(r.undo); expect(await lists()).toEqual([{ name: "Old", count: 700, finished: 0 }]);
+  });
+  it("come out of a file and go in again, and from the shelves of Goodreads", async () => {
+    await run("watchread.add.v1", { name: "Dune", kind: "book", lists: ["Book club", "Sci-fi"] }); const back = readList(listCsv(await all()), "x.csv", {}, TODAY); expect("items" in back && back.items[0]?.lists).toEqual(["Book club", "Sci-fi"]);
+    const g = readList("Title,Author,Exclusive Shelf,Bookshelves\nCirce,Madeline Miller,to-read,\"to-read, book-club, greek_myths\"", "goodreads.csv", {}, TODAY); expect("items" in g && g.items[0]?.lists).toEqual(["Book club", "Greek myths"]);
+  });
+});

@@ -7,6 +7,7 @@ import { MAX_PDF_BYTES, isPdfHead, pdfName } from "./keepPdf";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 import { PINS_KEY, readPins } from "./start/pins";
+import { movedViews, VIEWS_KEY } from "./views/keep";
 import { type FilesWidget, type RecentFile, ROOT_CHOICE, checkpointable, checkpointsWidget, folderChoices, folderFilesWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { type HandleActions, handles } from "./handle/handles";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
@@ -300,6 +301,9 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
     // The order of the bookmarks, and the files among them (start/).
     const pins = await kv.get<{ items?: unknown }>(ctx, PINS_KEY), ordered = readPins(pins);
     if (ordered.some((p) => moved(p.path) !== p.path)) writes.push(kv.set(ctx, PINS_KEY, { v: 1, items: ordered.map((p) => ({ ...p, path: moved(p.path) })) }));
+    // How each folder is shown (views/).
+    const views = movedViews(await kv.get<unknown>(ctx, VIEWS_KEY), moved);
+    if (views) writes.push(kv.set(ctx, VIEWS_KEY, { v: 1, ...views }));
     if (recent?.some((r) => moved(r.path) !== r.path)) {
       writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
     }

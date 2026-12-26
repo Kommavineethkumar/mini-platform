@@ -96,8 +96,8 @@ export function toldText(app: string, changes: { added: readonly string[]; gone:
 /** The entries that make a card people's, whichever version reads them: a vote, a reaction, a place in a stack or a stack's name. */
 const TAKES_UP: ReadonlySet<unknown> = new Set(["vote", "react", "stack", "stackname"]);
 /** The same, but unknown to versions from before them: an answer, a task, a planned event, a place in the parking lot, an agreement,
- *  an action item, a drawing, a sticker, an ask to look and a link to another card. */
-const TAKES_UP_SINCE: ReadonlySet<unknown> = new Set(["answer", "task", "planned", "park", "call", "agree", "sealed", "todo", "ink", "sticker", "asklook", "link"]);
+ *  an action item, a drawing, a sticker, an ask to look, a link to another card and its dates on the timeline. */
+const TAKES_UP_SINCE: ReadonlySet<unknown> = new Set(["answer", "task", "planned", "park", "call", "agree", "sealed", "todo", "ink", "sticker", "asklook", "link", "when"]);
 const isOn = (v: Record<string, unknown>, card: string): boolean => v.card === card || v.onto === card || (v.t === "link" && (v.from === card || v.to === card));
 /** The entries that make a card people's. */
 export function takenUp(entries: Iterable<{ id: string; value: unknown }>, card: string): boolean {
