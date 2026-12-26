@@ -770,8 +770,10 @@ export function Panes() {
   const atFocus = useRef<Record<string, number[]>>({});
   const [snapMenu, setSnapMenu] = useState<{ grip: Grip; x: number; y: number } | null>(null);
 
-  const place = (i: number) => ({ gridColumn: 2 * i + 1, gridRow: dock && (spanAll || i === 0) ? "1" : "1 / -1" });
-  const dockStyle = { gridColumn: spanAll ? "1 / -1" : 1, gridRow: 3 };
+  // Each place names the line it ends on too: a layer out of flow (the areas of a dragged tab or file) with no end to its column or row
+  // takes the grid's own edge for one, and the areas of the first pane lay over every pane to its right.
+  const place = (i: number) => ({ gridColumn: `${2 * i + 1} / ${2 * i + 2}`, gridRow: dock && (spanAll || i === 0) ? "1 / 2" : "1 / -1" });
+  const dockStyle = { gridColumn: spanAll ? "1 / -1" : "1 / 2", gridRow: "3 / 4" };
 
   const dragId = dragging.value;
   const dragItem = dragId ? l.items.find((i) => i.id === dragId) : undefined;

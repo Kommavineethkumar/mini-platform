@@ -18,6 +18,9 @@ export const KEYS = {
   bring: "b",
   /** On the list, outside a field: the title of a new session. */
   create: "n",
+  /** On a session of the list. */
+  pinRow: "p",
+  archiveRow: "a",
   /** On the list, outside a field: Decisions and actions, from all its sessions (Library.tsx). */
   library: "d",
   /** On a card. */
@@ -143,6 +146,8 @@ export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [KEYS.find], what: "Go to Search sessions, when it shows" },
       { keys: [shown(KEYS.library)], what: "Open Decisions and actions, from all your sessions" },
       { keys: ["F2"], what: "Rename the session, on its row", writes: true },
+      { keys: [shown(KEYS.pinRow)], what: "Pin the session or unpin it, on its row; only you see your pins" },
+      { keys: [shown(KEYS.archiveRow)], what: "Archive a session that is over, or bring it back, on its row", writes: true },
       { keys: [UNDO_KEYS], what: "Undo the latest step, while its notice shows", writes: true },
       { keys: ["Escape"], what: "Clear the search" },
       { keys: ["Arrow keys"], what: "Choose another kind of session" },
