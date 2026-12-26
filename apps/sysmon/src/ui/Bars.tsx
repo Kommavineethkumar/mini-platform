@@ -4,11 +4,13 @@
 // A row that has `about` offers "What is this?": what it is, how to make it smaller and where, one row at a time.
 import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
+import { RollingTally } from "@mini/kit";
 import type { Advice, MiniPage } from "../core/advice";
 
 export interface BarRow { id: string; label: string; value: number; display: string; note?: string; actions?: ComponentChildren; tone?: "accent" | "faint"; about?: Advice | null }
 
-export function Bars({ rows, label, max, openPage }: { rows: BarRow[]; label: string; max?: number; openPage?: (page: MiniPage) => void }) {
+/** `rolls`: after a press that changed the sizes (caches cleared) the numbers roll. Off for readings that come by themselves. */
+export function Bars({ rows, label, max, rolls = false, openPage }: { rows: BarRow[]; label: string; max?: number; rolls?: boolean; openPage?: (page: MiniPage) => void }) {
   const [asked, setAsked] = useState<string | null>(null);
   const uid = useId();
   const top = Math.max(max ?? 0, ...rows.map((r) => r.value), 1);
@@ -19,7 +21,7 @@ export function Bars({ rows, label, max, openPage }: { rows: BarRow[]; label: st
         <li key={r.id} class="bar-row">
           <div class="bar-head">
             <span class="bar-name">{r.label}</span>
-            <span class="bar-val num">{r.display}</span>
+            <span class="bar-val num">{rolls ? <RollingTally value={r.display} /> : r.display}</span>
           </div>
           <div class="bar-track" aria-hidden="true" title={`${r.label}: ${r.display}${r.note ? `\n${r.note}` : ""}`}>
             <div class={`bar-fill${r.tone === "faint" ? " faint" : ""}`} style={{ width: `${Math.max(r.value > 0 ? 0.8 : 0, (r.value / top) * 100)}%` }} />
