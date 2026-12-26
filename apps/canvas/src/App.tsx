@@ -66,7 +66,7 @@ import { useTeamBoards } from "./useTeamBoards";
 import { useLayoutParts } from "./KeptLayouts";
 import { placeLayout } from "./teamLayouts";
 import { useTeamLayouts } from "./useTeamLayouts";
-import { COPY_HELD, guardCopies } from "./parts";
+import { COPY_HELD, exactly, guardCopies } from "./parts";
 import { useParts, type Parts } from "./useParts";
 import { FRAME_LABEL, TEXT_SIZE, textPx } from "./textLayout";
 import { nameSpot, useTypeView } from "./typeView";
@@ -860,7 +860,7 @@ export function App() {
       incomplete: setIncomplete,
       // Whatever makes a timeline wider or narrower takes what stands on it along, in the same step (timeline.ts).
       // A copy of a part keeps its original's layout (parts.ts).
-      prepare: (asked) => { const l = store.current, { ops, held } = guardCopies(l, stretchedOps(l.doc, asked)), all = anyTimeline(l.doc) ? stretchOps(l.doc, l.tree, ops) : ops; if (held) setToast(COPY_HELD); return splitThings(sources.current?.prepare(all) ?? all, sharedPlace(room.scope)); },
+      prepare: (asked) => { const l = store.current, { ops, held } = guardCopies(l, asked, stretchedOps(l.doc, asked)), all = anyTimeline(l.doc) ? stretchOps(l.doc, l.tree, ops) : ops; if (held) setToast(COPY_HELD); return splitThings(sources.current?.prepare(all) ?? all, sharedPlace(room.scope)); },
       replaced() {
         boardEpoch.current++;
         retirePresentation.current();
@@ -2161,7 +2161,7 @@ export function App() {
   const past: BoardHistory = useBoardHistory({
     collab, room: room && rs.status !== "loading" ? room : null, board: copyBoard, readOnly, doc: () => store.current.doc, peers: rs.peers,
     client: client.current.id, newId: nextId, setSelection,
-    commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
+    commitConfirmed: (ops) => edits.current?.commitConfirmed(exactly(ops)) ?? Promise.resolve("not-started"),
     viewport: () => vpRef.current, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, toast: setToast, say,
     done: (text, sub) => { setDeleted(null); setLanded({ text, sub, from: "canvas", icon: "history", at: Date.now() }); },
     ...(isChatBoard(copyBoard) ? { foot: (m) => <WayBar host={{ board: copyBoard, running: wayRun.current, call: (action, input) => mini.call(action, input), tell: setToast, go: (board) => { past.close(); setCopyBoard(board); } }} at={m.at} /> } : {}),

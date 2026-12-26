@@ -399,13 +399,17 @@ export function resetOps(w: World, ids: readonly ShapeId[], d?: PartDrawing): Do
 // ------------------------------------------------------------------ what an edit may do to a copy
 
 const PIECE_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked"]), COPY_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked", "x", "y", "rot", "parent", "skip", "notes", "source"]);
+/** Edits that put shapes back exactly as they were (board history): a copy is as it was then, and follows its original from there. */
+const exact = new WeakSet<readonly DocOp[]>();
+export const exactly = <T extends readonly DocOp[]>(ops: T): T => { exact.add(ops); return ops; };
 const ROOM: ReadonlySet<string> = new Set(["y", "h"]);
 /**
  * An edit as the copies on the board allow it: a piece may have its own words, colours and size of words, and may be hidden (which
  * is what Delete does to it), but where things stand is the original's to say. What is added inside a copy goes beside it instead.
- * `held` counts what was left out. Taking the frame off a copy cuts it loose.
+ * `held` counts what was left out. `ops` is the edit when something else already worked on what was `asked`. Taking the frame off a copy cuts it loose.
  */
-export function guardCopies(layout: Layout, ops: readonly DocOp[]): { ops: DocOp[]; held: number } {
+export function guardCopies(layout: Layout, asked: readonly DocOp[], ops: readonly DocOp[] = asked): { ops: DocOp[]; held: number } {
+  if (exact.has(asked)) return { ops: [...ops], held: 0 };
   const { doc, tree } = layout;
   const gone = new Set(ops.flatMap((op) => (op.op === "delete" ? [op.id] : [])));
   const loose = new Set<ShapeId>(), touched = new Set<ShapeId>();
