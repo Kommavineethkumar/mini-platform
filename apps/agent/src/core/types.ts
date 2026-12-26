@@ -1116,6 +1116,10 @@ export interface BranchInfo {
   forkedAtItemId?: string;
   createdAt: number;
   updatedAt: number;
+  /** The person gave it its name; otherwise a name is taken from its first own message (ui/run/branches.ts). */
+  named?: true;
+  /** What was in the message box when the person left it, put back when they return. */
+  draft?: string;
   items: ConvItem[];
   history: ModelMessage[];
   summary?: string;

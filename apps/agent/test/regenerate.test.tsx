@@ -137,7 +137,7 @@ describe("The branch a regenerated answer goes on", () => {
     const third = branchForRegenerate(conv, "m2b", { now: 20, newId });
     expect(third).toMatchObject({ ok: true, branch: { label: "Answer 3", parentBranchId: MAIN_BRANCH_ID, forkedAtItemId: "m2" } });
     conv.items.push(user("m2c", "Write a note"), runItem("i2c", "r2c"));
-    const v = turnBranches(conv, "m2c", 2);
+    const v = turnBranches(conv, "m2c");
     expect(v?.members.map((m) => m.label)).toEqual(["Main", "Answer 2", "Answer 3"]);
     expect(v?.index).toBe(2);
     expect(texts(branchOf(conv, second.branch.id).items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", "r2b"]);
@@ -190,7 +190,7 @@ describe("Regenerate on the last answer", () => {
     expect(texts(main.items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", "r2"]);
     expect(JSON.stringify(main.history)).toContain("First try.");
     expect((await c.store.getRun("r2"))?.segments).toEqual([{ type: "text", text: "First try." }]);
-    expect(turnBranches(saved, again.id, 2)).toEqual({ members: [{ id: MAIN_BRANCH_ID, label: "Main" }, { id: saved.activeBranchId, label: "Answer 2" }], index: 1 });
+    expect(turnBranches(saved, again.id)).toMatchObject({ members: [{ id: MAIN_BRANCH_ID, label: "Main" }, { id: saved.activeBranchId, label: "Answer 2" }], index: 1 });
     expect(c.state.info).toBe("The earlier answer is kept. Use the arrows beside your message to go back to it.");
     // Going back shows the first answer again, and the new one is kept in turn.
     expect(await c.switchChatBranch(MAIN_BRANCH_ID)).toBe(true);
@@ -263,10 +263,10 @@ describe("Asking again under an answer", () => {
     await show(c);
     const menus = () => root.querySelectorAll('[aria-label="More actions for this answer"]');
     await click(menus()[0]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as a skill…", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as a skill…", "Try another direction", "Fork from here"]);
     await click(menus()[0]);
     await click(menus()[1]);
-    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as a skill…", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Save to Notes", "Send to…", "Read aloud", "Save as a skill…", "Try another direction", "Fork from here"]);
     await click(menus()[1]);
     expect(root.querySelectorAll(AGAIN)).toHaveLength(1);
     expect([...root.querySelectorAll("button")].filter((b) => b.getAttribute("aria-label")?.startsWith("Retry"))).toEqual([]);
