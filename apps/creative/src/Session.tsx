@@ -97,7 +97,7 @@ import { useLookArrival } from "./lookArrive";
 import { mayPass } from "./tryAgain";
 import { appOfHandler, keepCame, readCame, type Came } from "./cameOf";
 import { ADD_TO_TASK, TASK_ICON, toTask } from "./addToTask";
-import { APP_ID, APP_NAME, cardPrefill, handoffId, pickedToCanvas, sendTo, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendApp, type SendHost } from "./handoff";
+import { APP_ID, APP_NAME, cardPrefill, handoffId, pickedToCanvas, sendTo, sessionBlueprint, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendApp, type SendHost } from "./handoff";
 import { pickedAskAgent, sendAskAgent, sessionAskAgent } from "./askAgent";
 import { toNotes } from "./recapNote";
 import { outlineText, partText, recapGroups, recapParts, recapText, type RecapGroup, type Says } from "./recapOrder";
@@ -4433,7 +4433,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const read = readBoard();
     const shown = veiled ? veil(read) : read;
     const prefill = card ? cardPrefill(sessionBack(), card, detailWords(card.id)) : sessionPrefill(sessionBack(), shown, veiled);
-    return withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail);
+    const blueprint = card ? null : sessionBlueprint(sessionBack(), shown, veiled);
+    return withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now(), blueprint), trail);
   });
   // What next (nextJobs.ts): the recap, the picked cards or a follow-up to an app the person picks in the shell's chooser. The board
   // as shown here is what goes, as above. The shell says where it went, so only a send that failed is said here.

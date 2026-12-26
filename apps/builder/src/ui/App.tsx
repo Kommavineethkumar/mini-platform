@@ -121,7 +121,7 @@ import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
 import { ArrivedSketch } from "./ArrivedSketch";
 import { KIND_WORD, originFor, originOf, seedOffers, senderOf, type AppSeed, type Origin } from "../core/seed";
-import { MAKE_APP_INTENT, readAppSeed } from "@mini/sdk";
+import { MAKE_APP_INTENT, readAppSeed, type WorkBlueprint } from "@mini/sdk";
 import { SeedCard } from "./SeedCard";
 import { SeedSheet } from "./SeedSheet";
 import { OriginRow, useOrigins, type OriginStore } from "./origins";
@@ -591,6 +591,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // BLD-01: the "What are you making?" sheet, opened from Compose's New… button or via deep link (`makerStartParam`).
   const [starting, setStarting] = useState(false);
   const [makerStart, setMakerStart] = useState<MakerStart | null>(null);
+  const [makerBlueprint, setMakerBlueprint] = useState<WorkBlueprint | null>(null);
   const [addonTargets, setAddonTargets] = useState<AddonTarget[]>([COMMAND_BAR_TARGET, EDITOR_TARGET]);
   const fromStart = useRef(false);
   useEffect(() => {
@@ -2472,6 +2473,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Start › Start from a template: the studio's "What are you making?" sheet, over Compose.
   const openTemplates = () => {
     setMakerStart(null);
+    setMakerBlueprint(null);
+    setAtStart(false);
+    setWorking(false);
+    setPane("compose");
+    setStarting(true);
+    fromStart.current = true;
+  };
+  const openBlueprintSetup = (bp: WorkBlueprint) => {
+    setMakerBlueprint(bp);
+    setMakerStart({ kind: "agentsetup" });
     setAtStart(false);
     setWorking(false);
     setPane("compose");
@@ -2481,6 +2492,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Cancelling the sheet goes back to where it was opened from: Start, or the Compose page.
   const closeStarting = () => {
     setMakerStart(null);
+    setMakerBlueprint(null);
     setStarting(false);
     if (fromStart.current) setAtStart(true);
     fromStart.current = false;
@@ -2688,6 +2700,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             icon: arrival.from === "agent" ? "sparkles" : arrival.from === "canvas" ? "note" : "users",
             ...(arrivalTrail ? { trail: trailView(arrivalTrail, "New app", shownHere) } : {}),
             ...(arrival.from !== "agent" && arrival.from !== "team" && arrival.back && view && !arrivalTrail ? { back: `Open in ${APP_NAME[arrival.back.app]}`, onBack: () => { const b = arrival.back; if (b) void openBack(b); } } : {}),
+            ...((arrival.blueprint?.stages?.length ?? 0) >= 2 ? { action: { label: "Open as Agent setup", onClick: () => { if (arrival.blueprint) openBlueprintSetup(arrival.blueprint); } } } : {}),
             // The words stay in the box; only the note goes. What is made from them then is a new app, as from any words typed here.
             onDismiss: () => setArrival((a) => a && { ...a, quiet: true, project: undefined, asked: undefined }),
           } : undefined}
@@ -3166,6 +3179,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   onTheme={host.onTheme}
                   addonTargets={addonTargets}
                   initialKind={makerStart?.kind ?? null}
+                  initialBlueprint={makerBlueprint}
                   {...(makerStart?.app || makerStart?.point ? { initialTarget: { ...(makerStart.app ? { app: makerStart.app } : {}), ...(makerStart.point ? { point: makerStart.point } : {}) } } : {})}
                   {...(makerStart?.theme ? { initialThemeId: makerStart.theme } : {})}
                   {...(host.starters ? { savedThemes: () => listSavedThemes(host.starters!) } : {})}

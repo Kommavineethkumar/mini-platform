@@ -17,10 +17,11 @@ import type { HostModel } from "../core/app/model";
 import type { KitShelf } from "../core/kitShelf";
 import type { KitTeam } from "../core/kitTeam";
 import type { SavedTheme } from "../core/themeStore";
+import type { WorkBlueprint } from "@mini/sdk";
 
 const ICON: Record<MakeKind, string> = { app: "window", addon: "puzzle", theme: "star", widget: "layers", agentsetup: "sliders", boardkit: "grid", livecard: "eye" };
 
-export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, boardKits, liveCard, addonTargets, initialKind = null, initialTarget, initialThemeId, savedThemes }: {
+export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, boardKits, liveCard, addonTargets, initialKind = null, initialTarget, initialThemeId, initialBlueprint, savedThemes }: {
   draft: Draft;
   /** Opens the new draft (App's applyDrafted). False when it could not, because the project changed meanwhile. */
   onCreate: (next: Draft, base: Draft) => Promise<boolean>;
@@ -41,6 +42,8 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
   initialTarget?: { app?: string; point?: string };
   /** Optional saved theme id to pre-select when opening directly into ThemeMaker. */
   initialThemeId?: string;
+  /** Optional WorkBlueprint from Canvas or Creative to prefill AgentSetupMaker. */
+  initialBlueprint?: WorkBlueprint | null;
   /** Themes saved in Builder (e.g. made via Agent's builder.theme.create.v1) for one-click preview & Apply. */
   savedThemes?: () => Promise<SavedTheme[]>;
 }) {
@@ -141,7 +144,7 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
         kitMod ? <kitMod.KitMaker model={model} shelf={boardKits?.shelf} {...(boardKits?.team && !boardKits.off ? { team: boardKits.team } : {})} theme={themeNow} onTheme={onTheme} />
           : failed ? <Banner class="note" tone="warn" role="alert">{failed}</Banner> : <p class="muted small" role="status">Opening the kit maker…</p>
       ) : kind === "agentsetup" ? (
-        setupMod ? <setupMod.AgentSetupMaker draft={draft} onCreate={onCreate} onClose={onClose} shelf={boardKits?.shelf} theme={themeNow} onBusy={setBusy} handleRef={setupMaker} />
+        setupMod ? <setupMod.AgentSetupMaker draft={draft} onCreate={onCreate} onClose={onClose} shelf={boardKits?.shelf} theme={themeNow} onBusy={setBusy} handleRef={setupMaker} initialBlueprint={initialBlueprint} />
           : failed ? <Banner class="note" tone="warn" role="alert">{failed}</Banner> : <p class="muted small" role="status">Opening the Agent setup maker…</p>
       ) : kind === "addon" ? (
         addonMod ? <addonMod.AddonMaker draft={draft} onCreate={onCreate} onClose={onClose} targets={addonTargets} initialTarget={initialTarget} onBusy={setBusy} handleRef={addonMaker} />

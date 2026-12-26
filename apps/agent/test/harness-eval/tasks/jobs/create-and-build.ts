@@ -82,4 +82,66 @@ export const JOBS: Job[] = [
       changed(w, 0),
     ],
   },
+  {
+    id: "turn a Creative build session into a Builder Agent setup using a blueprint",
+    live: true,
+    settings: { creative: { agentSessions: true } },
+    says: [
+      "Read my \"Release triage\" build session in Creative and create a Builder Agent setup from its stages and decisions using a structured blueprint.",
+    ],
+    did: [
+      [
+        "creative.session.start.v1",
+        {
+          title: "Release triage",
+          kind: "build",
+          cards: [
+            { text: "Verify smoke tests", lane: "todo", label: "idea" },
+            { text: "Check rollout metrics", lane: "doing", label: "idea" },
+            { text: "Publish release notes", lane: "done", label: "idea" },
+          ],
+        },
+      ],
+    ],
+    play: [
+      function* (m) {
+        const found = yield* m.use("creative.sessions.find.v1", { query: "Release triage" });
+        const sessionId = yield* m.read(found, /"id":\s*"([^"]+)"/, "id");
+        const details = yield* m.use("creative.session.read.v1", { session: sessionId });
+        yield* m.read(details, /Verify smoke tests/, "Verify smoke tests");
+        yield* m.use("builder.setup.create.v1", {
+          blueprint: {
+            v: 1,
+            source: "creative",
+            title: "Release triage",
+            summary: "Build · 3 cards",
+            stages: [
+              { label: "To build", about: "Verify smoke tests" },
+              { label: "Building", about: "Check rollout metrics", stop: true },
+              { label: "Done", about: "Publish release notes" },
+            ],
+            decisions: ["Verify smoke tests"],
+          },
+          palette: "Harbor",
+        });
+        yield* m.say("Created the Release triage Agent setup in Builder from your session blueprint.");
+      },
+    ],
+    check: async (w, e) => {
+      const { apps } = await w.see("builder.apps.list.v1");
+      const made = apps.find((a: { name: string }) => /release triage/i.test(a.name));
+      const detail = made ? await w.see("builder.app.get.v1", { app: made.id }) : null;
+      return [
+        finished(e),
+        says(e, /Release triage/i),
+        check("Builder has the Release triage Agent setup", detail?.kind === "agentsetup", detail),
+        check(
+          "Setup stages match the Creative session blueprint",
+          Array.isArray(detail?.agentSetup?.stages) && detail.agentSetup.stages.length === 3,
+          detail,
+        ),
+        changed(w, 1),
+      ];
+    },
+  },
 ];

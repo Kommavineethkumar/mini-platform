@@ -5,7 +5,7 @@
 // about this" (to Creative) for a frame or a selection. Nothing here touches the host: App.tsx reads the board, commits the
 // ops and opens the view. Everything that arrives is untrusted text from another app: only the fields named below are read,
 // each is cut to a length, and anything malformed refuses the whole hand-off with a plain sentence.
-import { boardThing, parseSource, readWorkScreen, type BoardThing, type SourceRef, type WorkScreen } from "@mini/sdk";
+import { boardThing, parseSource, readWorkScreen, type BoardThing, type SourceRef, type WorkBlueprint, type WorkScreen } from "@mini/sdk";
 import type { SmallPicture } from "@mini/sdk/picture";
 import { between } from "./fractional";
 import { SOURCE_LINE } from "./fromLine";
@@ -467,7 +467,7 @@ export function builderPrefill(o: Outline): string {
 /** The view params that open the selection again: a Canvas link to these shapes (links.ts takes `go`). */
 export type CanvasBack = { go: string; board?: string };
 
-export interface SentToBuilder { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; prefill: string; screen?: WorkScreen; review?: { sketchKey: string }; back?: CanvasBack } }
+export interface SentToBuilder { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; prefill: string; screen?: WorkScreen; review?: { sketchKey: string }; blueprint?: WorkBlueprint; back?: CanvasBack } }
 export interface SentToCreative { handoff: { v: 1; id: string; at: number; from: "canvas"; title: string; kind: "brainstorm" | "review"; cards: string[]; screen?: WorkScreen; sketchKey?: string; back?: CanvasBack } }
 
 /**
@@ -493,14 +493,15 @@ export const SKETCH_KIND_WORD: Record<WorkScreen[number]["k"], string> = { headi
 /**
  * Make an app from this. With `screen` (Canvas's Trail lab on and the selection one frame drawn as a sketch of a screen,
  * sketchToApp.ts), the parts go along in page order and the prompt lists them in that order; Builder may show the sketch.
+ * With `blueprint` (flowBlueprint.ts), a connected flowchart also carries its structured stages and controls for Builder.
  */
-export function toBuilder(o: Outline, id: string, at: number, back: CanvasBack | null, screen?: WorkScreen | null, sketchKey?: string | null): SentToBuilder {
+export function toBuilder(o: Outline, id: string, at: number, back: CanvasBack | null, screen?: WorkScreen | null, sketchKey?: string | null, blueprint?: WorkBlueprint | null): SentToBuilder {
   const sketch = screen?.length ? screen : null;
   return {
     handoff: {
       v: 1, id, at, from: "canvas", title: o.title, prefill: sketch ? sketchPrefill(o.title, sketch) : builderPrefill(o),
       // The review follows the sketch into the app (sketchReview.ts): a sketch reviewed in Creative names that review's key.
-      ...(sketch ? { screen: sketch } : {}), ...(sketch && sketchKey ? { review: { sketchKey } } : {}), ...(back ? { back } : {}),
+      ...(sketch ? { screen: sketch } : {}), ...(sketch && sketchKey ? { review: { sketchKey } } : {}), ...(blueprint ? { blueprint } : {}), ...(back ? { back } : {}),
     },
   };
 }

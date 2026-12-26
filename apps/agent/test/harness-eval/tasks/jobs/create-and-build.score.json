@@ -1,6 +1,6 @@
 {
   "tasks": {
-    "turn a brainstorm's decisions into a Builder draft and a summary note": { "passed": true, "modelCalls": 6, "toolCalls": 6, "usd": 0.0419 },
+    "turn a brainstorm's decisions into a Builder draft and a summary note": { "passed": true, "modelCalls": 6, "toolCalls": 6, "usd": 0.0437 },
     "respect Creative's privacy boundary when sessions are not shared with Agent": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0255 }
   }
 }

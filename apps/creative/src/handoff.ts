@@ -6,6 +6,7 @@
 //
 // Private state stays here: who voted for what, and people's names, are never sent. While the votes are hidden, no count and
 // no order made from them leaves Creative either: the cards go in the order they were written.
+import { readWorkBlueprint, WORK_BLUEPRINT_LIMITS, type BlueprintStage, type WorkBlueprint } from "@mini/sdk";
 import { isKind, isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, oneLine, tallyOf, voteCount, type Board, type CardView, type Kind, type LaneView } from "./model";
 
 export const HANDOFF_KEY = "handoff";
@@ -107,7 +108,7 @@ export function leadFirst(kind: Kind, lanes: readonly LaneView[]): LaneView[] {
   return [...lanes].sort((a, b) => at(a) - at(b));
 }
 
-export interface ToBuilder { handoff: { v: 1; id: string; at: number; from: "creative"; title: string; prefill: string; back: SessionBack } }
+export interface ToBuilder { handoff: { v: 1; id: string; at: number; from: "creative"; title: string; prefill: string; blueprint?: WorkBlueprint; back: SessionBack } }
 
 const cap = (text: string) => (text.length > SEND_LIMITS.prefill ? `${text.slice(0, SEND_LIMITS.prefill - 1).trimEnd()}…` : text);
 
@@ -131,14 +132,56 @@ export function sessionPrefill(s: SessionBack, board: Board, veiled: boolean): s
   return cap(out.join("\n"));
 }
 
+/**
+ * Structured `WorkBlueprint` for a Creative session: extracts decisions from the lead lane, open items from
+ * other lanes, and workflow stages from non-empty lanes in build/meeting sessions. Strictly respects `veiled`
+ * (no vote counts or vote ordering when hidden) and never includes people's names or voter identities.
+ */
+export function sessionBlueprint(s: SessionBack, board: Board, veiled: boolean): WorkBlueprint | null {
+  const nonEmpty = board.lanes.filter((l) => l.cards.length > 0);
+  if (!nonEmpty.length) return null;
+  const sortCards = (cards: readonly CardView[]) => [...cards].sort(veiled ? byWritten : byVotes);
+  const leadId = LEAD[s.kind][0];
+  const decisions: string[] = [];
+  const items: string[] = [];
+  for (const { lane, cards } of leadFirst(s.kind, nonEmpty)) {
+    const target = lane.id === leadId ? decisions : items;
+    const max = lane.id === leadId ? WORK_BLUEPRINT_LIMITS.decisions : WORK_BLUEPRINT_LIMITS.items;
+    for (const c of sortCards(cards)) {
+      if (target.length >= max) break;
+      const text = oneLine(c.card.text, WORK_BLUEPRINT_LIMITS.item);
+      if (text) target.push(text);
+    }
+  }
+  const stages: BlueprintStage[] =
+    (s.kind === "build" || s.kind === "meeting") && nonEmpty.length >= 2
+      ? nonEmpty.slice(0, WORK_BLUEPRINT_LIMITS.stages).map(({ lane, cards }) => {
+          const top = sortCards(cards)[0];
+          const about = top ? oneLine(top.card.text, WORK_BLUEPRINT_LIMITS.stageAbout) : "";
+          return { label: cut(line(lane.title), WORK_BLUEPRINT_LIMITS.stageLabel), ...(about ? { about } : {}) };
+        })
+      : [];
+  const cardCount = nonEmpty.reduce((n, l) => n + l.cards.length, 0);
+  const summary = [KIND_LABEL[s.kind], tallyOf({ cards: cardCount, votes: 0 })].filter(Boolean).join(" · ");
+  return readWorkBlueprint({
+    v: 1,
+    source: "creative",
+    title: cut(line(s.title), SEND_LIMITS.title) || "Session",
+    summary,
+    ...(stages.length ? { stages } : {}),
+    ...(decisions.length ? { decisions } : {}),
+    ...(items.length ? { items } : {}),
+  });
+}
+
 /** "Make an app from this" for one card: the card's words, its notes and checklist (`more`, cardDetails.ts), and the session it came from. */
 export function cardPrefill(s: SessionBack, c: CardView, more = ""): string {
   const label = isLabel(c.card.label) ? ` (${LABEL_TEXT[c.card.label].toLowerCase()})` : "";
   return cap(`Make an app for this idea${label} from the session "${oneLine(s.title, LIMITS.title)}":\n${c.card.text.trim()}${more ? `\n\n${more}` : ""}`);
 }
 
-export function toBuilder(s: SessionBack, prefill: string, id: string, at: number): ToBuilder {
-  return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", prefill, back: s } };
+export function toBuilder(s: SessionBack, prefill: string, id: string, at: number, blueprint?: WorkBlueprint | null): ToBuilder {
+  return { handoff: { v: 1, id, at, from: "creative", title: cut(line(s.title), SEND_LIMITS.title) || "Session", prefill, ...(blueprint ? { blueprint } : {}), back: s } };
 }
 
 // ------------------------------------------------------------------ a new session from another app (arriving)

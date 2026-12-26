@@ -9,6 +9,7 @@
 //
 // Pure apart from the `KvLike` and optional `HostModel` injected by `src/worker.ts`. Never installs, shares, or publishes.
 import { checkKit, type BoardKit } from "@mini/boardkit";
+import { blueprintToSetupInput, readWorkBlueprint, type WorkBlueprint } from "@mini/sdk";
 import { FILL_ROLES, RULE_IDS, slug, type FillRole, type RuleId } from "@mini/types/agentSetup";
 import { PALETTE_COMMANDS_POINT, SHELL_HOST_ID } from "@mini/types/kinds";
 import {
@@ -326,6 +327,7 @@ export async function renameBuilderApp(
 
 export interface SetupCreateInput {
   preset?: string;
+  blueprint?: WorkBlueprint;
   name?: string;
   about?: string;
   method?: string;
@@ -367,13 +369,20 @@ export async function createAgentSetup(
   now = Date.now(),
 ): Promise<SetupCreateOutput> {
   const input = isObj(raw) ? (raw as SetupCreateInput) : {};
+  let bpDraft: ReturnType<typeof blueprintToSetupInput> | null = null;
+  if (input.blueprint !== undefined && input.blueprint !== null) {
+    const bp = readWorkBlueprint(input.blueprint);
+    if (!bp) throw invalid("The blueprint could not be read. Provide v: 1, a valid source, and a title.");
+    bpDraft = blueprintToSetupInput(bp);
+  }
+
   const presetId = oneLine(input.preset, 40).toLowerCase();
   const basePreset =
     HARNESS_PRESETS.find((p) => p.id === presetId) ??
     HARNESS_PRESETS.find((p) => p.title.toLowerCase() === presetId) ??
     HARNESS_PRESETS.find((p) => p.id === "blank")!;
 
-  const nameRaw = oneLine(input.name, 40) || basePreset.draft.name;
+  const nameRaw = oneLine(input.name, 40) || bpDraft?.name || basePreset.draft.name;
   const checkedName = checkName(nameRaw);
   if (checkedName.error) throw invalid(checkedName.error);
 
@@ -387,7 +396,9 @@ export async function createAgentSetup(
             ...(typeof s.about === "string" && s.about.trim() ? { about: oneLine(s.about, 100) } : {}),
             ...(typeof s.art === "string" && s.art.trim() ? { art: oneLine(s.art, 24) } : {}),
           }))
-      : [...basePreset.draft.stages];
+      : bpDraft
+        ? bpDraft.stages.map((s) => ({ ...s }))
+        : [...basePreset.draft.stages];
   if (stages.length < 2) throw invalid("Give at least 2 stages for the Agent setup.");
 
   const controls: HarnessControlDraft[] =
@@ -412,7 +423,9 @@ export async function createAgentSetup(
           }
           return [{ label, ...(about ? { about } : {}), shape: "switch", start: Boolean(c.start) }];
         })
-      : [...basePreset.draft.controls];
+      : bpDraft && bpDraft.controls.length > 0
+        ? bpDraft.controls.map((c) => ({ ...c }))
+        : [...basePreset.draft.controls];
 
   const validRoles = new Set<string>(FILL_ROLES);
   const fill: HarnessFillDraft[] =
@@ -439,8 +452,11 @@ export async function createAgentSetup(
   const kit = boardKitFromPalette(input.palette, input.kitName, checkedName.name);
   const spec: HarnessDraftInput = {
     name: checkedName.name,
-    about: oneLine(input.about, 160) || basePreset.draft.about,
-    method: typeof input.method === "string" && input.method.trim() ? input.method.trim().slice(0, 1200) : basePreset.draft.method,
+    about: oneLine(input.about, 160) || bpDraft?.about || basePreset.draft.about,
+    method:
+      typeof input.method === "string" && input.method.trim()
+        ? input.method.trim().slice(0, 1200)
+        : bpDraft?.method || basePreset.draft.method,
     fits: Array.isArray(input.fits) ? input.fits.map((f) => oneLine(f, 30)).filter(Boolean).slice(0, 8) : [...(basePreset.draft.fits ?? [])],
     icon: oneLine(input.icon, 24) || basePreset.draft.icon,
     stages,

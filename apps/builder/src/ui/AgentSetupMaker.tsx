@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { Banner, Button, Field, IconButton, Select, TextArea } from "@mini/kit";
 import { CATALOG, type BoardDoc, type BoardKit, type Link, type Part } from "@mini/boardkit";
 import { asImage, kitPicture } from "@mini/boardkit/still";
+import { blueprintToSetupInput, type WorkBlueprint } from "@mini/sdk";
 import { slug, type FillRole, type RuleId } from "@mini/types/agentSetup";
 import {
   buildAgentHarnessDraft,
@@ -45,6 +46,19 @@ function clonePreset(id: string): HarnessDraftInput {
   return JSON.parse(JSON.stringify(found.draft)) as HarnessDraftInput;
 }
 
+function specFromBlueprint(bp: WorkBlueprint): HarnessDraftInput {
+  const blank = clonePreset("blank");
+  const mapped = blueprintToSetupInput(bp);
+  return {
+    ...blank,
+    name: mapped.name,
+    about: mapped.about,
+    method: mapped.method,
+    stages: mapped.stages.map((s) => ({ ...s })),
+    controls: mapped.controls.length ? mapped.controls.map((c) => ({ ...c })) : blank.controls,
+  };
+}
+
 export function AgentSetupMaker({
   draft,
   onCreate,
@@ -53,6 +67,7 @@ export function AgentSetupMaker({
   theme = "light",
   onBusy,
   handleRef,
+  initialBlueprint,
 }: {
   draft: Draft;
   onCreate: (next: Draft, base: Draft) => Promise<boolean>;
@@ -61,9 +76,12 @@ export function AgentSetupMaker({
   theme?: "light" | "dark";
   onBusy?: (busy: boolean) => void;
   handleRef?: { current: AgentSetupMakerHandle | null };
+  initialBlueprint?: WorkBlueprint | null;
 }) {
-  const [preset, setPreset] = useState(HARNESS_PRESETS[0]!.id);
-  const [spec, setSpec] = useState<HarnessDraftInput>(() => clonePreset(HARNESS_PRESETS[0]!.id));
+  const [preset, setPreset] = useState(initialBlueprint ? "blank" : HARNESS_PRESETS[0]!.id);
+  const [spec, setSpec] = useState<HarnessDraftInput>(() =>
+    initialBlueprint ? specFromBlueprint(initialBlueprint) : clonePreset(HARNESS_PRESETS[0]!.id),
+  );
   const [kitKey, setKitKey] = useState("palette:Harbor");
   const [savedKits, setSavedKits] = useState<BoardKit[]>([]);
   const [nameError, setNameError] = useState<string | undefined>();
@@ -75,10 +93,12 @@ export function AgentSetupMaker({
     shelf.list().then((r) => {
       if (!alive) return;
       setSavedKits(r.kits);
-      if (r.using && r.kits.some((k) => k.id === r.using)) setKitKey(`saved:${r.using}`);
+      const preferred = initialBlueprint?.kitId;
+      if (preferred && r.kits.some((k) => k.id === preferred)) setKitKey(`saved:${preferred}`);
+      else if (r.using && r.kits.some((k) => k.id === r.using)) setKitKey(`saved:${r.using}`);
     }, () => undefined);
     return () => { alive = false; };
-  }, [shelf]);
+  }, [shelf, initialBlueprint?.kitId]);
 
   const activeKit = useMemo<BoardKit | undefined>(() => {
     if (kitKey === "none") return undefined;

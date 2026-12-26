@@ -151,7 +151,7 @@ export interface StartScreenProps {
    * Where the words in the box came from, when another app sent them (Make an app from this in Canvas or Creative): a small
    * note by the box, with the way back to that app when there is one, that the person can dismiss.
    */
-  origin?: { text: string; icon: string; back?: string; onBack?: () => void; onDismiss: () => void; trail?: ComponentChildren };
+  origin?: { text: string; icon: string; back?: string; onBack?: () => void; action?: { label: string; onClick: () => void }; onDismiss: () => void; trail?: ComponentChildren };
   /**
    * The project the app is for (Labs: Projects, core/forProject.ts), in the place of `origin` and never beside it. What is made goes in it.
    * `about` is what the project is for, when Mini sent it: it goes along with the words unless the person leaves it out.
@@ -288,6 +288,7 @@ export function StartScreen(p: StartScreenProps) {
               <span class="bd-start-origin-text ell">{p.origin.text}</span>
               {p.origin.back && p.origin.onBack && <Button kind="ghost" size="sm" onClick={p.origin.onBack}>{p.origin.back}</Button>}
             </>}
+            {p.origin.action && <Button kind="ghost" size="sm" onClick={p.origin.action.onClick}>{p.origin.action.label}</Button>}
             <IconButton icon="x" size={14} label="Dismiss where this came from" onClick={p.origin.onDismiss} />
           </div>
         )}

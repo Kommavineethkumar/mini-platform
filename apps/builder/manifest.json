@@ -645,6 +645,22 @@
         "type": "object",
         "properties": {
           "preset": { "type": "string", "enum": ["release", "speed", "research", "blank"], "description": "Optional starting preset." },
+          "blueprint": {
+            "type": "object",
+            "description": "Optional structured WorkBlueprint (v: 1, source, title, stages, controls, decisions, items) from Canvas or Creative.",
+            "properties": {
+              "v": { "type": "number" },
+              "source": { "type": "string", "enum": ["canvas", "creative", "builder", "agent"] },
+              "title": { "type": "string", "maxLength": 120 },
+              "summary": { "type": "string", "maxLength": 400 },
+              "stages": { "type": "array", "maxItems": 8, "items": { "type": "object", "properties": { "label": { "type": "string", "maxLength": 40 }, "about": { "type": "string", "maxLength": 140 }, "stop": { "type": "boolean" } }, "required": ["label"] } },
+              "controls": { "type": "array", "maxItems": 8, "items": { "type": "object", "properties": { "label": { "type": "string", "maxLength": 40 }, "kind": { "type": "string", "enum": ["choice", "toggle"] }, "options": { "type": "array", "items": { "type": "string", "maxLength": 24 } }, "start": {}, "about": { "type": "string", "maxLength": 120 } }, "required": ["label", "kind"] } },
+              "decisions": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 160 } },
+              "items": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 160 } },
+              "kitId": { "type": "string", "maxLength": 40 }
+            },
+            "required": ["v", "source", "title"]
+          },
           "name": { "type": "string", "maxLength": 40 },
           "about": { "type": "string", "maxLength": 160 },
           "method": { "type": "string", "maxLength": 1200, "description": "Short method lines, one sentence per line." },
