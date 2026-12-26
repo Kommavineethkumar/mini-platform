@@ -67,7 +67,15 @@ const PINNED_TILES = '.lc-grid[data-group="pinned"] .lc-row';
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 export function Launcher() {
-  const [q, setQ] = useState("");
+  const [q, setText] = useState("");
+  // The panel keeps the height it had while the person searches: at the first letter it shrank to one row, and grew back with the last.
+  const held = useRef(0);
+  const typed = useRef("");
+  const setQ = (t: string) => {
+    if (!typed.current.trim() && t.trim()) held.current = root.current?.querySelector<HTMLElement>(".lc-body")?.offsetHeight ?? 0;
+    typed.current = t;
+    setText(t);
+  };
   const [arrGroup, setArrGroup] = useState<LauncherGroupId>("pinned");
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -90,8 +98,8 @@ export function Launcher() {
   };
   const arrGroupRef = useRef(arrGroup);
   arrGroupRef.current = arrGroup;
-  // Escape ends a drag, then closes the arrange bar, then the launcher. (Reads signals and refs only: the scope keeps the first closure.)
-  useFocusScope(root, { onEscape: () => { if (cancelDrag.current) cancelDrag.current(); else if (closeBar()) tileOf(refocus.current!.id, refocus.current!.group)?.focus(); else close(); }, trap: true, autofocus: false, restore: false });
+  // Escape ends a drag, then closes the arrange bar, then clears what is typed, as in the command bar, then closes the launcher. (Reads signals and refs only: the scope keeps the first closure.)
+  useFocusScope(root, { onEscape: () => { if (cancelDrag.current) cancelDrag.current(); else if (closeBar()) tileOf(refocus.current!.id, refocus.current!.group)?.focus(); else if (typed.current) { setQ(""); input.current?.focus(); } else close(); }, trap: true, autofocus: false, restore: false });
   useOverlayHold("launcher"); // native pages are swapped for pictures while it is open
   // Focus goes to the search field before paint, so what had it is read here first (the scope above would find the field itself).
   // It goes back there when the launcher closes, unless an app was opened: then the keyboard follows into that app.
@@ -277,7 +285,7 @@ export function Launcher() {
             role="combobox" aria-expanded={shown > 0} aria-controls="lc-body" aria-autocomplete="list" />
           {q.trim() && <span class="lc-count num" aria-hidden="true">{`${g.results?.length ?? 0} of ${installed}`}</span>}
         </div>
-        <section class="lc-body" id="lc-body" aria-label={g.results ? "Matching apps" : "Apps"}>
+        <section class="lc-body" id="lc-body" style={g.results && held.current ? { boxSizing: "border-box", flexBasis: `${held.current}px` } : undefined} aria-label={g.results ? "Matching apps" : "Apps"}>
           {g.results ? (
             g.results.length ? <Group id="results" title="Results" rows={g.results} tile={tile} />
               : <div class="lc-empty">Nothing matches "{q.trim()}".<Button size="sm" onClick={() => { close(); openCore("library"); }}>Find it in the Library</Button></div>
@@ -297,7 +305,7 @@ export function Launcher() {
           {tips ? (
             <>
               <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>{formatShortcut("Enter")}</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>{g.pinned.length > 1 && <span><Kbd>{formatShortcut("Alt+Shift+ArrowLeft")}</Kbd><Kbd>{formatShortcut("Alt+Shift+ArrowRight")}</Kbd> move a pin</span>}
-              <span><Kbd>esc</Kbd> close</span>
+              <span><Kbd>esc</Kbd> {q ? "clear" : "close"}</span>
             </>
           ) : <Button size="sm" kind="ghost" onClick={showTips}>{MORE_LABEL}</Button>}
           <UpdateAllButton class="lc-all" offers={launcherApps.value.flatMap((a) => offerFor(a.id, updateOffers.value[a.id]) ?? [])} onGone={() => { if (focusIsLost()) input.current?.focus(); }} />

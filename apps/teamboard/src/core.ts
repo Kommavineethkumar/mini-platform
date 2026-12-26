@@ -437,8 +437,8 @@ export function dueInfo(due: string | null | undefined, today: string): { label:
   if (diff === 1) return { label: "Due tomorrow", tone: "soon" };
   const [y, m, d] = due.split("-").map(Number);
   const date = new Date(Date.UTC(y, m - 1, d));
-  if (diff < 7) return { label: `Due ${date.toLocaleDateString(homeDates() ?? "en-US", { weekday: "short", timeZone: "UTC" })}`, tone: "soon" };
-  return { label: `Due ${date.toLocaleDateString(homeDates() ?? "en-US", { month: "short", day: "numeric", ...(diff > 300 ? { year: "numeric" } : {}), timeZone: "UTC" })}`, tone: "later" };
+  if (diff < 7) return { label: `Due ${date.toLocaleDateString(homeDates(), { weekday: "short", timeZone: "UTC" })}`, tone: "soon" };
+  return { label: `Due ${date.toLocaleDateString(homeDates(), { month: "short", day: "numeric", ...(diff > 300 ? { year: "numeric" } : {}), timeZone: "UTC" })}`, tone: "later" };
 }
 
 // ---------------------------------------------------------------- what agents see

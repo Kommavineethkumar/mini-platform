@@ -2260,6 +2260,9 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
     await act(async () => { item?.click(); });
     expect(await opened()).toBeTruthy();
     await act(async () => { field().value = "zoom"; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    // Escape empties the box first (the kit's search box), and then closes the sheet.
+    await press(field(), "Escape");
+    expect(field().value).toBe("");
     await press(field(), "Escape");
     expect(sheet()).toBeNull();
     await press(window, "?", { shiftKey: true });

@@ -58,7 +58,7 @@ export function teamWords(all: readonly TeamSlot[], today: string): string {
   if (!first) return "";
   return first.past ? `Was ${wasDay(first, today)}` : `${dayWord(first.day, today)} ${startClock(first)}${others(all)}`;
 }
-const wasDay = (s: Slot, today: string): string => (s.day === today ? "today" : new Date(s.start).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }));
+const wasDay = (s: Slot, today: string): string => (s.day === today ? "today" : new Date(s.start).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }));
 /** The mark's whole name: whose event, which shape, when, and what a press does. */
 export function teamName(title: string, all: readonly TeamSlot[], today: string): string {
   const [first] = all;

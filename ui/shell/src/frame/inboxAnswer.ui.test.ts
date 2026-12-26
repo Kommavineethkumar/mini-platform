@@ -72,7 +72,13 @@ it("shows what was said, and sends a reply that names whoever said it", async ()
   expect(posted("/messages")[0].body).toMatchObject({ body: "@{user:ana} Yes", replyTo: "ms_1" });
   expect(row("n1").classList.contains("unread")).toBe(false);
   expect(row("n1").textContent).toContain("Replied");
+  expect(row("n1").querySelector(".inbox-done")?.classList.contains("came")).toBe(true);
   expect(document.activeElement).toBe(row("n1"));
+  // Only an answer that just went pops: an inbox opened again shows it as it is.
+  act(() => { inboxOpen.value = false; });
+  act(() => { inboxOpen.value = true; });
+  await settle();
+  expect(row("n1").querySelector(".inbox-done")?.classList.contains("came")).toBe(false);
 });
 
 it("long words that are answered take the keyboard while they scroll, and only then", async () => {

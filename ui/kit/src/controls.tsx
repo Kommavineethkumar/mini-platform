@@ -5,6 +5,8 @@
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import { Button, Icon, useFieldId } from "./components";
+import { useFileDrop } from "./fileDrop";
+import { useHoldPress } from "./holdPress";
 
 interface ShellProps {
   label?: string;
@@ -27,8 +29,8 @@ function Shell(props: ShellProps & { id: string; children: (a: { describedby: st
       {props.label && <label class="lbl" for={props.id}>{props.label}</label>}
       {props.children({ describedby, invalid: props.error || props.invalid ? true : undefined })}
       {props.error
-        ? <div id={`${props.id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div>
-        : props.hint && <div id={`${props.id}-d`} class="hint">{props.hint}</div>}
+        ? <div key="error" id={`${props.id}-d`} class="hint mini-field-error" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div>
+        : props.hint && <div key="hint" id={`${props.id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
 }
@@ -102,6 +104,12 @@ export function stepNumber(value: number | null, dir: 1 | -1, step = 1, min?: nu
   return clamp(Number(next.toFixed(decimals)), min, max);
 }
 
+/** One of the two buttons at the end of a number: a press is one step, and held down it goes on counting (holdPress.ts). */
+function StepButton({ label, icon, disabled, onStep }: { label: string; icon: "minus" | "plus"; disabled?: boolean; onStep: () => void }) {
+  const hold = useHoldPress(onStep, !disabled);
+  return <button type="button" tabIndex={-1} aria-label={label} disabled={disabled} {...hold}><Icon name={icon} size={11} /></button>;
+}
+
 export function NumberField(props: NumberFieldProps) {
   const id = useFieldId("n");
   const change = (dir: 1 | -1) => props.onInput?.(stepNumber(props.value, dir, props.step, props.min, props.max));
@@ -116,8 +124,8 @@ export function NumberField(props: NumberFieldProps) {
           {props.unit && <span class="mini-num-unit" aria-hidden="true">{props.unit}</span>}
           {props.steppers && (
             <span class="mini-num-steps">
-              <button type="button" tabIndex={-1} aria-label="Decrease" disabled={props.disabled || (props.min !== undefined && props.value !== null && props.value <= props.min)} onClick={() => change(-1)}><Icon name="minus" size={11} /></button>
-              <button type="button" tabIndex={-1} aria-label="Increase" disabled={props.disabled || (props.max !== undefined && props.value !== null && props.value >= props.max)} onClick={() => change(1)}><Icon name="plus" size={11} /></button>
+              <StepButton label="Decrease" icon="minus" disabled={props.disabled || (props.min !== undefined && props.value !== null && props.value <= props.min)} onStep={() => change(-1)} />
+              <StepButton label="Increase" icon="plus" disabled={props.disabled || (props.max !== undefined && props.value !== null && props.value >= props.max)} onStep={() => change(1)} />
             </span>
           )}
         </div>
@@ -198,16 +206,19 @@ export interface FilePickerProps extends ShellProps {
   emptyText?: string;
 }
 
-/** A kit button that opens the browser's file dialog, and the chosen name(s) as text. The real input stays in the form. */
+/** A kit button that opens the browser's file dialog, and the chosen name(s) as text. The real input stays in the form. A file dragged onto it
+ *  is taken as if it had been chosen; while one is dragged over the window the row says so (fileDrop.ts). */
 export function FilePicker(props: FilePickerProps) {
   const id = useFieldId("fp");
   const ref = useRef<HTMLInputElement>(null);
   const names = props.fileNames ?? [];
-  const shown = names.length > 1 ? `${names.length} files` : names[0];
+  const row = useRef<HTMLDivElement>(null);
+  const drop = useFileDrop(row, { accept: props.accept, multiple: props.multiple, disabled: props.disabled, onFiles: (f) => props.onFiles?.(f) });
+  const shown = drop.says ?? (names.length > 1 ? `${names.length} files` : names[0]);
   return (
     <Shell {...props} id={id}>
       {({ describedby }) => (
-        <div class="mini-file">
+        <div ref={row} class="mini-file" data-drop={drop.state}>
           <input ref={ref} id={id} class="mini-file-in" type="file" name={props.name} accept={props.accept} multiple={props.multiple} disabled={props.disabled} tabIndex={-1} aria-hidden="true"
             onChange={(e) => { const el = e.target as HTMLInputElement; props.onFiles?.(Array.from(el.files ?? [])); el.value = ""; }} />
           <Button size="sm" disabled={props.disabled} describedBy={describedby} onClick={() => ref.current?.click()}>{props.buttonLabel ?? (props.multiple ? "Choose files" : "Choose file")}</Button>

@@ -131,11 +131,11 @@ export const lengthWords = (minutes: number): string => (minutes < 60 ? `${minut
 
 const hour12 = (): boolean => { try { return new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true; } catch { return true; } };
 export const clockWords = (at: number): string => new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: hour12() }).format(at).replace(/[\u202f\u00a0]/g, " ");
-/** "Today", "Tomorrow", "Fri, Jan 9". */
+/** "Today", "Tomorrow", "Fri, Jan 9", or "Fri 9 Jan" where the day comes first. */
 export function dayWords(at: number, now: number): string {
   const day = (t: number) => { const d = new Date(t); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000; };
   const away = day(at) - day(now);
-  return away === 0 ? "Today" : away === 1 ? "Tomorrow" : away === -1 ? "Yesterday" : new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" }).format(at);
+  return away === 0 ? "Today" : away === 1 ? "Tomorrow" : away === -1 ? "Yesterday" : new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" }).format(at);
 }
 export const whenWords = (at: number, now: number): string => `${dayWords(at, now)}, ${clockWords(at)}`;
 /** "Planned for today, 4:30 PM". */

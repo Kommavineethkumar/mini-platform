@@ -42,6 +42,8 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 }
 /** For tests: as if the person had (not) used the window yet. */
 export function setPaneMotionTouched(on: boolean): void { touched = on; }
+/** Whether the person has used this window yet. */
+export const paneMotionTouched = (): boolean => touched;
 
 /** True when panes may move now: full motion, a window somebody has used, and one that is showing. */
 export function paneMotionOn(): boolean {
@@ -195,6 +197,16 @@ export function reseatPanes(stage: HTMLElement): void {
   for (const el of panesOf(stage)) {
     if (!shown(el) || holdsNativePage(el) || el.classList.contains("lifting") || el.hasAttribute("data-slide-over")) continue;
     settlePane(el, { scale: tokenScale(el), opacity: RESEAT_OPACITY });
+  }
+}
+
+/** What stood above the panes came or went (the line of a restored session, a view docked under the top bar): they give it room, or
+ *  take the room back, from `dy` px off, and never more than a short way. */
+export function pushPanes(stage: HTMLElement | null, dy: number): void {
+  if (!stage || !paneMotionOn() || Math.abs(dy) < 1) return;
+  const from = Math.max(-SHIFT_MAX, Math.min(SHIFT_MAX, dy));
+  for (const el of [...panesOf(stage), ...stage.querySelectorAll<HTMLElement>(":scope > .slot-empty")]) {
+    if (shown(el) && !el.classList.contains("lifting") && !el.hasAttribute("data-slide-over")) settlePane(el, { dy: from });
   }
 }
 
