@@ -11,7 +11,7 @@ import { App } from "../src/App";
 
 const on = (d: number, h: number) => new Date(2024, 1, d, h).getTime();
 const card = () => document.querySelector<HTMLElement>(".mini-hovercard");
-const block = () => root.querySelector<HTMLElement>("button[data-occ]")!;
+const block = () => root.querySelector<HTMLElement>("button[data-occ]") as HTMLElement;
 const over = (el: Element, type = "mouse") => act(async () => { el.dispatchEvent(Object.assign(new Event("pointerover", { bubbles: true }), { pointerType: type, buttons: 0 })); });
 
 beforeEach(async () => {
@@ -29,7 +29,7 @@ it("comes when the pointer rests on an event, in place of the block's own tip", 
   await vi.waitFor(() => expect(card()?.textContent).toContain("Bring the plan"), { timeout: 2000 });
   expect(card()?.textContent).toContain("In 3 hr");
   expect(block().hasAttribute("title")).toBe(false);
-  await over(root.querySelector(".schedule-app")!);
+  await over(root.querySelector(".schedule-app") as Element);
   await vi.waitFor(() => expect(card()).toBeNull(), { timeout: 2000 });
   expect(block().getAttribute("title")).toBe(tip);
 });
@@ -37,7 +37,7 @@ it("comes when the pointer rests on an event, in place of the block's own tip", 
 it("stays while the pointer is on the card itself", async () => {
   await over(block());
   await vi.waitFor(() => expect(card()).toBeTruthy(), { timeout: 2000 });
-  await act(async () => { root.querySelector(".schedule-app")!.dispatchEvent(new Event("pointerleave")); card()!.dispatchEvent(new Event("pointerenter")); });
+  await act(async () => { root.querySelector(".schedule-app")?.dispatchEvent(new Event("pointerleave")); card()?.dispatchEvent(new Event("pointerenter")); });
   await new Promise((r) => setTimeout(r, 400));
   expect(card()).toBeTruthy();
 });

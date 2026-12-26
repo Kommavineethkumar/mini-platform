@@ -1421,5 +1421,5 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .look-line > .icon, .look-line > svg { flex: none; color: var(--muted); }
 .look-line > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .look-faces { display: inline-flex; flex: none; }
-.look-faces > * + * { margin-inline-start: -6px; }
+.look-faces > * + * { margin-inline-start: calc(-1 * var(--sp-15)); }
 .look-notes { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; margin: var(--sp-05) 0 0; padding-top: var(--sp-15); border-top: 1px solid var(--hair); color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
