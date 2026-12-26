@@ -54,6 +54,17 @@ export function filterCatalog(list: CatEntry[], q: string, app: string): CatEntr
   return list.filter((e) => (app === "*" || e.appId === app) && (!t || `${e.title} ${e.description} ${e.appName}`.toLowerCase().includes(t)));
 }
 
+/** With words typed, what is called that comes before what only mentions it. */
+export function bestFirst(list: CatEntry[], q: string): CatEntry[] {
+  const t = q.trim().toLowerCase();
+  if (!t) return list;
+  const rank = (e: CatEntry): number => {
+    const title = e.title.toLowerCase();
+    return title.startsWith(t) ? 0 : title.includes(` ${t}`) ? 1 : title.includes(t) ? 2 : e.appName.toLowerCase().includes(t) ? 3 : 4;
+  };
+  return list.map((e) => ({ e, r: rank(e) })).sort((a, b) => a.r - b.r).map((x) => x.e);
+}
+
 export const onDashboard = (e: CatEntry) => e.kind !== "library" && e.placements.includes("dashboard");
 export const inSidebar = (e: CatEntry) => e.kind === "app" && e.placements.includes("sidebar");
 
@@ -110,7 +121,7 @@ export function Catalog() {
   // What is on the dashboard already comes last: the catalog is opened for what is missing. Read once, as it opens, so a card
   // stays where it is when it is added.
   const [had] = useState(() => new Set(all.flatMap((e) => (tileOf(e, store.doc.peek()?.items ?? []) ? [e.key] : []))));
-  const shown = missingFirst(filterCatalog(all, q, app), had).filter((e) => !onlyNew || fresh.has(e.key));
+  const shown = bestFirst(missingFirst(filterCatalog(all, q, app), had), q).filter((e) => !onlyNew || fresh.has(e.key));
   // A New chip only while something is new (or it is the one selected), next to the app chips when there are some.
   const newChip = (fresh.size > 0 || onlyNew) && <Chip pressed={onlyNew} count={fresh.size} onClick={() => setOnlyNew(!onlyNew)}>New</Chip>;
   const zone = useRef<HTMLDivElement>(null);

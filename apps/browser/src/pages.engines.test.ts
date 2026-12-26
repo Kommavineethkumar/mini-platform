@@ -332,6 +332,50 @@ describe("adapter selection", () => {
   });
 });
 
+describe("a page in Chromium that did not open", () => {
+  const link = "https://gone.example/page", why = `Could not open ${link}: net::ERR_NAME_NOT_RESOLVED`;
+  const shown = async () => {
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(O.surfaceOf("wv1")).toBeDefined());
+    const send = evHandler;
+    if (!send) throw new Error("the page never subscribed to webview events");
+    return (e: object) => send({ type: "webview.event", id: "wv1", ...e });
+  };
+  /** What the host sends for a followed link whose site is not there. */
+  const linkFails = (emit: (e: object) => void) => {
+    emit({ event: "loading", url: "https://a.example/" });
+    emit({ event: "loadError", url: link, error: why });
+    emit({ event: "navigated", url: link, opened: false });
+    emit({ event: "loaded", url: link });
+  };
+
+  it("says so for a followed link, at the link's address, and the engine's own error page does not take the note away", async () => {
+    const emit = await shown();
+    linkFails(emit);
+    expect(P.pages.value.a).toMatchObject({ failed: why, loading: false });
+    await vi.waitFor(() => expect(S.tabs.value.tabs.find((t) => t.id === "a")?.url).toBe(link));
+    expect(P.pages.value.a?.failed).toBe(why);
+  });
+
+  it("takes the note away when the page opens after all", async () => {
+    const emit = await shown();
+    linkFails(emit);
+    emit({ event: "loading", url: link });
+    expect(P.pages.value.a?.failed).toBe(why);
+    emit({ event: "navigated", url: link, opened: true });
+    emit({ event: "loaded", url: link });
+    expect(P.pages.value.a).toMatchObject({ failed: undefined, loading: false });
+  });
+
+  it("keeps the note where the engine does not say whether the page opened", async () => {
+    const emit = await shown();
+    linkFails(emit);
+    emit({ event: "navigated", url: link });
+    expect(P.pages.value.a?.failed).toBe(why);
+  });
+});
+
 describe("an engine that cannot start", () => {
   const macRefusal = Object.assign(new Error("macOS stopped the engine as it started. Download the engine again; if it keeps happening, use Built-in."), { code: "upstream_error", detail: { reason: "engine_start", cause: "blocked_by_os" } });
 

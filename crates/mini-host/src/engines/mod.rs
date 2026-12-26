@@ -2653,7 +2653,7 @@ impl WebviewRouter {
                         cr.history(&id, &app, view_of(&args), if op == "back" { -1 } else { 1 }).await?
                     }
                     "reload" => {
-                        cr.view_command(&id, &app, view_of(&args), "Page.reload", json!({})).await?;
+                        cr.reload(&id, &app, view_of(&args)).await?;
                         json!({})
                     }
                     "stop" => {
