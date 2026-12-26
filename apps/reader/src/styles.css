@@ -774,7 +774,8 @@ button.reader-at:hover { background: var(--hover); }
 .study-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .study-quote { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .study-card[data-focused] .study-quote { -webkit-line-clamp: unset; display: block; }
-.study-note { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; min-height: 28px; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--field); color: var(--ink); font: inherit; font-size: var(--fs-sm); line-height: var(--lh); box-shadow: var(--field-ring); }
+/* As tall as the words in it, also when the panel opens (StudyPanel.tsx writes the height where the engine does not). */
+.study-note { width: 100%; box-sizing: border-box; resize: none; overflow: auto; field-sizing: content; min-height: 28px; max-height: 14lh; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--field); color: var(--ink); font: inherit; font-size: var(--fs-sm); line-height: var(--lh); box-shadow: var(--field-ring); }
 .study-note:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 @media (forced-colors: active) { .study-card, .study-note { border: 1px solid CanvasText; } .study-card[data-focused] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .study-card-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); min-height: 26px; }
