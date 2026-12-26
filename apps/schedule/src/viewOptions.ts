@@ -13,14 +13,14 @@ export const HOUR_OF: Record<HourSize, number> = { small: 38, medium: 56, large:
 export const HOUR_SAID: Record<HourSize, string> = { small: "Small hours", medium: "Medium hours", large: "Large hours" };
 export const FEW_DAYS = 3;
 
-export interface ViewOptions { weekend: boolean; /** The week shows three days, from the one it is at. */ few: boolean; hour: HourSize; weekNumbers: boolean; /** A line of the person's own for each day (dayLines.ts). */ lines: boolean }
-export const USUAL: ViewOptions = { weekend: true, few: false, hour: "medium", weekNumbers: false, lines: false };
+export interface ViewOptions { weekend: boolean; /** The week shows three days, from the one it is at. */ few: boolean; hour: HourSize; weekNumbers: boolean }
+export const USUAL: ViewOptions = { weekend: true, few: false, hour: "medium", weekNumbers: false };
 
 /** What was kept, with what is missing or not understood as it usually is. */
 export function readView(v: unknown): ViewOptions {
   const o = typeof v === "object" && v !== null ? (v as Partial<Record<keyof ViewOptions, unknown>>) : {};
   const flag = (x: unknown, usual: boolean): boolean => (typeof x === "boolean" ? x : usual);
-  return { weekend: flag(o.weekend, USUAL.weekend), few: flag(o.few, USUAL.few), hour: HOUR_SIZES.find((h) => h === o.hour) ?? USUAL.hour, weekNumbers: flag(o.weekNumbers, USUAL.weekNumbers), lines: flag(o.lines, USUAL.lines) };
+  return { weekend: flag(o.weekend, USUAL.weekend), few: flag(o.few, USUAL.few), hour: HOUR_SIZES.find((h) => h === o.hour) ?? USUAL.hour, weekNumbers: flag(o.weekNumbers, USUAL.weekNumbers) };
 }
 
 /** One size up or down; the same at the end. */

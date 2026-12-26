@@ -117,12 +117,4 @@ describe("words on the page", () => {
     expect(said.filter((s) => s.includes("Room 4"))).toHaveLength(1);
     expect(said).toContain("Bring the plan");
   });
-
-  it("prints the person's line for a day on every page that has the day", () => {
-    const lines = new Map([["2026-12-23", "Finish the draft"]]);
-    for (const more of [{ range: "day" }, { range: "week" }, { range: "month" }, { layout: "list" }] as const) expect(words(printedOf(ask({ lines, ...more })).sheets[0]).some((s) => s.includes("Finish the"))).toBe(true);
-    // A month's list says a day that holds nothing else.
-    expect(words(printedOf(ask({ lines, range: "month", layout: "list" })).sheets[0])).toContain("Finish the draft");
-    expect(words(printedOf(ask({})).sheets[0]).join(" ")).not.toContain("Finish the draft");
-  });
 });

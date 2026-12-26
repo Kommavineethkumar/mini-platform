@@ -67,24 +67,6 @@
       "handler": "worker"
     },
     {
-      "id": "remote.launcher.search.v1",
-      "title": "Find one of my buttons by what is typed",
-      "description": "What is typed in Mini's command bar, as the buttons the person made in Remote. Only for the person. To read them, use remote.pages.list.v1.",
-      "input": { "type": "object", "properties": { "query": { "type": "string", "description": "The typed words" } } },
-      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
-      "sideEffect": "none",
-      "handler": "worker"
-    },
-    {
-      "id": "remote.launcher.buttons.v1",
-      "title": "Show my buttons in the command bar",
-      "description": "The buttons the person made in Remote, as a screen of Mini's command bar. Only for the person. To read them, use remote.pages.list.v1.",
-      "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
-      "sideEffect": "none",
-      "handler": "worker"
-    },
-    {
       "id": "remote.status.v1",
       "title": "Remote status line",
       "description": "The short line Remote shows in the top bar or sidebar footer: what needs you, or which app Remote is following.",
@@ -114,12 +96,6 @@
     { "id": "shell.views", "reason": "Focus or open apps on your desktop from Remote" },
     { "id": "notify", "reason": "Show status notifications and standing remote indicator" }
   ],
-  "launcher": {
-    "search": { "action": "remote.launcher.search.v1", "title": "My buttons" },
-    "commands": [
-      { "id": "buttons", "title": "My buttons", "subtitle": "Pick one of the buttons you made in Remote, and run it", "icon": "dock", "keywords": ["run", "press", "button", "remote"], "mode": "screen", "action": "remote.launcher.buttons.v1" }
-    ]
-  },
   "topbar": {
     "actions": [
       { "id": "follow", "title": "Follow active app", "icon": "cursor", "action": "remote.focus.v1", "input": { "followActive": true } }

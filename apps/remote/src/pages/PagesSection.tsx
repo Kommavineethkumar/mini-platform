@@ -19,15 +19,13 @@ const NewPageDialog = lazyComponent(() => import("./PageDialog").then((m) => m.N
 const SaveDialog = lazyComponent(() => import("./share/SaveDialog").then((m) => m.SaveDialog));
 const OpenDialog = lazyComponent(() => import("./share/OpenDialog").then((m) => m.OpenDialog));
 
-const KeysHelp = lazyComponent(() => import("./keys/KeysHelp").then((m) => m.KeysHelp));
-
 const LATER_KEY = "mini.remote.pagesLater";
 const readLater = () => { try { return globalThis.localStorage?.getItem(LATER_KEY) === "1"; } catch { return false; } };
 const TABS_MAX = 5;
 const MENU_WIDTH = 230;
 
 type Menu = { at: { x: number; y: number }; button?: PageButton; what: "page" | "button" | "tabs" | "send" };
-type Asking = { kind: "button"; button: PageButton | null } | { kind: "page" } | { kind: "new" } | { kind: "save" } | { kind: "keys" } | { kind: "open"; file: PickedFile } | null;
+type Asking = { kind: "button"; button: PageButton | null } | { kind: "page" } | { kind: "new" } | { kind: "save" } | { kind: "open"; file: PickedFile } | null;
 
 /** Where the keyboard goes once what was pressed has gone, and what is said then. */
 type GoTo = (selector: string, said?: string) => void;
@@ -192,8 +190,6 @@ export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: Remo
               {at > 0 && <MenuItem icon="left" onClick={() => { shut(); setSaid(`${page.name} is now page ${at} of ${list.length}.`); void pages.change(movePage(page.id, at - 1)); }}>Move page to the left</MenuItem>}
               {at < list.length - 1 && <MenuItem icon="right" onClick={() => { shut(); setSaid(`${page.name} is now page ${at + 2} of ${list.length}.`); void pages.change(movePage(page.id, at + 1)); }}>Move page to the right</MenuItem>}
               <MenuSep />
-              <MenuItem icon="keyboard" onClick={() => { shut(); setAsking({ kind: "keys" }); }}>Run from the keyboard…</MenuItem>
-              <MenuSep />
               <MenuItem icon="download" onClick={() => { shut(); setAsking({ kind: "save" }); }}>Save to a file…</MenuItem>
               <MenuItem icon="folder" onClick={() => { shut(); chooser.pick(); }}>Open from a file…</MenuItem>
               <MenuSep />
@@ -206,7 +202,6 @@ export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: Remo
       {asking?.kind === "page" && <PageDialog ctl={ctl} pages={pages} page={page} onClose={() => setAsking(null)} />}
       {asking?.kind === "new" && <NewPageDialog ctl={ctl} pages={pages} onBlank={() => { setAsking(null); blank(); }} onFile={chooser.pick} onClose={() => setAsking(null)} />}
       {asking?.kind === "save" && <SaveDialog ctl={ctl} page={page} all={list} onClose={shutFile} />}
-      {asking?.kind === "keys" && <KeysHelp example={page.buttons[0]?.label} onClose={() => setAsking(null)} />}
       {files}
     </section>
     {told}

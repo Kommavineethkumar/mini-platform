@@ -30,9 +30,8 @@ describe("SVG", () => {
   it("writes a shape's outline, corners and see-through fill, and a shadow only round it", () => {
     const out = svg({ weight: "thick", dash: "dashed", corners: "soft", shadow: true, sheer: true, fill: "neutral" });
     expect(out).toContain('<rect x="0" y="0" width="100" height="60" rx="10" fill="#aabbcc" fill-opacity="0.5" stroke="#112233" stroke-width="3" stroke-dasharray="12 9"/>');
-    expect(out).toMatch(/<filter id="shadow1"[^>]*>.*operator="out".*flood-color="#141416"\/>/);
-    expect(out).toContain('fill="#141416" opacity="0.502" filter="url(#shadow1)"/>');
-    expect(out).not.toMatch(/#000|flood-opacity|rgba/);
+    expect(out).toMatch(/<filter id="shadow1"[^>]*>.*operator="out".*flood-color="#141416" flood-opacity="0.502"/);
+    expect(out).toContain('fill="#000" filter="url(#shadow1)"/>');
     expect(svg({})).not.toContain("filter");
   });
 });

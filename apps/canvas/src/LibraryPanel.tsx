@@ -31,12 +31,6 @@ export interface LibraryHost {
   leave(): void;
   tell(text: string): void;
 }
-/** The middle of what can be seen of the stage: on a narrow pane the library lies over the foot of it, from side to side. In screen pixels from the stage's corner. */
-export function seenMiddle(stage: HTMLElement): { x: number; y: number } {
-  const all = stage.getBoundingClientRect(), panel = stage.ownerDocument.querySelector(".library")?.getBoundingClientRect();
-  const under = panel && panel.width > 0 && panel.width >= all.width - 2 && panel.top > all.top ? Math.max(0, all.bottom - panel.top) : 0;
-  return { x: stage.clientWidth / 2, y: (stage.clientHeight - under) / 2 };
-}
 export interface Library { node: JSX.Element | null; isOpen: boolean; open(use?: LibraryUse, tab?: LibraryTab): void; close(): void }
 
 const TITLE: Record<LibraryUse, string> = { add: "Library", shape: "Change shape", picture: "Change picture" };
@@ -109,8 +103,7 @@ function Panel({ host, use, tab, setTab, zoom, close }: { host: { current: Libra
     usedItem(item.key);
     setRecent(recentItems());
   };
-  // A press that does not move takes the piece; one that does carries it, and lets it go on the board. Let go over its own button, a drag ends
-  // in a click that is not one: `held` says so until that click has passed, and not longer, or it would swallow the next press of a key.
+  // A press that does not move takes the piece; one that does carries it, and lets it go on the board.
   const held = useRef(false);
   const press = (item: LibraryItem) => (e: PointerEvent): void => {
     if (e.button !== 0 || use !== "add") return;
@@ -129,7 +122,7 @@ function Panel({ host, use, tab, setTab, zoom, close }: { host: { current: Libra
       setGhost({ item, x: x.clientX, y: x.clientY, out: inside(x) });
     };
     const stop = () => { win.removeEventListener("pointermove", move); win.removeEventListener("pointerup", up); win.removeEventListener("pointercancel", off); win.removeEventListener("keydown", key, true); setGhost(null); };
-    const up = (x: PointerEvent) => { if (x.pointerId !== id) return; stop(); setTimeout(() => { held.current = false; }); if (moving && inside(x)) take(item, { x: x.clientX, y: x.clientY }); };
+    const up = (x: PointerEvent) => { if (x.pointerId !== id) return; stop(); if (moving && inside(x)) take(item, { x: x.clientX, y: x.clientY }); };
     const off = (x: PointerEvent) => { if (x.pointerId === id) stop(); };
     const key = (k: KeyboardEvent) => { if (k.key === "Escape" && moving) { k.preventDefault(); k.stopPropagation(); stop(); } };
     win.addEventListener("pointermove", move); win.addEventListener("pointerup", up); win.addEventListener("pointercancel", off); win.addEventListener("keydown", key, true);

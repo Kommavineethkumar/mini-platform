@@ -15,7 +15,7 @@
 .canvas-app [data-ink="danger"] { --ink-c: var(--danger); }
 .canvas-app [data-ink="private"] { --ink-c: var(--private); }
 
-.canvas-app .ink-tray :is(.ink-tool, .ink-colour, .ink-nib) { padding: 0; border: 0; background: none; cursor: pointer; }
+.canvas-app .ink-tray button { padding: 0; border: 0; background: none; cursor: pointer; }
 .canvas-app .ink-tray button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* The instruments are cut off by the tray's lower edge and stand out over its upper one, so the row clips below only. */
 .canvas-app .ink-foot .ink-tools { display: flex; height: 56px; padding: 0 var(--sp-1); clip-path: inset(-20px 0 0 0); }

@@ -8,7 +8,6 @@ import type { SectionId } from "./perms";
 export const SECTION_KEYWORDS: Partial<Record<SectionId, readonly string[]>> = {
   members: ["invite", "team", "role", "remove", "people", "users"],
   people: ["profile", "skills", "help", "languages", "time zone", "working hours", "time away", "away", "vacation", "holiday", "absence", "cover"],
-  thanks: ["kudos", "praise", "recognition", "appreciation", "thank"],
   gateway: ["budget", "ai", "models", "spend", "cost"],
   devices: ["laptop", "phone", "computer"],
   catalog: ["apps", "templates", "publish", "install"],

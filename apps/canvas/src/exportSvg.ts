@@ -124,18 +124,14 @@ const edgePaint = (s: BoxShape, stroke: string): string => {
   return `${paint("stroke", stroke)} stroke-width="${num(width)}"${dashes(edgeDash(s, width))}${s.dash === "dotted" ? ' stroke-linecap="round"' : ""}`;
 };
 
-/**
- * The soft shadow a shape was given: the same outline once more, of which only what falls outside it is kept. The outline has the shadow's
- * own faint colour, and the filter blurs and cuts it: a program that knows no filters (some mail and picture tools) draws it faint, never as a black shape.
- */
+/** The soft shadow a shape was given: the same outline once more, of which only what falls outside it is kept. */
 function withShadow(s: BoxShape, box: Rect, body: string[], cx: SvgContext): string[] {
   const shade = hasShadow(s) ? shown(cx.palette.shadow) ?? shown(cx.palette.hair) : undefined, first = body[0];
   if (!shade || !first) return body;
   const id = cx.uid("shadow"), out = (SHADOW.blur + SHADOW.drop) * 2;
-  const [, colour = "", faint = "1"] = /="([^"]*)"(?:.*="([^"]*)")?/.exec(paint("fill", shade)) ?? [];
-  const solid = first.replace(/ (?:fill|stroke)(?:-[a-z]+)?="[^"]*"/g, "").replace(/\/>$/, ` fill="${colour}" opacity="${faint}" filter="url(#${id})"/>`);
+  const solid = first.replace(/ (?:fill|stroke)(?:-[a-z]+)?="[^"]*"/g, "").replace(/\/>$/, ` fill="#000" filter="url(#${id})"/>`); // style-ok: only its shape is used, the filter gives the colour
   return [
-    `<filter id="${id}" filterUnits="userSpaceOnUse" ${boxAttrs({ x: box.x - out, y: box.y - out, w: box.w + out * 2, h: box.h + out * 2 })}><feGaussianBlur in="SourceAlpha" stdDeviation="${SHADOW.blur / 2}"/><feOffset dy="${SHADOW.drop}"/><feComposite in2="SourceAlpha" operator="out" result="soft"/><feFlood flood-color="${colour}"/><feComposite in2="soft" operator="in"/></filter>`,
+    `<filter id="${id}" filterUnits="userSpaceOnUse" ${boxAttrs({ x: box.x - out, y: box.y - out, w: box.w + out * 2, h: box.h + out * 2 })}><feGaussianBlur in="SourceAlpha" stdDeviation="${SHADOW.blur / 2}"/><feOffset dy="${SHADOW.drop}"/><feComposite in2="SourceAlpha" operator="out" result="soft"/><feFlood ${paint("fill", shade).replace(/^fill/, "flood-color").replace(" fill-opacity", " flood-opacity")}/><feComposite in2="soft" operator="in"/></filter>`,
     solid, ...body,
   ];
 }

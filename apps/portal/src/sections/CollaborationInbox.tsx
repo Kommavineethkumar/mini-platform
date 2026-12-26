@@ -18,7 +18,7 @@ import {
   useCollabRoom,
 } from "@mini/kit";
 import type { CollabRoom } from "@mini/sdk";
-import { isThanks, notificationWords, type Conversation, type ExternalReview, type OrgNotification } from "@mini/types";
+import { notificationWords, type Conversation, type ExternalReview, type OrgNotification } from "@mini/types";
 import { isAssignedPlanNotice, notifications, openAssignedPlanNotice, readNotification, refreshExternalReview, type AssignedPlanNotice } from "../portal";
 import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
@@ -166,8 +166,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
     if (!active.current || isAssignedPlanNotice(item) || (!item.readAt && !mark(item.id, "Could not mark this item as read. Open it again to retry.", also))) return;
     setReadError("");
     // A mention in a message opens its thread at that message, here in Portal's Messages.
-    if (isThanks(item)) s.go("thanks", { thanks: item.id, at: String(Date.now()) });
-    else if (item.kind === "message") s.go("messages", item.why === "unsent" ? { waiting: "1", at: String(Date.now()) } : { conversation: item.conversationId, message: item.messageId });
+    if (item.kind === "message") s.go("messages", item.why === "unsent" ? { waiting: "1", at: String(Date.now()) } : { conversation: item.conversationId, message: item.messageId });
     else openBoard(s, { workspaceId: item.workspaceId ?? "", projectId: item.projectId, task: item.taskId });
   }
   useEffect(() => {
@@ -202,7 +201,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
     let timer: ReturnType<typeof setTimeout> | undefined;
     // The events are only refresh signals. Portal's notification endpoint still decides what is readable.
     const off = mini.on?.("portal.event", (event) => {
-      if ((event?.action !== "message.created" && event?.action !== "inbox.assigned_plan.changed" && event?.action !== "message.later" && event?.action !== "message.saved" && event?.action !== "thanks.changed") ||
+      if ((event?.action !== "message.created" && event?.action !== "inbox.assigned_plan.changed" && event?.action !== "message.later" && event?.action !== "message.saved") ||
           event.account !== s.account || typeof event.orgId !== "string" || bare(event.orgId) !== org) return;
       timer ??= setTimeout(() => { timer = undefined; refresh(); if (event.action === "message.created" && active.current) void chats.reload(); }, 400);
     });
@@ -255,8 +254,8 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
     const destination = mentionDestination(item, s.account, s.org.workspaces, workspaceNames);
     const destinationId = destination ? `${destinationPrefix}-${item.id}` : undefined;
     const opensTask = item.kind === "task_assigned" || item.kind === "task_work" || item.kind === "review_requested";
-    const linked = item.kind === "message" && !isThanks(item) ? linkAtEnd(asRead(item).body) : null;
-    const openLabel = linked ? `Open in ${appWords(linked.link.app)}` : isThanks(item) ? "See the thanks" : item.kind === "message" ? "Open message" : opensTask ? "Open in Board" : "Open thread";
+    const linked = item.kind === "message" ? linkAtEnd(asRead(item).body) : null;
+    const openLabel = linked ? `Open in ${appWords(linked.link.app)}` : item.kind === "message" ? "Open message" : opensTask ? "Open in Board" : "Open thread";
     const sender = item.kind === "message" && typeof words.who === "string" ? words.who.trim() : "";
     const title = noticeTitle(item, itemOf(item));
     const conversation = item.kind === "message" && typeof title === "string" ? title.trim() : "";
@@ -270,7 +269,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         tabIndex={item.kind === "message" ? -1 : undefined} ref={showAll && it.key === firstExtraMessage ? expandedMessage : undefined}>
         <Pill kind={pill.tone}>{pill.label}</Pill>
         <div class="pt-need-body">
-          <b>{words.who}</b>{item.kind === "task_assigned" && item.via ? ` via ${item.via}` : ""} {words.action} {item.kind === "message" && !item.title?.trim() ? item.why === "unsent" || isThanks(item) ? "a conversation" : "a direct message" : <b>{title}</b>}
+          <b>{words.who}</b>{item.kind === "task_assigned" && item.via ? ` via ${item.via}` : ""} {words.action} {item.kind === "message" && !item.title?.trim() ? item.why === "unsent" ? "a conversation" : "a direct message" : <b>{title}</b>}
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
           {((item.kind === "task" && !helps && look?.note !== "") || item.kind === "message") && <p>{readable(item.kind === "message" ? linked?.text ?? asRead(item).body : look?.note ?? progressRead(item.body), namesOf(s))}</p>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}

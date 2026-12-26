@@ -35,8 +35,6 @@ export interface Pages {
   change(fn: Change, undo?: Undo): Promise<boolean>;
   undo: Undo | null;
   takeBack(): void;
-  /** Reads them again. Resolves once what is kept now is shown; keeps what is shown when they cannot be read. */
-  reload(): Promise<void>;
   /** While the pages are being arranged, the app in front does not change which one is on show. */
   editing: boolean;
   setEditing(on: boolean): void;
@@ -145,13 +143,7 @@ export function usePages(ctl: RemoteCtl, store: PagesStore | undefined): Pages {
     void change(u.back).then((ok) => { if (ok && u.page) pick(u.page); });
   }, [undo, change, pick]);
 
-  const reload = useCallback(async () => {
-    if (!store) return;
-    const at = changes.current;
-    await store.load().then((d) => { if (at === changes.current) setDoc(d); setReady(true); }, () => {});
-  }, [store]);
-
   const tied = tiedPage(doc, appId);
-  return useMemo(() => ({ doc, ready, canEdit, page, tied, pick, change, undo, takeBack, reload, editing, setEditing, watch, runs }),
-    [doc, ready, canEdit, page, tied, pick, change, undo, takeBack, reload, editing, setEditing, runs]);
+  return useMemo(() => ({ doc, ready, canEdit, page, tied, pick, change, undo, takeBack, editing, setEditing, watch, runs }),
+    [doc, ready, canEdit, page, tied, pick, change, undo, takeBack, editing, setEditing, runs]);
 }

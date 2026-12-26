@@ -54,7 +54,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 
 | App | Covered | Missing for the agent (most needed first) | State |
 | --- | --- | --- | --- |
-| Notes | Write, find, tick, tags in the text, versions, Trash; write on a day of the journal and read the days back; an icon and a cover; show a note as it is, as slides, in the writing mode or read aloud | Rename or remove a tag everywhere; "Bring back" on a day; own templates. Recording a voice starts only with the person's press | open |
+| Notes | Write, find, tick, tags in the text, versions, Trash; write on a day of the journal and read the days back | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
 | Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk, who has room; list request forms and send one | "Waits on"; make or change a request form | open |
 | Schedule | List (with the person's own labels), create for one day with its reminders, list event templates and create from one, type a line, open times, put a label on an event | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; the reminders of an event that is there | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
@@ -122,6 +122,5 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Every Monday at nine, write" for the hour plan | `capital.hour.repeat.v1` | `capital.hour.plan.v1` once for each week |
 | "Spread my backlog over the week", "swap those two hours" | `capital.week.arrange.v1`, all of it or nothing, with one undo | `capital.hour.plan.v1` once for each, which leaves the items unaware of it |
 | "Plan my usual day tomorrow" | `capital.usualday.plan.v1` | an hour at a time |
-| "Read me my shopping note", "show that note as slides" | `notes.show.v1`, which puts it in front of the person | `notes.get.v1`, for the agent's own reading; `voice` for words that are no note |
 | Add an event | `schedule.event.create.v1` | `schedule.event.type.v1`, for a line typed by the person |
 | Ask a team with its request form | `teamboard.request.send.v1`, whose task the person follows | `teamboard.task.create.v1`, which skips the team's questions |

@@ -1607,25 +1607,3 @@ a.where-map:hover { color: var(--ink); }
 .del-ago { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .del-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); }
 @container del (max-width: 440px) { .del-row { grid-template-columns: auto minmax(0, 1fr); } .del-row > :last-child { grid-column: 2; justify-content: flex-start; } }
-
-/* ---------------------------------------------------------------- a line of your own for a day (DayLine.tsx) */
-.schedule-app .day-lines { flex: none; display: flex; border-bottom: 1px solid var(--hair); background: var(--ground); }
-.schedule-app .day-line-at { position: relative; flex: 1; min-width: 0; padding: var(--sp-05); border-left: 1px solid var(--hair); }
-.schedule-app .day-line { display: flex; align-items: center; justify-content: center; gap: var(--sp-1); box-sizing: border-box; width: 100%; min-width: 0; min-height: 24px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: text; }
-.schedule-app .day-line .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.schedule-app .day-line svg { flex: none; }
-.schedule-app .day-line.none { color: var(--muted); font-weight: var(--fw-regular); }
-.schedule-app .day-line:hover { background: var(--hover); }
-.schedule-app .day-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
-/* A day of its own has the room for two lines of it, from its left edge. */
-.schedule-app .day-lines.one .day-line { justify-content: flex-start; }
-.schedule-app .day-line-edit { position: relative; display: block; min-height: 24px; }
-.schedule-app .day-line-edit input { position: absolute; z-index: 5; /* style-ok: over the days beside it while it is typed in */ inset-block-start: 0; inset-inline-start: 0; box-sizing: border-box; width: max(100%, min(240px, 60vw)); min-height: 26px; padding: 0 var(--sp-2); border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--pop-shadow); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
-.schedule-app .day-line-edit.late input { inset-inline: auto 0; }
-/* In the month it stands beside the number; an empty one only shows on the day the pointer or the keyboard is at. */
-.schedule-app .month-top:has(.day-line, .day-line-edit) .month-open { flex: none; }
-.schedule-app .month-top :is(.day-line, .day-line-edit) { flex: 1; width: auto; }
-.schedule-app .month-top .day-line { justify-content: flex-start; font-size: var(--fs-meta); }
-@media (hover: hover) { .schedule-app .month-day:not(:hover, :focus-within) .day-line.none { opacity: 0; } }
-.schedule-app .agenda-day > .day-line { width: fit-content; max-width: 100%; margin-inline-start: calc(-1 * var(--sp-1)); justify-content: flex-start; }
-@container sched-app (max-width: 640px) { .schedule-app .day-lines:not(.one) .day-line.none .t, .schedule-app .month-top .day-line.none .t { display: none; } }

@@ -20,7 +20,7 @@ export const NAV_ITEMS: NavItemDef[] = [
   { id: "home", label: "Home", icon: "org", group: "org", sections: ["home"] },
   { id: "messages", label: "Messages", icon: "mail", group: "org", sections: ["messages"] },
   { id: "projects", label: "Projects", icon: "kanban", group: "org", sections: ["projects"] },
-  { id: "people", label: "People", icon: "users", group: "org", sections: ["people", "workspaces", "thanks"] },
+  { id: "people", label: "People", icon: "users", group: "org", sections: ["people", "workspaces"] },
   { id: "library", label: "Library", icon: "book", group: "org", sections: ["shared", "announcements", "knowledge", "teambots"] },
   { id: "requests", label: "Requests", icon: "flag", group: "org", sections: ["requests"] },
   // `releases` is only in SECTIONS while RELEASE_READINESS_ENABLED is on, so it drops out of this item by itself.

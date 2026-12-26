@@ -93,21 +93,6 @@ export function patched(look: NoteLook, p: LookPatch): NoteLook {
   return lookOf({ look: { icon, cover, at } });
 }
 
-/** The way back from one look to another: only what changed, and what the change left there, so that it never writes over a later one. */
-export function lookBack(was: NoteLook, now: NoteLook): { look: LookPatch; expectedLook: LookPatch } {
-  const look: LookPatch = {}, expectedLook: LookPatch = {};
-  if (was.icon !== now.icon) { look.icon = was.icon ?? ""; expectedLook.icon = now.icon ?? ""; }
-  if (was.cover !== now.cover) { look.cover = was.cover ?? ""; expectedLook.cover = now.cover ?? ""; }
-  if (was.cover !== now.cover ? was.at !== undefined : (was.at ?? 50) !== (now.at ?? 50)) look.at = was.at ?? 50;
-  if (look.at !== undefined && now.at !== undefined) expectedLook.at = now.at;
-  return { look, expectedLook };
-}
-/** Whether what `expected` names is still so. */
-export function stillLooks(look: NoteLook, expected: LookPatch): boolean {
-  return (expected.icon === undefined || (expected.icon ?? "") === (look.icon ?? "")) && (expected.cover === undefined || (expected.cover ?? "") === (look.cover ?? ""))
-    && (expected.at === undefined || (expected.at ?? 50) === (look.at ?? 50));
-}
-
 /** `note` as it is stored with `look`: a note without one carries no key at all, as every note did before. */
 export function withLook<T extends { look?: NoteLook }>(note: T, look: NoteLook): T {
   if (hasLook(look)) return { ...note, look };

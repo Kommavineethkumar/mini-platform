@@ -70,12 +70,6 @@ describe("inbox rows", () => {
     expect(flatten(rows).find((v) => v.item.note.id === "d")?.label).toContain("could not send your message to a conversation");
     expect(targetOf(items(own("l", "unsent"))[0])).toEqual({ appId: "dev.mini.portal", viewId: "main", params: { section: "messages", waiting: "1" } });
   });
-  it("says a thanks as it is: a row of its own that waits for nobody and opens Thanks", () => {
-    const n = { ...msg, id: "thx_1", why: "thanks", sender: "Ben", title: "Design", body: "Handed over to @{u}. Can you?" } as OrgNotification;
-    const [g] = group(tree, items(n), 60_000), v = flatten([g])[0];
-    expect([g.id, v.who, v.what]).toEqual(["new", "Ben", "thanked you in"]);
-    expect(targetOf(items(n)[0])).toEqual({ appId: "dev.mini.portal", viewId: "main", params: { section: "thanks", thanks: "thx_1" } });
-  });
   it("names the agent that handed something over for a teammate, and only for a hand-over", () => {
     const words = { app: () => undefined, item: () => undefined, me: () => "u", via: () => "Claude" };
     const one = (body: string) => group(tree, items({ ...task("h", 5), sender: "Ben", taskId: "t_g", title: "Fix it", body } as OrgNotification), 60_000, words)[0].items[0];

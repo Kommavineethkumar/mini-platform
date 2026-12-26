@@ -41,8 +41,6 @@ export interface PrintAsk {
   says?: string | undefined;
   /** The person's own label of an event (labels.ts): its colour takes the place of the kind's, and its name is in the key and the list. */
   label?: ((o: Occurrence) => PaperLabel | undefined) | undefined;
-  /** The person's own line for a day (dayLines.ts), by "2026-12-26". */
-  lines?: ReadonlyMap<string, string> | undefined;
   /** One page as long as the list is: for a picture, which has no pages. */
   endless?: boolean;
   measure?: Measure;
@@ -203,10 +201,6 @@ function hoursGrid(p: Pen, list: readonly Occurrence[], days: readonly number[],
       if (d === today) todayDot(p, nx, y + 10, 9, num, 11); else text(p, nx, y + 14.5, num, 12, look.ink, { weight: 700, at: "middle" });
     });
     y += 24;
-    const said = days.map((d) => ask.lines?.get(dayKey(d)) ?? "").map((s) => (s ? wrap(s, col - 8, 2, 7.6, 550, p.m) : []));
-    const most = Math.max(0, ...said.map((s) => s.length));
-    said.forEach((rows, i) => { rows.forEach((s, k) => { text(p, x0 + i * col + col / 2, y + 7 + k * 9.4, s, 7.6, look.ink, { weight: 550, at: "middle" }); }); });
-    if (most) y += most * 9.4 + 3;
   }
   const lanes = lanesOf(wholesOf(p, list, span), days), rows = lanes.reduce((n, l) => Math.max(n, l.row + 1), 0);
   if (rows > 0) {
@@ -260,7 +254,7 @@ function aboutLine(ask: PrintAsk, o: Occurrence, kind = true): string {
 
 function dayPage(ask: PrintAsk, list: Occurrence[], m: Measure): Sheet {
   const p = sheetOf(ask, false, m), day = startOfDay(ask.at), top = M + HEAD, h = p.h - M - FOOT - top, side = 158, w = p.w - 2 * M - side - 16;
-  header(p, titleOf("day", ask.at, ask.weekStart), [ask.lines?.get(dayKey(day)), list.length ? countSaid(list.length) : "Nothing planned"].filter(Boolean).join("  ·  "));
+  header(p, titleOf("day", ask.at, ask.weekStart), list.length ? countSaid(list.length) : "Nothing planned");
   hoursGrid(p, list, [day], { x: M, y: top, w, h });
   // Room to write in, beside the hours: the reason many people print a day.
   const x = p.w - M - side;
@@ -315,8 +309,6 @@ function monthPage(ask: PrintAsk, inside: Occurrence[], m: Measure): Sheet {
     days.forEach((d, i) => {
       const x = M + i * col, out = startOfMonth(d) !== month, at = places[i], num = String(new Date(d).getDate());
       if (d === today) todayDot(p, x + 11, y + 9.5, 7.4, num, 8.5); else text(p, x + 5, y + 12.5, num, 9, out ? look.faint : look.ink, { weight: 650 });
-      const own = ask.lines?.get(dayKey(d));
-      if (own) text(p, x + 21, y + 12.2, own, 7.2, out ? look.faint : look.soft, { weight: 550, max: col - 25 });
       if (!at) return;
       let hidden = [...at.taken].filter((row) => row >= at.limit).length;
       (timed[i] ?? []).forEach((o, k) => {
@@ -392,8 +384,7 @@ function listPages(ask: PrintAsk, list: Occurrence[], m: Measure): Sheet[] {
   for (const d of days) {
     const events = onDay(list, d).sort(byTime), gone = awayOn(ask.away, dayKey(d));
     // A month says only the days that hold something; a week is short enough to show the open ones as well.
-    const own = ask.lines?.get(dayKey(d));
-    if (!events.length && !gone.length && !own && ask.range !== "week") continue;
+    if (!events.length && !gone.length && ask.range !== "week") continue;
     const heading = (again: boolean): void => {
       const said = new Date(d).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
       if (ask.range !== "day") {
@@ -405,9 +396,8 @@ function listPages(ask: PrintAsk, list: Occurrence[], m: Measure): Sheet[] {
       } else if (gone.length && !again) { text(p, x, y + 9, `${gone.map((a) => (a.mine ? "You" : a.person.name)).join(", ")} away`, 9, look.soft, { max: w }); y += 18; }
     };
     // A day's heading never stands alone at the foot of a page.
-    need((events.length ? 62 : 44) + (own ? 17 : 0));
+    need(events.length ? 62 : 44);
     heading(false);
-    if (own) { text(p, x, y + 9, own, 9, look.ink, { weight: 550, max: w }); y += 17; }
     if (!events.length) { if (ask.range === "week") { text(p, x, y + 9, "Nothing planned", 9, look.faint); y += 24; } else y += 6; continue; }
     for (const o of events) {
       const v = o.value, t = tintOf(p, o), room = w - time - 12;

@@ -155,19 +155,17 @@ function ButtonRow({ b, via, on, onTick }: { b: ButtonView; via: Via; on: boolea
   );
 }
 
-/** What it does to things, in words. */
-export const Marks = ({ effects }: { effects: readonly Effect[] }) => {
+const Marks = ({ effects }: { effects: readonly Effect[] }) => {
   const list = effects.filter((e): e is Exclude<Effect, "none"> => e !== "none");
   return list.length ? <span class="ps-marks">{list.map((e) => <Pill key={e} kind={KIND[e]} icon={isRisky(e) ? "warn" : undefined}>{EFFECT_WORDS[e]}</Pill>)}</span> : null;
 };
 
-/** `own`: a step of one of the person's own buttons, not of a file. */
-export function StepRow({ s, via, marks = false, own = false }: { s: StepView; via: Via; marks?: boolean; own?: boolean }) {
+function StepRow({ s, via, marks = false }: { s: StepView; via: Via; marks?: boolean }) {
   return (
     <div class="ps-step" data-missing={s.missing ? "" : undefined}>
       <p class="ps-step-title"><AppGlyph app={s.app ?? null} size={14} via={via} /><span>{s.title}</span><span class="muted">{s.appName}</span></p>
       {marks && <Marks effects={s.effects.filter((e) => e !== "changes")} />}
-      {s.missing && <p class="ps-why">{s.missing}{own ? "" : " The name is only what the file calls it."}</p>}
+      {s.missing && <p class="ps-why">{s.missing} The name is only what the file calls it.</p>}
       {s.values.length > 0 && <dl class="ps-values">{s.values.map((x) => <div key={x.title}><dt>{x.title}</dt><dd><Value text={x.value} of={x.title} /></dd></div>)}</dl>}
       {s.asks.length > 0 && <p class="ps-note">Asks you for {listed(s.asks)} each time.</p>}
       {s.confirm && <p class="ps-note">Asks you first, each time.</p>}

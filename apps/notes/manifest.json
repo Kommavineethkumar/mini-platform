@@ -1843,71 +1843,6 @@
       }
     },
     {
-      "id": "notes.show.v1",
-      "title": "Show a note, as slides, for writing or read aloud",
-      "description": "Puts one note in front of the person: as it is, as slides, in the writing mode with only the text, or read aloud to them. Use this when they ask to open, present, go on writing or hear a note. It changes nothing in the note. To read a note yourself, use notes.get.v1.",
-      "input": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Which note (an id from notes.search.v1 or notes.list.v1)"
-          },
-          "title": {
-            "type": "string",
-            "maxLength": 200,
-            "description": "Its title, when you have no id"
-          },
-          "as": {
-            "type": "string",
-            "enum": [
-              "page",
-              "slides",
-              "writing",
-              "aloud"
-            ],
-            "description": "page: the note as it is, unless you say. slides: one part at a time, for others to look at. writing: only the text, to go on writing. aloud: a voice reads it, with the words marked"
-          }
-        }
-      },
-      "output": {
-        "type": "object",
-        "properties": {
-          "shown": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string",
-            "description": "The note's title"
-          },
-          "as": {
-            "type": "string",
-            "enum": [
-              "page",
-              "slides",
-              "writing",
-              "aloud"
-            ]
-          }
-        },
-        "required": [
-          "shown",
-          "id",
-          "title",
-          "as"
-        ]
-      },
-      "sideEffect": "local",
-      "handler": "worker",
-      "preview": {
-        "kind": "text",
-        "template": "Shows the note {title} {id} as: {as}. Nothing in it changes"
-      }
-    },
-    {
       "id": "notes.copy.v1",
       "title": "Copy a note",
       "description": "Makes a new note with the text of another, for a list that is used again. addToTitle puts words after its title, and a date there takes the place of an earlier one. todos says what becomes of its checkboxes: asTheyAre, unticked, or openOnly to leave the ticked ones out. The note copied from does not change.",
@@ -2209,21 +2144,6 @@
                 "description": "For a picture: which part shows, 0 the top to 100 the foot",
                 "minimum": 0,
                 "maximum": 100
-              }
-            }
-          },
-          "expectedLook": {
-            "type": "object",
-            "description": "Leave the note alone if its icon or cover is not this any more (for an undo)",
-            "properties": {
-              "icon": {
-                "type": "string"
-              },
-              "cover": {
-                "type": "string"
-              },
-              "at": {
-                "type": "number"
               }
             }
           },

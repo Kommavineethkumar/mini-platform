@@ -118,19 +118,6 @@ it("carries a piece onto the board, and lets it go where it was let go", async (
   // The view starts at (-40, -40), and the piece's middle is under the pointer.
   expect([s.kind, s.x + s.w / 2, s.y + s.h / 2]).toEqual(["star", 560, 360]);
   expect(panel()?.querySelector(".lib-ghost")).toBeNull();
-  // The next press counts, also one with the keyboard, which has no pointer to begin it.
-  await tick(); await press("Add Heart");
-  expect(all().map((x) => x.kind)).toEqual(["star", "heart"]);
-});
-it("puts a piece where it can be seen when the library lies over the foot of a narrow board", async () => {
-  await mount();
-  const stage = must(host.querySelector<HTMLElement>(".stage")), rect = (top: number, bottom: number) => ({ left: 0, top, right: 1000, bottom, width: 1000, height: bottom - top, x: 0, y: top }) as DOMRect;
-  stage.getBoundingClientRect = () => rect(0, 700);
-  await openIt();
-  must(panel()).getBoundingClientRect = () => rect(400, 700);
-  await press("Add Star");
-  const s = must(all()[0]);
-  expect(s.y + s.h / 2 + 40).toBe(200);
 });
 it("changes the selected shape, and the picture of a sticker by a double press, each as one undo step", async () => {
   await board();

@@ -2,7 +2,7 @@
 // tells, and the words that are sent. `inboxAnswer.ts` does the reading and the sending; the Portal checks every rule again.
 import { canWrite, itemsWords, mentionToken, outsideHosts, splitItems, type Names } from "@mini/sdk/conversations";
 import { askedOf as howAsked, asksHow, giveBackBody, handoverOf, handoverState, helpOffer, isHandoverNote, looksGoodBody, outcomeNote, progressNote, readComment, readyNote, remindNote, requestNote, saidLooksGood, stuckBody, takeBody, trackBody, wantsBack, type HandoverComment, type ProgressKind, type WaitsFor } from "@mini/briefs/handover";
-import { addressParts, isOwnNotice, isThanks, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
+import { addressParts, isOwnNotice, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { parseItemLink, withoutItemLinks, type ItemLink } from "@mini/types/itemLink";
 import { QUESTION_SUBJECT, parseQuestion, type Question } from "@mini/types/itemQuestion";
@@ -116,7 +116,6 @@ export const NO_ANSWERS: Answers = { reply: false, take: false, back: false };
 export function answersFor(n: OrgNotification, me: string | undefined): Answers {
   if (!me) return NO_ANSWERS;
   // A reminder of a saved message is answered as that message; one of their own that did not go has nobody to answer.
-  if (isThanks(n)) return NO_ANSWERS;
   if (n.kind === "message" && isOwnNotice(n)) return { ...NO_ANSWERS, reply: n.why === "saved" };
   if (n.kind === "message" || n.kind === "task") {
     const asked = askedOf(n, me)?.asks, came = outcomeOf(n, me)?.came, take = asked === "return" || asked === "change" || asked === "answer" || handedOver(n, me) !== null;

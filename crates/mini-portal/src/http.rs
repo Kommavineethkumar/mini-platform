@@ -1064,7 +1064,6 @@ pub fn router(state: PortalState) -> Router {
         .merge(time_away::routes())
         .merge(workspace_access::routes())
         .merge(profiles::routes())
-        .merge(thanks::routes())
         .merge(project_access_request::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
@@ -3964,7 +3963,6 @@ mod announcements;
 mod knowledge;
 mod message_later;
 mod message_polls;
-mod thanks;
 mod p32_document_review;
 mod p34_check_digests;
 mod webhook_inbox;

@@ -3,7 +3,7 @@
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
 import { searchTerms, unquoted } from "./accents";
-import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type UndoHint, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoLook, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoLook, undoRestore, undoText, undoTrash } from "./core";
 import { withWholeText } from "@mini/sdk/wholeText";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
@@ -40,10 +40,9 @@ import { teamMeetingId } from "./meeting/team";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote, notYetIn } from "./append";
 import { NOTE_GONE, ONLY_READ, addedLines, linesHint, takeOut, undoAppend } from "./appendUndo";
-import { lookBack, lookOf, lookPatch, patched, sameLook, stillLooks, withLook, type LookPatch } from "./look/model";
+import { lookOf, lookPatch, patched, sameLook, withLook, type LookPatch } from "./look/model";
 import { markOf } from "./mark";
 import { copiedText, copyAsk } from "./copyNote";
-import { noteCalled, showParams, wayOf } from "./show/model";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
 import { addBeside, findBeside, undoBeside, type BesideStore } from "./beside/serve";
@@ -504,11 +503,6 @@ async function relooked(ctx: WorkerCtx, from: Note, look: LookPatch, expectedWor
   throw changedSince();
 }
 
-/** What takes back another icon or cover (`lookBack`), while the note still has the one the change gave it. */
-function undoCover(before: Note, after: Note): UndoHint {
-  return { action: "notes.update.v1", input: { id: after.id, ...lookBack(lookOf(before), lookOf(after)) }, title: `Put the look of “${titleOf(after.text)}” back` };
-}
-
 /** Entries `sidebarEntries` keeps. */
 const SIDEBAR_LIMIT = 50;
 
@@ -909,16 +903,6 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     const made = await worker["notes.create.v1"]({ text: copiedText(cur.text, ask), kind: kindOf(cur), look: lookOf(cur), ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
     return { id: made.id, note: made.note, ...(made.undo ? { undo: made.undo } : {}) };
   },
-  async "notes.show.v1"(input, ctx) {
-    const way = wayOf(input?.as), title = typeof input?.title === "string" ? input.title.trim() : "";
-    const id = input?.id === undefined && title ? noteCalled(title, (await worker["notes.search.v1"]({ query: title, limit: 100 }, ctx)).notes).id : requireId(input?.id);
-    const cur = await kv.get(ctx, id);
-    if (!cur) throw noNote(id);
-    if (isTrashed(cur)) throw inTrash("That note is in Trash. Restore it first, then show it.");
-    if ((way === "slides" || way === "aloud") && !cur.text.trim()) throw Object.assign(new Error("That note has no words yet."), { code: "invalid_input" });
-    await ctx.cap("shell.views", "open", { viewId: "main", params: showParams(id, way, Date.now()) });
-    return { shown: true, id, title: titleOf(cur.text), as: way };
-  },
   /** The notes nobody has changed for a while, the longest first (unchanged.ts). The whole library, a window at a time; read only. */
   async "notes.unchanged.v1"(input, ctx) {
     const now = Date.now(), ask = unchangedAsk(input, now);
@@ -937,8 +921,6 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (isTrashed(cur)) throw inTrash(IN_TRASH);
     // A guarded write (Stain's swap in a note, its undo): leave the note alone if anyone changed it after it was read.
     if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw changedSince();
-    const asWas = lookPatch(input.expectedLook);
-    if (asWas && !stillLooks(lookOf(cur), asWas)) throw changedSince();
     let next: Note = { ...cur };
     if (input.text !== undefined) next.text = requireText(input.text);
     if (input.pinned !== undefined) next.pinned = input.pinned === true;
@@ -951,7 +933,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     // So is another icon or cover.
     const relook = look !== undefined && !sameLook(lookOf(cur), patched(lookOf(cur), look));
     if (relook) next = withLook(next, patched(lookOf(cur), look));
-    if (relook && !remark && next.text === cur.text && next.pinned === cur.pinned && !rekind) { const now = await relooked(ctx, cur, look, input.expectedWorkspace); return { note: view(now), undo: undoCover(cur, now) }; }
+    if (relook && !remark && next.text === cur.text && next.pinned === cur.pinned && !rekind) return { note: view(await relooked(ctx, cur, look, input.expectedWorkspace)) };
     if ((remark || relook) && next.text === cur.text && next.pinned === cur.pinned && !rekind) {
       await kv.set(ctx, next, input.expectedWorkspace);
       return { note: view(next) };

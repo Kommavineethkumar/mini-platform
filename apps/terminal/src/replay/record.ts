@@ -7,9 +7,6 @@ export const TIME_MAX = 30 * 60_000;
 export const SIZE_MAX = 4_000_000;
 /** Pieces that come this close together are one moment: nobody sees the difference, and there is a bound to how many there are. */
 const TOGETHER_MS = 16;
-/** What the shell says about a command that starts: its words, and that it runs now. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
-const STARTS = /\x1b\](?:133;C|7771;cmd)[^\x07\x1b]*(?:\x07|\x1b\\)/g;
 
 export type Why = "stopped" | "ended" | "closed" | "time" | "size";
 export interface Raw { cols: number; rows: number; startedAt: number; ms: number; events: Event[]; why: Why }
@@ -21,7 +18,6 @@ export class Recorder {
   private pieceAt = 0;
   private size = 0;
   private start = 0;
-  private again = false;
   why: Why | null = null;
   readonly startedAt: number;
 
@@ -38,13 +34,10 @@ export class Recorder {
   first(screen: string): void { if (screen) { this.events.unshift([0, "o", screen]); this.size += screen.length; } }
   output(bytes: Uint8Array): void {
     if (this.why || this.check()) return;
-    const text = this.decoder.decode(bytes, { stream: true });
-    // Its commands ran before: they are not started a second time in the player's list.
-    this.write(this.again ? text.replace(STARTS, "") : text);
-    this.again = false;
+    this.write(this.decoder.decode(bytes, { stream: true }));
   }
-  /** The screen starts over: what comes next is everything the host kept, sent again in one piece. */
-  wipe(): void { if (!this.why) { this.write("\x1bc"); this.again = true; } }
+  /** The screen starts over: the host sent everything again. */
+  wipe(): void { if (!this.why) this.write("\x1bc"); }
   private write(text: string): void {
     if (!text) return;
     if (this.size + text.length > SIZE_MAX) { this.stop("size"); this.full("size"); return; }

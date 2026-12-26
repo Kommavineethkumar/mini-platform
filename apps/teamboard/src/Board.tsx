@@ -48,9 +48,6 @@ import { LaneBoard } from "./LaneBoard";
 import { DisplayMenu } from "./DisplayMenu";
 import { historyKey } from "./boardHistory";
 import { useBoardHistory } from "./useBoardHistory";
-import { currentOf, estimatesOf, leftOf, stateOf, tasksIn, totalWords } from "./periods";
-import { usePeriods } from "./usePeriods";
-import { PeriodPick } from "./PeriodParts";
 import { FieldRows, NotesStart, StepsBar } from "./CardParts";
 import { PLAIN_LOOK, isPlainLook, type CardLook, type CardPart } from "./cardLook";
 import { cardColor, colorChoices, colorKey, type CardColor } from "./cardColor";
@@ -192,7 +189,6 @@ const PlanToday = lazyPanel(() => import("./PlanToday").then((m) => m.PlanToday)
 const CalendarView = lazyPanel(() => import("./CalendarView").then((m) => m.CalendarView));
 const WeekBoard = lazyPanel(() => import("./WeekBoard").then((m) => m.WeekBoard)); // Labs
 const InsightsView = lazyPanel(() => import("./InsightsView").then((m) => m.InsightsView));
-const PeriodsPanel = lazyPanel(() => import("./PeriodsPanel").then((m) => m.PeriodsPanel));
 const AddWork = lazyPanel(() => import("./AddWork").then((m) => m.AddWork));
 const CopyDialog = lazyPanel(() => import("./CopyDialog").then((m) => m.CopyDialog));
 const RequestForms = lazyPanel(() => import("./RequestForms").then((m) => m.RequestForms));
@@ -1148,19 +1144,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   );
   // The person's own project in Mini's sidebar (Labs: Projects). It narrows what shows here, and is left out of what is shared.
   const mineHere = useInProject(tasks), projectOnly = mineHere.only;
-  // Work periods and what tasks are estimated at (periods.ts)
-  const planning = usePeriods({ on: !!data, ctx, personal, canWrite: can.write }), { plan } = planning;
-  const [periodsOpen, setPeriodsOpen] = useState(false), [periodPicked, setPeriodPicked] = useState(false);
-  const periodNow = currentOf(plan, today), periodOnly = periodPicked && periodNow ? periodNow : null, estimates = useMemo(() => estimatesOf(plan, shownDefs), [plan, shownDefs]);
-  const holds = useCallback((list: readonly Task[]) => totalWords(list, estimates), [estimates]);
-  const toPeriod = async (t: Task, to: string) => {
-    const from = plan.of.get(t.id), into = plan.periods.find((x) => x.id === to), why = await planning.assign([t.id], to);
-    if (why) mini.ui.toastError(why); else say(into ? `Put in ${into.name}` : `Taken out of ${from?.name ?? "the period"}`);
-  };
-  const searched = useMemo(() => {
-    const mine = projectOnly ? matched.filter((t) => inProject(projectOnly, t.id)) : matched;
-    return periodOnly ? mine.filter((t) => plan.of.get(t.id)?.id === periodOnly.id) : mine;
-  }, [matched, projectOnly, periodOnly?.id, plan]);
+  const searched = useMemo(() => (projectOnly ? matched.filter((t) => inProject(projectOnly, t.id)) : matched), [matched, projectOnly]);
   const counts = useMemo(() => quickCounts(searched, today, doneColumn), [searched, today, doneColumn]);
   // Of the whole board, so that a chip does not come and go while a search is typed.
   const onBoard = useMemo(() => quickCounts(tasks, today, doneColumn), [tasks, today, doneColumn]);
@@ -1224,7 +1208,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     () => new Map(milestones.map((m) => [m.id, milestoneProgress(m, tasks, doneColumn)])),
     [milestones, tasks, doneColumn],
   );
-  const filteringBy = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!quietOnly || !!sinceOnly || !!follows.only || !!asked.only || !!effMs || !!projectOnly || !!periodOnly;
+  const filteringBy = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!quietOnly || !!sinceOnly || !!follows.only || !!asked.only || !!effMs || !!projectOnly;
   const filtering = filteringBy || !!due.only;
   // What was finished a while ago waits behind one row of the Done column. Never while something is looked for, or grouped.
   const [olderOpen, setOlderOpen] = useState(false);
@@ -1239,9 +1223,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const lanes = useMemo<Lane[] | null>(() => (rowBy ? lanesOf(rowBy, columns.flatMap((c) => groups[c.id] ?? []), rowFacts) : null), [rowBy, columns, groups, rowFacts]);
   const foldedLanes = useMemo(() => new Set(rowBy ? (lanes ?? []).filter((l) => folded.includes(foldKey(rowBy.id, l.key))).map((l) => l.key) : []), [rowBy, lanes, folded]);
   // filters that are on (the search is not counted: it has its own box); the Filters row opens itself while any is on
-  const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (quietOnly ? 1 : 0) + (sinceOnly ? 1 : 0) + (follows.only ? 1 : 0) + (asked.only ? 1 : 0) + (effMs ? 1 : 0) + (projectOnly ? 1 : 0) + (periodOnly ? 1 : 0);
+  const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (quietOnly ? 1 : 0) + (sinceOnly ? 1 : 0) + (follows.only ? 1 : 0) + (asked.only ? 1 : 0) + (effMs ? 1 : 0) + (projectOnly ? 1 : 0);
   /** Clears the search and every filter (rows and the look of the cards stay: they hide nothing). */
-  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); asked.clear(); due.clear(); mineHere.clear(); setPeriodPicked(false); setMsFilter(""); views.leave(); };
+  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); asked.clear(); due.clear(); mineHere.clear(); setMsFilter(""); views.leave(); };
   // A view may name what nobody uses on this board just now: that is still something to make rows or colours by.
   const colorFacts = useMemo(() => ({ today, doneColumn, people, milestones }), [today, doneColumn, people, milestones]);
   const viewRows = useMemo(() => [{ id: BY_PERSON, name: "Person" }, { id: BY_LABEL, name: "Label" }, { id: BY_MILESTONE, name: "Milestone" }, { id: BY_DUE, name: "Due date" }, ...rowsBy.filter((r) => r.def)], [rowsBy]);
@@ -1250,7 +1234,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     wanted: !!data && (filtersOpen || activeCount > 0 || !!groupId || !isPlainLook(look)), ctx, personal, canWrite: can.write,
     now: { who: filter, kind, quick, words: query, field: ffDef && fieldFilter?.value ? { id: ffDef.id, value: fieldFilter.value } : null, milestone: milestoneError ? msFilter : effMs, group: rowsBy.some((r) => r.id === groupId) ? groupId : "", as: VIEW_ORDER.includes(view) ? view : "board", look, ...(view === "table" ? { table: tableShowing(sort, tableSetup) } : {}), ...(view === "calendar" && calendar?.mode ? { calendar: calendar.mode } : {}) },
     facts: { filterDefs, groupDefs: viewRows, milestones, milestonesRead: !milestoneError, tasks, people },
-    own: [follows.only && "Following", asked.only && "Requests", quietOnly && "Gone quiet", sinceOnly && "Since you last looked", projectOnly && `In ${projectOnly.name}`, periodOnly && `In ${periodOnly.name}`].flatMap((x) => x || []),
+    own: [follows.only && "Following", asked.only && "Requests", quietOnly && "Gone quiet", sinceOnly && "Since you last looked", projectOnly && `In ${projectOnly.name}`].flatMap((x) => x || []),
     table: tableShowing(sort, tableSetup),
     show: (s) => {
       showAllTasks();
@@ -1268,7 +1252,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const cardMenu = useCardMenu(page, can.write);
   useListMotion(page, VIEW_ROW, { selector: ":scope > .tb-view", layout: filtersShown ? "filters" : "" });
   // What the filters let through. When it changes the tasks are other tasks, so the board settles instead of shuffling.
-  const shownBy = JSON.stringify([filter, kind, ffDef && fieldFilter?.value ? [ffDef.id, fieldFilter.value] : null, effectiveQuery.trim(), quick, quietOnly, !!sinceOnly, !!follows.only, !!asked.only, effMs, projectOnly?.name ?? "", periodOnly?.id ?? "", rowBy?.id ?? ""]);
+  const shownBy = JSON.stringify([filter, kind, ffDef && fieldFilter?.value ? [ffDef.id, fieldFilter.value] : null, effectiveQuery.trim(), quick, quietOnly, !!sinceOnly, !!follows.only, !!asked.only, effMs, projectOnly?.name ?? "", rowBy?.id ?? ""]);
   /** The card that just came or moved: its column draws as far down as it, however long the column is. */
   const bring = useRef<string | null>(null);
   const landCard = useBoardMotion(colsRef, lanes ? lanes.flatMap((l) => foldedLanes.has(l.key) ? [] : columns.map((c) => ({ id: `${c.id}/${l.key}`, cards: l.tasks.filter((t) => t.column === c.id).map((t) => t.id) }))) : view === "board" ? columns.map((c) => ({ id: c.id, cards: (groups[c.id] ?? []).map((t) => t.id) })) : NO_COLUMNS, shownBy);
@@ -1860,7 +1844,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     void sync(true);
     say(`${work.title} added to ${t.title}`);
     if (shown) setArrival(null);
-    const covered = settingsOpen || stepsOpen || periodsOpen || shareOpen || helpOpen || !!msManager || !!held || !!completion || !!recoveredTaskDraft;
+    const covered = settingsOpen || stepsOpen || shareOpen || helpOpen || !!msManager || !!held || !!completion || !!recoveredTaskDraft;
     if (!shown || covered || (sheetHeld() && openIdNow.current !== t.id)) { mini.ui.toast(`Added to “${t.title}”`); return; }
     setFreshWork(keyOf(t.id, work));
     setOpenId(t.id);
@@ -2446,7 +2430,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, canPlan: false, selecting: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: takesBack(undo) || !!several.result?.undo, canSelect: several.on && !noPicks, canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || !!arrivals.now || stepsOpen || periodsOpen || settingsOpen || bringOpen || helpOpen || shareOpen || !!moreMenu || !!cardMenu.at || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: takesBack(undo) || !!several.result?.undo, canSelect: several.on && !noPicks, canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || !!arrivals.now || stepsOpen || settingsOpen || bringOpen || helpOpen || shareOpen || !!moreMenu || !!cardMenu.at || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
@@ -2629,7 +2613,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const closeMore = () => setMoreMenu(null);
   const forApp = makeApp && moreMenu && data ? boardSeed(data) : null;
   // A menu this long keeps what brings tasks in and out under one name.
-  const moreRows = [data, data, data && planning.known, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, tasks.length > 0, data, data && !personal, data && !personal, data && !personal && can.restore, canConfigure, !personal].filter(Boolean).length + 2;
+  const moreRows = [data, data, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, tasks.length > 0, data, data && !personal, data && !personal, data && !personal && can.restore, canConfigure, !personal].filter(Boolean).length + 2;
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
   const arrived = arrivals.now;
@@ -2687,7 +2671,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           </span>
           <Button size="sm" icon="filter" expanded={filtersShown} onClick={() => setFiltersOpen((o) => !o)}>{activeCount > 0 ? `Filters · ${activeCount}` : "Filters"}</Button>
           {/* Beside the count it clears, so it never drops onto a line of its own under the filters. */}
-          {(activeCount > 0 || views.on) && <Button size="sm" kind="ghost" class="tb-clear" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); asked.clear(); due.clear(); mineHere.clear(); setPeriodPicked(false); setMsFilter(""); if (views.on) showOwn(currentViewPrefs.current); views.leave(); }}>Clear filters</Button>}
+          {(activeCount > 0 || views.on) && <Button size="sm" kind="ghost" class="tb-clear" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); asked.clear(); due.clear(); mineHere.clear(); setMsFilter(""); if (views.on) showOwn(currentViewPrefs.current); views.leave(); }}>Clear filters</Button>}
           <span class="grow" />
           {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
           {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
@@ -2722,7 +2706,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
             <QuietChip quiet={quiet} tasks={searched} pending={searchPending} />
             <SinceChip since={since} tasks={searched} pending={searchPending} />
             <InProjectChip state={mineHere} tasks={matched} pending={searchPending} />
-            {periodNow && <Chip pressed={!!periodOnly} title={`Tasks in ${periodNow.name}, the work period ${stateOf(periodNow, today) === "over" ? "that is over" : "of now"}`} count={plan.of.size ? tasksIn(plan, periodNow, tasks).length || undefined : undefined} onClick={() => setPeriodPicked((v) => !v)}>{periodNow.name}</Chip>}
           </ChipGroup>
           <QuietChoice quiet={quiet} />
           {filterDefs.length > 0 && (
@@ -2761,7 +2744,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {labs.walk && data && tasks.length > 0 && <MenuItem icon="play" onClick={() => { closeMore(); labs.show("walk"); }}>Walk the board</MenuItem>}
           {labs.room && data && !personal && <MenuItem icon="users" onClick={() => { closeMore(); labs.show("room"); }}>Who has room</MenuItem>}
           {data && <MenuItem icon="flag" onClick={() => { closeMore(); setMsManager({ focus: null }); }}>Milestones</MenuItem>}
-          {data && planning.known && <MenuItem icon="clock" onClick={() => { closeMore(); setPeriodsOpen(true); }}>Work periods</MenuItem>}
           {data && !personal && <MenuItem icon="hand" onClick={() => { closeMore(); setFormsOpen({ start: null }); }}>Request forms</MenuItem>}
           {data && <MenuItem icon="wand" onClick={() => { closeMore(); setStepsOpen(true); }}>Automatic steps</MenuItem>}
           {data && !personal && <MenuItem icon="zap" onClick={() => { closeMore(); openTeamRules(); }}>Team rules</MenuItem>}
@@ -2857,12 +2839,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
             folded={foldedLanes} onFold={(l) => { if (addLane === l.key && adding !== null && keepsDraft()) return; keepFolded(toggleFold(folded, foldKey(rowBy.id, l.key))); }}
             onFoldAll={(fold) => { if (adding !== null && keepsDraft()) return; const own = `${rowBy.id}/`, rest = folded.filter((k) => !k.startsWith(own)); keepFolded(fold ? [...rest, ...lanes.map((l) => foldKey(rowBy.id, l.key))] : rest); }}
             empties={empties} onEmpties={() => chooseEmpties(!empties)}
-            head={(c) => <ColumnHead column={c} sum={holds(shown.filter((t) => t.column === c.id))} total={(totalByColumn[c.id] ?? []).length} shown={(groups[c.id] ?? []).length} filtered={filtering} roomOffered={room.offered(c.id)} room={room.of(c.id)} roomOpen={roomColumn?.id === c.id} onRoom={(opener) => setRoomAt((r) => (r ? null : { column: c.id, opener }))}
+            head={(c) => <ColumnHead column={c} total={(totalByColumn[c.id] ?? []).length} shown={(groups[c.id] ?? []).length} filtered={filtering} roomOffered={room.offered(c.id)} room={room.of(c.id)} roomOpen={roomColumn?.id === c.id} onRoom={(opener) => setRoomAt((r) => (r ? null : { column: c.id, opener }))}
               onTalk={canTalk && c.id !== doneColumn && groups[c.id]?.length ? () => void talkInSession(c.name, groups[c.id] ?? [], say) : undefined} />}
             card={(t, completed) => <Card key={t.id} task={t} completed={completed} alsoOn={surface.alsoOn(t.id)} linked={linkedCount(t.id)} from={cameFrom(t.id)} quietDays={quiet.days.get(t.id)} since={sinceOnly?.get(t.id)} several={several} cardDefs={lookDefs} people={people} today={today}
               milestone={t.milestoneId ? msTitles.get(t.milestoneId) ?? null : null} personal={personal} selected={openId === t.id} dragging={drag?.id === t.id} canWrite={can.write} onOpen={(x) => setOpenId(x.id)} onMenu={cardMenu.openAt} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onKey={onKeyMove} />}
             held={drag?.id ?? null} onDropEnd={endDrag} onDrop={(id, lane, column, before, at) => { landCard(id, { x: at.x - grip.current.x, y: at.y - grip.current.y }); void putInLane(id, lane, column, before); }}
-            sum={holds} canWrite={can.write} mayAdd={(c) => c !== reviewWorkflow?.doneColumn} adding={addingTo !== null ? { column: addingTo, lane: addLane } : null} onAdd={(c, l) => startAdding(c, l)}
+            canWrite={can.write} mayAdd={(c) => c !== reviewWorkflow?.doneColumn} adding={addingTo !== null ? { column: addingTo, lane: addLane } : null} onAdd={(c, l) => startAdding(c, l)}
             form={(c, l) => <QuickAdd already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={l ? `${c.name}, ${l.label}` : c.name} defs={requiredDefs.filter((d) => !l || d.id !== rowBy.id)} people={people} agents={allAgents} meId={meId} onSubmit={(t, v, d, said) => quickAdd(c.id, t, v, d, said)} onLines={(ls, v) => quickAddLines(c.id, ls, v)} onClose={() => { setAdding(null); setAddLane(null); }} />} />
           </div>
         </CoverBy.Provider></LookNow.Provider></RenameBy.Provider></OpenBy.Provider>
@@ -2871,7 +2853,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <div ref={colsRef} class="tb-cols" data-size={look.size} role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue} onDragOver={overBoard} onDragEnter={overBoard} onDrop={(e) => { const at = dragRef.current ? columnAt(e.clientX, e.clientY) : null; if (at) dropOn(e, at.id); }}>
           <OpenBy.Provider value={openBy}><RenameBy.Provider value={renaming}><LookNow.Provider value={lookNow}><CoverBy.Provider value={covers.by}>
           {columns.map((c) => (
-            <ColumnView key={c.id} sum={holds(shown.filter((t) => t.column === c.id))} already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={c} completed={c.id === doneColumn} bring={openId ?? bring.current} older={c.id === doneColumn ? older : 0} olderOpen={olderOpen} onOlder={() => setOlderOpen((o) => !o)} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} linkedCount={linkedCount} cameFrom={cameFrom} quietDays={quiet.days} since={sinceOnly} several={several}
+            <ColumnView key={c.id} already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={c} completed={c.id === doneColumn} bring={openId ?? bring.current} older={c.id === doneColumn ? older : 0} olderOpen={olderOpen} onOlder={() => setOlderOpen((o) => !o)} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} linkedCount={linkedCount} cameFrom={cameFrom} quietDays={quiet.days} since={sinceOnly} several={several}
               onTalk={canTalk && c.id !== doneColumn && groups[c.id]?.length ? () => void talkInSession(c.name, groups[c.id] ?? [], say) : undefined}
               roomOffered={room.offered(c.id)} room={room.of(c.id)} roomOpen={roomColumn?.id === c.id} onRoom={(opener) => setRoomAt((r) => (r ? null : { column: c.id, opener }))}
               cardDefs={lookDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
@@ -2884,8 +2866,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {view === "insights" && (
         <InsightsView tasks={shown} total={tasks.length} filtered={filtering} columns={columns} doneColumn={doneColumn} rows={rowFacts} choices={rowsBy} today={today} history={history} store={prefs} storeKey={insightsKey(ctx)}
-          title={place || "My board"} covered={!!openId} onOpen={(t) => setOpenId(t.id)} noMatches={noMatches}
-          period={periodNow ? { now: periodNow, left: leftOf(periodNow, tasksIn(plan, periodNow, tasks), estimates, { history: history ?? null, doneColumn, today, now: Date.now() }) } : null} onPeriod={() => setPeriodsOpen(true)} />
+          title={place || "My board"} covered={!!openId} onOpen={(t) => setOpenId(t.id)} noMatches={noMatches} />
       )}
       {view === "week" && <OpenBy.Provider value={openBy}>
         <WeekBoard tasks={shown} all={tasks} columns={columns} doneColumn={doneColumn} today={today} meId={meId} personal={personal} canWrite={can.write} view={shownBy} store={prefs} lengths={lengths}
@@ -2957,7 +2938,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onOpen={(id) => { labs.show(null); setOpenId(id); }} onClose={closeLab} />
       )}
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} reads={reads} cover={covers.band(open)} following={onlyHere(open.id) ? null : <><FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />{covers.button(open)}<PeriodPick plan={plan} task={open} today={today} mayWrite={planning.mayWrite} onPick={(to) => void toPeriod(open, to)} onManage={() => setPeriodsOpen(true)} /></>} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} typed={typedHere} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
+        <TaskSheet presenceRoom={presenceRoom} reads={reads} cover={covers.band(open)} following={onlyHere(open.id) ? null : <><FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />{covers.button(open)}</>} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} typed={typedHere} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
@@ -3009,8 +2990,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !personal && goneOpen && <DeletedTasks api={api} meId={meId} there={(id) => tasks.some((t) => t.id === id)} onBack={(t) => { since.own(undefined, t); if (undo?.id === t.id) setUndo(null); tookOn(t); void load(true); }} onForgotten={forms.forget} onClose={closeGone} />}
       {data && personal && projectOpen && <ProjectSetup today={today} samples={tasks.filter(untouchedSample).length} onAdd={setUpProject} onClose={() => setProjectOpen(false)} />}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
-      {periodsOpen && data && <PeriodsPanel store={planning} tasks={tasks} columns={columns} doneColumn={doneColumn} defs={shownDefs} history={history ?? null} today={today} personal={personal}
-        onSettings={canConfigure ? () => { setPeriodsOpen(false); setSettingsOpen(true); } : undefined} onOpenTask={(t) => { setPeriodsOpen(false); setOpenId(t.id); }} onClose={() => setPeriodsOpen(false)} />}
       {stepsOpen && data && <AutoStepsPanel auto={auto} facts={factsOf(data, today, doneColumn)} me={me ?? NOBODY_YET} reviewColumn={reviewColumnOf(data.board, doneColumn)}
         onOpenTask={(id) => { setStepsOpen(false); setOpenId(id); }} onClose={() => setStepsOpen(false)} />}
       {msManager && data && (
@@ -3212,14 +3191,13 @@ interface LookOf { look: CardLook; off: (part: CardPart) => boolean; color: (t: 
 const LookNow = createContext<LookOf>({ look: PLAIN_LOOK, off: () => false, color: () => null, rows: false });
 
 /** The name of a column and how many tasks it has: at the top of a column, and over all the rows. */
-function ColumnHead(p: { column: Column; /** "21 points": what its tasks are estimated at. */ sum: string; total: number; shown: number; filtered: boolean; roomOffered: boolean; room: number | null; roomOpen: boolean; onRoom: (opener: HTMLElement) => void; onTalk?: (() => void) | undefined }) {
+function ColumnHead(p: { column: Column; total: number; shown: number; filtered: boolean; roomOffered: boolean; room: number | null; roomOpen: boolean; onRoom: (opener: HTMLElement) => void; onTalk?: (() => void) | undefined }) {
   return (
     <div class="col-head">
       <span class="col-dot" aria-hidden="true" />
       <h2 class="name" title={p.column.name}>{p.column.name}</h2>
       {p.roomOffered ? <RoomCount name={p.column.name} count={p.total} shown={p.filtered ? p.shown : p.total} room={p.room} open={p.roomOpen} onOpen={p.onRoom} />
         : (p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.shown ? `${p.shown} of ${p.total}` : <RollingNumber value={p.total} />}</span>}
-      {p.sum && <span class="col-sum num">{p.sum}</span>}
       {p.onTalk && <ColumnMenu name={p.column.name} onTalk={p.onTalk} />}
     </div>
   );
@@ -3227,7 +3205,7 @@ function ColumnHead(p: { column: Column; /** "21 points": what its tasks are est
 
 function ColumnView(p: {
   /** What is shown, as a string that changes with the search and the filters. */ view: string;
-  column: Column; sum: string; completed: boolean; /** A card that has to be drawn, wherever it is in the column. */ bring: string | null; /** Done cards from a while ago (doneFold.ts), and whether they show. */ older: number; olderOpen: boolean; onOlder: () => void; already: Already | undefined; line: LineOf | undefined; draftProbe: { current: ReadQuickAddDraft | undefined }; left: Map<string, QuickAddLeft>; tasks: Task[]; total: number; filtered: boolean; /** No task on the whole board matches: said once above the columns, not in each. */ nothingMatches: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
+  column: Column; completed: boolean; /** A card that has to be drawn, wherever it is in the column. */ bring: string | null; /** Done cards from a while ago (doneFold.ts), and whether they show. */ older: number; olderOpen: boolean; onOlder: () => void; already: Already | undefined; line: LineOf | undefined; draftProbe: { current: ReadQuickAddDraft | undefined }; left: Map<string, QuickAddLeft>; tasks: Task[]; total: number; filtered: boolean; /** No task on the whole board matches: said once above the columns, not in each. */ nothingMatches: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
   cardDefs: FieldDef[]; people: Person[]; requiredDefs: FieldDef[]; agents: string[]; meId: string; msTitles: Map<string, string>; personal: boolean;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn: (taskId: string) => string;
@@ -3288,7 +3266,7 @@ function ColumnView(p: {
   const over = overBy(p.total, p.room);
   return (
     <section class={`col${p.completed ? " completed" : ""}${p.dropIndex !== null ? " over" : ""}`} role="listitem" data-col={p.column.id} data-room-over={over ? "" : undefined} aria-label={`${p.column.name}, ${p.total} ${p.total === 1 ? "task" : "tasks"}${over ? `, ${over} over` : ""}`} onDragEnter={p.onDragOver} onDragOver={p.onDragOver} onDrop={p.onDrop}>
-      <ColumnHead column={p.column} sum={p.sum} total={p.total} shown={p.tasks.length} filtered={p.filtered} roomOffered={p.roomOffered} room={p.room} roomOpen={p.roomOpen} onRoom={p.onRoom} onTalk={p.onTalk} />
+      <ColumnHead column={p.column} total={p.total} shown={p.tasks.length} filtered={p.filtered} roomOffered={p.roomOffered} room={p.room} roomOpen={p.roomOpen} onRoom={p.onRoom} onTalk={p.onTalk} />
       <div class="col-body" ref={body} onScroll={cue} onFocusCapture={drawn.onFocus}>
         {p.older > 0 && <button type="button" class="col-older" data-flip-key={`older:${p.column.id}`} aria-expanded={p.olderOpen} onClick={p.onOlder}>
           <Icon name={p.olderOpen ? "down" : "right"} size={12} /> {olderLabel(p.older, p.olderOpen)}

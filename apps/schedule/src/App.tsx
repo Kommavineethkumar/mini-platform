@@ -16,8 +16,6 @@ import { withWayBack } from "./openTogether";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
 import { EventMenu, useEventMenu } from "./EventMenu";
-import { DayLine } from "./DayLine";
-import { useDayLines } from "./dayLines";
 import { QuickLook } from "./QuickLook";
 import { LabelField, LabelLine, LabelTag, LabelsDialog, known as labelKnown } from "./LabelViews";
 import { SHOW_ALL, labelSaid, onlySaid, paint, passes, putSaid, relabel, stillThere, type Label, type Only } from "./labels";
@@ -981,8 +979,6 @@ export function App() {
   const oneDay = view === "day" || view === "river";
   // How this person likes the week and the month drawn (viewOptions.ts).
   const looks = useViewOptions();
-  const dayLines = useDayLines(room !== null && (looks.lines || printing));
-  const lineOf = (day: number, x: { tabIndex?: number; late?: boolean } = {}) => looks.lines && <DayLine key={day} day={day} words={dayLines.lines.get(dayKey(day)) ?? ""} {...x} onKeep={(words) => { dayLines.keep(dayKey(day), words).catch((e) => setNotice(explain(e))); }} />;
   const weeks = useMemo(() => (view === "month" ? monthShown(monthWeeks(anchor, weekStart), anchor, startOfDay(now), looks) : []), [anchor, view, weekStart, looks.weekend, startOfDay(now)]);
   // The days of a year stay the same list while another of them is picked, so what is counted over them is counted once.
   const yearFrom = view === "year" ? startOfYear(anchor) : null, wholeYear = useMemo(() => (yearFrom === null ? null : yearDays(yearFrom)), [yearFrom]);
@@ -3731,7 +3727,6 @@ export function App() {
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day" data-day={dayKey(g.day)}>
               <h2 data-flip-key={`day/${g.day}`}>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
-              {dayLines.lines.has(dayKey(g.day)) && lineOf(g.day)}
               {g.day === todayStart && todayFree > 0 && <p class="agenda-free" data-flip-key="free">{shortLength(todayFree)} free until {clock(workDay(todayStart, hours ?? undefined).to, hour12)}</p>}
               {(g.says || g.kept.length > 0) && <div class="agenda-says" data-flip-key={`says/${g.day}`}>{daySays(g.day, { words: true })}<KeptDay on={g.kept} day={g.day} hour12={hour12} onOpen={openKeptTimes} /></div>}
               {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
@@ -3840,7 +3835,7 @@ export function App() {
             onOpenItem={openItem}
             onOpenDay={openDay}
             onCreate={canCreate ? (day) => openNew(newDraft(now, undefined, defaultVisibility, day)) : undefined}
-            beside={(day, tabIndex) => <>{lineOf(day, { tabIndex })}{daySays(day, { tabIndex })}</>}
+            beside={(day, tabIndex) => daySays(day, { tabIndex })}
           />
         </>
       ) : (
@@ -3868,7 +3863,6 @@ export function App() {
             toNow={toNow}
             days={days}
             hourPx={HOUR_OF[looks.hour]}
-            dayLine={looks.lines ? (day, late) => lineOf(day, { late }) : undefined}
             entries={restOpen ? shown.filter((o) => !rest.was.has(o.id)) : shown}
             /* The block Focus is on is drawn as it would go on; its running time beside that would be the same thing twice. */
             overlays={restOpen ? overlays.filter((i) => i.id !== "focus:running") : overlays}
@@ -4003,7 +3997,7 @@ export function App() {
       )}
       <CalendarImport open={moving === "import"} files={brought} onClose={() => { setMoving(null); setBrought(null); }} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack} show={(day) => { portfolio.close(); setAnchor(startOfDay(day)); }}
         held={(isPrivate) => (isPrivate ? ps : rs).entries.length} explain={explain} say={(text, wrong) => { setNotice(wrong ? text : null); setInfo(wrong ? null : text); }} />
-      {printing && <PrintDialog lines={dayLines.lines} labels={labels.kept} view={view === "river" ? "day" : view} at={showsToday ? now : anchor} stored={stored} shared={scope.kind !== "personal"} away={teamAway.all}
+      {printing && <PrintDialog labels={labels.kept} view={view === "river" ? "day" : view} at={showsToday ? now : anchor} stored={stored} shared={scope.kind !== "personal"} away={teamAway.all}
         keep={printKeep} filtered={q ? `Only events that match “${query.trim()}”` : only ? "Only this project’s events" : undefined} place={scope.label.project ?? scope.label.workspace} now={now} hour12={hour12} weekStart={weekStart} onClose={() => setPrinting(false)} />}
       {picked.items.length > 0 && <PickBar items={picked.items} canCopy={canCreate} onAct={actPicked} onClear={picked.clear} />}
       {pickAct && picked.items.length > 0 && <PickDialog key={pickAct} act={pickAct} items={picked.items} now={now} hour12={hour12}

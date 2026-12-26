@@ -7,7 +7,6 @@ import "./stage.css";
 import { mini, plainText, type PortalError } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { messagesParam } from "./messagesParam";
-import { thanksParam } from "./thanks";
 import { pageParam } from "./orgPages";
 import { spotParams } from "./widgets";
 import { placeOf } from "./place";
@@ -44,7 +43,7 @@ export function App({ initialSection, initialParams }: { initialSection?: string
   const place = useMemo(() => launcherPlace(initialParams) ?? placeOf(initialParams), [initialParams]);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParams(initialParams)} initialMessages={thanksParam(initialParams) ?? messagesParam(initialParams)} answer={answer} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={place?.section ?? initialSection} initialEntry={entryParam(initialParams)} initialPage={pageParam(initialParams)} initialSpot={place?.params ?? spotParams(initialParams)} initialMessages={messagesParam(initialParams)} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -123,9 +122,6 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     const place = launcherPlace(at) ?? placeOf(at);
     if (place) { setPendingParams({ ...place.params, at: String(Date.now()) }); setPending(place.section); return; }
     if (at?.section === "approvals" || at?.section === "requests") { setPendingParams(spotParams(at) ?? {}); setPending(at.section); return; }
-    // What somebody was thanked for, from the shell's inbox.
-    const thanks = thanksParam(at);
-    if (thanks) { setPendingParams({ ...thanks, at: String(Date.now()) }); setPending("thanks"); return; }
     const messages = messagesParam(args?.params ?? args);
     if (messages) { setPendingParams(messages); setPending("messages"); return; }
     const entry = entryParam(args?.params ?? args);
@@ -315,7 +311,6 @@ const SECTION_VIEWS: Record<SectionId, () => Promise<ComponentType>> = {
   rollouts: () => import("./sections/Rollouts").then((m) => m.Rollouts),
   people: () => import("./sections/People").then((m) => m.People),
   workspaces: () => import("./sections/WorkspacesHome").then((m) => m.WorkspacesHome),
-  thanks: () => import("./sections/Thanks").then((m) => m.Thanks),
   teambots: () => import("./sections/TeamBots").then((m) => m.TeamBots),
   controlroom: () => import("./sections/ControlRoom").then((m) => m.ControlRoom),
   requests: () => import("./sections/MyRequests").then((m) => m.MyRequests),

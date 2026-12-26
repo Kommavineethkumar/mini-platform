@@ -47,6 +47,8 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Review open tasks and suggest priorities", apps: app("teamboard") },
   { id: "review-week", title: "Look back on my week", sub: "What you finished, what is still open, and words for your review.", icon: "chart", group: "day",
     prompt: "Help me look back on my week in Capital: what I finished, what is still open and what to change", apps: app("capital") },
+  { id: "journal-line", title: "Write in my journal", sub: "A line about today, kept with your other days in Notes.", icon: "edit", group: "day",
+    prompt: "Write in my journal: ", apps: app("notes") },
   { id: "weekly-chore", title: "Put my week in one note every Friday", sub: "It runs by itself each week, until you stop it.", icon: "sync", group: "day",
     prompt: "Every Friday, put my week in one note", apps: app("recipes", "notes") },
 
@@ -56,8 +58,6 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Plan dinners from my cookbook for the evenings I am free this week, and put what they need on the shopping list", apps: app("cookbook") },
   { id: "next-birthday", title: "Be ready for the next birthday", sub: "Whose it is, and an idea for a gift.", icon: "users", topic: "birthdays", group: "home",
     prompt: "Whose birthday is next? Suggest a gift from what I know about them", apps: app("keepintouch") },
-  { id: "journal-line", title: "Write in my journal", sub: "A line about today, kept with your other days in Notes.", icon: "edit", group: "home",
-    prompt: "Write in my journal: ", apps: app("notes") },
 
   { id: "sort-receipt", title: "Sort a receipt", sub: "Add a photo or a PDF. You check one card before anything is saved.", icon: "image", topic: "receipts", group: "money",
     prompt: "Sort this receipt into the right apps.", apps: app("spending", "bills", "belongings"), any: true, file: true },
@@ -74,8 +74,6 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Summarise the page I'm viewing in Browser", apps: app("browser") },
   { id: "page-data", title: "Keep an eye on numbers from a website", sub: "Rates, prices or a list, ready to ask about later with the page closed.", icon: "globe", group: "learn",
     prompt: "Save the table on the page I'm viewing in Browser, so you can read it again later", apps: app("browser") },
-  { id: "show-note", title: "Hear or show a note", sub: "Read aloud to you, or as slides for others.", icon: "note", group: "learn",
-    prompt: "Read me my note about ", apps: app("notes") },
   { id: "make-cards", title: "Make flashcards from a note", sub: "Short questions to learn from. You check them first.", icon: "copy", topic: "flashcards", group: "learn",
     prompt: "Make flashcards from my note about ", apps: app("flashcards", "notes") },
 

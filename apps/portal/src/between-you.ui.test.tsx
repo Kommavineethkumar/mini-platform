@@ -48,8 +48,8 @@ it("shows five rows above Teams, who gave each, and opens one on its board", asy
   expect(list()).toHaveLength(6);
   await press(/^b\. Launch\. They gave you this\. Open on the board$/);
   expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ workspace: "ws_1", project: "p1", task: "b" }) }));
-  // One read of the tasks, one of what teammates say of themselves, one of their profile, one of who is away and one of what they were thanked for, and nothing on the board opens once the sheet was closed.
-  expect(fx.request.mock.calls.map((c) => String(c[2]).split("?")[0]).sort()).toEqual(["/orgs/org_1/collab/workspace/ws_1/core/status", "/orgs/org_1/profiles/ben", "/orgs/org_1/tasks", "/orgs/org_1/thanks", "/orgs/org_1/time-away"]);
+  // One read of the tasks, one of what teammates say of themselves, one of their profile and one of who is away, and nothing on the board opens once the sheet was closed.
+  expect(fx.request.mock.calls.map((c) => String(c[2]).split("?")[0]).sort()).toEqual(["/orgs/org_1/collab/workspace/ws_1/core/status", "/orgs/org_1/profiles/ben", "/orgs/org_1/tasks", "/orgs/org_1/time-away"]);
   const row = button(/^b\. /);
   await act(async () => { button("Close")?.click(); row?.click(); });
   expect(fx.openView).toHaveBeenCalledTimes(1);
@@ -83,13 +83,13 @@ it("keeps the rows it had when a later read fails", async () => {
   expect(list()).toHaveLength(1);
 });
 
-it("is not on your own sheet, nor for a guest, and reads no tasks there", async () => {
+it("is not on your own sheet, nor for a guest, and reads nothing there", async () => {
   await show({ ...ben, userId: "me" });
   fx.role = "guest";
   await show();
   expect(headings()).not.toContain("Between you two");
-  // Their own sheet reads their own time away, profile and thanks, and nothing else.
-  expect(fx.request.mock.calls.map((c) => String(c[2]).split("?")[0]).sort()).toEqual(["/orgs/org_1/profiles/me", "/orgs/org_1/thanks", "/orgs/org_1/time-away"]);
+  // Their own sheet reads their own time away and profile, and nothing else.
+  expect(fx.request.mock.calls.map((c) => c[2])).toEqual(["/orgs/org_1/time-away", "/orgs/org_1/profiles/me"]);
 });
 
 it("follows a change to tasks without touching a title being written, and opening a task keeps it", async () => {

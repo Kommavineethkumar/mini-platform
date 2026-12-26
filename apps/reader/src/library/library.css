@@ -15,7 +15,7 @@
 .lib-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-4); }
 .empty-state .lib-name { display: flex; flex: 1 1 auto; align-items: baseline; gap: var(--sp-2); min-width: 0; margin: 0; font-family: var(--font-display); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); color: var(--ink); }
 .lib-sub { font-family: var(--font); font-size: var(--fs-sm); font-weight: var(--fw-regular, 400); letter-spacing: 0; color: var(--muted); white-space: nowrap; }
-.lib-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-inline-start: auto; }
+.lib-acts { display: flex; align-items: center; gap: var(--sp-15); margin-inline-start: auto; }
 .lib-wait { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--sp-6) var(--sp-5); }
 .lib-wait .cover::before { content: ""; position: absolute; inset: 0; border-radius: var(--r-sm); background: var(--fill2); }
 
@@ -68,7 +68,7 @@
 /* ---- the tabs, the order, the look ---- */
 .lib-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-4); }
 .lib-tools > :first-child { min-width: 0; max-width: 100%; }
-.lib-tools-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-inline-start: auto; }
+.lib-tools-end { display: flex; align-items: center; gap: var(--sp-15); margin-inline-start: auto; }
 .lib-count { margin-inline-start: var(--sp-05); color: var(--muted); font-weight: 400; }
 
 /* ---- the books ---- */

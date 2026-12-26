@@ -9,8 +9,6 @@ import { copyText } from "@mini/kit/src/copyText";
 import { saveCsv } from "@mini/bring/save";
 import { dayStamp, fileTitle } from "@mini/bring/text";
 import { LaneSign } from "./LaneBoard";
-import { PeriodCard } from "./PeriodParts";
-import type { Left, Period } from "./periods";
 import { assigneeKind, assigneeName, type Column, type Task } from "./core";
 import type { BoardHistory } from "./boardHistory";
 import type { KvStore } from "./personal";
@@ -27,7 +25,6 @@ export interface InsightsProps {
   store: Pick<KvStore, "get" | "set">; storeKey: string; /** The project or the workspace. */ title: string;
   /** Something is open above this: the list of tasks waits behind it. */ covered: boolean;
   onOpen: (t: Task) => void; noMatches: ComponentChildren;
-  /** The work period the board is in, whatever the filters show. */ period: { now: Period; left: Left } | null; onPeriod: () => void;
 }
 
 interface Chosen { range?: RangeId; by?: string; from?: TookFrom }
@@ -316,7 +313,6 @@ export function InsightsView(p: InsightsProps) {
           <Figure name="Open now" value={i.open} sub={`Of ${tasksWord(p.tasks.length)}`} onClick={i.open ? () => setBehind({ title: "Open now", groups: [{ tasks: i.aged.map((a) => a.task) }] }) : undefined} />
           <Figure name="Past the due date" value={i.late.length} tone={i.late.length ? "late" : undefined} sub={i.late.length ? "Still open" : "Nothing is late"} onClick={i.late.length ? () => setBehind({ title: "Past the due date", groups: [{ tasks: i.late }], note: (t) => (t.due ? `Due ${shortDay(t.due)}` : "") }) : undefined} />
         </ul>
-        {p.period && <PeriodCard period={p.period.now} left={p.period.left} today={p.today} onOpen={p.onPeriod} />}
         <div class="ins-grid">
           <FlowChart i={i} show={setBehind} />
           <TookChart i={i} from={i.tookFrom} onFrom={(from) => choose({ from })} show={setBehind} />

@@ -37,7 +37,7 @@ describe("manifest", () => {
     expect(manifest.views[0]).toMatchObject({ id: "main", keepAlive: true, default: "dock", slots: ["dock", "pane", "full-page", "sidebar-panel", "window"] });
     expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["actions.invoke", "activity.read", "notify", "shell.views", "storage.kv"]);
     const fx = Object.fromEntries(manifest.actions.map((a) => [a.id, [a.handler, a.sideEffect]]));
-    expect(fx).toEqual({ "remote.focus.v1": ["ui", "local"], "remote.launcher.buttons.v1": ["worker", "none"], "remote.launcher.search.v1": ["worker", "none"], "remote.pages.list.v1": ["worker", "none"], "remote.pin.v1": ["worker", "local"], "remote.status.v1": ["worker", "none"], "remote.widget.status.v1": ["worker", "none"] });
+    expect(fx).toEqual({ "remote.focus.v1": ["ui", "local"], "remote.pages.list.v1": ["worker", "none"], "remote.pin.v1": ["worker", "local"], "remote.status.v1": ["worker", "none"], "remote.widget.status.v1": ["worker", "none"] });
     expect(manifest.topbar.actions[0]).toMatchObject({ id: "follow", icon: "cursor", action: "remote.focus.v1", input: { followActive: true } });
     expect(manifest.surfaces[0]).toMatchObject({ type: "status", action: "remote.status.v1", placement: ["topbar", "sidebar-footer"], defaultOn: false, refreshSec: 10, needs: ["storage.kv"] });
     expect(checkWidgetData(manifest.widgets[0].preview)).toBeNull();
