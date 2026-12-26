@@ -23,7 +23,7 @@ const folds = () => [...document.querySelectorAll(".known-fold > .mini-disc-head
 const menu = async () => { await press("More", dialog()); const items = buttons().filter((b) => b.getAttribute("role") === "menuitem"); return items; };
 const item = (items: Element[], name: string) => items.find((i) => i.textContent?.startsWith(name)) as HTMLElement | undefined;
 const names = (items: Element[]) => items.map((i) => need(i.querySelector(".t"), "its name").firstChild?.textContent);
-const moreOptions = () => need(document.querySelector<HTMLButtonElement>(".event-form > .mini-disc:last-of-type > .mini-disc-head, .event-form .mini-disc-head"), "More options");
+const moreOptions = () => need([...document.querySelectorAll<HTMLButtonElement>(".event-form .mini-disc-head")].at(-1), "More options");
 let notes: () => Promise<unknown>;
 
 beforeEach(() => {

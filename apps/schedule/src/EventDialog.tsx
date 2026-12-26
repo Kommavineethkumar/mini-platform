@@ -22,6 +22,7 @@ import type { EndEarly } from "./endEarly";
 import { useEndEarly } from "./EndEarlyNote";
 import { OriginLine } from "./OriginLine";
 import type { AppHere, Origin } from "./origin";
+import { RemindLine, type RemindView } from "./RemindLine";
 import { useParts } from "./partsMotion";
 import { TitleTime } from "./TitleTime";
 import { PeopleHere } from "./teammates";
@@ -144,12 +145,22 @@ export interface EventDialogProps {
   sent?: boolean;
   /** What it was made from can go beside a meeting that is there already ("Have things ready", Labs): asks which, with the form as it is. */
   onReadyThere?: ((draft: Draft) => void) | undefined;
+  /** When this person is told of the event (RemindLine.tsx): theirs alone, so it is kept beside the event and never with it. Null while what was chosen is being read. */
+  remind?: RemindProps | null | undefined;
   /** "Send to…": the event as the form shows it, to an app the person picks. */
   onSend?: ((value: ScheduleEvent, /** Its weekdays when it is on several (onDays.ts). */ on: string) => void) | undefined;
   /** "Add to a task…": a link to the event, by its name in the form. */
   onToTask?: ((value: ScheduleEvent) => void) | undefined;
   /** "Add to project…" (Labs): Mini asks which project of the sidebar, in its own picker. */
   onToProject?: (() => void) | undefined;
+}
+/** `of`: what is chosen now for every time of it, or for the date that was opened. */
+export interface RemindProps extends RemindView {
+  of: (which: Which) => string | undefined;
+  /** What the form holds, just before it is written with the event; null when the write is over. */
+  take: (chosen: { remind: string | undefined } | null) => void;
+  /** Only the reminders changed, so the event is left as it is. */
+  only: (remind: string | undefined, which: Which) => Promise<void>;
 }
 /** What an event leads to. */
 export interface Doing {
@@ -199,7 +210,7 @@ const sameDraft = (a: Draft, b: Draft): boolean => [...new Set([...Object.keys(a
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, remind }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -285,6 +296,14 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   }, [asking]);
   const lastDate = useRef(stored.date);
   const changed = !sameDraft(typed, openingDraft.current);
+  /** The reminders that were kept, once they were read: until the person touches them the form follows what is kept. */
+  const keptRemind = mode === "edit" && remind ? remind.of(which) ?? "" : null;
+  useEffect(() => {
+    if (keptRemind === null) return;
+    const kept = keptRemind || undefined, was = openingDraft.current.remind;
+    openingDraft.current = { ...openingDraft.current, remind: kept };
+    if (currentDraft.current.remind === was && was !== kept) { currentDraft.current = { ...currentDraft.current, remind: kept }; setDraft(currentDraft.current); }
+  }, [keptRemind]);
   const patch = (p: Partial<Draft>) => {
     if (writing.current || currentDiscard.current) return;
     // The last of several whole days goes along with the first, also over a date that is only half typed.
@@ -454,6 +473,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
       }
     } finally {
       writing.current = false;
+      remind?.take(null);
       if (active.current) setBusy(null);
     }
   };
@@ -462,8 +482,14 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
     setTried(true);
     const exact = meant(currentDraft.current);
     const event = eventFor(exact);
+    // Only this person's reminders changed: nothing is written that others would see.
+    if (remind && mode === "edit" && !later && exact.remind !== openingDraft.current.remind && sameDraft({ ...typed, ...currentDraft.current, remind: undefined }, { ...openingDraft.current, remind: undefined })) {
+      void submit("save", () => remind.only(exact.remind, which));
+      return;
+    }
     if (event && (exact.lastDay !== undefined || !clockProblem(exact, event)) && !eventProblem(event)) {
       const on = weekdaysOf(exact), several = on.length > 1 ? [on] as const : [];
+      if (mode === "new" || exact.remind !== openingDraft.current.remind) remind?.take({ remind: exact.remind });
       void submit("save", () => (oneDate && onSaveOne ? onSaveOne(event) : later && onSaveLater ? onSaveLater(event, ...several) : onSave(event, exact.visibility, ...several)));
     }
     else if (hasExtras(exact, notesUp)) setMoreOpen(true);
@@ -729,6 +755,8 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
               {draft.visibility === "me" && (onlyMeNote ?? <p class="when-said">Stays on this device. It is not shared and not synced to anyone.</p>)}
             </div>
           )}
+          {remind && !later && <RemindLine {...remind} value={draft.remind} whole={allDay} start={value?.start ?? null} repeats={repeats} now={Date.now()} disabled={confirming || !!discard || busy !== null}
+            onChange={(next) => { patch({ remind: next }); if (readOnly) { openingDraft.current = { ...openingDraft.current, remind: next }; void remind.only(next, "all"); } }} />}
           <Disclosure title="More options" sub={moreOpen ? undefined : extrasSaid(draft, { notesInSight: notesUp, oneDate })} open={moreOpen} onToggle={setMoreOpen}>
             <div ref={repeatRoom} style={{ display: "contents" }}>
             {!oneDate && <div class="repeat-row">

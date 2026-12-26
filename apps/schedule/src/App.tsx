@@ -73,6 +73,9 @@ import { findSaid } from "./saidFound";
 import { SaidFound } from "./SaidLines";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
 import { homeDates } from "@mini/types/region";
+import { FIRST_USUAL, dateKey, ownFromText, ownOf, ownText, ownFor, timesSaid, usualOf as usualTimes } from "./ownRemind";
+import { keepOwn, keepUsual, useMinds } from "./ownRemindStore";
+import { UsualDialog } from "./RemindLine";
 import { REMIND_ASK, useRemindOffer } from "./remindOffer";
 import { StartLine, readsEnglish } from "./StartLine";
 import { begunId, begunNow, isBegun } from "./begun";
@@ -320,19 +323,20 @@ function SearchSaid({ query, count, elsewhere }: { query: string; count: number;
 }
 
 /** `talk`: how many points are still to be talked about there (talk.ts); said only while the event is ahead or going on. */
-function Marks({ occ, who, talk, leads, now, clash }: { occ: Occurrence; who: Turnout | undefined; talk: number; /** This person leads it (turns.ts). */ leads: boolean; now: number; /** What it clashes with in another workspace. */ clash?: string | undefined }) {
+function Marks({ occ, who, talk, leads, now, clash, bell }: { /** It has reminders of its own, in words (ownRemind.ts). */ bell?: string | null; occ: Occurrence; who: Turnout | undefined; talk: number; /** This person leads it (turns.ts). */ leads: boolean; now: number; /** What it clashes with in another workspace. */ clash?: string | undefined }) {
   const repeat = repeatSaid(occ.value);
   const asks = !!who?.asks && occ.value.end > now;
   const cant = who?.mine?.answer === "no";
   const coming = who && who.coming !== null && hasOthers(who) ? who.coming : null;
   const points = occ.value.end > now ? talk : 0;
   const leading = leads && occ.value.end > now;
-  if (!repeat && !leading && !occ.private && !occ.value.live && !asks && !cant && coming === null && points === 0 && !clash) return null;
+  if (!repeat && !leading && !occ.private && !occ.value.live && !asks && !cant && coming === null && points === 0 && !clash && !bell) return null;
   return (
     <span class="marks-text">
       {leading && <span class="mark">{YOU_LEAD}</span>}
       {repeat && <span class="mark"><Icon name="sync" size={12} />{repeat}</span>}
       {occ.private && <span class="mark"><Icon name="lock" size={12} />Only me</span>}
+      {bell && <span class="mark"><Icon name="bell" size={12} /><span><span class="sr-only">Reminds you </span>{bell.replace("Reminds you ", "")}</span></span>}
       {occ.value.live && <span class="mark"><Icon name="play" size={12} />Live in Mini</span>}
       {asks && who && <span class="mark ask"><Icon name="mail" size={12} />{askWords(who)}</span>}
       {cant && <span class="mark">{CANT}</span>}
@@ -727,6 +731,30 @@ export function App() {
     } catch { /* not hosted yet */ }
   }, [remind, selfId, scopeKey, !!room]);
   const remindOffer = useRemindOffer(remind, { done: (text) => toast(text), failed: setNotice });
+
+  // Reminders of an event's own (ownRemind.ts): beside the schedule on this device, for this person alone.
+  const minds = useMinds(scopeKey ?? null);
+  const [usualOpen, setUsualOpen] = useState(false);
+  /** What the open form holds for the event it is about to write; null when no form is writing. */
+  const mindAsked = useRef<{ remind: string | undefined } | null>(null);
+  /** Kept for events that were just written: what the form held, else what the event they come from (`of`, on a day) had. */
+  const keepMind = (ids: readonly string[], of?: { id: string; day?: string }) => {
+    const asked = mindAsked.current, was = of && minds ? ownOf(minds, of.id, of.day) : undefined;
+    if (!asked && !was) return;
+    const own = asked ? ownFromText(asked.remind) : was, chosen = ids.filter((id) => own || minds?.own.has(id));
+    if (chosen.length) keepOwn(chosen.map((id) => [id, own] as const)).catch((e) => setNotice(explain(e)));
+  };
+  const setUsual = async (usual: Parameters<typeof keepUsual>[0]) => { await keepUsual(usual); };
+  /** The small bell: only for times of its own, and only while they would come. */
+  const bellOf = (o: Occurrence): string | null => {
+    if (!remind || !minds?.own.size) return null;
+    const whole = isWholeDays(o.value), own = ownFor(ownOf(minds, o.eventId, o.repeating ? o.day : undefined), whole);
+    return own?.times.length ? `Reminds you ${timesSaid(own.times, whole, hour12)}` : null;
+  };
+  const usualTimed = minds ? usualTimes(minds).timed : [LEAD_MIN];
+  const usualWords = usualTimed.length === 1 && usualTimed[0] ? timesSaid(usualTimed, false, hour12) : null;
+  /** What the switch in More turns on, in words: nothing is said of all events where only chosen ones remind. */
+  const remindsOf = usualTimed.length > 0 || (minds && usualTimes(minds).whole.length > 0) ? "of my events" : "of events I choose";
 
   // Who the person is on a shared schedule, kept on this device for the worker (openTime.ts), which is not told: the open times it
   // offers go by the events they are on.
@@ -1872,6 +1900,7 @@ export function App() {
     const done = await splitDate(o.room, { id: o.id, seq: o.seq, series: o.series, day: dayKey(o.at), value: keptIn(o.room, o.value), newId, ...(o.rest ? { rest: o.rest } : {}) });
     if (done.queued) throw new Error("The change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
     if (o.room.scope.kind !== "personal") keepOrigin(newId, o.from);
+    keepMind([newId], { id: o.id, ...(o.rest ? {} : { day: there.day }) });
     // A date of a series in the project is an event of its own from here on: it stays in sight with the rest.
     if (project.has({ eventId: o.id, private: o.private })) project.made({ id: newId, private: o.private, title: o.value.title });
     const said = (o.rest ? laterChangedSaid : oneChangedSaid)(o.at, Date.now());
@@ -1940,6 +1969,7 @@ export function App() {
     const saved = await target.update(request.id, value, { ifSeq: 0 });
     project.made({ id: request.id, private: target !== room, title: value.title });
     if (target.scope.kind !== "personal") keepOrigin(request.id, made.from);
+    keepMind([request.id]);
     if (saved?.pending) throw new Error(awaitingSync);
     daysAway.added(request.id, value);
     remindOffer.made(value);
@@ -1984,7 +2014,7 @@ export function App() {
     // Out of a shared schedule, or into one: neither carries what the time was set aside for.
     const value = !toPrivate ? keptIn(room, edited) : s.private ? edited : withoutAbout(edited);
     // Where it was made from is on the event only while nobody else sees it; else this device keeps it.
-    const remember = () => keepOrigin(s.id, !toPrivate && room.scope.kind !== "personal" ? edited.from : undefined);
+    const remember = () => { keepOrigin(s.id, !toPrivate && room.scope.kind !== "personal" ? edited.from : undefined); keepMind([s.id]); };
     if (toPrivate === s.private) {
       const currentEdit = () => !!check && check.id === s.id && timingWatch.current?.edit === check &&
         timingWatch.current.room === source && roomFor(false) === source && timingScope() === check.scope &&
@@ -2070,6 +2100,7 @@ export function App() {
     const written = await writeDays(target, target !== room, rows.filter((_, i) => !there[i]).map((r) => ({ id: r.id, before: null, after: r.value, ifSeq: 0 })));
     project.made({ id: request.id, private: target !== room, title: value.title });
     if (target.scope.kind !== "personal") keepOrigins(rows.map((r) => [r.id, request.draft.from]));
+    keepMind(rows.map((r) => r.id));
     daysAway.added(request.id, value);
     remindOffer.made(value);
     if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, target !== room, false, "").event);
@@ -2092,6 +2123,7 @@ export function App() {
       if (changes.some((c) => !c.before || !c.after)) wantsOnline(source, "You can change the days it is on");
       const written = await writeDays(source, s.private, changes);
       if (!s.private && room.scope.kind !== "personal") keepOrigins(changes.map((c) => [c.id, c.after ? edited.from : undefined]));
+      keepMind([...new Set([...days.map((d) => d.id), ...changes.filter((c) => c.after).map((c) => c.id)])], { id: first.id });
       if (edited.start !== first.value.start || edited.end !== first.value.end) daysAway.added(first.id, edited);
       offerDays(source, s.private, written, savedSaid(first.value, value, Date.now(), hour12), `Saved “${value.title}”.`);
       return;
@@ -2105,6 +2137,7 @@ export function App() {
     await writeDays(target, toPrivate, rows.map((r) => ({ id: r.id, before: null, after: r.value, ifSeq: 0 })));
     if (roomFor(toPrivate) !== target || roomFor(s.private) !== source) throw new Error("The destination copy could not be confirmed. The original event was kept.");
     keepOrigins(rows.map((r) => [r.id, !toPrivate && room.scope.kind !== "personal" ? edited.from : undefined]));
+    keepMind(rows.map((r) => r.id), { id: first.id });
     const { written, error } = await write(source, deleteAll(days));
     if (error !== undefined) throw new Error(`The event was copied, but the old one could not be removed: ${explain(error)}`);
     for (const d of days) {
@@ -2130,6 +2163,7 @@ export function App() {
     }
     const written = await writeDays(source, s.private, changes);
     if (source.scope.kind !== "personal") keepOrigins(changes.filter((c) => !c.before).map((c) => [c.id, edited.from]));
+    keepMind(changes.filter((c) => !c.before).map((c) => c.id), { id: s.id });
     if (project.has({ eventId: s.id, private: s.private })) project.made({ id: newId, private: s.private, title: value.title });
     const said = laterChangedSaid(at.start, Date.now());
     offerDays(source, s.private, written, said, `${said}.`);
@@ -2421,7 +2455,8 @@ export function App() {
   creator.current = async (input) => {
     if ((planWhere === "private" ? ps.status : rs.status) === "loading") return null;
     return createAsked(input, {
-      me, now: Date.now(), remindersOn: remind, newId: () => crypto.randomUUID(), inScope: ownsOverlayRoom, roomFor,
+      me, now: Date.now(), remindersOn: remind, newId: () => crypto.randomUUID(), inScope: ownsOverlayRoom,
+      keepRemind: (ids, own) => { keepOwn(ids.map((id) => [id, own] as const)).catch((e) => setNotice(explain(e))); }, roomFor,
       plan: { hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: scope.kind, roomReadOnly: rs.readOnly },
     });
   };
@@ -2636,7 +2671,7 @@ export function App() {
     setNotice(null); setInfo(null); setMoving(null);
     const going = fromToday ? stored.filter((s) => !isPast(s.value, todayStart)) : stored;
     const name = `schedule-${dayKey(Date.now())}.ics`;
-    const text = toIcs(going.map((s) => ({ id: s.id, value: s.value })), { now: Date.now() });
+    const text = toIcs(going.map((s) => { const own = minds?.own.get(s.id); return { id: s.id, value: s.value, ...(own ? { remind: own } : {}) }; }), { now: Date.now() });
     if (!downloadText(name, text, ICS_MIME)) { setNotice("Schedule could not save a file here."); return; }
     const mine = scope.kind !== "personal" && going.some((s) => s.private);
     setInfo(`Exported ${eventsSaid(going.length)} to ${name}.${mine ? " The file includes your Only me events." : ""}`);
@@ -2696,7 +2731,30 @@ export function App() {
     const on = !remind;
     try { await mini.updateSettings({ [REMINDER_KEY]: on }); } catch (e) { toast(`Could not change the reminder: ${explain(e)}`, true); return; }
     setRemind(on);
-    toast(on ? `Mini reminds you ${LEAD_MIN} minutes before your events, while it is open.` : "Reminders are off.");
+    toast(on ? `Mini reminds you ${usualWords ? `${usualWords} your events` : remindsOf.replace("my", "your").replace("I", "you")}, while it is open.` : "Reminders are off.");
+  };
+  /** From the form of one event: for every event as in More, or only for those with times of their own, so that the others stay quiet. */
+  const turnOnReminders = async (every: boolean) => {
+    if (!every) await keepUsual({ timed: [], whole: [] });
+    // "For all my events" has to mean it, also where nothing was left as the usual.
+    else if (minds && usualTimes(minds).timed.length === 0) await keepUsual({ ...usualTimes(minds), timed: FIRST_USUAL.timed });
+    try { await mini.updateSettings({ [REMINDER_KEY]: true }); } catch (e) { throw new Error(`Could not turn reminders on: ${explain(e)}`); }
+    setRemind(true);
+  };
+  /** The reminders in the form. `s`: the event that is open; its choice stands on the first of its weekdays when it is on several. */
+  const remindFor = (s?: Stored, day?: string, days?: DayKept[]): EventDialogProps["remind"] => minds && {
+    minds, on: remind, hour12, mine: !s || s.private || scope.kind === "personal" || [s.value.host, ...s.value.attendees].some((p) => p.id === me.id),
+    onTurnOn: turnOnReminders, onUsual: setUsual,
+    of: (which) => (s ? ownText((which === "one" && day ? minds.own.get(dateKey(s.id, day)) : undefined) ?? minds.own.get(days?.[0]?.id ?? s.id)) : undefined),
+    take: (chosen) => { mindAsked.current = chosen; },
+    only: async (text, which) => {
+      if (!s) return;
+      const whole = isWholeDays(s.value), usual = usualTimes(minds)[whole ? "whole" : "timed"];
+      // The usual for one date of a series that has times of its own is said for that date: without it the date would go with the series.
+      const own = ownFromText(text) ?? (which === "one" && minds.own.has(s.id) ? { times: usual, ...(whole ? { whole: true as const } : {}) } : undefined), ids = which === "one" && day ? [dateKey(s.id, day)] : days?.map((d) => d.id) ?? [s.id];
+      await keepOwn(ids.map((id) => [id, own] as const));
+      setSpoken(own?.times.length ? `Mini reminds you ${timesSaid(own.times, !!own.whole, hour12)}.` : own ? "No reminder for this event." : "The usual reminders, as for your other events.");
+    },
   };
   const moreRow = (run: () => void) => {
     setMoreAt(null);
@@ -3158,7 +3216,8 @@ export function App() {
             <MenuItem icon="flag" check={portfolio.open} onClick={() => moreRow(portfolio.toggle)}>Shared portfolio milestones</MenuItem>
           </>}
           {(offered.length > 0 || labs.appDates || portfolio.applies) && <MenuSep />}
-          <MenuItem icon="bell" check={remind} onClick={() => moreRow(() => void switchRemind())}>{`Remind me ${LEAD_MIN} minutes before`}</MenuItem>
+          <MenuItem icon="bell" check={remind} onClick={() => moreRow(() => void switchRemind())}>{`Remind me ${usualWords ?? remindsOf}`}</MenuItem>
+          {remind && minds && <MenuItem icon="clock" onClick={() => { setMoreAt(null); setUsualOpen(true); }}>Usual reminders…</MenuItem>}
           {(canExport || importTo !== null || canCreate || copiesWeek) && <>
             <MenuSep />
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
@@ -3228,7 +3287,7 @@ export function App() {
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
                   <span class="card-title"><span class="card-kind" title={kindSaid(v)}><Icon name={iconFor(v)} size={14} /></span><span class="sr-only">{kindSaid(v)}, </span><span class="t">{v.title}</span></span>
                   <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
-                  <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} />
+                  <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} bell={bellOf(o)} />
                 </button>
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
@@ -3315,7 +3374,7 @@ export function App() {
                     <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
                       <button type="button" class="row-open" data-event={o.eventId} data-occ={o.id} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
-                        <span class="row-title"><Icon name={iconFor(v)} size={14} /><span class="sr-only">{kindSaid(v)}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} clash={clash.get(o.id)} /></span>
+                        <span class="row-title"><Icon name={iconFor(v)} size={14} /><span class="sr-only">{kindSaid(v)}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} bell={bellOf(o)} clash={clash.get(o.id)} /></span>
                         {v.end - v.start < DAY_MS && !isWholeDays(v) && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         {!(scope.kind === "personal" && v.attendees.length === 0) && <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>}
                       </button>
@@ -3375,6 +3434,7 @@ export function App() {
               canCreate={canCreate} secondClock={secondClock} turnout={whoOf} whoIsAway={awayLine} awayDays={teamAway.all} kept={keptShown} onOpen={openOccurrence}
               onCreate={(span, people) => openNew({ ...newDraft(now, span, defaultVisibility), people: people.map((p) => p.name).join(", ") })} />
           ) : <WeekGrid
+            remindSaid={bellOf}
             rootRef={viewRoot}
             search={q}
             toNow={toNow}
@@ -3491,6 +3551,7 @@ export function App() {
       )}
       <CalendarImport open={moving === "import"} files={brought} onClose={() => { setMoving(null); setBrought(null); }} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack} show={(day) => { portfolio.close(); setAnchor(startOfDay(day)); }}
         held={(isPrivate) => (isPrivate ? ps : rs).entries.length} explain={explain} say={(text, wrong) => { setNotice(wrong ? text : null); setInfo(wrong ? null : text); }} />
+      {usualOpen && minds && <UsualDialog minds={minds} hour12={hour12} onUsual={setUsual} onClose={() => setUsualOpen(false)} />}
       {moving === "export" && <ExportDialog all={stored.length} coming={stored.filter((s) => !isPast(s.value, todayStart)).length} onExport={exportEvents} onClose={() => setMoving(null)} />}
       {open?.mode === "line" && labs.typeEvent && (
         <TypeEventLine base={plainDraft} names={otherNames} now={now} weekStart={weekStart} hour12={hour12}
@@ -3515,6 +3576,7 @@ export function App() {
           elsewhere={elsewhere}
           several={several(open)} said={open.sent?.said} sent={!!open.sent || !!open.follows} apps={apps} onOpenOrigin={openOrigin} onReadyThere={readyThere(open)}
           alsoThen={alsoThen(false)}
+          remind={remindFor()}
           keptThen={keptThen}
           onClose={() => closeNew(open)}
         />
@@ -3583,6 +3645,7 @@ export function App() {
           onSend={(value, on) => void sendEvent(editing, value, open.day, on)} onToTask={taskLine ? undefined : (value) => void eventOnTask(editing, value.title, open.day)}
           onToProject={canAddToProject ? () => { if (addToProject([{ id: projectKey(editing), title: editing.value.title }])) setNotice("This event can’t go in a project."); } : undefined}
           keptThen={editing.private ? undefined : keptThen}
+          remind={remindFor(editing, open.day, open.days)}
           manyAway={manyThen ? `${mostAwaySaid(manyThen)} on ${dayLabel(meeting.start)}.` : undefined}
           alsoThen={askingWho?.mine?.answer === "no" ? undefined : alsoThen(editing.private)}
           onClose={() => setOpen(null)}

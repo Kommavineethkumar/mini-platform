@@ -193,6 +193,64 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.reminder.again.v1",
+      "title": "Put a reminder off",
+      "description": "Only for the buttons on Schedule's own reminder card. Takes the card down and brings the reminder again in 5 minutes, in 1 hour or when the event starts, for the events the card was about. It changes no event. To choose when an event reminds the person, use Schedule's event form.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "when": {
+            "type": "string",
+            "enum": [
+              "5m",
+              "1h",
+              "start"
+            ],
+            "description": "When it comes again"
+          },
+          "events": {
+            "type": "array",
+            "description": "The events the card was about, as Schedule wrote them on the button",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "start"
+              ]
+            }
+          }
+        },
+        "required": [
+          "when",
+          "events"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "again": {
+            "type": "boolean"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "again"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.reminder.sync.v1",
       "title": "Refresh event reminders",
       "description": "Makes the once-a-minute check match the Event reminders setting in Schedule. Nothing to fill in.",
@@ -727,6 +785,14 @@
             "type": "string",
             "title": "Link to join",
             "description": "A web address to join it at, starting with https, for a call somewhere outside Mini."
+          },
+          "remind": {
+            "type": "array",
+            "title": "Remind me",
+            "description": "Optional: how many minutes before the start to remind the person, like [10] or [1440, 10]; 0 is when it starts, and an empty list is no reminder. Left out, it is as for their other events. Reminders come while Mini is open and the person's own switch for them is on.",
+            "items": {
+              "type": "number"
+            }
           },
           "from": {
             "type": "object",
@@ -3023,7 +3089,7 @@
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",
-      "description": "Shows a card at the top of Mini 5 minutes before an event of yours starts, counting down to the start, then the time left while it is on. Team events show their title, who is coming and a Join button when the event has a call. A private event shows no title and no Join button. With Notes installed, a Notes button opens the event's notes. Works while Mini is open; open Schedule once after you turn it on.",
+      "description": "Shows a card at the top of Mini 5 minutes before an event of yours starts, or when you chose to be reminded, counting down to the start, then the time left while it is on. Open an event to choose other times for it, or none. Team events show their title, who is coming and a Join button when the event has a call. A private event shows no title and no Join button. With Notes installed, a Notes button opens the event's notes. Works while Mini is open; open Schedule once after you turn it on.",
       "default": false
     },
     {

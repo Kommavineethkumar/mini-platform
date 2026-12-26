@@ -1377,3 +1377,25 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-channel .kept-band { --kept-word: var(--bank); align-items: flex-end; }
 .schedule-app .river-view.across .kept-band { --kept-word: 100%; inset-block: 0; inset-inline: auto; justify-content: flex-end; align-items: flex-start; border-block: 0; border-inline: 1px dashed var(--muted); }
 @container sched-app (max-width: 760px) { .schedule-app .river-view:not(.across) .kept-band .t { display: none; } }
+/* ---------------------------------------------------------------- reminders of an event's own (RemindLine.tsx) */
+.remind-said { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; font-variant-numeric: tabular-nums; }
+.remind-said > svg { flex: none; }
+.remind-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-25); min-width: 0; }
+.remind-body > .mini-seg { max-width: 100%; }
+.event-form .remind-body .when-said, .remind-dialog .when-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.remind-times { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; min-width: 0; }
+.remind-picks { display: flex; flex-wrap: wrap; gap: var(--sp-15); font-variant-numeric: tabular-nums; }
+.remind-picks .btn[aria-pressed="true"] { font-weight: var(--fw-semibold); }
+.remind-picks .btn[aria-pressed="false"] { color: var(--ink2); }
+.remind-other { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); gap: var(--sp-2); align-items: end; padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); }
+.remind-add { display: inline-flex; gap: var(--sp-1); padding-block-end: var(--sp-05); }
+.remind-usual { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; box-sizing: border-box; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--hair); }
+.remind-off { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--hover); font-size: var(--fs-sm); }
+.remind-off p { margin: 0; }
+.remind-off > span { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.remind-dialog { display: flex; flex-direction: column; gap: var(--sp-4); }
+.remind-dialog section { display: flex; flex-direction: column; gap: var(--sp-2); }
+.remind-dialog h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.remind-now button { padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.remind-now button:hover { background: var(--hover); }
+.remind-now button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
