@@ -1,5 +1,5 @@
-// A part of a note shown in another, in a running app: picked from the "/" menu, drawn as it is now, ticked, changed from its menu
-// and taken back, one that is not there, and notes that show each other. MINI_SHOTS keeps the looks.
+// A part of a note shown in another, in a running app: picked from the "/" menu, drawn as it is now, ticked and
+// changed from its menu, one that is not there, and notes that show each other. MINI_SHOTS keeps the looks.
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";
 
@@ -92,7 +92,7 @@ try {
     await frame.getByRole("button", { name: "Show less" }).waitFor();
     assert.equal(await frame.getByText("Paragraph 24").isVisible(), true);
   });
-  await check("another part is picked, and Undo takes it back", async () => {
+  await check("another part is picked", async () => {
     await card.getByRole("button", { name: /^More for/ }).click();
     await snap(page, "parts-menu");
     await frame.getByRole("menuitem", { name: "Show another part…" }).click();

@@ -10,7 +10,8 @@
 //   time left in the same place it always does, and a step that runs long turns warm ("2 min over"), never red;
 // - the host moves on with one button that says where to ("Next: Decide"), and the room hears the move once.
 // "Only the host moves it" is a courtesy, as everything about the host is in the live layer: nothing hangs on it.
-import { LANES, type Entry, type Item, type Kind, type Person } from "./model";
+import { isLaneId } from "./laneItems";
+import { LANES, type Entry, type Item, type Kind, type Lane, type Person } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const PLAN_SETTING = "labsHostPlan";
@@ -37,13 +38,6 @@ export interface Plan { t: "plan"; steps: PlanStep[]; now: number; since: number
 const isTime = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const PLAN_KEYS = new Set(["t", "steps", "now", "since", "by", "at"]);
-// Read on first use: model.ts imports this file, so LANES is not there yet while this file loads.
-let laneIds: Set<string> | null = null;
-function isLaneId(x: string): boolean {
-  if (!laneIds) laneIds = new Set(Object.values(LANES).flatMap((ls) => ls.map((l) => l.id)));
-  return laneIds.has(x);
-}
-
 /** A step's name, read strictly: words on one line, not blank, at most 40 characters. */
 export const stepNameOk = (x: unknown): x is string =>
   typeof x === "string" && x.trim() !== "" && x.length <= PLAN_LIMITS.name && !/[\n\r]/.test(x);
@@ -159,10 +153,10 @@ export function pathLabel(p: Plan, now: number): string {
 }
 
 /** The name of a lane of `kind`, or null when the step calls none (or a lane this kind does not have). */
-export function laneName(kind: Kind, lane: string | null): string | null {
-  return lane === null ? null : LANES[kind].find((l) => l.id === lane)?.title ?? null;
+export function laneName(lanes: readonly Lane[], lane: string | null): string | null {
+  return lane === null ? null : lanes.find((l) => l.id === lane)?.title ?? null;
 }
 /** The step's invitation: the hint of the lane it calls, as the board says it. */
-export function laneHint(kind: Kind, lane: string | null): string | null {
-  return lane === null ? null : LANES[kind].find((l) => l.id === lane)?.hint ?? null;
+export function laneHint(lanes: readonly Lane[], lane: string | null): string | null {
+  return lane === null ? null : lanes.find((l) => l.id === lane)?.hint ?? null;
 }

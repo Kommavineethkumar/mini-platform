@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest";
 import { duplicateOps } from "../src/connectorOps";
 import { buildTree, frameAt, transact, validShape, type BoxShape, type Connector, type DocOp, type Shape, type ShapeId } from "../src/model";
 import {
-  adoptOps, cannotMake, changesOf, changeWords, copyAt, detachOps, findParts, guardCopies, isCopy, makeOps, namesNow, partOf, partProblem, partsOn, pickedFor, pieceOf, placePartOps, reaches, readParts, resetOps, sameDrawing,
+  adoptOps, cannotMake, changesOf, changeWords, copyAt, detachOps, findParts, exactly, guardCopies, isCopy, makeOps, namesNow, partOf, partProblem, partsOn, pickedFor, pieceOf, placePartOps, reaches, readParts, resetOps, sameDrawing,
   strayOps, syncOps, takePart, type Part, type PartEntry,
 } from "../src/parts";
 import { takeShapes, pasteOps } from "../src/boardClipboard";
+import { restoreOps } from "../src/history";
+import { putBackOps } from "../src/putBack";
 import { Layout } from "../src/spatial";
+import { howChanged, versionChanges } from "../src/versionDiff";
 
 const KEY = "part.aaaaaa", id = (n: number) => `s1:${n}` as ShapeId, FRAME = id(1), TITLE = id(2), DOT = id(3), LINE = id(4), COPY = "u1:1" as ShapeId;
 const box = (o: Partial<BoxShape>): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "a" }, x: 0, y: 0, w: 100, h: 40, rot: 0, fill: "neutral", stroke: "neutral", ...o });
@@ -223,4 +226,35 @@ describe("copying, detaching and taking over", () => {
     expect(sameDrawing(t!.drawing, takePart(next, OUT)!.drawing)).toBe(true);
   });
   it("an older build's plain reading still holds", () => { expect(buildTree(placed().l.doc).order).toHaveLength(8); });
+});
+
+describe("board history", () => {
+  const later = () => {
+    const { l } = placed();
+    let next = run(l, [{ op: "update", id: inCopy(l, TITLE), patch: { text: "Mine" } }, { op: "update", id: TITLE, patch: { x: 60, textSize: "large" } }, { op: "delete", id: LINE }, { op: "delete", id: DOT }]);
+    next = run(next, syncOps(next, COPY, partFrom(next).drawing));
+    return { was: l, now: next };
+  };
+  it("restores a board with its linked copies just as they were, and they follow from there", () => {
+    const { was, now } = later(), g = guardCopies(now, exactly(restoreOps(now.doc, was.doc))), back = run(now, g.ops);
+    expect(g.held).toBe(0);
+    for (const [k, v] of was.doc) expect(back.doc.get(k)).toEqual(v);
+    expect(back.doc.size).toBe(was.doc.size);
+    expect(syncOps(back, COPY, partFrom(back).drawing)).toEqual([]);
+  });
+  it("puts back a copy that was deleted, which then comes up to date and keeps what it had of its own", () => {
+    let { now } = later();
+    const was = now;
+    now = run(now, [...(now.tree.children.get(COPY) ?? []), COPY].map((k): DocOp => ({ op: "delete", id: k })));
+    now = run(now, [{ op: "update", id: TITLE, patch: { fill: "ok" } }]);
+    now = run(now, guardCopies(now, exactly(putBackOps(now.doc, was.doc, [COPY]))).ops);
+    now = run(now, syncOps(now, COPY, partFrom(now).drawing));
+    expect(s(now, inCopy(now, TITLE))).toMatchObject({ text: "Mine", fill: "ok", x: 60 });
+  });
+  it("says what changed about a copy in the words of any shape", () => {
+    const { was, now } = later(), mine = inCopy(now, TITLE), of = versionChanges(was.doc, now.doc).find((c) => c.id === mine);
+    expect(of?.about).toBe("Moved, “Title” became “Mine”, text size");
+    const before = now.doc.get(mine) as BoxShape;
+    expect(howChanged(before, { ...before, piece: { of: TITLE, b: { text: "Other" } } })).toEqual({ kind: "changed", about: "Part" });
+  });
 });

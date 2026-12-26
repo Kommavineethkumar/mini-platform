@@ -11,6 +11,7 @@ mod p93_review_coverage;
 mod p106_service_rehearsals;
 mod p59_escalation;
 mod workspace_access;
+mod profiles;
 mod project_access_request;
 mod vibe;
 mod webhook_inbox;
@@ -1494,6 +1495,8 @@ CREATE TABLE IF NOT EXISTS walkthrough_share_receipts(
     REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS walkthrough_share_receipt_expiry ON walkthrough_share_receipts(expires_at);
 "# },
+    // What people say about themselves (service::profiles). Their hours stay in the room `core/about`.
+    Migration { name: "member_profiles", hooks: &[], sql: profiles::SCHEMA },
     Migration { name: "workspace_access_requests", hooks: &[], sql: workspace_access::SCHEMA },
     // A removed teammate asking to be let back into a project, and the notices they have put away (service::project_access).
     Migration { name: "project_access_requests", hooks: &[project_access_request::dismissed_column], sql: project_access_request::SCHEMA },
@@ -4428,6 +4431,10 @@ impl SqliteTx<'_> {
     }
     pub fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
         self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2"), params![project_id, limit], project_update_row)
+    }
+    /// The ones that come after the update `id` of the time `at` in `project_updates`. An empty `id` leaves out that whole moment.
+    pub fn project_updates_before(&mut self, project_id: &str, at: i64, id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
+        self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 AND created_at <= ?2 AND (created_at < ?2 OR id < ?3) ORDER BY created_at DESC, id DESC LIMIT ?4"), params![project_id, at, id, limit], project_update_row)
     }
     pub fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>> {
         self.one("SELECT update_id FROM project_checkin_operations WHERE org_id=?1 AND project_id=?2 AND author_id=?3 AND operation_id=?4",
