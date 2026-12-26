@@ -876,6 +876,10 @@
           "expectedWorkspace": {
             "type": "string",
             "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          },
+          "to": {
+            "type": "string",
+            "description": "Only hours up to this day, as YYYY-MM-DD: the way to the ones before a full answer."
           }
         }
       },
@@ -1592,6 +1596,178 @@
           "count",
           "days",
           "recommendation"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.months.look.v1",
+      "title": "Sum up a month or a year",
+      "description": "Answers one month or one year: hours closed and still open, where the time went and the average value, each beside the month or year before, with the longest run of days, the days without an hour and the best results. Use this when they ask how a month or a year went or want to compare two. For one week, use capital.review.week.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "A month as YYYY-MM or a year as YYYY."
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "Learning",
+              "Artifact Creation",
+              "Opportunity Development",
+              "Automation & Leverage",
+              "Work & Domain Depth",
+              "Reflection & Optimization"
+            ],
+            "description": "Only the hours of this category."
+          }
+        },
+        "required": [
+          "period"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "to": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "closed": {
+            "type": "integer",
+            "description": "Hours closed"
+          },
+          "open": {
+            "type": "integer",
+            "description": "Hours planned and not closed"
+          },
+          "averageValue": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "1 to 5"
+          },
+          "withOutput": {
+            "type": "integer"
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The month or year before; null when Capital was not used then",
+            "properties": {
+              "period": {
+                "type": "string"
+              },
+              "closed": {
+                "type": "integer"
+              },
+              "averageValue": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "sameDaysOnly": {
+                "type": "boolean",
+                "description": "True while this one is still going on: only as many days of the one before are counted"
+              }
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string"
+                },
+                "hours": {
+                  "type": "integer"
+                },
+                "before": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "longestRun": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "days": {
+                "type": "integer"
+              }
+            }
+          },
+          "daysWithout": {
+            "type": "integer",
+            "description": "Days with nothing closed"
+          },
+          "longestPause": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "days": {
+                "type": "integer"
+              }
+            }
+          },
+          "best": {
+            "type": "array",
+            "description": "Up to three hours with the highest value",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "result": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "closed",
+          "categories"
         ]
       },
       "sideEffect": "none",

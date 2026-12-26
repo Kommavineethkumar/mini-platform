@@ -78,6 +78,7 @@ import { followPackGround } from "./theme";
 import { isThemeId } from "./themes/registry";
 import { NAMED, yours as yourSample } from "./themes/sample";
 import { useThemes } from "./themes/useThemes";
+import { type Insights, useInsights } from "./insights/useInsights";
 import { pictureOf } from "./atwork/picture";
 import { maskedText } from "./secretCover";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
@@ -371,6 +372,7 @@ export function App() {
   const activeTabRef = useRef<string | null>(null);
   const schemes = useRef<Record<string, string>>({});
   const themesRef = useRef<{ refresh: () => void; open: () => void } | null>(null);
+  const insightsRef = useRef<Insights | null>(null);
   const profilesRef = useRef<Profile[]>([DEFAULT_PROFILE]);
   profilesRef.current = profiles;
   const lookingRef = useRef(mini.visible !== false);
@@ -538,7 +540,7 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
     onTitle: () => metaRefresh(),
-    onCommandStart: (id, readBack) => { tries.ran(); noteSteps.current?.started(id); runTime.current?.started(id); repeat.current?.began(id); lastRuns.current?.started(id); values.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now(), ...(readBack ? { readBack: "start" as const } : {}) } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id, readBack) => { insightsRef.current?.began(id, readBack ? null : Date.now()); tries.ran(); noteSteps.current?.started(id); runTime.current?.started(id); repeat.current?.began(id); lastRuns.current?.started(id); values.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now(), ...(readBack ? { readBack: "start" as const } : {}) } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id, readBack) => {
       lastRuns.current?.ended(id);
       values.current?.ended(id);
@@ -554,6 +556,7 @@ export function App() {
       if (run) {
         cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: tookOf(live.current.get(id)?.last?.entry) ?? now - run.since, exit: exitCode } };
         setCmdRuns(cmdRunsRef.current);
+        insightsRef.current?.ended(id, run.readBack ? null : cmdRunsRef.current[id]?.took ?? null);
         // A long command that finished while you were elsewhere (another session, or away from Terminal). Agents alert on their own.
         const alert = s?.agent ? null : commandAlert(run, exitCode, now, watched, atWork.current.titleOf(id) ?? s?.title ?? "Terminal", id);
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
@@ -1669,6 +1672,7 @@ export function App() {
       sessionNote.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) { void kvDelete(HISTORY_KEY); past.drop(); }
+      insightsRef.current?.refresh(); // it too: gone from storage, or kept from now on
       if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
       if (!prev.persistHistory && next.persistHistory) { void kvSet(HISTORY_KEY, history.toJSON()); past.save(); }
       if (prev.keepShells !== next.keepShells) syncKeep(next.keepShells);
@@ -1693,7 +1697,8 @@ export function App() {
     const offCommand = mini.on("pty.command", (e) => {
       const id = String(e.id);
       if (!live.current.has(id) && !sessionsRef.current.some((session) => session.id === id)) return;
-      if (historyFeed.finished(id, e.command)) { past.finished(id, e); saveHistory(); }
+      if (historyFeed.finished(id, e.command)) { past.finished(id, e); saveHistory(); insightsRef.current?.finished(id, e); }
+      else insightsRef.current?.passed(id);
       everywhere.current?.heard(id, e.exitCode);
       atWork.current.finished(id, { command: e.command, exitCode: e.exitCode, cwd: e.cwd });
     });
@@ -2248,6 +2253,19 @@ export function App() {
     },
   });
   themesRef.current = themes;
+  const insights = useInsights({
+    settings: () => settingsRef.current, snippets, focus: () => activeLive()?.focus(), saveSnippet: (command) => { snipForm.current++; openSnippets(command); },
+    copy: (command) => copyToClipboard(command).then((ok) => (ok ? mini.ui.toast("Copied the command") : mini.ui.toastError("Could not copy"))),
+    target: () => {
+      const pane = activeRef.current, s = activeLive();
+      if (!pane || !s || endedRef.current.has(pane)) return null;
+      return {
+        name: atWork.current.titleOf(pane) ?? sessionsRef.current.find((x) => x.id === pane)?.title ?? "Terminal", busy: () => { const r = cmdRunsRef.current[pane]; return !!r && r.took === undefined; },
+        put: (command) => { const same = activeRef.current === pane && live.current.get(pane) === s && !endedRef.current.has(pane); if (same) s.insert(command); return same; },
+      };
+    },
+  });
+  insightsRef.current = insights;
   const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
   const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
   // Only for a command whose text is known: one with a secret in it is not kept.
@@ -2291,7 +2309,7 @@ export function App() {
             <span hidden />
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory}
-              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} onEverywhere={inProjects.on ? (command) => inProjects.show(command) : undefined} onForget={(command) => { if (history.remove(command)) saveHistory(); }} />}
+              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} onEverywhere={inProjects.on ? (command) => inProjects.show(command) : undefined} onForget={(command) => { if (history.remove(command)) saveHistory(); insights.forget(command); }} />}
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
               team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {scriptsLab.picker}
@@ -2408,6 +2426,7 @@ export function App() {
           </Dialog>)}
 
       {themes.ui}
+      {insights.ui}
       {setupsLab.dialog}
       {work.overview(placeOf, activeId)}
       {timing.dialog}
@@ -2433,6 +2452,7 @@ export function App() {
             <Rare n={7}><MenuItem icon="dock" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem></Rare>
             <Rare n={9}><MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem></Rare>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
+            <Rare n={18}><MenuItem icon="chart" onClick={() => { setMoreMenu(null); insights.open(); }}>Command insights…</MenuItem></Rare>
             <Rare n={5}><MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem></Rare>
             {scriptsLab.row(() => setMoreMenu(null))}
             {steps.row(() => setMoreMenu(null))}
