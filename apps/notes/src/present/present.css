@@ -1,0 +1,72 @@
+/* Presenting a note (present/Present.tsx). Around a slide it is dark in every theme, as a room is; the speaker's side and the overview are
+   Mini's own surfaces. */
+.notes .show { position: fixed; inset: 0; z-index: 26; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--ground); outline: none; animation: show-in var(--dur-slow) var(--ease); } /* style-ok: over the whole of Notes, under its dialogs (40) and menus (70) */
+@keyframes show-in { from { opacity: 0 } }
+.notes .show.with-notes { grid-template-columns: minmax(0, 1fr) clamp(280px, 27vw, 420px); }
+.notes .show-stage { position: relative; min-width: 0; min-height: 0; background: #0a0b0e; outline: none; cursor: default; user-select: none; -webkit-user-select: none; touch-action: pan-y pinch-zoom; } /* style-ok: the dark room round a slide */
+.notes .show-stage[hidden] { display: none; }
+.notes .show-stage[data-black] .s-room { visibility: hidden; }
+.notes .show-stage[data-black] { background: #000; } /* style-ok: a black screen */
+.notes .show.quiet .show-stage { cursor: none; }
+.notes .show-slide.on { animation: show-on var(--dur-slow) var(--ease); }
+.notes .show-slide.back { animation: show-back var(--dur-slow) var(--ease); }
+@keyframes show-on { from { opacity: 0; transform: translateX(28px) } }
+@keyframes show-back { from { opacity: 0; transform: translateX(-28px) } }
+:root[data-motion="reduced"] .notes .show-slide { animation-name: show-in; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .notes .show-slide { animation-name: show-in; } }
+
+.notes .show-line { position: absolute; inset: auto 0 0; height: 3px; pointer-events: none; }
+.notes .show-line > i { display: block; height: 100%; background: var(--sys-accent); opacity: .8; transform-origin: 0 50%; transition: transform var(--dur-slow) var(--ease); }
+:dir(rtl) > .show-line > i { transform-origin: 100% 50%; }
+
+.notes .show-bar {
+  position: absolute; bottom: var(--sp-4); left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: var(--sp-05); max-width: calc(100% - 16px); padding: var(--sp-1) var(--sp-15); /* style-ok: over the slide */
+  border-radius: var(--r-pill); background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); transition: opacity var(--dur-slow) var(--ease);
+}
+.notes .show.with-notes .show-bar { left: calc((100% - clamp(280px, 27vw, 420px)) / 2); }
+.notes .show.quiet .show-bar:not(:hover, :has(:focus-visible)) { opacity: 0; pointer-events: none; }
+.notes .show-count { min-width: 52px; text-align: center; font-size: var(--fs-sm); color: var(--ink2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.notes .show-gap { width: 1px; height: 18px; margin: 0 var(--sp-1); background: var(--hair2); flex: none; }
+.notes .show-typed { position: absolute; top: var(--sp-5); left: 50%; transform: translateX(-50%); padding: var(--sp-15) var(--sp-3); border-radius: var(--r-pill); background: var(--mat-regular); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); color: var(--ink); }
+
+.notes .show-all { overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); align-content: start; gap: var(--sp-6) var(--sp-5); padding: var(--sp-8) var(--sp-8) 88px; grid-column: 1 / -1; } /* style-ok: room for the bar under the last row */
+.notes .show-cell { min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 190px; padding: var(--sp-15); margin: calc(-1 * var(--sp-15)); }
+.notes .show-card { display: block; width: 100%; min-height: 0; padding: 0; border: 0; border-radius: var(--r-md); overflow: hidden; background: transparent; box-shadow: 0 0 0 1px var(--hair2), var(--card-shadow); cursor: pointer; }
+.notes .show-card:hover { box-shadow: 0 0 0 1px var(--hair3), var(--card-lift); }
+.notes .show-card[aria-current] { box-shadow: 0 0 0 2px var(--sys-accent); }
+.notes .show-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.notes .show-no { display: flex; align-items: center; gap: var(--sp-15); margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes .show-no > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.notes .show-no svg { flex: none; }
+
+.notes .show-side { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; min-height: 0; padding: var(--sp-4); border-inline-start: 1px solid var(--hair); background: var(--ground); }
+.notes .show-time { display: flex; align-items: center; gap: var(--sp-1); }
+.notes .show-clock { font-size: calc(var(--fs-head) * 1.4); line-height: 1.1; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; letter-spacing: var(--track-head); margin-inline-end: var(--sp-1); }
+.notes .show-now { margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.notes .show-label { display: block; margin-bottom: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.notes .show-notes { flex: 1; min-height: 0; overflow: auto; font-size: var(--fs-lg); line-height: var(--lh-loose); color: var(--ink); border-top: 1px solid var(--hair); padding-top: var(--sp-3); overflow-wrap: anywhere; }
+.notes .show-notes:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.notes .show-hint { margin: 0; color: var(--muted); font-size: var(--fs-body); }
+.notes .show-hint b { color: var(--ink2); font-weight: var(--fw-semibold); }
+
+.show-look { padding: var(--sp-2); }
+.show-look .mini-seg { width: 100%; } .show-look .mini-seg > button { flex: 1; }
+.show-colour { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.show-colour > i { width: 12px; height: 12px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1px var(--hair2); background: linear-gradient(135deg, var(--one) 50%, var(--two) 50%); }
+.show-colour > [data-colour="light"] { --one: #ffffff; --two: #2558d9; } .show-colour > [data-colour="dark"] { --one: #12141a; --two: #8db0ff; } /* style-ok: the slides' own colours (slides.css) */
+.show-colour > [data-colour="cream"] { --one: #f3e8d3; --two: #a4452a; } .show-colour > [data-colour="green"] { --one: #123f35; --two: #f2b95c; } /* style-ok: the slides' own colours (slides.css) */
+.show-keys { margin: 0; padding: var(--sp-2) var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-15); outline: none; font-size: var(--fs-body); }
+.show-keys > div { display: flex; justify-content: space-between; gap: var(--sp-3); }
+.show-keys dd { margin: 0; display: inline-flex; gap: var(--sp-1); }
+.show-keys kbd { font: inherit; font-size: var(--fs-sm); color: var(--muted); }
+
+/* A narrow pane: the speaker's side goes under the slide. */
+@media (max-width: 760px) {
+  .notes .show.with-notes { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .notes .show.with-notes .show-stage { height: min(56.25vw, 46vh); }
+  .notes .show-side { border-inline-start: 0; border-top: 1px solid var(--hair); padding-bottom: 72px; } /* style-ok: room for the bar */
+  .notes .show-next .show-card { width: 160px; }
+  .notes .show.with-notes .show-bar { left: 50%; }
+  .notes .show-all { padding-inline: var(--sp-4); }
+}
+@media (max-width: 420px) { .notes .show-gap { display: none; } }

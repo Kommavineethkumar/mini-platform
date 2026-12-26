@@ -1,0 +1,111 @@
+/* A slide (present/SlideView.tsx): 1280 by 720, scaled as one piece, so sizes here are in the slide's own pixels and do not follow
+   the text size of Mini. A slide has colours of its own: it is shown to others, who do not have this person's theme. They stand in
+   Mini's own tokens too, so what Preview draws (a table, code, a link, a box) takes them. */
+.notes .slide {
+  --s-ground: #ffffff; --s-ink: #15171d; --s-soft: #596070; --s-accent: #2558d9; --s-line: #dfe3ea; --s-fill: #f3f5f9; /* style-ok: a slide's own colours */
+  --s-open: #16244f; --s-open-ink: #ffffff; --s-open-soft: #b9c6ee; --s-open-mark: #7fa2ff; --s-glow: #2b4497; /* style-ok: a slide's own colours */
+  --s-face: var(--font); --s-head: var(--font); --s-weight: 650; --s-track: -.022em; /* style-ok: a slide's own type */
+  --ink: var(--s-ink); --ink2: var(--s-ink); --muted: var(--s-soft); --faint: var(--s-soft); --link: var(--s-accent); --hair: var(--s-line); --hair2: var(--s-line); --hair3: var(--s-accent); --fill: var(--s-fill); --fill2: var(--s-fill); --wash: transparent; --raised: var(--s-ground);
+  position: relative; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; padding: 72px 96px 84px; /* style-ok: the slide's own pixels */
+  background: var(--s-ground); color: var(--s-ink); font-family: var(--s-face); font-size: 30px; line-height: 1.42; letter-spacing: -.005em; text-align: start; /* style-ok: the slide's own pixels */
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.notes .slide[data-theme="dark"] { --s-ground: #12141a; --s-ink: #f2f4f8; --s-soft: #a4acbd; --s-accent: #8db0ff; --s-line: #2d323e; --s-fill: #1c2029; --s-open: #0b0d12; --s-open-soft: #a4acbd; --s-open-mark: #8db0ff; --s-glow: #26345f; } /* style-ok: a slide's own colours */
+.notes .slide[data-theme="cream"] { --s-ground: #faf5ea; --s-ink: #2b2219; --s-soft: #75665a; --s-accent: #a4452a; --s-line: #e4d9c4; --s-fill: #f2e9d8; --s-open: #f3e8d3; --s-open-ink: #2b2219; --s-open-soft: #6c5b4b; --s-open-mark: #a4452a; --s-glow: #e6cfa8; --s-face: "Iowan Old Style", Charter, "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif; --s-head: var(--s-face); --s-weight: 600; --s-track: -.015em; } /* style-ok: a slide's own colours and type */
+.notes .slide[data-theme="green"] { --s-ground: #f3f7f1; --s-ink: #14302a; --s-soft: #4f6a62; --s-accent: #17735a; --s-line: #d3e0d6; --s-fill: #e5eee4; --s-open: #123f35; --s-open-ink: #f5f9f1; --s-open-soft: #b5d2c4; --s-open-mark: #f2b95c; --s-glow: #1f6b56; } /* style-ok: a slide's own colours */
+
+.notes .slide .s-title { flex: none; margin: 0 0 34px; max-width: 1040px; font-family: var(--s-head); font-size: 50px; line-height: 1.12; font-weight: var(--s-weight); letter-spacing: var(--s-track); overflow-wrap: anywhere; text-wrap: balance; } /* style-ok: the slide's own pixels */
+.notes .slide .s-title.long { font-size: 42px; } .notes .slide .s-title.longest { font-size: 32px; } /* style-ok: the slide's own pixels */
+.notes .slide .s-foot { position: absolute; inset: auto 96px 34px; display: flex; justify-content: space-between; gap: 40px; font-family: var(--font); font-size: 15px; line-height: 1.3; letter-spacing: 0; color: var(--s-soft); font-variant-numeric: tabular-nums; } /* style-ok: the slide's own pixels */
+.notes .slide .s-foot > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .slide .s-foot i { font-style: normal; opacity: .7; }
+
+/* The words. `--fit` is what makes a full slide fit and an almost empty one easy to read. */
+.notes .slide .s-body { --fit: 1; flex: 1; min-height: 0; min-width: 0; display: flex; gap: 56px; font-size: calc(30px * var(--fit)); } /* style-ok: the slide's own pixels */
+.notes .slide .s-part { flex: 1; min-width: 0; min-height: 0; max-height: 100%; }
+.notes .slide .md { font-size: inherit; line-height: 1.42; } /* style-ok: the slide's own type */
+.notes .slide .md :is(p, .md-list, blockquote, .md-code, .md-table) { margin: 0 0 .62em; }
+.notes .slide .md p { text-wrap: pretty; max-width: 34em; }
+.notes .slide .md :is(h1, h2, h3, h4, h5, h6) { margin: .5em 0 .35em; font-family: var(--s-head); font-size: 1.12em; line-height: 1.2; font-weight: var(--s-weight); letter-spacing: var(--s-track); color: var(--s-accent); } /* style-ok: a share of the slide's own size */
+.notes .slide .md > :first-child { margin-top: 0; }
+.notes .slide .md > :last-child { margin-bottom: 0; }
+.notes .slide .md .md-list li { gap: .7em; padding: 0; margin: 0 0 .42em; }
+.notes .slide .md .md-marker { min-width: .8em; color: var(--s-accent); font-weight: var(--s-weight); }
+.notes .slide .md .md-task { align-items: flex-start; }
+.notes .slide .md .md-task .mini-check { font-size: 1em; opacity: 1; } /* style-ok: the slide's own size */
+.notes .slide .md .md-task .mini-check { gap: .6em; align-items: flex-start; }
+.notes .slide .md .md-task .mini-check > .box { width: calc(24px * var(--fit)); height: calc(24px * var(--fit)); margin-top: calc(10px * var(--fit)); border-radius: calc(6px * var(--fit)); opacity: 1; box-shadow: inset 0 0 0 calc(2.5px * var(--fit)) var(--s-soft); background: transparent; } /* style-ok: the slide's own pixels */
+.notes .slide .md .md-task .mini-check > .box svg { width: 68%; height: 68%; }
+.notes .slide .md .md-done-words { text-decoration-color: currentColor; text-decoration-thickness: .05em; }
+.notes .slide .md .md-task.done .mini-check > .box { background: var(--s-accent); box-shadow: none; color: var(--s-ground); }
+.notes .slide .md blockquote { border-inline-start: 5px solid var(--s-accent); padding: .1em 0 .1em .9em; color: var(--s-soft); }
+.notes .slide .md a, .notes .slide .md-wiki { color: var(--s-accent); text-decoration-thickness: .06em; }
+.notes .slide .md code { border-radius: .22em; padding: .06em .28em; font-size: .86em; } /* style-ok: a share of the slide's own size */
+.notes .slide .md .md-code { padding: 1em 1.2em; border-radius: 14px; background: var(--s-fill); font-size: .74em; line-height: 1.5; overflow: hidden; color: var(--s-ink); } /* style-ok: the slide's own pixels */
+.notes .slide .md .md-tag { border-radius: 999px; padding: 0 .5em; font-size: .82em; color: var(--s-soft); } /* style-ok: the slide's own size */
+.notes .slide .md .md-table { overflow: hidden; }
+.notes .slide .md table { width: 100%; border: 0; border-radius: 0; font-size: .8em; line-height: 1.35; } /* style-ok: a share of the slide's own size */
+.notes .slide .md :is(th, td) { max-width: none; padding: .55em .9em .55em 0; border-top: 1px solid var(--s-line); }
+.notes .slide .md thead th { border-top: 0; border-bottom: 3px solid var(--s-accent); padding-top: 0; background: transparent; font-weight: var(--s-weight); border-radius: 0; }
+.notes .slide .md :is(th, td):last-child { padding-inline-end: 0; }
+.notes .slide .md tbody tr:first-child td { border-top: 0; }
+.notes .slide .md tbody td:first-child { font-weight: 600; }
+.notes .slide .md .md-foot { display: none; }
+
+/* The first slide, and one that is only a heading: a ground of their own, with light falling in from a corner. */
+.notes .slide:is([data-layout="title"], [data-layout="section"]) { background: radial-gradient(900px 700px at 100% 0%, var(--s-glow), transparent 70%), var(--s-open); color: var(--s-open-ink); --s-soft: var(--s-open-soft); justify-content: flex-end; padding-bottom: 108px; } /* style-ok: the slide's own pixels */
+.notes .slide .s-open { position: relative; padding-top: 44px; } /* style-ok: the slide's own pixels */
+.notes .slide .s-open::before { content: ""; position: absolute; top: 0; inset-inline-start: 0; width: 72px; height: 7px; border-radius: 4px; background: var(--s-open-mark); } /* style-ok: the slide's own pixels */
+.notes .slide .s-open .s-title { margin: 0; max-width: 1000px; font-size: 88px; line-height: 1.04; letter-spacing: -.03em; } /* style-ok: the slide's own pixels */
+.notes .slide .s-open .s-title.long { font-size: 64px; } .notes .slide .s-open .s-title.longest { font-size: 48px; } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="section"] .s-open .s-title { font-size: 72px; } .notes .slide[data-layout="section"] .s-open .s-title.long { font-size: 56px; } /* style-ok: the slide's own pixels */
+.notes .slide .s-sub { margin: 26px 0 0; max-width: 860px; font-size: 32px; line-height: 1.35; color: var(--s-open-soft); text-wrap: balance; } /* style-ok: the slide's own pixels */
+.notes .slide .s-open a { color: inherit; }
+
+/* One thought, large. Its heading is a small line over it. */
+.notes .slide[data-layout="statement"] { justify-content: center; }
+.notes .slide[data-layout="statement"] .s-title { margin-bottom: 26px; font-size: 27px; letter-spacing: 0; color: var(--s-accent); } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="statement"] .s-body { flex: none; max-height: 440px; font-size: calc(48px * var(--fit)); } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="statement"] .md p { max-width: 1040px; font-family: var(--s-head); font-weight: var(--s-weight); line-height: 1.2; letter-spacing: var(--s-track); text-wrap: balance; } /* style-ok: the slide's own type */
+
+.notes .slide[data-layout="list"] .md .md-list li { margin-bottom: .56em; }
+
+/* A quote: the mark hangs over its first line. */
+.notes .slide[data-layout="quote"] .s-body { align-items: center; font-size: calc(42px * var(--fit)); } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="quote"] .s-title { margin-bottom: 30px; font-size: 27px; letter-spacing: 0; color: var(--s-accent); } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="quote"] .md blockquote { position: relative; border: 0; padding: 74px 0 0; color: var(--s-ink); font-family: "Iowan Old Style", Charter, "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif; line-height: 1.34; } /* style-ok: the slide's own type */
+.notes .slide[data-layout="quote"] .md blockquote::before { content: "\201C"; position: absolute; top: -22px; inset-inline-start: -6px; font-size: 150px; line-height: 1; color: var(--s-accent); } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="quote"] .md blockquote p { max-width: 1000px; text-wrap: pretty; } /* style-ok: the slide's own pixels */
+.notes .slide .s-by { margin: 30px 0 0; font-size: 26px; color: var(--s-soft); } /* style-ok: the slide's own pixels */
+.notes .slide .s-by::before { content: "\2014\00A0"; }
+
+/* Pictures are shown whole, as large as there is room. */
+.notes .slide .md .md-pics { margin: 0; height: 100%; }
+.notes .slide .md-pics-row { height: 100%; justify-content: center; align-items: center; }
+.notes .slide .md-pic { flex: 0 1 auto; max-width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+.notes .slide .md-pic img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; border-radius: 10px; } /* style-ok: the slide's own pixels */
+.notes .slide .md-pic-frame { width: 480px; min-height: 270px; aspect-ratio: auto; font-size: 20px; } /* style-ok: the slide's own pixels */
+.notes .slide .md-pic-small { height: 1.5em; min-height: 0; }
+.notes .slide[data-layout="picture"] { padding: 56px 64px 76px; } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="picture"] .s-title { font-size: 36px; margin-bottom: 24px; } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="picture"] .s-part .md { height: 100%; }
+.notes .slide[data-layout="picture"] .s-foot { inset-inline: 64px; } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="side"] { flex-direction: row; gap: 64px; padding-inline-end: 0; padding-block: 0; } /* style-ok: the slide's own pixels */
+.notes .slide .s-words { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 72px 0 84px; box-sizing: border-box; } /* style-ok: the slide's own pixels */
+.notes .slide .s-words .s-body { flex: 0 1 auto; }
+.notes .slide .s-words .s-title { font-size: 44px; } /* style-ok: the slide's own pixels */
+.notes .slide .s-picture { flex: 0 0 600px; padding: 48px; box-sizing: border-box; background: var(--s-fill); } /* style-ok: the slide's own pixels */
+.notes .slide .s-picture .md { height: 100%; }
+.notes .slide[data-layout="side"] .s-foot { inset-inline-end: calc(600px + 48px); } /* style-ok: the slide's own pixels */
+
+.notes .slide[data-layout="columns"] .s-part { padding: 34px 36px; border-radius: 18px; background: var(--s-fill); box-sizing: border-box; overflow: hidden; } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="columns"] .s-body { flex: 0 1 auto; gap: 28px; align-items: stretch; } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="columns"] .s-part { min-height: 260px; } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="columns"] .s-part .md > :is(h3, h4, h5, h6):first-child { margin-bottom: .7em; }
+.notes .slide[data-layout="columns"] .of-3 { font-size: calc(26px * var(--fit)); } /* style-ok: the slide's own pixels */
+.notes .slide[data-layout="code"] .md .md-code { font-size: .8em; } /* style-ok: a share of the slide's own size */
+.notes .slide[data-layout="table"] .md table { font-size: .88em; } /* style-ok: a share of the slide's own size */
+
+.s-room { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.s-fit { position: absolute; top: 50%; left: 50%; transform-origin: 50% 50%; flex: none; }
+.s-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; pointer-events: none; }
