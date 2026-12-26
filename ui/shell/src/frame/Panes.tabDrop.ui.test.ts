@@ -71,3 +71,13 @@ it("keeps a right split visible below the automatic three-pane breakpoint", () =
   expect(layout.value.mode).toBe(2);
   expect(root.querySelectorAll("[data-pane]")).toHaveLength(2);
 });
+
+// The areas are out of flow, and such a layer takes the grid's own edge where its column or row names no end: those of the left pane
+// lay over the panes to its right, and a tab dropped on one of them landed beside the first.
+it.each([2, 3])("keeps the areas of each of %i panes over that pane", (mode) => {
+  layout.value = { mode, items: ["a", "b", "c"].slice(0, mode).map((id) => ({ id, appId, viewId: "main", slot: "pane" })) } as never;
+  show();
+  const panels = [...root.querySelectorAll<HTMLElement>(".tab-drop-panel")];
+  expect(panels.map((p) => p.style.gridColumn.replace(/\s/g, ""))).toEqual(["1/2", "3/4", "5/6"].slice(0, mode));
+  for (const p of panels) expect(p.style.gridRow).toMatch(/^1\s*\/\s*-?\d$/);
+});

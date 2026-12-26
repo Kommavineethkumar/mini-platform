@@ -941,6 +941,10 @@
         "note": {
          "type": "string"
         },
+        "category": {
+         "type": "string",
+         "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+        },
         "inSpending": {
          "type": "boolean",
          "description": "True when the person's share was written into the Spending app"
@@ -1097,9 +1101,377 @@
    "handler": "worker"
   },
   {
+   "id": "sharedcosts.insights.v1",
+   "title": "See where a group's money went",
+   "description": "What a group spent in all or in a period: by month, week or day, by kind, what each person paid and their share of it, and what each balance is made of. Use this when the person asks what a trip or a flat cost, or who paid most. For one balance line by line use sharedcosts.explain.v1; for all groups together sharedcosts.mine.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The group's name or id. Without it: the only group in use."
+     },
+     "period": {
+      "type": "string",
+      "enum": [
+       "all",
+       "this-month",
+       "last-month",
+       "this-year"
+      ],
+      "description": "Which time. Without it, or from and to: all of it."
+     },
+     "from": {
+      "type": "string",
+      "description": "Instead of period, the first day, like 2026-12-01. Give to as well."
+     },
+     "to": {
+      "type": "string",
+      "description": "The last day, included."
+     },
+     "costs": {
+      "type": "boolean",
+      "description": "Also the ids of the costs behind each figure, as sharedcosts.costs.list.v1 has them."
+     },
+     "weekStart": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 7,
+      "description": "The day a week starts on, 1 for Monday to 7 for Sunday. Without it, Monday."
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "currency": {
+      "type": "string",
+      "description": "ISO 4217 code. Everything here is in it"
+     },
+     "from": {
+      "type": "string",
+      "description": "First day of the period"
+     },
+     "to": {
+      "type": "string",
+      "description": "Last day of the period"
+     },
+     "label": {
+      "type": "string",
+      "description": "The period in words"
+     },
+     "text": {
+      "type": "string",
+      "description": "The main figures in a sentence"
+     },
+     "total": {
+      "type": "number",
+      "description": "All costs together"
+     },
+     "costs": {
+      "type": "integer",
+      "description": "How many"
+     },
+     "myPart": {
+      "type": "number",
+      "description": "The person's own share. Not there in a shared group where they have not said who they are"
+     },
+     "usual": {
+      "type": "object",
+      "description": "What an ordinary month or day came to. Not there when there is too little to say",
+      "properties": {
+       "unit": {
+        "type": "string",
+        "description": "month: the middle one of the months that are over. day: the average, for a short time like a trip"
+       },
+       "amount": {
+        "type": "number"
+       },
+       "of": {
+        "type": "integer",
+        "description": "How many months or days"
+       }
+      },
+      "required": [
+       "unit",
+       "amount",
+       "of"
+      ]
+     },
+     "before": {
+      "type": "object",
+      "description": "The same length of time before it. Only there where the two can be compared fairly",
+      "properties": {
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "called": {
+        "type": "string"
+       },
+       "total": {
+        "type": "number"
+       },
+       "change": {
+        "type": "number",
+        "description": "Above 0: more was spent in this period"
+       }
+      },
+      "required": [
+       "from",
+       "to",
+       "called",
+       "total",
+       "change"
+      ]
+     },
+     "by": {
+      "type": "string",
+      "description": "What one row of over is: day, week or month"
+     },
+     "over": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "from": {
+         "type": "string"
+        },
+        "to": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        },
+        "total": {
+         "type": "number"
+        },
+        "costs": {
+         "type": "integer"
+        },
+        "ids": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only with costs: the ids of the costs behind it"
+        },
+        "open": {
+         "type": "boolean",
+         "description": "It is not over yet"
+        }
+       },
+       "required": [
+        "from",
+        "to",
+        "label",
+        "total",
+        "costs"
+       ]
+      },
+      "description": "Spending over time, oldest first"
+     },
+     "kinds": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string",
+         "description": "food, groceries, stay, transport, home, fun, other"
+        },
+        "name": {
+         "type": "string"
+        },
+        "total": {
+         "type": "number"
+        },
+        "costs": {
+         "type": "integer"
+        },
+        "ids": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only with costs: the ids of the costs behind it"
+        },
+        "percent": {
+         "type": "integer",
+         "description": "Of all costs in the period"
+        }
+       },
+       "required": [
+        "kind",
+        "name",
+        "total",
+        "costs",
+        "percent"
+       ]
+      },
+      "description": "By kind: what the person chose, else what the name of the cost says"
+     },
+     "people": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "me": {
+         "type": "boolean",
+         "description": "The person using Mini here"
+        },
+        "paid": {
+         "type": "number",
+         "description": "What they paid for costs in the period"
+        },
+        "part": {
+         "type": "number",
+         "description": "Their share of those costs"
+        },
+        "difference": {
+         "type": "number",
+         "description": "paid less part"
+        },
+        "costs": {
+         "type": "integer",
+         "description": "Costs they are in"
+        },
+        "ids": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Only with costs: the ids of the costs behind it"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "me",
+        "paid",
+        "part",
+        "difference",
+        "costs"
+       ]
+      }
+     },
+     "balances": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "me": {
+         "type": "boolean"
+        },
+        "paid": {
+         "type": "number",
+         "description": "Costs they paid"
+        },
+        "part": {
+         "type": "number",
+         "description": "Their part of all costs"
+        },
+        "gave": {
+         "type": "number",
+         "description": "Payments they made"
+        },
+        "got": {
+         "type": "number",
+         "description": "Payments they received"
+        },
+        "balance": {
+         "type": "number",
+         "description": "paid - part + gave - got. Above 0 gets money back, below 0 owes"
+        },
+        "state": {
+         "type": "string",
+         "description": "The same in words"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "me",
+        "paid",
+        "part",
+        "gave",
+        "got",
+        "balance",
+        "state"
+       ]
+      },
+      "description": "What each balance is made of, from the first day on, whichever period was asked for"
+     },
+     "payments": {
+      "type": "object",
+      "description": "Payments between people in the period. They settle costs and are not in the total",
+      "properties": {
+       "total": {
+        "type": "number"
+       },
+       "costs": {
+        "type": "integer",
+        "description": "How many payments"
+       },
+       "ids": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Only with costs: the ids of the payments"
+       }
+      },
+      "required": [
+       "total",
+       "costs"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "currency",
+     "from",
+     "to",
+     "label",
+     "text",
+     "total",
+     "costs",
+     "by",
+     "over",
+     "kinds",
+     "people",
+     "balances",
+     "payments"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
    "id": "sharedcosts.explain.v1",
    "title": "Explain a balance",
-   "description": "How one person's balance came about: every cost and payment that changed it, oldest first. The changes add up to the balance. Use this when someone doubts a balance.",
+   "description": "How one person's balance came about, from zero: every cost and payment that changed it, oldest first, with the balance after each. Use this when someone doubts a balance. For everyone's totals at once use sharedcosts.insights.v1.",
    "input": {
     "type": "object",
     "properties": {
@@ -1131,6 +1503,34 @@
      "state": {
       "type": "string"
      },
+     "made": {
+      "type": "object",
+      "description": "All of it together: paid - part + gave - got is the balance",
+      "properties": {
+       "paid": {
+        "type": "number",
+        "description": "Costs they paid"
+       },
+       "part": {
+        "type": "number",
+        "description": "Their part of all costs"
+       },
+       "gave": {
+        "type": "number",
+        "description": "Payments they made"
+       },
+       "got": {
+        "type": "number",
+        "description": "Payments they received"
+       }
+      },
+      "required": [
+       "paid",
+       "part",
+       "gave",
+       "got"
+      ]
+     },
      "lines": {
       "type": "array",
       "items": {
@@ -1159,6 +1559,10 @@
         "change": {
          "type": "number",
          "description": "paid less part"
+        },
+        "balance": {
+         "type": "number",
+         "description": "Their balance after this one"
         }
        },
        "required": [
@@ -1168,7 +1572,8 @@
         "what",
         "paid",
         "part",
-        "change"
+        "change",
+        "balance"
        ]
       }
      }
@@ -1179,7 +1584,8 @@
      "currency",
      "balance",
      "state",
-     "lines"
+     "lines",
+     "made"
     ]
    },
    "sideEffect": "none",
@@ -1188,7 +1594,7 @@
   {
    "id": "sharedcosts.summary.v1",
    "title": "Write a summary to share",
-   "description": "Plain text that says who pays whom, for the person to paste into a chat. Nothing is sent.",
+   "description": "Plain text that says who pays whom, for the person to paste into a chat. With totals also what was spent, by kind and by person, in all or in a period. Nothing is sent.",
    "input": {
     "type": "object",
     "properties": {
@@ -1204,6 +1610,28 @@
       "type": "string",
       "maxLength": 40,
       "description": "The name the person goes by in the text."
+     },
+     "totals": {
+      "type": "boolean",
+      "description": "Also what was spent, by kind, and what each person paid and their share."
+     },
+     "period": {
+      "type": "string",
+      "enum": [
+       "all",
+       "this-month",
+       "last-month",
+       "this-year"
+      ],
+      "description": "With totals: which time. Without it, or from and to: all of it."
+     },
+     "from": {
+      "type": "string",
+      "description": "Instead of period, the first day, like 2026-12-01. Give to as well."
+     },
+     "to": {
+      "type": "string",
+      "description": "The last day, included."
      }
     }
    },
@@ -1398,6 +1826,19 @@
       "type": "string",
       "maxLength": 500
      },
+     "category": {
+      "type": "string",
+      "enum": [
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then."
+     },
      "monthly": {
       "type": "boolean",
       "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so."
@@ -1533,6 +1974,10 @@
        },
        "note": {
         "type": "string"
+       },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
        },
        "inSpending": {
         "type": "boolean",
@@ -1911,6 +2356,20 @@
       "type": "string",
       "maxLength": 500
      },
+     "category": {
+      "type": "string",
+      "enum": [
+       "",
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then. An empty one goes back to that."
+     },
      "monthly": {
       "type": [
        "boolean",
@@ -1921,8 +2380,8 @@
       "maximum": 31
      },
      "expected": {
-       "type": "object",
-       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -2054,6 +2513,10 @@
        },
        "note": {
         "type": "string"
+       },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
        },
        "inSpending": {
         "type": "boolean",
@@ -2432,6 +2895,10 @@
        },
        "note": {
         "type": "string"
+       },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
        },
        "inSpending": {
         "type": "boolean",
@@ -2819,6 +3286,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -3200,6 +3671,10 @@
        },
        "note": {
         "type": "string"
+       },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
        },
        "inSpending": {
         "type": "boolean",
@@ -3607,6 +4082,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -3878,8 +4357,8 @@
       "maxLength": 500
      },
      "expected": {
-       "type": "object",
-       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -4011,6 +4490,10 @@
        },
        "note": {
         "type": "string"
+       },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
        },
        "inSpending": {
         "type": "boolean",
@@ -4394,6 +4877,10 @@
        "note": {
         "type": "string"
        },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
+       },
        "inSpending": {
         "type": "boolean",
         "description": "True when the person's share was written into the Spending app"
@@ -4771,6 +5258,19 @@
       "type": "string",
       "maxLength": 500
      },
+     "category": {
+      "type": "string",
+      "enum": [
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then."
+     },
      "monthly": {
       "type": "boolean",
       "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so."
@@ -4991,6 +5491,20 @@
       "type": "string",
       "maxLength": 500
      },
+     "category": {
+      "type": "string",
+      "enum": [
+       "",
+       "food",
+       "groceries",
+       "stay",
+       "transport",
+       "home",
+       "fun",
+       "other"
+      ],
+      "description": "What kind of cost it is, for the insights. Leave it out unless the person says one: the name decides then. An empty one goes back to that."
+     },
      "monthly": {
       "type": [
        "boolean",
@@ -5001,8 +5515,8 @@
       "maximum": 31
      },
      "expected": {
-       "type": "object",
-       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -5332,6 +5846,10 @@
        },
        "note": {
         "type": "string"
+       },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
        },
        "inSpending": {
         "type": "boolean",
@@ -5714,6 +6232,10 @@
        },
        "note": {
         "type": "string"
+       },
+       "category": {
+        "type": "string",
+        "description": "The kind the person chose for a cost: food, groceries, stay, transport, home, fun, other. Without it, its name says"
        },
        "inSpending": {
         "type": "boolean",
@@ -6202,8 +6724,8 @@
       "description": "What the group wants to spend in all, in its currency. 0 takes it away."
      },
      "expected": {
-       "type": "object",
-       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -6784,8 +7306,8 @@
       "description": "True only when the person said that this is someone else who has their own name."
      },
      "expected": {
-       "type": "object",
-       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+      "type": "object",
+      "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [

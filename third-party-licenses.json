@@ -35,11 +35,11 @@
     ]
   },
   "summary": {
-    "components": 455,
+    "components": 456,
     "byEcosystem": {
       "rust": 391,
       "js": 59,
-      "native": 5
+      "native": 6
     },
     "byLicenceRelied": {
       "0BSD": 1,
@@ -55,7 +55,7 @@
       "ISC": 2,
       "ISC AND MIT": 1,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 403,
+      "MIT": 404,
       "MIT AND Unicode-3.0": 2,
       "MPL-2.0": 1,
       "OFL-1.1": 2,
@@ -85,7 +85,7 @@
       "ISC": 2,
       "ISC AND MIT": 1,
       "LicenseRef-PublicDomain-SQLite": 1,
-      "MIT": 150,
+      "MIT": 151,
       "MIT AND BSD-3-Clause": 1,
       "MIT OR Apache-2.0": 170,
       "MIT OR Apache-2.0 OR Zlib": 3,
@@ -10276,6 +10276,33 @@
       "texts": [
         "127653041267"
       ]
+    },
+    {
+      "kind": "native",
+      "name": "emojibase-data",
+      "version": "16.0.3",
+      "declaredLicense": "MIT",
+      "licenseRelied": [
+        "MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/notes"
+      ],
+      "via": "Names and search words of emoji generated into apps/notes/src/look/emojiData.ts from emojibase-data (MIT)",
+      "source": "icons",
+      "repository": "https://github.com/milesj/emojibase",
+      "homepage": "https://emojibase.dev",
+      "copyright": [
+        "Copyright (c) 2017-2019 Miles Johnson"
+      ],
+      "texts": [
+        "56959050891f"
+      ]
     }
   ],
   "texts": {
@@ -10543,6 +10570,10 @@
     }
   ],
   "vendoredFiles": [
+    {
+      "file": "apps/notes/src/look/emojiData.ts",
+      "kind": "licence header"
+    },
     {
       "file": "apps/reader/vendor/pdfjs/pdf.min.mjs",
       "kind": "vendored library"

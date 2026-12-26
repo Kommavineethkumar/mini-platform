@@ -130,6 +130,24 @@ describe("Use this app", () => {
     expect(button("Publish")?.disabled).toBeFalsy();
   });
 
+  it("opens Start the way it was last time when there was no model, and forgets that once there is one", async () => {
+    let answer: (st: { access: "none" | "ready" }) => void = () => {};
+    const model = { ...noModel(), catalog: () => new Promise((r) => { answer = r; }) } as unknown as HostModel;
+    const noModelKept = { kept: null as unknown, set: async (none: boolean) => { noModelKept.kept = none; } };
+    const show = async () => { await act(async () => { render(null, root); }); await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model, noModel: noModelKept }) }), root); }); };
+    const without = () => root.querySelector("#bd-start-ready-h") !== null;
+    await show();
+    expect(without()).toBe(false);
+    await act(async () => { answer({ access: "none" }); });
+    expect(without()).toBe(true);
+    await show();
+    expect(without()).toBe(true); // before the answer: nothing jumps
+    await act(async () => { answer({ access: "ready" }); });
+    expect(without()).toBe(false);
+    await show();
+    expect(without()).toBe(false);
+  });
+
   it("an ask with no model keeps the words and offers the setting; the app stays", async () => {
     const model = noModel();
     const openView = vi.fn();
@@ -156,5 +174,47 @@ describe("Use this app", () => {
     await open(4);
     expect(srcdoc()).toContain("<h1>Customer list 2</h1>");
     expect((await store.projects()).map((p) => p.name)).toEqual(expect.arrayContaining(["Customer list", "Customer list 2"]));
+  });
+
+  it("an app kept as a starter is in the list, and a new app starts from it", async () => {
+    const m = new Map<string, unknown>(), starters = { get: async (k: string) => m.get(k), set: async (k: string, v: unknown) => { m.set(k, v); } };
+    const any = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('button, [role="menuitem"]')].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+    const go = async (name: string) => { await until(() => any(name) !== undefined, name); await act(async () => { any(name)?.click(); }); };
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 900 });
+    const store = new Store(null);
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model: noModel(), store, starters }) }), root); });
+    await open(4);
+    await go("More");
+    await go("Keep as a starter…");
+    const said = async (label: string, words: string) => {
+      await until(() => document.querySelector(".bd-keep input") !== null, "the window");
+      const input = [...document.querySelectorAll<HTMLInputElement>(".bd-keep input")][label === "Name" ? 0 : 1];
+      await act(async () => { input.value = words; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    await said("Name", "Client list");
+    await said("What it is for", "One for each country");
+    await go("Keep starter");
+    await go("See it");
+    await until(() => document.querySelector(".bd-starter-about") !== null, "the starter");
+    expect(document.querySelector(".bd-starter-about")?.textContent).toBe("One for each country");
+    await until(() => document.querySelector(".bd-try iframe") !== null, "the app to try");
+    expect(document.querySelector(".bd-try iframe")?.getAttribute("srcdoc")).toContain("<h1>Client list</h1>");
+    await go("Start from this");
+    await until(() => srcdoc().includes("<h1>Client list</h1>"), "the new app");
+    const names = (await store.projects()).map((p) => p.name);
+    expect(names).toEqual(expect.arrayContaining(["Customer list", "Client list"]));
+    // Back on Start the list does not open by itself. Kept again, the starter there is offered an update.
+    await go("Apps");
+    await wait(50);
+    expect(document.querySelector(".bd-shelf")).toBeNull();
+    await go("See all ready-made apps");
+    await until(() => document.querySelector(".bd-shelf-group") !== null, "the list");
+    expect(document.querySelector(".bd-shelf-group")?.textContent).toBe("Yours");
+    await act(async () => { document.querySelector<HTMLButtonElement>(".bd-shelf-card")?.click(); });
+    await go("Remove starter");
+    await until(() => document.querySelector(".bd-shelf-gone") !== null, "what was removed");
+    expect(document.querySelector(".bd-shelf-group")?.textContent).toBe("Work");
+    await go("Undo");
+    await until(() => document.querySelector(".bd-shelf-group")?.textContent === "Yours", "it back");
   });
 });

@@ -25,8 +25,24 @@ pub struct TranscribeRequest {
     pub language: Option<String>,
     pub provider: Option<String>,
     pub model: Option<String>,
+    /// Names and terms the recording may have, so the model spells them right (the API's `prompt`).
+    pub prompt: Option<String>,
     /// Ask for when each word or stretch of words was said. A provider that has no times answers with the words alone.
     pub timings: bool,
+}
+
+/// Longest `prompt` accepted, in characters. Whisper reads only its last 224 tokens.
+const MAX_PROMPT_CHARS: usize = 800;
+
+/// The hint on one line, or nothing: control characters become spaces, and it has an end.
+fn clean_prompt(raw: &str) -> MiniResult<Option<String>> {
+    if raw.chars().count() > MAX_PROMPT_CHARS {
+        return Err(MiniError::invalid(format!("`prompt` is longer than {MAX_PROMPT_CHARS} characters"))
+            .with_detail(json!({ "maxChars": MAX_PROMPT_CHARS })));
+    }
+    let line: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    Ok((!line.is_empty()).then_some(line))
 }
 
 /// One stretch of the transcript and when it was said, in seconds from the start of the clip.
@@ -148,6 +164,7 @@ impl TranscribeRequest {
             provider: name("provider")?,
             model: name("model")?,
             timings: args.get("timings").and_then(Value::as_bool).unwrap_or(false),
+            prompt: opt_str(args, "prompt").map(clean_prompt).transpose()?.flatten(),
         })
     }
 }
@@ -259,6 +276,9 @@ pub fn multipart_body(boundary: &str, req: &TranscribeRequest, model: &str, timi
     }
     if let Some(l) = &req.language {
         field("language", l);
+    }
+    if let Some(p) = &req.prompt {
+        field("prompt", p);
     }
     b.extend_from_slice(
         format!(

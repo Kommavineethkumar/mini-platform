@@ -11,9 +11,10 @@ export function ChangeButton({ correct, stop, onPress }: { /** Its words can be 
   return <button type="button" class="msg-add" data-add="change" tabIndex={stop ? 0 : -1} aria-label={correct ? "Edit your message" : "Take back your message"} onClick={onPress}>{correct ? "Edit" : "Take back"}</button>;
 }
 
-export const askTakeBack = (): Promise<boolean> => confirmDialog({
-  title: "Take back this message?", confirmLabel: "Take back",
-  body: "Its words go away for everyone here, for good. A line stays to say that you took it back.",
+export const askTakeBack = (poll = false): Promise<boolean> => confirmDialog({
+  title: poll ? "Take back this poll?" : "Take back this message?", confirmLabel: "Take back",
+  body: poll ? "The question and every vote go away for everyone here, for good. A line stays to say that you took it back."
+    : "Its words go away for everyone here, for good. A line stays to say that you took it back.",
 });
 
 /** The message as a box to write in. `onSave` and `onTakeBack` answer whether it was done; the box stays open when it was not. */

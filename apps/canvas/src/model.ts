@@ -5,7 +5,9 @@
 import { inClips, type Clip } from "./clip";
 import { between, validPos } from "./fractional";
 import type { TextSize } from "./textLayout";
+import { sizedTable } from "./table";
 import { BOX_KINDS, isKnownKind, type BoxKind } from "./kinds";
+import type { TextMarks } from "./wordStyle";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
 /** Kinds that are a box: placed at x, y with a size and a turn. */
@@ -33,6 +35,15 @@ export interface BoxShape {
    * does not know is the usual size, and the shape stands. A build that does not know the field keeps it and draws the usual size.
    */
   textSize?: TextSize;
+  /**
+   * How the shape's words look beside their size (wordStyle.ts): bold, italic, underlined, struck through or coloured, on all of them or on
+   * chosen ones; the side and the end of the shape they stand at; their face. Absent: the usual look. Each is read leniently, so a value
+   * this build does not know is the usual look and the shape stands. A build that does not know the fields keeps them and draws plain words.
+   */
+  textMarks?: TextMarks;
+  textAlign?: "left" | "center" | "right";
+  textPlace?: "top" | "middle" | "bottom";
+  textFont?: "serif" | "hand" | "mono";
   /**
    * Set on a node of a mind map (mindTree.ts), and only there. The tree itself is not stored: it is read from the
    * connectors between the marked shapes. `dir` is where the map grows and counts on its root only (none: both sides);
@@ -135,6 +146,11 @@ export interface BoxShape {
    * or changes its shape: it is a card then too.
    */
   thing?: unknown;
+  /**
+   * The cells of a shape of kind "table" (table.ts has the stored form), and only there; `text` is the table's name. Read leniently
+   * (`tableOf`): one that does not read draws an empty box, and the shape stands. `w` and `h` follow from it (`sizedTable`).
+   */
+  table?: unknown;
   /**
    * Set from Layers (layerFlags.ts): `locked`, a press or a box drawn round it does not pick the shape; `hidden`, neither it nor what it
    * holds is drawn or exported. Absent means not. On any kind of shape, a connector too. A build that does not know them keeps
@@ -303,7 +319,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -361,7 +377,7 @@ function validMind(m: unknown): boolean {
 function patched(cur: Shape, patch: Partial<Shape>): Shape {
   const out: Record<string, unknown> = { ...cur, ...patch };
   for (const k of Object.keys(patch)) if (out[k] === undefined) delete out[k];
-  return out as unknown as Shape;
+  return sizedTable(out as unknown as Shape);
 }
 
 /** One op. Returns the same doc when the op does nothing (create over an existing id, update or delete of a missing one). */
@@ -370,7 +386,7 @@ export function applyOp(doc: Doc, op: DocOp): Doc {
   if (op.op === "create" ? cur : !cur) return doc;
   const next = new Map(doc);
   if (op.op === "delete") next.delete(op.id);
-  else next.set(op.id, op.op === "create" ? op.shape : patched(cur!, op.patch));
+  else next.set(op.id, op.op === "create" ? sizedTable(op.shape) : patched(cur!, op.patch));
   return next;
 }
 
@@ -400,7 +416,7 @@ export function transact(doc: Doc, ops: DocOp[]): { doc: Doc; applied: DocOp[]; 
     inverse.push(inverseOf(src, op));
     if (!next) next = new Map(doc);
     if (op.op === "delete") next.delete(op.id);
-    else next.set(op.id, op.op === "create" ? op.shape : patched(cur!, op.patch));
+    else next.set(op.id, op.op === "create" ? sizedTable(op.shape) : patched(cur!, op.patch));
     applied.push(op);
   }
   inverse.reverse();

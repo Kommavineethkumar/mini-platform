@@ -1,0 +1,29 @@
+/* "Since you last looked" (CatchUpCard.tsx): the one card with a colour of its own, while there is something to catch up on. */
+.act-catch { container-type: inline-size; display: grid; gap: var(--sp-3); padding: var(--sp-4); background: linear-gradient(110deg, var(--progress-wash), transparent 55%), var(--c-card-c, var(--raised)); }
+.act-catch h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.act-catch p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); }
+.act-catch-h { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.act-catch-ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--c-tile-r, var(--r-lg)); background: var(--progress-wash); color: var(--progress-ink); }
+.act-catch-end { display: flex; align-items: center; gap: var(--sp-2); }
+.act-catch ul { margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style: none; }
+.act-lead { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto; align-items: center; gap: 0 var(--sp-3); width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-lg)); background: none; color: var(--ink); font: inherit; text-align: start; cursor: default; transition: background var(--dur-fast) var(--ease); }
+.act-lead:hover { background: var(--hover); }
+.act-lead-ic { display: grid; place-items: center; justify-self: center; width: 24px; height: 24px; border-radius: var(--c-tile-r, var(--r-md)); color: var(--muted); }
+.act-lead-ic[data-agent] { background: var(--agent-wash); color: var(--agent-ink); }
+.act-lead-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
+.act-lead-n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.act-lead-bad { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--warn-ink); }
+.act-lead-bad[data-tone="failed"] { color: var(--danger-ink); }
+.act-lead-w { font-size: var(--fs-sm); text-align: end; }
+.act-catch-f { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); }
+/* A dot at what is new, beside its time; said aloud as "New". */
+.act-new { display: inline-block; width: 6px; height: 6px; margin-inline-end: var(--sp-15); border-radius: var(--r-round); background: var(--progress); vertical-align: middle; }
+@container (max-width: 560px) {
+  .act-catch-h { grid-template-columns: 32px minmax(0, 1fr); align-items: start; }
+  .act-catch-end { grid-column: 2; }
+  .act-catch-end > :last-child { margin-inline-start: auto; }
+  .act-lead { grid-template-columns: 32px minmax(0, 1fr) auto; }
+  .act-lead-bad { grid-column: 2; grid-row: 2; }
+  .act-lead-w { grid-column: 3; grid-row: 1; }
+}
+@media (forced-colors: active) { .act-new { background: Highlight; } }

@@ -28,7 +28,7 @@ export interface Drawing { top: ShapeId[]; shapes: [ShapeId, Shape][] }
 export interface LayoutEntry extends Drawing { v: 1; title: string; by: TeamPerson; /** When it was saved (ms). */ at: number }
 export interface TeamLayout { id: string; title: string; by: TeamPerson; at: number; drawing: CopiedShapes }
 
-const BOX_KEEPS = ["kind", "parent", "x", "y", "w", "h", "rot", "fill", "stroke", "text", "textSize", "mind", "skip", "clip"] as const;
+const BOX_KEEPS = ["kind", "parent", "x", "y", "w", "h", "rot", "fill", "stroke", "text", "textSize", "textMarks", "textAlign", "textPlace", "textFont", "mind", "skip", "clip"] as const;
 const LINE_KEEPS = ["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "labelAt"] as const;
 const only = (s: Shape, keys: readonly string[]): Shape => Object.fromEntries(keys.flatMap((k) => { const v = (s as unknown as Record<string, unknown>)[k]; return v === undefined ? [] : [[k, v]]; })) as unknown as Shape;
 
@@ -60,7 +60,8 @@ export function takeLayout(doc: Doc, ids: readonly ShapeId[], words: boolean): T
   const kept = [...taken.doc].map(([id, s]): [ShapeId, Shape] => {
     if (!isBox(s) || s.kind !== "sticky" || !textOf(s)?.trim()) return [id, s];
     worded++;
-    const { text, ...rest } = s;
+    // The marks go with the words they were made for (wordStyle.ts keeps those words beside them).
+    const { text, textMarks, ...rest } = s;
     return [id, words ? s : rest];
   });
   return { drawing: { top: [...taken.top], shapes: kept }, left, worded };

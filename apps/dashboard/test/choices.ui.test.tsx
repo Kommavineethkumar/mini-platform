@@ -10,7 +10,7 @@ import type { Instance, WidgetData } from "../src/core/types";
 import { modal } from "../src/ui/ctx";
 import "../src/ui/ChoicesDialog";
 import { audience } from "../src/ui/Redacted";
-import { button, decl, labHost, mountLab, press, settle } from "./labKit";
+import { button, decl, key, labHost, mountLab, press, settle } from "./labKit";
 
 const NOTE: WidgetOption = { id: "note", label: "Note", kind: "choice", choices: [{ value: "", label: "None yet" }], from: "notes.widget.notes.v1", title: true };
 const BOARD: WidgetOption = { id: "project", label: "Board", kind: "choice", choices: [{ value: "", label: "This board" }], from: "teamboard.widget.boards.v1" };
@@ -44,7 +44,11 @@ const pick = async (label: string) => {
 describe("a tile of a widget with options", () => {
   it("offers it in its menu, changes at once, says it in the title and takes it back", async () => {
     const { store } = await mountLab(root, { host: host(), items: [due, { id: "today", ref: { t: "app", app: "dev.mini.focus", widget: "today" }, size: "s" }] });
-    expect(button("More for Today")).toBeUndefined();
+    // A widget with nothing to choose has a menu too (to share a spot), but not this row.
+    await press("More for Today");
+    expect(button("Choose what it shows…")).toBeUndefined();
+    await key(document.activeElement ?? document.body, "Escape");
+    await settle();
     await press("More for Due soon");
     await press("Choose what it shows…");
     await settle();

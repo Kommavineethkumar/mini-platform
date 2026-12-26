@@ -14,6 +14,8 @@ import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
 import { Messenger } from "./messenger";
 import { READING_ACTIVITY_ID, SessionProvider, type ActivityApi } from "./provider";
+import { NOTHING } from "../words/lexicon";
+import { shareWords } from "../words/share";
 import { waitsForReading } from "./yieldVoice";
 import { bootRecordings, RECORDING_ACTIVITY_ID } from "../recordings/boot";
 
@@ -41,6 +43,8 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   });
   provider = session;
   const recordings = bootRecordings(mini, host.platform, settings, { talking: () => ctl.open && ctl.s.phase !== "error", stopReading: () => { session.stopReading(); }, signal: (v) => session.signalRecording(v) });
+  const none = async () => [];
+  shareWords(mini, (link, o) => mini.link.provide(link, o), { fixes: host.platform.wordFixes ?? none, team: host.platform.teamWords ?? none, taught: host.platform.taught ?? (async () => NOTHING) });
   void host.refreshAgent();
   void ctl.refreshChoice();
   // Messages kept from before (Mini was closed, or another view asked to send one again) are looked at now and whenever the list changes.

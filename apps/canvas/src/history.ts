@@ -74,14 +74,22 @@ export interface Moment {
   /** Set (to when) on an entry that is not on the timeline: it is there for the entries built on it. */
   hidden?: number;
   note?: MomentNote;
+  /** Only in the room of named versions (savedVersions.ts), which a build that does not know these never opens: what it is called, */
+  name?: string;
+  /** the moment of the history it was named from, */
+  of?: MomentId;
+  /** and who named it, when. */
+  saved?: { by: string; at: number };
 }
+/** The longest name a version takes. */
+export const VERSION_NAME_MAX = 80;
 
 export interface Delta { set: Record<string, Shape>; del: ShapeId[] }
 /** An entry as the room hands it over. */
 export interface HistoryEntry { id: string; value: Moment; seq: number }
 
 const MOMENT_ID = /^m[0-9a-z]{9}-[0-9a-z]{1,24}$/;
-const MOMENT_KEYS = new Set(["v", "at", "by", "base", "set", "del", "hidden", "note"]);
+const MOMENT_KEYS = new Set(["v", "at", "by", "base", "set", "del", "hidden", "note", "name", "of", "saved"]);
 const isId = (s: unknown): s is ShapeId => typeof s === "string" && /^[a-z0-9]{1,16}:\d{1,9}$/.test(s);
 const isTime = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
 
@@ -106,6 +114,12 @@ export const momentCheck = (shape: (id: string, value: unknown) => string | null
   if (m.base !== null && (typeof m.base !== "string" || !MOMENT_ID.test(m.base) || m.base === id)) return "base is another moment or null";
   if (m.hidden !== undefined && !isTime(m.hidden)) return "hidden is a time";
   if (m.note !== undefined && m.note !== "before-restore") return "unknown note";
+  if (m.name !== undefined && (typeof m.name !== "string" || !m.name.trim() || m.name.length > VERSION_NAME_MAX)) return `a name is 1 to ${VERSION_NAME_MAX} characters`;
+  if (m.of !== undefined && (typeof m.of !== "string" || !MOMENT_ID.test(m.of))) return "of is a moment";
+  if (m.saved !== undefined) {
+    const by = m.saved as Partial<NonNullable<Moment["saved"]>> | null;
+    if (typeof by !== "object" || by === null || typeof by.by !== "string" || by.by.length > MAX_NAME || !isTime(by.at)) return "saved is who named it, and when";
+  }
   if (typeof m.set !== "object" || m.set === null || Array.isArray(m.set)) return "set is a map of shapes";
   for (const [sid, shape_] of Object.entries(m.set as Record<string, unknown>)) {
     const problem = shape(sid, shape_);
@@ -191,7 +205,7 @@ export function splitDelta(d: Delta, entryBytes: number): Delta[] {
 // ---- the timeline ----
 
 /** A moment on the timeline. */
-export interface MomentInfo { id: MomentId; at: number; by: readonly string[]; note?: MomentNote }
+export interface MomentInfo { id: MomentId; at: number; by: readonly string[]; note?: MomentNote; /** Its name, and the entry that holds the name (savedVersions.ts). */ name?: string; saved?: MomentId }
 
 /** A retained chain base can be reconstructed without still being available for human review. */
 export const visibleMomentDoc = (timeline: Timeline, id: MomentId): Doc | null =>
@@ -375,7 +389,7 @@ export function recordEntries(
 }
 
 /** A delta as entries: carries, hidden, then the one that carries the meta. */
-function chain(delta: Delta, base: MomentId | null, meta: Pick<Moment, "at" | "by" | "note" | "hidden">, id: (n: number) => MomentId, entryBytes: number): { id: MomentId; value: Moment }[] {
+export function chain(delta: Delta, base: MomentId | null, meta: Pick<Moment, "at" | "by" | "note" | "hidden" | "name" | "of" | "saved">, id: (n: number) => MomentId, entryBytes: number): { id: MomentId; value: Moment }[] {
   const parts = splitDelta(delta, entryBytes);
   const out: { id: MomentId; value: Moment }[] = [];
   parts.forEach((part, i) => {

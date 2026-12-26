@@ -3,7 +3,8 @@
 import type { Mini } from "@mini/sdk";
 import type { Platform } from "../controller";
 import type { VoiceSettings } from "../core/types";
-import { applyAllFixes } from "../core/wordFixes";
+import { dictate } from "@mini/sdk/dictation";
+import { speechHint, taughtBy } from "../words/host";
 import { startParts } from "../platform/mic";
 import { toWav } from "../platform/wav";
 import { ownRecordings } from "./owner";
@@ -32,13 +33,16 @@ export function bootRecordings(mini: Mini, platform: Platform, settings: { curre
     now: platform.now, after: platform.after, mic: startParts, settings: () => settings.current,
     providers: () => platform.speechProviders(),
     async hear(clip, h) {
+      const prompt = await speechHint(mini);
       const audio = h.wav ? await toWav(window, clip.audio) : clip.audio;
-      const r = await mini.cap<Heard>("model", "transcribe", { audio, mime: h.wav ? "audio/wav" : clip.mime, timings: true, ...(h.language ? { language: h.language } : {}), ...(h.provider ? { provider: h.provider } : {}) });
+      const r = await mini.cap<Heard>("model", "transcribe", { audio, mime: h.wav ? "audio/wav" : clip.mime, timings: true, ...(prompt ? { prompt } : {}), ...(h.language ? { language: h.language } : {}), ...(h.provider ? { provider: h.provider } : {}) });
       return { ...r, text: r?.text ?? "" };
     },
     async fix(text) {
-      const none = () => [], [own, team] = await Promise.all([platform.wordFixes?.().catch(none) ?? [], platform.teamWords?.().catch(none) ?? []]);
-      return applyAllFixes(text, own, team);
+      const none = () => [];
+      // Names and terms only: a recording is what was said, so no saved text and no writing style has a part in it.
+      const [fixes, team, terms] = await Promise.all([platform.wordFixes?.().catch(none) ?? [], platform.teamWords?.().catch(none) ?? [], taughtBy(mini).then((t) => t.terms, none)]);
+      return dictate(text, { fixes, team, terms, snippets: [] }, { style: "said", lang: settings.current.language }).text;
     },
     talking: o.talking, stopReading: o.stopReading,
     onState(s) { o.signal(signalOf(s, 0)); void island(s); },
