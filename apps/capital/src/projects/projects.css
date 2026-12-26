@@ -23,7 +23,7 @@ button.pj-card:hover:not(:disabled) { background: linear-gradient(180deg, color-
 .pj-card-next { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 /* Closed hours are filled, planned ones outlined. */
-.pj-bar { position: relative; display: flex; gap: 2px; height: var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); }
+.pj-bar { position: relative; display: flex; gap: var(--sp-05); height: var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); }
 .pj-bar > span { box-sizing: border-box; border-radius: var(--r-pill); min-width: var(--sp-15); transition: width var(--t-swap, 0ms); }
 .pj .is-closed, .pj-bar > .is-closed { background: var(--home-tone, var(--ink2)); }
 .pj .is-planned, .pj-bar > .is-planned { background: color-mix(in srgb, var(--home-tone, var(--ink2)) 16%, transparent); box-shadow: inset 0 0 0 1px var(--home-tone, var(--ink2)); }
@@ -87,9 +87,9 @@ form.pj-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--
 .pj-form-top { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: var(--sp-3); }
 .pj-form-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: var(--sp-3); }
 .pj-choice > div { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-button.pj-pick { display: inline-grid; place-items: center; min-height: 0; padding: var(--sp-05); border-radius: var(--r-lg); background: transparent; box-shadow: none; }
+button.pj-pick { display: inline-grid; place-items: center; min-height: 0; padding: var(--sp-05); border: 2px solid transparent; border-radius: var(--r-lg); background: transparent; box-shadow: none; }
 button.pj-pick:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
-button.pj-pick[aria-checked="true"] { background: var(--sel); box-shadow: inset 0 0 0 1.5px var(--ink); }
+button.pj-pick[aria-checked="true"] { background: var(--sel); border-color: var(--ink); }
 .pj-dot { display: grid; place-items: center; width: var(--sp-6); height: var(--sp-6); border-radius: var(--r-md); background: var(--home-tone); color: var(--raised); }
 
 /* Finding hours to put in. */

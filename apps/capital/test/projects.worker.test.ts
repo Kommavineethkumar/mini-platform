@@ -99,5 +99,5 @@ it("goes with a backup and comes back from one, and an older backup still works"
   expect(await list(two)).toMatchObject([{ name: "Site", hoursPlanned: 1 }]);
   await two.back(added);
   expect(await list(two)).toEqual([]);
-  expect((await two.run("backup.import", { backup: { version: 1, hours: [], backlog: [], tasks: [] } })).imported).toMatchObject({ projects: 0 });
+  expect((await two.run("backup.import", { backup: { version: 1, hours: [], backlog: [], tasks: [] } })).imported).toEqual({ hours: 0, backlog: 0, tasks: 0, reviews: 0 });
 });

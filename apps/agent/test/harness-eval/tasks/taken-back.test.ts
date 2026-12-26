@@ -35,7 +35,7 @@ const CHAINS: Record<string, Step[]> = {
     ["keepintouch.person.add.v1", { name: "Mia" }], ["keepintouch.person.update.v1", { id: ID, phone: "1" }], ["keepintouch.note.add.v1", { id: ID, text: "Likes tea" }], ["keepintouch.gift.add.v1", { id: ID, idea: "Book" }],
     ["keepintouch.promise.add.v1", { id: ID, text: "Send the photo" }], ["keepintouch.talked.v1", { id: ID }], ["keepintouch.person.update.v1", { id: ID, email: "mia@example.com" }], ["keepintouch.person.delete.v1", { id: ID }],
   ],
-  Notes: [["notes.create.v1", { text: "One" }], ["notes.append.v1", { id: ID, text: "Two" }], ["notes.line.add.v1", { id: ID, text: "Three" }], ["notes.todo.add.v1", { text: "Post" }], ["notes.todo.add.v1", { text: "Bank" }], ["notes.delete.v1", { id: ID }]],
+  Notes: [["notes.create.v1", { text: "One" }], ["notes.append.v1", { id: ID, text: "Two" }], ["notes.line.add.v1", { id: ID, text: "Three" }], ["notes.todo.add.v1", { text: "Post" }], ["notes.todo.add.v1", { text: "Bank" }], ["notes.day.add.v1", { text: "Rain" }], ["notes.day.add.v1", { text: "Then sun" }], ["notes.delete.v1", { id: ID }]],
   "QR codes": [["qrcodes.save.v1", { name: "Site", text: "https://example.com" }], ["qrcodes.change.v1", { id: ID, text: "https://example.com/a" }], ["qrcodes.change.v1", { id: ID, name: "Our site" }], ["qrcodes.change.v1", { id: ID, text: "https://example.com/b" }], ["qrcodes.delete.v1", { id: ID }]],
   Recipes: [
     ["recipes.save.v1", { recipe: { title: "Morning look", prompt: "Say what is on today." } }], ["recipes.routine.create.v1", { recipeId: ID, daily: "08:30" }], ["recipes.routine.update.v1", { id: LAST, at: "09:00" }], ["recipes.routine.update.v1", { id: LAST, label: "Early look" }],

@@ -1,0 +1,145 @@
+/* The Journal (labs, with "A note for today"): the way in, the calendar, the day beside it, the year and the look back. */
+.notes .journal-way .rail-row { min-height: 30px; padding: 0 var(--sp-25); }
+.notes .journal-way .rail-row[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
+
+/* How much was written, in four steps of the accent. The number on the strongest is the accent's own white ink. */
+.notes .journal-page, .notes .day-strip, .day-pop { --day-0: var(--fill); --day-1: color-mix(in oklab, var(--accent) 15%, var(--raised)); --day-2: color-mix(in oklab, var(--accent) 28%, var(--raised)); --day-3: color-mix(in oklab, var(--accent) 44%, var(--raised)); --day-4: var(--accent-fill); }
+.notes .journal-page [data-level="0"] { --day: var(--day-0); }
+.notes .journal-page [data-level="1"] { --day: var(--day-1); }
+.notes .journal-page [data-level="2"] { --day: var(--day-2); }
+.notes .journal-page [data-level="3"] { --day: var(--day-3); }
+.notes .journal-page [data-level="4"] { --day: var(--day-4); }
+
+/* A mood's face: its own disc, so it reads on any of those. The word is always with it. */
+[data-mood="Great"] { --mood: var(--warn); }
+[data-mood="Good"] { --mood: var(--ok); }
+[data-mood="Okay"] { --mood: var(--info); }
+[data-mood="Low"] { --mood: var(--private); }
+[data-mood="Hard"] { --mood: var(--muted); }
+.mood-face { flex: none; display: block; }
+.mood-face .mood-disc { fill: color-mix(in srgb, var(--mood) 20%, var(--raised)); stroke: var(--mood); stroke-width: 1.5; }
+.mood-face .mood-eye { fill: color-mix(in srgb, var(--mood) 60%, var(--ink)); }
+.mood-face .mood-line { fill: none; stroke: color-mix(in srgb, var(--mood) 60%, var(--ink)); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+.mood-pick { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-05); }
+.mood-one { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-width: 0; min-height: var(--hit); padding: var(--sp-15) var(--sp-05); border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.mood-one:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.mood-one[aria-pressed="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
+.mood-one:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.mood-one .mood-face { transition: transform var(--dur-fast) var(--ease); }
+.mood-one:hover:not(:disabled) .mood-face { transform: scale(1.08); }
+
+/* ---- over an open day's note */
+.notes .day-start { flex: none; margin-left: auto; }
+.notes .day-start-in { display: flex; align-items: center; gap: var(--sp-05); }
+.notes .day-mood { gap: var(--sp-15); }
+.notes.compact .day-start { margin-right: calc(-1 * var(--sp-2)); }
+.day-pop { padding: var(--sp-1); white-space: normal; }
+.day-question { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-medium); line-height: var(--lh); color: var(--ink); text-wrap: balance; }
+.day-pop .day-question { padding: var(--sp-1) var(--sp-2) var(--sp-3); min-height: calc(var(--lh) * 2em); box-sizing: content-box; }
+.day-pop-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.day-pop > .day-pop-acts { padding: 0 var(--sp-2) var(--sp-1); }
+
+/* ---- the page */
+.notes .journal-page:focus { outline: none; }
+.notes:not(.compact) .journal-page .bar { padding-left: var(--sp-35); }
+.notes .journal-page .bar h2 { margin: 0; }
+.notes .journal-partly { margin: 0; padding: var(--sp-15) var(--sp-35); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.notes .journal-scroll { container: journal / inline-size; flex: 1; min-height: 0; overflow: auto; padding: var(--sp-5) max(var(--sp-5), calc((100% - 980px) / 2)) var(--sp-10); } /* style-ok: centres the two columns at a readable width */
+.notes.compact .journal-scroll { padding: var(--sp-3) var(--sp-3) var(--sp-8); }
+.notes .journal-wait { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 420px; }
+.notes .journal-cols { display: grid; gap: var(--sp-6); align-items: start; }
+.notes .journal-cal { min-width: 0; }
+@container journal (min-width: 640px) {
+  .notes .journal-cols[data-view="month"] { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: var(--sp-6); }
+}
+.notes .journal-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; margin-bottom: var(--sp-3); }
+.notes .journal-head h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; }
+.notes .journal-steps { flex: none; display: flex; }
+.notes .journal-steps .ib { width: var(--hit); min-width: var(--hit); height: var(--hit); }
+.notes .journal-none { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+
+/* ---- the month */
+.notes .cal { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.notes .cal th { padding: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); text-align: center; }
+.notes .cal td { padding: 2px; } /* style-ok: the gap between two days is 4px */
+.notes .cal-day { position: relative; display: flex; align-items: flex-start; justify-content: space-between; box-sizing: border-box; width: 100%; aspect-ratio: 1; min-height: 38px; max-height: 60px; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-md); background: var(--day); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; transition: transform var(--dur-fast) var(--ease); }
+.notes .cal-day .mood-face { position: absolute; right: var(--sp-1); bottom: var(--sp-1); }
+.notes .cal-day[data-level="4"] { color: var(--on-accent); }
+.notes .cal-day[data-level="0"]:not([data-note]) { color: var(--ink2); }
+.notes .cal-day::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.notes .cal-day:hover:not(:disabled)::after { background: var(--hover); }
+.notes .cal-day:disabled { background: transparent; color: var(--faint); cursor: default; }
+/* A note that is only a title so far: a place kept, not filled in. */
+.notes .cal-day[data-note][data-level="0"]::after { box-shadow: inset 0 0 0 1px var(--hair3); }
+.notes .cal-day[data-today] > span { font-weight: var(--fw-bold); }
+.notes .cal-day[data-today]::before { content: ""; position: absolute; left: var(--sp-15); bottom: var(--sp-15); width: 5px; height: 5px; border-radius: var(--r-round); background: currentColor; }
+.notes .cal-day[data-on] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--ink); } /* style-ok: a ring for the picked day, apart from its colour */
+.notes .cal-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; } /* style-ok: outside the ring of the picked day */
+.notes .cal-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-25); }
+.notes .cal-foot > .mini-seg { margin-right: auto; }
+.notes .cal-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-meta); color: var(--muted); }
+.notes .cal-legend i { flex: none; width: 12px; height: 12px; border-radius: 3px; background: var(--day, var(--mood)); } /* style-ok: a swatch of a day in the year */
+.notes .cal-legend > span:first-child:not(.cal-key) { margin-right: var(--sp-1); }
+.notes .cal-legend > span:last-child:not(.cal-key) { margin-left: var(--sp-1); }
+.notes .cal-key { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-15); }
+
+.notes .journal-facts, .notes .look-facts { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-6); margin: var(--sp-4) 0 0; padding-top: var(--sp-4); border-top: 1px solid var(--hair); }
+.notes .journal-facts dt, .notes .look-facts dt { font-size: var(--fs-meta); color: var(--muted); }
+.notes .journal-facts dd, .notes .look-facts dd { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.notes .look-facts small { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
+
+/* ---- the picked day */
+.notes .day-panel { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
+.notes .day-card { min-width: 0; padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.notes .day-card > header { display: flex; align-items: flex-start; gap: var(--sp-2); min-height: 36px; }
+.notes .day-date { flex: 1; min-width: 0; }
+.notes .day-date h3 { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.notes .day-date p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes .day-card .journal-steps { margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-15)) 0 0; }
+.notes .day-card > .mood-pick { margin: var(--sp-25) calc(-1 * var(--sp-15)) 0; }
+.notes .day-moodwords { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+.notes .day-own { margin: var(--sp-3) 0 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.notes .day-text { max-height: min(46vh, 420px); overflow: auto; margin: var(--sp-3) calc(-1 * var(--sp-4)) 0; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--hair-0); border-bottom: 1px solid var(--hair-0); line-height: var(--lh); overflow-wrap: anywhere; }
+.notes .day-text:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.notes .day-text > .md > :first-child { margin-top: 0; }
+.notes .day-ask { margin-top: var(--sp-3); padding: var(--sp-3) var(--sp-35) var(--sp-35); border-radius: var(--r-lg); background: var(--fill); }
+.notes .day-ask-lead { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.notes .day-ask .day-pop-acts { margin-top: var(--sp-25); }
+.notes .day-card > footer { display: flex; margin-top: var(--sp-35); }
+
+/* ---- lines of days: on this day, day by day */
+.notes .then > h3, .notes .look h4 { margin: 0 0 var(--sp-15); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.notes .journal-list { list-style: none; margin: 0 calc(-1 * var(--sp-25)); padding: 0; }
+.notes .journal-list li + li { border-top: 1px solid var(--hair-0); }
+.notes .journal-entry { display: block; width: 100%; padding: var(--sp-2) var(--sp-25); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.notes .journal-entry:hover { background: var(--c-row-hov-c, var(--hover)); }
+.notes .journal-entry:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.notes .journal-when { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.notes .journal-when b { font-weight: var(--fw-semibold); color: var(--ink); }
+.notes .journal-opening { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: var(--sp-05); line-height: var(--lh); color: var(--ink2); overflow-wrap: anywhere; }
+
+/* ---- the year */
+.notes .year { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); margin: 0; padding: 0; }
+@container journal (min-width: 480px) { .notes .year { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container journal (min-width: 720px) { .notes .year { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-35); } }
+.notes .year-month { display: flex; flex-direction: column; justify-content: flex-start; width: 100%; height: 100%; padding: var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: transform var(--dur-fast) var(--ease); }
+.notes .year-month:hover:not(:disabled) { background-image: linear-gradient(var(--hover), var(--hover)); }
+.notes .year-month:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.notes .year-month:disabled { background: transparent; box-shadow: none; color: var(--muted); cursor: default; }
+.notes .year-name { width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-1); margin-bottom: var(--sp-2); font-size: var(--fs-sm); }
+.notes .year-name > span { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.notes .year-month[data-now] .year-name b { color: var(--accent-text); }
+.notes .year-days { width: 100%; display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; } /* style-ok: no exact token for 3px */
+.notes .year-days i { aspect-ratio: 1; border-radius: 3px; background: var(--day, var(--mood, var(--day-0))); } /* style-ok: as the days are drawn in the legend */
+.notes .year-days i[data-out] { background: transparent; }
+.notes .year-days i[data-ahead] { background: transparent; box-shadow: inset 0 0 0 1px var(--hair-0); }
+/* Softer than a face's line: a year of them is a lot of colour. */
+.notes .year-days i[data-mood], .notes .cal-legend i[data-mood] { background: color-mix(in oklab, var(--mood) 72%, var(--raised)); }
+.notes .year-days i[data-today] { box-shadow: 0 0 0 1.5px var(--ink); } /* style-ok: a ring for today, thinner than a day is wide */
+
+@media (forced-colors: active) {
+  .notes .journal-way .rail-row[aria-pressed="true"], .mood-one[aria-pressed="true"], .notes .cal-day[data-on] { outline: 2px solid Highlight; } /* style-ok: a ring for the picked day, apart from its colour */
+  .notes .cal-day:not([data-level="0"]), .notes .year-days i:not([data-level="0"], [data-out]) { forced-color-adjust: none; }
+}
+@media (prefers-reduced-motion: reduce) { .notes .cal-day, .notes .year-month, .mood-one .mood-face { transition: none; } .mood-one:hover:not(:disabled) .mood-face { transform: none; } }

@@ -28,6 +28,9 @@ export interface Backup {
   tasks: Row[];
   /** Weekly reviews; a backup from before there were any has none. */
   reviews?: Row[];
+  /** Usual days and repeating hours (usual/): a backup from before they were there has neither. */
+  usualdays?: Row[];
+  repeats?: Row[];
   /** Projects, likewise. */
   projects?: Row[];
   [key: string]: unknown;
@@ -40,9 +43,9 @@ function object(value: unknown): value is Record<string, unknown> {
 /** Validate the complete envelope before persisting anything; never silently drop malformed rows. */
 export function parseBackup(value: unknown): Backup {
   if (!object(value) || value.version !== 1) throw Object.assign(new Error("Unsupported Capital backup version."), { code: "invalid_input" });
-  for (const name of ["hours", "backlog", "tasks", "reviews", "projects"] as const) {
-    if ((name === "reviews" || name === "projects") && value[name] === undefined) continue;
+  for (const name of ["hours", "backlog", "tasks", "reviews", "usualdays", "repeats", "projects"] as const) {
     const rows = value[name];
+    if (rows === undefined && (name === "reviews" || name === "usualdays" || name === "repeats" || name === "projects")) continue;
     if (!Array.isArray(rows) || rows.some((row) => !object(row) || typeof row.id !== "string" || !row.id)) {
       throw Object.assign(new Error(`Invalid ${name} in Capital backup.`), { code: "invalid_input" });
     }

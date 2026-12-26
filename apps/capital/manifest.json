@@ -3913,6 +3913,1122 @@
       "handler": "worker"
     },
     {
+      "id": "capital.usualday.list.v1",
+      "title": "List usual days",
+      "description": "The person's usual days: days of hours they keep under a name, such as Workday. Use this when they mention a usual day, and for the ids that the other usual day actions take.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "The usual day as it is now",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "hours": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "startTime": {
+                        "type": "string",
+                        "description": "HH:MM"
+                      },
+                      "intention": {
+                        "type": "string"
+                      },
+                      "category": {
+                        "type": "string"
+                      },
+                      "workMode": {
+                        "type": "string"
+                      },
+                      "expectedOutput": {
+                        "type": "string"
+                      },
+                      "projectId": {
+                        "type": "string",
+                        "description": "The id of the project it is in, when it is in one"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                },
+                "place": {
+                  "type": "number"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "days"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.usualday.save.v1",
+      "title": "Keep a usual day",
+      "description": "Keeps a day of hours under a name, so it can be planned again, or changes the one with the id. Use this when the person says a day is how their days usually go. To put it on the plan, use capital.usualday.plan.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The usual day to change, from capital.usualday.list.v1. Leave out for a new one."
+          },
+          "name": {
+            "type": "string",
+            "description": "What to call it, such as Workday. A new one needs it."
+          },
+          "hours": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "startTime": {
+                  "type": "string",
+                  "description": "When it starts, as HH:MM on a 24-hour clock."
+                },
+                "intention": {
+                  "type": "string",
+                  "description": "What the hour is for."
+                },
+                "category": {
+                  "type": "string",
+                  "description": "What the time is for. The person sees Artifact Creation as \"Making things\", Opportunity Development as \"Finding new work\", Automation & Leverage as \"Saving time later\", Work & Domain Depth as \"Main work\" and Reflection & Optimization as \"Thinking and improving\".",
+                  "enum": [
+                    "Learning",
+                    "Artifact Creation",
+                    "Opportunity Development",
+                    "Automation & Leverage",
+                    "Work & Domain Depth",
+                    "Reflection & Optimization"
+                  ]
+                },
+                "workMode": {
+                  "type": "string",
+                  "description": "Who does the work: human (the person), agent (an agent does it) or oversight (the person looks after an agent's work).",
+                  "enum": [
+                    "human",
+                    "agent",
+                    "oversight"
+                  ]
+                },
+                "expectedOutput": {
+                  "type": "string",
+                  "description": "What should exist when the hour is over, if they said."
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "The id of the project it goes in, from capital.project.list.v1, when it is in one."
+                }
+              },
+              "required": [
+                "startTime",
+                "intention"
+              ]
+            },
+            "description": "Its hours, up to 16. For a change, all of them as they should be."
+          },
+          "fromDate": {
+            "type": "string",
+            "description": "Take the hours from this day of the plan, as YYYY-MM-DD, in place of hours."
+          },
+          "copyOf": {
+            "type": "string",
+            "description": "The id of a usual day to copy. Its name gets “(copy)” when name is left out."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "object",
+            "description": "The usual day as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "hours": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "startTime": {
+                      "type": "string",
+                      "description": "HH:MM"
+                    },
+                    "intention": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "workMode": {
+                      "type": "string"
+                    },
+                    "expectedOutput": {
+                      "type": "string"
+                    },
+                    "projectId": {
+                      "type": "string",
+                      "description": "The id of the project it is in, when it is in one"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "place": {
+                "type": "number"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "day"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.usualday.plan.v1",
+      "title": "Plan a usual day",
+      "description": "Puts the hours of a usual day on the plan, on one day or several. Use this when the person says to plan their usual day. An hour that clashes with the plan or Schedule is left out and named in the answer. For one hour, use capital.hour.plan.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The usual day's id, from capital.usualday.list.v1. Or give name."
+          },
+          "name": {
+            "type": "string",
+            "description": "The usual day's name as the person says it."
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The days to plan, each as YYYY-MM-DD, today or later, up to 31."
+          },
+          "anyway": {
+            "type": "boolean",
+            "description": "Plan the hours that clash too. Only when the person said so."
+          },
+          "picks": {
+            "type": "array",
+            "description": "Leave out: Capital's own screen sends the hours that were ticked for each day.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "hours": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "planned": {
+            "type": "integer",
+            "description": "How many hours were planned"
+          },
+          "hours": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "The hour as it is now",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "startTime": {
+                  "type": "string",
+                  "description": "HH:MM"
+                },
+                "intention": {
+                  "type": "string",
+                  "description": "What the hour is for"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "workMode": {
+                  "type": "string"
+                },
+                "expectedOutput": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "planned or completed"
+                },
+                "actualActivity": {
+                  "type": "string",
+                  "description": "Once it is done: what was done"
+                },
+                "output": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "integer",
+                  "description": "1 to 5"
+                },
+                "focus": {
+                  "type": "integer",
+                  "description": "1 to 5"
+                },
+                "energy": {
+                  "type": "string"
+                },
+                "interruptions": {
+                  "type": "integer"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "followUp": {
+                  "type": "string"
+                },
+                "tickedOff": {
+                  "type": "boolean",
+                  "description": "Done with one tick, with no ratings"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string",
+                  "description": "The id of the project it is in, when it is in one"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "left": {
+            "type": "array",
+            "description": "What was left out, and why",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "startTime": {
+                  "type": "string"
+                },
+                "intention": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "scheduleRead": {
+            "type": "boolean",
+            "description": "False when Schedule could not be read, so clashes with events are not known"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "planned",
+          "hours",
+          "left"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.usualday.order.v1",
+      "title": "Put usual days in order",
+      "description": "Changes the order that the usual days are listed in. Use this when the person wants one of them higher or lower.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids in the order wanted. Those left out follow after them."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.usualday.delete.v1",
+      "title": "Delete a usual day",
+      "description": "Deletes a usual day by id or name. Hours it already planned stay on the plan. Use this when the person no longer wants it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The usual day's id, from capital.usualday.list.v1. Or give name."
+          },
+          "name": {
+            "type": "string",
+            "description": "The usual day's name as the person says it."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.repeat.list.v1",
+      "title": "List repeating hours",
+      "description": "The hours that repeat on the person's plan: on which weekdays, until when, how many are left and when the next one is. Use this for the ids that the other repeat actions take.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "repeats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "intention": {
+                  "type": "string"
+                },
+                "startTime": {
+                  "type": "string",
+                  "description": "HH:MM"
+                },
+                "weekdays": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "1 for Monday to 7 for Sunday"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "until": {
+                  "type": "string",
+                  "description": "The last day, YYYY-MM-DD"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "workMode": {
+                  "type": "string"
+                },
+                "expectedOutput": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                },
+                "left": {
+                  "type": "integer",
+                  "description": "How many are still to come"
+                },
+                "next": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The day of the next one, YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "repeats"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.hour.repeat.v1",
+      "title": "Repeat an hour",
+      "description": "Puts an hour on the plan on chosen weekdays until a day. Use this when the person wants an hour every week or every day. Give the id of a planned hour, or what the new one is for and its start. Days that clash are left out and named. For a whole day of hours, use capital.usualday.plan.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "A planned hour to repeat, from capital.hour.list.v1. Leave out for a new hour."
+          },
+          "intention": {
+            "type": "string",
+            "description": "What the hour is for. Needed without id."
+          },
+          "startTime": {
+            "type": "string",
+            "description": "When it starts, as HH:MM on a 24-hour clock. Needed without id."
+          },
+          "category": {
+            "type": "string",
+            "description": "What the time is for. The person sees Artifact Creation as \"Making things\", Opportunity Development as \"Finding new work\", Automation & Leverage as \"Saving time later\", Work & Domain Depth as \"Main work\" and Reflection & Optimization as \"Thinking and improving\".",
+            "enum": [
+              "Learning",
+              "Artifact Creation",
+              "Opportunity Development",
+              "Automation & Leverage",
+              "Work & Domain Depth",
+              "Reflection & Optimization"
+            ]
+          },
+          "workMode": {
+            "type": "string",
+            "description": "Who does the work: human (the person), agent (an agent does it) or oversight (the person looks after an agent's work).",
+            "enum": [
+              "human",
+              "agent",
+              "oversight"
+            ]
+          },
+          "expectedOutput": {
+            "type": "string",
+            "description": "What should exist when the hour is over, if they said."
+          },
+          "from": {
+            "type": "string",
+            "description": "The first day it can fall on, as YYYY-MM-DD. Today when left out."
+          },
+          "weekdays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "description": "The days it comes back on: 1 for Monday to 7 for Sunday. Monday to Friday is [1, 2, 3, 4, 5]."
+          },
+          "until": {
+            "type": "string",
+            "description": "The last day it can fall on, as YYYY-MM-DD, up to a year ahead. Ask when the person did not say."
+          },
+          "anyway": {
+            "type": "boolean",
+            "description": "Plan it on days that clash too. Only when the person said so."
+          },
+          "leaveOut": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Leave out unless the person chose: days to skip, as YYYY-MM-DD. When given, only those are skipped, whatever else is planned."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        },
+        "required": [
+          "weekdays",
+          "until"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "repeat": {
+            "type": "object",
+            "description": "The repeating hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "intention": {
+                "type": "string"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "weekdays": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "description": "1 for Monday to 7 for Sunday"
+              },
+              "from": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day, YYYY-MM-DD"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "planned": {
+            "type": "integer",
+            "description": "How many hours were added"
+          },
+          "left": {
+            "type": "array",
+            "description": "What was left out, and why",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "why": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "scheduleRead": {
+            "type": "boolean",
+            "description": "False when Schedule could not be read, so clashes with events are not known"
+          },
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "repeat",
+          "planned",
+          "left"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.repeat.change.v1",
+      "title": "Change a repeating hour",
+      "description": "Changes a repeating hour from a day on: its words, start, weekdays or last day. What is before that day stays, and so does an hour that was changed by itself. To change only one of them, use capital.hour.update.v1; to skip one, capital.hour.delete.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The repeating hour's id, from capital.repeat.list.v1."
+          },
+          "from": {
+            "type": "string",
+            "description": "The first day that changes, as YYYY-MM-DD. Today when left out."
+          },
+          "intention": {
+            "type": "string",
+            "description": "The new words."
+          },
+          "startTime": {
+            "type": "string",
+            "description": "The new start, as HH:MM on a 24-hour clock."
+          },
+          "weekdays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "description": "The days it comes back on: 1 for Monday to 7 for Sunday. Monday to Friday is [1, 2, 3, 4, 5]."
+          },
+          "until": {
+            "type": "string",
+            "description": "The new last day, as YYYY-MM-DD, up to a year ahead."
+          },
+          "category": {
+            "type": "string",
+            "description": "What the time is for. The person sees Artifact Creation as \"Making things\", Opportunity Development as \"Finding new work\", Automation & Leverage as \"Saving time later\", Work & Domain Depth as \"Main work\" and Reflection & Optimization as \"Thinking and improving\".",
+            "enum": [
+              "Learning",
+              "Artifact Creation",
+              "Opportunity Development",
+              "Automation & Leverage",
+              "Work & Domain Depth",
+              "Reflection & Optimization"
+            ]
+          },
+          "workMode": {
+            "type": "string",
+            "description": "Who does the work: human (the person), agent (an agent does it) or oversight (the person looks after an agent's work).",
+            "enum": [
+              "human",
+              "agent",
+              "oversight"
+            ]
+          },
+          "expectedOutput": {
+            "type": "string",
+            "description": "What should exist when the hour is over, if they said."
+          },
+          "leaveOut": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Leave out unless the person chose: days to skip, as YYYY-MM-DD. When given, only those are skipped, whatever else is planned."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "repeat": {
+            "type": "object",
+            "description": "The repeating hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "intention": {
+                "type": "string"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "weekdays": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "description": "1 for Monday to 7 for Sunday"
+              },
+              "from": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day, YYYY-MM-DD"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "changed": {
+            "type": "integer",
+            "description": "Hours that changed"
+          },
+          "planned": {
+            "type": "integer",
+            "description": "Hours that were added"
+          },
+          "removed": {
+            "type": "integer",
+            "description": "Hours that went"
+          },
+          "left": {
+            "type": "array",
+            "description": "What was left out, and why",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "why": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "repeat",
+          "changed",
+          "planned",
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.repeat.stop.v1",
+      "title": "Stop a repeating hour",
+      "description": "Takes a repeating hour off the plan from a day on. Hours that are done stay. Use this when the person no longer wants it to repeat. To skip one day only, use capital.hour.delete.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The repeating hour's id, from capital.repeat.list.v1."
+          },
+          "from": {
+            "type": "string",
+            "description": "The first day that goes, as YYYY-MM-DD. From now on when left out."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "description": "Hours taken off the plan"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.batch.undo.v1",
+      "title": "Take back a change of many hours",
+      "description": "Takes back what planning a usual day or changing a repeating hour did, except hours that changed since. It is the undo those actions answer with; nothing else gives its id.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id from that action's undo."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "restored": {
+            "type": "boolean",
+            "description": "False when there was nothing left to take back"
+          },
+          "back": {
+            "type": "integer"
+          },
+          "kept": {
+            "type": "integer",
+            "description": "Hours that changed since, so they were left"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "restored",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "capital.promote.teamboard.v1",
       "title": "Share to Board",
       "description": "Create a Board task using only the explicitly supplied title, notes and assignee.",
