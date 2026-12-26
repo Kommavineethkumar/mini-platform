@@ -5,7 +5,7 @@ import { isWebUrl } from "./core/url";
 import { engineById } from "./engines/registry";
 import { mini } from "./mini";
 import { answersScripts, engineOfTab, evalIn, webviewIdOf, type PageInfo } from "./pages";
-import { blockedByOrg, neverKept } from "./signedWatch";
+import { blockedByOrg, neverKept } from "./neverKept";
 import { onNeverList } from "./core/neverList";
 import type { Candidate } from "./siteApi/core/learn";
 import type { SiteApi } from "./siteApi/core/types";

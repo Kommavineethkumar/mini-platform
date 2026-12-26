@@ -16,6 +16,7 @@
 .wa-sub { grid-column: 2; color: var(--muted); font-size: var(--fs-sm); }
 .wa-sign { grid-row: 1 / span 2; justify-self: center; display: inline-flex; color: var(--faint); }
 .wa-sign[data-effect="change"] { color: var(--warn-ink); }
+.wa-sign[data-saved] { color: var(--ok-ink); }
 .wa-detail { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 640px; padding: var(--sp-1) var(--sp-3) var(--sp-3) calc(var(--sp-2) + 20px + var(--sp-3)); }
 .wa-set { min-width: 0; margin: 0; padding: 0; border: 0; }
 .wa-set legend { padding: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }

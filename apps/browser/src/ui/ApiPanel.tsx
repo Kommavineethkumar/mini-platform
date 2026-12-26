@@ -49,7 +49,7 @@ function Row({ c, site, open, saved, onToggle, onSaved }: { c: Candidate; site: 
   return (
     <li class="wa-item" data-open={open ? "" : undefined}>
       <button type="button" class="wa-row" aria-expanded={open} onClick={onToggle}>
-        <span class="wa-sign" data-effect={c.call.effect} aria-hidden="true"><Icon name={saved ? "check" : c.call.effect === "read" ? "eye" : "edit"} size={16} /></span>
+        <span class="wa-sign" data-effect={c.call.effect} data-saved={saved || undefined} aria-hidden="true"><Icon name={saved ? "check" : c.call.effect === "read" ? "eye" : "edit"} size={16} /></span>
         <b dir="auto">{c.call.title}</b>
         <span class="wa-sub" dir="auto">{[saved ? "Saved" : effectWords(c.call.effect, site), needs.length ? `fill in ${needs.slice(0, 3).join(", ").toLowerCase()}${needs.length > 3 ? " and more" : ""}` : ""].filter(Boolean).join(" · ")}</span>
       </button>

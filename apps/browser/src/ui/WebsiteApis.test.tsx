@@ -17,7 +17,7 @@ vi.mock("../pages", () => ({
   evalIn: async (_: string, script: string) => { const op = /"(on|take|again|forms|off)",/.exec(script.slice(script.lastIndexOf("})(")))?.[1]; return op === "on" ? "on" : op === "take" ? { url: PAGE, title: "Your orders", more: false, calls: page.splice(0) } : op === "forms" ? [] : "off"; },
 }));
 vi.mock("../pagecalls/live", () => ({ trackerFor: () => () => false }));
-vi.mock("../signedWatch", () => ({ blockedByOrg: () => false, neverKept: async () => never.hosts }));
+vi.mock("../neverKept", () => ({ blockedByOrg: () => false, neverKept: async () => never.hosts }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {}, occlude: () => () => {}, activate, openToolTab, copyAndToast: copy }));
 vi.mock("./Pages", () => ({ ROW_MENU_WIDTH: 240, copyAddress: vi.fn() }));
 vi.mock("./common", () => ({ SiteTile: () => null, anchorBelow: () => ({ x: 0, y: 0 }), Popup: (p: { children: unknown }) => p.children }));

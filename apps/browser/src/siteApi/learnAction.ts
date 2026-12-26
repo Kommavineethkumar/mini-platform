@@ -6,7 +6,7 @@ import { scanAll, untrustedEnvelope } from "../core/injection";
 import { onNeverList } from "../core/neverList";
 import { trackerFor } from "../pagecalls/live";
 import { evalIn, onPageClosed } from "../pages";
-import { neverKept } from "../signedWatch";
+import { neverKept } from "../neverKept";
 import { keepLearned, learnedCalls, whereOf } from "../websiteApi";
 import type { TabInput } from "../agentGuard";
 import { shapeLine } from "./core/answer";
