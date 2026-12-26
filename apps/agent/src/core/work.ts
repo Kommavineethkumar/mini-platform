@@ -466,6 +466,8 @@ export interface WorkTask {
   sharedBots?: boolean;
   /** Who wrote the title and notes: addresses, and `via:<user>` for an agent or app writing for someone. */
   writers?: string[];
+  /** The task's labels, as the board has them (absent from an older portal). */
+  labels?: unknown;
   workspaceId: string;
   projectId: string | null;
   parentId?: string | null;

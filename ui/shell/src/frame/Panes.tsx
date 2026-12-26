@@ -12,10 +12,11 @@ import "./focusDim.css";
 import "./sayland.css";
 import { sayGlow } from "../state/saylandStore";
 import { signal } from "@preact/signals";
+import type { ComponentChildren, JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PlaneDragPhase, planeEligible, trackPlane } from "./agentPlane";
 import { SIDE_HIDE, armSideGlide, glideSideIn, glideSideOut } from "./sideGlide";
-import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip, reducedMotion as kitReducedMotion } from "@mini/kit";
+import { AppIcon, Button, Icon, IconButton, MenuItem, Popover, formatShortcut, longTip, reducedMotion as kitReducedMotion, useExit } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
@@ -25,7 +26,7 @@ import {
   setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
-  appById, apps as appList, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, layout, layoutHistory, maxPanes,
+  appById, apps as appList, closeEmptyPane, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, layout, layoutHistory, maxPanes,
   moveItem, openBeside, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, winW, islands,
 } from "../state/store";
 import { setCloseGlide, setOpenGlide } from "../state/store";
@@ -35,6 +36,7 @@ import { needsComputerItem } from "../state/phoneShellStore";
 import { PhoneStrip } from "./PhoneShell";
 import { slideOpen } from "../state/tabletRoomsStore";
 import { SlideControls } from "./TabletRooms";
+import { focusFrontView } from "./focusReturn";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { tabDrag, setTabDrag } from "../state/tabDrag";
@@ -444,7 +446,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
 
 // ---------------------------------------------------------------- empty slot
 /** An empty column. The first one is the home page (frame/Home.tsx); the others offer the apps. */
-function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, took }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean; took?: boolean }) {
+function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, alone, took }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean; /** The only column: there is nothing to close it for. */ alone?: boolean; took?: boolean }) {
   const note = <ForkSlotNote index={index} />;
   const ref = useRef<HTMLDivElement>(null);
   // A column that opens empty, or is left empty by the pane that closed, sits down as a pane does.
@@ -456,6 +458,7 @@ function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, to
   }, []);
   return (
     <div ref={ref} class="slot-empty home-slot" data-slot={index} data-join-left={joinLeft ? "" : undefined} data-join-right={joinRight ? "" : undefined} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+      {!alone && <span class="slot-x"><IconButton icon="x" size={14} label="Close this pane" onClick={() => { closeEmptyPane(index); focusFrontView(); }} /></span>}
       {home ? <Home column={index} note={note} /> : <EmptyPaneApps column={index} note={note} />}
     </div>
   );
@@ -488,6 +491,13 @@ function NoSurface({ mode }: { mode: LayoutMode }) {
 }
 
 /** These zones sit above the iframe layer while native pages are occluded. */
+/** The areas over one pane while a tab is dragged: they fade in and out over it, the pane stays as it is. */
+function TabDropPanel({ style, children }: { style: JSX.CSSProperties; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
+  return <div ref={ref} class="tab-drop-panel" style={style}>{children}</div>;
+}
+
 function TabDropZone({ target, label }: { target: TabDropTarget; label: string }) {
   const [hot, setHot] = useState(false);
   return <div class={`tab-drop-zone${hot ? " hot" : ""}`} data-tab-drop={label}
@@ -978,7 +988,7 @@ export function Panes() {
           style={it.slot === "dock" && dock ? dockStyle : it.id === slideItem?.id ? {} : place(slotIndex.get(it.id) ?? 0)} slideOver={it.id === slideItem?.id ? (slideOut ? "open" : "shut") : undefined} />
       ))}
       {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
-      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} home={k === 0} took={took} />)}
+      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} home={k === 0} alone={vis === 1} took={took} />)}
 
       {Array.from({ length: vis - 1 }, (_, i) => {
         const v = colValue(i);
@@ -1017,14 +1027,14 @@ export function Panes() {
         const item = slots[i];
         const full = allCols.length >= 3;
         const canTransfer = Boolean(drag && item && item.appId === drag.appId && item.id !== drag.sourceInstance);
-        return <div key={`tab-${i}`} class="tab-drop-panel" style={place(i)}>
+        return <TabDropPanel key={`tab-${i}`} style={place(i)}>
           <TabDropZone target={full ? { window: true } : { index: i }} label={full ? "New window" : "Open on the left"} />
           {canTransfer && item ? <TabDropZone target={{ instance: item.id }} label="Move tab here" /> : takes(item) ? <PageDropZone item={item} /> : <div class="tab-drop-spacer" />}
           <TabDropZone target={full ? { window: true } : { index: i + 1 }} label={full ? "New window" : "Open on the right"} />
-        </div>;
+        </TabDropPanel>;
       })}
 
-      {tabDrag.value && !extOn && takes(dock) && <div class="tab-drop-panel" style={dockStyle}><PageDropZone item={dock} /></div>}
+      {tabDrag.value && !extOn && takes(dock) && <TabDropPanel style={dockStyle}><PageDropZone item={dock} /></TabDropPanel>}
 
       {/* A file dragged out of Files (labs.filedrag): an area over each pane that takes it. */}
       <FileDropAreas styleOf={(id) => { const at = slotIndex.get(id); return dock?.id === id ? dockStyle : at === undefined ? undefined : place(at); }} />
@@ -1187,6 +1197,7 @@ function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null 
               focusView(next.id);
               requestAnimationFrame(() => document.querySelector<HTMLElement>('.pane-switch [aria-selected="true"]')?.focus());
             }}>
+            <span class="ps-ico" aria-hidden="true">{it.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(it.appId)} size={14} fallback={t.icon} />}</span>
             <span class="ps-title" dir="auto">{label}</span>
           </button>
         );

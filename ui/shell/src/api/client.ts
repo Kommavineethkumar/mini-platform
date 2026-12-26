@@ -959,8 +959,8 @@ export const api = {
     }
     yield* readEvents<T>(r.body);
   },
-  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host (a new address once the app was replaced, state/iconFresh.ts). */
-  iconUrl: (id: string) => packIcon(id) ?? `${base}/api/v1/apps/${id}/icon${iconVersion(id)}`,
+  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host (a new address once the app was replaced, state/iconFresh.ts). `pack=classic` says that it is the own one that is wanted: without it the host serves Mini's, for the apps that show another app. */
+  iconUrl: (id: string) => { const v = iconVersion(id); return packIcon(id) ?? `${base}/api/v1/apps/${id}/icon${v ? `${v}&` : "?"}pack=classic`; },
   /**
    * The layers of the icon `iconUrl` gives, back first, as image URLs. They come from the pack when the icon does;
    * otherwise from the app itself, which has `own` of them (the length of its manifest's `iconLayers`). Fewer than two

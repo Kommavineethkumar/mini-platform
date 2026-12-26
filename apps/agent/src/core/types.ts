@@ -757,6 +757,8 @@ export interface ConversationSummary {
   /** A bot's: when something last happened in its chat (`botLastActiveAt`), so the chat list orders bots the way the
    * Bots page does. Rows written before it existed lack it; readers fall back to `botHealth.lastRunAt`. */
   lastActiveAt?: number;
+  /** A bot's: the last thing it wrote, on one short line, for its row in the Agent's own list. It leaves the app nowhere (worker.ts, `agent.conversations.list.v1`). */
+  botSaid?: string;
   /** The bot's chat was started fresh at this time: it has run before, whatever its open chat holds. */
   freshAt?: number;
   botTriggersCount?: number;
@@ -1351,6 +1353,8 @@ export type AgentEvent =
   /** Labs (Live board): the person asked for a drawing in words, so the run moved their chat to Canvas. The view's own copy of the side follows. */
   | { type: "canvas"; conversationId: string }
   | { type: "run"; run: Run }
+  /** The work panel of a chat changed (core/harness/). */
+  | { type: "work"; conversationId: string; work: import("./harness/types").WorkState }
   | { type: "text"; runId: string; delta: string }
   | { type: "thinking"; runId: string; delta: string }
   /** Labs (live drawing): the next piece of the surface that is being written for a step, or `again`: it is written anew from its start. */
@@ -1579,6 +1583,8 @@ export interface RunOptions {
   interactionMode?: InteractionMode;
   /** The setup a new chat starts with (core/setups.ts). A chat that exists has its own (`Conversation.setup`). */
   setup?: import("./setups").Setup;
+  /** What the person filled in, in the work panel of a chat that does not exist yet, and why Mini picked its setup (core/harness/). */
+  harness?: import("./harness/types").HarnessStart;
   /** The project folder a new chat starts with. A chat that exists has its own (`Conversation.projectFolder`). */
   projectFolder?: string;
   /** `mode` is what the person picked for this chat, so it stands as it is; absent, the chat's setup can make it stricter. */

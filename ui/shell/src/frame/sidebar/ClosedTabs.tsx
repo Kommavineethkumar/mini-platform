@@ -50,7 +50,7 @@ export function ClosedRow({ e, restore = false }: { e: SbEntry; restore?: boolea
   const time = clockLabel(closedAtOf(e));
   const label = `${restore ? "Restore" : "Reopen"} ${e.title}, closed at ${time}`;
   return (
-    <div class="sb-item sb-closed" data-closed={keyOf(e)}>
+    <div class="sb-item sb-closed" data-closed={keyOf(e)} data-flip-key={`closed:${keyOf(e)}`}>
       <button type="button" class="sb-r dim" aria-label={label} title={label} onClick={() => reopenClosedRow(e)}>
         <EntryIcon e={e} size={16} />
         <span class="t" data-cut-tip="">{e.title}</span>

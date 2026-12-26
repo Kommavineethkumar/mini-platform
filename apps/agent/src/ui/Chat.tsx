@@ -99,6 +99,7 @@ const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspe
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 const LazyIdeasSheet = lazyModule(() => import("./Ideas").then((m) => m.IdeasSheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
+const LazyWorkDone = lazyModule(() => import("./work/WorkDone").then((m) => m.WorkDone));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
@@ -971,6 +972,7 @@ export function Chat({ c }: { c: Controller }) {
                     {...(v2 && rewindable(conv, it.runId) && !onlyInGroups(s.runs[it.runId]?.steps ?? [], rewindable(conv, it.runId)!.files) ? { undo: (listed: boolean) => <Rewind c={c} cp={rewindable(conv, it.runId)!} listed={listed} locked={!!s.sessions[conv.id]?.running}
                       {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} /> } : {})} />
                     {!conv.mailOf && !scrubbing && underAnswer(s.runs[it.runId], i === conv.items.length - 1 && !s.session.running, conv.items[i - 1]?.kind === "user" ? (conv.items[i - 1] as { text: string }).text : "")}
+                    {s.workPanel?.w.outcome?.run === it.runId && !s.sessions[conv.id]?.running && !scrubbing && <LazyWorkDone key={`done-${it.runId}`} c={c} s={s} runId={it.runId} />}
                     <PageAfter run={it.runId} />
                     <UseAnswer c={c} s={s} runIds={[it.runId]} />
                   </div>

@@ -2,6 +2,7 @@
 // The view on the real worker and a stand-in host: what a person sees and does, from the first workout to a deleted exercise.
 import { homeOf } from "@mini/types/region";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -508,4 +509,36 @@ it("opens a workout or a plan from what it is linked to, tells Mini which one is
   await press("Back without saving"); await press("Discard changes");
   expect(shell.linkable.at(-1)).toBeNull();
   expect(control("Plans", "[role=tab]").getAttribute("aria-selected")).toBe("true");
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves in the workout under way", () => {
+  afterEach(stopWatching);
+  it("a set comes and goes, its tick pops, and the rest timer comes with it, takes more time in place and goes when it is stopped", async () => {
+    await run("workouts.setup.set.v1", { restSeconds: 60 }); await run("workouts.log.v1", { text: "bench press 60 kg 3x8", date: "2026-12-21" }); await run("workouts.start.v1", { exercises: [{ name: "Bench press" }] } as never).catch(() => run("workouts.start.v1", {}));
+    await open();
+    if (!document.querySelector(".set")) { await press("Bench press"); await settle(80); }
+    applyMotion("full"); const seen = watchMoves(), sets = () => all(".set").length, had = sets();
+    await press(/^Bench press, set 1: write down/); expect(seen).toContain("pops"); expect(seen).toContainEqual(expect.stringMatching(/^comes Rest/));
+    const timer = document.querySelector(".rest"); seen.length = 0; await press("Add 30 s");
+    expect(document.querySelector(".rest")).toBe(timer); expect(timer?.textContent).toMatch(/1:(2\d|30)/); expect(seen).toContainEqual(expect.stringMatching(/^pops 1:/));
+    seen.length = 0; await press("Stop resting"); expect(document.querySelector(".rest:not([data-exit])")).toBeNull(); expect(seen).toContainEqual(expect.stringMatching(/^goes Rest/));
+    seen.length = 0; await press("Add a set of Bench press"); expect(sets()).toBe(had + 1); expect(seen).toContainEqual(expect.stringMatching(/^slides Add set/));
+    seen.length = 0; applyMotion("off"); await press(/^Bench press, set 2: write down/); await press("Stop resting"); expect(seen).toEqual([]);
+  });
 });

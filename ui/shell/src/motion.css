@@ -36,6 +36,8 @@
 .ed-toolbar { --exit: on; --exit-y: calc(var(--motion-shift) * 2); }
 .ed-insp.floating { --exit: on; --exit-x: calc(var(--motion-shift) * 2); }
 .ed-modal, .sl-modal { --exit: on; }
+/* The areas a tab or a file can be let go on. */
+.tab-drop-panel, .file-drop { --exit: on; }
 /* What covers the window gives it back with a fade: the desk from above, the Hyper map, a screenshot, a phone's Rooms and its fan, away. */
 .zd, .hyper-map, .lightbox, .ph-home, .pf-scrim, .pf-box, .tr-scrim, .gl-away { --exit: on; }
 .pf-box { --exit-y: calc(var(--motion-shift) * 2); }
@@ -43,8 +45,52 @@
 .tr-sheet { --exit: on; --exit-y: calc(var(--motion-shift) * 4); }
 /* The sidebar's floating sheet goes back to the edge it came from: the left, or the bottom where a pack puts it there
    (sidebar.css, data-pack-narrow="sheet"). The docked sidebar is in flow and takes no part. */
+.sb-curtab { --exit: on; --exit-y: var(--sb-edge); }
 .sidebar.sheet { --exit: on; --exit-x: calc(var(--motion-shift) * -2); }
 @media (max-width: 799.98px) { :root[data-pack-narrow="sheet"] .sidebar.sheet { --exit-x: 0px; --exit-y: calc(var(--motion-shift) * 2); } }
+
+/* ---------------------------------------------------------------- the top bar (docs/design/design-system/motion.md § 5, "The top bar")
+   A pill, chip or word button answers the pointer at once and lets go a little slower, and gives under a press as an icon button does.
+   `scale` and not `transform`, which places some of them. */
+.topband :is(.tb-st, .tb-chip, .tb-mode, .island.rest) { transition: scale var(--t-release) var(--e-press), background-color var(--dur-layout) var(--ease), color var(--dur-layout) var(--ease), box-shadow var(--dur-layout) var(--ease); }
+.topband :is(.tb-st, .tb-chip, .tb-mode, .island.rest):hover { transition-duration: var(--t-release), var(--dur-fast), var(--dur-fast), var(--dur-fast); }
+.topband :is(.tb-st, .tb-chip, .tb-mode, .island.rest):active { scale: var(--press-scale); transition-duration: var(--t-press); }
+.topband .tb-right :is(.tb-st, .tb-chip, .tb-mode):active { background: color-mix(in srgb, var(--tb-fill, var(--fill2)), var(--tb-ink, var(--ink)) 16%); }
+:root[data-motion="reduced"] .topband :is(.tb-st, .tb-chip, .tb-mode, .island.rest) { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .topband :is(.tb-st, .tb-chip, .tb-mode, .island.rest) { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); } }
+/* The island and Voice share one pill, so a press on either is a colour, never a scale. */
+.topband .island-wrap > :is(.island, .voice, .mic-live) { transition: background-color var(--dur-layout) var(--ease), color var(--dur-layout) var(--ease); }
+.topband .island-wrap > :is(.island, .voice, .mic-live):hover { transition-duration: var(--dur-fast); }
+.topband .island-wrap > :is(.island, .voice, .mic-live):active { background-color: var(--press); }
+/* What comes by itself (a lost connection, an update, an app's status) fades in where it stands: it does not pull at the eye. */
+.topband :is(.conn, .tb-update, .tb-mode, .mic-live, [data-testid="relay-indicator"]), .tb-status > .tb-st { animation: mini-fade var(--dur-enter) var(--ease) backwards; }
+/* The dot on Controls while something is on. */
+.tb-ctl-dot { animation: mini-tick var(--dur-layout) var(--ease-pop); --exit: on; --exit-scale: .5; }
+:root[data-motion="reduced"] .tb-ctl-dot { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tb-ctl-dot { animation-name: mini-fade; } }
+/* A ▾ turns over while its menu is open. */
+.topband :is(.tb-view > [aria-haspopup="menu"], .gl-chip-more) > svg { transition: transform var(--dur-layout) var(--ease); }
+.topband :is(.tb-view > [aria-haspopup="menu"], .gl-chip-more)[aria-expanded="true"] > svg { transform: rotate(180deg); }
+:root[data-motion="reduced"] .topband :is(.tb-view > [aria-haspopup="menu"], .gl-chip-more) > svg { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .topband :is(.tb-view > [aria-haspopup="menu"], .gl-chip-more) > svg { transition: none; } }
+/* One pane or two: the line between the panes draws itself in and out of the button's picture. */
+.pc-line { transform-box: view-box; transform-origin: 50% 50%; transition: transform var(--dur-layout) var(--ease), opacity var(--dur-fast) var(--ease); }
+.pc-line[data-drawn="0"] { transform: scaleY(0); opacity: 0; }
+:root[data-motion="reduced"] .pc-line { transition: opacity var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pc-line { transition: opacity var(--dur-fast) var(--ease); } }
+/* An app's own button: its icon, a spinner while a long press runs, a tick when it is done, all in one box. */
+.tb-ag { display: inline-grid; place-items: center; }
+.tb-ag-i { grid-area: 1 / 1; display: inline-flex; transition: transform var(--dur-layout) var(--ease), opacity var(--dur-fast) var(--ease); }
+.tb-ag-i[data-on="0"] { transform: scale(.5); opacity: 0; }
+.tb-ag-i.ok { color: var(--ok-ink); }
+.tb-act:has(.tb-ag-i.came) { opacity: 1; }
+.tb-ag-i.came { animation: mini-tick var(--dur-layout) var(--ease-pop); }
+:root[data-motion="reduced"] .tb-ag-i { transition: opacity var(--dur-fast) var(--ease); animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tb-ag-i { transition: opacity var(--dur-fast) var(--ease); animation-name: mini-fade; } }
+/* More… and a menu's form open in place (menuFold.ts): the rows fade in where they stand, because one on its way down would pass
+   under the resting pointer and light up. */
+.menu-more, .lp-in { display: flex; flex-direction: column; flex: none; --motion-shift: 0px; }
+.lp-in { gap: inherit; }
 
 /* ---------------------------------------------------------------- overlays arrive on the kit's soft landing
    The command palette, the launcher, the Look panel and the activity card take the kit's overlay time and settle curve

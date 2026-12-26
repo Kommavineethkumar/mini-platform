@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // An app started for a project (Labs: Projects; docs/design/projects.md): Start says which project, what the project is for goes to the model as
 // background and never into the chat, the app is said to be that project's, and all of it can be left out.
+import { AGENT_SETUP_START, agentSetupText } from "../src/core/app/agentSetup";
+import { setupStartParam } from "../src/core/handoff";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { parseProjectHere, setProjectHere } from "@mini/kit";
@@ -68,6 +70,15 @@ const told = () => JSON.stringify(complete.mock.calls);
 
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); complete.mockClear(); keep.mockClear(); });
 afterEach(() => { render(null, root); root.remove(); setProjectHere(null); });
+
+it("opened from the Agent's Setups, Start has words for such an app in the box, and makes nothing", async () => {
+  const f = await open();
+  await f.params({ start: true, for: "agent-setup" });
+  expect(box()?.value).toBe(AGENT_SETUP_START);
+  expect(agentSetupText(AGENT_SETUP_START)).not.toBe("");
+  expect(complete).not.toHaveBeenCalled();
+  expect(setupStartParam({ start: true })).toBe(false);
+});
 
 describe("Start, for a project", () => {
   it("says which project, sends what it is for to the model only, and says whose the app is as soon as it is kept", async () => {

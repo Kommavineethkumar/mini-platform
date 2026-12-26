@@ -19,6 +19,7 @@ import { accountStatus } from "../../pages/settings/accountsLogic";
 import { workspaceEdit, type WorkspaceEdit } from "../../state/workspaceEdit";
 import { orderedWorkspaces, stepWorkspace } from "../../state/workspaceStep";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
+import { MenuRoom } from "./MenuRoom";
 
 /** How many workspaces besides the open one show before More…. Mini keeps no record of when a workspace was last used, so
  *  these are the ones that follow it in the menu's own order. */
@@ -69,6 +70,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
   const edit = (kind: WorkspaceEdit["kind"]) => () => { onClose(); if (mine) workspaceEdit.value = { id: mine.id, kind }; };
   return (
     <Popover x={x} y={y} up={up} width={284} onClose={onClose} label="Switch workspace">
+      <MenuRoom shows={all}>
       {local.length > 0 && <div class="sb-mh">Personal</div>}
       {local.map((w) => <WorkspaceMenuItem key={w.id} seed={w.id} check={act?.workspace === w.id} shortcut={jumpKey(order, w.id)} onClick={go({ workspace: w.id })}>{w.name}</WorkspaceMenuItem>)}
       {t?.accounts.filter((a) => a.orgs.length === 0 || a.orgs.some((o) => o.workspaces.some((w) => shows(w.id)))).map((a, i) => (
@@ -89,6 +91,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
         </div>
       ))}
       {fold && <MenuItem icon="more" sub={`${order.length - near.size} more workspaces`} onClick={reveal}><span ref={moreLabel}>{MORE_LABEL}</span></MenuItem>}
+      </MenuRoom>
       <MenuSep />
       {/* Flow ACC-10: step through the workspaces from here too; the toast after it names where you landed. */}
       {order.length > 1 && <>

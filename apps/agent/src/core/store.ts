@@ -15,6 +15,7 @@ import type { IssueBook } from "./run-health-issues";
 import { isReference } from "./brought";
 import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
+import { lastSaid, ROW_SAID_MAX } from "./bot-said";
 import { PRUNED_IMAGE } from "./vision";
 import { leftOut } from "./stored";
 import { workSteps } from "./work-step";
@@ -290,6 +291,12 @@ export const K = {
   /** Pictures given on the board that the run has not taken yet: their message ids, and each picture (core/liveboard/pictures.ts). */
   pictures: (runId: string) => `pictures:${runId}`,
   picture: (runId: string, id: string) => `picture:${runId}:${id}`,
+  /** The work panel of a chat whose setup says how to work (`WorkState`, core/harness/work.ts): deleted with the chat. */
+  harness: (convId: string) => `harness:${convId}`,
+  /** What such a setup learned (`Kept`, core/harness/kept.ts). */
+  harnessKept: (setupId: string) => `harness-kept:${setupId}`,
+  /** The chat that last worked by the setup an app brought (core/harness/app.ts). */
+  harnessApp: (appId: string) => `harness-app:${appId}`,
   /** The composer's unsent text for a chat (DC3: deleted with it). */
   failedSend: (convId: string) => `failed-send:${convId}`,
   outbox: (convId: string) => `send-outbox:${convId}`,
@@ -493,7 +500,7 @@ export const unsupportedAtomic = (e: unknown) => {
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
   K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botJobs(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
-  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId),
+  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId), K.harness(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
@@ -791,10 +798,12 @@ export function runSummary(r: Run): RunSummary {
 
 export function convSummary(c: Conversation): ConversationSummary {
   const triggers = c.botTriggers?.filter((t) => t.enabled).length ?? 0;
-  const activeAt = c.bot && !c.mailOf && !c.workOf ? botLastActiveAt(c) : undefined;
+  const ownBot = !!c.bot && !c.mailOf && !c.workOf;
+  const activeAt = ownBot ? botLastActiveAt(c) : undefined;
+  const said = ownBot ? lastSaid(c, ROW_SAID_MAX) : "";
   return {
     id: c.id,
-    ...(c.bot && !c.mailOf && !c.workOf ? { bot: true } : {}),
+    ...(ownBot ? { bot: true } : {}),
     ...(c.mailOf ? { mailOf: c.mailOf } : {}),
     ...(c.workOf ? { workOf: c.workOf } : {}),
     ...(c.botRole ? { botRole: c.botRole } : {}),
@@ -824,6 +833,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.botPersona ? { botPersona: c.botPersona } : {}),
     ...(c.botHealth ? { botHealth: withoutCountedRuns(c.botHealth) } : {}),
     ...(activeAt !== undefined ? { lastActiveAt: activeAt } : {}),
+    ...(said ? { botSaid: said } : {}),
     ...(c.freshAt ?{ freshAt: c.freshAt } : {}),
     ...(triggers ? { botTriggersCount: triggers } : {}),
     ...(c.botTriggers?.length && !triggers ? { botTriggersOff: true } : {}),
