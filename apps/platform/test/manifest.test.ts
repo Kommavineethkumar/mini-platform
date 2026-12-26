@@ -129,7 +129,7 @@ describe("manifest", () => {
     expect(Object.keys(command).sort()).toEqual(["action", "app", "do", "input", "params", "prompt", "steps", "text", "url", "view"]);
   });
   it("asks for the capabilities it wraps, each with a reason", () => {
-    expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["actions.invoke", "activity.read", "condense", "host.git", "host.process", "model", "net.fetch", "notify", "portal.api", "schedule", "shell.launcher", "storage.kv"]);
+    expect(manifest.capabilities.map((c) => c.id).sort()).toEqual(["actions.invoke", "activity.read", "condense", "host.git", "host.process", "model", "net.fetch", "notify", "portal.api", "schedule", "shell.launcher", "shell.settings", "storage.kv"]);
     for (const c of manifest.capabilities) expect(c.reason.length, c.id).toBeGreaterThan(10);
   });
 });

@@ -6,7 +6,7 @@
 // with its state line where its detail line goes. Folded, nothing is asked for, as for a sidebar that is not shown.
 // "Show one at a time" in a card's menu keeps the block to one open card, chosen by what matters now (WidgetStack.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, localKeys, MenuItem, MenuSep, Popover, Sheet, useCountdown, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
+import { Icon, localKeys, MenuItem, MenuSep, Popover, Sheet, useCountdown, useListMotion, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset } from "@mini/types";
 import type { WidgetData } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -124,7 +124,8 @@ function Card({ w, index, count, one, together }: { w: SidebarWidget; index: num
   );
   return (
     <section class={`sw sw-${size} wg-themed${theme.class ? ` ${theme.class}` : ""}`} aria-label={title} data-widget={`${w.app}/${w.widget}`}
-      data-wpreset={theme["data-wpreset"]} data-wmode={theme["data-wmode"]} data-wtint={theme["data-wtint"]} style={theme.style}>
+      data-wpreset={theme["data-wpreset"]} data-wmode={theme["data-wmode"]} data-wtint={theme["data-wtint"]} style={theme.style}
+      onContextMenu={(e) => { if (e.target instanceof Element && e.target.closest("input, textarea, [contenteditable], .mini-menu, [role=dialog]")) return; e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}>
       <header class="sw-h">
         <div class="sw-main">
           {one ? <div class="sw-title sw-title-one">{heading}</div> : canChoose(w) ? (
@@ -132,12 +133,12 @@ function Card({ w, index, count, one, together }: { w: SidebarWidget; index: num
             // biome-ignore lint/a11y/noStaticElementInteractions: as above, the press on the rest of the heading is a larger target for the same button
             <div class="sw-title" onClick={fold}>
               {heading}
-              <button type="button" class="sw-fold" aria-expanded={expanded} aria-label={title}><Icon name={expanded ? "up" : "down"} size={12} /></button>
+              <button type="button" class="sw-fold" aria-expanded={expanded} aria-label={title}><FoldMark open={expanded} /></button>
             </div>
           ) : (
             <button type="button" class="sw-title" onClick={fold} aria-expanded={expanded}>
               {heading}
-              <Icon name={expanded ? "up" : "down"} size={12} />
+              <FoldMark open={expanded} />
             </button>
           )}
           <button type="button" class="sw-more" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${title} options`} title={`${title} options`} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }}><Icon name="more" size={14} /></button>
@@ -200,6 +201,9 @@ function Card({ w, index, count, one, together }: { w: SidebarWidget; index: num
   );
 }
 
+/** The arrow of a card's heading: down while it is folded, turned over while it is open (widgetView.css). */
+const FoldMark = ({ open }: { open: boolean }) => <Icon name="down" size={12} style={{ transform: open ? "rotate(180deg)" : undefined }} />;
+
 /** The drag type of a Widget Gallery card (its `appId/widget` key). */
 export const WIDGET_DRAG_TYPE = "application/x-mini-widget";
 /** The gallery card being dragged, so a drop target can say at once whether it may take it. */
@@ -217,6 +221,7 @@ export function SidebarWidgets() {
   const listRef = useRef<HTMLDivElement>(null);
   const stack = sidebarStack.value;
   useScrollEdges(listRef, stack ? 0 : shown.length);
+  useListMotion(listRef, stack ? [] : list.map((w) => w.id), { selector: ":scope > .sw" });
   const sig = shown.map((w) => instanceKey(w.app, w.widget, w.input)).join("|");
   const [drop, setDrop] = useState<"" | "ok" | "no" | "full">("");
   // Tell the host which widgets are on screen; leaving clears the list, so nothing refreshes for a sidebar that is not shown.
@@ -228,7 +233,7 @@ export function SidebarWidgets() {
   // A set the person gave a time comes by itself while the sidebar is there (state/mySetsStore.ts).
   useEffect(watchSetTimes, []);
   const full = sidebarFull.value;
-  const judge = (): "ok" | "no" | "full" => { const g = draggingWidget.current; if (!g || !g.placements.includes("sidebar")) return "no"; return full ? "full" : "ok"; };
+  const judge = (): "ok" | "no" | "full" => { const g = draggingWidget.current; if (!g?.placements.includes("sidebar")) return "no"; return full ? "full" : "ok"; };
   const over = (e: DragEvent) => { if (!e.dataTransfer?.types.includes(WIDGET_DRAG_TYPE)) return; e.preventDefault(); const j = judge(); e.dataTransfer.dropEffect = j === "ok" ? "copy" : "none"; setDrop(j); };
   const dropped = (e: DragEvent) => {
     const g = draggingWidget.current; setDrop("");
@@ -240,7 +245,7 @@ export function SidebarWidgets() {
   const addName = full ? `Widgets (${list.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget";
   const addTitle = full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : undefined;
   return (
-    <div class="sb-widgets" role="region" aria-label="Widgets" data-rest-scope="" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>
+    <section class="sb-widgets" aria-label="Widgets" data-rest-scope="" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>
       {list.length > 0 && (
         <div class="sw-head">
           <SectionHead id={WIDGETS_FOLD} title="Widgets" count={list.length} />
@@ -262,6 +267,6 @@ export function SidebarWidgets() {
           <Icon name="plus" size={13} /><span class="t">{addName}</span>
         </button>
       )}
-    </div>
+    </section>
   );
 }

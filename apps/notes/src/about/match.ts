@@ -9,7 +9,7 @@
 //  - any other address the person wrote in the text.
 // The first three are a note's source addresses (where it was kept from); all four are what it cites.
 import { MAX_KEPT_ADDRESS as MAX_ADDRESS, parseKeptAddress } from "@mini/sdk/kept";
-import { kindOf, titleOf, type Note, type NoteKind } from "../core";
+import { kindOf, plainLine, titleOf, type Note, type NoteKind } from "../core";
 import { ECHO_LIMITS, echoesOf, type AboutQuote } from "./echoes";
 import { type CodeLines, codeLines, MAX_CODE } from "./codeLines";
 
@@ -256,8 +256,10 @@ export function aboutSnippet(text: string, max = 110): string {
     if (!t) continue;
     if (first) { first = false; continue; }
     if (CITATION.test(t) || parseAddress(t) || titleOf(t) === title) continue;
-    words.push(t.replace(/\s+/g, " "));
-    size += t.length + 1;
+    const line = plainLine(t);
+    if (!line) continue;
+    words.push(line);
+    size += line.length + 1;
     if (size > max) break;
   }
   const flat = words.join(" ");

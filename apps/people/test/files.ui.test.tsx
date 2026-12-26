@@ -82,6 +82,18 @@ it("stops asking about two different people, and goes on to the next pair", asyn
   expect(says()).not.toContain("may be the same person");
 });
 
+it("takes back that two cards are two people, also after the page was closed", async () => {
+  await mount(App, pair());
+  await press(/^Look/);
+  await press("Two different people");
+  expect(says()).toContain("Kept as two people: Asha Rao");
+  await press("Done");
+  expect(maybe(/^Look/)).toBeUndefined();
+  await press("Undo");
+  expect(calls("people.notsame.v1").at(-1)).toMatchObject({ again: true });
+  expect(maybe(/^Look/)).toBeTruthy();
+});
+
 it("lists recent changes with an Undo each, and closes with Escape back to More", async () => {
   await mount(App, [person("Zoe Park"), person("Ben Okafor")]);
   await press(/^ZPZoe Park/);

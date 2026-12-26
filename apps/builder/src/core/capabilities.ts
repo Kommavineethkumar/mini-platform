@@ -6,6 +6,9 @@ import type { CapDraft } from "./types";
 
 export { CAPABILITY_IDS };
 
+/** The manifest's name for this workspace's folder. */
+const WORKSPACE = "${workspace}";
+
 /** Granted without a review prompt (crates/mini-contract AUTO_GRANTED). */
 export const AUTO_GRANTED: readonly string[] = ["storage.kv", "storage.docs", "notify", "shell.sidebar"];
 
@@ -18,7 +21,7 @@ export type Review = CapInfo;
 /** What the install review says about a capability request. The shell's words, from the shared table. An id it does not know reads as sensitive. */
 export function review(c: Pick<CapDraft, "id" | "hosts" | "roots" | "mode">): Review {
   // A folder named by its manifest variable is read as the folder it is, in the words the Library uses.
-  const roots = c.roots?.map((r) => r.replace("${workspace}", "this workspace’s folder").replace("${home}", "your home folder"));
+  const roots = c.roots?.map((r) => r.replace(WORKSPACE, "this workspace’s folder").replace("${home}", "your home folder"));
   return capabilityInfo(c.id, { hosts: c.hosts, roots, mode: c.mode });
 }
 
@@ -74,7 +77,7 @@ export function defaultReason(id: string): string {
 /** A request with the constraint fields its capability needs, ready to edit. */
 export function newCapability(id: string): CapDraft {
   const c: CapDraft = { id, reason: defaultReason(id) };
-  if (id === "host.fs" || id === "host.git") { c.roots = ["${workspace}"]; c.mode = "r"; }
+  if (id === "host.fs" || id === "host.git") { c.roots = [WORKSPACE]; c.mode = "r"; }
   if (id === "net.fetch") c.hosts = [];
   return c;
 }
@@ -87,14 +90,15 @@ export const takesFolders = (id: string) => id === "host.fs" || id === "host.git
 export function toManifestCapability(c: CapDraft): Record<string, unknown> {
   const out: Record<string, unknown> = { id: c.id };
   if (c.id === "net.fetch") out.hosts = c.hosts ?? [];
-  if (c.id === "host.fs" || c.id === "host.git") { out.roots = c.roots?.length ? c.roots : ["${workspace}"]; out.mode = c.mode ?? "r"; }
+  if (c.id === "host.fs" || c.id === "host.git") { out.roots = c.roots?.length ? c.roots : [WORKSPACE]; out.mode = c.mode ?? "r"; }
   if (c.reason.trim()) out.reason = c.reason.trim();
   return out;
 }
 
 // ---- which capabilities does the code use?
 
-const USES: Record<string, RegExp> = {
+// Every id of the shared table is here: with one missing the checks stop, and no app that is made as code opens.
+const USES: Record<(typeof CAPABILITY_IDS)[number], RegExp> = {
   "storage.kv": /["']storage\.kv["']|\bmini\.kv\b/,
   "storage.docs": /["']storage\.docs["']|\bindexedSearchKeys\s*\(/,
   "storage.person": /["']storage\.person["']/,
@@ -127,6 +131,7 @@ const USES: Record<string, RegExp> = {
   "channels.send": /["']channels\.send["']|\bmini\.channels\.send\b/,
   "skills.write": /["']skills\.write["']/,
   "shell.launcher": /["']shell\.launcher["']/,
+  "shell.settings": /["']shell\.settings["']/,
   "net.listen": /["']net\.listen["']/,
 };
 

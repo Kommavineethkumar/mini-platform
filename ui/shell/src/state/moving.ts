@@ -181,7 +181,7 @@ export function undoable(b: Box): "Undo" | "Pack again" | null {
 export function visitAsk(m: Move, url: string): string | null {
   const b = boxOf(m, "passwords");
   const site = siteOf(url);
-  if (!b || b.state !== "sealed" || !site) return null;
+  if (b?.state !== "sealed" || !site) return null;
   return b.sites.includes(site) && !b.opened.includes(site) && !b.kept.includes(site) ? site : null;
 }
 

@@ -113,7 +113,7 @@ describe("the Quick links widget", () => {
     expect(saved(s).map((l) => l.title)).toEqual(["Agent", "Rota"]);
   });
 
-  it("offers nothing to add on a dashboard the organization fixed", async () => {
+  it("offers nothing to add on a dashboard the organisation fixed", async () => {
     const s = await mount();
     expect(button("Add a link")).toBeDefined();
     await act(async () => { s.fixed.value = true; });

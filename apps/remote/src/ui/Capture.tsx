@@ -8,6 +8,7 @@ import { SAY_TEXT_MAX, landing, openChips, queueLine, settle, understand, whyLin
 import { URL_MAX, checkLink } from "../tophone";
 import type { SayLand } from "./sayLandQueue";
 import { listen, recognizer, speechKind, type SpeechKind } from "./speech";
+import { useKept } from "./kept";
 
 export interface CaptureProps {
   land: SayLand;
@@ -24,7 +25,7 @@ const MAC = "your computer";
 export function Capture({ land, say, haptic, now = () => new Date(), speech = globalThis }: CaptureProps) {
   const lang = (globalThis.navigator?.language || "en-US").slice(0, 35);
   const [kind, setKind] = useState<SpeechKind>("typing");
-  const [text, setText] = useState("");
+  const [text, setText] = useKept("capture", "");
   const [alts, setAlts] = useState<string[]>([]);
   const [settled, setSettled] = useState<SaySettled>({});
   const [picking, setPicking] = useState<number | null>(null);
@@ -87,7 +88,7 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
     <section class="sl" aria-label="Capture">
       {!land.online && <p class="sl-note" role="status">Offline: captures wait here</p>}
       {!land.on && (
-        <p class="sl-note">Say it, land it is off on {MAC}, or {MAC} has not been reached yet. Turn it on in Settings › Labs › Send a thought from your phone there; until then what you capture waits on this phone.</p>
+        <p class="sl-note">Say it, land it is off on {MAC}, or {MAC} has not been reached yet. Turn it on in Settings › Advanced › Labs › Send a thought from your phone there; until then what you capture waits on this phone.</p>
       )}
       <label class="sl-heard">
         <span class="sl-lbl">{kind === "device" ? "Heard" : "Your thought"}</span>

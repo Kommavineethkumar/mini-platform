@@ -43,7 +43,9 @@ export function PresenterNotes({ slide, after, notes, name, now = Date.now }: Pr
   const left = planned + after.reduce((sum, id) => sum + sayingSeconds(notes(id)), 0);
   return (
     <aside class="canvas-notes-strip" aria-label="Speaker notes" data-over={pace.over ? "" : undefined}>
-      <div ref={say} class="canvas-notes-say">
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+      {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
+      <div ref={say} class="canvas-notes-say" role="group" aria-label="What to say" tabIndex={0}>
         {text ? text.split("\n").map((line, i) => <p key={i}>{line || "\u00a0"}</p>)
           : <p class="canvas-notes-none">No notes for this slide.</p>}
       </div>

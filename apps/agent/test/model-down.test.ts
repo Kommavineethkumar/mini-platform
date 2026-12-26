@@ -17,7 +17,7 @@ const MODELS = [
 const refusal = (message: string, detail: Record<string, unknown> = {}) => Object.assign(new Error(message), { code: "upstream_error", detail: { provider: "x", attempts: 4, ...detail } });
 const FAILS = {
   overloaded: () => refusal("Overloaded", { status: 529, code: "overloaded_error" }),
-  minute: () => refusal("This request would exceed your organization's rate limit", { status: 429, code: "rate_limit_error", retryAfterMs: 2_000 }),
+  minute: () => refusal("This request would exceed your organisation's rate limit", { status: 429, code: "rate_limit_error", retryAfterMs: 2_000 }),
   hour: () => refusal("Rate limit reached", { status: 429, attempts: 1, retryAfterMs: 3_600_000 }),
   cap: () => refusal("You have reached your specified API usage limits.", { status: 400, attempts: 1, code: "invalid_request_error", outOfCredit: true }),
   credit: () => refusal("You exceeded your current quota", { status: 429, attempts: 1, code: "insufficient_quota" }),
@@ -120,7 +120,7 @@ describe("where a chat may go by itself", () => {
     expect(at(BACKUP, "ollama::qwen4")).toBe("private");
     expect(at("qwen4", "anthropic::claude-opus-5-6")).toBe("qwen4");
   });
-  it("never out of the organization's gateway", () => {
+  it("never out of the organisation's gateway", () => {
     const models = [M("a", "org", { gateway: true }), M("b", "org", { gateway: true }), M("c", "openai")];
     const f = (choice: string) => { const r = backupFor({ choice, models, from: { provider: "org", model: "a" } }); return "refused" in r ? r.refused : r.model.id; };
     expect([f("c"), f("b")]).toEqual(["org", "b"]);

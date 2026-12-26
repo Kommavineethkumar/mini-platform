@@ -757,6 +757,17 @@ it("ties what is wrong with a PDF password to its field, and says a wrong one", 
   } finally { await act(() => { reader.state = before; reader.observe(149); }); }
 });
 
+it("gives the keyboard back to the password box after a wrong password", async () => {
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => { reader.state = { ...before, status: "password", name: "plan.pdf", passwordRetry: false }; reader.observe(149); });
+    await act(() => { reader.state = { ...reader.state, status: "loading" }; reader.observe(148); });
+    expect(host.querySelector('input[aria-label="PDF password"]')).toBeNull();
+    await act(() => { reader.state = { ...reader.state, status: "password", passwordRetry: true }; reader.observe(147); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("PDF password");
+  } finally { await act(() => { reader.state = before; reader.observe(149); }); }
+});
+
 it("heads the page view with the document's title", () => {
   expect(host.querySelector("main h1")?.textContent).toBe(session().state.title);
 });
@@ -2126,6 +2137,20 @@ it("discloses the limit when Reader Find can only step through the first matches
   expect(session().state.page).toBe(1);
 });
 
+it("takes whole words as a selection drawn with the pointer is let go, and leaves one drawn with keys", async () => {
+  const model = buildModel([{ pageNumber: 1, width: 612, height: 792, items: [{ str: "Worms turn the soil at night", width: 200, transform: [12, 0, 0, 12, 20, 700] }] }]);
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => { reader.state = { ...reader.state, model, pages: 1 }; reader.goto(1); key("r"); });
+    const text = must(must(host.querySelector(".reflow p, .reflow [data-block-id]")).firstChild), selection = must(window.getSelection());
+    selection.setBaseAndExtent(text, 1, text, 17);
+    document.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", shiftKey: true, bubbles: true }));
+    expect(String(selection)).toBe("orms turn the so");
+    document.dispatchEvent(new MouseEvent("mouseup", { button: 0, bubbles: true }));
+    expect(String(selection)).toBe("Worms turn the soil");
+  } finally { window.getSelection()?.removeAllRanges(); await act(() => { reader.state = before; reader.observe(149); }); }
+});
+
 it("starts Find in the reading view at the page being read, and goes round to the start from the last match", async () => {
   const model = buildModel(Array.from({ length: 6 }, (_, i) => ({
     pageNumber: i + 1, width: 612, height: 792, items: [{ str: i === 3 ? "Nothing of it here" : "A fixture passage", width: 110, transform: [12, 0, 0, 12, 20, 700] }],
@@ -2235,6 +2260,9 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
     await act(async () => { item?.click(); });
     expect(await opened()).toBeTruthy();
     await act(async () => { field().value = "zoom"; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    // Escape empties the box first (the kit's search box), and then closes the sheet.
+    await press(field(), "Escape");
+    expect(field().value).toBe("");
     await press(field(), "Escape");
     expect(sheet()).toBeNull();
     await press(window, "?", { shiftKey: true });
@@ -2271,4 +2299,62 @@ it("does not capture a dragged PDF passage or link as a file drop", async () => 
     expect(overlay()).toBeNull();
     expect(open).toHaveBeenCalledExactlyOnceWith(pdf);
   } finally { open.mockRestore(); }
+});
+
+describe("Find brings the words back", () => {
+  const field = () => must(host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]'));
+  const count = () => host.querySelector(".findbar .count")?.textContent;
+  const type = (text: string) => act(() => { field().value = text; field().dispatchEvent(new Event("input", { bubbles: true })); });
+  const open = async () => { await act(() => { key("f", { ctrlKey: true }); }); await vi.waitFor(() => expect(document.activeElement).toBe(field())); };
+  const close = () => act(() => { must(host.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')).click(); });
+  const finds = () => vi.spyOn(session(), "findInPages").mockImplementation((q) => ({
+    hits: [{ page: 160, ordinal: 0, snippet: q }, { page: 170, ordinal: 0, snippet: q }], searched: 300, total: 300, truncated: false,
+  }));
+
+  it("opened again, it has the last words, selected, and leaves the page where it is until Enter or F3", async () => {
+    const search = finds();
+    try {
+      await open(); await type("harbour");
+      await vi.waitFor(() => expect(session().state.page).toBe(160));
+      await close();
+      await act(() => { session().observe(150); });
+      const jumps = h.jumps.length;
+      await open();
+      expect(field().value).toBe("harbour");
+      expect([field().selectionStart, field().selectionEnd]).toEqual([0, 7]);
+      await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+      expect(session().state.page).toBe(150);
+      expect(h.jumps).toHaveLength(jumps);
+      await act(() => { key("F3"); });
+      expect(count()).toBe("1 of 2"); expect(session().state.page).toBe(160);
+      await act(() => { key("F3"); });
+      expect(count()).toBe("2 of 2"); expect(session().state.page).toBe(170);
+      await act(() => { key("F3", { shiftKey: true }); });
+      expect(count()).toBe("1 of 2");
+    } finally { search.mockRestore(); }
+  });
+
+  it("F3 with Find closed opens it at the last words, and an emptied field is forgotten", async () => {
+    const search = finds();
+    try {
+      await open(); await type("harbour"); await close();
+      await act(() => { key("F3"); });
+      expect(field().value).toBe("harbour");
+      await type(""); await close(); await open();
+      expect(field().value).toBe("");
+    } finally { search.mockRestore(); }
+  });
+
+  it("looks for the words selected on the page", async () => {
+    const search = finds(), stage = must(host.querySelector<HTMLElement>("main.stage"));
+    const page = stage.appendChild(document.createElement("div"));
+    page.className = "page"; page.dataset.page = "150"; page.textContent = "the old harbour wall";
+    try {
+      window.getSelection()?.setBaseAndExtent(must(page.firstChild), 4, must(page.firstChild), 15);
+      await act(() => { key("f", { ctrlKey: true }); });
+      expect(field().value).toBe("old harbour");
+      await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+      expect(session().state.page).toBe(150);
+    } finally { page.remove(); window.getSelection()?.removeAllRanges(); search.mockRestore(); }
+  });
 });

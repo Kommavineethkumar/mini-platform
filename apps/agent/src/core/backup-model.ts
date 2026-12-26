@@ -202,5 +202,5 @@ export const REFUSED_WORDS: Record<BackupRefusal, string> = {
   service: "is from the same AI service",
   agent: "is a coding agent, which cannot take over",
   private: "is on the internet, and this chat stays on your own computer unless you say so",
-  org: "is outside your organization, and this chat goes through it",
+  org: "is outside your organisation, and this chat goes through it",
 };

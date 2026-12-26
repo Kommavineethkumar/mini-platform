@@ -89,7 +89,7 @@ return {
 
 Three settings and a policy shape this:
 
-- **Presenting**: a switch in the top band and under Settings, Privacy and data (`privacy.presenting`).
+- **Presenting**: a switch in the top band and under Settings › Privacy and security › Privacy and data (`privacy.presenting`).
 - **Widgets on the lock screen**: `privacy.widgetsWhenLocked` is `redact` (default), `hide` or `show`. `show` draws private widgets in full, but never secret ones, and buttons stay off.
 - **Organization policy** `dashboard.audience.person`, `.locked`, `.presenting` and `.team` set a ceiling for each audience: `full`, `redacted`, `glance` or `hidden`. A ceiling only lowers a level. The host enforces it. `dashboard.proactive` (`on` or `off`) switches widget suggestions off for the whole organization.
 

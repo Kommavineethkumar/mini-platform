@@ -13,8 +13,8 @@ presses), `signedWatchRun.ts` (reading the tab, loaded only while something is w
    sign-in, and offers **Use my sign-in**. The same is under More options, for a page that shows a visitor something else.
 2. A form with what to look for, one tick (**Refresh the tab every hour**, off), what Mini will do there in three lines, and one button:
    **Allow and watch**. That press is the yes for the site. A second page of the same site does not ask again.
-3. The page is in **Watched pages**, under "With your sign-in". A row says how it goes, or what it waits for: "Open it in a tab, and Mini
-   goes on."
+3. The page is in **Watched pages**, under "With your sign-in". A row says how it goes. When the page's tab is closed,
+   asleep or snoozed it says "Not being checked: its tab is closed", beside news too, and its button is Open page.
 4. **Taking the yes back** is one press on that row: Stop watching. The yes goes with the last page of the site, and so does everything
    kept. There is no list of old permissions to clean up.
 

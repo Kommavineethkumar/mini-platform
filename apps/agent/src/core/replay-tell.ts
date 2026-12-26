@@ -90,7 +90,8 @@ export function tellTakeBack(conv: Conversation, what: TellTakeBack): void {
   } else {
     // The reverse order of the take-back: its steps line was added last, so it is the first an Undo can take off.
     if (steps.length) {
-      if (lines[lines.length - 1] === stepsBackLine(steps)) lines.pop();
+      // Apps are undone the last one first, so the same steps can come the other way round.
+      if ([steps, [...steps].reverse()].some((s) => lines[lines.length - 1] === stepsBackLine(s))) lines.pop();
       else lines.push(`The person undid a take-back. These steps are as you left them again: ${nameSteps(steps)}.`);
     }
     if (files.length) {

@@ -20,7 +20,7 @@ export function CatchUpDialog({ list, state, me, onRetry, onOpenEvent, onClose }
       <div class="catch-up">
         {state === "failed" ? <><p class="who-say" role="status">What came of your meetings could not be loaded.</p><Button size="sm" onClick={onRetry}>Try again</Button></>
           : state === "opening" ? <p class="who-say" role="status"><Spinner /> Reading what came of your meetings…</p>
-          : list.length === 0 ? <EmptyPanel size="compact" icon={null} title="Nothing was written down lately." body="Decisions and next steps from your meetings come here." />
+          : list.length === 0 ? <EmptyPanel size="compact" icon={null} title="Nothing was written down lately" body="Decisions and next steps from your meetings come here." />
           : <>
             {views.length > 1 && <Segmented kind="choice" label="Which meetings" value={view} items={views} onChange={setPicked} />}
             <ol class="cu-list">

@@ -217,8 +217,13 @@ fn input_words(input: &Value) -> String {
             Value::String(s) => match taken(s) {
                 Some((n, _)) => parts.push(format!("{} from step {n}", if word.is_empty() || k == "id" { "the one" } else { &word })),
                 None if s.trim().is_empty() || is_id(k, s) => {}
+                // A day as a person writes it, and "every day", need no quotes: neither is somebody's own words.
+                None if card::day_words(s.trim()) != s.trim() => parts.push(format!("{word} {}", card::day_words(s.trim()))),
+                None if s.bytes().all(|b| b.is_ascii_digit() || matches!(b, b':' | b'.' | b',')) => parts.push(format!("{word} {}", s.trim())),
+                None if k == "every" && matches!(s.as_str(), "day" | "weekday" | "week" | "month" | "year") => parts.push(format!("every {s}")),
                 None => parts.extend(text_words(s).map(|t| if matches!(k.as_str(), "title" | "name" | "text" | "body" | "path") && parts.is_empty() { t } else { format!("{word} {t}") })),
             },
+            Value::Number(n) if k == "minutes" => parts.push(if n.as_i64() == Some(1) { "1 minute".into() } else { format!("{n} minutes") }),
             Value::Number(n) if k != "expectedUpdatedAt" => parts.push(format!("{word} {n}")),
             Value::Number(_) => {}
             Value::Bool(b) => parts.push(format!("{word}: {}", if *b { "yes" } else { "no" })),
@@ -235,7 +240,7 @@ fn input_words(input: &Value) -> String {
     parts.join(", ")
 }
 
-/// "1. Trips: Add a trip, “Lisbon”, from “2027-03-01”".
+/// "1. Trips: Add a trip, “Lisbon”, from 1 Mar 2027".
 fn line(n: usize, app: &InstalledApp, def: &ActionDef, input: &Value, itself: bool) -> String {
     let app = label(&app.manifest.name, 40).unwrap_or_else(|| "An app".into());
     let title = label(&def.title, 80).unwrap_or_else(|| "Change something".into());

@@ -1,6 +1,7 @@
 // Notes for a meeting (`notes.meeting.find.v1`, `notes.meeting.start.v1`): what may be asked, and the words a new note starts
 // with. Pure. The headings are ones "Write a follow-up" reads (followup/model.ts): Decisions gathers decisions, a checkbox
 // anywhere is a to-do.
+import { MONTHS, sayDate } from "@mini/sdk/days";
 import { MAX_TEXT, titleOf } from "../core";
 import { dateOf, takeTodos, type Moved } from "../today/model";
 import { isMeetingKey, isTime, meetingDay, type Meeting } from "./record";
@@ -92,7 +93,7 @@ export function meetingFacts(input: MeetingStartInput, m: Meeting): MeetingFacts
   const people = (Array.isArray(input.people) ? input.people.slice(0, PEOPLE_MOST) : []).map((p) => oneLine(p, NAME_MOST)).filter(Boolean);
   return {
     title,
-    day: oneLine(input.dayText, 40) || dateOf(meetingDay(m)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }),
+    day: oneLine(input.dayText, 40) || ((d) => sayDate(d.getDate(), MONTHS[d.getMonth()] ?? "", d.getFullYear()))(dateOf(meetingDay(m))),
     time: oneLine(input.timeText, WORDS_MOST) || `${clock(m.start)} – ${clock(input.end)}`,
     people: [...new Set(people)],
     agenda: agendaLines(input.agenda),
@@ -136,4 +137,14 @@ export function startNote(f: MeetingFacts, last?: string): Started {
   // No room for them in either note: they stay where they are, whole.
   if (!taken.moved.length || text.length > MAX_TEXT || taken.text.length > MAX_TEXT) return alone;
   return { text, moved: taken.moved, last: taken.text };
+}
+
+/** Where the writing goes on in a meeting's note: under its Notes heading, on the empty line there or after what is written. A note without one goes on at its end. */
+export function placeToWrite(text: string): number {
+  const head = /^#{1,6} +Notes *$/m.exec(text);
+  if (!head) return text.length;
+  const from = head.index + head[0].length, next = /^#{1,6} /m.exec(text.slice(from + 1));
+  const said = text.slice(from, next ? from + 1 + next.index : text.length).trimEnd().length;
+  // Nothing there yet: the first of the two empty lines, so that one is left before the next heading.
+  return from + (said || Math.min(1, text.length - from));
 }

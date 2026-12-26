@@ -92,7 +92,7 @@ export function useLiveSync(opts: { enabled: boolean; scope: LiveScope; onChange
     } catch {
       setLive(false); // the host event socket is not ready: polling carries on at its normal pace
     }
-    return () => { window.clearTimeout(timer); offs.forEach((o) => o()); setLive(false); };
+    return () => { window.clearTimeout(timer); for (const o of offs) o(); setLive(false); };
   }, [opts.enabled]);
   return live;
 }

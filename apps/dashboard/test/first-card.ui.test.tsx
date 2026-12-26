@@ -50,12 +50,12 @@ describe("what it offers", () => {
     expect(cardGoals(ALL).slice(0, 4).every((g) => !g.gets)).toBe(true);
     const few = cardGoals(["dev.mini.browser", "dev.mini.editor", "dev.mini.terminal", "dev.mini.notes"]);
     expect(few.slice(0, 4).map((g) => [g.goal.id, g.gets])).toEqual([["write", undefined], ["research", undefined], ["code", undefined], ["week", "dev.mini.schedule"]]);
-    expect(goalOpens(few[3])).toEqual([{ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.schedule", goal: "week" } }]);
+    expect(goalOpens(few[3])).toEqual({ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.schedule", goal: "week" } });
   });
-  it("opens a goal's two apps side by side", () => {
+  it("has Mini open a goal's two apps together, so one never takes the other's place", () => {
     const read = cardGoals(ALL).find((g) => g.goal.id === "read");
     assert(read);
-    expect(goalOpens(read).map((o) => [o.app, !!o.beside])).toEqual([["dev.mini.reader", false], ["dev.mini.notes", true]]);
+    expect(goalOpens(read)).toEqual({ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.reader", goal: "read" } });
   });
   it("has one fitting next goal for each, never one already started", () => {
     const all = cardGoals(null);
@@ -77,7 +77,7 @@ describe("on the Dashboard", () => {
   it("shows four goals, the rest behind More, and opens the app ready to work", async () => {
     const { openView, m } = await mount();
     expect(card()?.textContent).toContain("What do you want to do?");
-    expect(goals()).toEqual(["write", "week", "project", "read"]);
+    expect(goals()).toEqual(["write", "week", "ask", "project"]);
     await press(button("More to do"));
     expect(goals().length).toBe(START_GOALS.length);
     expect([...root.querySelectorAll(".fc h3")].map((x) => x.textContent)).toEqual(["At work", "At home"]);
@@ -97,6 +97,64 @@ describe("on the Dashboard", () => {
     await act(() => { s.installed.value = [...ALL, "dev.mini.bills"]; });
     await settle();
     expect(m.get(SETUP_PROGRESS_KEY)).toEqual({ asked: false, explored: false, goals: ["bills"] });
+  });
+
+  it("folds the long list once something was chosen from it", async () => {
+    await mount();
+    await press(button("More to do"));
+    expect(goals().length).toBe(START_GOALS.length);
+    await press(root.querySelector('[data-goal="week"]'));
+    expect(goals()).toHaveLength(1);
+    expect(button("More to do")).toBeDefined();
+  });
+
+  it("comes with the dashboard: what it offers was read before the first drawing", async () => {
+    const m = new Map<string, unknown>([[DOC_KEY, { v: 1, items: [], customs: {}, edited: false, seeded: [] }]]);
+    const waiting: ((v: unknown) => void)[] = [];
+    const host = { async widgets() { return { decls: [], source: "widgets" }; }, async actions() { return []; }, async invokePerson() { return {}; },
+      invokeRead: (a: string) => (a === "agent.ready.v1" ? new Promise((r) => { waiting.push(r); }) : Promise.resolve({})), async activity() { return []; }, async requests() { return { ok: true, requests: [] }; },
+      async summary() { return { count: ALL.length, apps: ALL.map((id) => ({ id, name: id })), sessions: null, source: "apps" }; }, appIconUrl: () => "", openView: vi.fn(), askAgent: async () => "intent", toast: vi.fn() } as unknown as HostApi;
+    const s = new Store({ host, kv: { async get(k) { return m.get(k) ?? null; }, async set(k, v) { m.set(k, v); } }, inOrg: () => false });
+    stores.push(s);
+    await s.load();
+    await act(() => { render(<App store={s} />, root); });
+    // The Agent has not answered yet: the goals are here, and the count waits for it.
+    expect(goals()).toEqual(["write", "week", "ask", "project"]);
+    expect(card()?.textContent).not.toMatch(/\d of \d done/);
+    for (const answer of waiting) answer({ model: false });
+    await settle();
+    expect(card()?.textContent).toMatch(/0 of \d done/);
+  });
+
+  it("steps aside while the widgets are arranged, and is back after", async () => {
+    const { s } = await mount();
+    await act(() => { s.editing.value = true; }); await settle();
+    expect(card()).toBeNull();
+    await act(() => { s.editing.value = false; }); await settle();
+    expect(card()?.textContent).toContain("What do you want to do?");
+  });
+
+  it("an e in the middle of words is a letter, not Edit", async () => {
+    const { s } = await mount();
+    const type = (words: string) => act(() => { for (const k of words) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    await type("Call the printer");
+    expect(s.editing.value).toBe(false);
+    await act(async () => { await new Promise((r) => setTimeout(r, 750)); });
+    await type("e");
+    expect(s.editing.value).toBe(true);
+    await type("e");
+    expect(s.editing.value).toBe(false);
+  });
+
+  it("comes back with Undo when it was hidden by mistake", async () => {
+    const { m, s } = await mount();
+    await press(button("Hide this card"));
+    expect(card()).toBeNull();
+    expect(m.get(SETUP_DISMISSED_KEY)).toBe(true);
+    expect(s.toastText.value).toBe("First steps are off your Dashboard.");
+    await press(button("Undo"));
+    expect(card()?.textContent).toContain("What do you want to do?");
+    expect(m.get(SETUP_DISMISSED_KEY)).toBe(false);
   });
 
   it("steps back to one line after two, and can start something else", async () => {
@@ -171,6 +229,12 @@ describe("the Ask box on a new Mini", () => {
     render(null, root);
     await mount({ model: true, activity: [agentDid] });
     expect(chips()?.[0]).toBe("What needs my attention today?");
+  });
+  it("answers what it can do with the Agent's own list, with no question asked", async () => {
+    const { openView, m } = await mount({ model: false });
+    await press([...root.querySelectorAll("button")].find((b) => b.textContent === "What can you do for me?"));
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.agent", view: "main", params: { ideas: true } });
+    expect(m.get(SETUP_PROGRESS_KEY)).toBeUndefined();
   });
   it("says the question waits in the Agent when there is no model, and does not count it as asked", async () => {
     const { m } = await mount({ model: false });

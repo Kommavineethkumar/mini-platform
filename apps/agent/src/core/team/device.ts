@@ -15,7 +15,7 @@ export interface Mine { chat: string; sent: string[]; kept: string[]; /** Teamma
 /** A room whose words should go: `drop` at once, otherwise only when nothing came of it (an app closed half way through). */
 export interface Loose { at: number; drop?: true }
 /** What a question to the team was asked for: the chat, the agent's step that waits, and which part of it, when it asked several things. */
-export interface Asked { chat: string; step: string; part?: string }
+export interface Asked { chat: string; step: string; part?: string; /** Who was told of it, by name. */ told?: string[]; /** The answer the person used last. */ used?: string; /** Closed then, with answers, and nobody told yet how it ended. */ over?: number }
 interface Shapes { mine: Mine; loose: Loose; seen: number; /** The version of a chat that was put away on the page a new chat starts on. */ away: number; /** How far the person read in each. */ read: ReadTo; asks: Asked }
 type Kind = keyof Shapes;
 
@@ -27,7 +27,7 @@ const good: { [K in Kind]: (v: unknown) => boolean } = {
   seen: (v) => typeof v === "number",
   away: (v) => typeof v === "number",
   read: (v) => isMap(v) && typeof v.n === "number" && typeof v.last === "string",
-  asks: (v) => isMap(v) && typeof v.chat === "string" && typeof v.step === "string" && (v.part === undefined || typeof v.part === "string"),
+  asks: (v) => isMap(v) && typeof v.chat === "string" && typeof v.step === "string" && (v.part === undefined || typeof v.part === "string") && (v.told === undefined || isIds(v.told)) && (v.used === undefined || typeof v.used === "string") && (v.over === undefined || typeof v.over === "number"),
 };
 
 export interface Device {

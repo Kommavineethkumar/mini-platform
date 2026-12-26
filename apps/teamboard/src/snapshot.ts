@@ -126,7 +126,7 @@ export function buildSnapshot(i: SnapshotInput): SnapshotRequest {
 /** The `body.tasks[n].notes` paths of a `400 secret_detected`, or null when the error is something else. */
 export function secretPaths(e: unknown): string[] | null {
   const d = (e as { detail?: { reason?: string; paths?: unknown } } | null)?.detail;
-  if (!d || d.reason !== "secret_detected") return null;
+  if (d?.reason !== "secret_detected") return null;
   return Array.isArray(d.paths) ? d.paths.map(String) : [];
 }
 

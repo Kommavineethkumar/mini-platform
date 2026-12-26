@@ -18,10 +18,11 @@ const NEXT = "999.0.1.2";
 const committed = JSON.parse(readFileSync(join(REPO, FILES[0]), "utf8"));
 
 // A stand-in for Google: the lists, and small zips with the programs in the places the pack names.
-let server, sources, root, zips, stable, broken;
+let server, sources, root, zips, stable, broken, odd;
 before(async () => {
   server = createServer((q, r) => {
     const url = new URL(q.url, "http://x");
+    if (odd?.at === url.pathname) { r.statusCode = odd.status ?? 200; return r.end(odd.body); }
     if (url.pathname === "/versions") return r.end(JSON.stringify({ channels: { Stable: { version: stable } } }));
     if (url.pathname === "/dates") return r.end(JSON.stringify([{ version: "998.0.0.1", time: Date.now() - 30 * DAY }, ...(url.searchParams.get("platform") === "Linux" ? [] : [{ version: NEXT, time: Date.now() - (url.searchParams.get("platform") === "Mac" ? 3 : 2) * DAY }])]));
     const platform = url.pathname.split("/")[3], body = zips[platform];
@@ -40,7 +41,7 @@ beforeEach((t) => {
   root = mkdtempSync(join(tmpdir(), "chromium-pack-test-"));
   t.after?.(() => rmSync(root, { recursive: true, force: true }));
   for (const f of FILES) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), readFileSync(join(REPO, f))); }
-  stable = NEXT; broken = undefined;
+  stable = NEXT; broken = undefined; odd = undefined;
   zips = Object.fromEntries(Object.entries(committed.engine.artifacts).map(([p, a]) => [p, Buffer.from(zipSync({ [a.entry]: strToU8(`program for ${p}`), "about.txt": strToU8("x") }))]));
 });
 const text = (f) => readFileSync(join(root, f), "utf8"), manifest = () => JSON.parse(text(FILES[0]));
@@ -126,10 +127,30 @@ test("an older, a too old and a not yet released version are refused, and the sa
   await assert.rejects(go({ wanted: { version: "1.0.0.0", released: daysAgo(1), source: "x" } }), /older than/);
   await assert.rejects(go({ wanted: { version: NEXT, released: daysAgo(30), source: "x" } }), /too old already/);
   await assert.rejects(go({ wanted: { version: NEXT, released: daysAgo(-3), source: "x" } }), /has not come yet/);
-  stable = "997.0.0.0"; await assert.rejects(go(), /does not have 997.*--version, --released and --source/s);
+  stable = "997.0.0.0"; await assert.rejects(go(), /does not have 997.*Nothing was changed/s);
   await assert.rejects(go({ sources: { ...sources, versions: "http://127.0.0.1:1/" } }), /could not reach.*--version/s);
   assert.equal((await go({ wanted: { version: committed.engine.version, released: daysAgo(1), source: "x" } })).changed, false);
   untouched();
+});
+
+test("a list that cannot be reached or reads differently says so plainly and changes nothing", async () => {
+  const until = age(committed.engine.minUpstream).until;
+  const fails = async (what, more) => {
+    const e = await go(more).then(() => assert.fail("it went on"), (x) => x);
+    assert.match(e.message, what);
+    assert.ok(e.message.includes(`Nothing was changed. The pack still has Chrome ${committed.engine.version}, which Mini starts until ${until}.`), e.message);
+    assert.match(e.message, /\n {4}pnpm chromium:update --version .* --released .* --source /);
+    assert.doesNotMatch(e.message, /JSON|iterable|undefined|not a function/, "no words of the program's own");
+    untouched(); assert.deepEqual(ran, []);
+  };
+  for (const list of ["versions", "dates"]) await fails(/could not be found: could not reach 127\.0\.0\.1:1 \(/, { sources: { ...sources, [list]: "http://127.0.0.1:1/" } });
+  const differs = /answered, but not with the list this command knows\. If a browser shows http.*tools\/chromium-pack\.mjs has to follow/;
+  for (const at of ["/versions", "/dates"]) {
+    odd = { at, status: 503, body: "busy" }; await fails(/answered 503 instead of its list/);
+    for (const body of ["<html>Sign in to the network</html>", "", "null", "{}", "[]", '{"error":"moved"}']) { odd = { at, body }; await fails(differs); }
+  }
+  for (const version of ["999", 999, null]) { odd = { at: "/versions", body: JSON.stringify({ channels: { Stable: { version } } }) }; await fails(differs); }
+  for (const time of [1_798_000_000, "2026-12-17", null]) { odd = { at: "/dates", body: JSON.stringify([{ version: NEXT, time }]) }; await fails(differs); }
 });
 
 test("a new version that Mini cannot use ends in an error", async () => {

@@ -8,16 +8,16 @@ For the car, scooter or bike at home: fill-ups and how far a litre goes, work do
 | --- | --- | --- |
 | [List vehicles and what runs out](#list-vehicles-and-what-runs-out) | Gives the vehicles of the household and everything that runs out for them, next first. | Reads |
 | [Look up a vehicle](#look-up-a-vehicle) | Gives everything written down about one vehicle: its fill-ups, work done and papers, with the distance for each litre and the fuel cost for each km or mile where they can be known. | Reads |
-| [Export a vehicle](#export-a-vehicle) | Everything written down about one vehicle as a CSV table: fill-ups, work done and what runs out. | Reads |
+| [Export a vehicle's entries as a table](#export-a-vehicles-entries-as-a-table) | Everything written down about one vehicle as a CSV table: fill-ups, work done and what runs out. | Reads |
 | [Check a file of fill-ups before importing](#check-a-file-of-fill-ups-before-importing) | Says what importing a file would add to a vehicle, which rows are already here and which are left out and why. | Reads |
-| [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
+| [See the last import of fill-ups](#see-the-last-import-of-fill-ups) | The last file that was imported and can still be taken back, when there is one. | Reads |
 | [Add a fill-up](#add-a-fill-up) | Writes down fuel or a charge for a vehicle: what the odometer shows, how much went in and what it cost. | Changes |
 | [Add work done](#add-work-done) | Writes down work on a vehicle: a service, tyres, a battery, a repair. | Changes |
 | [Add something that runs out](#add-something-that-runs-out) | Keeps the last day of a paper, like insurance, a pollution check, road tax or a licence, or when the next service is due by date or by odometer. | Changes |
 | [Add or change a vehicle](#add-or-change-a-vehicle) | Adds a car, scooter or bike, or changes one when an id is given. | Changes |
 | [Take back a change](#take-back-a-change) | Brings back what was deleted, or how something was before a change. | Changes |
 | [Import fill-ups and work](#import-fill-ups-and-work) | Adds the fill-ups and work of a CSV file from Fuelio, Drivvo or Fuelly, one that Car and bike saved, or a table with a date, an odometer and an amount. | Changes |
-| [Take back an import](#take-back-an-import) | Removes the entries one import added, and the vehicle it brought when nothing else is written down about it. | Changes |
+| [Take back imported fill-ups](#take-back-imported-fill-ups) | Removes the entries one import added, and the vehicle it brought when nothing else is written down about it. | Changes |
 | [Delete a vehicle or an entry](#delete-a-vehicle-or-an-entry) | Deletes a fill-up, work done, a paper, or a whole vehicle with all of them, by its id. | Deletes |
 
 ## List vehicles and what runs out
@@ -113,11 +113,11 @@ const out = await ctx.invoke("vehicles.get.v1", {});
 | `papers[].state` | "over", "soon", "later" | “over” when the day or the number has passed, “soon” within 30 days or 1,000 km or miles. |
 | `papers[].text` | string |  |
 
-## Export a vehicle
+## Export a vehicle's entries as a table
 
 `vehicles.export.v1`
 
-Everything written down about one vehicle as a CSV table: fill-ups, work done and what runs out. Use it when the person wants their entries in a spreadsheet or another app.
+Everything written down about one vehicle as a CSV table: fill-ups, work done and what runs out. Use this when the person wants their entries in a spreadsheet or another app.
 
 **Changes nothing. Nobody is asked.**
 
@@ -143,7 +143,7 @@ const out = await ctx.invoke("vehicles.export.v1", {});
 
 `vehicles.import.preview.v1`
 
-Says what importing a file would add to a vehicle, which rows are already here and which are left out and why. Changes nothing.
+Says what importing a file would add to a vehicle, which rows are already here and which are left out and why. Use this when the person has such a file, before vehicles.import.v1. Changes nothing.
 
 **Changes nothing. Nobody is asked.**
 
@@ -180,11 +180,11 @@ const out = await ctx.invoke("vehicles.import.preview.v1", { text: "Call the plu
 | `dayExample.text` | string |  |
 | `dayExample.date` | string |  |
 
-## See the last import
+## See the last import of fill-ups
 
 `vehicles.import.last.v1`
 
-The last file that was imported and can still be taken back, when there is one.
+The last file that was imported and can still be taken back, when there is one. Use this when the person asks to undo an import, for its id.
 
 **Changes nothing. Nobody is asked.**
 
@@ -365,7 +365,7 @@ const out = await ctx.invoke("vehicles.restore.v1", { id: "<its id>" });
 
 `vehicles.import.v1`
 
-Adds the fill-ups and work of a CSV file from Fuelio, Drivvo or Fuelly, one that Car and bike saved, or a table with a date, an odometer and an amount. Entries that are already here are not added again. Check it first with vehicles.import.preview.v1.
+Adds the fill-ups and work of a CSV file from Fuelio, Drivvo or Fuelly, one that Car and bike saved, or a table with a date, an odometer and an amount. Entries that are already here are not added again. Use this when the person comes from another app, after vehicles.import.preview.v1. For one fill-up, use vehicles.fill.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -394,11 +394,11 @@ const out = await ctx.invoke("vehicles.import.v1", { text: "Call the plumber" })
 | `message` | string |  |
 | `undo` | object |  |
 
-## Take back an import
+## Take back imported fill-ups
 
 `vehicles.import.undo.v1`
 
-Removes the entries one import added, and the vehicle it brought when nothing else is written down about it. Entries the person changed since then stay.
+Removes the entries one import added, and the vehicle it brought when nothing else is written down about it. Entries the person changed since then stay. Use this when an import was a mistake.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 

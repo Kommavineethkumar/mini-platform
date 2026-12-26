@@ -7,7 +7,7 @@ export function publishOutcome(res: unknown): PublishOutcome {
   const s = String(listing.status ?? r.status ?? "").toLowerCase();
   if (s === "approved") return { status: "approved", text: "Approved. It is now in the catalog for that scope." };
   if (s === "pending") return { status: "pending", text: "Sent for approval. It appears in the catalog once an approver accepts it." };
-  if (s === "rejected" || s === "blocked") return { status: "rejected", text: "An approver declined it." + (listing.note ? ` ${String(listing.note)}` : "") };
+  if (s === "rejected" || s === "blocked") return { status: "rejected", text: `An approver declined it.${listing.note ? ` ${String(listing.note)}` : ""}` };
   return { status: "unknown", text: "Portal did not confirm the status. Check My listings before trying to publish again." };
 }
 

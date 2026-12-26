@@ -11,7 +11,7 @@
 
 use crate::apps;
 use crate::state::{HostState, S};
-use mini_contract::{InstalledApp, MiniResult};
+use mini_contract::{app_ids, InstalledApp, MiniResult};
 use mini_store::RestoreSetting;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,14 +68,14 @@ const CORE_FAMILIES: &[&str] = &["appearance.", "labs.", "toolbar.items.", "topb
 const LABS_STAY: &[&str] = &["labs.all", crate::desktop_gate::SETTING, crate::leash::SETTING, crate::wag::LAB_SETTING, "labs.remotehand", "labs.recall", "labs.tape", "labs.winpicture"];
 /// Settings of apps that stay: `*` is all of an app's.
 const APP_STAYS: &[(&str, &[&str])] = &[
-    ("dev.mini.agent", &["hooks", "defaultMode", "backgroundAi"]),
-    ("dev.mini.articles", &["recipesReadSaved"]),
-    ("dev.mini.browser", &["linkSafety", "askBeforeEngineSwitch"]),
-    ("dev.mini.remote", &["*"]),
-    ("dev.mini.schedule", &["chatReadsPrivate", "recipesReadPrivate"]),
-    ("dev.mini.tables", &["agentAnswers", "askModel"]),
-    ("dev.mini.terminal", &["pasteGuard"]),
-    ("dev.mini.voice", &["inputDevice"]),
+    (app_ids::AGENT, &["hooks", "defaultMode", "backgroundAi"]),
+    (app_ids::ARTICLES, &["recipesReadSaved"]),
+    (app_ids::BROWSER, &["linkSafety", "askBeforeEngineSwitch"]),
+    (app_ids::REMOTE, &["*"]),
+    (app_ids::SCHEDULE, &["chatReadsPrivate", "recipesReadPrivate"]),
+    (app_ids::TABLES, &["agentAnswers", "askModel"]),
+    (app_ids::TERMINAL, &["pasteGuard"]),
+    (app_ids::VOICE, &["inputDevice"]),
 ];
 const VALUE_MAX: usize = 512 * 1024;
 

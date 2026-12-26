@@ -14,6 +14,7 @@ import type { Draft, Turn } from "../src/core/types";
 import { FanOut } from "../src/ui/FanOut";
 import { NotesDialog } from "../src/ui/NotesDialog";
 import { AppStage } from "../src/ui/PreviewPane";
+import { SeedCard } from "../src/ui/SeedCard";
 import { StartScreen } from "../src/ui/StartScreen";
 import { Thread } from "../src/ui/Thread";
 import { VisualStudio } from "../src/ui/VisualStudio";
@@ -168,4 +169,18 @@ it("Fan out: a tile whose words change keeps the keyboard, and so does the note 
   expect(at().getAttribute("aria-label")).toBe("Show Builder's note");
   await press(at());
   expect(at().getAttribute("aria-label")).toBe("Tuck the note away");
+});
+
+it("Start: what came from another app, and what a project is for, can be scrolled once all of it shows", async () => {
+  const list = Array.from({ length: 30 }, (_, i) => ({ text: `Thing ${i}` }));
+  await act(async () => { render(<SeedCard seed={{ v: 1, kind: "note", title: "Trip", list, text: "Pack\n".repeat(60) } as never} app="dev.mini.notes" onDismiss={() => {}} />, root); });
+  const things = must(root.querySelector<HTMLElement>(".bd-seed-list"));
+  expect(things.hasAttribute("tabindex")).toBe(false);
+  await press(button("Show all 30"));
+  expect(things.tabIndex).toBe(0);
+  await press(must(root.querySelectorAll<HTMLElement>(".bd-seed-more")[1]));
+  expect(root.querySelector<HTMLElement>(".bd-seed-text.all")?.tabIndex).toBe(0);
+  await act(async () => { render(<StartScreen model={{ access: "ready", model: "Qwen" }} onSend={() => {}} onContinue={() => {}} apps={[]} onOpenApp={() => {}} onNameApp={() => {}} onDeleteApp={() => {}}
+    forProject={{ name: "Launch", color: "", about: "Why.\n".repeat(90), onDismiss: () => {} }} />, root); });
+  expect(root.querySelector<HTMLElement>(".bd-start-for-about p")?.tabIndex).toBe(0);
 });

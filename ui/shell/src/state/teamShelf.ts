@@ -17,7 +17,7 @@ import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussio
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { selfWindowId } from "./runtimeBus";
-import { itemDid, itemMoment, sharedViews, type SharedView, onShowIn } from "./sharedItems";
+import { didTaps, type DoneItem, itemDid, itemMoment, sharedRef, sharedViews, type SharedView, onShowIn } from "./sharedItems";
 import { appById, connection, contexts, eventTaps, toast } from "./store";
 import { SHELF_MAX, cleanNote, firstPos, moved, parseShelfEntry, retitled, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
 
@@ -232,6 +232,20 @@ export async function dropQuietly(scope: CollabScope, item: { appId: string; key
   return mine;
 }
 
+/** Its owner took the item back (state/takenBack.ts): nobody can open it from the shelf any more. Thrown when it does not go through. */
+export async function offShelf(scope: CollabScope, id: string): Promise<void> {
+  let was: ShelfEntry | undefined;
+  await change(scope, (now) => { was = now.get(id) ?? was; const del = now.get(id); return del ? { del } : {}; });
+  if (was) backed.set(sharedRef(scope.key, was.app, was.key), { was, at: Date.now() });
+}
+/** What went off with its owner's item. Shared again within a minute, which is Undo in its app, it stands where it was. */
+const backed = new Map<string, { was: ShelfEntry; at: number }>();
+const UNDO_MS = 60_000;
+function sharedAgain(item: DoneItem): void {
+  const ref = sharedRef(item.scope.key, item.appId, item.key), b = backed.get(ref);
+  if (b && backed.delete(ref) && Date.now() - b.at < UNDO_MS) void putBack(item.scope, { ...b.was, title: item.title });
+}
+
 /** Take an item off, with Undo, which puts back what was there: its line, its place, and who kept it. */
 export async function takeOffShelf(scope: CollabScope, id: string): Promise<boolean> {
   let was: ShelfEntry | undefined;
@@ -356,6 +370,7 @@ export function wireShelf(): void {
   if (wired) return;
   wired = true;
   eventTaps.add(onEvent);
+  didTaps.add(sharedAgain);
   effect(() => {
     const want = new Map<string, CollabScope>();
     for (const s of [activeTeamScope.value, shelfSheet.value, ...[...sharedViews.value.values()].map((v) => v.scope)]) if (s) want.set(s.key, s);
@@ -379,4 +394,4 @@ export function wireShelf(): void {
 }
 
 /** For tests: forget everything this window holds. */
-export function resetShelfForTests(): void { shelves.value = new Map(); reads.clear(); shelfSheet.value = null; }
+export function resetShelfForTests(): void { shelves.value = new Map(); reads.clear(); backed.clear(); shelfSheet.value = null; }

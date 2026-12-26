@@ -8,6 +8,7 @@ import { CopyButton, dots, TypeIcon } from "./parts";
 import type { TripCosts } from "./costs";
 import { ToSchedule } from "./dialogs";
 import { LinkPage, openPage, PageLine, type Pages } from "./PagePart";
+import { isWatched } from "./pages";
 import type { PageOut } from "./pageStore";
 import { bookingEvent, TYPE_NAMES, type TripEvent } from "./plan";
 import { names, type Someone } from "./people";
@@ -28,7 +29,7 @@ function BookingCard({ b, people = [], desk, page, pages, onEdit, onMenu }: { b:
   const by = people.find((p) => p.id === b.who), hasCode = !!by && !by.you && b.codeWith === by.name;
   const its = b.for && people.filter((p) => b.for?.includes(p.id));
   return (
-    <li class="tr-booking" data-id={b.id} data-flip-key={b.id} tabIndex={-1} aria-label={b.title}>
+    <li class="tr-booking mini-home-card" data-id={b.id} data-flip-key={b.id} tabIndex={-1} aria-label={b.title}>
       <header>
         <span class="tr-tile"><TypeIcon type={b.type} size={18} /></span>
         <div class="tr-grow"><h2 class="tr-title">{b.title}</h2><p class="muted num">{dots(TYPE_NAMES[b.type], b.when)}</p></div>
@@ -145,14 +146,16 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
       {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
       {page ? <>
         <MenuItem icon="globe" onClick={() => { setMenu(null); openPage(page.url); }}>Open its page</MenuItem>
-        {pages.can && page.state !== "ended" && at.from && !at.over && <MenuItem icon="edit" onClick={() => { setMenu(null); setLinking(at); }}>How it is watched…</MenuItem>}
-        {page.state !== "ended" && !at.over && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); pages.stop(at); }}>Stop watching its page</MenuItem>}
+        {pages.can && page.state === "link" && at.from && !at.over && !at.open && <MenuItem icon="eye" onClick={() => { setMenu(null); setLinking(at); }}>Watch its page…</MenuItem>}
+        {page.state === "link" && <MenuItem icon="x" onClick={() => { setMenu(null); pages.remove(at); }}>Remove the link to its page</MenuItem>}
+        {pages.can && isWatched(page) && at.from && !at.over && <MenuItem icon="edit" onClick={() => { setMenu(null); setLinking(at); }}>How it is watched…</MenuItem>}
+        {isWatched(page) && !at.over && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); pages.stop(at, page.url); }}>Stop watching its page</MenuItem>}
       </> : pages.can && at.from && !at.over && !at.open && <MenuItem icon="eye" onClick={() => { setMenu(null); setLinking(at); }}>Watch its page…</MenuItem>}
       {costs && !at.open && <MenuItem icon="plus" onClick={() => { setMenu(null); costs.add(at); }}>Add its cost…</MenuItem>}
       {(!isMine(at) ? at.freeSeats !== 0 : (at.for ? at.for.length > 1 : !!trip.shared?.going.length)) && <MenuItem icon={isMine(at) ? "x" : "check"} onClick={() => { setMenu(null); void forMe(at, !isMine(at)); }}>{isMine(at) ? "It is not for me" : at.freeSeats ? "Take a free seat" : "It is for me too"}</MenuItem>}
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(at); }}>Delete</MenuItem>
     </Popover>}
-    {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
+    {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={(see) => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`, undefined, undefined, see); }} />}
     {linking && <LinkPage b={linking} page={pages.of(linking.id)} shared={!!trip.shared} pages={pages} onClose={() => setLinking(null)} />}
     {open?.kind === "add" && <BookingForm trip={trip} people={data.people} mine={open.mine} onSave={save()} onClose={() => setOpen(null)} />}
     {open?.kind === "paste" && <PasteBooking trip={trip} people={data.people} onSave={save()} onClose={() => setOpen(null)} />}

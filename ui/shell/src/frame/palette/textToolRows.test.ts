@@ -57,12 +57,12 @@ describe("which text it works on", () => {
   it("asks for the words when there is nothing to work on, and puts its name in the field", () => {
     const it = rows("uppercase")[0];
     expect(data(it).fill).toBe("uppercase ");
-    expect(result(it)).toBe("(Type the words after “uppercase”, or select some text before you open the launcher.)");
+    expect(result(it)).toBe("(Type the words after “uppercase”, or select some text before you open the command bar.)");
     expect(wayOf(data(it), { caret: true, selected: false })).toBe("type");
   });
   it("never puts part of a long selection back over the whole", () => {
     const part = sel("x".repeat(4000), { whole: false });
-    expect(result(rows("uppercase", { selection: part })[0])).toMatch(/^\(Apps give the launcher at most 4,000 characters/);
+    expect(result(rows("uppercase", { selection: part })[0])).toMatch(/^\(Apps give the command bar at most 4,000 characters/);
     // Copied in full by the person: that is used, and the result is only copied.
     const full = rows("uppercase", { selection: part, copied: "x".repeat(5000) })[0];
     expect(result(full)).toHaveLength(5000);

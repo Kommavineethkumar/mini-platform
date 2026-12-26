@@ -191,6 +191,8 @@ fn main() {
     mini_host::linux_desktop::leave_appimage();
     register_assets();
     if let Err(e) = run() {
+        // Also in the log file: opened from a dock or a menu, Mini has no terminal to say why it does not start.
+        tracing::error!("Mini ended: {e:#}");
         eprintln!("mini: {e:#}");
         std::process::exit(1);
     }
@@ -360,12 +362,12 @@ const CHROMIUM_NOTICE: &str = "downloaded by you from Google, never shipped by M
 // ---------------------------------------------------------------- serve
 
 fn serve(mut p: lexopt::Parser) -> Result<()> {
-    let mut port = mini_host::DEFAULT_PORT;
+    let mut port: Option<u16> = None;
     let mut profile: Option<PathBuf> = None;
     let mut dev = false;
     while let Some(arg) = p.next()? {
         match arg {
-            Long("port") => port = p.value()?.parse()?,
+            Long("port") => port = Some(p.value()?.parse()?),
             Long("profile") => profile = Some(p.value()?.into()),
             Long("dev") => dev = true,
             Long("help") => {
@@ -381,7 +383,11 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
         // Register before starting the host so signals received during startup stay pending until shutdown.
         let mut signals = StopSignals::listen()?;
         let worker: Arc<dyn mini_contract::WorkerExecutor> = Arc::new(mini_runtime::QuickJsExecutor::default());
-        let host = host_builder(&profile, worker).port(port).dev(dev).role("server").build()?;
+        let mut builder = host_builder(&profile, worker).dev(dev).role("server");
+        if let Some(port) = port {
+            builder = builder.port(port);
+        }
+        let host = builder.build()?;
         let running = host.serve().await?;
         println!("Mini host running at {}  (profile {})", running.url(), profile.display());
         if dev {
@@ -1043,6 +1049,10 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
             let reason = c["reason"].as_str().filter(|r| !r.is_empty()).map(|r| format!(" — {r}")).unwrap_or_default();
             println!("  • {}{reason}", c["label"].as_str().unwrap_or(c["id"].as_str().unwrap_or("?")));
             asked.push(c["id"].clone());
+        }
+        let less: Vec<&str> = review["asksLess"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if !less.is_empty() {
+            println!("Your agent may run these without asking you first, which the version you have does not allow: {}", less.join(", "));
         }
         if !yes {
             if !std::io::stdin().is_terminal() {

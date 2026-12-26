@@ -110,7 +110,7 @@ describe("svg", () => {
   it("only turns real svg into a data url", () => {
     expect(svgDataUrl('<svg viewBox="0 0 16 16"><path d="M0 0"/></svg>')).toMatch(/^data:image\/svg\+xml;utf8,/);
     expect(svgDataUrl("<div onclick=x>")).toBeUndefined();
-    expect(svgDataUrl("<svg>" + "x".repeat(70_000) + "</svg>")).toBeUndefined();
+    expect(svgDataUrl(`<svg>${"x".repeat(70_000)}</svg>`)).toBeUndefined();
   });
   it("never uses non-svg strings", () => {
     expect(iconSource("javascript:alert(1)")).toBeUndefined();

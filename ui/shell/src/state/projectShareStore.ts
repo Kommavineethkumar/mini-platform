@@ -119,7 +119,7 @@ export function shareProblem(e: unknown): string {
   if (e instanceof HostError) {
     if ((e.detail as { code?: unknown } | undefined)?.code === "secrets_detected") return "This has something that looks like a password or key in it. Take that out, then share it.";
     if (e.status === 403) return "Your role in this team can't share things. An admin can change that.";
-    if (/RetentionDays/.test(e.message)) return "Your organization keeps shared things for less time than that. Pick a shorter time.";
+    if (/RetentionDays/.test(e.message)) return "Your organisation keeps shared things for less time than that. Pick a shorter time.";
     if (/limited to/.test(e.message)) return "This note is too long to share as a copy.";
   }
   return e instanceof Error && !(e instanceof HostError) && !(e instanceof TypeError) ? e.message : explain(e);

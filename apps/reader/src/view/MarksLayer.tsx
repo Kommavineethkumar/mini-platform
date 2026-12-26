@@ -18,8 +18,8 @@ const LAYER_STYLE = { position: "absolute", left: "0", top: "0", width: "100%", 
 const markStyle = (r: MarkRect) =>
   ({ position: "absolute", left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
 
-export function MarksLayer({ rects }: { rects: MarkRect[] }): JSX.Element {
-  if (rects.length === 0) return <></>;
+export function MarksLayer({ rects }: { rects: MarkRect[] }): JSX.Element | null {
+  if (rects.length === 0) return null;
   return (
     <div class="marksLayer" aria-hidden="true" style={LAYER_STYLE}>
       {rects.map((r, i) => <div key={i} class={`mark${r.current ? " current" : ""}${r.passage ? " passage" : ""}`} style={markStyle(r)} />)}

@@ -277,6 +277,20 @@ describe("who may do what", () => {
     expect(shared.entries.size).toBe(1);
   });
 
+  it("Reply, and what is let go of, leave the keyboard in the comments", async () => {
+    const { shared, asha } = await two();
+    await asha.comment("the red balloon", "Is it paid for?");
+    const press = async (words: string) => { [...(asha.panel?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === words)?.focus(); await asha.press(words, asha.panel); };
+    await asha.write("Your reply", "Yes");
+    await press("Reply");
+    expect(shared.entries.size).toBe(2);
+    expect(document.activeElement).toBe(asha.box("Your reply"));
+    await asha.do(() => { asha.comments?.kept.push({ id: "r.aaaaaaaaaa.bbbbbbbbbb", op: "set", value: { t: "reply", text: "Held back" }, code: "collab_forbidden", at: 1 }); asha.comments?.emit("unsent"); });
+    expect(asha.panel?.textContent).toContain("Held back");
+    await press("Let it go"); await tick(60);
+    expect(asha.panel?.textContent).not.toContain("Held back");
+    expect(document.activeElement).toBe(asha.panel?.querySelector("h2"));
+  });
   it("only one's own words can be deleted; replies stay when the first comment goes", async () => {
     const { shared, asha, priya } = await two();
     await asha.comment("the red balloon", "Is it paid for?");

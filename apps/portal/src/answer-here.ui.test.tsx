@@ -438,7 +438,7 @@ it("decides in a project's reviews too, for a manager and not for a member", asy
   // The list has already dropped it: the row stays long enough to say what happened.
   await draw(manager, []);
   expect(text()).toContain("Approved");
-  await vi.waitFor(() => expect(text()).toContain("Nothing is waiting for review"), { timeout: 4000 });
+  await vi.waitFor(() => expect(text()).not.toContain("Waiting for review"), { timeout: 4000 });
 });
 
 // ---------------------------------------------------------------- how it is going
@@ -670,4 +670,5 @@ it("calls an item's discussion what the item is called, and says it in words unt
   names = { v: 1, app: "dev.mini.notes", key: "budget", title: "Budget for the quarter" };
   await mount();
   await vi.waitFor(() => expect(text()).toContain("Ana Ruiz mentioned you in Budget for the quarter"));
+  expect([...root.querySelectorAll("button")].map(b => b.getAttribute("aria-label"))).toContain("Reply to Ana Ruiz in Budget for the quarter");
 });

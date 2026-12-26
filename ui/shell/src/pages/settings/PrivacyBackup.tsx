@@ -2,7 +2,7 @@
 // with the recovery key; Mini never stores either. A restore looks inside first, brings back only what is ticked, leaves
 // what is here as it is unless the person asks for the newer copy, and can be undone (RestoreDialog.tsx).
 import { useEffect, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented } from "@mini/kit";
 import { api, type AutoBackupStatus, type MissingApp, type RestoreUndoInfo } from "../../api/client";
 import { contexts, eventTaps, switchContext } from "../../state/store";
 import { broughtBackup, takeBackup } from "../../state/broughtBackup";
@@ -88,7 +88,7 @@ function AutoBackup({ onChange }: { onChange: () => void }) {
   return (
     <>
       <Setting id="backup-auto" title="Back up automatically"
-        what={s.on && s.problem ? <span role="status">{act.busy ? "Trying again." : s.problem.message}</span> : undefined}
+        what={s.on && s.problem ? <span role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "flex-start" }}>{!act.busy && <span style={{ color: "var(--warn-ink)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="warn" size={13} /></span>}<span>{act.busy ? "Trying again." : s.problem.message}</span></span> : undefined}
         sub={<>{autoBackupLine(s, Date.now())}{!s.canChange && " You can set this up in Mini on that computer."}{act.error && <ErrorNote error={act.error} />}</>}
         control={s.canChange ? (
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end" }}>

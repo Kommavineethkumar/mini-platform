@@ -68,6 +68,9 @@ export interface AwayValue { name: string; /** Oldest first. The ones that are o
 export type SharedValue = FactsValue | DoneValue | TurnValue | ThanksValue | AwayValue | HandValue | PartsValue | NoteValue | OnItValue;
 export interface SharedEntry { id: string; value: SharedValue; by: string; at: number; pending?: true }
 
+/** Beside this prefix and the id one's own chore had, this device keeps the id it got when it went to the team (shareOwn.ts). */
+export const MOVED = "moved:";
+
 export const factsId = (chore: string) => `c:${chore}`;
 export const doneId = (chore: string, day: string, me: string) => `d:${chore}:${day}:${me}`;
 export const turnId = (chore: string, me: string) => `t:${chore}:${me}`;

@@ -122,7 +122,7 @@ class Parser {
 /** Evaluate an arithmetic expression; null when it is not one (or not finite). */
 export function evaluate(src: string): number | null {
   const toks = tokenize(src.trim());
-  if (!toks || !toks.length) return null;
+  if (!toks?.length) return null;
   try {
     const p = new Parser(toks);
     const v = p.expr();

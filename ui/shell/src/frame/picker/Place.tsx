@@ -28,7 +28,7 @@ import { Detail, FilterButton, Mark, Nothing, Waiting, scrollDetail } from "./Sc
 import { screenActions } from "./screenActions";
 
 export type Place =
-  | { kind: "form"; title: string; icon?: string; appId?: string; note?: string; fields: Field[]; values: FormValues; submit: string; done: (input: Record<string, unknown>) => void | string | Promise<string | void | null> }
+  | { kind: "form"; title: string; icon?: string; appId?: string; note?: string; fields: Field[]; values: FormValues; submit: string; done: ((input: Record<string, unknown>) => void) | ((input: Record<string, unknown>) => string | undefined | null | Promise<string | undefined | null>) }
   | { kind: "ask"; title: string; icon?: string; appId?: string; sentence: string; submit: string; danger?: boolean; done: () => void }
   /** `query`: the app's search, opened with these words; it is asked again as they change. */
   | { kind: "screen"; title: string; icon?: string; appId: string; action: string; input: Record<string, unknown>; query?: string }
@@ -130,6 +130,7 @@ function FormPlace({ place, top, pop }: { place: Extract<Place, { kind: "form" }
   };
   const set = (k: string, v: string | boolean) => { setValues((p) => ({ ...p, [k]: v })); setSaid(null); if (errors[k]) setErrors(({ [k]: _, ...rest }) => rest); };
   const row = inline(place.fields);
+  const why = useId(), told = Object.keys(errors)[0] ?? (said && place.fields.length === 1 ? place.fields[0]?.key : undefined);
   const error = said ?? Object.entries(errors).map(([k, e]) => `${place.fields.find((f) => f.key === k)?.label ?? k}: ${e.toLowerCase()}`)[0];
   return (
     <form ref={box} class="lp-form" onSubmit={(e) => { e.preventDefault(); void submit(); }} onKeyDown={(e) => {
@@ -142,15 +143,15 @@ function FormPlace({ place, top, pop }: { place: Extract<Place, { kind: "form" }
         {row && place.fields.map((f) => (
           <span key={f.key} class="lp-arg" data-field={f.key} data-bad={errors[f.key] ? "" : undefined}>
             {f.type === "enum"
-              ? <select aria-label={f.label} aria-invalid={!!errors[f.key]} value={String(values[f.key] ?? "")} onChange={(e) => set(f.key, e.currentTarget.value)}><option value="">{f.label}</option>{f.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-              : <input aria-label={f.label} aria-invalid={!!errors[f.key]} placeholder={f.required ? f.label : `${f.label} (optional)`} value={String(values[f.key] ?? "")} autocomplete="off" inputMode={f.type === "number" || f.type === "integer" ? "decimal" : undefined} onInput={(e) => set(f.key, e.currentTarget.value)} />}
+              ? <select aria-label={f.label} aria-invalid={!!errors[f.key]} aria-describedby={told === f.key ? why : undefined} value={String(values[f.key] ?? "")} onChange={(e) => set(f.key, e.currentTarget.value)}><option value="">{f.label}</option>{f.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+              : <input aria-label={f.label} aria-invalid={!!errors[f.key]} aria-describedby={told === f.key ? why : undefined} placeholder={f.required ? f.label : `${f.label} (optional)`} value={String(values[f.key] ?? "")} autocomplete="off" inputMode={f.type === "number" || f.type === "integer" ? "decimal" : undefined} onInput={(e) => set(f.key, e.currentTarget.value)} />}
           </span>
         ))}
       </div>
       <div class="lp-body lp-pad">
         {!row && place.fields.map((f) => <div key={f.key} data-field={f.key}><FieldInput f={f} value={values[f.key] ?? ""} error={errors[f.key]} idPrefix="lp_" onChange={(v) => set(f.key, v)} onEnter={() => void submit()} /></div>)}
         {place.note && <p class="muted lp-note">{place.note}</p>}
-        <p class="lp-error" role="alert">{(row || said) && error ? error : ""}</p>
+        <p class="lp-error" id={why} role="alert">{(row || said) && error ? error : ""}</p>
       </div>
       <Foot name={place.title} main={{ label: place.submit, key: row ? "Enter" : "Mod+Enter", run: () => void submit(), busy }} />
     </form>

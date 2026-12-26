@@ -31,6 +31,7 @@ import { wireAsked } from "../state/askedRoom";
 import { pollsSheet, wirePolls } from "../state/pollsStore";
 import { looksSheet, wireLooks } from "../state/lookBackStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
+import { wireTakenBack } from "../state/takenBack";
 import { activitySheet, wireActivity } from "../state/teamActivity";
 import { rulesSheet, wireRules } from "../state/teamRulesOpen";
 import { linkedSheet, wireLinkedItems } from "../state/linkedItems";
@@ -173,7 +174,7 @@ function LinkedMount() {
 
 /** What changed in the team's items, in any window: read, and told, once the window is quiet. */
 function ActivityMount() {
-  useEffect(() => whenIdle(wireActivity), []);
+  useEffect(() => whenIdle(() => { wireActivity(); wireTakenBack(); }), []);
   return activitySheet.value ? <TeamActivity /> : null;
 }
 

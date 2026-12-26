@@ -4,14 +4,15 @@
 import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, LinkButton, Pill, Segmented, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
-import { mini, plainError } from "../host";
+import { appsAt, mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
-import { EmptyState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
+import { EmptyState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SaysFound, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { useChoice } from "../choice";
 import { emptyBoardRow } from "../emptyBoard";
 import { Fold } from "../fold";
+import { appsIn } from "../itemDiscussions";
 import { useSession, type Session } from "../session";
-import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
+import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, targetAway, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
 import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
@@ -30,10 +31,20 @@ export const TEAMBOARD_APP = "dev.mini.teamboard";
 /**
  * Open the Team board for a project (or a workspace's own board), or for one task. The board opens in the project's
  * own workspace (owner decision 2): the shell switches there first when the person is somewhere else.
+ * A new team often does not have the board yet: it says so by name, with the way to get it.
  */
-export function openBoard(s: Session, where: { workspaceId: string; projectId?: string | null; task?: string; name?: string }) {
+export async function openBoard(s: Session, where: { workspaceId: string; projectId?: string | null; task?: string; name?: string }) {
   try {
     const context = boardContext(s.account, s.org.id, where.workspaceId, where.projectId);
+    // Not known (an older Mini, a host that does not answer): opened as before, and Mini says what it says.
+    const apps = await appsAt(context).then(appsIn, () => null), board = apps?.get(TEAMBOARD_APP);
+    if (apps && !board?.on) {
+      // Its settings page is only for an app that is here; one that is not shows among those to get.
+      const params = board ? { appId: TEAMBOARD_APP } : { tab: "apps", show: TEAMBOARD_APP };
+      toast(board ? "The Board app is turned off here." : "The Board app is not installed yet.", "error",
+        { label: board ? "Show it in the Library" : "Get Board", run: () => mini.ui.openView({ app: "core", view: "library", params }) });
+      return;
+    }
     mini.ui.openView({ app: TEAMBOARD_APP, view: "main", context, params: { account: s.account, org: bare(s.org.id), workspace: bare(where.workspaceId), project: where.projectId ? bare(where.projectId) : undefined, task: where.task } });
   } catch {
     toast("Board could not be opened. Check that it is installed for this workspace.", "error");
@@ -146,7 +157,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
         </div>} />
       <WriteUpProjects from={writable ? writeFrom : null} onClose={() => setWriteFrom(null)} input={{
         rows, filter: { scope, q: typed, workspace: s.org.workspaces.find((w) => ws && bare(w.id) === bare(ws))?.name }, manyWorkspaces,
-        tasks: tasks.data ?? null, stale: !!tasks.error, unread: { details: extra.data?.unread ?? [], rollups: summaries.data?.unread ?? [] }, today,
+        tasks: tasks.data ?? null, stale: !!tasks.error || s.offline, unread: { details: extra.data?.unread ?? [], rollups: summaries.data?.unread ?? [] }, today,
       }} />
       {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
       {/* The tasks can still name a board the tree leaves out. */}
@@ -160,8 +171,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
         {!missingTaskList && sum.mineOpen > 0 && <StatCard n={sum.mineOpen} label="Assigned to you" loading={false} />}
       </div>}
 
-      {tasks.error && <Note icon="warn" action={<Button size="sm" onClick={() => tasks.reload()}>Try again</Button>}>Task counts are not available right now: {plainError(tasks.error)}</Note>}
-      {!!extra.data?.unread.length && <Note icon="warn" action={<Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>}>
+      {/* "You are offline" over the page says both already. */}
+      {tasks.error && !s.offline && <Note icon="warn" action={<Button size="sm" onClick={() => tasks.reload()}>Try again</Button>}>Task counts are not available right now: {plainError(tasks.error)}</Note>}
+      {!!extra.data?.unread.length && !s.offline && <Note icon="warn" action={<Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>}>
         Some project details couldn’t be loaded. Project names and available details are still shown.
       </Note>}
 
@@ -178,7 +190,8 @@ function ScopedProjects({ session: s }: { session: Session }) {
         {ordered && <QuietSelect label="Sort projects" value={sort} set={sort !== "attention"} words={(name) => (manyWorkspaces ? name.charAt(0).toLowerCase() + name.slice(1) : name)} options={SORTS} onChange={setSort} />}
         {filterSet && <LinkButton tone="muted" onClick={() => { setWs(""); if (ordered) setSort("attention"); }}>Clear</LinkButton>}
       </fieldset>}
-      {typed.trim() !== "" && all.length > 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
+      <SaysFound text={all.length > 0 && (typed.trim() || ws || scope !== "all") ? foundWords(rows) : ""} />
+      {typed.trim() !== "" && all.length > 0 && <p class="muted" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
 
       <Panel shows={view}>
       {!inCards && lost.length > 0 && (
@@ -211,6 +224,13 @@ function ScopedProjects({ session: s }: { session: Session }) {
   );
 }
 
+/** What a search or a filter left, for the ear: a board of a workspace is not a project. */
+const foundWords = (rows: readonly ProjectRow[]): string => {
+  const boards = rows.filter((r) => r.kind !== "project").length, projects = rows.length - boards;
+  const words = [projects && plural(projects, "project"), boards && plural(boards, "workspace board")].filter(Boolean).join(" and ");
+  return words ? `${words} found` : "No projects match";
+};
+
 /** What the page holds, with the number in words rather than a bare count beside the line. */
 export const projectsLine = (n: number) => `${n ? `${plural(n, "project")}. ` : ""}Progress, overdue work and what is yours, across every project you can see.`;
 
@@ -233,15 +253,21 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
   const words = row.total ? `${row.done} of ${row.total} done${row.overdue ? `, ${row.overdue} overdue` : ""}` : "No tasks yet";
   return (
     <div class="portal-meter">
-      <div role="img" aria-label={words}>
-        {row.total ? <SegBar height={6} parts={[[row.done, "var(--ok)"], [Math.max(0, row.open - row.overdue), "var(--fill2)"], [row.overdue, "var(--danger)"]]} /> : <div style={{ height: 6, borderRadius: 3, background: "var(--fill2)" }} />}
-      </div>
-      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-2)" }} aria-hidden="true">
+      {row.total > 0 && <div role="img" aria-label={words}>
+        <SegBar height={6} parts={[[row.done, "var(--ok)"], [Math.max(0, row.open - row.overdue), "var(--fill2)"], [row.overdue, "var(--danger)"]]} />
+      </div>}
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-2)" }} aria-hidden={row.total > 0 ? "true" : undefined}>
         <span class="num">{row.total ? `${row.done} of ${row.total} done` : "No tasks yet"}</span>
         {row.total > 0 && <span class="num" style={{ marginLeft: "auto" }}>{row.pct}%</span>}
       </div>
     </div>
   );
+}
+
+/** A project's target date, and how far off it is once that matters: a date that went by read like any other. */
+export function TargetDate({ date, today, closed }: { date: string; today: string; closed: boolean }) {
+  const away = targetAway(date, today, closed);
+  return <>Target {fmtDate(Date.parse(`${date}T00:00:00`))}{away && <span style={{ color: away.past ? "var(--danger-ink)" : undefined }}>, {away.words}</span>}</>;
 }
 
 function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row: ProjectRow; today: string; news: number | undefined; countsStatus: "known" | "loading" | "unavailable"; onOpen: () => void; onBoard: () => void }) {
@@ -254,11 +280,12 @@ function ProjectCard({ row, today, news, countsStatus, onOpen, onBoard }: { row:
     <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
         <button type="button" class="portal-rowbtn" title="Details" onClick={onOpen} style={{ padding: "var(--sp-05) var(--sp-1)", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
-          <span class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
+          {/* Two lines before it is cut: projects that start with the same words are told apart by the rest. */}
+          <span class="portal-cardname" title={row.name}>{row.name}</span>
           {/* Wraps between its parts: cut short beside the health pill, the lead's name was never readable. */}
           <span class="muted portal-parts">
-            {[row.kind === "workspace" ? "Workspace board" : row.workspaceName, row.targetDate && `Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}`, row.leadName && `Lead ${row.leadName}`]
-              .filter(Boolean).map((part, i, all) => <span key={part}>{part}{i < all.length - 1 ? " · " : ""}</span>)}
+            {[row.kind === "workspace" ? "Workspace board" : row.workspaceName, row.targetDate && <TargetDate date={row.targetDate} today={today} closed={isClosed(row)} />, row.leadName && `Lead ${row.leadName}`]
+              .filter(Boolean).map((part, i, all) => <span key={i}>{part}{i < all.length - 1 ? " · " : ""}</span>)}
           </span>
         </button>
         {/* Health worked out from tasks says nothing about a board with none: "No tasks yet" under the bar is the fact. */}

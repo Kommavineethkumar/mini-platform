@@ -100,7 +100,9 @@ describe("pictures come along", () => {
   it("a stop before any note is whole is no error: the window stays, and the next try keeps no picture twice", async () => {
     let go = () => {}; gate = new Promise((ok) => { go = ok; });
     await open(); await choose(zip("Trip.zip", [["Day.md", "# Day\n\n![[harbour.png]] ![[tower.png]]"], ["harbour.png", png(1)], ["tower.png", png(2)]]));
+    const line = dialog()?.querySelector('.bring > p[role="status"]');
     await press("Add 1 note and 2 pictures"); await press("Stop"); go(); await tick(20);
+    expect(line?.textContent).toContain("Stopped. No notes were added.");
     expect(said()).toContain("Stopped. No notes were added. 1 picture is in your Pictures folder already, and is not kept twice when you try again.");
     expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
     expect(texts()).toEqual([]);
@@ -121,7 +123,7 @@ describe("pictures come along", () => {
     sdk.settings = {};
     await open(); await choose(TRIP);
     expect(said()).toContain("3 pictures do not come along. The text says where they were.");
-    expect(said()).toContain("To bring the pictures too, turn on “Pictures in notes” in Settings, under Labs.");
+    expect(said()).toContain("To bring the pictures too, turn on “Pictures in notes” in Settings › Advanced › Labs.");
     expect(button("Add 2 notes")).toBeDefined();
     await flip({ labsPictures: true });
     expect(button("Add 2 notes and 2 pictures")).toBeDefined();

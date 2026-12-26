@@ -7,6 +7,7 @@ import { isBox, isConnector, type BoxShape, type Connector, type Doc, type DocOp
 import { pictureOf } from "./pictures";
 import { heightFor, grows, type Measure } from "./textFit";
 import { thingOf } from "./things";
+import { pageOf } from "./pages/page";
 import { textPx, type TextSize } from "./textLayout";
 
 /** The sizes offered, in order, as a person reads them. */
@@ -19,7 +20,7 @@ export const sizeOf = (s: { textSize?: unknown }): SizeChoice => (s.textSize ===
 /** Whether a size can be chosen for this shape: it has words, a line's label too, and they are its own. A frame's name, a caption, a card's words and a cable's have a size of their own. */
 export const sizable = (s: Shape | undefined): s is BoxShape | Connector =>
   isConnector(s) ? !!s.text?.trim() && s.cable === undefined
-    : isBox(s) && s.kind !== "frame" && !!s.text?.trim() && !cardOf(s) && !thingOf(s, false) && !pictureOf(s);
+    : isBox(s) && s.kind !== "frame" && !!s.text?.trim() && !cardOf(s) && !thingOf(s, false) && !pageOf(s) && !pictureOf(s);
 
 /** The size one step larger or smaller than what these are all drawn at; of several sizes, a step from the largest (or the smallest). Null at the end, or with no words. */
 export function sizeStep(doc: Doc, ids: readonly ShapeId[], by: 1 | -1): SizeChoice | null {

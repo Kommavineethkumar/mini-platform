@@ -90,7 +90,7 @@ const REF = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
 const SHAPE = /^[a-z0-9]{1,16}:\d{1,9}$/;
 
 const APP_OF: Record<ObjectKind, string> = { card: TEAMBOARD_APP, sticky: CANVAS_APP, note: NOTES_APP, checkins: CHECKIN_APP };
-export const KIND_NAME: Record<ObjectKind, string> = { card: "Team board card", sticky: "Canvas sticky", note: "Note", checkins: "Check-ins" };
+export const KIND_NAME: Record<ObjectKind, string> = { card: "Board card", sticky: "Canvas sticky", note: "Note", checkins: "Check-ins" };
 
 /** An object, checked: its app follows its kind and its id is one the app could have made. */
 export function cleanObject(v: unknown): CueObject | null {

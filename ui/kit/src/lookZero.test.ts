@@ -18,6 +18,26 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // The icon of a message pops a beat after the message rose (motion.css).
+  ".mini-toast:not(.needs) > .ti > svg{animation: mini-tick var(--dur-layout) var(--ease-pop) var(--dur-base) backwards;}",
+  ':root[data-motion="reduced"] .mini-toast > .ti > svg{animation-name: mini-fade;animation-delay: 0s;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-toast > .ti > svg{animation-name: mini-fade;animation-delay: 0s;}}',
+  // Forms and waiting (controls.css, motion.css): growing text boxes, what is left of a limit, a file dropped on "Choose file", errors that arrive.
+  'textarea.inp:where([data-grows]){field-sizing: content;min-height: calc(var(--rows, 4) * 1lh + 2 * var(--sp-2));max-height: max(calc(var(--rows, 4) * 1lh + 2 * var(--sp-2)), min(16lh, calc(50 * var(--dvh))));}',
+  '.mini-left{position: absolute;top: 0;inset-inline-end: 0;font-size: var(--fs-sm);color: var(--muted);}',
+  '.inp[type="search"][data-own-end]::-webkit-search-cancel-button{display: none;}',
+  '.mini-file[data-drop]{border-radius: var(--r-md);outline: 1px dashed var(--a-drop-edge);outline-offset: var(--sp-1);background: var(--a-drop-rest);}',
+  '.mini-file[data-drop="over"]{outline-style: solid;background: var(--a-drop);}',
+  ':is(.mini-error-note, .mini-field-error){animation: mini-line-in var(--dur-enter) var(--ease) backwards;}',
+  ':root[data-motion="reduced"] :is(.mini-error-note, .mini-field-error){animation-name: mini-fade;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) :is(.mini-error-note, .mini-field-error){animation-name: mini-fade;}}',
+  ':root{--t-wait: 120ms;}',
+  '.mini-skel{animation: mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards;}',
+  '.mini-spin{animation: mini-spin 800ms linear infinite, mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards;}',
+  ':root[data-motion="reduced"] .mini-spin{animation: mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-spin{animation: mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards;}}',
+  // A name in Arabic or Hebrew begins where the other rows of a list begin (parts/listRow.css).
+  ".mini-lr :is(.mini-lr-title, .mini-lr-sub){text-align: -webkit-match-parent;text-align: match-parent;}",
   // A menu's line with no row on one of its sides: the rows beside it are held back from somebody who may not use them.
   ".mi-sep + .mi-sep, .mini-menu-rows > .mi-sep:first-child, .mini-menu-rows > .mi-sep:last-child{display: none;}",
   // A small widget card with a state line: the line's first words, a short button, and a ring beside its label (widgets.css).
@@ -29,6 +49,9 @@ const ADDED_RULES: readonly string[] = [
   '.wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-metric > .wv-cap, .wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-progress:has(> .wv-ptext) > .wv-ring{display: none;}',
   // A small widget card with a button leaves its first row out while a state line stands under it (widgets.css).
   ".wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) :is(.wv-first, .wv-when){display: none;}",
+  // A widget card with rows beside its summary keeps its tools in the summary's head, off the first row (widgets.css).
+  '.wg[data-split][data-wlay="side"] > .wg-tools{top: var(--sp-4);right: auto;inset-inline-end: calc(100% - var(--wg-glass-w, 42%) + var(--sp-1));color: var(--wg-ink-3);}',
+  '.wg[data-split][data-wlay="side"]:has(> .wg-tools):is(:hover, :focus-within) .wg-hd{padding-inline-end: 52px;}',
   // A page's picture that turns from before to now, in the Editor and the Agent (pageShot.css).
   ".mini-pageshot{position: relative;display: block;width: 100%;max-height: 300px;padding: 0;border: 0;border-radius: var(--r-md);overflow: hidden;background: var(--fill);cursor: pointer;}",
   '.mini-pageshot::after{content: "";position: absolute;inset: 0;border-radius: inherit;box-shadow: inset 0 0 0 var(--bw) var(--hair);}',
@@ -116,6 +139,8 @@ const ADDED_RULES: readonly string[] = [
   ".wv-add-more{flex: 1 0 100%;display: flex;align-items: center;flex-wrap: wrap;gap: var(--sp-1) var(--sp-15);min-width: 0;padding-inline-start: var(--sp-5);padding-block-end: var(--sp-05);font-size: var(--fs-meta);}",
   ".wv-add-few{flex: 1 0 100%;display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;min-width: 0;box-sizing: border-box;margin-block-end: var(--sp-1);padding-inline-start: var(--sp-5);overflow: hidden;font-size: var(--fs-meta);text-wrap: pretty;overflow-wrap: anywhere;}",
   ".wv-add-q{flex: 1 1 0;min-height: 26px;display: flex;align-items: center;color: var(--wv-ink);font-size: var(--fs-sm);}",
+  // How many rows a card had no room for, at the end of the line that adds one.
+  ".wv-add-rest{flex: none;padding-inline-end: var(--sp-1);color: var(--wv-ink-2);font-size: var(--fs-meta);}",
   ".wv-day{flex: none;display: inline-flex;align-items: center;gap: var(--sp-1);min-height: 20px;padding: 0 var(--sp-2);border: 0;border-radius: var(--r-pill);background: var(--fill2);color: var(--wv-ink-2);font: inherit;font-variant-numeric: tabular-nums;white-space: nowrap;}",
   ".wv-day:hover{color: var(--wv-ink);}",
   ".wv-day:focus-visible{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -1px;}",
@@ -273,14 +298,18 @@ const ADDED_RULES: readonly string[] = [
   ".mini-dialog, .mini-sheet, .mini-scrim, .mini-sheet-scrim{animation-duration: var(--dur-overlay);animation-timing-function: var(--ease-settle);}",
   ".mini-menu{animation-duration: var(--dur-layout);animation-timing-function: var(--ease-settle);}",
   // An error note rises in as a Banner does (motion.css), and its reduced forms.
-  ".mini-error-note{animation: mini-line-in var(--dur-enter) var(--ease) backwards;}",
-  ':root[data-motion="reduced"] .mini-error-note{animation-name: mini-fade;}',
-  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-error-note{animation-name: mini-fade;}}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-empty{animation-name: mini-fade;}}',
+  ':root[data-motion="reduced"] .mini-empty{animation-name: mini-fade;}',
   // A toast that its own action took away fades where it stood (toasts.tsx, motion.css).
   ".mini-toast{--exit: on;}",
   // A menu that takes another size: an empty copy draws its ground on the way (menuSize.ts, motion.css).
   ".mini-menu[data-menu-ground]{pointer-events: none;animation: none;z-index: 69;}",
   ".mini-menu[data-ground-lent]{background: none;-webkit-backdrop-filter: none;backdrop-filter: none;box-shadow: none;border-color: transparent;}",
+  // A dialog that takes another size: the same, and its foot rides on the edge (dialogRoom.ts).
+  ".mini-dialog[data-dialog-ground]{pointer-events: none;animation: none !important;z-index: var(--z-dialog-scrim);}",
+  ":is(.mini-dialog, .mini-scrim)[data-goes-on]{animation: none !important;}",
+  ".mini-dialog[data-ground-lent]{overflow: visible;background: none;-webkit-backdrop-filter: none;backdrop-filter: none;box-shadow: none;border-color: transparent;}",
+  ".mini-dialog[data-ground-lent] > .df{border-radius: 0 0 var(--r-2xl) var(--r-2xl);}",
   // Settling into place (settle.ts, motion.css): the tokens, the two keyframes, the classes and their reduced forms.
   ":root{--dur-settle: 320ms;--ease-settle: cubic-bezier(.22,1,.36,1);--motion-settle: .97;--motion-settle-sm: .985;}",
   ':root[data-motion="reduced"]{--dur-settle: 90ms;}',
@@ -571,6 +600,27 @@ const ADDED_RULES: readonly string[] = [
   ':root .mini-toasts[data-behind="picker"]{z-index: var(--z-picker-scrim);}',
   // No icon slot in a menu where no row has an icon.
   ":is(.mini-menu, .mini-menu-rows):not(:has(.mi > .mi-ic:first-child:not(:empty))) .mi > .mi-ic:first-child{display: none;}",
+  // A text button that starts a line: its words start where the line does (tokens.css).
+  ".btn.ghost.flush{margin-inline-start:-12px}",
+  ".btn.ghost.sm.flush{margin-inline-start:-9px}",
+  // A window's group with a name is as tall as what it holds, on Linux too (controls.css).
+  ":where(fieldset:has(> legend:not(.sr-only, .sr, .visually-hidden))){max-height: max-content;}",
+  // The heading over a group of rows in a side list (parts/sideHead.css).
+  ".mini-sh{display: flex;flex: none;align-items: center;gap: var(--sp-15);box-sizing: border-box;width: 100%;min-width: 0;min-height: var(--hit-sm);margin: var(--sp-25) 0 0;padding: 0 var(--sp-2);border: 0;border-radius: var(--r-md);background: transparent;color: var(--muted);font: inherit;font-size: var(--fs-meta);font-weight: var(--fw-semibold);line-height: var(--lh-tight);letter-spacing: .01em;text-align: start;cursor: default;user-select: none;-webkit-user-select: none;}",
+  ".mini-sh:first-child{margin-top: 0;}",
+  ".mini-sh-t{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  ".mini-sh-icon{display: flex;flex: none;}",
+  ".mini-sh-n{margin-inline-start: auto;font-weight: var(--fw-medium);font-variant-numeric: tabular-nums;}",
+  ".mini-sh-chev{display: flex;flex: none;margin-inline-start: calc(-1 * var(--sp-05));transition: transform var(--dur-base) var(--ease), opacity var(--dur-fast) var(--ease);}",
+  '[dir="rtl"] .mini-sh-chev{transform: scaleX(-1);}',
+  '.mini-sh[aria-expanded="true"] .mini-sh-chev{transform: rotate(90deg);}',
+  '@media (hover: hover) and (pointer: fine){.mini-sh[aria-expanded="true"]:not(:hover, :focus-visible) .mini-sh-chev{opacity: 0;}}',
+  "button.mini-sh:hover{background: var(--hover);color: var(--ink2);}",
+  "button.mini-sh:active{background: var(--press);}",
+  "button.mini-sh:focus-visible{outline-offset: calc(-1 * var(--bw-strong));}",
+  '.mini-sh[data-tone="attention"]{color: var(--agent-ink);}',
+  ':root[data-motion="reduced"] .mini-sh-chev{transition: none;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-sh-chev{transition: none;}}',
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

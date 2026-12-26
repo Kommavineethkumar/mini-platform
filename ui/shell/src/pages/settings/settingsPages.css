@@ -3,7 +3,8 @@
 /* Nothing here yet (SettingsNone.tsx): one quiet row under the row that adds the first one. */
 .set-none { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
 .set-none-i { flex: none; display: flex; color: var(--muted); }
-.set-none-tx { min-width: 0; }
+.set-none-tx { flex: 1; min-width: 0; }
+.set-none-do { flex: none; }
 .set-none-t { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .set-none-s { margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: break-word; }
 
@@ -68,6 +69,7 @@
 /* Setting it up and unlocking it: the form sits under its picture, with as much room under it as over. */
 .vault-open { padding: 0 0 var(--sp-8); }
 .vault-open > .mini-empty { padding-bottom: var(--sp-2); }
+.vault-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 /* An item's name keeps room for its words: in a narrow pane Edit and Delete go under it. */
 .vault-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .vault-head > :nth-child(2) { flex: 1 1 160px; min-width: 0; }
@@ -181,4 +183,9 @@
 .mcp-does { font-size: var(--fs-body); }
 .mcp-run { margin: var(--sp-2) 0 var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mcp-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-2); font-size: var(--fs-body); }
+.mcp-asks { margin: var(--sp-2) 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); list-style: none; border-radius: var(--r-md); background: var(--fill); font-size: var(--fs-body); }
+.mcp-asks li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); padding: var(--sp-1) 0; }
+.mcp-asks .mono { font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.mcp-end { margin-top: var(--sp-2); }
+.mcp-in { margin-bottom: var(--sp-3); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .mcp-lines .warn { color: var(--danger-ink); font-weight: var(--fw-medium); }

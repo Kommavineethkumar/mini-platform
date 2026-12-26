@@ -1,5 +1,6 @@
 // How a value of a database reads to a person: dates kept as numbers become dates, 0 and 1 of a yes/no column become words, and
 // what is not there says so. Pure.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import type { DbCell, DbColumn } from "@mini/types";
 import { count, sizeWords } from "../logs/model";
 
@@ -41,9 +42,12 @@ export function timeOf(n: number, unit: Unit): number {
     case "chrome": return n / 1000 - 11_644_473_600_000;
   }
 }
-const short = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const long = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-export const momentOf = (ms: number, exact = false): string => (exact ? long : short).format(ms);
+const two = (n: number): string => String(n).padStart(2, "0");
+/** "4 Mar 2026, 09:05", or "Mar 4, 2026, 09:05" where the person writes it so; with its seconds when `exact`. */
+export function momentOf(ms: number, exact = false): string {
+  const d = new Date(ms);
+  return `${sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "", d.getFullYear())}, ${two(d.getHours())}:${two(d.getMinutes())}${exact ? `:${two(d.getSeconds())}` : ""}`;
+}
 
 export interface Shown {
   text: string;

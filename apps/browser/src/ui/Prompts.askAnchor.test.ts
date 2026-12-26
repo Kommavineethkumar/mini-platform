@@ -425,10 +425,10 @@ describe("Always allow in site information", () => {
   it("is never offered on a private tab or a tab an agent drives", async () => {
     A.noteTaskAnswer(tab(), "https://meet.example.com", "camera", "allow");
     await mount(h(TaskPermissions, { tab: { ...site, private: true }, name: (p: string) => p }));
-    expect(root.textContent).not.toContain("Always allow");
+    expect(root.textContent).not.toMatch(/Always allow|Allow for a while/);
     render(null, root);
     A.taskAnswers.value = [{ tabId: "t1", origin: "https://meet.example.com", permission: "camera", site: "example.com", run: "run1", decision: "allow", at: 1 }];
     await mount(h(TaskPermissions, { tab: { ...site, agent: true }, name: (p: string) => p }));
-    expect(root.textContent).not.toContain("Always allow");
+    expect(root.textContent).not.toMatch(/Always allow|Allow for a while/);
   });
 });

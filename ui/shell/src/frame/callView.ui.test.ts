@@ -211,7 +211,7 @@ describe("More actions menu, lab on", () => {
   const subs = () => [...document.querySelectorAll('[role="menu"] .call-sub')].map((s) => s.textContent);
   const open = async () => { act(() => { btn("more").click(); }); await flush(); };
 
-  it("writes each real action's line under its item while ⌥ is held, and none under Customize or a missing action", async () => {
+  it("writes each real action's line under its item while ⌥ is held, and none under Customise or a missing action", async () => {
     act(() => render(h(TopbarActions, {}), root)); await flush();
     await open();
     expect(subs()).toEqual([]);

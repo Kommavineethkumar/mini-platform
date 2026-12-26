@@ -154,7 +154,7 @@ const HYPER_CAPS: Known = { id: "hyper-caps", section: "shortcuts", row: "hyper-
 const NOTHING = "none";
 const stepText = oneOf(STEP_CHOICES);
 /** An action by its name; one that is gone now (its app was removed) is still a change that can be put back. */
-const actionText = (facts: AppFacts, cmd: string) => facts.actions?.get(cmd) ?? (cmd.startsWith("row:") ? "Something in the launcher" : "An action that is not here now");
+const actionText = (facts: AppFacts, cmd: string) => facts.actions?.get(cmd) ?? (cmd.startsWith("row:") ? "Something in the command bar" : "An action that is not here now");
 const gestureRows = (facts: AppFacts): Known[] => [
   ...SWIPES.map((g): Known => ({ id: `gesture-${g.id}`, section: "shortcuts", row: `gesture-${g.id}`, title: g.title, text: stepText,
     value: () => swipeOf(gesturePrefs.value, g.id) ?? NOTHING, dflt: () => GESTURE_DEFAULTS.swipes[g.id] ?? NOTHING,

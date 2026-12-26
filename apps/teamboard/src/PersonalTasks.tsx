@@ -123,7 +123,7 @@ export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisatio
         <WhereChoice every={every} />
         <span class="grow" />
         {everywhere && <IconButton icon="refresh" label="Refresh my tasks" onClick={() => { void load(); every.refresh(); }} />}
-        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
+        <Button size="sm" kind="ghost" icon="kanban" title="Open the board" onClick={() => mini.ui.openView({ view: "main" })}>Board</Button>
       </div>
       {data && (
         <div class="panel-add">

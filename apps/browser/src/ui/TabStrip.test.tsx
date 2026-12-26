@@ -16,6 +16,7 @@ const quietToast = vi.fn();
 const context = { account: "fixture-account", workspace: "fixture-workspace", project: "fixture-project" };
 vi.mock("../mini", () => ({ standalone: true, mini: { context } }));
 vi.mock("../live", () => ({ quietToast }));
+const moveTabBeside = vi.fn(async (_id: string, _beside: string, _after: boolean) => true);
 const setTabMuted = vi.fn(async () => {});
 const retryTabMute = vi.fn(async () => {});
 const activate = vi.fn(async () => {});
@@ -25,7 +26,7 @@ const loads = signal<Record<string, { loading: boolean }>>({});
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
 vi.mock("../pages", () => ({ pages: loads, audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
 vi.mock("../sidebar", () => ({ handleSidebarCommand }));
-vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
+vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), moveTabBeside, startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
 vi.mock("../tabActions", () => ({ activate, closeTab: vi.fn(), newTab: vi.fn(), useOcclusion: vi.fn() }));
 vi.mock("../askPulse", () => ({ askingLines }));
@@ -104,6 +105,42 @@ it("maps right-to-left scrolling and a distant selection to the same compact tab
   expect(strip.scrollLeft).toBeLessThan(-40 * 160);
   expect(mounted(90)?.getAttribute("aria-selected")).toBe("true");
   expect(mounted(89)).not.toBeNull();
+  expect(activate).not.toHaveBeenCalled();
+});
+
+it("moves a tab with Ctrl+Shift+Page Up and Page Down, says where it went and keeps the keyboard on it", async () => {
+  const [p, a, elsewhere, b] = [tab("p", { pinned: true }), tab("a"), tab("elsewhere"), tab("b")];
+  tabs.value = { tabs: [p, a, elsewhere, b], groups: [] };
+  activeTab.value = a;
+  owners.value = { elsewhere: { instance: "other-pane", at: Date.now() } };
+  moveTabBeside.mockClear();
+  // The list is read again before the move, as in the real one (tabDrag.ts).
+  moveTabBeside.mockImplementationOnce(async () => {
+    await act(async () => { tabs.value = { ...tabs.value, tabs: [...tabs.value.tabs] }; });
+    await act(async () => { (document.activeElement as HTMLElement).blur(); tabs.value = { ...tabs.value, tabs: [p, elsewhere, b, a] }; });
+    return true;
+  });
+  await show();
+  const said = () => root.querySelector('[role="status"]')?.textContent;
+  const press = async (key: string, extra: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true, ...extra });
+    await act(async () => { document.activeElement?.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  chip("a").focus();
+  expect(chip("a").getAttribute("aria-keyshortcuts")).toBe("Control+Shift+PageUp Control+Shift+PageDown");
+  expect(await press("PageDown", { shiftKey: false })).toBe(false); // the next tab, elsewhere
+  expect(moveTabBeside).not.toHaveBeenCalled();
+  expect(await press("PageDown")).toBe(true);
+  expect(moveTabBeside).toHaveBeenCalledExactlyOnceWith("a", "b", true);
+  await vi.waitFor(() => expect(said()).toBe("Moved A to 3 of 3."));
+  expect(document.activeElement).toBe(chip("a"));
+  await press("PageDown");
+  expect(said()).toBe("A is already last.");
+  chip("b").focus();
+  await press("PageUp");
+  expect(said()).toBe("Pinned tabs stay before the others.");
+  expect(moveTabBeside).toHaveBeenCalledOnce();
   expect(activate).not.toHaveBeenCalled();
 });
 

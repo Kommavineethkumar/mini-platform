@@ -81,7 +81,7 @@ it("asks in this window before an Undo that deletes, wherever its button was pre
 });
 
 it("takes a change back by its id, once", async () => {
-  const back = vi.fn(); takesBack("Hid “Zoo” from the launcher", back, { done: "“Zoo” is there again." });
+  const back = vi.fn(); takesBack("Hid “Zoo” from the command bar", back, { done: "“Zoo” is there again." });
   const id = must(launcherChanges.value[0]).id;
   expect(await quiet("n1", { kind: "change", id })).toMatchObject({ text: "“Zoo” is there again." });
   expect((await quiet("n2", { kind: "change", id })).text).toContain("no longer be undone");

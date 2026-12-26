@@ -13,6 +13,8 @@ import { capital } from "./shopping";
 import type { TeamRow } from "./teamDishes";
 import type { SharedDinners } from "./useDinners";
 
+const servesOk = (n: number | null): n is number => n !== null && Number.isInteger(n) && n >= 1 && n <= LIMITS.serves;
+
 export function FillDialog({ days, rows, people, shared, desk, onClose }: { days: readonly string[]; rows: readonly TeamRow[]; people: readonly Eater[]; shared: SharedDinners; desk: Desk; onClose: () => void }) {
   const { ideas, apart } = useMemo(() => ideasFor(rows, shared.all, people, desk.today), [rows, shared.all, people, desk.today]);
   const [chosen, setChosen] = useState<Readonly<Record<string, string>>>({}), [off, setOff] = useState<ReadonlySet<string>>(new Set()), [said, setSaid] = useState("");
@@ -31,7 +33,7 @@ export function FillDialog({ days, rows, people, shared, desk, onClose }: { days
   }
   async function plan(): Promise<void> {
     if (busy || !on.length) return;
-    if (forMany === null || !Number.isInteger(forMany) || forMany < 1 || forMany > LIMITS.serves) { setError(`Choose for how many: a whole number from 1 to ${LIMITS.serves}.`); return; }
+    if (!servesOk(forMany)) { setError(`Choose for how many: a whole number from 1 to ${LIMITS.serves}.`); return; }
     setBusy(true); setKept({ list, without }); setError("");
     try { const r = await shared.fill(on.map((l) => ({ date: l.date, dish: l.idea.id, servings: forMany }))); onClose(); desk.tell(r.message, r.undo); } catch (e) { setError(words(e)); setBusy(false); setKept(null); }
   }
@@ -53,9 +55,9 @@ export function FillDialog({ days, rows, people, shared, desk, onClose }: { days
           </ul>
         )}
         <p class="sr-only" role="status">{said}</p>
-        {list.length > 0 && <NumberField label="For how many" value={forMany} min={1} max={LIMITS.serves} steppers onInput={(n) => { setForMany(n); setError(""); }} />}
+        {list.length > 0 && <NumberField label="For how many" invalid={!!error && !servesOk(forMany)} describedBy="fill-says" value={forMany} min={1} max={LIMITS.serves} steppers onInput={(n) => { setForMany(n); setError(""); }} />}
         {list.length > 0 && (without > 0 || apart > 0) && <p class="muted small">{[without ? `${counted(without, "day stays", "days stay")} empty, because there are no more shared dishes to suggest.` : "", apart ? `${counted(apart, "dish has", "dishes have")} something in ${apart === 1 ? "it" : "them"} that someone here does not eat, so ${apart === 1 ? "it is" : "they are"} not suggested.` : ""].filter(Boolean).join(" ")}</p>}
-        <ErrorNote error={error} />
+        <ErrorNote id="fill-says" error={error} />
         <button type="submit" hidden>Plan</button>
       </form>
     </Dialog>

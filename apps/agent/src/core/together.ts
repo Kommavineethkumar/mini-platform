@@ -133,7 +133,7 @@ export function withValues(input: Record<string, unknown>, answers: ReadonlyMap<
 
 /** The paths of single values in an answer's schema (`trip.id`, `trip.name`), the ids first. Undefined when it does not say. */
 export function pathsOf(schema: unknown, depth = 0): string[] | undefined {
-  if (!isObj(schema) || !isObj(schema.properties)) return undefined;
+  if (!isObj(schema) || !isObj(schema.properties) || !Object.keys(schema.properties).length) return undefined;
   const out = Object.entries(schema.properties).flatMap(([k, v]) => {
     const kids = depth < 3 ? pathsOf(v, depth + 1) : undefined;
     if (kids) return kids.map((p) => `${k}.${p}`);
@@ -142,11 +142,11 @@ export function pathsOf(schema: unknown, depth = 0): string[] | undefined {
   });
   return out.sort((a, b) => Number(/(^|\.)id$/.test(b)) - Number(/(^|\.)id$/.test(a)));
 }
-/** Whether the schema lists everything the answer may hold down to `path`; false when it can't be told. */
+/** Whether the schema lists everything the answer may hold down to `path`; false when it can't be told, as when it names no field at all. */
 export const knownToLack = (schema: unknown, path: readonly string[]): boolean => {
   let s = schema;
   for (const p of path) {
-    if (!isObj(s) || !isObj(s.properties)) return false;
+    if (!isObj(s) || !isObj(s.properties) || !Object.keys(s.properties).length) return false;
     if (!Object.hasOwn(s.properties, p)) return s.additionalProperties !== true;
     s = s.properties[p];
   }
@@ -300,7 +300,7 @@ export function onlyInGroups(steps: readonly Pick<Step, "together">[], files: re
 }
 
 /** On the card: what became of the list, in one line. `live`: the run that makes it is going now. */
-export function togetherLine(t: Together, o: { live: boolean; simulated?: boolean } = { live: false }): string {
+export function togetherLine(t: Together, o: { live: boolean; simulated?: boolean; /** The person said no to the list. */ denied?: boolean } = { live: false }): string {
   const n = t.changes.length, made = t.changes.filter((c) => c.state === "made").length;
   if (o.live && t.status === "asking") return `${n} changes, made together if you say yes`;
   if (o.live && t.status === "making") return `Making ${Math.min(n, made + 1)} of ${n}`;
@@ -308,7 +308,7 @@ export function togetherLine(t: Together, o: { live: boolean; simulated?: boolea
   if (o.simulated) return `Would make ${n} changes together`;
   if (t.status === "made") return `${n} changes made together`;
   const back = t.changes.some((c) => c.state === "back"), unsure = t.changes.some((c) => c.state === "unknown" || c.state === "making");
-  if (!made && !unsure) return !back ? "Nothing was changed" : t.changes.some((c) => c.state === "failed") ? "One could not be made, so the rest was put back" : "Everything was put back";
+  if (!made && !unsure) return !back ? o.denied ? "You said no, so nothing was changed" : "Nothing was changed" : t.changes.some((c) => c.state === "failed") ? "One could not be made, so the rest was put back" : "Everything was put back";
   return unsure && !made ? "One may have been made. Check it" : `${made} of ${n} ${made === 1 ? "is" : "are"} still in place`;
 }
 

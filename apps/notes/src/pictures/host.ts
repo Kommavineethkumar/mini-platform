@@ -22,7 +22,7 @@ function problem(e: unknown, reading: boolean): PictureProblem {
   // Two things are "not found": the action (no Files) and the picture.
   if (code === "not_found" && /installed app/i.test(message)) return new PictureProblem(NO_FILES, true, true, true);
   if (reading && (code === "not_found" || detail?.reason === "no_workspace_folder")) return new PictureProblem("This picture is not on this device", false, false);
-  if (detail?.reason === "no_workspace_folder") return new PictureProblem("This workspace has no folder on this computer to keep pictures in. Choose one in Settings, under Workspaces.", true, true, true);
+  if (detail?.reason === "no_workspace_folder") return new PictureProblem("This workspace has no folder on this computer to keep pictures in. Choose one in Settings › Accounts › Workspaces.", true, true, true);
   if (code === "denied_by_rule") return new PictureProblem("One of your rules blocks this. You can change it in Settings, under Trust.", true, true, true);
   if (code === "request_denied") return new PictureProblem("You said no, so nothing was kept.", true, true, true);
   if (code === "request_expired" || code === "timeout") return new PictureProblem("Nobody answered in time. Try again.", true, true, true);

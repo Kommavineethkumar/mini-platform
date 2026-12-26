@@ -73,7 +73,7 @@ const formOf = (r: Recipe): RecipeForm => ({
   steps: r.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each ? { each: s.each } : {}), ...(s.when ? { when: s.when } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })),
 });
 
-/** Ask, for the person choosing it. (`MODE_INFO` is also what the agent is told.) */
+/** "Make changes in Mini", for the person choosing it. (`MODE_INFO` is also what the agent is told.) */
 const ASK_HINT = "Changes inside Mini go ahead. The agent asks you before it sends something out or deletes it. A step that would do that is skipped.";
 /** An input as it is edited, as the recipe keeps it. */
 const asInput = ({ optionsText, ...i }: RecipeForm["inputs"][number]): RecipeInput => ({ ...i, options: i.type === "choice" ? (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) : undefined });
@@ -254,8 +254,8 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
     if (!stepAllowed(picked, s.action)) return { why: "This recipe is not allowed to do this step yet, so it can’t be saved.", allow: true };
     const a = known.find((x) => x.id === s.action);
     if (!a || mayRun(mode, a.sideEffect)) return undefined;
-    return { why: mode === "read" ? "A run leaves this step out: with Mode on “Read” it changes nothing. Choose “Ask” or “Full” under Mode to let it run."
-      : `A run leaves this step out, because it ${a.sideEffect === "destructive" ? "deletes or replaces something" : "sends something outside Mini"}. Choose “Full” under Mode to let it run.` };
+    return { why: mode === "read" ? "A run leaves this step out: with “Look only” it changes nothing. Choose “Make changes in Mini” or “Run every step” to let it run."
+      : `A run leaves this step out, because it ${a.sideEffect === "destructive" ? "deletes or replaces something" : "sends something outside Mini"}. Choose “Run every step” to let it run.` };
   };
   const tried: Recipe | null = useMemo(() => {
     const read = steps.map((s) => (s.bot ? {} : readInput(s.input)));

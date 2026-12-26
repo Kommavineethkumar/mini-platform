@@ -6,6 +6,7 @@
 import { computed } from "@preact/signals";
 import { sidebarCreateLabel } from "@mini/types";
 import * as MINI from "@mini/types/appIds";
+import { isForTheClock } from "./backstage";
 import { resolveCollabScope, scopeFor } from "./collabScope";
 import { shellAppActions } from "./nativeAppMenu";
 import { contexts } from "./store";
@@ -42,8 +43,9 @@ export const mayMake = (appId: string): boolean => !MAKES_IN_VIEW.has(appId) || 
 /** What an app's "New" is called, or null when it has none or the person may not use it here. */
 export const newLabel = (app: { id: string; manifest: { capabilities?: unknown } }): string | null => (mayMake(app.id) ? sidebarCreateLabel(app.manifest) : null);
 
-/** May the person run this here? True for everything that writes to no team, and while no place is known. Follows the place and the role. */
+/** May the person run this here? True for everything that writes to no team, and while no place is known. Follows the place and the role. What only Mini's schedule may start is nobody's to run. */
 export function mayRun({ id }: Named): boolean {
+  if (isForTheClock(id)) return false;
   if (CHECKIN.test(id)) return front.value?.kind !== "project" || front.value.capabilities.canWrite;
   if (STATUS.test(id)) return workspace.value?.capabilities.canWrite !== false;
   if (MESSAGE.test(id)) return !guest.value;

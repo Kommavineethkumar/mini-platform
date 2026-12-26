@@ -25,7 +25,8 @@ export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
 }
 
 export function RemindDialog({ was, team, onSave, onClose }: { was: Reminder; /** There is a shared week too, and it says when this person cooks there or brings something, and when nobody does. */ team: boolean; onSave: (next: Reminder) => Promise<void>; onClose: () => void }) {
-  const [on, setOn] = useState(was.on);
+  // They pressed "Remind me", so the switch is on already and Save is all that is left. One that is set opens as it is, to change or turn off.
+  const [on, setOn] = useState(true);
   const [at, setAt] = useState(was.at);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -41,9 +42,9 @@ export function RemindDialog({ was, team, onSave, onClose }: { was: Reminder; /*
       <form class="fields" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <div>
           <SettingRow first title="Morning reminder" sub={`Says what you planned for tonight${team ? ", when you cook a shared dinner or bring something to it, and when nobody cooks it yet" : ""}. Nothing on other days, and only while Mini is open.`} control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
-          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={textPx(130)} />} />}
+          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" invalid={!!error && !isClock(at)} describedBy="remind-says" value={at} onInput={setAt} width={textPx(130)} />} />}
         </div>
-        <ErrorNote error={error} />
+        <ErrorNote id="remind-says" error={error} />
       </form>
     </Dialog>
   );

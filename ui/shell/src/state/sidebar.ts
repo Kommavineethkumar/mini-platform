@@ -383,12 +383,12 @@ export const onlyOpenRow = (e: SbEntry): boolean =>
 
 /** Changing tab placement must never look like a tab closing to activity or permission tracking. */
 export const sidebarLayoutEntries = computed(() => {
-  const horizontal = horizontalTabApps.value, away = putAway.value;
-  if (!horizontal.size && !away.size) return entries.value;
+  const horizontal = horizontalTabApps.value, away = putAway.value, all = listedOnce(entries.value, sidebarLayout.value);
+  if (!horizontal.size && !away.size) return all;
   // An app closed here may still be open in a window of its own.
   const elsewhere = new Set(away.size ? peerWindows.value.flatMap((p) => p.views.map((v) => v.appId)) : []);
-  const list = entries.value.filter((e) => (e.kind !== "tab" || !horizontal.has(e.appId)) && !(away.has(keyOf(e)) && !elsewhere.has(e.appId) && onlyOpenRow(e)));
-  return list.length === entries.value.length ? entries.value : list;
+  const list = all.filter((e) => (e.kind !== "tab" || !horizontal.has(e.appId)) && !(away.has(keyOf(e)) && !elsewhere.has(e.appId) && onlyOpenRow(e)));
+  return list.length === all.length ? all : list;
 });
 /**
  * Today's closed tabs as the Browser published them, after the same privacy step as the live list. Empty while the
@@ -396,6 +396,17 @@ export const sidebarLayoutEntries = computed(() => {
  * and a past hour offers no Restore or Reopen this hour, even if a Browser that has not heard the switch yet still sends some.
  */
 export const closedRows = computed<SbEntry[]>(() => (labClosedTabs.value ? published.value.filter(isClosedRow) : []));
+
+/**
+ * What a chat made and its own app lists too (a note) stands once in a plain list: as the app's own row. Rooms draws the links,
+ * so there it stays under its chat as well.
+ */
+export function listedOnce(list: SbEntry[], layout: SidebarLayout): SbEntry[] {
+  if (layout === "rooms" || !list.some(kinOnlyRow)) return list;
+  const own = new Set(list.flatMap((e) => (e.kind === "item" && !kinOnlyRow(e) ? [e.title] : [])));
+  const once = list.filter((e) => !kinOnlyRow(e) || !own.has(e.title));
+  return once.length === list.length ? list : once;
+}
 
 /** A row that exists only as a kin link: an Agent run's item (id `found:…`) whose links are all `found` or `made`. */
 export function kinOnlyRow(e: SbEntry): boolean {
@@ -415,6 +426,16 @@ export function hideOptimistically(e: SbEntry) {
     hidden.value = next;
   }, 1500);
   closing.set(key, { timeout, openedAt: e.openedAt });
+}
+/** The app kept the row ("Stop the command and close?"): it is back at once, not with the app's next word on its rows. */
+export function showKept(e: SbEntry) {
+  const key = keyOf(e);
+  clearTimeout(closing.get(key)?.timeout);
+  closing.delete(key);
+  if (!hidden.peek().has(key)) return;
+  const next = new Set(hidden.peek());
+  next.delete(key);
+  hidden.value = next;
 }
 export function snoozeOptimistically(e: SbEntry, until: number) { snoozed.value = { ...snoozed.value, [keyOf(e)]: until }; }
 export const isSynthetic = (e: SbEntry) => e.id.startsWith("pty:") && !sidebarEntries.value.some((x) => x.appId === e.appId && x.id === e.id);

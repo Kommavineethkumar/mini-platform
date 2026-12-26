@@ -1,6 +1,6 @@
 // What a page sends to Bills: only fields that are what they should be, no long number, and nothing worked out that the page does not say.
 import { describe, expect, it } from "vitest";
-import { alreadyHere, isTheirs, pageAmount, readPageBill, trialFrom } from "../src/fromPage";
+import { daysSaid, alreadyHere, isTheirs, pageAmount, readPageBill, trialFrom } from "../src/fromPage";
 import type { BillOut } from "../src/outlook";
 import { webPage } from "../src/pricePage";
 
@@ -27,6 +27,13 @@ describe("reading what was sent", () => {
     expect(webPage("https://power.example/bill?acct=1234-5678-9012&month=5")).toBe("https://power.example/bill?month=5");
     expect(webPage("https://shop.example/order?token=abc&lang=en&utm_source=x#top")).toBe("https://shop.example/order?lang=en");
     for (const bad of ["javascript:alert(1)", "file:///etc/passwd", "https://ann:pw@shop.example/", "", undefined, 5]) expect(webPage(bad)).toBeNull();
+  });
+  it("reads a date that can be two days as both, and leaves out one that is over", () => {
+    expect(daysSaid("5/1/2027", "2026-12-20")).toEqual(["2027-01-05", "2027-05-01"]);
+    expect(daysSaid("05-01-27", "2026-12-20")).toEqual(["2027-01-05", "2027-05-01"]);
+    expect(daysSaid("5/1/2027", "2027-02-01")).toEqual(["2027-05-01"]);
+    expect(daysSaid("25/12/2026", "2026-12-20")).toEqual(["2026-12-25"]);
+    for (const none of ["1/2/2020", "5 January", "1/2/2099", "1/2/3/2027", "", undefined]) expect(daysSaid(none, "2026-12-20")).toEqual([]);
   });
   it("takes a day only when it is one and is still to come, and a free trial by its days or its end", () => {
     expect([read({ next: "2026-12-01" })?.next, read({ next: "5/1/2027" })?.next, read({ next: "2027-02-31" })?.next, read({ next: "2099-01-01" })?.next]).toEqual([undefined, undefined, undefined, undefined]);

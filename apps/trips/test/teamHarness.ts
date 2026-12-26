@@ -2,6 +2,7 @@
 // does here is kept to what the app relies on: a new entry only where there is none, a deletion only of what was read, a merge
 // field by field, and changes that wait while someone has no connection.
 import type { MiniCollab } from "@mini/sdk";
+import { collabScopeKey } from "@mini/types";
 
 type Value = Record<string, unknown>;
 export interface Entry { id: string; value: Value; seq: number; by: string; at: number; pending?: true }
@@ -20,6 +21,16 @@ export class Team {
   before: ((room: string, who: string) => void) | null = null;
 
   constructor(readonly kind: "workspace" | "project" = "workspace") {}
+  /** Where a worker is that is asked something in this team. */
+  get context() { return { account: "acc", org: "org", workspace: "local:ws_1", ...(this.kind === "project" ? { project: "p1" } : {}) }; }
+  get key(): string { return collabScopeKey(this.kind, { account: "acc", orgId: "org", workspaceId: "local:ws_1", projectId: "p1" }); }
+  /** What the SDK keeps of a room on someone's device, once they read it. */
+  keep(kv: { set(key: string, value: unknown): unknown; delete(key: string): unknown; keys(): Iterable<string> }, name: string): void {
+    const at = `collab/v1/t/${this.key}/${name}/`;
+    for (const k of [...kv.keys()]) if (k.startsWith(at)) kv.delete(k);
+    kv.set(`${at}meta`, { head: this.seq });
+    for (const e of this.room(name).values()) kv.set(`${at}e/${e.id}`, copy({ value: e.value, seq: e.seq, by: e.by, at: e.at }));
+  }
   room(name: string): Map<string, Entry> { const r = this.rooms.get(name) ?? new Map<string, Entry>(); this.rooms.set(name, r); return r; }
   /** How many rooms someone has open now. */
   openFor(who: string): string[] { return this.opened.filter((r) => r.who === who && r.status !== "closed").map((r) => r.name).sort(); }
@@ -99,7 +110,7 @@ export class Person {
   scope() {
     if (this.mode === "personal") return { kind: "personal", key: "p:one", workspaceId: "local:ws_1", label: { workspace: "Personal" }, role: "owner", capabilities: { canRead: true, canWrite: true, canArrange: true, isPersonal: true } };
     const project = this.team.kind === "project";
-    return { kind: this.team.kind, key: project ? "j:1" : "w:1", workspaceId: "local:ws_1", ...(project ? { projectId: "p1" } : {}), label: { workspace: "Mini HQ", ...(project ? { project: "Launch" } : {}) }, role: this.role, capabilities: { canRead: true, canWrite: this.canWrite, canArrange: this.canWrite, isPersonal: false }, self: { id: this.id, name: this.name } };
+    return { kind: this.team.kind, key: this.team.key, workspaceId: "local:ws_1", ...(project ? { projectId: "p1" } : {}), label: { workspace: "Mini HQ", ...(project ? { project: "Launch" } : {}) }, role: this.role, capabilities: { canRead: true, canWrite: this.canWrite, canArrange: this.canWrite, isPersonal: false }, self: { id: this.id, name: this.name } };
   }
   /** Goes offline, comes back, or loses access: every room this person has open hears of it. */
   now(change: { online?: boolean; allowed?: boolean }): void { Object.assign(this, change); for (const r of [...this.team.opened]) if (r.who === this.name) r.heard(); }

@@ -1,7 +1,7 @@
 // Whom a chat's owner asked to take a line of it on. An entry holds two people, a time and which line it is, never the line's words.
 // The one who is asked takes the line on like anyone, or says that they can't. docs/design/agent-shared-chats.md
-import { checkPart, type Part, partId } from "./parts";
-import { cleanLine, isPerson, type Person, type Row, type SharedChat, whole } from "./shared";
+import { checkPart, type Part, partId, partsIn, partsOf } from "./parts";
+import { cleanLine, isPerson, type Person, type Row, type SharedChat, type StandItem, whole } from "./shared";
 
 export const WANTS_ROOM = "chat-wants";
 const LATEST = 7_258_118_400_000, NAME_CHARS = 80, MOST = 500;
@@ -37,6 +37,12 @@ export function wantsOf(rows: readonly Row[], chats: readonly SharedChat[], part
 /** What this person is asked, the oldest first: someone waits longest for it. */
 export const askedOf = (wants: ReadonlyMap<string, Want>, me: string | undefined): (Want & { is: "asked" })[] =>
   [...wants.values()].filter((w): w is Want & { is: "asked" } => w.is === "asked" && w.to.id === me).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+
+/** After the owner's update: who is on, or was asked for, a line that is done, gone or worded another way by now. What someone did stays. */
+export function overIn(chat: Pick<SharedChat, "id" | "by">, stands: readonly StandItem[] | undefined, parts: readonly Row[], wants: readonly Row[]): { parts: string[]; wants: string[] } {
+  const left = new Set((stands ?? []).flatMap((i) => i.state === "done" ? [] : [partId(chat.id, i.text)])), gone = (id: string) => !left.has(id);
+  return { parts: partsIn([...partsOf(parts, [chat as SharedChat]).values()].filter((p) => p.is === "on"), chat.id).filter(gone), wants: partsIn(wants, chat.id).filter(gone) };
+}
 
 /** What one person's device clears: what they said about chats that are no longer shared. */
 export const staleWants = (rows: readonly Row[], chats: readonly SharedChat[], me: string): string[] => {

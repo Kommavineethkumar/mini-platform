@@ -3,6 +3,7 @@
 //
 // It compares with that picture and not with `updatedAt`, so an edited note is not "a change" here: only new tasks, tasks that
 // are gone, and a task's column, person and due date. It says what changed and never who did it.
+import { homeDates } from "@mini/types/region";
 import { parseAddress } from "@mini/types";
 import { assigneeKind, assigneeName, assigneeValue, bare, isAssignedTo } from "./core";
 import type { Column, Ctx, Task } from "./core";
@@ -148,6 +149,6 @@ export function whenWords(at: number, now: number): string {
   const time = a.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   if (days <= 0) return `today at ${time}`;
   if (days === 1) return `yesterday at ${time}`;
-  if (days < 7) return `on ${a.toLocaleDateString("en-US", { weekday: "long" })} at ${time}`;
-  return `on ${a.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+  if (days < 7) return `on ${a.toLocaleDateString(homeDates() ?? "en-US", { weekday: "long" })} at ${time}`;
+  return `on ${a.toLocaleDateString(homeDates() ?? "en-US", { month: "short", day: "numeric" })}`;
 }

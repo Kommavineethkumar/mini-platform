@@ -8,6 +8,8 @@ import {
   localDay,
   MONTHS,
   monthOf,
+  sayDate,
+  sayDaysOf,
   weekdayOf,
 } from "@mini/sdk/days";
 
@@ -21,10 +23,10 @@ export { addDays, daysBetween as between, isDay, monthOf, weekdayOf as weekday }
 
 export const daysFrom = (from: string, count = WEEK): string[] => Array.from({ length: count }, (_, i) => addDays(from, i));
 
-/** "24 December", with the year only when it is not the year of `today`. */
-export function dayAndMonth(day: string, today: string): string {
+/** "24 December" or "December 24", as dates are written where the person is, with the year only when it is not the year of `today`. */
+export function dayAndMonth(day: string, today: string, weekday?: string): string {
   const [y, m, d] = dayParts(day);
-  return `${d} ${MONTHS[m - 1]}${y === dayParts(today)[0] ? "" : ` ${y}`}`;
+  return sayDate(d, MONTHS[m - 1] ?? "", y === dayParts(today)[0] ? undefined : y, weekday);
 }
 
 /** "today", "tomorrow", "Thursday" within the coming week, else "Thursday 31 December": a day inside a sentence. */
@@ -33,13 +35,13 @@ export function dayInWords(day: string, today: string): string {
   if (away === 0) return "today";
   if (away === 1) return "tomorrow";
   if (away === -1) return "yesterday";
-  return away > 1 && away < WEEK ? weekdayOf(day) : `${weekdayOf(day)} ${dayAndMonth(day, today)}`;
+  return away > 1 && away < WEEK ? weekdayOf(day) : dayAndMonth(day, today, weekdayOf(day));
 }
 
 /** "24 to 30 December", "28 December to 3 January 2027": the days a week view shows. */
 export function rangeWords(from: string, to: string, today: string): string {
-  const end = dayAndMonth(to, today);
-  return monthOf(from) === monthOf(to) ? `${dayParts(from)[2]} to ${end}` : `${dayAndMonth(from, today)} to ${end}`;
+  const [y, m, d] = dayParts(to);
+  return monthOf(from) === monthOf(to) ? sayDaysOf(dayParts(from)[2], d, MONTHS[m - 1] ?? "", y === dayParts(today)[0] ? undefined : y) : `${dayAndMonth(from, today)} to ${dayAndMonth(to, today)}`;
 }
 
 /** The heading of a week view: from today on it is this week, and the days themselves say the rest. */

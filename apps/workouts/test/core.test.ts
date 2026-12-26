@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cell, toCsv } from "../src/csv";
-import { addDays, dayOf, dayTitle, isDay, makeDay, mondayOf, takeDay, weekTitle } from "../src/days";
+import { addDays, dayOf, dayTitle, isDay, makeDay, takeDay, weekOf, weekTitle } from "../src/days";
 import { byName, COMMON, type Exercise, findExact, meantBy, nameKey, pickFrom, readExercises, STARTERS } from "../src/exercises";
 import { bests, charts, type Entry } from "../src/history";
 import { checkSet, clock, guessUnits, keepSet, misfit, readKept, readNumber, readTime, type SetVals, setsText, shownIn, timeWords, weightOf } from "../src/sets";
@@ -22,18 +22,24 @@ describe("days", () => {
     expect(dayOf(new Date(2026, 2, 29, 0, 5))).toBe("2026-03-29");
   });
   it("puts Sunday at the end of the week that began on Monday", () => {
-    expect(mondayOf("2026-12-20")).toBe("2026-12-14");
-    expect(mondayOf("2026-12-21")).toBe("2026-12-21");
-    expect(mondayOf("1969-12-31")).toBe("1969-12-29");
+    expect(weekOf("2026-12-20", 1)).toBe("2026-12-14");
+    expect(weekOf("2026-12-21", 1)).toBe("2026-12-21");
+    expect(weekOf("1969-12-31", 1)).toBe("1969-12-29");
+  });
+  it("begins a week on the day the person's weeks begin", () => {
+    expect([1, 6, 7].map((first) => weekOf("2026-12-24", first))).toEqual(["2026-12-21", "2026-12-19", "2026-12-20"]);
+    expect([1, 6, 7].map((first) => weekOf("2026-12-20", first))).toEqual(["2026-12-14", "2026-12-19", "2026-12-20"]);
+    expect(weekTitle("2026-12-20", "2026-12-24", 7)).toBe("This week");
+    expect(weekTitle("2026-12-06", "2026-12-24", 7)).toBe("6 to 12 December");
   });
   it("names weeks by their days, across months and years", () => {
     const today = "2026-12-24";
-    expect(weekTitle("2026-12-21", today)).toBe("This week");
-    expect(weekTitle("2026-12-14", today)).toBe("Last week");
-    expect(weekTitle("2026-12-07", today)).toBe("7 to 13 December");
-    expect(weekTitle("2026-11-30", today)).toBe("30 November to 6 December");
-    expect(weekTitle("2025-12-29", today)).toBe("29 December 2025 to 4 January");
-    expect(weekTitle("2025-12-01", today)).toBe("1 to 7 December 2025");
+    expect(weekTitle("2026-12-21", today, 1)).toBe("This week");
+    expect(weekTitle("2026-12-14", today, 1)).toBe("Last week");
+    expect(weekTitle("2026-12-07", today, 1)).toBe("7 to 13 December");
+    expect(weekTitle("2026-11-30", today, 1)).toBe("30 November to 6 December");
+    expect(weekTitle("2025-12-29", today, 1)).toBe("29 December 2025 to 4 January");
+    expect(weekTitle("2025-12-01", today, 1)).toBe("1 to 7 December 2025");
     expect(dayTitle("2026-12-21", today)).toBe("Monday 21 December");
   });
   it("takes a day off a line, and leaves words that only look like one", () => {
@@ -154,11 +160,19 @@ describe("a workout under way", () => {
   it("offers last time's sets one by one, and goes on from the last one", () => {
     const item = { sets: [{ v: kg(62.5, 8) }, { v: {} }, { v: {} }] };
     expect(offered("weight", { sets: [{ v: {} }] }, 0, last)).toEqual(kg(60, 8));
-    expect(offered("weight", item, 1, last)).toEqual(kg(60, 7));
+    expect(offered("weight", { sets: [{ v: kg(60, 8) }, { v: {} }, { v: {} }] }, 1, last)).toEqual(kg(60, 7));
     expect(offered("weight", item, 2, last)).toEqual(kg(60, 7));
     expect(offered("weight", item, 1)).toEqual(kg(62.5, 8));
     expect(offered("weight", { sets: [{ v: {} }], target: { each: { reps: 8 } } }, 0)).toEqual({ reps: 8 });
     expect(offered("weight", { sets: [{ v: {} }] }, 0)).toBeNull();
+  });
+  it("goes on at a new weight in the sets that had one weight last time, and leaves sets of other weights alone", () => {
+    const three = { date: "2026-12-16", sets: [kg(60, 8), kg(60, 7), kg(60, 6)] }, new_ = { sets: [{ v: kg(62.5, 8) }, { v: {} }, { v: {} }] };
+    expect([1, 2].map((i) => offered("weight", new_, i, three))).toEqual([kg(62.5, 7), kg(62.5, 6)]);
+    // Back to the old weight in the second set: the third follows the newest.
+    expect(offered("weight", { sets: [{ v: kg(62.5, 8) }, { v: kg(60, 8) }, { v: {} }] }, 2, three)).toEqual(kg(60, 6));
+    const up = { date: "2026-12-16", sets: [kg(40, 10), kg(60, 8), kg(80, 5)] };
+    expect([1, 2].map((i) => offered("weight", new_, i, up))).toEqual([kg(60, 8), kg(80, 5)]);
   });
   it("offers what a set held before it was cleared, first of all", () => {
     expect(offered("weight", { sets: [{ v: {}, was: kg(70, 3) }] }, 0, last)).toEqual(kg(70, 3));

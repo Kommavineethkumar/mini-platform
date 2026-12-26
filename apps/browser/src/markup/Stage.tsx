@@ -140,7 +140,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
           {drawn && line(drawn, "draft")}
           {tool !== "cut" && [...hidden.map((h) => h.c as Mark), ...list.map((l) => l.mark as Mark)].map((m) => (
             // biome-ignore lint/a11y/useSemanticElements: a mark in a drawing cannot be an HTML button
-            <g key={m.id} data-mark={m.id} class="mkp-mark" role="button" tabIndex={still ? -1 : 0} aria-label={named(m)} aria-pressed={picked === m.id} onFocus={() => { if (!drag.current) onPick(m.id); }}>
+            <g key={m.id} data-mark={m.id} class="mkp-mark" role="button" tabindex={still ? -1 : 0} aria-label={named(m)} aria-pressed={picked === m.id} onFocus={() => { if (!drag.current) onPick(m.id); }}>
               {grip(m)}
               {numbers && isNoted(m) && (() => {
                 const p = places.get(m.id), n = list.find((l) => l.mark.id === m.id)?.n;

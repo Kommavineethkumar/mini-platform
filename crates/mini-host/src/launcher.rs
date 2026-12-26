@@ -304,7 +304,7 @@ pub fn validate(v: &Value, stored: Option<&Value>) -> MiniResult<()> {
     if v.is_null() {
         return Ok(());
     }
-    let Some(given) = v.as_object() else { return Err(MiniError::invalid("The launcher setting must be an object.")) };
+    let Some(given) = v.as_object() else { return Err(MiniError::invalid("The command bar setting must be an object.")) };
     let before = stored.map(read).unwrap_or_default();
     for (i, c) in v["commands"].as_array().into_iter().flatten().enumerate() {
         if let Some(problem) = own_problem(c) {
@@ -321,7 +321,7 @@ pub fn validate(v: &Value, stored: Option<&Value>) -> MiniResult<()> {
         whole[k] = x.clone();
     }
     match whole.as_object().into_iter().flatten().find(|(k, x)| kept.get(k) != Some(x)) {
-        Some((k, _)) => Err(MiniError::invalid(format!("The launcher setting has something in {k} that it cannot keep."))),
+        Some((k, _)) => Err(MiniError::invalid(format!("The command bar setting has something in {k} that it cannot keep."))),
         None => Ok(()),
     }
 }
@@ -400,7 +400,7 @@ fn update(state: &S, call: &CapCall, made_by: Option<Value>) -> MiniResult<Setti
         let mut c = c.clone();
         // It would send an app what the person types (CONTRACT § 2 "Launcher search"), so it takes their own press.
         if c["do"] == "show" && c["row"].as_str().is_some_and(is_things_row) {
-            return Err(MiniError::forbidden(format!("Change {}: only the person can have an app looked in as they type. They choose it in the launcher.", i + 1)));
+            return Err(MiniError::forbidden(format!("Change {}: only the person can have an app looked in as they type. They choose it in the command bar.", i + 1)));
         }
         if let Some(own) = c.get_mut("command").and_then(Value::as_object_mut) {
             own.remove("madeBy");

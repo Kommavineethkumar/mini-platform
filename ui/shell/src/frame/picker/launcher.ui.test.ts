@@ -195,7 +195,9 @@ describe("the Actions menu", () => {
     expect(menu.getAttribute("aria-label")).toBe("Actions for Search my shelf");
     expect(titles(menu)).toContain("Give it your own word…");
     await type("hide");
-    expect(titles(menu)).toEqual(["Hide from the launcher"]);
+    expect(titles(menu)).toEqual(["Hide from the command bar"]);
+    await type("zzzz"); // a search that finds nothing is read out, not only shown
+    await vi.waitFor(() => expect(menu.querySelector('[role="status"]')?.textContent).toBe("No action matches."), 2000);
     await key("Escape");
     expect(root.querySelector(".lp-actions")).toBeNull();
     expect(paletteOpen.value).toBe(true);
@@ -216,6 +218,8 @@ describe("the Actions menu", () => {
     await type("search my shelf"); await modK(); await type("alias"); await key("Enter");
     await type("two words"); await key("Enter"); await flush();
     expect(shown()!.querySelector('[role="alert"]')!.textContent).toMatch(/one word/i);
+    const said = shown()!.querySelector("[data-field] input")!.getAttribute("aria-describedby");
+    expect(document.getElementById(said ?? "")?.textContent).toMatch(/one word/i); // the field says it too, when it is come back to
     expect(saved).toEqual([]);
   });
 
@@ -325,7 +329,7 @@ describe("a key bound to a row", () => {
       await act(async () => { runBinding("row:launch:dev.t.gone/x"); });
       await act(async () => { vi.advanceTimersByTime(3100); });
     } finally { vi.useRealTimers(); }
-    expect(toasts.value.at(-1)!.text).toBe("That row is not in the launcher right now.");
+    expect(toasts.value.at(-1)!.text).toBe("That row is not in the command bar right now.");
     expect([palettePress.value, paletteOpen.value, calls.length]).toEqual([null, true, 0]);
   });
 

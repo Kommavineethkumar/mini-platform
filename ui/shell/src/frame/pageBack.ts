@@ -2,6 +2,7 @@
 // `toolbar.page`), or a menu, a dialog or the command bar of the shell's. A native page is not in this document, so the desktop hands
 // it the keyboard (`pageKeyboard`). Left alone when the person went on to something else, and when a key on a control opened it:
 // that control has the keyboard again then.
+import { markActed } from "@mini/kit";
 import { effect } from "@preact/signals";
 import { onNativePagePress } from "../state/menusCore";
 import { desktopHeld, occlusionReasons, postDesktop } from "../state/occlusion";
@@ -24,7 +25,7 @@ let by: "key" | "pointer" | "page" | "frame" = "pointer";
 let button: HTMLElement | null = null;
 
 /** A key pressed in a native page came to the shell. */
-export function pageKeyed(): void { presses++; by = "page"; button = null; }
+export function pageKeyed(): void { presses++; by = "page"; button = null; markActed(); }
 
 /** A native page has the keyboard and something of Mini's opens over it: this window's shell takes it, and the view in front in it. */
 export function leavePage(): void {

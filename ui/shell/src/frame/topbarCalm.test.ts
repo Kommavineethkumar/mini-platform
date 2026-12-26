@@ -58,7 +58,7 @@ describe("top bar visual calm", () => {
   it("spaces the right-hand cluster 4 px inside a group and 12 px between groups", () => {
     expect(decl(".tb-right", "gap")).toBe("var(--sp-1)");
     expect(decl(".tb-layouts", "gap")).toBe("var(--sp-1)");
-    expect(decl(".tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child)", "margin-inline-start")).toBe("calc(var(--sp-3) - var(--sp-1))");
+    expect(decl(".tb-right > :is(.tb-inbox-wrap, .tb-collab, .tb-layouts, .tb-ctl):not(:first-child)", "margin-inline-start")).toBe("calc(var(--sp-3) - var(--sp-1))");
   });
 
   it("writes the band in two type sizes and two weights", () => {
@@ -92,5 +92,9 @@ describe("top bar visual calm", () => {
     scan("islandControls.css", rules(ISLAND_CONTROLS), () => true);
     scan("voice.css", rules(VOICE), (r) => r.selector.startsWith(".island"));
     expect(found).toEqual([]);
+  });
+  it("lays out the open island's rows with the styles that are always there, not with Voice's", () => {
+    expect(STYLE_RULES.some((r) => r.selector === ".island-card .isl-act")).toBe(true);
+    expect(rules(VOICE).filter((r) => /\.isl-(act|tools|body|kv)\b/.test(r.selector)).map((r) => r.selector)).toEqual([]);
   });
 });

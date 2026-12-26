@@ -67,7 +67,7 @@ describe("receiptSummary", () => {
     notApplied: [], assigneesDropped: 2, unavailableLinks: 1,
     excluded: [{ what: "Task comments", count: 4, reason: "Discussion history stays." }, { what: "Credentials", reason: "Never part of an export." }],
     grantsCarried: false, alreadyImported: false,
-    access: { projectMembers: [{ userId: "d_owner", name: "Bea", role: "manager" }], inherited: "Destination workspace and organization admins, by their own roles." },
+    access: { projectMembers: [{ userId: "d_owner", name: "Bea", role: "manager" }], inherited: "Destination workspace and organisation admins, by their own roles." },
   };
   it("answers what moved, what stayed behind and who has access", () => {
     const s = receiptSummary(receipt);

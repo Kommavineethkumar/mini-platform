@@ -11,7 +11,7 @@ import "./stage.css";
 import { LeadTile } from "../../frame/LeadTile";
 import { type ComponentChildren, type ComponentType, createContext, Fragment, isValidElement, toChildArray } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
-import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, useScrollEdges } from "@mini/kit";
+import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, useMakesRoom, useScrollEdges } from "@mini/kit";
 import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type MissingApp, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
@@ -41,7 +41,7 @@ import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
 import { CombinedReview } from "../common/CombinedReview";
 import { ConnectFields, ConnectProgress, useConnect } from "../settings/Accounts";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, doorApplies, useDoorGate } from "../settings/Door";
-import { connectDoneText, connectLabel, isLoopbackIp, parseInvite, type ConnectForm } from "../settings/accountsLogic";
+import { connectDoneText, connectLabel, inviteFields, isLoopbackIp, parseInvite, type ConnectForm } from "../settings/accountsLogic";
 import { asMode, AGENT_MODES, type AgentMode, saveSetting } from "../settings/core";
 import { currentEngineId, onboardingCards, pickLabel, pickPlan, platformOf } from "../settings/engineLogic";
 import { switchWatcher } from "../settings/engineLive";
@@ -375,6 +375,9 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onInvited?: () => void; 
   const [restored, setRestored] = useState<Restored>();
   useEffect(() => { c.onLook?.(sel); }, [sel]); // the picture beside the choices follows the one in hand
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  // The chosen way opens below its own line: the other ways slide to where it leaves them.
+  const paths = useRef<HTMLDivElement>(null);
+  useMakesRoom(paths, sel, ".onb-path-more");
   const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
   const primary = (v: Start) => { if (busy) return; if (v === "me") void quick(); else if (v === "org" && c.onInvited) c.onInvited(); else c.onPath(v); };
   const onKey = (e: KeyboardEvent, i: number, v: Start) => {
@@ -395,7 +398,7 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onInvited?: () => void; 
     <div class="onb-hello">
       <h1 class="t-head onb-hero-title">Welcome to Mini</h1>
       <p class="muted onb-desc onb-lede">A calm browser, an agent that asks first, and apps that work together. <span class="onb-ask">How do you want to use it?</span></p>
-      <div class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
+      <div ref={paths} class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
         {WELCOME_PATHS.map((p, i) => {
           const on = sel === p.v;
           return (
@@ -753,6 +756,18 @@ export function ModelStep(c: Ctx) {
     (box.querySelector<HTMLElement>(`[data-detect="${CSS.escape(k)}"] button`) ?? box.querySelector<HTMLElement>("[data-detect] button.onb-act:not(:disabled)")
       ?? box.closest("[data-onb-page]")?.querySelector<HTMLElement>(".onb-foot .btn.primary"))?.focus({ preventScroll: true });
   }, [linking, linked]);
+  // The button that opens the form of a model goes, and the form goes with its own buttons: into its first field, back to the button
+  // that opened it, or on to Continue once it is connected.
+  const byHand = useRef<HTMLDivElement>(null);
+  const formOf = useRef<{ kind?: string; saved?: boolean }>({});
+  useLayoutEffect(() => {
+    const { kind, saved } = formOf.current, a = document.activeElement;
+    formOf.current = { kind: open?.kind };
+    if (a && a !== document.body) return;
+    if (open) byHand.current?.querySelector<HTMLElement>(`[data-kind="${CSS.escape(open.kind)}"] input`)?.focus();
+    else if (kind) ((saved ? byHand.current?.closest("[data-onb-page]")?.querySelector<HTMLElement>(".onb-foot .btn.primary") : undefined)
+      ?? byHand.current?.querySelector<HTMLElement>(`[data-kind="${CSS.escape(kind)}"] button`))?.focus({ preventScroll: true });
+  }, [open?.kind]);
   const connect = async (a: AutoConnect) => {
     const k = detectKey(a);
     if (foundBox.current?.contains(document.activeElement)) tried.current = k;
@@ -768,7 +783,7 @@ export function ModelStep(c: Ctx) {
     if (Object.keys(e).length) return;
     const ok = await act.run(() => api.addProvider(providerBody(open)));
     setOpen((o) => (o ? { ...o, apiKey: "" } : o));
-    if (ok !== undefined) { setOpen(undefined); c.toast("Connected. The key is in the vault."); void prov.reload(); }
+    if (ok !== undefined) { formOf.current.saved = true; setOpen(undefined); c.toast("Connected. The key is in the vault."); void prov.reload(); }
   };
   const finish = async () => { const ok = await act.run(() => saveSetting("agent.mode", mode)); if (ok !== undefined) c.next(); };
   const modeInfo = AGENT_MODES.find((m) => m.value === mode);
@@ -810,9 +825,9 @@ export function ModelStep(c: Ctx) {
         <summary>More options</summary>
         <div class="onb-more-body">
           <div class="onb-eyebrow">Or set one up yourself</div>
-          <div class="onb-list">
+          <div class="onb-list" ref={byHand}>
             {PROVIDER_KINDS.filter((p) => p.value !== "openai_compatible").map((p) => (
-              <div>
+              <div data-kind={p.value}>
                 <div class="onb-prov">
                   <LeadTile><Tile icon={p.value === "ollama" ? "cpu" : p.value === "anthropic" ? "key" : "globe"} size={30} radius={8} /></LeadTile>
                   <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{p.value === "ollama" ? "Models on this computer" : "Paste an API key"}</span></span>
@@ -979,7 +994,7 @@ function Account(c: Ctx & { /** The invite link that opened Mini. */ arrived?: s
   const [byHand, setByHand] = useState(false);
   // "I have an invite": the invite is read first, and the full form is one press away.
   const short = c.short === true && !byHand && !labDoor.value;
-  const pasteInvite = <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />;
+  const pasteInvite = <PasteInvite version={() => conn.editVersion.current} onPaste={(text) => { const found = !!parseInvite(text); if (found) conn.set(inviteFields(text)); return found; }} />;
   const working = busyAfter && <p role="status">{opening ? "Opening your team workspace…" : "Checking your team workspace…"}</p>;
   const join = useJoinInvite({
     conn, busy: busyAfter, arrived: c.arrived, onBack: back, paste: pasteInvite, progress: <>{working}<ErrorNote error={problem} /></>,
@@ -1299,12 +1314,14 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
   const [ready, setReady] = useState(false);
   const [saved, setSaved] = useState(false);
   const act = useAction();
-  useEffect(() => { void api.dpStatus().then(setSt).catch(() => {}); }, []);
-  if (!saved && !needsRecovery(st)) return null;
+  // Until the answer is in, its place is held: arriving a moment later, it would push what stands beside it on to another line.
+  const [read, setRead] = useState(false);
+  useEffect(() => { void api.dpStatus().then(setSt).catch(() => {}).finally(() => setRead(true)); }, []);
+  if (read && !saved && !needsRecovery(st)) return null;
   const confirm = async () => { const ok = await act.run(() => acknowledgeRecovery()); if (ok !== undefined) { setOpen(false); setSaved(true); toast("Recovery key saved."); } };
   return (
     <>
-      <button type="button" class={`onb-pill onb-press${saved ? " ok" : ""}`} onClick={() => { if (!saved) setOpen(true); }} aria-disabled={saved} data-recovery={saved ? "saved" : "pending"}>
+      <button type="button" class={`onb-pill onb-press${saved ? " ok" : ""}`} onClick={() => { if (!saved) setOpen(true); }} aria-disabled={saved} data-recovery={saved ? "saved" : read ? "pending" : "reading"} style={read ? undefined : { visibility: "hidden" }}>
         <SwapIcon k={saved ? "ok" : "key"} name={saved ? "check" : "key"} />
         <span>{saved ? "Recovery key saved" : "Save recovery key"}</span>
         {!saved && <span class="muted">· recommended</span>}
@@ -1511,7 +1528,8 @@ export function Done(c: Ctx & { /** They came with an invite: the team's workspa
       {/* With no app there is nothing for "Start using Mini" to open, so the one place to get an app is a click away. */}
       {!busy && apps.length === 0 && <Button size="sm" icon="grid" onClick={() => { finish(); c.navigate("library"); }}>Open Library</Button>}
       {(!busy || goals.length > 0) && !relaySessionId.value && <Button size="sm" icon="link" onClick={() => { finish(); c.navigate("relay"); }}>Set up remote access</Button>}
-      {!busy && apps.length > 0 && <Button size="sm" icon="upload" onClick={() => { finish(); openBringIn(); }}>Bring things from other apps</Button>}
+      {/* There from the start beside the goals: coming in once the apps are in, it took a line of its own and pushed the goals up from under the pointer. */}
+      {(busy ? goals.length > 0 : apps.length > 0) && <Button size="sm" icon="upload" onClick={() => { finish(); openBringIn(); }}>Bring things from other apps</Button>}
       {!busy && labMoving.value && apps.some((a) => a.id === "dev.mini.browser") && <Button size="sm" icon="box" onClick={() => { finish(); c.navigate("moving"); }}>Move in from another browser</Button>}
     </div>
   );

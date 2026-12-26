@@ -61,7 +61,7 @@ export function groupMenu(d: GroupMenuDeps, hits: readonly CrossHit[]) {
       });
     };
     if (!v.form) { ask(); return; }
-    d.push({ kind: "form", title: v.title.replace(/…$/, ""), icon: v.icon, fields: [{ key: "text", label: v.form.label, type: "string", required: true }], values: { text: v.form.value }, submit: v.form.submit, done: (given) => ask(String(given.text)) });
+    d.push({ kind: "form", title: v.title.replace(/…$/, ""), icon: v.icon, fields: [{ key: "text", label: v.form.label, type: "string", required: true }], values: { text: v.form.value }, submit: v.form.submit, done: (given) => { ask(String(given.text)); } });
   };
 
   /** What is picked, one row each: Return lets that one go. */

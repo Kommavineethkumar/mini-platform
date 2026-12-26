@@ -53,6 +53,10 @@
   ],
   "provides": [
     {
+      "id": "linked.items",
+      "version": "1.0.0"
+    },
+    {
       "id": "kept.items",
       "version": "1.0.0",
       "features": [
@@ -178,6 +182,29 @@
                     "id",
                     "where",
                     "edits",
+                    "fresh",
+                    "begun"
+                  ]
+                },
+                "own": {
+                  "type": "object",
+                  "description": "For a deck of the person's own with a day to know it by.",
+                  "properties": {
+                    "by": {
+                      "type": "integer",
+                      "description": "The day, in days since 1 January 1970."
+                    },
+                    "fresh": {
+                      "type": "integer",
+                      "description": "Cards not begun yet."
+                    },
+                    "begun": {
+                      "type": "integer",
+                      "description": "New cards begun today."
+                    }
+                  },
+                  "required": [
+                    "by",
                     "fresh",
                     "begun"
                   ]
@@ -664,6 +691,10 @@
           "bothWays": {
             "type": "boolean",
             "description": "Also make each card the other way round, with its sides swapped."
+          },
+          "source": {
+            "type": "object",
+            "description": "Where the card is from. Flashcards fills it in when the person sends words here. To make cards from a source, use flashcards.cards.suggest.v1."
           }
         }
       },
@@ -1470,7 +1501,10 @@
         "type": "object",
         "properties": {
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
             "properties": {
               "action": {
@@ -1615,7 +1649,7 @@
     {
       "id": "flashcards.cards.move.v1",
       "title": "Move flashcards to another deck",
-      "description": "Moves cards to another deck that exists. What the person has learned moves along. Returns the ids the cards have there. In a deck shared with a workspace the cards change for everyone there.",
+      "description": "Moves cards to another deck, or to a new one with create. What the person has learned moves along. Returns the ids the cards have there. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -1635,6 +1669,14 @@
           "to": {
             "type": "string",
             "description": "The deck they go to, by its name or its id."
+          },
+          "create": {
+            "type": "boolean",
+            "description": "Make the deck when there is none with that name."
+          },
+          "emptyDeckToo": {
+            "type": "boolean",
+            "description": "Also delete the deck they were in when no card is left in it."
           }
         },
         "required": [
@@ -2014,6 +2056,10 @@
           "kept": {
             "type": "string",
             "description": "The id in the undo of Delete flashcards."
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Delete those of kept again after they were put back, while nobody changed them. Only as the undo of that gives it."
           }
         },
         "required": [
@@ -2026,6 +2072,26 @@
           "restored": {
             "type": "integer",
             "minimum": 0
+          },
+          "removed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many were deleted again."
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: this action with this input.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
@@ -2140,6 +2206,29 @@
                   "id",
                   "where",
                   "edits",
+                  "fresh",
+                  "begun"
+                ]
+              },
+              "own": {
+                "type": "object",
+                "description": "For a deck of the person's own with a day to know it by.",
+                "properties": {
+                  "by": {
+                    "type": "integer",
+                    "description": "The day, in days since 1 January 1970."
+                  },
+                  "fresh": {
+                    "type": "integer",
+                    "description": "Cards not begun yet."
+                  },
+                  "begun": {
+                    "type": "integer",
+                    "description": "New cards begun today."
+                  }
+                },
+                "required": [
+                  "by",
                   "fresh",
                   "begun"
                 ]
@@ -2321,7 +2410,10 @@
         "type": "object",
         "properties": {
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
             "properties": {
               "action": {
@@ -2363,6 +2455,89 @@
       "preview": {
         "kind": "text",
         "template": "Renames the deck {deck} to {name}"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.deck.day.v1",
+      "title": "Set a day to know a deck by",
+      "description": "Sets the day by which the person wants to have begun every card of a deck of their own, like the day before an exam, and gives them as many new cards a day as that takes. Use this when they have an exam or a test. An empty day takes it away. It adds nothing to Schedule.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The deck, by its name or its id."
+          },
+          "day": {
+            "type": "string",
+            "description": "The day, YYYY-MM-DD, or empty for none."
+          },
+          "expected": {
+            "type": "string",
+            "description": "For an undo: changes the day only while it is still this one."
+          }
+        },
+        "required": [
+          "deck",
+          "day"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "day": {
+            "type": "string"
+          },
+          "perDay": {
+            "type": "integer",
+            "description": "The new cards they get each day now."
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "deck",
+          "day",
+          "perDay",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Learn the deck {deck} by {day}"
       },
       "handler": "worker"
     },
@@ -2447,6 +2622,10 @@
           "deck": {
             "type": "string",
             "description": "The id of the deleted deck."
+          },
+          "again": {
+            "type": "string",
+            "description": "Deletes the deck again after it was brought back, while nobody used it. Only as the undo of that gives it."
           }
         },
         "required": [
@@ -2470,6 +2649,21 @@
               "id",
               "name"
             ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: this action with this input.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
@@ -3479,6 +3673,29 @@
                   "fresh",
                   "begun"
                 ]
+              },
+              "own": {
+                "type": "object",
+                "description": "For a deck of the person's own with a day to know it by.",
+                "properties": {
+                  "by": {
+                    "type": "integer",
+                    "description": "The day, in days since 1 January 1970."
+                  },
+                  "fresh": {
+                    "type": "integer",
+                    "description": "Cards not begun yet."
+                  },
+                  "begun": {
+                    "type": "integer",
+                    "description": "New cards begun today."
+                  }
+                },
+                "required": [
+                  "by",
+                  "fresh",
+                  "begun"
+                ]
               }
             },
             "required": [
@@ -3888,9 +4105,79 @@
       "handler": "worker"
     },
     {
+      "id": "flashcards.linked.items.v1",
+      "title": "Name decks for a link",
+      "description": "For links between items of different apps: what the decks with these keys are called, or which decks a few words find. Those that a team shares are named to the person alone. Never what is on a card. Only Mini's own linking asks this. To find out more, use flashcards.decks.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "flashcards.launcher.find.v1",
-      "title": "Find a flashcard in the launcher",
-      "description": "Decks and cards that have the words, as a screen of Mini's launcher. To read them, use flashcards.cards.search.v1.",
+      "title": "Find a flashcard in the command bar",
+      "description": "Decks and cards that have the words, as a screen of Mini's command bar. To read them, use flashcards.cards.search.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -4024,7 +4311,29 @@
           "text": "12 cards",
           "icon": "layers"
         },
-        "days": {"text": "38 more reviews in the next 6 days, most on Monday", "from": "2026-12-24", "bars": [12, 8, 3, 5, 14, 2, 6], "values": ["12 reviews", "8 reviews", "3 reviews", "5 reviews", "14 reviews", "2 reviews", "6 reviews"], "today": 0},
+        "days": {
+          "text": "38 more reviews in the next 6 days, most on Monday",
+          "from": "2026-12-24",
+          "bars": [
+            12,
+            8,
+            3,
+            5,
+            14,
+            2,
+            6
+          ],
+          "values": [
+            "12 reviews",
+            "8 reviews",
+            "3 reviews",
+            "5 reviews",
+            "14 reviews",
+            "2 reviews",
+            "6 reviews"
+          ],
+          "today": 0
+        },
         "items": [
           {
             "id": "1",

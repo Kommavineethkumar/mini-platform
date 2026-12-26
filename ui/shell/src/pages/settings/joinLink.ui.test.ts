@@ -11,6 +11,7 @@ import { arrivedInvite } from "../../state/joinLink";
 
 let root: HTMLDivElement;
 beforeEach(() => {
+  localStorage.clear();
   root = document.createElement("div");
   document.body.appendChild(root);
   vi.stubGlobal("WebSocket", class { close() {} });
@@ -40,6 +41,14 @@ it("opens on the invite, stays closed once closed, and opens again for the next 
   expect(invite()).toBeNull();
   await show({ section: "accounts", join: "invite", n: 2 });
   expect(invite()).not.toBeNull();
+});
+
+it("does not open again by itself when the page comes back with what it was opened with, as after a restart", async () => {
+  await show({ section: "accounts", join: "invite", n: 3 });
+  await press("Cancel");
+  await act(() => { render(null, root); });
+  await show({ section: "accounts", join: "invite", n: 3 });
+  expect(invite()).toBeNull();
 });
 
 it("has the invite that opened Mini in it, once", async () => {

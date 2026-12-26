@@ -769,6 +769,17 @@ describe("LookAgain · reload", () => {
       expect(status()).toMatch(/^No text changes to show since 10:00/);
     });
 
+    it("keeps the keyboard on the one button while it stops being Look again and is it again", async () => {
+      await visit(P("Alpha"), P("Bravo"));
+      const b = must(reloadButton(), "reload button") as HTMLButtonElement;
+      expect(b.getAttribute("aria-label")).toBe(LOOK_AGAIN_LABEL);
+      b.focus();
+      await act(async () => { loading.value = true; });
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Stop loading");
+      await act(async () => { loading.value = false; });
+      expect(document.activeElement).toBe(reloadButton());
+    });
+
     it("with nothing changed it says so, and Dismiss puts it away", async () => {
       await visit(P("Alpha"), P("Bravo"));
       t += 3_600_000;
@@ -777,8 +788,14 @@ describe("LookAgain · reload", () => {
       expect(reload).toHaveBeenCalledTimes(1);
       expect(panel()).toBeNull();
       expect(status()).toMatch(/^No text changes to show since 10:00/);
+      const bar = document.createElement("div"); bar.className = "br-bar"; bar.innerHTML = '<button aria-label="More"></button>';
+      document.body.append(bar);
+      button("Dismiss")!.focus();
       await click(button("Dismiss")!);
       expect(status()).toBe("");
+      // The button is gone: the keyboard is on the toolbar, not at the top of the page.
+      expect(document.activeElement).toBe(bar.firstChild);
+      bar.remove();
     });
 
     it("limits the Look again status to reportable text when only an ignored update stamp changed", async () => {

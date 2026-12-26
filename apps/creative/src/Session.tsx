@@ -98,7 +98,10 @@ import { ADD_TO_TASK, TASK_ICON, toTask } from "./addToTask";
 import { APP_ID, APP_NAME, cardPrefill, handoffId, pickedToCanvas, sendTo, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendApp, type SendHost } from "./handoff";
 import { toNotes } from "./recapNote";
 import { outlineText, partText, recapGroups, recapParts, recapText, type RecapGroup, type Says } from "./recapOrder";
+import { useLaneFlight } from "./laneFlight";
 import { useCardLeave } from "./cardLeave";
+import { useFoundFromTop } from "./foundFromTop";
+import { SHOW_SAME, sameIdea, sameIdeaText } from "./sameIdea";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 import { markWhen, onNow, rememberCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
@@ -117,7 +120,7 @@ import { BREAKOUT_FAILED, BreakoutHere, useBreakout, type BreakoutWrite } from "
 import { BREAKOUT_ID, bringBack as bringTablesBack, withoutOtherTables } from "./breakout";
 import { DecideSpace, useDecideLab } from "./DecideSpace";
 import { decisionsText } from "./decide";
-import { anonCard, anonPlaceholder, isAnonCard, NAMES_ID, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
+import { anonCard, anonPlaceholder, canTurnNamesOff, isAnonCard, NAMES_ID, NAMES_NEEDS_PORTAL, NAMES_OFF_SAID, NAMES_ON_SAID, namesOffIn, SIGN, signPatch, TURN_OFF, TURN_ON } from "./namesOff";
 import { AddMask, CardWriter, NamesPill, useMineAnon, useNamesLab } from "./NamesMask";
 import { GameStage, useGamesLab } from "./GameStage";
 import { gameOf } from "./games";
@@ -1463,6 +1466,12 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
   // rather than one card that stops mid-list. `more`: a group of this list is on the board already.
   const [offer, setOffer] = useState<{ lines: string[]; cut: boolean; more?: boolean } | null>(null);
   const pasting = useRef(false);
+  // The cards of one group come above the field and push it down, and what is left of the list waits in it: it stays in sight,
+  // in the middle, clear of the message about the cards that were added.
+  const waits = !!offer?.more;
+  useLayoutEffect(() => {
+    if (waits && document.activeElement === field()) form.current?.scrollIntoView?.({ block: "center" });
+  }, [waits, visibleCards.length]);
   // What the field holds now, for an Undo pressed later; nothing once the lane has gone.
   const textNow = useRef<{ text: string } | null>(null);
   useLayoutEffect(() => { textNow.current = { text }; return () => { textNow.current = null; }; }, [text]);
@@ -1575,6 +1584,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
     const added = inLane.find((c) => !before.has(c.id));
     if (!added) return;
     wrote.current = false;
+    if (waits) return;
     const node = [...(list.current?.children ?? [])].find((n) => (n as HTMLElement).dataset.card === added.id);
     node?.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
   }, [inLane]);
@@ -1662,14 +1672,16 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
       {writingCount ? <WritingGhost n={writingCount} /> : null}
       {!readonly && about && <AboutDraftChip about={about.about} onRemove={() => { onAboutClear?.(); field()?.focus(); }} />}
       {!readonly && (
-        <form ref={form} class={`lane-add${namesOff ? " names-off" : ""}`} onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
+        <form ref={form} class={`lane-add${namesOff ? " names-off" : ""}`} data-waits={waits ? "" : undefined} onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={onKeyDown}>
           {namesOff && <AddMask />}
           <CardField
             ariaLabel={about ? aboutFieldLabel(lane.add, about.about) : namesOff ? anonPlaceholder(lane.add) : lane.add}
             placeholder={namesOff ? anonPlaceholder(lane.add) : lane.add} rests value={text} onInput={onType} onEnter={add} onPaste={onPaste}
-            offer={offer ? <Button size="sm" onClick={addAll}>{pasteOffer(offer.lines.length, !!offer.more)}</Button> : leftWords && text !== "" ? <span class="draft-kept" role="status">{DRAFT_KEPT}</span> : undefined}
+            offer={offer ? <Button size="sm" onClick={addAll}>{pasteOffer(offer.lines.length, !!offer.more)}</Button> : leftWords && text !== "" ? <span class="draft-kept">{DRAFT_KEPT}</span> : undefined}
             trailing={shortcut && text === "" ? <span class="kbd key-hint" aria-hidden="true" title="Press / to add a card here">/</span> : undefined}
           />
+          {/* In the page before its words are: the offer under the field came without a sound. */}
+          <span class="sr-only lane-add-said" role="status">{offer ? `This is a list. Press Tab for “${pasteOffer(offer.lines.length, !!offer.more)}”.` : leftWords && text !== "" ? DRAFT_KEPT : ""}</span>
           {text.trim() !== "" ? <IconButton icon="plus" label={lane.add} onClick={add} /> : <SketchButton lane={lane.id} title={lane.title} />}
         </form>
       )}
@@ -1839,11 +1851,13 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
   // The start section eases in when a running session ends here, not when the page opens on an ended one.
   const lastPhase = useRef<string | null>(null);
   const eased = useRef(false);
-  const begin = () => {
+  const begin = (e: MouseEvent) => {
     if (starting) return;
+    const button = e.currentTarget as HTMLElement, had = document.activeElement === button;
     swapped.current = true;
     setStarting(true);
-    void Promise.resolve(onStart()).finally(() => setStarting(false));
+    // The button is off while it starts, and a browser then takes the keyboard from it: when it did not start, it is given back.
+    void Promise.resolve(onStart()).finally(() => { setStarting(false); if (had) setTimeout(() => { if (button.isConnected && focusLost()) button.focus({ preventScroll: true }); }, 0); });
   };
   const slimNow = slim && snap?.phase === "idle" && !lobby;
   useLayoutEffect(() => { onLine?.(slimNow); }, [slimNow, onLine]);
@@ -3025,6 +3039,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const showPeople = people ?? (!alone && (running || peers.length > 0));
   // The order only matters once a vote could change it; copying needs a card; the people list needs the live layer.
   const sortable = !veiled && (board.votes > 0 || order === "votes");
+  const changeOrder = (to: Order) => { setOrder(to); keepOrder(opening.session, to); };
   const canCopy = () => room !== null && (room.status === "live" || room.status === "offline") && room.capabilities.canRead;
   const copyable = board.cards > 0 && canCopy();
   // The keyboard shortcuts are always there to open, so the session always has its More.
@@ -4045,10 +4060,26 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return { id, card, done };
   }, [track, rememberAnon]);
   // A card written while another is being looked for always shows: if it does not match, the search lets go.
+  // While a round is written face down, or the day's cards wait, nothing is told of them.
+  const sameHere = useRef<(text: string, lane: string) => { id: string; lane: string } | null>(() => null);
+  sameHere.current = (text, lane) => (roundLive || daysGate?.veil === true ? null : sameIdea(board, text, lane, kind === "brainstorm"));
+  const showSame = useRef<(id: string) => void>(() => {});
   const addHere = useCallback((lane: string, text: string, about?: CardAbout, from?: CardSource) => {
     setFind((f) => (finding(f) && !cardMatches({ text, by: ctxRef.current.me }, f) ? NO_FIND : f));
-    add(lane, text, about, false, undefined, from);
-  }, [add]);
+    const { room: r } = ctxRef.current, same = r && !r.readOnly ? sameHere.current(text, lane) : null, made = add(lane, text, about, false, undefined, from);
+    if (!r || !made || !same) return;
+    // The same words are on the board: said, never stopped (sameIdea.ts).
+    const offered = offerUndo(r, {
+      text: sameIdeaText(text, same.lane), items: [], failed: LIST_UNDO_FAILED, open: { label: SHOW_SAME, word: "Show it", run: () => showSame.current(same.id) },
+      restore: async () => {
+        const { ops, kept } = untouched(r, [made], ctxRef.current.me.id);
+        if (ops.length > 0) { await r.batch(ops); setSaid("The card was taken off the board"); }
+        else if (kept > 0) setNotice({ text: listKept(kept), tone: "ok" });
+        return ops.length > 0;
+      },
+    });
+    void made.done.then((ok) => { if (!ok && offered()) dropUndo(); });
+  }, [add, offerUndo, dropUndo]);
   // A pasted list is one step to take back. A card of it that was changed since, or that someone else voted on or answered, stays.
   // `says`: the notice of cards that came from another app (cardsSent.ts). Gives the ids of the new cards.
   const addList = useCallback((lane: string, list: readonly (string | NewCard)[], about: CardAbout | undefined, undone: () => void, says?: string): string[] => {
@@ -4422,6 +4453,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
   const lanesRef = useRef<HTMLDivElement>(null);
+  useFoundFromTop(lanesRef, finding(find) ? JSON.stringify(find) : null, byVotes);
+  useLaneFlight(lanesRef, board.lanes, `${opening.session}/${kind}`);
   // Sort together (Labs): while I drag a card, the room sees where it goes.
   useMyHold(sortOn && !rs.readOnly, live, lanesRef, dragging?.id ?? null);
   // Pictures, links and files on the board (Labs; mediaDrop.ts): a paste or a drop of files makes cards with previews.
@@ -4845,6 +4878,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
     }, 0);
   }, [board, narrow, showLane]);
+  showSame.current = (id) => { uncover(id); showCard(id); };
   // From the recap (RecapGo.tsx): the same, found again behind a search or in a closed stack. One function for as long as the
   // session is open, so the recap is not drawn again for a change on the board it does not tell of.
   const recapCard = useRef<GoToCard>(() => {});
@@ -5015,12 +5049,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // A start that failed says so in the place of the "not started" line, so that notice holds its button; it goes once the start is made.
   const [startingAgain, setStartingAgain] = useState(false);
-  const startAgain = () => {
+  const startAgain = (e: MouseEvent) => {
+    const button = e.currentTarget as HTMLElement, had = document.activeElement === button;
     const made = startingAgain ? undefined : ctxRef.current.live?.start({ title: opening.title, kind: opening.kind });
     if (!made) return;
     setStartingAgain(true);
     made.then((r) => { if (r.ok) setNotice((n) => (n?.text === START_FAILED ? null : n)); }, () => {});
-    void host(made, START_FAILED)?.finally(() => setStartingAgain(false));
+    void host(made, START_FAILED)?.finally(() => { setStartingAgain(false); if (had) setTimeout(() => { if (button.isConnected && focusLost()) button.focus({ preventScroll: true }); }, 0); });
   };
 
   // The voting rules are one entry of the room, written whole: the last person to set them wins.
@@ -5388,6 +5423,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       const recap = screen.current?.querySelector<HTMLElement>(".recap-toggle");
       if (recap) { recap.focus({ preventScroll: true }); return; }
     }
+    // A warm-up's box goes when its time is up or the pen moves on, often mid-word: on a card the next letters would vote,
+    // move or label it, so the keyboard waits on the warm-up itself.
+    const warmUp = lost.closest(".warm-say, .warm-change") && screen.current?.querySelector<HTMLElement>(".warm.on, .warm.over");
+    if (warmUp) { warmUp.focus({ preventScroll: true }); return; }
+    // A start that failed: the notice took the place of the slim line, with the button to try again.
+    const again = lost.closest("section.start") && screen.current?.querySelector<HTMLElement>(".creative-notice[data-tone=danger] button");
+    if (again) { again.focus({ preventScroll: true }); return; }
     const moved = (lost.closest(".card[data-card]") as HTMLElement | null)?.dataset.card;
     const home = moved ? lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(moved)}"]`) : null;
     const stays = moved !== undefined && letGone.current.delete(moved);
@@ -5544,7 +5586,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       decideOn && !rs.readOnly && board.cards >= 2 && { key: "decide", rank: 2, row: <MenuItem icon="columns" onClick={menuDo(() => setDecideAsk((n) => n + 1))}>Weigh up a choice</MenuItem> },
       canRun && warmLabOn && !warmLive && { key: "warm", rank: 2, row: <MenuItem icon="zap" onClick={showMenuView("warmup")}><span ref={menuOpeners.warmup}>Warm up</span></MenuItem> },
       canRun && gamesOn && { key: "game", rank: 2, row: <MenuItem icon="zap" onClick={menuDo(() => setGameSheet(true))}>Play a game</MenuItem> },
-      canRun && (namesLabOn || namesOff) && { key: "names", rank: namesOff ? 1 : 3, row: <MenuItem icon={namesOff ? "user" : "eyeoff"} onClick={menuDo(() => setNames(!namesOff))}>{namesOff ? TURN_ON : TURN_OFF}</MenuItem> },
+      canRun && (namesLabOn || namesOff) && { key: "names", rank: namesOff ? 1 : 3, row: <MenuItem icon={namesOff ? "user" : "eyeoff"} disabled={!namesOff && !canTurnNamesOff(room)} sub={!namesOff && !canTurnNamesOff(room) ? NAMES_NEEDS_PORTAL : undefined} onClick={menuDo(() => setNames(!namesOff))}>{namesOff ? TURN_ON : TURN_OFF}</MenuItem> },
       calm.canCalm && !!live && { key: "calm", rank: 2, row: <MenuItem icon="shield" onClick={menuDo(() => setCalmOpen(true))}>Keep the room calm</MenuItem> },
       canRun && overDaysOn && { key: "days", rank: 3, row: <MenuItem icon="sunmoon" onClick={menuDo(() => { setTimeout(openOverDays, 0); })}>Run over days</MenuItem> },
       canRun && alongLabOn && { key: "along", rank: 3, row: <MenuItem icon="flag" onClick={menuDo(() => setAlongSetup(true))}>{alongRunning ? "Edit the build-along" : "Run a build-along"}</MenuItem> },
@@ -5575,7 +5617,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       // The order of the cards as one checked pair, at the foot.
       ...(sortable ? ORDERS.map((o, i) => ({
         key: `order-${o.value}`, rank: 1 as const, foot: true, sep: i === 0,
-        row: <MenuItem check={order === o.value} onClick={menuDo(() => { setOrder(o.value); keepOrder(opening.session, o.value); })}>{o.label}</MenuItem>,
+        row: <MenuItem check={order === o.value} onClick={menuDo(() => changeOrder(o.value))}>{o.label}</MenuItem>,
       })) : []),
       dimmable && { key: "dim", rank: 3, foot: true, sep: true, row: <MenuItem check={dim} onClick={menuDo(() => { setDim(!dim); setSaid(dim ? DIM_OFF_SAID : DIM_ON_SAID); })}>{DIM_LABEL}</MenuItem> },
     ]);
@@ -5615,7 +5657,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           <HeardChip live={live} session={opening.session} entries={rs.entries} peers={peers} me={me} wave={playOn}
             onRound={canRun && roundLabOn && !roundLive ? () => startRound(ROUND_MINUTES[0]) : undefined} />
         )}
-        {room && namesOff && <NamesPill canRun={canRun} people={hereIds.length} onTurnOn={() => setNames(false)} />}
+        {room && namesOff && <NamesPill canRun={canRun} full={canTurnNamesOff(room)} people={hereIds.length} onTurnOn={() => setNames(false)} />}
         {room && activityOn && <ActivityLine activity={activity} hues={hues} onShowCard={showCard} hasCard={hasCard} />}
         {room && kudosOn && <KudosLayer room={room} entries={rs.entries} me={me} peers={peers} session={opening.session} title={opening.title} readonly={rs.readOnly} opener={kudosOpen} />}
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} faces={faces} info={faces ? faceInfo : undefined} />)}
@@ -5821,7 +5863,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           ended={ended} me={me} readOnly={rs.readOnly} here={here} stacks={stacks} spot={spot} track={track} failed={failed} said={setSaid} />
       )}
       {room && !loading && findable && (
-        <FindCards find={find} onFind={setFind} counts={counts} open={openQuestions} writers={boardWriters} me={me.id} found={found?.size ?? board.cards} total={board.cards} onGo={goToFound} />
+        <FindCards find={find} onFind={setFind} counts={counts} open={openQuestions} writers={boardWriters} me={me.id} found={found?.size ?? board.cards} total={board.cards} onGo={goToFound} byVotes={sortable ? { on: byVotes, set: (on) => changeOrder(on ? "votes" : "written") } : undefined} />
       )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>

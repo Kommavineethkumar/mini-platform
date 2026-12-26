@@ -1032,7 +1032,7 @@ it("can discard a private unplaced draft for a removed frame without writing to 
 it.each(["quiet", "selection", "viewport"] as const)("keeps placement receipts exact and preserves a newer view (%s)", async change => {
   mocks.settings = { labsReviewRound: true };
   const call = vi.fn(async (action: string) => {
-    if (action !== "agent.ask.v1") throw new Error("Unexpected fixture action: " + action);
+    if (action !== "agent.ask.v1") throw new Error(`Unexpected fixture action: ${action}`);
     return { text: JSON.stringify({ summary: "Made two revisions", shapes: [{ kind: "text", x: 20, y: 20, w: 100, h: 20, text: "Hello" }],
       answers: [{ comment: "c1", done: true, note: "Added Hello" }, { comment: "c2", done: true, note: "Made spacing clearer" }] }) };
   });

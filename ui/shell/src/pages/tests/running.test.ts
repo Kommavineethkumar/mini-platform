@@ -97,10 +97,10 @@ describe("Running page buttons", () => {
     expect(ids(row({ state: "paused" }), true)).toEqual(["disable"]);
     expect(ids(base, true)).toEqual(["pause", "disable"]);
   });
-  it("a service the organization blocks has no buttons", () => {
+  it("a service the organisation blocks has no buttons", () => {
     const r = row({ state: "blocked", enabled: false, blocked: true });
     expect(ids(r)).toEqual([]);
-    expect(offNote(r)).toBe("Your organization does not allow services from outside Mini.");
+    expect(offNote(r)).toBe("Your organisation does not allow services from outside Mini.");
   });
   it("a running one cannot be run again", () => {
     expect(ids(row({ state: "running" }))).toEqual(["pause", "disable"]);

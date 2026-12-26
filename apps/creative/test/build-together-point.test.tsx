@@ -148,6 +148,7 @@ describe("build together: point at a part, in a build session", () => {
     await open([...stage(), cardRow("a", "Bigger", "todo", { about: { k: "button", t: "Save" } })], { readOnly: true });
     expect(root.querySelector(".tg-sketch")).not.toBeNull();
     expect(root.querySelector(".tg-sketch button")).toBeNull();
+    expect(root.querySelector<HTMLElement>(".tg-sketch")?.tabIndex).toBe(0);
     expect(root.querySelector(".tg-pin [aria-hidden]")?.textContent).toBe("1");
   });
 

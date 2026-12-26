@@ -107,8 +107,8 @@ a.btn { text-decoration: none; }
 .tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl) .ib:is([data-on="1"], [aria-expanded="true"]) { color: var(--tb-ink); }
 .tb-right :is(.tb-chip, .tb-st):not([data-tint]), .tb-right .tb-st:not([data-tint]) .tb-st-t { color: var(--tb-ink); }
 /* Groups are told apart by space, never by a line: 4 px inside a group and 12 px before the next one, so app actions, Inbox,
-   the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as four groups. */
-.tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
+   who can see this, the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as five groups. */
+.tb-right > :is(.tb-inbox-wrap, .tb-collab, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
 /* A button whose menu is open stays lit while the pointer is in the menu, in the band and in a pane's header alike. */
 :is(.tb-right, .tb-view, .phead) .ib[aria-haspopup][aria-expanded="true"] { background: var(--tb-fill, var(--sel)); color: var(--tb-ink, var(--ink)); }
 .tb-ctl { position: relative; display: inline-flex; }
@@ -191,6 +191,19 @@ a.btn { text-decoration: none; }
 @media (max-width: 640px) { .shell.traffic .island-card { top: calc(var(--traffic-h) + var(--sp-1)); } }
 @media (forced-colors: active) { .island-card { outline: 1px solid CanvasText; } }
 .isl-scrim { position: fixed; inset: 0; z-index: 30; }
+/* The built-in island's extras: the other visible activities (icons) and an opened row's detail. */
+.island .isl-more { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-05); color: var(--muted); }
+.island .isl-dot { display: inline-flex; }
+.island .isl-n { font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.island-slot { flex: none; }
+/* A long title keeps the whole first line; its buttons then sit under it, at the end. */
+.island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); }
+.isl-tools { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.island-card .isl-act[data-stale] { opacity: .6; }
+/* Under the row's words, past its icon. */
+.island-card :is(.isl-body, .isl-kv) { flex-basis: 100%; font-size: var(--fs-sm); padding-left: 22px; }
+.island-card .isl-body { padding-bottom: var(--sp-05); }
+.island-card .isl-kv { display: flex; justify-content: space-between; gap: var(--sp-3); }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
 .isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: var(--fs-sm); }
@@ -234,7 +247,9 @@ a.btn { text-decoration: none; }
 .pane-switch::-webkit-scrollbar { display: none; }
 .pane-switch button { flex: 1 1 0; min-width: 72px; border: 0; border-radius: calc(var(--pane-switch-r, var(--r-lg)) - var(--sp-05)); background: transparent; color: var(--ink2); font: inherit;
   font-size: var(--fs-sm); font-weight: var(--fw-medium); padding: 0 var(--sp-2); cursor: default; overflow: hidden; }
-.pane-switch button .ps-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-switch button:has(> .ps-ico) { display: flex; align-items: center; justify-content: center; gap: var(--sp-15); }
+.pane-switch .ps-ico { flex: none; display: inline-flex; }
+.pane-switch button .ps-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-switch button:hover { background: var(--hover); }
 .pane-switch button[aria-selected="true"] { background: var(--pane-switch-on, var(--raised)); color: var(--ink); box-shadow: var(--pill-shadow); }
 .pane-switch button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -335,7 +350,7 @@ a.btn { text-decoration: none; }
   max-height: min(var(--pal-h), calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
 @keyframes pal-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(.98) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 .pal-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-35) var(--sp-4); border-bottom: 1px solid var(--hair); }
-.pal-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), var(--fs-lg)); letter-spacing: var(--track-title); color: var(--ink); outline: none; padding: var(--sp-1) 0; }
+.pal-head input { flex: 1; min-width: min(260px, 40%); /* room for a few words: with less beside them, the scopes go under the field */ border: 0; background: transparent; font-size: max(var(--field-fs), var(--fs-lg)); letter-spacing: var(--track-title); color: var(--ink); outline: none; padding: var(--sp-1) 0; }
 .pal-head input::placeholder { color: var(--faint); }
 .pal-head .scopes { flex: none; }
 .pal-body { display: flex; flex: 1; min-height: 0; }
@@ -532,7 +547,9 @@ a.btn { text-decoration: none; }
   .set-layout { flex-direction: column; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .set-layout > nav { width: 100% !important; max-height: min(240px, max(96px, 45%)); border-right: 0 !important; border-bottom: 1px solid var(--hair); }
-  .set-layout .set-hits { max-height: 84px; overflow-y: auto; }
+  /* While searching, the results take the room: the page under them is not what is being looked at. */
+  .set-layout > nav:has(.set-hits) { max-height: 70%; }
+  .set-layout .set-hits { max-height: none; }
   .set-layout > nav:has(.set-hits) .set-title { display: none; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }
 }
@@ -546,6 +563,8 @@ a.btn { text-decoration: none; }
   /* The kit's SubNav sets `flex: none` inline, so the list fills the pane by its height. */
   .set-responsive[data-drill="list"] .set-layout > nav { height: 100%; max-height: 100%; border-bottom: 0; }
   .set-responsive[data-drill="list"] .set-layout > nav + div { display: none; }
+  /* The list has the pane to itself here, so the title stays while searching and the field stays put. */
+  .set-responsive[data-drill="list"] .set-layout > nav:has(.set-hits) .set-title { display: block; }
   /* biome-ignore lint/complexity/noImportantStyles: the kit's SubNav sets `display: flex` inline, which only !important can hide */
   .set-responsive[data-drill="page"] .set-layout > nav { display: none !important; }
   .set-responsive[data-drill="list"] .set-layout > nav .row::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 var(--sp-1) 0 auto; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
@@ -564,6 +583,8 @@ a.btn { text-decoration: none; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }
 .set-layout > nav .sec { letter-spacing: .01em; }
 .set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: var(--c-row-r, var(--r-md)); cursor: default; }
+/* A long name goes on under itself, so larger text in a narrow window never cuts it ("Devices and remote a…"). */
+.set-layout > nav .row > .t { white-space: normal; overflow: visible; line-height: 1.3; }
 .set-layout > nav .row:hover:not([aria-current]) { background: var(--c-row-hov-c, var(--hover)) !important; }
 /* D-07: the selected section's label is text, and every dark accent is under 4.5:1 on the selected fill, so it uses the ink colour; the icon keeps the accent (non-text, 3:1 is enough). */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
@@ -577,13 +598,14 @@ a.btn { text-decoration: none; }
 .set-search-f .inp::-webkit-search-cancel-button { opacity: .6; }
 .set-hits { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-15); max-height: 320px; overflow-y: auto; }
 .set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
-.set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.set-hit { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .set-hit > svg { color: var(--muted); flex: none; }
 .set-hit:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
 .set-hit[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .set-hit .tl { display: flex; flex-direction: column; min-width: 0; }
-.set-hit .tl .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The setting's name and, under it, the page it is on: each goes on under itself for a second line rather than being cut. */
+.set-hit .tl :is(.a, .b) { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.3; }
+.set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); }
 
 /* ---- quicklinks editor (P5) ---- */
 .ql-ed { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -622,7 +644,7 @@ body { overscroll-behavior: none; }
   .tb-layouts { display: none; }
   .topband { gap: var(--sp-05); padding-right: var(--sp-15); }
   .tb-right { gap: var(--sp-05); }
-  .tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: 0; }
+  .tb-right > :is(.tb-inbox-wrap, .tb-collab, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: 0; }
   .island { max-width: min(520px, calc(100vw - 210px)); }
   .shell { --card-gap: 6px; }
   .main { right: calc(max(6px, var(--card-gap)) + var(--safe-right)); bottom: calc(max(6px, var(--card-gap)) + var(--safe-bottom)); }
@@ -997,10 +1019,11 @@ img.mini-app-icon[src$="#jelly"] {
   filter:
     drop-shadow(0 calc(var(--jelly-s) * 0.012) calc(var(--jelly-s) * 0.012) var(--icon-edge))
     drop-shadow(calc(var(--jelly-s) * 0.02) calc(var(--jelly-s) * 0.045) calc(var(--jelly-s) * 0.05) var(--icon-fall));
-  /* Drawn once and kept: without it every repaint of the sidebar works the two shadows of all its icons out again, which
-     was half the wait when the person switches apps. The filter makes a stacking context already, so nothing moves. */
-  will-change: transform;
 }
+/* The pinned icons are drawn once and kept: without it each repaint of the sidebar works their two shadows out again, a good
+   part of the wait when the person switches apps. On the icon's box, not on the image: a kept image has its own filter worked
+   out again on every frame of any app, and scrolling a list was slower for it. */
+.sb-pins .mini-icon-stack { will-change: transform; }
 
 /* Mini's mark on the About page (settings/MiniMark.tsx): the flower, with its eyes as a second image laid over it, so
    they can blink once after the page opens. The eyes close toward their own centre line, 31 of the 64 rows down. */
@@ -1036,7 +1059,8 @@ img.mini-app-icon[src$="#jelly"] {
 .tools-grip:hover::after, .tools-grip:focus-visible::after, .shell.is-resizing .tools-grip::after { background: var(--focus-ring); width: 2px; left: 3px; }
 .tools-grip:focus-visible { outline: none; }
 /* Empty, while a view that can live here is dragged: a strip on the stage's right edge to drop it on. */
-.tools-drop { position: absolute; z-index: 46; /* style-ok: over the panes' own drop zones (45) */ top: calc(var(--band-h) + var(--safe-top) + var(--sp-2)); bottom: calc(var(--safe-bottom) + var(--card-gap) + var(--sp-2)); right: calc(var(--safe-right) + var(--card-gap) + var(--sp-2)); width: 168px; }
+.tools-drop { position: absolute; z-index: 46; /* style-ok: over the panes' own drop zones (45) */ top: calc(var(--band-h) + var(--safe-top) + var(--sp-2)); bottom: calc(var(--safe-bottom) + var(--card-gap) + var(--sp-2)); right: calc(var(--safe-right) + var(--card-gap) + var(--sp-2)); width: 168px; opacity: 1; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); /* solid: it lies over the panes' own zones and words */ }
+.tools-drop.hot { background: color-mix(in srgb, var(--progress) 26%, var(--raised)); }
 /* Closed: a small tab on the window's right edge brings it back. */
 .tools-tab { position: absolute; z-index: 4; /* style-ok: over the pane it sits on, as the tablet slide tab (4); under the grips (6) */ right: var(--safe-right); top: 50%; transform: translateY(-50%); width: max(14px, calc(var(--hit, 28px) / 2)); height: max(64px, calc(var(--hit, 28px) * 2)); padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
 .tools-tab > span { width: 4px; height: 36px; border-radius: var(--r-2xs); background: color-mix(in srgb, var(--ink) 28%, transparent); transition: background-color var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease); }

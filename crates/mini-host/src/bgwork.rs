@@ -912,7 +912,7 @@ pub fn set_enabled(state: &S, app_id: &str, enabled: bool) -> MiniResult<Value> 
     let current = state.current_context()?;
     let mut w = parts(state, app_id)?;
     if enabled && blocked_by_org(state, &w) {
-        return Err(MiniError::new(ErrorCode::DeniedByRule, "Your organization does not allow services from outside Mini, so this one cannot be turned on.")
+        return Err(MiniError::new(ErrorCode::DeniedByRule, "Your organisation does not allow services from outside Mini, so this one cannot be turned on.")
             .with_detail(json!({ "reason": "services_blocked", "policy": "services.allowThirdParty" })));
     }
     if enabled && !w.app.enabled {
@@ -997,7 +997,7 @@ pub async fn run_now(state: &S, app_id: &str, trigger: Option<&str>, wait: bool)
     let w = parts(state, app_id)?;
     let on = w.saved.enabled.unwrap_or_else(|| default_enabled(&w.app, &w.block));
     if !w.app.enabled || blocked_by_org(state, &w) || !on {
-        return Err(MiniError::new(ErrorCode::Conflict, format!("{} is not turned on. Turn it on in Settings, Running first.", w.app.manifest.name)).with_detail(json!({ "reason": "service_off" })));
+        return Err(MiniError::new(ErrorCode::Conflict, format!("{} is not turned on. Turn it on in Settings › Advanced › Background tasks first.", w.app.manifest.name)).with_detail(json!({ "reason": "service_off" })));
     }
     if crate::background::paused(state) {
         return Err(MiniError::new(ErrorCode::Conflict, "Background work is paused. Resume it first.").with_detail(json!({ "reason": "background_paused" })));
@@ -1042,7 +1042,7 @@ pub async fn run_now(state: &S, app_id: &str, trigger: Option<&str>, wait: bool)
 fn state_of(idle: &Option<Idle>, saved: &Saved, running: bool) -> (&'static str, String) {
     match idle {
         Some(Idle::AppOff) => ("off", "The app is turned off".into()),
-        Some(Idle::Blocked) => ("blocked", "Blocked by your organization".into()),
+        Some(Idle::Blocked) => ("blocked", "Blocked by your organisation".into()),
         Some(Idle::Off) => ("off", "Off".into()),
         Some(Idle::Paused) => ("paused", saved.paused.as_ref().map(|p| p.reason.clone()).unwrap_or_else(|| "Paused".into())),
         Some(Idle::AllPaused) => ("paused", "All background work is paused".into()),
@@ -1288,7 +1288,7 @@ mod tests {
         assert_eq!(state_of(&None, &s, false).0, "enabled");
         assert_eq!(state_of(&None, &s, true).0, "running");
         assert_eq!(state_of(&Some(Idle::Off), &s, false).0, "off");
-        assert_eq!(state_of(&Some(Idle::Blocked), &s, false).1, "Blocked by your organization");
+        assert_eq!(state_of(&Some(Idle::Blocked), &s, false).1, "Blocked by your organisation");
         s.paused = Some(Paused { by: "budget".into(), reason: "Paused: used too much".into(), detail: None, at: 0 });
         assert_eq!(state_of(&Some(Idle::Paused), &s, false), ("paused", "Paused: used too much".to_string()));
         s.last_status = Some("error".into());

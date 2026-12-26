@@ -30,7 +30,7 @@ function Asked({ id, title, one, rows, answer, open, onAnswer, onOpen, children 
     <section ref={box} class="who" aria-labelledby={id}>
       <h2 id={id}>{title}</h2>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul class="pays" role="list">
+      <ul class="pays mini-home-list" role="list">
         {shown.map((r) => (
           <li key={r.entry.id} class="pay" data-flip-key={r.entry.id}>
             <span class="pay-who">{children(r)}</span>
@@ -94,7 +94,7 @@ export function AskDialog({ desk, group: g, entry: e, onAsk, onClose }: { desk: 
         <ErrorNote error={error} />
         <Field label="What does not look right" value={text} placeholder="You can leave this empty" onInput={(v) => { setError(null); setText(v.slice(0, QUESTION_MAX)); }} />
         <ChipGroup label="Often said">{usual.map((u) => <Chip key={u} pressed={text === u} onClick={() => { setError(null); setText(text === u ? "" : u); }}>{u}</Chip>)}</ChipGroup>
-        <p class="muted">{`Everyone in the group sees this beside the cost. ${askedOf(e, me)} can change the cost or say that it is right. Until then it counts as it is.`}</p>
+        <p class="muted" data-tells>{`Everyone in the group sees this beside the cost. ${askedOf(e, me)} can change the cost or say that it is right. Until then it counts as it is.`}</p>
         <button type="submit" hidden>Ask</button>
       </form>
     </Dialog>

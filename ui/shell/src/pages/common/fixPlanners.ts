@@ -303,7 +303,7 @@ export function appSettingError(defs: readonly SettingDef[], values: Record<stri
 function planAppSetting(err: FixError, ctx: AppSettingFixContext): StagedFix | undefined {
   const key = (err.detail as { key?: unknown } | undefined)?.key;
   const d = staleChoices(ctx.defs, ctx.values).find((x) => x.key === key);
-  if (!d || d.type !== "enum") return undefined;
+  if (d?.type !== "enum") return undefined;
   const to = choiceDefault(d);
   if (to === undefined) return undefined;
   const from = ctx.values[d.key] ?? "";

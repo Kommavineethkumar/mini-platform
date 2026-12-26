@@ -50,3 +50,11 @@ it("marks nothing in a project of another workspace", async () => {
   expect(await marks()).toEqual([]);
   expect(root.querySelector(".portal-prose")?.textContent).toBe("The NPI slipped");
 });
+it("draws the parts of a check-in from Check-ins as headings and lists, words marked", async () => {
+  words.workspace = "acct/ws_1";
+  spy.getUpdates.mockResolvedValue([{ ...update("pu_1", "teammate", "Week 50"), body: "## Completed\n\n- The NPI plan\n- Booked\n\n## Up next\n\nNothing" }]);
+  await show(); await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  const body = root.querySelector(".portal-words");
+  expect([...body?.querySelectorAll("h4, li, p") ?? []].map((e) => `${e.tagName} ${e.textContent}`)).toEqual(["H4 Completed", "LI The NPI plan", "LI Booked", "H4 Up next", "P Nothing"]);
+  expect(body?.querySelector("button")?.textContent ?? body?.querySelector("[role=button]")?.textContent).toBe("NPI");
+});

@@ -121,6 +121,26 @@ it("puts one plain line in the notice slot when starting fails, and the button i
   expect(words()?.textContent).toBe("Start session");
 });
 
+it("a start that fails leaves the keyboard on the button to try again, both times", async () => {
+  fx.start = () => Promise.reject(new Error("network"));
+  await open();
+  const again = () => [...root.querySelectorAll<HTMLButtonElement>(".creative-notice[data-tone=danger] button")].find((b) => b.textContent === "Start session");
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  startButton()!.focus();
+  await act(async () => { startButton()!.click(); });
+  await wait();
+  expect(again()).toBeTruthy();
+  expect(document.activeElement).toBe(again());
+  let fail: (e: Error) => void = () => {};
+  fx.start = () => new Promise((_, no) => { fail = no; });
+  // A browser takes the keyboard from a button that turns off.
+  await act(async () => { const b = again()!; b.click(); b.blur(); });
+  expect(again()?.disabled).toBe(true);
+  fail(new Error("network"));
+  await new Promise((r) => setTimeout(r, 30)); // not in act, which holds the drawing back
+  expect(document.activeElement).toBe(again());
+});
+
 it("keeps a named refusal in its own words", async () => {
   fx.start = async () => ({ ok: false, reason: "read_only" });
   await open();

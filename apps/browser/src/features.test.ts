@@ -458,7 +458,7 @@ describe("Inspect element", () => {
     expect(ask).not.toHaveBeenCalled();
     ask.mockResolvedValueOnce({ enabled: false, reason: "locked" });
     wv.inspect.mockRejectedValueOnce(off());
-    await expect(P.inspectTab("i3")).rejects.toMatchObject({ message: expect.stringMatching(/organization/) });
+    await expect(P.inspectTab("i3")).rejects.toMatchObject({ message: expect.stringMatching(/organisation/) });
   });
   it("an engine that reports no inspector is known from features.automation", async () => {
     Reg.engines.value = [

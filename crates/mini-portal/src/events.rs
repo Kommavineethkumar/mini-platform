@@ -102,6 +102,7 @@ pub struct MessageReaders {
 #[derive(Debug, Clone)]
 pub struct CollabDraft {
     pub org_id: String,
+    /// Empty: the event does not say who acted.
     pub actor_id: String,
     pub workspace_id: String,
     /// Set for a project room.
@@ -121,7 +122,7 @@ impl CollabDraft {
                 None => Audience::Workspace(self.workspace_id.clone()),
             },
             at: now_ms(),
-            actor_id: Some(self.actor_id),
+            actor_id: (!self.actor_id.is_empty()).then_some(self.actor_id),
             target_kind: std::borrow::Cow::Borrowed("collab"),
             target_id: self.target_id,
             workspace_id: Some(self.workspace_id),
@@ -2612,7 +2613,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "listing.approve" | "listing.reject" | "listing.block" | "listing.withdraw" => {
             "listing.decided"
         }
-        "listing.request" => "listing.requested",
+        "listing.request" | "listing.vibe" => "listing.requested",
         "snapshot.create" => "snapshot.created",
         "snapshot.update" => "snapshot.updated",
         "snapshot.revoke" => "snapshot.revoked",
@@ -2782,11 +2783,12 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             }
             one(org, kind, audience, w, p, data)
         }
-        // The people who can let a waiting app through hear that there is one; what it is, their own list says.
+        // The people who can let a waiting app through, or the owner of the bot that checks it, hear that there is one; what it is, their own list says.
         "listing.requested" => {
             let (scope, w, p) = match (str_of(detail, "scopeKind"), str_of(detail, "scopeId")) {
                 (Some("workspace"), Some(id)) => (Audience::Workspace(id.into()), Some(id.to_string()), None),
                 (Some("project"), Some(id)) => (Audience::Project(id.into()), None, Some(id.to_string())),
+                (Some("org"), _) => (Audience::Org, None, None),
                 _ => return Vec::new(),
             };
             return detail["asked"].as_array().into_iter().flatten().filter_map(Value::as_str)

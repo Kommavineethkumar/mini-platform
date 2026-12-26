@@ -34,15 +34,18 @@ export function partsOf(rows: readonly Row[], chats: readonly SharedChat[]): Map
   return out;
 }
 
-/** A teammate who does, or did, a line of the person's own checklist. */
-export interface Helper { name: string; is: Part["is"] }
+/** A teammate who does or did a line of the person's own checklist, was asked for it, or can't do it. `chat` is the shared chat it is about. */
+export interface Helper { name: string; is: Part["is"] | "asked" | "no"; chat: string }
+/** What is said of a line, the first of these when several shared chats have it. */
+const FIRST = ["on", "done", "asked", "no"] as const;
 /** Who does which line of the person's own checklist, by the line as it stands there. A line that is done needs nobody. */
-export function helpersOf(todo: readonly { text: string; status: string }[], chats: readonly string[], part: (chat: string, text: string) => Part | undefined): Map<string, Helper> {
+export function helpersOf(todo: readonly { text: string; status: string }[], chats: readonly string[], who: (chat: string, text: string) => Omit<Helper, "chat"> | undefined): Map<string, Helper> {
   const out = new Map<string, Helper>();
   for (const { text, status } of todo) {
     if (status === "done") continue;
-    const words = standText(text), found = words ? chats.map((chat) => part(chat, words)).filter((p) => p !== undefined) : [], at = found.find((p) => p.is === "on") ?? found[0];
-    if (at) out.set(text, { name: at.by.name, is: at.is });
+    const words = standText(text), found = words ? chats.flatMap((chat) => { const at = who(chat, words); return at ? [{ ...at, chat }] : []; }) : [];
+    const at = found.sort((a, b) => FIRST.indexOf(a.is) - FIRST.indexOf(b.is))[0];
+    if (at) out.set(text, at);
   }
   return out;
 }

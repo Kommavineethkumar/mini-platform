@@ -43,7 +43,7 @@ export const withStop = (over: Over, stop: SittingApi["stop"] | undefined): Over
  */
 export function openSitting(id: string, still: () => boolean, open: (path: string) => unknown): void {
   const tell = (text: string) => { mini.ui.toast?.(text); };
-  if (!readToOn(settingsNow())) { tell("“Read to here” is off. Turn it on in Settings › Labs to open this."); return; }
+  if (!readToOn(settingsNow())) { tell("“Read to here” is off. Turn it on in Settings › Advanced › Labs to open this."); return; }
   void import("./store").then((m) => m.pathOfSitting(id)).then((path) => {
     if (!still()) return;
     if (path) open(path); else tell("The PDF for this time is not kept on this device any more. Open it from your files.");

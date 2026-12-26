@@ -32,14 +32,14 @@ describe("Capital Backlog, decluttered", () => {
     await act(() => render(view(), host));
     expect(labelled("Length")).toBeUndefined();
     expect(group("Energy filter")).toBeUndefined();
-    expect(host.textContent).toContain("Nothing in your backlog yet.");
+    expect(host.textContent).toContain("Nothing in your backlog yet");
     // One thing needs no filter; from two on they are there.
     await act(() => render(view({ backlog: [ship] }), host));
     expect(labelled("Length")).toBeUndefined();
     await act(() => render(view({ backlog: [ship, { ...ship, id: "two" }] }), host));
     expect(labelled("Length")?.closest(".filters")).toBeTruthy();
     expect(group("Energy filter")?.closest(".filters")).toBeTruthy();
-    expect(host.textContent).not.toContain("Nothing in your backlog yet.");
+    expect(host.textContent).not.toContain("Nothing in your backlog yet");
   });
 
   it("keeps the filters while one hides every row, and says nothing matches", async () => {

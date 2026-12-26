@@ -75,7 +75,7 @@ export type Outcome = { accepted: true; refreshed?: boolean } | { accepted: fals
 
 /** The words for a dropped suggestion (returned to the app that sent it). */
 export const DROP_TEXT: Record<DropReason, string> = {
-  policy: "Your organization has turned suggestions off.", locked: "Mini is locked.", presenting: "Mini is in Presenting mode.", focus: "Do Not Disturb is on.",
+  policy: "Your organisation has turned suggestions off.", locked: "Mini is locked.", presenting: "Mini is in Presenting mode.", focus: "Do Not Disturb is on.",
   never: "The person asked not to be shown suggestions for this app.", usage_off: "Usage suggestions are off.", added: "This widget was already added.",
   dismissed: "The person dismissed this suggestion twice.", snoozed: "The person said not now.", expired: "The suggestion had already expired.",
   one_visible: "This app already has a suggestion on screen.", app_hour: "At most one suggestion an hour from one app.",
@@ -333,7 +333,7 @@ export function relevanceCandidates(apps: Iterable<AppInfo>, data: ReadonlyMap<s
 
 /** What an app's own `mini.widgets.suggest({widget, reason, until, level})` becomes. The widget must be one of the app's. */
 export function appCandidate(app: AppInfo | undefined, msg: { widget: string; reason: string; until?: number; level?: string }): Candidate | null {
-  if (!app || !app.enabled) return null;
+  if (!app?.enabled) return null;
   if (msg.level !== undefined && msg.level !== "glance") return null; // suggestions are shown at glance level: nothing else is accepted
   if (!app.widgets.some((w) => w.id === msg.widget)) return null;
   return { id: `app:${key(app.id, msg.widget)}`, source: "app", kind: "add", app: app.id, widget: msg.widget, reason: msg.reason, until: msg.until };

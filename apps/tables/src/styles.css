@@ -30,7 +30,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .sheets-more { display: inline-flex; align-items: center; gap: var(--sp-1); height: 100%; min-height: var(--hit-sm); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-xs); background: none; color: var(--muted); font: inherit; white-space: nowrap; }
 .sheets-more:hover { color: var(--ink); }
 
-.line { flex: none; }
+.line, .rows-room { flex: none; }
 /* Asking stands over the table in one line. An answer opens under the field: with the table to its right where there is room for
    both, and under it where there is not. The field itself never moves. */
 .work { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; }

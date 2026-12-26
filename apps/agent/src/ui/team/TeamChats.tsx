@@ -14,7 +14,7 @@ import type { Part } from "../../core/team/parts";
 import type { Tip } from "../../core/team/tips";
 import { MAX_TOLD } from "../../core/team/watch";
 import type { Controller } from "../controller";
-import { messageBox } from "../keyFocus";
+import { BY_KEY, messageBox } from "../keyFocus";
 import { Markdown } from "../markdown";
 import { quoteText } from "../MessageMenu";
 import { useActedSettle } from "../motion";
@@ -24,8 +24,10 @@ import { CatchUp } from "./CatchUp";
 import { AnswerActs, type Checking, WrongDialog } from "./Checks";
 import type { Door, DoorState } from "./door";
 import { useInside } from "./inside";
+import { askIs, chatIs, emptyOnly, type Only, OnlyChips } from "./Only";
 import { DoneDialog, PartLine } from "./Parts";
 import { endDay, ShareChat } from "./ShareChat";
+import { TellDialog } from "./Tell";
 import { Stands } from "./Stands";
 import { SuggestDialog, TipList } from "./Tips";
 import { type OwnState, type TeamHost, useTeamChats } from "./useTeamChats";
@@ -34,8 +36,6 @@ import "./team.css";
 /** A time in the middle of a sentence. */
 const when = (at: number, now: number) => { const words = ago(at, now); return /^(Just|Yes)/.test(words) ? words.charAt(0).toLowerCase() + words.slice(1) : / ago$/.test(words) ? words : `on ${words}`; };
 const NARROW = 680;
-/** An arrow key moved the focus, so its ring is drawn, also when the last press before it was a click in the search. */
-const BY_KEY = { focusVisible: true } as FocusOptions;
 /** With this many on the list, there is a search over it. */
 const SEARCH_FROM = 4;
 
@@ -48,14 +48,14 @@ export interface TeamChatsProps {
 }
 
 export function TeamChats({ c, door, page, onOpenChat }: TeamChatsProps) {
-  const host = useTeamChats(c, door.door?.scope, page, page, true, page, true);
+  const host = useTeamChats(c, door.door?.scope, page, page, true, true, true);
   const [pick, setPick] = useState<string | undefined>(door.asked?.id);
   useEffect(() => { if (door.asked) setPick(door.asked.id); }, [door.asked?.n]);
   // Another workspace has other chats.
   const key = host?.scopeKey, last = useRef(key);
   useEffect(() => { if (last.current !== undefined && key !== undefined && last.current !== key) setPick(undefined); last.current = key; }, [key]);
   return <>
-    {page && (host && door.door ? <Page key={key} c={c} host={host} door={door.door} pick={pick} onPick={setPick} onOpenChat={onOpenChat} onUpdate={(id) => door.door?.share(id)} onTold={door.noted} />
+    {page && (host && door.door ? <Page key={key} c={c} host={host} door={door.door} pick={pick} again={door.asked?.n ?? 0} onPick={setPick} onOpenChat={onOpenChat} onUpdate={(id) => door.door?.share(id)} onTold={door.noted} />
       : <div class="ag-scroll"><EmptyPanel fill icon="users" title="Shared chats are for teams" body="This workspace is only yours. Switch to a team workspace or project in Mini's sidebar to see the chats shared there." /></div>)}
     {host && door.sharing && <ShareChat key={`${door.sharing} ${door.answer ?? ""}`} host={host} chatId={door.sharing} {...(door.answer === undefined ? {} : { answer: door.answer })} onClose={door.closeSharing} onDone={(chat, updated, missed) => {
       door.closeSharing();
@@ -78,7 +78,7 @@ function useNarrow(ref: { current: HTMLElement | null }): boolean {
   return narrow;
 }
 
-function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c: Controller; host: TeamHost; door: Door; pick: string | undefined; onPick: (id: string | undefined) => void; onOpenChat: (id?: string) => void; onUpdate: (chatId: string) => void; onTold: () => void }) {
+function Page({ c, host, door, pick, again, onPick, onOpenChat, onUpdate, onTold }: { c: Controller; host: TeamHost; door: Door; pick: string | undefined; /** Goes up when a link names a chat, also the one on screen. */ again: number; onPick: (id: string | undefined) => void; onOpenChat: (id?: string) => void; onUpdate: (chatId: string) => void; onTold: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(box);
   const [hosted] = useState(inShell);
@@ -86,14 +86,16 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
   const now = Date.now();
   const { rows, state } = host;
   const desk: AskDesk = useTeamAsks(c, door.scope), { asks } = desk;
-  const shown = useMemo(() => filterChats(rows, query), [rows, query]);
+  const [only, setOnly] = useState<Only>();
+  const kept = only ? rows.filter((r) => chatIs(only, host, r)) : rows, keptAsks = only ? asks.filter((a) => askIs(only, desk, a)) : asks;
+  const shown = filterChats(kept, query);
   // What only the messages hold comes under the names, so a name that fits never moves while they are read.
   const inside = useInside(host, query);
-  const within = useMemo(() => rows.filter((r) => inside.hits.has(r.id) && !shown.includes(r)), [rows, inside.hits, shown]);
+  const within = kept.filter((r) => inside.hits.has(r.id) && !shown.includes(r));
   const q = query.trim().toLowerCase();
   // A search goes by what fits, so nothing stands above it then.
   const above = q ? [] : [...host.top.keys()].flatMap((id) => shown.filter((r) => r.id === id)), below = above.length ? shown.filter((r) => !host.top.has(r.id)) : shown;
-  const questions = q ? asks.filter((a) => `${a.text}\n${a.by.name}`.toLowerCase().includes(q)) : asks;
+  const questions = q ? keptAsks.filter((a) => `${a.text}\n${a.by.name}`.toLowerCase().includes(q)) : keptAsks;
   const ask = asks.find((a) => a.id === pick), asked = pick !== undefined && isAskKey(pick);
   const chat = rows.find((r) => r.id === pick);
   // What was picked, kept so its going away can be said instead of the pane just emptying.
@@ -149,8 +151,8 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
   const row = (r: SharedChat, hit?: Hit) => {
     const asked = r.by.id === host.me?.id ? host.tips(r).waiting.length : 0;
     const is = host.doing(r)?.is, does = is === "working" ? "Working" : is === "waiting" ? r.by.id === host.me?.id ? "Waiting for you" : `Waiting for ${r.by.name}` : undefined;
-    const down = asked ? 0 : r.by.id === host.me?.id ? host.turnedDown(r) : 0, forMe = host.asked.filter((a) => a.chat.id === r.id).length;
-    const mark = forMe ? forMe === 1 ? "Asks you to do a step" : `Asks you to do ${forMe} steps` : asked ? asked === 1 ? "1 suggestion" : `${asked} suggestions` : down ? down === 1 ? "1 step needs someone else" : `${down} steps need someone else` : does ?? host.mark(r) ?? carriedMark(host, r), who = r.by.id === host.me?.id ? "You" : r.by.name;
+    const down = asked ? 0 : r.by.id === host.me?.id ? host.turnedDown(r) : 0, forMe = host.asked.filter((a) => a.chat.id === r.id).length, on = host.onMe(r);
+    const mark = forMe ? forMe === 1 ? "Asks you to do a step" : `Asks you to do ${forMe} steps` : asked ? asked === 1 ? "1 suggestion" : `${asked} suggestions` : down ? down === 1 ? "1 step needs someone else" : `${down} steps need someone else` : does ?? host.mark(r) ?? (on ? on === 1 ? "You are on 1 step" : `You are on ${on} steps` : carriedMark(host, r)), who = r.by.id === host.me?.id ? "You" : r.by.name;
     return <li key={r.id} data-flip-key={r.id}><button type="button" class={`tc-row${r.id === pick ? " picked" : ""}`} aria-current={r.id === pick ? "true" : undefined} onClick={() => choose(r.id)}>
       <Avatar name={r.by.name} size={28} />
       <span class="tc-row-text">
@@ -161,7 +163,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
     </button></li>;
   };
   const nothing = !shown.length && !within.length && !questions.length;
-  const looked = !q ? "" : inside.reading ? "Looking through messages…" : [
+  const looked = !q ? only && nothing ? emptyOnly(only) : "" : inside.reading ? "Looking through messages…" : [
     nothing ? `${asks.length ? "Nothing here" : "No shared chat"} matches “${query.trim()}”.` : "",
     state === "offline" ? "You are offline, so messages weren't searched." : "",
     inside.missed ? `The messages of ${inside.missed === 1 ? "1 chat" : `${inside.missed} chats`} couldn't be searched.` : "",
@@ -186,6 +188,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
                     else if (e.key === "Escape" && query) { e.preventDefault(); setQuery(""); }
                   }}><Field ariaLabel={asks.length ? "Search questions and shared chats" : "Search shared chats"} icon="search" value={query} onInput={setQuery} onEnter={() => first()?.click()} placeholder="Search names, people and messages"
                     trailing={query ? <>{inside.reading && <Spinner size={12} />}<IconButton icon="x" size={12} label="Clear" onClick={() => setQuery("")} /></> : undefined} /></search>}
+                  <OnlyChips host={host} desk={desk} only={only} onOnly={(next, stays) => { setOnly(next); if (!stays) list.current?.focus({ preventScroll: true }); }} />
                   <p class={inside.reading ? "visually-hidden" : "tc-quiet tc-looked"} role="status">{looked}</p>
                   {!q && <CatchUp c={c} host={host} onOpenChat={onOpenChat} />}
                   <ul ref={list} tabIndex={-1} class="tc-rows" aria-label="Shared chats" onKeyDown={step}>
@@ -200,7 +203,7 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
                   </ul>
                 </div>}
                 {(!narrow || detail) && <section ref={pane} tabIndex={-1} class="tc-pane" aria-label={item?.title ?? (asked ? "Question" : "Shared chat")}>
-                  {read ? <Reader key={read.id} c={c} host={host} chat={read} onWriting={setWriting} found={inside.hits.get(read.id)?.at} now={now} back={back} onUpdate={onUpdate} onOpenChat={onOpenChat} onTold={onTold} onPick={(id) => { jump.current = "pane"; onPick(id); }} />
+                  {read ? <Reader key={read.id} c={c} host={host} chat={read} again={again} onWriting={setWriting} found={inside.hits.get(read.id)?.at} now={now} back={back} onUpdate={onUpdate} onOpenChat={onOpenChat} onTold={onTold} onPick={(id) => { jump.current = "pane"; onPick(id); }} />
                     : ask ? <AskPane key={ask.id} c={c} door={door} desk={desk} ask={ask} when={(at) => when(at, now)} back={back} onOpenChat={onOpenChat} onTyped={(text) => { typed.current = { id: ask.id, text }; }} />
                     : gone && asked ? <><EmptyPanel fill={!left} icon="chat" announce title="This question is no longer there" body={was.current?.id === pick ? "It was taken off the list." : "It was taken off the list, or it was asked somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />{left && <Unsent text={left} />}</>
                     : gone ? <EmptyPanel fill icon="chat" announce title="This chat is no longer shared" body={over ? `${was.current?.title} was shared for a while, and that time is over.` : was.current?.id === pick ? `${was.current?.title} was taken off the list.` : "The person who shared it took it off the list, or it was shared somewhere else."} action={back ? { label: "Back to the list", icon: "left", onClick: back } : undefined} />
@@ -216,13 +219,14 @@ const carriedMark = (host: TeamHost, chat: SharedChat) => { const last = host.on
 
 type Opened = { kind: "reading" } | { kind: "ready"; copy: SharedCopy; since: number | undefined } | { kind: "failed"; message: string };
 
-function Reader({ c, host, chat, onWriting, found, now, back, onUpdate, onOpenChat, onTold, onPick }: { c: Controller; host: TeamHost; chat: SharedChat; /** Words for it are being written, or no longer. */ onWriting: (chat: SharedChat | undefined) => void; /** The message a search found. */ found: number | undefined; now: number; back?: (() => void) | undefined; onUpdate: (chatId: string) => void; onOpenChat: (id?: string) => void; onTold: () => void; onPick: (id: string) => void }) {
+function Reader({ c, host, chat, again, onWriting, found, now, back, onUpdate, onOpenChat, onTold, onPick }: { c: Controller; host: TeamHost; chat: SharedChat; again: number; /** Words for it are being written, or no longer. */ onWriting: (chat: SharedChat | undefined) => void; /** The message a search found. */ found: number | undefined; now: number; back?: (() => void) | undefined; onUpdate: (chatId: string) => void; onOpenChat: (id?: string) => void; onTold: () => void; onPick: (id: string) => void }) {
   const [opened, setOpened] = useState<Opened>({ kind: "reading" });
   const [turn, setTurn] = useState(0);
   const [own, setOwn] = useState<OwnState>();
   const [stopping, setStopping] = useState(false);
   const [asking, setAsking] = useState(false);
   const [writing, setWriting] = useState(false);
+  const [pointing, setPointing] = useState(false);
   const [jump, setJump] = useState(0);
   const [error, setError] = useState("");
   const alive = useRef(true);
@@ -238,7 +242,7 @@ function Reader({ c, host, chat, onWriting, found, now, back, onUpdate, onOpenCh
     host.read(chat, stop.signal).then((copy) => { if (!stop.signal.aborted) setOpened({ kind: "ready", copy, since: host.since(chat) }); },
       (e) => { if (!stop.signal.aborted) setOpened({ kind: "failed", message: shareWords(e) }); });
     return () => stop.abort();
-  }, [chat.copy, turn]);
+  }, [chat.copy, turn, again]);
   // Back online, a copy that could not be fetched is tried again by itself.
   useEffect(() => { if (online && opened.kind === "failed") setTurn((n) => n + 1); }, [online]);
   useEffect(() => {
@@ -367,6 +371,7 @@ function Reader({ c, host, chat, onWriting, found, now, back, onUpdate, onOpenCh
       {!mine && <Button size="sm" kind={origin ? undefined : "primary"} icon={origin ? undefined : "plus"} disabled={opened.kind !== "ready"} title="Your agent reads this chat. Nothing is sent until you write." onClick={() => void goOn()}>{origin ? "Continue in a new chat" : "Continue in my own chat"}</Button>}
       {!mine && may && <Button size="sm" haspopup="dialog" disabled={!online} onClick={() => setWriting(true)}>Suggest a message…</Button>}
       {talk.available && <Button size="sm" icon="chat" onClick={() => c.mini.shared?.discuss?.()}>{talk.comments ? `Discuss (${talk.comments.toLocaleString("en-US")})` : "Discuss"}</Button>}
+      {may && <Button size="sm" haspopup="dialog" disabled={!online || stopping} onClick={() => setPointing(true)}>Tell someone…</Button>}
       {mine && here && <Button size="sm" onClick={() => onOpenChat(here.chat)}>Open my chat</Button>}
       {may && mine && here && <Button size="sm" kind={fresh ? "primary" : undefined} haspopup="dialog" disabled={!online || stopping} onClick={() => onUpdate(here.chat)}>Update…</Button>}
       {may && mine && talk.available && <Button size="sm" haspopup="dialog" disabled={!online || stopping} onClick={() => c.mini.shared?.handOver?.()}>Hand over…</Button>}
@@ -400,10 +405,11 @@ function Reader({ c, host, chat, onWriting, found, now, back, onUpdate, onOpenCh
         : <EmptyPanel size="compact" kind="error" title="This chat can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}
     {wrong !== undefined && <WrongDialog host={host} chat={chat} answer={wrong} mine={mine} onClose={() => setWrong(undefined)} onDone={() => { setWrong(undefined); setTo({ at: copy?.turns.findIndex((t) => t.who === "agent" && t.text === wrong) ?? 0 }); }} />}
     {finished && <DoneDialog host={host} chat={chat} part={finished.part} text={finished.text} onClose={() => setFinished(undefined)} />}
+    {pointing && <TellDialog host={host} chat={chat} onClose={() => setPointing(false)} />}
     {writing && <SuggestDialog host={host} chat={chat} onClose={() => setWriting(false)} onDone={() => { setWriting(false); try { c.mini.ui.toast(`${chat.by.name} can see your suggestion`); } catch { /* outside the shell */ } }} />}
     {asking && <Dialog title="Stop sharing this chat?" sub={chat.title} width={440} onClose={() => setAsking(false)}
       footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={() => void stop()}>Stop sharing</Button></>}>
-      <p class="tc-says">{mine ? "Teammates can no longer open it here. Your own chat stays as it is." : `${chat.by.name} shared this. No one can open it here after that. ${chat.by.name} keeps their own chat.`}</p>
+      <p class="tc-says" data-tells>{mine ? "Teammates can no longer open it here. Your own chat stays as it is." : `${chat.by.name} shared this. No one can open it here after that. ${chat.by.name} keeps their own chat.`}</p>
     </Dialog>}
   </>;
 }

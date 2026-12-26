@@ -38,7 +38,7 @@ export function unresolvedSteps(steps: readonly Step[], readOnly: (action: strin
   const last = new Map<string | Step, Step>();
   for (const s of steps) {
     if (s.kind !== "tool" || !s.action || s.blocked || s.simulated || readOnly(s.action)) continue;
-    if (s.virtual && s.virtual !== "delegate" && s.virtual !== "handoff") continue;
+    if (s.virtual && s.virtual !== "delegate" && s.virtual !== "handoff" && !listNotStarted(s, steps)) continue;
     if (OWN_UPKEEP.has(s.action)) continue;
     if (s.status !== "ok" && s.status !== "denied" && s.status !== "error") continue;
     const partial = s.input === undefined || (s.input as { _truncated?: unknown } | null)?._truncated === true;
@@ -46,6 +46,16 @@ export function unresolvedSteps(steps: readonly Step[], readOnly: (action: strin
   }
   const right = putRight(steps);
   return [...last.values()].filter(s => (s.status !== "ok" || (!s.takenBack && (s.unsettled || s.check))) && !right.has(s));
+}
+
+/**
+ * A list of changes of which none was even tried, such as one the person said no to: there is no step of its own for any of
+ * them, so the list stands for all. Not when one of them was made later after all, by itself or on a new list.
+ */
+function listNotStarted(s: Step, steps: readonly Step[]): boolean {
+  if (s.together?.status !== "none" || s.together.changes.some((c) => c.state !== "not-made")) return false;
+  const asked = new Set(s.together.changes.map((c) => c.action));
+  return !steps.slice(steps.indexOf(s) + 1).some((x) => x.status === "ok" && !x.takenBack && !!x.action && asked.has(x.action));
 }
 
 const NAMES = ["id", "path", "title", "name", "what", "text", "to", "url"];
@@ -227,19 +237,25 @@ export function stuckNote(reason: string, title: (action: string) => string | un
   return `Stopped: ${why}${answered ? "" : " Tell me how you want to proceed."}`;
 }
 
-const INTENT = /^(?:ok(?:ay)?[,.]?\s+|sure[,.]?\s+|now\s+|first[,.]?\s+|next[,.]?\s+)*(?:let me|i['’]ll|i will|i am going to|i['’]m going to|i['’]m now going to|i need to|i['’]ll now)\b/i;
+const INTENT = /^(?:ok(?:ay)?[,.]?\s+|sure[,.]?\s+|now\s+|first[,.]?\s+|next[,.]?\s+)*(?:let me|i['’]ll|i will|i am going to|i['’]m going to|i['’]m now going to|i need to|i['’]ll now)\b(?!\s+(?:not|never|no longer|always)\b)/i;
 const TO_THE_PERSON = /^(?:let me know|i['’]ll (?:be|wait|need)|i will (?:be|wait|need))\b/i;
+
+/** What Mini does later by itself, once a step has set it: a word to the person at a time, or when something happens. */
+const LATER = /^(?:ok(?:ay)?[,.]?\s+|and\s+)*(?:i['’]ll|i will|i am going to|i['’]m going to)\s+(?:also\s+|then\s+)?(?:remind|tell|notify|ping|nudge|alert|wake|message)\s+you\b|^(?:i['’]ll|i will)\s+(?:also\s+|then\s+)?let you know\b/i;
+const SETS_LATER = /\.(?:reminder\.(?:set|list)|routine\.(?:create|update|resume|list))\./;
 
 /**
  * True when a reply's last sentence announces something the model is about to do ("Let me do that now.") instead of
  * reporting what happened. Nothing runs after a reply ends, so such a reply is a promise nobody keeps. A question, or
  * a sentence addressed to the person ("Let me know…", "I'll wait…"), is not one.
+ * Nor is "I'll remind you at ten" once a step of this run (`steps`) set or read that reminder: Mini keeps that one.
  */
-export function promisesAction(text: string): boolean {
+export function promisesAction(text: string, steps: readonly Step[] = []): boolean {
   const trimmed = text.trim();
   if (!trimmed || /\?\s*$/.test(trimmed)) return false;
   const sentences = trimmed.split(/(?<=[.!:…])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
   const last = sentences[sentences.length - 1] ?? "";
+  if (LATER.test(last) && steps.some((s) => s.status === "ok" && !s.simulated && !s.blocked && !s.takenBack && SETS_LATER.test(s.action ?? ""))) return false;
   return INTENT.test(last) && !TO_THE_PERSON.test(last);
 }
 
@@ -290,6 +306,6 @@ export function overclaimNote(steps: readonly Step[]): string {
  * (ui/halted.ts) tells the three apart by these exact sentences: a request still open, an approval the host said it had not
  * run, and one it did not say about.
  */
-export const STOP_WAITING = "Stopped while waiting for approval: unless the host withdraws the request, someone may still approve it and the action run.";
-export const STOP_APPROVED_NOT_RUN = "Stopped after it was approved, before it ran: the host had not run it, and Mini did not.";
-export const STOP_APPROVED_UNKNOWN = "Stopped after it was approved: the host did not say whether it ran, so it may have. Check it on the host before running it again.";
+export const STOP_WAITING = "Stopped while waiting for approval: unless the request is withdrawn, someone may still approve it and the action run.";
+export const STOP_APPROVED_NOT_RUN = "Stopped after it was approved, before it ran. Mini did not run it.";
+export const STOP_APPROVED_UNKNOWN = "Stopped after it was approved. Mini could not tell whether it ran, so it may have. Check before running it again.";

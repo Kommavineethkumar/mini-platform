@@ -24,7 +24,7 @@ class Mini {
   readonly calendar = schedule();
   readonly invoke: Invoke = (action, input) => (this.shut && /create|change/.test(action) ? Promise.reject(new Error("Schedule is still opening.")) : (this.calendar.actions[action as keyof Mini["calendar"]["actions"]] as (i: unknown) => Promise<never>)(input));
   constructor(readonly at: Device) {
-    this.trips = new TeamTrips({ cap: this.host.ctx.cap, collab: at.collab, invoke: this.invoke, changed: () => {}, tell: (t, offer) => { this.told.push(t); if (offer) this.offers.push(offer); }, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } });
+    this.trips = new TeamTrips({ cap: ((...a: Parameters<TestHost["ctx"]["cap"]>) => this.host.ctx.cap(...a)) as TestHost["ctx"]["cap"], collab: at.collab, invoke: this.invoke, changed: () => {}, tell: (t, offer) => { this.told.push(t); if (offer) this.offers.push(offer); }, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } });
     going.push(this.trips.start());
   }
   run<K extends keyof Actions & string>(action: K, input: Actions[K]["input"]): Promise<Awaited<Actions[K]["output"]>> { return this.host.run(worker, action, input) as Promise<Awaited<Actions[K]["output"]>>; }
@@ -187,6 +187,32 @@ describe("at the same moment", () => {
     expect(own.trip.shared).toBeUndefined();
     expect(own.ideas.map((e) => [e.text, e.note]).sort()).toEqual([["Fado", undefined], ["Tram 28", "Martim Moniz"]]);
     expect([...team.room(`trip.${lisbon}`)]).toEqual([]);
+  });
+  it("what somebody writes while the owner’s copy is being saved comes along too", async () => {
+    // Ben changes the tram as the trip leaves the list, and once more each time that Asha’s computer saves her copy.
+    const { cap } = asha.host.ctx, hears = ben.at.behind("trips"), notes = ["Platform 2", "Before nine"];
+    const writes = async (note: string): Promise<void> => { expect(await said(ben.here("trips.plan.update.v1", { trip: lisbon, item: tram, note }))).toBe("it went through"); };
+    let ending = false;
+    team.before = async (room, from, ops) => { if (ending || room !== "trips" || from !== asha.at || !ops.some((o) => o.op === "del")) return; ending = true; await writes("Martim Moniz"); };
+    asha.host.ctx.cap = (async (capability: string, op: string, args: Record<string, unknown>) => {
+      const note = ending && op === "compareExchangeMany" ? notes.shift() : undefined;
+      if (note) await writes(note);
+      return cap(capability, op, args);
+    }) as typeof cap;
+    await asha.trips.stop(lisbon);
+    hears();
+    expect(notes).toEqual([]);
+    expect((await asha.full()).ideas.map((e) => [e.text, e.note])).toEqual([["Tram 28", "Before nine"]]);
+    expect([...team.room(`trip.${lisbon}`)]).toEqual([]);
+  });
+  it("what comes after the owner took everything along is not said to be there", async () => {
+    const hears = ben.at.behind();
+    await asha.trips.stop(lisbon);
+    const late = said(ben.here("trips.plan.add.v1", { trip: lisbon, text: "Fado" }));
+    await until("Ben’s idea in the room", () => plan().includes("Fado"));
+    hears();
+    expect(await late).toBe("“Lisbon” is not shared with you any more.");
+    expect((await asha.full()).ideas.map((e) => e.text)).toEqual(["Tram 28"]);
   });
 });
 

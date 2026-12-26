@@ -1,15 +1,16 @@
 // Find a file (Labs): the panel. One field that also reads plain phrases, four filters that show what it understood, and the files that
 // fit. It stands where the file list stands, so a file opens beside the results.
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Chip, ChipGroup, EmptyPanel, Field, Icon, IconButton, LinkButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import { api, explain } from "../api";
+import { focusFell } from "../focus";
 import { followFolder } from "../followFolder";
 import { openBytes } from "../kinds/read";
 import { pathSafety, WORKSPACE } from "../policy";
 import { homeDates, homeWeek } from "@mini/types/region";
 import { midnight, spanWords, type Clock } from "./dates";
-import { addKept, KEPT_KEY, MAX_KEPT, MAX_NAME, nameFor, noFilters, queryOf, readKept, sameSearch, summaryOf, type Asked, type Kept } from "./kept";
+import { addKept, KEPT_KEY, MAX_KEPT, MAX_NAME, nameFor, noFilters, oddKept, queryOf, readKept, sameSearch, summaryOf, type Asked, type Kept } from "./kept";
 import { officeText, textOf } from "./inside";
 import { createLook, lookedWords, type Look } from "./look";
 import { arrange, fitsFilters, isEmpty, KINDS, kindOf, kindWords, missingWords, plural, rootLengthOf, SIZES, SORTS, starters, whenOf, type Kind, type KindPick, type Query, type WhenPick } from "./model";
@@ -128,9 +129,11 @@ export function FinderPanel({ host }: { host: FinderHost }) {
     try {
       for (let turn = 0; turn < 4; turn++) {
         host.here();
-        const was = await mini.kv.get(KEPT_KEY, workspace), all = next(readKept(was));
+        const was = await mini.kv.get(KEPT_KEY, workspace), odd = oddKept(was);
+        if (!odd) { mini.ui.toastError("Your kept searches could not be read. Nothing was changed, and what was kept is still there. An update of Mini, or a backup, may bring them back."); return false; }
+        const all = next(readKept(was));
         if (!all) return false;
-        const value = { v: 1, items: all };
+        const value = { v: 1, items: [...all, ...odd] };
         if (!mini.kv.compareExchange) await mini.kv.set(KEPT_KEY, value, workspace);
         else if (!await mini.kv.compareExchange(KEPT_KEY, was, value, workspace)) continue;
         setKept(all);
@@ -140,6 +143,8 @@ export function FinderPanel({ host }: { host: FinderHost }) {
     mini.ui.toastError("Files could not change your kept searches. Try again.");
     return false;
   };
+  // The removed search took its button with it: the keyboard goes to Undo, which stands in its place.
+  useLayoutEffect(() => { if (gone && focusFell()) box.current?.querySelector<HTMLElement>(".finder-undo button")?.focus({ preventScroll: true }); }, [gone]);
   const isKept = kept.some((k) => sameSearch(k, { ...asked, root }));
 
   // ---- the results
@@ -242,7 +247,7 @@ export function FinderPanel({ host }: { host: FinderHost }) {
   const saved = kept.map((k, i) => <li key={k.id} class="finder-saved">
     <button type="button" class="finder-pick" onClick={() => run(k)}><Icon name="bookmark" size={14} /><span class="finder-what"><bdi class="finder-name">{k.name}</bdi><bdi class="finder-where">{[summaryOf(k, clock).replace(/^\p{L}/u, (c) => c.toUpperCase()), k.root && `in ${placeName(k.root)}`].filter(Boolean).join(", ")}</bdi></span></button>
     <IconButton icon="x" size={13} label={`Remove ${k.name}`} onClick={() => void store((all) => all.filter((x) => x.id !== k.id)).then((ok) => { if (ok) setGone({ one: k, at: i }); })} /></li>);
-  if (gone) saved.splice(gone.at, 0, <li key="gone" class="finder-undo"><span role="status">“{gone.one.name}” is removed</span><LinkButton onClick={() => void store((all) => all.length >= MAX_KEPT ? undefined : [...all.slice(0, gone.at), gone.one, ...all.slice(gone.at)]).then((ok) => { if (ok) { setGone(undefined); field.current?.focus({ preventScroll: true }); } })}>Undo</LinkButton></li>);
+  if (gone) saved.splice(gone.at, 0, <li key="gone" class="finder-undo"><span role="status">“{gone.one.name}” is removed</span><LinkButton label={`Undo removing ${gone.one.name}`} onClick={() => void store((all) => all.length >= MAX_KEPT ? undefined : [...all.slice(0, gone.at), gone.one, ...all.slice(gone.at)]).then((ok) => { if (ok) { setGone(undefined); field.current?.focus({ preventScroll: true }); } })}>Undo</LinkButton></li>);
   const failed = found.failed !== undefined;
   return <section ref={box} class={`finder${host.covered ? " hidden-narrow" : ""}`} aria-label="Find a file" data-mini-region="finder" data-mini-region-label="Find a file"
     onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); host.close(); } }}>

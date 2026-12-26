@@ -23,7 +23,7 @@ import { modelTrouble } from "./trouble";
 import "./ask.css";
 
 export const ASK_LAB = "labsAsk";
-const SENDS = "Sends your question, and the lines of your notes that may answer it, to the model you chose in Settings › Models";
+const SENDS = "Sends your question, and the lines of your notes that may answer it, to the model you chose in Settings › Agent › Models";
 /** The most the list action gives at once; in a larger library, notes with a word of the question are looked up too. */
 const MOST = 500;
 /** How long a step of the search may take before the page gets its turn. */

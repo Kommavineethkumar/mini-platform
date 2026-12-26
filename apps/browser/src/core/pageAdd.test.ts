@@ -73,6 +73,11 @@ describe("beside what else the page offers", () => {
     expect(held(dates(["Next payment 5 January 2027"]), null, [bill])).toEqual([]);
     expect(held(dates(["Next payment 5 January 2027", "Prices go up on 1 March 2027"]), null, [bill])).toEqual(["dates"]);
   });
+  it("the day of a bill is the bill's also when it can be read two ways", () => {
+    const either = { kind: "bill", title: "Quay Pool", bill: { title: "Quay Pool", prices: [], said: "5/1/2027" } } as unknown as Offer;
+    expect(held(dates(["Next payment: 5/1/2027"]), null, [either])).toEqual([]);
+    expect(held(dates(["Next payment: 5/1/2027", "Closed on 9 March 2027"]), null, [either])).toEqual(["dates"]);
+  });
   it("one event is that event; several can also be ticked in one go", () => {
     const day = (...names: string[]) => dates([], { events: names.map((title, i) => ({ title, start: `2027-03-1${i}` })) });
     expect(held(day("Fair"), null, [event("Fair", "2027-03-10")])).toEqual([]);

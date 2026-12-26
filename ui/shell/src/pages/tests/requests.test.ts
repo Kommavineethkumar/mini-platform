@@ -46,7 +46,7 @@ describe("decisions", () => {
   });
   it("words the refusal Don't allow, as the approval card does (LIB-04)", () => {
     for (const k of ["action", "capability", "credential", "install", "update"] as const) expect(decisionsFor(k)[0]?.label).toBe("Don't allow");
-    expect(decisionsFor("action").map((d) => d.label)).toEqual(["Don't allow", "Allow once", "Allow for this task", "Always allow"]);
+    expect(decisionsFor("action").map((d) => d.label)).toEqual(["Don't allow", "Allow once", "Allow for this task", "Allow for a while"]);
   });
   it("builds limits only from what was chosen", () => {
     expect(buildLimits({ for: "default", where: "default" })).toBeUndefined();
@@ -61,9 +61,10 @@ describe("decisions", () => {
   });
   it("labels outcomes", () => {
     expect(decisionLabel("allow_once", "allowed")).toBe("Allowed once");
-    expect(decisionLabel("allow_always", "allowed")).toBe("Always allowed");
+    expect(decisionLabel("allow_always", "allowed")).toBe("Allowed for a while");
+    expect(decisionLabel("allow_always", "allowed", false)).toBe("Always allowed");
     expect(decisionLabel(undefined, "expired")).toBe("Expired");
-    expect(statusPill(req({ status: "denied", decision: "deny" }))).toEqual({ kind: "danger", text: "Denied" });
+    expect(statusPill(req({ status: "denied", decision: "deny" }))).toEqual({ kind: "danger", text: "Not allowed" });
     expect(statusPill(req())).toEqual({ kind: "warn", text: "Waiting" });
   });
 });

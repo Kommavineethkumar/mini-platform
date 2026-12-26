@@ -198,6 +198,13 @@ export function setMode(l: ShellLayout, mode: Mode, keep?: string | null): Chang
   return { layout: packSlots(base, slots, mode), id: null, closed: drop };
 }
 
+/** Take the empty column `index` away: the panes beside it share its room. Unchanged when a view is there or it is the only column. */
+export function closeSlot(l: ShellLayout, index: number): ShellLayout {
+  const slots = columnSlots(l, l.mode);
+  if (l.mode === 1 || slots[index] !== null) return l;
+  return packSlots(l, slots.filter((_, i) => i !== index), (l.mode - 1) as Mode, columns(l).slice(l.mode));
+}
+
 /**
  * Move a view to another slot / column. Whatever is in the target is swapped into the source's place.
  * When `holds` is given and either view cannot be shown where it would go (the mover in the target, the displaced view in

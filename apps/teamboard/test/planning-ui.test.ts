@@ -217,6 +217,13 @@ it("opens the task a teammate's link names, here or on its own project's board, 
   expect(sdk.mini.ui.toastError).toHaveBeenCalledTimes(3);
 });
 
+it("goes on to the project's board for a task that a card on the Dashboard shows from there", async () => {
+  sdk.mini.view.params = { task: "far", project: "prj_2" } as never;
+  try { await mount(); await flush(); } finally { sdk.mini.view.params = {} as never; }
+  expect(sdk.mini.ui.openView).toHaveBeenCalledWith({ view: "main", params: { task: "far", project: "prj_2" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" } });
+  expect(sdk.mini.ui.toastError).not.toHaveBeenCalled();
+});
+
 // ---------------------------------------------------------------- milestones
 
 describe("milestones", () => {
@@ -388,6 +395,8 @@ describe("milestones", () => {
     expect(review()?.textContent).toContain(`switch to ${target}`);
     expect(title.value).toBe(rawTitle);
     expect(customer.value).toBe(rawCustomer);
+    // The keyboard comes to the question, on the answer that loses nothing.
+    expect(document.activeElement).toBe(button("Keep editing", must(review())));
     await click(button("Keep editing", must(review())));
     expect(review()).toBeNull();
     expect(host.querySelector('input[aria-label="New task in To do"]')).toBe(title);
@@ -663,7 +672,7 @@ describe("blockers in the task sheet", () => {
     expect(panel.textContent).toContain("Write docs");
     await click(byLabel("Remove blocker Write docs", panel));
     expect(sent("DELETE", /^tasks\/b1\/dependencies\/a1$/)).toHaveLength(1);
-    expect(panel.textContent).toContain("Nothing is holding this task up.");
+    expect(panel.textContent).toContain("Nothing is holding this task up");
     expect(must(host.querySelector('[data-task="b1"]'), "host.querySelector('[data-task=\"b1\"]')").textContent).not.toContain("Blocked by");
   });
 
@@ -671,13 +680,13 @@ describe("blockers in the task sheet", () => {
     await mount();
     await openTask("a4");
     const panel = must(must(sheet(), "sheet()").querySelector('[aria-label="Blocked by"]'), "must(sheet(), \"sheet()\").querySelector('");
-    expect(panel.textContent).toContain("Nothing is holding this task up.");
+    expect(panel.textContent).toContain("Nothing is holding this task up");
     const find = await blockerSearch(panel);
     await type(find, "polish");
     const picks = [...panel.querySelectorAll(".dep-opt")].map((b) => b.textContent);
     expect(picks).toEqual(["Polish copy"]);
     await type(find, "loose"); // itself is never offered
-    expect(panel.textContent).toContain("No other task matches.");
+    expect(panel.textContent).toContain("No other task matches");
     await type(find, "ship");
     await click(panel.querySelector(".dep-opt"));
     expect(must(sent("POST", /^tasks\/a4\/dependencies$/)[0], "sent(\"POST\", /^tasks\\/a4\\/dependencies$/").body).toEqual({ dependsOnTaskId: "a2" });
@@ -1248,7 +1257,7 @@ describe("the timeline view", () => {
     expect(host.querySelector(".tl-pill")).toBeNull();
     expect(host.querySelector("[data-unscheduled]")).toBeNull();
     expect(host.querySelector(".tl")?.textContent).toContain("No tasks match \u201cno match in these fixture tasks\u201d.");
-    expect(host.querySelector(".tl")?.textContent).not.toContain("No tasks yet.");
+    expect([...host.querySelectorAll(".tl .mini-empty-panel-title")].map((t) => t.textContent)).not.toContain("No tasks yet");
     await click(host.querySelector('.tl-marker[aria-label^="Milestone Release 1.4,"]'));
     expect(document.querySelector<HTMLInputElement>("#ms-title")?.value).toBe("Release 1.4");
     await click(button("Back", must(sheet())));
@@ -1270,7 +1279,7 @@ describe("the timeline view", () => {
     });
     await show(undated);
     expect(host.textContent).toContain("No tasks match these filters.");
-    expect(host.textContent).not.toContain("Nothing is scheduled yet.");
+    expect(host.textContent).not.toContain("Nothing is scheduled yet");
     await show(dated);
     expect(host.textContent).toContain("No tasks match these filters.");
     await click(host.querySelector(".tl-ag-ms"));

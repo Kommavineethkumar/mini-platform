@@ -53,6 +53,9 @@ const besideGrid = (): boolean => { try { return !window.matchMedia("(max-width:
 /** The catalog panel in edit mode (open by default where it fits beside the grid; "Add widget" shows or hides it). */
 export const catalogOpen = signal(besideGrid());
 
+/** Keys closer together than this are words, not commands. */
+const WORDS_MS = 700;
+
 /** True when "E" should enter or leave edit mode: a bare E typed outside any text field. */
 export function isEditKey(e: KeyboardEvent): boolean {
   if (e.key.toLowerCase() !== "e" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || e.isComposing || e.repeat) return false;
@@ -70,8 +73,8 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
   return (
     <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       {!embedded && <h1>Dashboard</h1>}
-      {fixed && <span class="muted org-note" role="note"><Icon name="lock" size={13} /> Your organization sets this dashboard</span>}
-      {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organization opens Mini here</span>}
+      {fixed && <span class="muted org-note" role="note"><Icon name="lock" size={13} /> Your organisation sets this dashboard</span>}
+      {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organisation opens Mini here</span>}
       {editing && !fixed && <span class="muted org-note edit-hint" role="note">Drag to move · E to finish</span>}
       <span class="grow" />
       {calmOn && calmMod && <calmMod.CalmToggle store={store} />}
@@ -195,8 +198,13 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // Escape leaves edit mode when nothing else is open.
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
-    // E enters edit mode, and leaves it again, when nothing else is open.
+    // E enters edit mode, and leaves it again, when nothing else is open. In the middle of words, typed with no field to take them,
+    // an e is a letter.
+    let typed = -Infinity;
     const ed = (e: KeyboardEvent) => {
+      const words = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey, going = e.timeStamp - typed < WORDS_MS;
+      if (words && (going || e.key.toLowerCase() !== "e")) typed = e.timeStamp;
+      if (going) return;
       if (!isEditKey(e) || !store.doc.value || store.fixed.value || modal.value || editSignal.value || catalogDrag.value) return;
       e.preventDefault();
       if (store.editing.value) { store.editing.value = false; void store.flush(); } else store.editing.value = true;
@@ -290,7 +298,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
             : doc.items.length === 0 && !store.editing.value ? (
               <EmptyPanel class="blank-start" icon="grid" level={2}
                 title={store.fixed.value ? "No team widgets are available" : "Your dashboard is empty"}
-                body={store.fixed.value ? "The widgets set by your organization aren't available in this workspace." : "Add widgets from your apps, or build your own."}
+                body={store.fixed.value ? "The widgets set by your organisation aren't available in this workspace." : "Add widgets from your apps, or build your own."}
                 action={store.fixed.value ? undefined : { label: "Add widget", icon: "plus", onClick: () => { store.editing.value = true; catalogOpen.value = true; } }}
                 secondary={store.fixed.value ? undefined : { label: "Use the default dashboard", onClick: () => store.resetToDefault() }} />
             ) : <Grid />}

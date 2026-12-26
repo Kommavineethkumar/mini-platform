@@ -21,7 +21,7 @@ export const WEEK_STEPS: Record<WeekStepId, WeekStep> = {
   arrangement: { title: "Save these panes", sub: "One press in the sidebar brings them back", keywords: ["layout", "save", "arrangement", "panes"], icon: "layers" },
   pin: { title: "Pin the apps you use most", sub: "They lead the sidebar, with Undo", keywords: ["pin", "sidebar", "favourites", "favorites", "apps"], icon: "pin" },
   import: { title: "Move in your bookmarks", sub: "Bring them over from another browser, one box at a time", keywords: ["bookmarks", "import", "moving", "another browser", "chrome", "safari", "firefox", "move in"], icon: "box" },
-  model: { title: "Connect a model", sub: "So the Agent can answer. Opens Settings › Models", keywords: ["model", "api key", "agent", "ai", "provider", "ollama", "anthropic", "openai", "connect"], icon: "key" },
+  model: { title: "Connect a model", sub: "So the Agent can answer. Opens Settings › Agent › Models", keywords: ["model", "api key", "agent", "ai", "provider", "ollama", "anthropic", "openai", "connect"], icon: "key" },
 };
 
 export interface WeekMemory {

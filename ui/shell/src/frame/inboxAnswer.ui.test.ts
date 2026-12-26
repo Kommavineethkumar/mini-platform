@@ -72,7 +72,26 @@ it("shows what was said, and sends a reply that names whoever said it", async ()
   expect(posted("/messages")[0].body).toMatchObject({ body: "@{user:ana} Yes", replyTo: "ms_1" });
   expect(row("n1").classList.contains("unread")).toBe(false);
   expect(row("n1").textContent).toContain("Replied");
+  expect(row("n1").querySelector(".inbox-done")?.classList.contains("came")).toBe(true);
   expect(document.activeElement).toBe(row("n1"));
+  // Only an answer that just went pops: an inbox opened again shows it as it is.
+  act(() => { inboxOpen.value = false; });
+  act(() => { inboxOpen.value = true; });
+  await settle();
+  expect(row("n1").querySelector(".inbox-done")?.classList.contains("came")).toBe(false);
+});
+
+it("long words that are answered take the keyboard while they scroll, and only then", async () => {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(400);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+  const was = portal;
+  portal = (method, path, body) => { if (path.includes("/messages")) throw new Error("offline"); return was(method, path, body); };
+  await show(said("n1", "@{user:u} is 3 PM fine?", 10));
+  const words = () => must(row("n1").querySelector<HTMLElement>(".inbox-said"));
+  expect(words().hasAttribute("tabindex")).toBe(false);
+  act(() => must(button(row("n1"), "Reply")).click());
+  await settle();
+  expect([words().getAttribute("tabindex"), words().getAttribute("aria-label")]).toEqual(["0", "What was said"]);
 });
 
 it("offers a guest of the organisation no answer, whose words the Portal would refuse", async () => {

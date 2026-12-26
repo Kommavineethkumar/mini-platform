@@ -3,24 +3,27 @@
 // - Verifies cross-worktree slot coordination, dead-PID reaping, and memory-bounded concurrency.
 // - Verifies deterministic transitive workspace hashing and invalidation.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { JS_CHECK_STEPS } from "./ci-js-checks.mjs";
+import { WORKSPACE_TEST_DEPS } from "./test-rust.mjs";
+import { discoverNodeToolTests } from "./test-tools.mjs";
 import { discoverJsWorkspacePackages } from "./workspace-hash.mjs";
 import { acquireWorktreeSlot, computeConcurrency } from "./worktree-pool.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-test("Rust integration test binary budget: each crate keeps <= 10 top-level tests/*.rs binaries", () => {
+test("Rust integration test binary budget: each crate keeps <= 8 top-level tests/*.rs binaries", () => {
   const cratesDir = join(REPO_ROOT, "crates");
   const offenders = [];
   for (const crate of readdirSync(cratesDir).sort()) {
     const testsDir = join(cratesDir, crate, "tests");
     if (!existsSync(testsDir)) continue;
     const topLevelRs = readdirSync(testsDir).filter((f) => f.endsWith(".rs"));
-    if (topLevelRs.length > 10) {
+    if (topLevelRs.length > 8) {
       offenders.push(`${crate}: ${topLevelRs.length} standalone test binaries (${topLevelRs.slice(0, 5).join(", ")}...)`);
     }
   }
@@ -29,6 +32,35 @@ test("Rust integration test binary budget: each crate keeps <= 10 top-level test
     [],
     `Put new integration tests in crates/<crate>/tests/integration/ (single-binary harness) unless process isolation is required:\n${offenders.join("\n")}`,
   );
+});
+
+test("WORKSPACE_TEST_DEPS covers every workspace crate dependency and dev-dependency in crates/*/Cargo.toml", () => {
+  const cratesDir = join(REPO_ROOT, "crates");
+  const known = new Set(readdirSync(cratesDir).filter((c) => existsSync(join(cratesDir, c, "Cargo.toml"))));
+  const missing = [];
+  for (const crate of [...known].sort()) {
+    const text = readFileSync(join(cratesDir, crate, "Cargo.toml"), "utf8");
+    const declared = new Set(WORKSPACE_TEST_DEPS[crate] ?? []);
+    for (const m of text.matchAll(/^\s*(mini(?:-[a-z]+)?)\s*=/gm)) {
+      const dep = m[1];
+      if (dep !== crate && known.has(dep) && !declared.has(dep)) {
+        missing.push(`${crate} -> ${dep}`);
+      }
+    }
+  }
+  assert.deepEqual(missing, [], `Missing workspace crate test edges in WORKSPACE_TEST_DEPS:\n${missing.join("\n")}`);
+});
+
+test("parallel tool runner and CI check runner include all required checks", () => {
+  const nodeTests = discoverNodeToolTests(REPO_ROOT);
+  assert.ok(nodeTests.length >= 50, `expected >=50 tool test files, got ${nodeTests.length}`);
+  assert.ok(nodeTests.includes("tools/test-graph.test.mjs"));
+  assert.ok(nodeTests.includes("tools/test-js.test.mjs"));
+  assert.ok(nodeTests.includes("tools/test-perf-guards.test.mjs"));
+  const stepNames = new Set(JS_CHECK_STEPS.map((s) => s.name));
+  for (const required of ["typecheck", "test:tools", "lint:biome", "look-adoption", "lint:style", "check:case", "check:chromium"]) {
+    assert.ok(stepNames.has(required), `ci-js-checks missing ${required}`);
+  }
 });
 
 test("worktree-pool acquires, counts, reaps dead slots, and releases cleanly", () => {

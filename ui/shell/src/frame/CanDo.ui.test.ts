@@ -53,6 +53,14 @@ describe("What your team can do", () => {
     const rows = paletteCommands().map((c) => ({ id: c.name, kind: "view" as const, title: c.title, sub: c.sub, keywords: c.keywords }));
     for (const q of ["what can my team do", "what can we do", "what can the team do", "team help", "collaborate"]) expect([q, rankItems(rows, q)[0]?.id]).toEqual([q, "canDo"]);
   });
+  it.each([
+    ["who is online", "openPeopleHere"], ["who's online", "openPeopleHere"], ["out of office", "goAway"], ["i'm on leave", "goAway"], ["org chart", "meetTeam"], ["team directory", "meetTeam"],
+    ["what did i miss", "openWhatChanged"], ["recent changes", "openWhatChanged"], ["decisions log", "openDiscussions"], ["important links", "openTeamShelf"], ["resources", "openTeamShelf"],
+    ["cover for me", "goAway"], ["i need help", "whoToAsk"], ["when a task is done", "teamRules"], ["introduce myself", "introduceMe"],
+  ])("finds what a team does by the words people would type: %s", (q, name) => {
+    const rows = paletteCommands().filter((c) => c.available()).map((c) => ({ id: `command:${c.name}`, kind: "view" as const, title: c.title, sub: c.sub, keywords: c.keywords }));
+    expect(rankItems(rows, q)[0]?.id).toBe(`command:${name}`);
+  });
   it("lists ten everyday jobs in three groups, and the command bar opens it", () => {
     expect(offered()).toBe(true);
     paletteOpen.value = true;

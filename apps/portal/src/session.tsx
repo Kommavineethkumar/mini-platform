@@ -5,6 +5,7 @@ import * as api from "./portal";
 import { hostStatus, isSessionEnded, mini, toPortalError, type PortalError } from "./host";
 import { seesAdminGroup, isAdminRole, canOpenSection, type SectionId } from "./perms";
 import { forgetAccount, forgetOthers, keepMe, keptMe } from "./keptHere";
+import { keepOnlyOf } from "./keptReads";
 import { UnderOfflineLine, notReached, useOffline } from "./reach";
 import { LIVE_SCOPES, createCoalescer, publishLive, scopesOf, subscribeLive, touches, type HostPortalEvent, type LiveScope } from "./live";
 import type { Me, MeOrg, Member, Org } from "./types";
@@ -112,7 +113,7 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     api.setAccount(account);
     setBoot({ state: "loading" });
     setMe(null);
-    api.me().then((m) => { if (live) { setMe(m); keepMe(account, m); } }, async (e) => {
+    api.me().then((m) => { if (live) { setMe(m); keepMe(account, m); keepOnlyOf(account, m); } }, async (e) => {
       // Without a connection it opens as the person it opened as last; every page still asks the portal for what it shows.
       const kept = notReached(e) ? await keptMe(account) : null;
       if (isSessionEnded(e)) void forgetAccount(account);

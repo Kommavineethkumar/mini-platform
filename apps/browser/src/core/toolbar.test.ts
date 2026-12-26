@@ -190,7 +190,8 @@ describe("toolbarItems", () => {
   it("downloads: a dot while one runs, a different dot for unseen ones, none otherwise", () => {
     expect(byId({ ...base, downloadsBusy: 3 }).downloads?.title).toBe("Downloads, 3 in progress");
     expect(byId({ ...base, downloadsBusy: 1 }).downloads?.dot).toBe("busy");
-    expect(byId({ ...base, downloadsUnseen: 2 }).downloads?.dot).toBe("new");
+    expect(byId({ ...base, downloadsUnseen: 2 }).downloads).toMatchObject({ dot: "new", title: "Downloads, something new" }); // the dot, in words
+    expect(byId(base).downloads?.title).toBe("Downloads");
     expect("dot" in must(byId(base).downloads)).toBe(false);
   });
 });

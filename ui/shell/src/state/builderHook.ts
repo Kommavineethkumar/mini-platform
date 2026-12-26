@@ -71,6 +71,11 @@ export function launchBuilder(): boolean {
   return openView({ appId: BUILDER_APP, params: { source: "palette" } }) !== null;
 }
 
+/** Nothing in the Library does what was searched for: the Builder, with those words in its box to add to. Nothing is made or sent. */
+export function makeInBuilder(words: string): boolean {
+  return builderInstalled() && openView({ appId: BUILDER_APP, params: { prefill: words.trim(), source: "suggestion" } }) !== null;
+}
+
 /**
  * The workspace each app was made in, by the app's id. Builder keeps an app in one workspace, and Mini has it in all of them, so the
  * way back to it may lead to another one. Noted when Builder sends the app here; kept on this device.
@@ -109,6 +114,11 @@ export function nameAppInBuilder(appId: string): boolean {
 /** Opens the app where it is made, to go on building it (docs/design/builder-updates.md). People keep the version they have meanwhile. */
 export function changeAppInBuilder(appId: string): boolean {
   return openMade(appId, { changeApp: appId });
+}
+/** Opens the app where it is made and has it put right: what the vibe check finds, Builder changes, and checks again. */
+export function fixVibeInBuilder(appId: string): boolean {
+  // Mini opens a view again with what it was opened with: `once` keeps the fix from being made a second time then.
+  return openMade(appId, { fixVibe: appId, once: crypto.randomUUID().replaceAll("-", "").slice(0, 16) });
 }
 /** Opens the Builder on one of its apps, in the workspace the app was made in. */
 function openMade(appId: string, params: Record<string, string>): boolean {

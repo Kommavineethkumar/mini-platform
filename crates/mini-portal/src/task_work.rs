@@ -129,7 +129,7 @@ pub(super) fn depth(tx: &mut Tx<'_>, mut t: TaskRow) -> MiniResult<usize> {
 
 /// The parent of a new subtask: in the org and readable, not too deep, and for a lead bot one it was given itself.
 pub fn subtask_parent(tx: &mut Tx<'_>, user: &User, org_id: &str, id: &str, lead: Option<&Address>) -> MiniResult<TaskRow> {
-    let parent = find_task(tx, id).ok().filter(|p| p.org_id == org_id).ok_or_else(|| MiniError::invalid("The parent task is not in this organization."))?;
+    let parent = find_task(tx, id).ok().filter(|p| p.org_id == org_id).ok_or_else(|| MiniError::invalid("The parent task is not in this organisation."))?;
     require(tx, user, Perm::ReadTasks, &Scope::of_task(&parent))?;
     if lead.is_some_and(|l| parent.assignee.as_ref() != Some(l)) {
         return Err(MiniError::forbidden("A lead bot splits only a task it was given."));

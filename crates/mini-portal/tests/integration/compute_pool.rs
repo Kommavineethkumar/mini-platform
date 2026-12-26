@@ -576,3 +576,17 @@ fn rendered_shared_compute_recovers_after_missing_a_runner_transition() {
     assert_eq!(f.p.get(&format!("/orgs/{}/compute/jobs/{a}", f.team_b), &f.bob).0, 404);
     println!("P156: withheld jobs reply stayed historical; the real runner next served the other team's exact job");
 }
+
+#[test]
+fn a_teams_jobs_are_for_its_members_and_a_guest_gets_an_empty_list() {
+    let f = fx();
+    let pool = f.pool(6, 60_000, (1, 3), (1, 3));
+    let id = f.p.ok(f.submit(&f.alice, &f.team_a, &pool, 5))["job"]["id"].as_str().unwrap().to_string();
+    let (mia, _) = f.p.join(&f.alice, &f.team_a, "mia@a.test", "member", &[]);
+    let (gus, _) = f.p.join(&f.alice, &f.team_a, "gus@a.test", "guest", &[]);
+    let list = |who: &str| f.p.ok(f.p.get(&format!("/orgs/{}/compute/jobs", f.team_a), who))["jobs"].clone();
+    assert_eq!(list(&mia)[0]["id"], id.as_str());
+    assert_eq!(f.job(&mia, &f.team_a, &id)["state"], "queued");
+    assert_eq!(list(&gus), json!([]));
+    assert_eq!(f.p.get(&format!("/orgs/{}/compute/jobs/{id}", f.team_a), &gus).0, 403);
+}

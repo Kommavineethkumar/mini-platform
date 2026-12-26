@@ -1,5 +1,6 @@
 // Pure logic of the Team board: types, ids, filters, ordering, due dates and the worker's views of a task.
 // No DOM and no host calls in here, so the UI, the worker and the tests share it.
+import { homeDates } from "@mini/types/region";
 import { addressParts, parseAddress, userAddress, type Address, type TaskAssignee } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
 
@@ -436,8 +437,8 @@ export function dueInfo(due: string | null | undefined, today: string): { label:
   if (diff === 1) return { label: "Due tomorrow", tone: "soon" };
   const [y, m, d] = due.split("-").map(Number);
   const date = new Date(Date.UTC(y, m - 1, d));
-  if (diff < 7) return { label: `Due ${date.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}`, tone: "soon" };
-  return { label: `Due ${date.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(diff > 300 ? { year: "numeric" } : {}), timeZone: "UTC" })}`, tone: "later" };
+  if (diff < 7) return { label: `Due ${date.toLocaleDateString(homeDates(), { weekday: "short", timeZone: "UTC" })}`, tone: "soon" };
+  return { label: `Due ${date.toLocaleDateString(homeDates(), { month: "short", day: "numeric", ...(diff > 300 ? { year: "numeric" } : {}), timeZone: "UTC" })}`, tone: "later" };
 }
 
 // ---------------------------------------------------------------- what agents see
@@ -701,8 +702,20 @@ export function fieldChoices(def: FieldDef, tasks: Task[], people: Person[]): Ch
 export const GROUPABLE: FieldType[] = ["select", "person", "agent"];
 export const FILTERABLE: FieldType[] = ["select", "multiselect", "person", "agent", "checkbox"];
 
+/** Labels are no field of a board, but people look for them the same way: "Filter by" offers them as if they were. No field has this id. */
+export const LABEL_FILTER = "mini:label";
+const labelId = (l: string): string => l.trim().toLowerCase();
+/** The labels on these tasks as something to filter by, each once however it is written. Null while there are none. */
+export function labelFilterDef(tasks: readonly Pick<Task, "labels">[]): FieldDef | null {
+  const seen = new Map<string, string>();
+  for (const t of tasks) for (const l of t.labels) if (labelId(l) && !seen.has(labelId(l))) seen.set(labelId(l), l.trim());
+  if (!seen.size) return null;
+  return { id: LABEL_FILTER, name: "Label", type: "multiselect", options: [...seen].map(([id, label]) => ({ id, label, color: "gray" })).sort((a, b) => a.label.localeCompare(b.label)) };
+}
+
 export function applyFieldFilter(tasks: Task[], def: FieldDef | undefined, want: string, people: Person[]): Task[] {
   if (!def || !want) return tasks;
+  if (def.id === LABEL_FILTER) return tasks.filter((t) => matchesField(def, { [LABEL_FILTER]: t.labels.map(labelId).filter(Boolean) }, want, people));
   return tasks.filter((t) => matchesField(def, t.fields, want, people));
 }
 

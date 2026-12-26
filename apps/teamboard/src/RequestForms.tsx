@@ -145,7 +145,7 @@ function FormList({ p, place, onCame, onOthers, onFill, onEdit }: { p: RequestFo
             <li key={task.id}><ListRow icon={done ? "check" : "kanban"} title={task.title} sub={`${form} · ${ago(at)}`} trail={<Badge kind={done ? "ok" : "neutral"}>{p.columns.find((c) => c.id === task.column)?.name ?? "On the board"}</Badge>} onClick={() => p.onOpen(task.id)} /></li>
           ))}</ul>
         </section>}
-        <ul class="rf-list rf-others">{p.came.waiting.length + p.came.taken.length > 0 && <li><ListRow icon="clock" title="What came in" sub={waitingWords(p.came.waiting, Date.now())} trail={<Icon name="right" size={14} />} onClick={onCame} /></li>}<li><ListRow icon="users" title="Ask another team" sub="Forms of the other boards you can add tasks to, and what you asked them for" trail={<Icon name="right" size={14} />} onClick={onOthers} /></li></ul>
+        <ul class="rf-list rf-others">{p.came.waiting.length + p.came.taken.length > 0 && <li><ListRow wrap icon="clock" title="What came in" sub={waitingWords(p.came.waiting, Date.now())} trail={<Icon name="right" size={14} />} onClick={onCame} /></li>}<li><ListRow wrap icon="users" title="Ask another team" sub="Forms of the other boards you can add tasks to, and what you asked them for" trail={<Icon name="right" size={14} />} onClick={onOthers} /></li></ul>
       </div>
       {menu && picked && (
         <Popover x={menu.x} y={menu.y} width={220} label={`${picked.name}: more`} onClose={() => setMenu(null)}>
@@ -230,7 +230,7 @@ function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestForms
         {!p.canWrite && <NoSending place={p.place} />}
         {p.canWrite && closed && <Banner tone="warn" icon="pause">{now ? "This form takes no requests for now." : "Somebody removed this form while it was open. What you wrote is still here to copy."}</Banner>}
         {may && open.at !== first.current && <Banner role="note">This form was changed while it was open. Check your answers before you send them.</Banner>}
-        <p class="rf-seen"><Icon name="users" size={14} /><span>{goes && `${goes}. `}{seenBy(p.place)}{mini.collab && !elsewhere && <> <button type="button" class="rf-link" onClick={() => mini.collab?.who?.({ item: form.name })}>See who that is</button></>}</span></p>
+        <p class="rf-seen" data-tells><Icon name="users" size={14} /><span>{goes && `${goes}. `}{seenBy(p.place)}{mini.collab && !elsewhere && <> <button type="button" class="rf-link" onClick={() => mini.collab?.who?.({ item: form.name })}>See who that is</button></>}</span></p>
         {form.asks.map((a) => <div key={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}><AskControl ask={a} value={answers[a.id] ?? ""} error={tried ? wrong[a.id] : undefined} today={p.today} disabled={busy || !p.canWrite} onInput={(v) => setAnswers((x) => ({ ...x, [a.id]: v }))} /></div>)}
         {p.canWrite && p.required.map((d) => { const id = `rf-${d.id}`, bad = tried && missing.includes(d); return (
           <div class="quick-f" key={d.id} data-wrong={bad ? "" : undefined}>
@@ -271,6 +271,7 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
   const box = useRef<HTMLDivElement>(null), fresh = useRef<string | null>(null);
   const wrong = draftProblems(d, p.store.list, was?.id), set = (patch: Partial<FormDraft>) => setD((x) => ({ ...x, ...patch }));
   const edit = (id: string, patch: Partial<AskDraft>) => setD((x) => ({ ...x, asks: x.asks.map((a) => (a.id === id ? { ...a, ...patch } : a)) }));
+  const [placed, setPlaced] = useState("");
   const move = (id: string, by: -1 | 1) => setD((x) => { const i = x.asks.findIndex((a) => a.id === id), to = i + by, asks = [...x.asks], [a] = asks.splice(i, 1); if (i < 1 || to < 1 || to > asks.length || !a) return x; asks.splice(to, 0, a); return { ...x, asks }; });
   const add = () => { const a = addedAsk(); fresh.current = a.id; set({ asks: [...d.asks, a] }); };
   const drop = (id: string) => { const i = d.asks.findIndex((a) => a.id === id); fresh.current = d.asks[i + 1]?.id ?? d.asks[i - 1]?.id ?? null; set({ asks: d.asks.filter((a) => a.id !== id) }); };
@@ -305,10 +306,12 @@ function EditForm({ p, place, form, onBack }: { p: RequestFormsProps; place: For
         <Field label="Name" value={d.name} placeholder="Design request" error={tried ? wrong.name : undefined} onInput={(v) => set({ name: v.slice(0, NAME_MAX) })} />
         <TextArea label="What it is for (optional)" value={d.about} rows={2} maxLength={ABOUT_MAX} placeholder="For anything that needs a designer. We look at new requests every morning." onInput={(v) => set({ about: v })} />
         <h3 class="cap">Questions</h3>
+        {/* The keyboard stays on the button that moved it, and where the question went was not said. */}
+        <span class="sr-only" role="status">{placed}</span>
         <ol class="rf-asks">{d.asks.map((a, i) => (
           <li key={a.id} class="rf-ask" data-ask={a.id} data-wrong={tried && wrong[a.id] ? "" : undefined}>
             <EditAsk ask={a} at={i} count={d.asks.length} error={tried ? wrong[a.id] : undefined} due={d.asks.some((x) => x.kind === "due" && x.id !== a.id)}
-              onEdit={(patch) => edit(a.id, patch)} onMove={(by) => move(a.id, by)} onDrop={() => drop(a.id)} />
+              onEdit={(patch) => edit(a.id, patch)} onMove={(by) => { move(a.id, by); setPlaced(`${a.label.trim() ? `“${a.label.trim()}”` : "The question"} is ${i + 1 + by} of ${d.asks.length} now.`); }} onDrop={() => drop(a.id)} />
           </li>
         ))}</ol>
         {d.asks.length < MAX_ASKS ? <div><Button size="sm" icon="plus" onClick={add}>Add a question</Button></div> : <p class="muted rf-note">A form has up to {MAX_ASKS} questions.</p>}
@@ -334,7 +337,7 @@ function EditAsk({ ask, at, count, error, due, onEdit, onMove, onDrop }: {
   if (at === 0) return <Field label="Question 1" value={ask.label} hint="A short answer that everybody gives. It becomes the task’s title." error={error} onInput={(v) => onEdit({ label: v.slice(0, LABEL_MAX) })} />;
   const row: ComponentChildren = <>
     <Select ariaLabel={`Kind of answer for question ${n}`} value={ask.kind} options={ASK_KINDS.filter((k) => k.value !== "due" || !due || ask.kind === "due")} onChange={(v: AskKind) => onEdit({ kind: v })} />
-    {ask.kind !== "yes" && <Checkbox size="sm" checked={ask.need} label="Needs an answer" onChange={(need) => onEdit({ need })} />}
+    {ask.kind !== "yes" && <Checkbox size="sm" checked={ask.need} label={<>Needs an answer<span class="sr-only">, question {n}</span></>} onChange={(need) => onEdit({ need })} />}
     <span class="grow" />
     <IconButton icon="up" size={14} label={`Move question ${n} up`} disabled={at === 1} onClick={() => onMove(-1)} />
     <IconButton icon="down" size={14} label={`Move question ${n} down`} disabled={at === count - 1} onClick={() => onMove(1)} />
@@ -344,6 +347,6 @@ function EditAsk({ ask, at, count, error, due, onEdit, onMove, onDrop }: {
     <Field label={`Question ${n}`} value={ask.label} placeholder={choices ? "How soon is it needed?" : ask.kind === "due" ? "When do you need it?" : "What is it for?"} error={error && (label || !choices) ? error : undefined} onInput={(v) => onEdit({ label: v.slice(0, LABEL_MAX) })} />
     <div class="rf-ask-row">{row}</div>
     {choices && <TextArea label="Choices, one on each line" value={ask.choices} rows={3} maxLength={MAX_CHOICES * (CHOICE_MAX + 1)} hint={`Up to ${MAX_CHOICES}.`} error={error && !label ? error : undefined} onInput={(v) => onEdit({ choices: v })} />}
-    {choices && <Checkbox size="sm" checked={ask.tag} label="Show the answer on the card, as a label" onChange={(tag) => onEdit({ tag })} />}
+    {choices && <Checkbox size="sm" checked={ask.tag} label={<>Show the answer on the card, as a label<span class="sr-only">, question {n}</span></>} onChange={(tag) => onEdit({ tag })} />}
   </>;
 }

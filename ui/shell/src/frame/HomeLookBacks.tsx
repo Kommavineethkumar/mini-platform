@@ -3,6 +3,7 @@
 import { Button, Icon } from "@mini/kit";
 import { closesWords } from "../state/itemQuestionLogic";
 import { openLooks, sawLooks, shownLooks, waitsForWords } from "../state/lookBackStore";
+import { useHomeRows } from "./homeMoves";
 import { HomeSection } from "./HomeSection";
 import { cameWords, starterWords, wroteWords } from "./lookBackWords";
 import { keepHomeFocus } from "./NextThingCard";
@@ -13,6 +14,7 @@ const SHOWN = 3;
 /** `quiet`: words are held back, because Mini is locked or the person is presenting. */
 export function HomeLookBacks({ quiet }: { quiet: boolean }) {
   const it = shownLooks.value;
+  useHomeRows("looks", quiet ? null : it?.told.map((l) => l.look.key) ?? []);
   if (!it || quiet) return null;
   const { scope, open, told } = it, me = scope.self?.id;
   return (
@@ -33,7 +35,7 @@ export function HomeLookBacks({ quiet }: { quiet: boolean }) {
           );
         })}
         {told.slice(0, SHOWN).map((l) => (
-          <li key={l.look.key} class="look-told">
+          <li key={l.look.key} data-flip-key={l.look.key} class="look-told">
             <button type="button" class="home-row" onClick={() => openLooks(scope, { at: l.look.id })}>
               <span class="home-row-icon"><Icon name="check" size={18} /></span>
               <span class="home-row-text">

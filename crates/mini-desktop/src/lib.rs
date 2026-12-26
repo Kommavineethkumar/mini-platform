@@ -45,11 +45,12 @@ pub mod satellite; // Fledge: one Mini app in a process of its own (docs/design/
 pub mod screen_picture; // a picture of the screen for the menu bar window's box, only on a press
 pub mod scripts;
 pub mod shortcuts;
+pub mod start_message; // what the person reads when Mini does not start
 pub mod sysapp_icons;
 pub mod sysapps;
 pub mod titlebar;
 pub mod window_state;
-pub mod winlook; // Windows: what its windows, icons, menus and start-up messages look like, decided without Win32
+pub mod winlook; // Windows: what its windows, icons and menus look like, decided without Win32
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod cef_surface;
@@ -91,6 +92,9 @@ mod gtk_appearance;
 mod gtk_compositing;
 #[cfg(target_os = "linux")]
 mod gtk_window;
+#[cfg(target_os = "linux")]
+#[doc(hidden)] // for tests/closed_pages_x11.rs
+pub use gtk_window::free_when_closed;
 #[cfg(windows)]
 mod auto_win;
 #[cfg(windows)]

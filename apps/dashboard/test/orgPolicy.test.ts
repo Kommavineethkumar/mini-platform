@@ -88,7 +88,7 @@ const orgHost = (values: Record<string, unknown>, dash: Record<string, unknown> 
 const make = (h: HostApi, kv: Kv, settings?: Record<string, unknown>) => new Store({ host: h, kv, saveDelayMs: 0, settings, clock: { now: () => 1, setTimer: () => ({}) as unknown, clearTimer: () => {} } as never });
 const ids = (s: Store) => s.doc.value!.items.map((i) => (i.ref.t === "builtin" ? i.ref.id : i.ref.t === "app" ? i.ref.widget : i.ref.t === "action" ? i.ref.action : i.ref.id));
 
-describe("Store with an organization", () => {
+describe("Store with an organisation", () => {
   it("outside an org nothing changes: the default dashboard, saved as before, Approve and Deny on", async () => {
     const kv = memoryKv();
     const s = make(host(), kv);
@@ -126,7 +126,7 @@ describe("Store with an organization", () => {
     again.dispose();
   });
 
-  it("keeps a member's own change on screen when the organization is read again", async () => {
+  it("keeps a member's own change on screen when the organisation is read again", async () => {
     const kv = memoryKv();
     const s = make(orgHost({ layout: { items: ["builtin:needs-you", "builtin:clock"] }, layoutMode: "suggested" }), kv);
     await s.load();
@@ -168,7 +168,7 @@ describe("Store with an organization", () => {
     s.replaceDoc({ ...s.doc.value!, items: [] });
     s.resetToDefault();
     expect(JSON.stringify(s.doc.value)).toBe(before);
-    expect(s.toastText.value).toContain("organization");
+    expect(s.toastText.value).toContain("organisation");
     await s.flush();
     expect((kv.data.get(DOC_KEY) as Doc).items[0].ref).toEqual({ t: "builtin", id: "links" });
     // a widget the Agent queued waits; it is not lost

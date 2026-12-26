@@ -3,8 +3,8 @@
 // a change is said watch/core/changes.ts. docs/design/watch-history.md.
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, PageHead, Select, useDelayed } from "@mini/kit";
-import { beyondPrice, changesOf, changesSay, type Change, type Piece } from "../watch/core/changes";
+import { Button, Empty, Icon, IconButton, PageHead, Select, useDelayed } from "@mini/kit";
+import { beyondPrice, changesOf, changesSay, changeText, type Change, type Piece } from "../watch/core/changes";
 import { VERSIONS_KEPT, type Version } from "../watch/core/history";
 import { dayWords, sentence, wants } from "../watch/core/list";
 import { hostName } from "../watch/core/page";
@@ -13,6 +13,9 @@ import { isShopRule } from "../watch/core/shop";
 import type { PricePoint } from "../watch/core/types";
 import type { ShownWatch } from "../watch/worker";
 import { deleteWatchHistory, HISTORY_LABEL, versionsOf, watchedPrices, WATCHED_LABEL } from "../watchPages";
+import { copyText } from "../clipboard";
+import { quietToast } from "../live";
+import { mini } from "../mini";
 import { focusFell } from "./focusFell";
 import { PriceTrail } from "./WatchPrice";
 import "./WatchHistory.css";
@@ -38,6 +41,7 @@ export function WatchHistory({ watch, onBack }: { watch: ShownWatch; onBack(): v
 
   // The list of watches comes anew with every check; what counts as a change in this one does not.
   const like = useMemo((): Like => ({ rule: watch.rule, ...(watch.part ? { part: watch.part } : {}), ...(watch.table ? { table: watch.table } : {}) }), [JSON.stringify([watch.rule, watch.part, watch.table])]);
+  const page = { title: watch.title || hostName(watch.url), url: watch.url };
   const list = versions ?? [], newest = list[list.length - 1], oldest = list[0];
   // Newest first, each with the one it is compared with.
   const steps = useMemo(() => list.map((v, i) => ({ v, was: list[i - 1] })).reverse(), [versions]);
@@ -64,7 +68,7 @@ export function WatchHistory({ watch, onBack }: { watch: ShownWatch; onBack(): v
           <section key={d.day} aria-label={d.day}>
             <h2>{d.day}</h2>
             <ol>
-              {d.steps.map((s, i) => <Step key={s.v.at} watch={like} v={s.v} was={s.was} open={s.v === newest && i === 0 && !!s.was && !s.v.base} />)}
+              {d.steps.map((s, i) => <Step key={s.v.at} page={page} watch={like} v={s.v} was={s.was} open={s.v === newest && i === 0 && !!s.was && !s.v.base} />)}
             </ol>
           </section>
         ))}
@@ -79,7 +83,7 @@ export function WatchHistory({ watch, onBack }: { watch: ShownWatch; onBack(): v
 }
 
 /** One change on the timeline. One thing that changed is there to read, what it was struck through. More than one say the first, and pressed, each of them. */
-function Step({ watch, v, was, open: first }: { watch: Like; v: Version; was?: Version | undefined; open: boolean }) {
+function Step({ page, watch, v, was, open: first }: { page: { title: string; url: string }; watch: Like; v: Version; was?: Version | undefined; open: boolean }) {
   const [open, setOpen] = useState(first), base = v.base || !was;
   const changes = useMemo(() => (base || !was ? null : changesOf(watch, was, v)), [v, was, base, watch]);
   const meta = [timeWords(v.at), v.told && !goesOn(watch.rule) && "Mini told you", v.skipped && `${v.skipped + 1} changes in one`].filter(Boolean).join(" · ");
@@ -87,11 +91,13 @@ function Step({ watch, v, was, open: first }: { watch: Like; v: Version; was?: V
   if (!changes) return <li class="wh-step" data-base=""><div class="wh-line">{line(was ? "Mini reads this page in another way from here" : "How the page was at first")}</div></li>;
   const list = beyondPrice(changes, v.price), only = list.length === 1 && !changes.price ? list[0] : undefined, whole = only && (only.kind === "became" ? only.was + only.now : only.text).length <= LINE_WHOLE;
   const say = whole && only.kind === "became" ? <><span class="sr-only">{changesSay(changes, v.price)}</span><span aria-hidden="true" dir="auto"><Pieces of={only.pieces} /></span></> : whole && only.kind !== "became" ? `${KIND[only.kind]}: “${only.text}”` : changesSay(changes, v.price);
+  const copy = async () => { if (await copyText(changeText(page, changes, v))) quietToast("Change copied."); else mini.ui.toastError("Couldn’t copy that. Try again."); };
   return (
     <li class="wh-step" data-told={v.told ? "" : undefined}>
       {!list.length || whole ? <div class="wh-line">{line(say)}</div> : (
         <button type="button" class="wh-line" aria-expanded={open} onClick={() => setOpen(!open)}>{line(say)}<span class="wh-chev"><Icon name="down" size={12} /></span></button>
       )}
+      <span class="wh-copy"><IconButton icon="copy" size={13} label={`Copy this change, ${sentence(dayWords(v.at, Date.now(), true))}`} title="Copy this change" onClick={() => void copy()} /></span>
       {open && list.length > 0 && !whole && <div class="wh-more"><ChangeList list={list} /></div>}
     </li>
   );

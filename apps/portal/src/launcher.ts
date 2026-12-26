@@ -67,7 +67,7 @@ export type LauncherNothing = "personal" | "none" | "signedOut" | "notYou";
 const NOTHING: Record<LauncherNothing, { title: string; text: string }> = {
   personal: { title: "This is a personal workspace", text: "It is not part of an organisation. Switch to a team workspace to search there." },
   none: { title: "No organisation here", text: "Your account is not in this workspace's organisation. Ask an admin for an invitation." },
-  signedOut: { title: "You are signed out", text: "Sign in to your organisation again in Settings, under Accounts." },
+  signedOut: { title: "You are signed out", text: "Sign in to your organisation again in Settings › Accounts." },
   notYou: { title: "Nothing to show", text: "Only you can search your organisation, from Mini's own search." },
 };
 export const nothingScreen = (why: LauncherNothing): LauncherAnswer => screen([], NOTHING[why]);

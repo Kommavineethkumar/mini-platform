@@ -308,7 +308,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
     return {
       kind: "grant", tone: "blocked", title: "The Browser can’t show web pages yet",
       happened: "Mini hasn’t allowed the Browser to show web pages.",
-      todo: "Open Settings, then Apps, then Browser, and allow “Show web pages”. Then try again.",
+      todo: "Open Library › Installed › Browser and allow “Show web pages”. Then try again.",
       action: retry,
     };
   }
@@ -317,7 +317,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
     return {
       kind: "engine", tone: "error", title: `${input.engineName ?? "This engine"} could not open this page`,
       happened: plain(said) ? sentence(said) : `${engine} could not open this page.`,
-      todo: "Open this tab in Built-in, or try again. Settings › Browser engine can switch every tab back to Built-in.",
+      todo: "Open this tab in Built-in, or try again. Settings › Advanced › Browser engine can switch every tab back to Built-in.",
       action: toBuiltIn, secondary: retry,
       details: plain(said) ? undefined : details,
     };

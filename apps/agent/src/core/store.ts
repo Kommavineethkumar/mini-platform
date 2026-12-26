@@ -1,4 +1,5 @@
 // Conversations, runs and recipes in storage.kv. Indexes hold summaries; full objects live under their own keys.
+import { wordsIn } from "./memory/text";
 import { sha256Hex } from "@mini/sdk/sha256";
 import { KEY as MEM_KEY } from "./memory/keys";
 import { clearBotRunLedger } from "./bot-ledger";
@@ -14,7 +15,9 @@ import type { IssueBook } from "./run-health-issues";
 import { isReference } from "./brought";
 import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
+import { lastSaid, ROW_SAID_MAX } from "./bot-said";
 import { PRUNED_IMAGE } from "./vision";
+import { leftOut } from "./stored";
 import { workSteps } from "./work-step";
 import { readWorktreeTrust, type WorktreeTrust } from "./worktree-config";
 import type { BotPastChat, BotPastChatSummary, BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary, Step, StartFreshRefusal, StartFreshResult } from "./types";
@@ -266,11 +269,15 @@ export const K = {
   run: (id: string) => `run:${id}`,
   /** Held from an `agent.ask.v1` taking the run id its caller chose until that ask is over (`ownerExtras` in the worker). */
   askRun: (runId: string) => `ask-run:${runId}`,
+  /** The app that started this chat with `agent.ask.v1`, when it is not one of Mini's own (core/app-asks.ts). */
+  askedBy: (convId: string) => `asked-by:${convId}`,
   recipes: "recipes",
   /** Setup scripts of `.mini/worktree.json` the person approved, by main checkout (`WorktreeTrust`, core/worktree-config.ts). */
   worktreeTrust: "worktree-trust",
   /** What the Agent counts to offer a skill for a task typed again and again (`HintStore`, `core/skillHints.ts`): hashes of words, never text. */
   skillHints: "skillHints",
+  /** Which suggestions the person put away and how often they used an idea, by id (`IdeasKept`, core/ideasNow.ts). */
+  ideas: "ideas",
   /** Which skills the person turned off, and the fingerprint of each they read and allowed (`SkillChoices`, core/skillChoices.ts). */
   skillChoices: "skill-choices",
   /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */
@@ -284,6 +291,12 @@ export const K = {
   /** Pictures given on the board that the run has not taken yet: their message ids, and each picture (core/liveboard/pictures.ts). */
   pictures: (runId: string) => `pictures:${runId}`,
   picture: (runId: string, id: string) => `picture:${runId}:${id}`,
+  /** The work panel of a chat whose setup says how to work (`WorkState`, core/harness/work.ts): deleted with the chat. */
+  harness: (convId: string) => `harness:${convId}`,
+  /** What such a setup learned (`Kept`, core/harness/kept.ts). */
+  harnessKept: (setupId: string) => `harness-kept:${setupId}`,
+  /** The chat that last worked by the setup an app brought (core/harness/app.ts). */
+  harnessApp: (appId: string) => `harness-app:${appId}`,
   /** The composer's unsent text for a chat (DC3: deleted with it). */
   failedSend: (convId: string) => `failed-send:${convId}`,
   outbox: (convId: string) => `send-outbox:${convId}`,
@@ -487,7 +500,7 @@ export const unsupportedAtomic = (e: unknown) => {
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
   K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botJobs(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
-  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.liveCards(convId),
+  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId), K.harness(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
@@ -785,12 +798,15 @@ export function runSummary(r: Run): RunSummary {
 
 export function convSummary(c: Conversation): ConversationSummary {
   const triggers = c.botTriggers?.filter((t) => t.enabled).length ?? 0;
-  const activeAt = c.bot && !c.mailOf && !c.workOf ? botLastActiveAt(c) : undefined;
+  const ownBot = !!c.bot && !c.mailOf && !c.workOf;
+  const activeAt = ownBot ? botLastActiveAt(c) : undefined;
+  const said = ownBot ? lastSaid(c, ROW_SAID_MAX) : "";
   return {
     id: c.id,
-    ...(c.bot && !c.mailOf && !c.workOf ? { bot: true } : {}),
+    ...(ownBot ? { bot: true } : {}),
     ...(c.mailOf ? { mailOf: c.mailOf } : {}),
     ...(c.workOf ? { workOf: c.workOf } : {}),
+    ...(c.setup?.work ? { setup: { id: c.setup.id, name: c.setup.name } } : {}),
     ...(c.botRole ? { botRole: c.botRole } : {}),
     ...(c.botMode ? { botMode: c.botMode } : {}),
     ...(c.botModel ? { botModel: c.botModel } : {}),
@@ -818,6 +834,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.botPersona ? { botPersona: c.botPersona } : {}),
     ...(c.botHealth ? { botHealth: withoutCountedRuns(c.botHealth) } : {}),
     ...(activeAt !== undefined ? { lastActiveAt: activeAt } : {}),
+    ...(said ? { botSaid: said } : {}),
     ...(c.freshAt ?{ freshAt: c.freshAt } : {}),
     ...(triggers ? { botTriggersCount: triggers } : {}),
     ...(c.botTriggers?.length && !triggers ? { botTriggersOff: true } : {}),
@@ -879,6 +896,10 @@ export function isUnread(c: Pick<Conversation, "doneAt" | "seenAt" | "lastStatus
 export async function updateKv<T>(kv: KvStore, key: string, update: (cur: T | undefined) => T | undefined): Promise<T | undefined> {
   return readModifyWrite(kv, key, update, false);
 }
+
+const isSchedule = (v: unknown): v is import("./types").ChatSchedule => { const s = v as Partial<import("./types").ChatSchedule> | null; return typeof s === "object" && s !== null && typeof s.id === "string" && typeof s.chatId === "string" && typeof s.expression === "string"; };
+/** The schedules that can be read. A list that is none at all has none to show; a change to it is refused (`leftOut`). */
+const schedulesIn = (stored: unknown): import("./types").ChatSchedule[] => (Array.isArray(stored) ? stored.filter(isSchedule) : []);
 
 /**
  * `updateKv` for records that decide whether something runs (idempotency keys, dead-letter retries, runs per hour): only
@@ -1119,12 +1140,31 @@ export class AgentStore {
     await this.serial(key, async () => {
       for (let tries = 0; tries < 100; tries++) {
         const current = await this.kv.get<T[]>(key);
-        const next = await update(Array.isArray(current) ? current : []);
+        const next = await update(key === K.convIndex ? (await this.chatList(current)) as T[] : Array.isArray(current) ? current : []);
         // Older hosts cannot atomically maintain indexes (`swapOrSet`). Bot claims themselves never fall back.
         if (await swapOrSet(this.kv, key, current, next)) return;
       }
       throw new Error(`Could not update ${key} after concurrent changes.`);
     });
+  }
+
+  /**
+   * The chats of a stored list. One that is there and cannot be read (cut short, or kept by a newer Mini) is made again from the
+   * chats themselves: taking it for an empty one would leave every chat but the next out of the list. Throws when that cannot be
+   * done, so that nothing is written over it.
+   */
+  private async chatList(stored: unknown): Promise<ConversationSummary[]> {
+    if (Array.isArray(stored)) return stored as ConversationSummary[];
+    if (stored === undefined || stored === null) return [];
+    if (!this.kv.list) throw new Error("Your list of chats could not be read. Nothing was changed, and your chats are still kept.");
+    const prefix = K.conv(""), ids = (await this.kv.list(prefix)).map((key) => key.slice(prefix.length)), found: ConversationSummary[] = [];
+    for (let i = 0; i < ids.length; i += 20) {
+      for (const chat of await Promise.all(ids.slice(i, i + 20).map(async (id) => ((await this.isDeleted(id)) ? undefined : bareRecord(await this.rawRecord(id)))))) {
+        // One damaged chat must not keep the others out.
+        if (chat) try { found.push(convSummary(chat)); } catch { /* it stays stored */ }
+      }
+    }
+    return found.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_INDEX);
   }
 
   /** One atomic value contains both the index and payloads; never fall back to non-atomic writes. */
@@ -1218,7 +1258,7 @@ export class AgentStore {
     const open = unresolvedRequests.filter((r) => !resolved.has(r));
     if (open.length) {
       throw Object.assign(
-        new Error(`The run stopped while ${open.length === 1 ? "an action was" : `${open.length} actions were`} waiting for approval (${open.join(", ")}). Someone may still approve ${open.length === 1 ? "it" : "them"} and the host run the action. Answer or withdraw each request on the host, then confirm each one here.`),
+        new Error(`The run stopped while ${open.length === 1 ? "an action was" : `${open.length} actions were`} waiting for approval (${open.join(", ")}). Someone may still approve ${open.length === 1 ? "it" : "them"} and the action run. Answer or withdraw each one in Requests, then confirm each one here.`),
         { code: "conflict", detail: { reason: "unresolved_requests", ...detail, openRequests: open } },
       );
     }
@@ -1402,15 +1442,15 @@ export class AgentStore {
    * tried again on the next list.
    */
   async listSchedules(): Promise<import("./types").ChatSchedule[]> {
-    return await this.kv.get<import("./types").ChatSchedule[]>("agent:schedules:v1") ?? [];
+    return schedulesIn(await this.kv.get<unknown>("agent:schedules:v1"));
   }
 
   private async mutateSchedules(change: (list: import("./types").ChatSchedule[]) => import("./types").ChatSchedule[] | false): Promise<boolean> {
     const key = "agent:schedules:v1";
     for (let attempt = 0; attempt < 20; attempt++) {
-      const previous = await this.kv.get<import("./types").ChatSchedule[]>(key);
-      const next = change(previous ?? []);
-      if (next === false) return false;
+      const previous = await this.kv.get<unknown>(key), changed = change(schedulesIn(previous));
+      if (changed === false) return false;
+      const next = [...changed, ...leftOut(previous, isSchedule, "Your schedules")];
       if (!this.kv.compareExchange) { await this.kv.set(key, next); return true; }
       if (await this.kv.compareExchange(key, previous, next)) return true;
     }
@@ -1464,7 +1504,9 @@ export class AgentStore {
     } else {
       throw initialIndex.err;
     }
-    const list = await this.withRecoveryChats(Array.isArray(v) ? v : []);
+    const recent = await this.chatList(v);
+    if (v && !Array.isArray(v)) await this.tryCas(K.convIndex, v, recent).catch(() => undefined);
+    const list = await this.withRecoveryChats(recent);
     const digests = mutated
       ? await this.catalogDigests()
       : initialDigests.ok
@@ -1776,7 +1818,7 @@ export class AgentStore {
     }
     const records = chats.map((c) => ({ key: K.conv(c.id), expected: undefined, value: { ...storableConversation(c), [WRITE_ID]: `${globalThis.crypto.randomUUID()}:0` } }));
     for (let tries = 0; tries < 20; tries++) {
-      const list = await this.kv.get<ConversationSummary[]>(K.convIndex), now = Array.isArray(list) ? list : [];
+      const list = await this.kv.get<ConversationSummary[]>(K.convIndex), now = await this.chatList(list);
       full(now.length);
       const next = [...now, ...chats.map(convSummary)].sort((a, b) => b.updatedAt - a.updatedAt);
       if (await this.kv.compareExchangeMany([{ key: K.convIndex, expected: list, value: next }, ...records])) return;
@@ -1862,7 +1904,7 @@ export class AgentStore {
     return this.serial(K.convIndex, async () => {
       for (let tries = 0; tries < 100; tries++) {
         const current = await this.kv.get<ConversationSummary[]>(K.convIndex);
-        const list = Array.isArray(current) ? current : [];
+        const list = await this.chatList(current);
         const stored = bareRecord(await this.rawRecord(id));
         const next = stored ? await this.upsertChat(list, convSummary(stored)) : list.filter((x) => x.id !== id);
         if (JSON.stringify(next) === JSON.stringify(list) && Array.isArray(current)) return;
@@ -3163,8 +3205,9 @@ export class AgentStore {
   }
   async saveRecipe(r: Recipe): Promise<void> {
     await this.serial(K.recipes, async () => {
-      const list = await this.listRecipes();
-      await this.kv.set(K.recipes, [r, ...list.filter((x) => x.id !== r.id)].slice(0, 200));
+      const stored = await this.kv.get<unknown>(K.recipes);
+      const odd = leftOut(stored, isRecord, "Your recipes"), list = ((stored ?? []) as unknown[]).filter(isRecord);
+      await this.kv.set(K.recipes, [...[r, ...list.filter((x) => x.id !== r.id)].slice(0, 200), ...odd]);
     });
   }
 }
@@ -3192,6 +3235,9 @@ export class MemoryKv implements KvStore {
   }
   async delete(key: string): Promise<void> {
     this.data.delete(key);
+  }
+  async list(prefix: string): Promise<string[]> {
+    return [...this.data.keys()].filter((key) => key.startsWith(prefix));
   }
 }
 
@@ -3237,17 +3283,17 @@ const EVERYDAY = new Set("a about after again ago agree agreed all also am an an
 /** The words a question is about, without their endings and without the everyday ones. */
 export function questionWords(query: unknown): string[] {
   if (typeof query !== "string") return [];
-  const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = wordsIn(query.toLowerCase());
   return [...new Set(words.filter((w) => !EVERYDAY.has(w)).map((w) => (w.length > 4 ? w.replace(/(?:ings?|ed|es|s|e)$/, "") : w)))].slice(0, 16);
 }
 
 /** What may follow a short word for it to be the same one ("work", "works", "working", not "worktop"). */
-const ENDING = /^\p{L}?(?:e|es|s|ed|er|ers|ing|ings|en)?(?![\p{L}\p{N}])/u;
+const ENDING = /^\p{L}?(?:e|es|s|ed|er|ers|ing|ings|en)?(?![\p{L}\p{M}\p{N}])/u;
 
 /** Does a (lower-case) text hold this word, with any ending? */
 function holdsWord(text: string, word: string): boolean {
   for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
-    if ((at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1])) && (word.length > 4 || ENDING.test(text.slice(at + word.length, at + word.length + 8)))) return true;
+    if ((at === 0 || !/[\p{L}\p{M}\p{N}]/u.test(text[at - 1])) && (word.length > 4 || ENDING.test(text.slice(at + word.length, at + word.length + 8)))) return true;
     // Languages written without spaces have no word starts to go by.
     if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(word)) return true;
   }

@@ -3,7 +3,7 @@
 // one open there, someone else may be looking, or the lab is off. Every other view of Canvas, and every other app, hears nothing.
 // The other way, Canvas says which board the person just made in it, and it goes in the project the window is in.
 import { effect } from "@preact/signals";
-import { BOARD_MADE, BOARD_TOLD, type BoardWord } from "@mini/types/projectBoard";
+import { BOARD_ASK, BOARD_ASKED, BOARD_MADE, BOARD_TOLD, type BoardWord } from "@mini/types/projectBoard";
 import { sameContext } from "../state/contextSwitch";
 import { labProjects } from "../state/labSignals";
 import { liveFrames } from "../state/liveFrames";
@@ -13,6 +13,7 @@ import { appName, entries } from "../state/sidebar";
 import { activeContext } from "../state/store";
 import { viewForgot, viewRows } from "../state/viewRows";
 import { allFrames, onFrameReady, post, tapFrameMessages, type FrameCtx } from "./bridge";
+import { canLayOut, openProjectBoard } from "./sidebar/projectBoard";
 
 /** A view of Canvas that works in the workspace in front: one kept from another workspace, or shown beside it, is not this project's. */
 const here = (ctx: FrameCtx): boolean => ctx.appId === CANVAS_APP && (!ctx.context || !activeContext.value || sameContext(ctx.context, activeContext.value));
@@ -50,6 +51,14 @@ export function wireProjectBoardFrames(): void {
     told.delete(ctx);
     viewForgot(ctx.itemId);
     tell(ctx);
+  });
+  // "Lay out pages…" in Canvas, with a project chosen: the same as "Lay out on a board" in the project's own menu, for a view in sight.
+  tapFrameMessages((ctx, msg) => {
+    if (msg.type !== BOARD_ASK || !ctx.ready || !here(ctx)) return;
+    const asked = msg.name?.toLowerCase() ?? "", locked = !labProjects.peek() || projectsLocked.peek() || !onlyYou.peek();
+    const p = locked ? undefined : asked ? projects.peek().find((x) => x.name.trim().toLowerCase() === asked) : currentProject.peek(), ok = !!p && canLayOut(p);
+    post(ctx, { type: "command", name: BOARD_ASKED, args: { ok } });
+    if (p && ok) void openProjectBoard(p.id);
   });
   tapFrameMessages((ctx, msg) => {
     if (msg.type !== BOARD_MADE || !labProjects.peek() || projectsLocked.peek() || !here(ctx)) return;

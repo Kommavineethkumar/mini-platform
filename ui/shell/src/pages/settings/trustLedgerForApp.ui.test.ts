@@ -96,6 +96,6 @@ describe("the Trust ledger for one app", () => {
     await mount(NOTES);
     expect(rows()).toEqual([]);
     expect(root.textContent).toContain("Nothing yet for Notes");
-    expect(root.textContent).toContain("When you always allow something here, it shows in this list.");
+    expect(root.textContent).toContain("When you allow something here for longer than once, it shows in this list.");
   });
 });

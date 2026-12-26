@@ -161,8 +161,8 @@ describe("looking it over", () => {
     const actions = ["notes.list.v1", "notes.create.v1", "notes.delete.v1", "mail.send.v1", "odd.go.v1", "gone.away.v1"];
     const r = review({ actions, steps: actions.map((action, i) => ({ action, ...(i === 2 ? { label: "List my notes", ask: true } : {}) })) });
     expect(r.steps.map((s) => s.does)).toEqual(["none", "local", "destructive", "external", "unknown", "missing"]);
-    expect(r.steps[2]).toMatchObject({ title: "Delete a note", called: "List my notes", notes: ["Asks you first, every run", "A run skips it in Ask mode"] });
-    expect(r.steps[4]?.notes).toEqual(["A run skips it in Ask mode"]);
+    expect(r.steps[2]).toMatchObject({ title: "Delete a note", called: "List my notes", notes: ["Asks you first, every run", "A run skips it with “Make changes in Mini”"] });
+    expect(r.steps[4]?.notes).toEqual(["A run skips it with “Make changes in Mini”"]);
     expect(r.steps[5]).toMatchObject({ title: "gone.away.v1", notes: [] }) // by its id: what the file calls it may say anything;
     expect(r.agent).toBeNull();
   });

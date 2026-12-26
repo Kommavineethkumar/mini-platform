@@ -39,6 +39,21 @@ describe("the bar", () => {
     await press("Close and show the original");
     expect(fx.stopTranslate).toHaveBeenCalledWith("t1");
   });
+  it("closed, or with its line gone, leaves the keyboard on a control", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    const bar = document.createElement("div"); bar.className = "br-bar"; bar.innerHTML = '<button aria-label="More"></button>';
+    document.body.append(bar);
+    await draw({ paused: true });
+    button("Keep going")?.focus();
+    await draw({ paused: false });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.activeElement?.closest(".tr-bar")).not.toBeNull();
+    button("Close and show the original")?.focus();
+    await press("Close and show the original");
+    await draw(null);
+    expect(document.activeElement).toBe(bar.firstChild);
+    bar.remove(); vi.restoreAllMocks();
+  });
   it("does not name a language the page did not give", async () => {
     await draw({ from: null });
     expect(root.querySelector(".tr-pair")?.textContent).toBe("To");

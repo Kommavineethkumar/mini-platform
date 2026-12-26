@@ -46,7 +46,7 @@ export function PieceWindow() {
         <IconButton icon="x" size={12} label="Close" onClick={closeRuntimeWindow} />
       </div>
       <div class="pw-body">
-        {off || !app?.enabled ? <p class="pw-off">{off ? "Live pieces is off in Settings, Labs." : "The Browser is off."}</p>
+        {off || !app?.enabled ? <p class="pw-off">{off ? "Live pieces is off in Settings › Advanced › Labs." : "The Browser is off."}</p>
           : <><AppFrame item={item} app={app} slotOverride="window" handoff={popFrameHandoff(item.id)} hidden={away} />{away && <p class="pw-off">Hidden while Mini is locked or presenting.</p>}</>}
       </div>
       <Overlays />

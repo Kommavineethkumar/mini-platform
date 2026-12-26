@@ -62,6 +62,17 @@ it("shows the daily rows first and folds the rest behind More…", async () => {
   expect(document.activeElement?.textContent).toContain("Close tab");
 });
 
+it("puts the Downloads list away when another tab comes to the front, as it does from the sidebar", async () => {
+  const { openTab } = await import("../tabActions");
+  await act(async () => { await openTab("https://harbourline.example/news"); });
+  await openMore();
+  await act(async () => { row("Downloads").click(); });
+  const list = () => document.querySelector('[aria-label="Downloads"][role]');
+  await vi.waitFor(() => expect(list()).not.toBeNull());
+  await act(async () => { await openTab("https://harbourline.example/weather"); });
+  await vi.waitFor(() => expect(list()).toBeNull());
+});
+
 it("keeps every other tool in a named group that opens in place, one at a time, and opens the last one again next time", async () => {
   const { openTab } = await import("../tabActions");
   await act(async () => { await openTab("https://harbourline.example/news"); });

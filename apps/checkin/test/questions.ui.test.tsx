@@ -124,7 +124,7 @@ it("asks under the usual three; an empty question leaves no trace and an answer 
   expect(answer(1).value).toBe("");
   // It reads as headings and words in the list, with nothing of how it is kept.
   const card = must([...root.querySelectorAll(".entry .body")].find(b => b.textContent?.includes("Cara")), "the check-in");
-  expect([...card.querySelectorAll("h3")].map(h => h.textContent)).toEqual(["Completed", "Up next", "Blockers", "Who helped you?"]);
+  expect([...card.querySelectorAll("h3")].map(h => h.textContent)).toEqual(["Who helped you?"]);
   expect(card.lastElementChild?.textContent).toBe("Ben\n## and Cara");
   expect(card.textContent).not.toContain("# Check-in");
 });
@@ -346,4 +346,20 @@ it("an answer reads under its question at a glance, in the Round-up and in the g
   expect(under(round)).toEqual(all.slice(0, 1));
   expect(round.querySelector("h3:last-of-type")?.getAttribute("dir")).toBe("auto");
   expect(document.body.textContent).not.toContain("# Check-in");
+});
+
+it("closes the change of them once its writer may only look, unless something new is written in it", async () => {
+  const lose = () => inRoom(() => { room.readOnly = true; room.say("access", {}); });
+  await ask([help]);
+  await mount(App);
+  await unfold();
+  await click("Change questions");
+  expect(inputs()).toHaveLength(1);
+  await lose();
+  expect(inputs()).toHaveLength(0);
+  await inRoom(() => { room.readOnly = false; room.say("access", {}); });
+  await click("Change questions");
+  await put(must(inputs()[0], "first"), "What did you learn?");
+  await lose();
+  expect(inputs()[0]?.value).toBe("What did you learn?");
 });

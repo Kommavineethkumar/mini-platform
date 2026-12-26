@@ -174,7 +174,7 @@ it("says what went wrong, and offers nothing of an answer that was cut off", asy
 });
 
 it("with no model, a coding agent only, or a file of secrets, says so and sends nothing", async () => {
-  mocks.models = []; await mount(); await open("cart.js"); await caret(4); await say(); await says("Choose a model in Settings › Models"); await press("Open Settings › Models"); expect(mocks.openView).toHaveBeenCalled();
+  mocks.models = []; await mount(); await open("cart.js"); await caret(4); await say(); await says("Choose a model in Settings › Agent › Models"); await press("Open Models"); expect(mocks.openView).toHaveBeenCalled();
   await key("Escape", {}, field() as Element); mocks.models = [{ provider: "c", id: "cc", kind: "claude_code", default: true }]; await say(); await says("coding agents"); await key("Escape", {}, field() as Element);
   mocks.models = [{ provider: "p", id: "small-1", kind: "openai", default: true }]; await open(".env"); await say(); await says("nothing from it is sent"); await words("x"); await key("Enter"); expect(mocks.asked).toHaveLength(0);
 });

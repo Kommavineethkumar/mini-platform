@@ -24,7 +24,7 @@ export function Countdown({ inst, preview }: { inst: Instance; preview?: boolean
   const store = useStore(), now = store.minute.value;
   const day = preview ? inDays(now, 12) : dayOfTile(inst.input);
   const set = () => { modal.value = { t: "settings", instance: inst }; };
-  if (!day) return store.fixed.value ? <EmptyPanel size="compact" fill icon={null} title="No day is picked." /> : (
+  if (!day) return store.fixed.value ? <EmptyPanel size="compact" fill icon={null} title="No day is picked" /> : (
     <div class="wv cd"><p class="cd-line">What are you counting to?</p><div><Button size="sm" haspopup="dialog" onClick={set}>Pick a day…</Button></div></div>
   );
   return <CountFigure figure={dayFigure(day, now)} title={store.titleOf(inst)} />;

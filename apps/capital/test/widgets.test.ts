@@ -24,7 +24,9 @@ describe("Next hour", () => {
   it("leads with the hour running now, then what is next, then the ones still to close", () => {
     const w = nextHourWidget([hour("later", "16:00"), hour("live", "14:00"), hour("early", "09:00"), hour("closed", "10:00", { status: "completed" }), hour("old", "09:00", { date: "2026-12-23" })], [item("b", 15)], NOW);
     sound(w);
-    expect(w.items?.map((i) => [i.id, i.subtitle, i.action?.icon])).toEqual([["live", "Now to 15:00", "check"], ["later", "16:00 · in 1 h 40 min", undefined], ["early", "09:00 · Not closed", "check"]]);
+    expect(w.items?.map((i) => [i.id, i.subtitle, i.action?.icon])).toEqual([["live", "Now", "check"], ["later", undefined, undefined], ["early", "Not closed", "check"]]);
+    // Times go as they are, for Mini to write on the reader's own clock.
+    expect([w.items?.[1]?.endsAt, w.items?.[1]?.badge, w.items?.[2]?.time]).toEqual([NOW + 100 * 60_000, "1 h 40 min", NOW - 320 * 60_000]);
     expect([w.value, w.subtitle, w.glance?.text]).toEqual([40, "min left", "40 min left"]);
     // Mini counts down by itself: to the end of this hour, or to the start of the next one when none is on.
     expect(w.endsAt).toBe(NOW + 40 * 60_000);
@@ -33,7 +35,7 @@ describe("Next hour", () => {
     expect(w.items?.[0]?.open).toEqual({ app: "dev.mini.capital", view: "main", params: { closeHourId: "live" } });
     expect(w.items?.[1]?.open).toMatchObject({ params: { hourId: "later" } });
     expect(w.footer?.open).toMatchObject({ params: { section: "Today" } });
-    expect(w.add).toMatchObject({ id: "capital.hour.plan.v1", field: "intention", input: { date: DAY, startTime: "15:00", category: "Artifact Creation", workMode: "human" }, done: "Planned for 15:00" });
+    expect(w.add).toMatchObject({ id: "capital.hour.plan.v1", field: "intention", input: { date: DAY, startTime: "15:00", category: "Artifact Creation", workMode: "human" }, done: "Planned for after this hour" });
   });
 
   it("with nothing on the plan, offers what fits from the backlog, or says so and takes a line", () => {

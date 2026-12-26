@@ -7,7 +7,7 @@ Write an invoice in a minute, print it or save it as a PDF, and see who still ha
 | Action | What it does | |
 | --- | --- | --- |
 | [List invoices](#list-invoices) | Returns invoices, overdue first, then waiting, drafts and paid ones, and what is still to be paid for each currency. | Reads |
-| [Read an invoice](#read-an-invoice) | Returns one invoice with its lines, sums and payments, and as plain text for an e-mail. | Reads |
+| [Read an invoice](#read-an-invoice) | Returns one invoice with its lines, sums and payments, and as plain text for an email. | Reads |
 | [See the details for invoices](#see-the-details-for-invoices) | Returns the person's name, address and how to pay them, the next number, the usual tax and currency, and the clients that are kept. | Reads |
 | [Read a logo](#read-a-logo) | Returns the picture behind the logo of an invoice, for drawing it. | Reads |
 | [Add up a year of invoices](#add-up-a-year-of-invoices) | Returns what was invoiced or paid in a year, before tax, each tax and in all, for each currency by itself. | Reads |
@@ -86,7 +86,7 @@ const out = await ctx.invoke("invoices.list.v1", {});
 
 `invoices.get.v1`
 
-Returns one invoice with its lines, sums and payments, and as plain text for an e-mail. Use this to answer about one invoice or to write to the client about it.
+Returns one invoice with its lines, sums and payments, and as plain text for an email. Use this to answer about one invoice or to write to the client about it.
 
 **Changes nothing. Nobody is asked.**
 
@@ -154,7 +154,7 @@ const out = await ctx.invoke("invoices.get.v1", {});
 | `corrects` | object |  |
 | `corrects.id` | string |  |
 | `corrects.number` | string |  |
-| `text` | string | The whole invoice as plain text, for an e-mail. |
+| `text` | string | The whole invoice as plain text, for an email. |
 
 ## See the details for invoices
 
@@ -361,7 +361,7 @@ const out = await ctx.invoke("invoices.create.v1", {});
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
-| `invoice.text` | string | The whole invoice as plain text, for an e-mail. |
+| `invoice.text` | string | The whole invoice as plain text, for an email. |
 | `message` | string |  |
 | `detail` | string | One more sentence, like what happens to its number. |
 | `undo` | object | How to take this change back: Mini offers it on the person's press. |
@@ -459,7 +459,7 @@ const out = await ctx.invoke("invoices.update.v1", { set: {} });
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
-| `invoice.text` | string | The whole invoice as plain text, for an e-mail. |
+| `invoice.text` | string | The whole invoice as plain text, for an email. |
 | `message` | string |  |
 | `detail` | string | One more sentence, like what happens to its number. |
 | `undo` | object | How to take this change back: Mini offers it on the person's press. |
@@ -539,7 +539,7 @@ const out = await ctx.invoke("invoices.sent.v1", {});
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
-| `invoice.text` | string | The whole invoice as plain text, for an e-mail. |
+| `invoice.text` | string | The whole invoice as plain text, for an email. |
 | `message` | string |  |
 | `detail` | string | One more sentence, like what happens to its number. |
 | `undo` | object | How to take this change back: Mini offers it on the person's press. |
@@ -619,7 +619,7 @@ const out = await ctx.invoke("invoices.paid.v1", {});
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
-| `invoice.text` | string | The whole invoice as plain text, for an e-mail. |
+| `invoice.text` | string | The whole invoice as plain text, for an email. |
 | `message` | string |  |
 | `detail` | string | One more sentence, like what happens to its number. |
 | `undo` | object | How to take this change back: Mini offers it on the person's press. |
@@ -698,7 +698,7 @@ const out = await ctx.invoke("invoices.payment.remove.v1", { payment: "…" });
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
-| `invoice.text` | string | The whole invoice as plain text, for an e-mail. |
+| `invoice.text` | string | The whole invoice as plain text, for an email. |
 | `message` | string |  |
 | `detail` | string | One more sentence, like what happens to its number. |
 | `undo` | object | How to take this change back: Mini offers it on the person's press. |
@@ -777,7 +777,7 @@ const out = await ctx.invoke("invoices.copy.v1", {});
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
-| `invoice.text` | string | The whole invoice as plain text, for an e-mail. |
+| `invoice.text` | string | The whole invoice as plain text, for an email. |
 | `message` | string |  |
 | `detail` | string | One more sentence, like what happens to its number. |
 | `undo` | object | How to take this change back: Mini offers it on the person's press. |
@@ -855,7 +855,7 @@ const out = await ctx.invoke("invoices.cancel.v1", {});
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
-| `invoice.text` | string | The whole invoice as plain text, for an e-mail. |
+| `invoice.text` | string | The whole invoice as plain text, for an email. |
 | `message` | string |  |
 | `detail` | string | One more sentence, like what happens to its number. |
 | `undo` | object | How to take this change back: Mini offers it on the person's press. |

@@ -87,4 +87,5 @@ said at the start. A page's table is read up to 2,000 rows, 60 columns and 600 K
 called gone. Reading 2,000 rows out of a page
 takes about half a second in a worker, and putting them in the file as much. The file may be up to 4 MB. A program that had the file open all the while and saves its old copy over it
 has, for Mini, the person's own edits in it: those cells stay as they are and are marked "Yours kept". A file that was renamed or moved pauses
-the table, with the way to stop it. CSV and TSV only: Mini's workers cannot open a zip. An agent cannot start or change such a link.
+the table; "Choose the file…" in its panel in Watched pages shows Mini where it is. Only a file with these columns and at least half of the rows is
+taken (`moveLink`), and then what waited goes in. CSV and TSV only: Mini's workers cannot open a zip. An agent cannot start or change such a link.

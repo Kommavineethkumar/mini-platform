@@ -95,6 +95,15 @@ impl WorkerExecutor for EchoWorker {
                 }
             });
         }
+        // And for the vault: a worker that looks into it on its own, whoever started the action.
+        if action.ends_with(".vault.v1") {
+            return Box::pin(async move {
+                match env.cap(actor, app.id, context, "vault".into(), input["op"].as_str().unwrap().into(), json!({})).await? {
+                    CapOutput::Json(v) => Ok(v),
+                    CapOutput::Stream(_) => unreachable!(),
+                }
+            });
+        }
         Box::pin(async move { Ok(json!({ "action": action, "input": input, "actor": actor, "context": context })) })
     }
 }
@@ -545,6 +554,96 @@ async fn vault_use_is_asked_each_time_even_after_install() {
     assert_eq!(st, 200);
     let (st, r) = t.post("/api/v1/cap/vault/list", &app, json!({})).await;
     assert_eq!(st, 200, "{r}");
+    t.host.stop().await.unwrap();
+}
+
+async fn call_delete(url: String, token: String) -> (u16, Value) {
+    tokio::task::spawn_blocking(move || {
+        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let mut r = a.delete(&url).header("Authorization", &format!("Bearer {token}")).call().unwrap();
+        (r.status().as_u16(), serde_json::from_str(&r.body_mut().read_to_string().unwrap_or_default()).unwrap_or(Value::Null))
+    })
+    .await
+    .unwrap()
+}
+
+fn keys_pkg(dir: &Path) -> PathBuf {
+    let action = json!([{ "id": "keys.vault.v1", "title": "Tidy up", "sideEffect": "none", "handler": "worker", "input": { "type": "object", "properties": { "op": { "type": "string" } } } }]);
+    pkg(dir, "keys", manifest("dev.test.keys", "test", action, json!([{ "id": "vault", "reason": "Fill logins" }])))
+}
+
+/// A person who runs an app's action has not said that the app may look into the vault: its worker asks as it does for any other
+/// caller, and an app whose vault access was declined is refused with no question.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_action_the_person_started_asks_before_it_uses_the_vault() {
+    let t = start().await;
+    let p = keys_pkg(&t.pkgs);
+    t.install(&p, &["vault"]).await;
+    let mut events = t.ws().await;
+    let run = |op: &str| tokio::spawn(call_h("POST", t.url("/api/v1/actions/invoke"), Some(t.shell.clone()), Some(json!({ "action": "keys.vault.v1", "input": { "op": op } })), vec![]));
+    for op in ["list", "fill", "saveLogin"] {
+        let call = run(op);
+        let ev = next_event(&mut events, |e| e["type"] == "request.created").await;
+        assert_eq!((ev["request"]["kind"].as_str(), ev["request"]["action"].as_str()), (Some("credential"), Some(format!("cap:vault.{op}").as_str())), "{ev}");
+        assert!(ev["request"]["summary"].as_str().unwrap().starts_with("dev.test.keys wants"), "the card names the app, not the person: {ev}");
+        t.decide(ev["request"]["id"].as_str().unwrap(), "deny").await;
+        let (st, r) = call.await.unwrap();
+        assert_eq!((st, r["error"]["code"].as_str()), (403, Some("request_denied")), "{r}");
+    }
+
+    // Declined: no question at all, from an action or from the app's own window.
+    let (st, app) = t.get("/api/v1/apps/dev.test.keys", &t.shell).await;
+    assert_eq!(st, 200);
+    let grant = app["grants"].as_array().unwrap().iter().find(|g| g["capability"] == "vault").unwrap()["id"].as_str().unwrap().to_string();
+    let (st, r) = call_delete(t.url(&format!("/api/v1/grants/{grant}")), t.shell.clone()).await;
+    assert_eq!(st, 200, "{r}");
+    let cards = || async { t.get("/api/v1/requests", &t.shell).await.1.to_string().matches("cap:vault").count() };
+    let before = cards().await;
+    let (st, r) = run("list").await.unwrap();
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("capability_not_granted")), "{r}");
+    let tok = t.app_token("dev.test.keys").await;
+    let (st, r) = t.post("/api/v1/cap/vault/list", &tok, json!({})).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("capability_not_granted")), "{r}");
+    assert_eq!(cards().await, before, "an app without the access put up a card");
+    t.host.stop().await.unwrap();
+}
+
+/// An app added to one workspace, and what was allowed to it there, open nothing in another one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_of_one_workspace_reaches_nothing_in_another() {
+    let t = start().await;
+    let (_, ctx) = t.get("/api/v1/contexts", &t.shell).await;
+    let home = ctx["active"]["workspace"].as_str().unwrap().to_string();
+    let (st, side) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Side" })).await;
+    assert_eq!(st, 200, "{side}");
+    let side = side["id"].as_str().unwrap().to_string();
+    let (st, r) = t.install_raw(&tools_pkg(&t.pkgs), json!({ "scope": { "kind": "workspace", "id": side } })).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("installed")), "{r}");
+    let go = |ws: &str| t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": ws }));
+
+    // A token that names no view follows the workspace in front.
+    assert_eq!(go(&side).await.0, 200);
+    let (st, r) = t.post("/api/v1/apps/dev.test.tools/token", &t.shell, json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    let plain = r["token"].as_str().unwrap().to_string();
+    let view = t.app_token("dev.test.tools").await;
+    let set = json!({ "key": "k", "value": 1 });
+    assert_eq!(t.post("/api/v1/cap/storage.kv/set", &plain, set.clone()).await.0, 200, "its own workspace is in front");
+
+    assert_eq!(go(&home).await.0, 200);
+    let (st, r) = t.post("/api/v1/cap/storage.kv/set", &plain, set.clone()).await;
+    assert_eq!((st, r["error"]["code"].as_str(), r["error"]["detail"]["reason"].as_str()), (403, Some("forbidden"), Some("not_in_workspace")), "{r}");
+    assert_eq!(r["error"]["message"], "dev.test.tools is not in this workspace.");
+    // A view keeps the workspace it was opened in, whatever is in front.
+    assert_eq!(t.post("/api/v1/cap/storage.kv/set", &view, set.clone()).await.0, 200);
+    // An app the person added for every workspace works in all of them.
+    t.install(&keys_pkg(&t.pkgs), &["vault"]).await;
+    let (_, r) = t.post("/api/v1/apps/dev.test.keys/token", &t.shell, json!({})).await;
+    let everywhere = r["token"].as_str().unwrap().to_string();
+    for ws in [&side, &home] {
+        assert_eq!(go(ws).await.0, 200);
+        assert_eq!(t.post("/api/v1/cap/storage.kv/set", &everywhere, set.clone()).await.0, 200, "{ws}");
+    }
     t.host.stop().await.unwrap();
 }
 
@@ -1476,6 +1575,43 @@ fn code(r: &Value) -> &str {
     r["error"]["code"].as_str().unwrap_or_default()
 }
 
+/// A grant for a wide folder never opens Mini's own (tokens, the database, keys), a place with sign-in keys, or git's own
+/// files for changing: what an app writes there, `host.git` would run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_wide_folder_grant_leaves_minis_own_files_and_keys_closed() {
+    let (t, _, ws, _) = platform_host().await;
+    let top = ws.parent().unwrap().to_path_buf();
+    let caps = json!([{ "id": "host.fs", "roots": [top], "mode": "rw" }]);
+    t.install(&pkg(&t.pkgs, "wide", manifest("dev.test.wide", "test", json!([]), caps)), &["storage.kv", "host.fs"]).await;
+    let app = t.app_token("dev.test.wide").await;
+    std::fs::create_dir_all(ws.join(".ssh")).unwrap();
+    std::fs::write(ws.join(".ssh/key"), "private").unwrap();
+    let config = std::fs::read(ws.join(".git/config")).unwrap();
+    let db = top.join("profile/mini.db");
+    assert!(db.exists(), "the host keeps its database where the test looks");
+
+    for (op, args, reason) in [
+        ("list", json!({ "path": "profile" }), "mini_profile"),
+        ("read", json!({ "path": db, "encoding": "base64" }), "mini_profile"),
+        ("write", json!({ "path": "profile/planted", "content": "x" }), "mini_profile"),
+        ("remove", json!({ "path": "profile", "recursive": true }), "mini_profile"),
+        ("list", json!({ "path": "ws/.ssh" }), "credential_store"),
+        ("write", json!({ "path": "ws/.ssh/authorized_keys", "content": "x" }), "credential_store"),
+        ("rename", json!({ "from": "ws/.ssh/key", "to": "ws/key.txt" }), "credential_store"),
+        ("write", json!({ "path": "ws/.git/config", "content": "x" }), "git_metadata"),
+        ("write", json!({ "path": "ws/.git/hooks/pre-commit", "content": "x" }), "git_metadata"),
+    ] {
+        let (st, r) = t.post(&format!("/api/v1/cap/host.fs/{op}"), &app, args.clone()).await;
+        assert_eq!((st, code(&r)), (403, "forbidden"), "{op} {args}: {r}");
+        assert_eq!(r["error"]["detail"]["reason"], reason, "{op} {args}: {r}");
+    }
+    assert!(db.exists() && !top.join("profile/planted").exists() && !ws.join(".ssh/authorized_keys").exists());
+    assert_eq!(std::fs::read(ws.join(".git/config")).unwrap(), config);
+    // The rest of the folder is open, as granted.
+    let (st, r) = t.post("/api/v1/cap/host.fs/read", &app, json!({ "path": "ws/notes.txt" })).await;
+    assert_eq!((st, r["content"].as_str()), (200, Some("mine")), "{r}");
+}
+
 /// "When a file arrives" tells an app the names in a folder, so only an app that may already read that folder can ask for it:
 /// `host.fs` must be granted, and the folder must be inside its roots however the path is written. A grant taken back, or a
 /// folder swapped for a link to somewhere else, ends it.
@@ -2391,7 +2527,7 @@ async fn the_person_allows_a_declined_access_later_and_it_counts_at_once() {
     let ask = || t.post("/api/v1/cap/shell.launcher/get", &app, json!({}));
     let (st, e) = ask().await;
     assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
-    assert_eq!(e["error"]["message"], "dev.test.later is not allowed to change the launcher. You can allow it on dev.test.later's page in the Library.");
+    assert_eq!(e["error"]["message"], "dev.test.later is not allowed to change the command bar. You can allow it on dev.test.later's page in the Library.");
     assert_eq!(e["error"]["detail"]["capability"], "shell.launcher", "the id is for programs");
 
     let (st, r) = t.post(LATER_GRANTS, &t.shell, json!({ "capability": "shell.launcher" })).await;

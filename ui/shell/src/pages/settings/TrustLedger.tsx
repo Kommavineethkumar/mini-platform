@@ -989,7 +989,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
         : view === "yes" && !query && source === "all"
           ? forApp
             ? <Empty icon="shield" title={appEmptyTitle(forApp.name)} sub={APP_EMPTY_SUB} action={modeLink} />
-            : <Empty icon="shield" title="Nothing yet" sub="When you always allow something, it shows here." action={modeLink} />
+            : <Empty icon="shield" title="Nothing yet" sub="When you allow something for longer than once, it shows here." action={modeLink} />
           : source !== "all"
             ? (
               <div class="tl-elsewhere">

@@ -187,7 +187,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   const live = titles.value[item.id]?.title;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [floats, toggleFloat] = useWindowFloat();
-  const gone = !isCore && (!app || !app.enabled);
+  const gone = !isCore && (!app?.enabled);
 
   // The native title is the app's name (and the view's own title when it has one).
   const nativeTitle = `${windowTitleText(name, live)}`;

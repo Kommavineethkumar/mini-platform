@@ -65,6 +65,24 @@ describe("a table pasted from a spreadsheet", () => {
   });
 });
 
+describe("CSV text pasted in Play", () => {
+  const csv = 'Month,City,Price (INR),Note\nJan 2026,Pune,"1,45,000",\nJan 2026,"Goa, north","72,000",new\n\nFeb 2026,Pune,98,\n';
+  it("is records, with amounts written with commas as numbers", () => {
+    expect(pastedTable(csv)).toEqual([
+      { Month: "Jan 2026", City: "Pune", "Price (INR)": 145000, Note: "" }, { Month: "Jan 2026", City: "Goa, north", "Price (INR)": 72000, Note: "new" }, { Month: "Feb 2026", City: "Pune", "Price (INR)": 98, Note: "" }]);
+    expect(pastedTable("a;b\n1;x\n2;y", "const n = 1;\n")).toEqual([{ a: 1, b: "x" }, { a: 2, b: "y" }]);
+  });
+  it("stays a script or a text when it may be one", () => {
+    for (const text of ["a, b", "one\ntwo\nthree", "a,b\n1,2", "a,b\n1,2\n3", "1,2\n3,4\n5,6", "foo,\nbar,\nbaz,", "const [a, b] = c,\nd = [1, 2],\ne = [3, 4]", "f(a, b)\nf(c, d)\nf(e, f)", "a, b = 1\nc, d = 2\ne, f = 3"]) expect(pastedTable(text), text).toBeNull();
+    for (const before of ["const rows = ", "const csv = `"]) expect(pastedTable(csv, before), before).toBeNull();
+    expect(pastedTable(csv, "const csv = `x`;\n")).toHaveLength(3);
+  });
+  it("leaves a column alone that is not all amounts, or may be decimals", () => {
+    expect(parseCsv('a;b;c\n1,200;1,200;0,500\n1,300;x;0,250').map((r) => [r.a, r.b, r.c])).toEqual([[1200, "1,200", "0,500"], [1300, "x", "0,250"]]);
+    expect(parseCsv("a;b\n1,200;1\n;2")).toEqual([{ a: "1,200", b: 1 }, { a: "", b: 2 }]);
+  });
+});
+
 describe("JSON pasted in Play", () => {
   const json = '\uFEFF[\n  {"city": "Oslo", "sold": 12},\n  {"city": "Rome", "tags": ["a"]}\n]\n';
   const rows = [{ city: "Oslo", sold: 12 }, { city: "Rome", tags: ["a"] }];

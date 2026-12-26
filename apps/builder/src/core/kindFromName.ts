@@ -13,7 +13,7 @@ const LAST: readonly [FieldType, RegExp][] = [
   ["url", /(?:^|\s)(?:website|web ?page|link|url)$/],
   ["long", /(?:^|\s)(?:notes|description|details|comments)$/],
   ["file", /(?:^|\s)(?:photo|picture|image|attachment)$/],
-  ["yesno", /^(?:is|has|have|was) .+|^(?:paid|done|finished)$/],
+  ["yesno", /^(?:is|has|have|was) .+|^(?:(?:un)?paid|done|finished|completed|returned|delivered|sent|signed|packed|confirmed)$/],
 ];
 
 /** The kind the name says, or "text". */

@@ -112,6 +112,21 @@ describe("people", () => {
     await expect(undo(a.undo)).rejects.toThrow("changed again since");
     expect((await run("keepintouch.person.update.v1", { id, name: "Ravi Menon" })).undo).toBeUndefined();
   });
+  it("can have many changes taken back one after another, and made again the same way", async () => {
+    type Back = { undo: Parameters<typeof undo>[0] };
+    const { id } = await add("Ravi", { phone: "111" }), stands = [await get(id)], undos: Back["undo"][] = [];
+    const keep = async (r: { undo?: unknown }) => { undos.unshift(r.undo as Back["undo"]); stands.push(await get(id)); };
+    await keep(await run("keepintouch.gift.add.v1", { id, idea: "A kettle" }));
+    await keep(await run("keepintouch.talked.v1", { id, note: "Moved house" }));
+    for (const phone of ["222", "333", "444"]) await keep(await run("keepintouch.person.update.v1", { id, phone }));
+    await keep(await run("keepintouch.promise.add.v1", { id, text: "Send the photos" }));
+    const again: Back["undo"][] = [];
+    for (const [i, u] of undos.entries()) { again.unshift((await undo(u) as Back).undo); expect(await get(id)).toEqual(stands[stands.length - 2 - i]); }
+    for (const [i, u] of again.entries()) { await undo(u); expect(await get(id)).toEqual(stands[i + 1]); }
+    // The first way back still holds after that.
+    for (const u of undos) await undo(u);
+    expect(await get(id)).toEqual(stands[0]);
+  });
   it("can be brought back for 30 days with everything", async () => {
     const { id } = await add("Ravi", { phone: "1", note: "Peanuts", lastTalked: "yesterday" }), before = await get(id);
     const r = await run("keepintouch.person.delete.v1", { name: "ravi" });
@@ -330,7 +345,7 @@ describe("the widget", () => {
     const w = await data();
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items?.map((i) => [i.title, i.subtitle, i.private])).toEqual([["Ravi's birthday", "Tomorrow · turns 39", true], ["Say hello to Ann", "Last talked 7 weeks ago · every week", true], ["Say hello to Ben", "Last talked 7 weeks ago · every week", true]]);
-    expect(w).toMatchObject({ glance: { text: "Birthday tomorrow" }, footer: { text: "1 more" } });
+    expect(w).toMatchObject({ glance: { text: "Birthday tomorrow" }, value: 4, footer: { text: "All people" } });
     expect(JSON.stringify([w.title, w.subtitle, w.glance, w.footer])).not.toMatch(/Ravi|Ann/);
     await undo(w.items?.[1]?.action && { action: w.items[1].action.id, input: w.items[1].action.input as Record<string, unknown> });
     expect((await data()).items?.[1]?.title).toBe("Say hello to Ben");
@@ -415,4 +430,22 @@ describe("the launcher", () => {
     host.clock.set(new Date(2026, 11, 25, 0, 0, 1));
     expect((await get(id)).lastText).toBe("last talked yesterday");
   });
+});
+
+describe("keepintouch.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" };
+  const ask = (input: Actions["keepintouch.linked.items.v1"]["input"], actor: object = PERSON) => worker["keepintouch.linked.items.v1"](input, { ...host.ctx, actor, task: undefined } as never);
+  it("names people by their key or by name, with when they last talked and nothing else about them", async () => {
+    const { id } = await add("Priya Raman", { phone: "555 0100", email: "priya@example.com", address: "1 Hill Road", note: "Allergic to nuts", how: "From work", circles: ["Work"] });
+    await add("Tomas");
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [{ key: `mine:${id}`, title: "Priya Raman", kind: "Person" }] });
+    await run("keepintouch.talked.v1", { id, note: "Got the flat" });
+    const row = { key: `mine:${id}`, title: "Priya Raman", kind: "Person", detail: "Last talked today" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] })).toEqual({ items: [row] });
+    expect(await ask({ query: "priya" }, { kind: "agent" })).toEqual({ items: [row] });
+    for (const query of ["555", "example.com", "hill", "nuts", "flat", "work"]) expect(await ask({ query }), query).toEqual({ items: [] });
+    await run("keepintouch.person.delete.v1", { id });
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "priya" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });

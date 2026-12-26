@@ -347,21 +347,24 @@ pub fn request_approval(tx: &mut Tx<'_>, user: &User, id: &str, input: ApprovalI
     approval_response(tx, user, &t)
 }
 
-/// Whether the org member may approve or reject the task's high-risk approval: an active org owner, admin or approver, or a
-/// non-guest who is the task's workspace admin or project manager.
+/// Whether the org member may approve or reject the task's high-risk approval: an active org owner or admin, an org approver
+/// with any seat in the task's workspace or project, or a non-guest who is the workspace's admin or the project's manager.
 fn can_decide_approval(tx: &mut Tx<'_>, m: &OrgMember, t: &TaskRow) -> MiniResult<bool> {
     if m.status != MemberStatus::Active {
         return Ok(false);
     }
-    if matches!(m.role, OrgRole::Owner | OrgRole::Admin | OrgRole::Approver) {
+    if matches!(m.role, OrgRole::Owner | OrgRole::Admin) {
         return Ok(true);
     }
     if m.role == OrgRole::Guest {
         return Ok(false);
     }
-    Ok(tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, &m.user_id)?.as_deref() == Some(WsRole::Admin.as_str())
-        || t.project_id.as_deref().map(|p| tx.scope_member_role(MemberScope::Project, p, &m.user_id)).transpose()?.flatten().as_deref()
-            == Some(ProjectRole::Manager.as_str()))
+    let workspace = tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, &m.user_id)?;
+    let project = t.project_id.as_deref().map(|p| tx.scope_member_role(MemberScope::Project, p, &m.user_id)).transpose()?.flatten();
+    if m.role == OrgRole::Approver {
+        return Ok(workspace.is_some() || project.is_some());
+    }
+    Ok(workspace.as_deref() == Some(WsRole::Admin.as_str()) || project.as_deref() == Some(ProjectRole::Manager.as_str()))
 }
 
 /// Whether `user` may decide the task's high-risk approval now.
@@ -378,7 +381,7 @@ pub fn decide_approval(tx: &mut Tx<'_>, user: &User, id: &str, input: ApprovalIn
         return Err(MiniError::forbidden("A person decides an approval; an agent or app writing for them cannot."));
     }
     if !can_decide(tx, user, &t)? {
-        return Err(MiniError::forbidden("Only an organization owner, admin or approver, workspace admin, or project manager can decide task approval."));
+        return Err(MiniError::forbidden("Only an organisation owner, admin or approver, workspace admin, or project manager can decide task approval."));
     }
     if t.risk != Risk::High || t.approval_status != "pending" {
         return Err(MiniError::invalid("This task has no pending high-risk approval."));
@@ -3372,7 +3375,7 @@ pub fn add_dependency(
     require(tx, user, Perm::ReadTasks, &blocker_scope)?;
     if blocker.org_id != task.org_id {
         return Err(MiniError::invalid(
-            "Both tasks must belong to the same organization.",
+            "Both tasks must belong to the same organisation.",
         ));
     }
     // First slice: a dependency stays on one board (one project, or one workspace's own tasks); no cross-project graph.
@@ -4102,7 +4105,7 @@ fn validate_assignee(
     // Someone else's bot is theirs alone unless the org shares bots (docs/design/company-and-federation.md § 2, Decisions).
     // Said the same whether it is registered or not, so the refusal tells nothing about another person's bots.
     if a.owner() != user.id && current != Some(&a) && !crate::service::bots::shared_in(tx, &sc.org_id)? {
-        return Err(MiniError::invalid("Bots are not shared in this organization: only their owner gives them work.").with_detail(json!({"code": "bot_not_shared"})));
+        return Err(MiniError::invalid("Bots are not shared in this organisation: only their owner gives them work.").with_detail(json!({"code": "bot_not_shared"})));
     }
     let member = tx.bot_member(&sc.org_id, &a)?.ok_or_else(|| {
         MiniError::invalid(format!("That bot of {} is not registered to take work: its owner turns on \"Can take work\" in Bot Studio.", u.name))

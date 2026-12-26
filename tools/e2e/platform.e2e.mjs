@@ -284,7 +284,8 @@ try {
     assert.deepEqual(await t.out("platform.reminder.fire.v1", { id: "water" }), { shown: true });
     // Fired for a reminder that does not exist, it shows nothing: calling it directly gives an agent nothing new.
     assert.deepEqual(await t.out("platform.reminder.fire.v1", { id: "nobody" }), { shown: false });
-    assert.deepEqual(await t.out("platform.reminder.remove.v1", { id: "water" }), { removed: true });
+    const gone = await t.out("platform.reminder.remove.v1", { id: "water" });
+    assert.deepEqual([gone.removed, gone.undo?.action], [true, "platform.reminder.restore.v1"]);
     assert.deepEqual(await t.out("platform.reminder.remove.v1", { id: "water" }), { removed: false });
     assert.deepEqual((await t.out("platform.reminder.list.v1", {})).reminders.map((r) => r.id), ["standup"]);
     await t.out("platform.reminder.remove.v1", { id: "standup" });
@@ -305,6 +306,17 @@ try {
     assert.deepEqual(await t.out("platform.launcher.open.v1", { row: "own:plan" }), { shown: true });
     assert.deepEqual(await t.out("platform.launcher.show.v1", { title: "Two ways", items: [{ title: "Plan", command: { do: "ask", prompt: "Plan" } }, { title: "Copy", command: { do: "copy", text: "x" } }] }), { shown: true });
     assert.deepEqual((await t.out("platform.launcher.update.v1", { changes: [{ do: "remove", id: "plan" }] })).settings, { aliases: {}, hidden: [], shown: [], pins: [], commands: [] });
+  });
+
+  await check("settings: dark mode and Do Not Disturb change for the person when asked, each names its way back, and nothing else can be reached", async () => {
+    const was = (await t.out("platform.settings.get.v1", {})).settings;
+    const r = await t.out("platform.settings.set.v1", { theme: "dark", doNotDisturb: { on: true, minutes: 60 } });
+    assert.deepEqual([r.changed, r.settings.theme, r.settings.doNotDisturb.on], [["Theme", "Do Not Disturb"], "dark", true]);
+    const kept = (await t.person("GET", "/api/v1/settings")).json;
+    assert.deepEqual([kept.appearance, kept["dnd.enabled"], kept["dnd.until"] > Date.now()], ["dark", false, true]);
+    assert.equal((await t.refusal("platform.settings.set.v1", { doNotDisturb: { on: true } })).code, "invalid_input");
+    assert.equal((await t.refusal("platform.settings.set.v1", { "agent.mode": "full" })).code, "invalid_input");
+    assert.deepEqual((await t.out(r.undo.action, r.undo.input)).settings, was);
   });
 
   await check("models: with none set up the list is empty and asking says so in plain words (skipped where this machine has its own)", async () => {
@@ -365,10 +377,10 @@ try {
 
   await check("approvals: the person was asked for what changes or leaves the device, never for a read", async () => {
     console.log(`       asked: ${JSON.stringify([...new Set(t.approved)].sort())}`);
-    for (const read of ["platform.guide.v1", "platform.store.get.v1", "platform.store.list.v1", "platform.git.status.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.model.list.v1", "platform.activity.recent.v1", "platform.reminder.list.v1", "platform.launcher.get.v1", "platform.launcher.open.v1"]) {
+    for (const read of ["platform.guide.v1", "platform.store.get.v1", "platform.store.list.v1", "platform.git.status.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.model.list.v1", "platform.activity.recent.v1", "platform.reminder.list.v1", "platform.launcher.get.v1", "platform.launcher.open.v1", "platform.settings.get.v1"]) {
       assert.ok(!t.approved.includes(read), `${read} is a read and asked for approval`);
     }
-    for (const asked of ["platform.command.run.v1", "platform.web.fetch.v1", "platform.git.commit.v1"]) assert.ok(t.approved.includes(asked), `${asked} ran without asking`);
+    for (const asked of ["platform.settings.set.v1", "platform.command.run.v1", "platform.web.fetch.v1", "platform.git.commit.v1"]) assert.ok(t.approved.includes(asked), `${asked} ran without asking`);
   });
 
   await check("MCP: the tool list has mini_capabilities and platform__guide__v1, and mini_capabilities returns the guide", async () => {

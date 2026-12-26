@@ -34,7 +34,7 @@ it("recovers confirmed, uncertain and unattempted references without any recipie
   for (const word of ["author", "fixture/", "recipient", "email", "message", "token", "url", "role"]) expect(durable).not.toContain(word);
 });
 
-it("does not read another account, issuer, organization or workspace's batch", async () => {
+it("does not read another account, issuer, organisation or workspace's batch", async () => {
   const { kv, saved } = fixture();
   const original = inviteBatchJournal(kv, scope);
   const entry = need(await original.prepare([key1]), "journal entry");

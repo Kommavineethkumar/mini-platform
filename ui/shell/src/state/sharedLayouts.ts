@@ -151,7 +151,7 @@ export const portalTarget = computed(() => {
   const act = t?.active;
   if (!t || !act?.account || !act.org) return null;
   const acct = t.accounts.find((a) => a.id === act.account);
-  return acct && acct.orgs.some((o) => o.id === act.org) ? { account: acct.id, org: act.org, me: acct.user.id, myName: acct.user.name || acct.user.email } : null;
+  return acct?.orgs.some((o) => o.id === act.org) ? { account: acct.id, org: act.org, me: acct.user.id, myName: acct.user.name || acct.user.email } : null;
 });
 export const targets = computed(() => teamTargets(contexts.value));
 export const manageable = computed(() => targets.value.filter((t) => t.canManage));

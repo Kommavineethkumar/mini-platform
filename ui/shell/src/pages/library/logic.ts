@@ -275,7 +275,7 @@ export function installedStatus(a: ShellApp): Status {
   if (blockedHostNotice(a)) return { kind: "warn", text: "Incompatible Mini version" };
   if (noticesOf(a).some(n => n.kind === "reserved_namespace")) return { kind: "warn", text: "Turned off: reserved name" };
   if (a.source === "dev") return { kind: "progress", text: "Dev" };
-  if (!a.enabled) return { kind: "neutral", text: "Disabled" };
+  if (!a.enabled) return { kind: "neutral", text: "Off" };
   if (a.required) return { kind: "progress", text: "Required" };
   return { kind: "ok", text: "On" };
 }
@@ -416,7 +416,7 @@ export function settingsChanged(defs: SettingDef[], a: Record<string, string | b
 export function agentAccess(sideEffect: string): { text: string; kind: "ok" | "warn" | "danger" } {
   switch (sideEffect) {
     case "none": return { text: "Allowed", kind: "ok" };
-    case "local": return { text: "Asks in Ask mode", kind: "warn" };
+    case "local": return { text: "Asks first, unless you let it make changes", kind: "warn" };
     case "external": return { text: "Asks", kind: "warn" };
     default: return { text: "Asks, may go to admins", kind: "danger" };
   }

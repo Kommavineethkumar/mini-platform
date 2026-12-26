@@ -14,7 +14,7 @@ describe("an engine's last day", () => {
     const say = (now: number, closed: string[] = []) => ageNotice(chr, now, closed, "en-US");
     expect(say(at(2027, 1, 7))).toBeUndefined();
     const soon = say(at(2027, 1, 8));
-    expect(soon?.text).toBe("Chromium needs an update by January 28, or it stops opening pages: it is behind on security fixes. Look in Settings › Browser engine.");
+    expect(soon?.text).toBe("Chromium needs an update by January 28, or it stops opening pages: it is behind on security fixes. Look in Settings › Advanced › Browser engine.");
     const closed = [soon?.key ?? ""];
     expect([say(at(2027, 1, 8), closed), say(at(2027, 1, 21), closed)]).toEqual([undefined, undefined]);
     const last = say(at(2027, 1, 22), closed);

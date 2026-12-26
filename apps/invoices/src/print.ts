@@ -6,6 +6,7 @@ import { breakRows, PAGE_CSS, PAGE_HIGH, PAPER_CSS, SHEET_CSS } from "./paper";
 const WAIT_MS = 1500;
 /** On Linux the page hears of a print only once Print is pressed. Back here for this long without one, the window was cancelled. */
 const CANCELLED_MS = 5000;
+const isLinux = (): boolean => navigator.userAgent.includes("X11");
 let clean: (() => void) | null = null;
 
 /** How many lines stand on each page of paper: laid out once out of sight, as wide as on paper, and measured. */
@@ -60,8 +61,7 @@ export async function printPaper(name: string, html: string): Promise<"printed" 
   // A logo not drawn yet would leave a gap on the paper.
   await Promise.all([...(page.shadowRoot?.querySelectorAll("img") ?? [])].map((img) => img.decode?.().catch(() => { /* the name stands beside it */ })));
   if (clean !== done) return "printed";
-  window.addEventListener("blur", away);
-  window.addEventListener("focus", here);
+  if (isLinux()) { window.addEventListener("blur", away); window.addEventListener("focus", here); }
   try { window.print(); } catch { /* said below: nothing began */ }
   if (!begun && clean === done) await new Promise<void>((ok) => { wake = ok; setTimeout(ok, WAIT_MS); });
   if (begun) return "printed";

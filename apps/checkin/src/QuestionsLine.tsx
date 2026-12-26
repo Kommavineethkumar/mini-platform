@@ -39,6 +39,8 @@ export function QuestionsLine({ questions, feed }: { questions: Questions; feed:
     setTogether({ by: last?.by ?? "", list });
     focusOn(".asks-together", true);
   }, [clash, draft, list, seq]);
+  // Whoever may only look by now has nothing to change any more. What they wrote stays, so that it can be copied.
+  useEffect(() => { if (questions.ready && !canWrite) setDraft(d => (d && sameList(d.rows.filter(r => r.words.trim()), rowsOf(d.seen)) ? null : d)); }, [questions.ready, canWrite]);
   if (!list || (!list.length && !canWrite && !draft)) return null;
 
   const begin = () => {
@@ -67,6 +69,7 @@ export function QuestionsLine({ questions, feed }: { questions: Questions; feed:
     // With something written, only Cancel lets go of it.
     if (e.key === "Escape" && !e.isComposing && sameList(draft.rows.filter(r => r.words.trim()), rowsOf(draft.seen))) { e.stopPropagation(); close(); }
   }}>
+    <p class="line-title">Your team’s own questions</p>
     {together ? <p class="asks-note asks-together" role="status" tabIndex={-1}>{together.list.length
         ? <>{who(together.by, "changed the questions")} first. {together.list.length === 1 ? "It is" : "They are"} {together.list.map((q, i) => <>{i > 0 && ", "}“<bdi>{q.words}</bdi>”</>)} now. Yours are put together with that below. Nothing is saved yet: look it over, then save.</>
         : "Someone took the questions away first. What you wrote is still below, and nothing is saved yet."}</p>

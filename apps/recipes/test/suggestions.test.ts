@@ -27,7 +27,7 @@ describe("what goes", () => {
     const { file, left } = offerOf(copy, sharedOf(make()));
     expect(JSON.stringify(file)).not.toMatch(/salary|note_mine|sk-live|createdAt|full/);
     expect(JSON.stringify(file)).toContain("In five lines");
-    expect(left.join(" ")).toMatch(/password or key.*“About”, which stays yours.*“Note”, which stays yours.*Full mode/);
+    expect(left.join(" ")).toMatch(/password or key.*“About”, which stays yours.*“Note”, which stays yours.*“Run every step”/);
   });
   it("leaves the values that are shared as they are", () => {
     const shared = sharedOf(make(), true);

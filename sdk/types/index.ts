@@ -81,6 +81,7 @@ import type { CarriedFile, FilesInto } from "./fileDrop";
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
 export * from "./startGoals"; // "Start by goal": what a person wants to get done, and the apps that open for it
+export * from "./agentIdeas"; // "What the Agent can do": things worth asking the Agent for, and the apps they need
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -96,7 +97,7 @@ export type Slot = "full-page" | "pane" | "dock" | "sidebar-panel" | "topbar-isl
 export type SideEffect = "none" | "local" | "external" | "destructive";
 export type Handler = "worker" | "ui";
 
-export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean; /** Not offered on its own in the command palette: a view that only makes sense opened by an app with params. It still opens through `openView`, intents and links. Off when absent. */ unlisted?: boolean }
+export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean; /** Not offered on its own in the command bar: a view that only makes sense opened by an app with params. It still opens through `openView`, intents and links. Off when absent. */ unlisted?: boolean }
 export interface ActionDef {
   id: string; title: string; description?: string;
   input?: unknown; output?: unknown;
@@ -857,6 +858,8 @@ export interface OrgPolicyInfo {
   org: string | null; account: string | null; role: string | null; fetchedAt: number | null; stale: boolean;
   policy: Record<string, Record<string, unknown>>;
   enforcement: Record<string, "host" | "app" | "portal" | "warn" | "none">;
+  /** Entries that are not understood and so do nothing, by key (today `agent.domains`). An older host leaves it out. */
+  unread?: Record<string, string[]>;
   warnings: { key: string; message: string }[];
 }
 /** What a `question` request stores under `detail` (CONTRACT § 4 "Question details"). */
@@ -1179,11 +1182,12 @@ export type BridgeMessage =
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
-  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. An older shell ignores what an app sends.
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. `shared.gone` (app → shell) says the person took back an item of theirs: it is no longer shared. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: ShownItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
+  | { mini: 1; type: "shared.gone"; key: string }
   // app → shell, the item this view shows that can be linked to items of other apps (docs/design/item-links.md), or `null`. An older shell ignores it.
   | { mini: 1; type: "shared.linkable"; item: SharedItem | null }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
@@ -1441,6 +1445,9 @@ export type BridgeMessage =
   | { mini: 1; type: "island.hold"; phase: "start" | "held" | "end" }
   // Developer mode (Browser Inspect Element): the app asks, the shell answers with whether it is on now.
   | { mini: 1; type: "developerMode.ask"; id: string }
+  // The Browser, for a site that can't be shown inside Mini: its page in a tab of the browser Mini is shown in, right after a press.
+  | { mini: 1; type: "open.outside"; id: string; url: string }
+  | { mini: 1; type: "open.outside.result"; re: string; ok: boolean }
   // An app's own thread (the Agent's cards): `request.review` opens the shell's review dialog over the pane; `question.answer`
   // answers or cancels a `question` request that same app asked (never anything else; Canvas also one the Agent asked, on its Live board), answered with `question.answer.result`.
   | { mini: 1; type: "request.review"; requestId: string }

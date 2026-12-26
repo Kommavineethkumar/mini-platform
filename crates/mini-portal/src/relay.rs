@@ -83,6 +83,10 @@ pub const MAX_PENDING_COMMANDS: usize = 32;
 pub const MAX_FAILED_PAIRS: u32 = 8;
 pub const HOST_SECRET_HEADER: &str = "x-relay-host-secret";
 pub const REMOTE_BOOTSTRAP_META: &str = "mini-remote-bootstrap";
+/// Stands in for the browser storage the phone page does not have; see [`page_policy`].
+const STORAGE_JS: &str = include_str!("relay_storage.js");
+/// Policy of every file of a session but its page: opened by itself, it is shown and runs nothing.
+const ASSET_POLICY: &str = "sandbox; default-src 'none'";
 
 type ApiResult<T = Json<Value>> = Result<T, ApiError>;
 
@@ -423,6 +427,8 @@ impl RelayHub {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetInput {
+    /// Sent by every desktop; the portal goes by the file's name instead ([`asset_type`]).
+    #[serde(default)]
     pub content_type: String,
     pub base64: String,
 }
@@ -474,6 +480,29 @@ fn valid_asset_path(p: &str) -> bool {
         && !p.starts_with('/')
         && !p.contains('\\')
         && !p.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
+}
+
+/// The type a session's file is served as, by its name: the kinds an app's interface is built of, and plain bytes for
+/// anything else. The one page is `index.html`, which [`serve_session_asset`] serves itself.
+fn asset_type(path: &str) -> &'static str {
+    match path.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).as_deref() {
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json" | "map") => "application/json",
+        Some("txt") => "text/plain; charset=utf-8",
+        Some("wasm") => "application/wasm",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("avif") => "image/avif",
+        Some("ico") => "image/x-icon",
+        Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        Some("ttf") => "font/ttf",
+        _ => "application/octet-stream",
+    }
 }
 
 fn verify_host_secret(session: &RelaySession, headers: &HeaderMap) -> Result<(), ApiError> {
@@ -572,10 +601,8 @@ async fn create_session(
         if total_bytes > MAX_SESSION_ASSET_BYTES {
             return Err(ApiError(MiniError::invalid("Relay UI assets exceed the 4 MiB limit.")));
         }
-        assets.insert(
-            path,
-            state.inner.relay.intern_asset(file.content_type, bytes),
-        );
+        let content_type = asset_type(&path);
+        assets.insert(path, state.inner.relay.intern_asset(content_type.into(), bytes));
     }
 
     let now = now_ms();
@@ -1102,7 +1129,7 @@ pub fn inject_bootstrap_html(raw_html: &str, session_id: &str, api_base: &str, v
     .replace('>', "&gt;");
     let base_href = format!("/remote/{session_id}/");
     let injected = format!(
-        r#"<base href="{base_href}"><meta name="{REMOTE_BOOTSTRAP_META}" content='{meta_json}'>"#
+        r#"<base href="{base_href}"><meta name="{REMOTE_BOOTSTRAP_META}" content='{meta_json}'><script>{STORAGE_JS}</script>"#
     );
     if let Some(idx) = raw_html.to_ascii_lowercase().find("<head>") {
         let split_at = idx + "<head>".len();
@@ -1117,6 +1144,25 @@ fn client_accepts_gzip(headers: &HeaderMap) -> bool {
         .get(header::ACCEPT_ENCODING)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.split(',').any(|p| p.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("gzip")))
+}
+
+/// The phone page's policy. The page is the desktop's own copy of Remote, whatever version that is, so `sandbox` without
+/// `allow-same-origin` gives it an origin of its own, as Mini gives every app's page: it shares no storage with the
+/// portal's pages or another session's, and reaches only the routes the portal opens to any origin (`/remote/`,
+/// `/portal/v1/relay/`). The rest is what Remote uses: forms, a confirm box, and links that open in a normal tab.
+fn page_policy(headers: &HeaderMap) -> String {
+    // `'self'` in a page without the portal's origin is read differently by some browsers, so the address is named too.
+    // `http:` in a policy covers `https:`.
+    let here = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .filter(|h| h.len() <= 255 && h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':')))
+        .map(|h| format!(" http://{h}"))
+        .unwrap_or_default();
+    format!(
+        "sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox; \
+         default-src 'self'{here} 'unsafe-inline' data: blob:; connect-src 'self'{here}"
+    )
 }
 
 fn serve_session_asset(session: &RelaySession, headers: &HeaderMap, rel_path: &str) -> Response {
@@ -1149,10 +1195,7 @@ fn serve_session_asset(session: &RelaySession, headers: &HeaderMap, rel_path: &s
             .header(header::CACHE_CONTROL, "no-store")
             .header(header::VARY, "accept-encoding")
             .header("x-content-type-options", "nosniff")
-            .header(
-                "content-security-policy",
-                "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'",
-            );
+            .header("content-security-policy", page_policy(headers));
         if client_accepts_gzip(headers) {
             if let Some(gz) = pre_gzip_asset("text/html", &body) {
                 b = b
@@ -1194,6 +1237,7 @@ fn serve_session_asset(session: &RelaySession, headers: &HeaderMap, rel_path: &s
         .header(header::ETAG, asset.etag.as_ref())
         .header(header::CACHE_CONTROL, cache)
         .header(header::VARY, "accept-encoding")
+        .header("content-security-policy", ASSET_POLICY)
         .header("x-content-type-options", "nosniff");
     if client_accepts_gzip(headers) {
         if let Some(ref gz) = asset.gz {

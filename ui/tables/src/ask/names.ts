@@ -3,6 +3,7 @@
 import type { Sheet } from "../types";
 import { once, wordsOf } from "./cells";
 import { canAdd } from "./fits";
+import { ROW_OF } from "./lexicon";
 
 /** "orderDate", "order_date" and "Order Date" are all "order date". */
 export const splitName = (name: string): string[] =>
@@ -29,6 +30,13 @@ export const isId = (sheet: Sheet, col: number): boolean => once(sheet, `id:${co
   if (NUMBER_WORDS.test(last) && !(c.kind === "number" && c.adds)) return true;
   return false;
 });
+
+const QUALITY = /^(mark|score|grade|rating|star)$/;
+/** The one column that says how good something was: a mark, a score, a rating. What is best goes by it, and not by hours or absences. */
+export const qualityOf = (sheet: Sheet): number | null => { const all = sheet.columns.flatMap((c, i) => c.kind === "number" && has(sheet, i, QUALITY) ? [i] : []); return all.length === 1 ? all[0] : null; };
+
+/** A column that numbers what each row is: "Order" with 1001, 1002 and on. */
+export const isRowNumber = (sheet: Sheet, col: number): boolean => { const c = sheet.columns[col]; return isId(sheet, col) || (c.kind === "number" && !c.adds && !c.look.percent && splitName(c.name).some((w) => ROW_OF.has(single(w)))); };
 
 const MONEY = /^(amount|total|cost|price|paid|spent|spend|spending|fee|value|revenue|income|sale|expense|payment|budget|debit|credit|charge|bill|salary|wage|pay|earning|profit|tax|vat|subtotal|withdrawal|deposit|turnover|money)$/;
 /** Money, by the sign in its cells or by its name. */

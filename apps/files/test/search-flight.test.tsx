@@ -312,20 +312,20 @@ it("says when a Files search stopped before checking all possible matches", asyn
   await wait(300);
   await act(async () => { pending[0]?.ok({ results: [], truncated: true }); await vi.advanceTimersByTimeAsync(0); });
   expect(host.textContent).toContain("No matches in the files checked");
-  expect(host.textContent).toContain("Search was incomplete. Try searching a smaller folder.");
+  expect(host.textContent).toContain("The search stopped before it had looked everywhere. Open a folder to search inside it.");
 
   await type("limited-with-results");
   await wait(300);
   await act(async () => { pending[1]?.ok({ ...hit("one-match.md"), truncated: true }); await vi.advanceTimersByTimeAsync(0); });
   expect(names()).toEqual(["one-match.md"]);
-  expect(host.textContent).toContain("Search was incomplete. Try searching a smaller folder.");
+  expect(host.textContent).toContain("The search stopped before it had looked everywhere. Open a folder to search inside it.");
 
   await type("complete-empty");
   await wait(300);
   await act(async () => { pending[2]?.ok({ results: [], truncated: false }); await vi.advanceTimersByTimeAsync(0); });
   expect(host.textContent).toContain("No matches");
   expect(host.textContent).not.toContain("in the files checked");
-  expect(host.textContent).not.toContain("Search was incomplete");
+  expect(host.textContent).not.toContain("stopped before it had looked");
 });
 
 it("searches Files only after the input method commits the text", async () => {

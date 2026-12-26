@@ -85,9 +85,9 @@ export const openedSource: ReceiptSource = {
     if (!all.length) return null;
     const since = startOfDay(ctx.now);
     return {
-      id: "opened", label: "Things opened from the launcher", count: all.length, unit: ["thing", "things"],
+      id: "opened", label: "Things opened from the command bar", count: all.length, unit: ["thing", "things"],
       today: all.filter((o) => o.at >= since).length,
-      where: onDevice(ctx), keepsFor: `for ${OPENED_DAYS} days`, undoable: false, forgetWhat: "what you opened from the launcher",
+      where: onDevice(ctx), keepsFor: `for ${OPENED_DAYS} days`, undoable: false, forgetWhat: "what you opened from the command bar",
       note: "Names of notes, files, pages, chats and tasks. Nothing of what is in them.",
       forget: async () => { clearOpened(); return { forgot: true }; },
     };
@@ -191,7 +191,7 @@ export const activitySource: ReceiptSource = {
     return {
       id: "activity", label: "Activity log today", count: rows.length, capped: rows.length >= HOST_PAGE, unit: ["entry", "entries"], today: rows.length,
       where: onDevice(ctx), keepsFor: keepsForDays(info?.days, "for as long as How long Mini keeps things says"),
-      note: held ? "Your organization sets how long this stays, so it can't be deleted here." : "The record of what Mini and its apps did. It can't be deleted here. Change how long it stays under How long Mini keeps things.",
+      note: held ? "Your organisation sets how long this stays, so it can't be deleted here." : "The record of what Mini and its apps did. It can't be deleted here. Change how long it stays under How long Mini keeps things.",
     };
   },
 };

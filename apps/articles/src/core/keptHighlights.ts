@@ -4,7 +4,7 @@ import type { Anchor } from "./anchor";
 import { articleId, cleanNote, COLORS, HIGHLIGHTS, inOrder, isColor, type Highlight, type HighlightColor, type MarkedArticle } from "./highlights";
 import { hash } from "./hash";
 import { fail, type Ctx } from "./net";
-import { all, change, get, KEPT_DAYS, type StoredPage } from "./store";
+import { all, change, get, KEPT_DAYS, rowsToChange, type StoredPage } from "./store";
 import { cutAtWord, fold } from "./text";
 import { KEYS, LIMITS } from "./types";
 import { absolute, siteOf, withoutTracking } from "./url";
@@ -18,8 +18,12 @@ const FULL = `This article has ${HIGHLIGHTS.perArticle} highlights, which is the
 /** Removed ones kept in a record, so that it stays small. */
 const MOST_GONE = 50;
 
-const live = (a: StoredArticle): Highlight[] => a.items.filter((h) => h.goneAt === undefined);
-const shown = ({ items, ...a }: StoredArticle): MarkedArticle => ({ ...a, items: inOrder(items.filter((h) => h.goneAt === undefined)) });
+/** One that cannot be read is not shown and never hides the rest; a change leaves it in its record. */
+const reads = (h: StoredHighlight | null): h is StoredHighlight => typeof h?.id === "string" && typeof h.text === "string";
+const live = (a: StoredArticle): Highlight[] => a.items.filter((h) => reads(h) && h.goneAt === undefined);
+const shown = (a: StoredArticle): MarkedArticle => ({ ...a, items: inOrder(live(a)) });
+/** The highlights of a record that is about to be written over: they must have been read. */
+const toChange = (cur: StoredArticle | null): StoredHighlight[] => (cur ? rowsToChange<StoredHighlight>(cur.items ?? "", "The highlights of this article") : []);
 const line = (v: unknown, max: number): string => (typeof v === "string" ? cutAtWord(fold(v.slice(0, max * 4)), max) : "");
 
 /** Every article with highlights, the one marked last first. */
@@ -43,9 +47,9 @@ export async function addHighlight(ctx: Ctx, input: AddInput, now = Date.now()):
   const from = input.fromPost ?? (await get<StoredPage>(ctx, KEYS.saved(key)))?.from;
   const instead = new Set(Array.isArray(input.instead) ? input.instead : []);
   const kept = await change<StoredArticle>(ctx, KEYS.marks(key), (cur) => {
-    const items = cur?.items ?? [], under = inOrder(items.filter((x) => instead.has(x.id) && x.goneAt === undefined));
+    const items = toChange(cur), under = inOrder(items.filter((x) => reads(x) && instead.has(x.id) && x.goneAt === undefined));
     const rest = items.filter((x) => !under.includes(x));
-    if (rest.filter((x) => x.goneAt === undefined).length >= HIGHLIGHTS.perArticle) throw fail("conflict", FULL);
+    if (rest.filter((x) => x?.goneAt === undefined).length >= HIGHLIGHTS.perArticle) throw fail("conflict", FULL);
     const note = cleanNote([h.note, ...under.map((x) => x.note)].filter(Boolean).join("\n"));
     const color: HighlightColor = isColor(h.color) ? h.color : under[0]?.color ?? COLORS[0];
     const made: StoredHighlight = { id, color, text, before: side(h.before), after: side(h.after), place, at: now, ...(note ? { note } : {}) };
@@ -59,8 +63,9 @@ export async function addHighlight(ctx: Ctx, input: AddInput, now = Date.now()):
 async function edit(ctx: Ctx, article: string, id: string, next: (h: StoredHighlight) => StoredHighlight, gone: boolean): Promise<StoredArticle> {
   let found = false;
   const kept = await change<StoredArticle>(ctx, KEYS.marks(article), (cur) => {
-    found = !!cur?.items.some((h) => h.id === id && (h.goneAt !== undefined) === gone);
-    return cur && found ? { ...cur, items: cur.items.map((h) => (h.id === id ? next(h) : h)), changedAt: Date.now() } : undefined;
+    const items = toChange(cur);
+    found = items.some((h) => reads(h) && h.id === id && (h.goneAt !== undefined) === gone);
+    return cur && found ? { ...cur, items: items.map((h) => (h?.id === id ? next(h) : h)), changedAt: Date.now() } : undefined;
   });
   if (!found || !kept) throw fail("not_found", GONE);
   return kept;
@@ -78,13 +83,13 @@ export async function changeHighlight(ctx: Ctx, input: { article: string; id: st
 export async function removeHighlight(ctx: Ctx, article: string, id: string, now = Date.now()): Promise<{ article: MarkedArticle; text: string } | null> {
   try {
     const kept = await edit(ctx, article, id, (h) => ({ ...h, goneAt: now }), false);
-    return { article: shown(kept), text: kept.items.find((h) => h.id === id)?.text ?? "" };
+    return { article: shown(kept), text: kept.items.find((h) => h?.id === id)?.text ?? "" };
   } catch (e) { if ((e as { code?: string }).code === "not_found") return null; throw e; }
 }
 
 export async function restoreHighlight(ctx: Ctx, article: string, id: string): Promise<MarkedArticle> {
   const there = await get<StoredArticle>(ctx, KEYS.marks(article));
-  if (there?.items.some((h) => h.id === id && h.goneAt === undefined)) return shown(there); // put back already
+  if (toChange(there).some((h) => reads(h) && h.id === id && h.goneAt === undefined)) return shown(there as StoredArticle); // put back already
   if (there && live(there).length >= HIGHLIGHTS.perArticle) throw fail("conflict", FULL);
   return shown(await edit(ctx, article, id, ({ goneAt: _goneAt, ...h }) => h, true));
 }
@@ -92,11 +97,11 @@ export async function restoreHighlight(ctx: Ctx, article: string, id: string): P
 /** Deletes for good what was removed more than KEPT_DAYS ago, and the record of an article that has none left. */
 export async function sweepHighlights(ctx: Ctx, now = Date.now()): Promise<void> {
   for (const { key, value } of await all<StoredArticle>(ctx, PREFIX)) {
-    if (!Array.isArray(value.items) || !value.items.some((h) => h.goneAt !== undefined)) continue;
+    if (!Array.isArray(value.items) || !value.items.some((h) => typeof h?.goneAt === "number")) continue;
     await change<StoredArticle>(ctx, key, (cur) => {
-      if (!cur) return undefined;
-      const newest = new Set(cur.items.filter((h) => h.goneAt !== undefined).sort((a, b) => (b.goneAt ?? 0) - (a.goneAt ?? 0)).slice(0, MOST_GONE));
-      const items = cur.items.filter((h) => h.goneAt === undefined || (newest.has(h) && now - h.goneAt <= KEPT_DAYS * 86_400_000));
+      if (!Array.isArray(cur?.items)) return undefined;
+      const newest = new Set(cur.items.filter((h) => typeof h?.goneAt === "number").sort((a, b) => (b.goneAt ?? 0) - (a.goneAt ?? 0)).slice(0, MOST_GONE));
+      const items = cur.items.filter((h) => typeof h?.goneAt !== "number" || (newest.has(h) && now - h.goneAt <= KEPT_DAYS * 86_400_000));
       return items.length === cur.items.length ? undefined : items.length ? { ...cur, items } : null;
     });
   }

@@ -60,9 +60,19 @@ it("says so plainly and frees the blocker when no task was made", async () => {
   expect(await because({ create: async () => { throw err("timeout"); } })).toContain("Look on the Board before you try again");
   expect(await because({ create: async () => ({}) })).toContain("could not confirm");
   expect(await because({ room: room("u1", { update: async () => { throw Object.assign(new Error("x"), { collabCode: "collab_too_large" }); } }) })).toContain("replies are full");
-  // Written on this device only, so nobody else knows it is taken.
-  const kept = room("u1");
-  expect(await because({ room: { ...kept, update: async (...a) => ({ ...await kept.update(...a), pending: true }) } })).toMatch(/^You are offline/);
+  // Written on this device only, so nobody else knows it is taken: the Portal has nothing of it.
+  expect(await because({ room: room("u1", { update: async (id, value) => ({ id, value, seq: 0, by: "u1", at: now, pending: true }) }) })).toMatch(/^You are offline/);
+});
+
+it("offline in the middle, takes back only its own word: a teammate's task link that came first stays", async () => {
+  const kept = room("u1"), later: (() => Promise<void>)[] = [];
+  const out = await ask({ room: { ...kept, update: async (id, value) => ({ id, value, seq: 0, by: "u1", at: now, pending: true }), remove: async (...a) => { later.push(() => kept.remove(...a)); } } });
+  expect(out).toMatchObject({ is: "refused", why: expect.stringMatching(/^You are offline/) });
+  expect(later).toHaveLength(1);
+  await room("u2").update(blocker.key, { kind: "task", on: "c1", words, name: "Ben", state: "made", task: "t9", title: "API keys" });
+  // Back online: what waited goes now.
+  for (const go of later) await go().catch(() => {});
+  expect(value()).toMatchObject({ state: "made", task: "t9" });
 });
 
 it("stops when the project was switched, and says when only the link could not be saved", async () => {

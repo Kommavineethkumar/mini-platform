@@ -1,42 +1,61 @@
 // The app: the list, one invoice, or the form. App holds what is on screen; every change goes through the worker's actions, and
 // what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
-import { asksFirstStep, Button, EmptyPanel, ErrorNote, Field, IconButton, LinkButton, MenuItem, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
+import { mineId } from "@mini/sdk/linked";
+import { isTeamWorkspace } from "@mini/types";
+import { asksFirstStep, Banner, Button, EmptyPanel, SearchField, IconButton, LinkButton, MenuItem, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
 import { copyText } from "@mini/kit/src/copyText";
+import { BY_KEY } from "@mini/kit/src/rowStops";
+import { type PastedLine, sentLines } from "./pasted";
 import { ClientsDialog, DetailsDialog, type Payable, PaymentDialog, SentDialog, YearDialog } from "./dialogs";
 import { Editor } from "./Editor";
+import { isOpen } from "./invoice";
 import { InvoiceList } from "./InvoiceList";
 import { InvoicePage } from "./InvoicePage";
+import { useScreen } from "./motion";
 import { paperHtml, paperName, paperPage } from "./paper";
 import { clearPrint, pagesFor, printPaper } from "./print";
 import { api, type Desk, messageOf, saveFile, w } from "./shared";
+import { toSchedule } from "./toSchedule";
 import { STEP, useInvoices } from "./useInvoices";
-import { invoiceText, reminderText, overdueSum, waitingText } from "./words";
-import type { Changed, Did } from "./worker";
+import { invoicesWord, invoiceText, joined, reminderText, overdueSum, waitingText } from "./words";
+import type { Changed, Did, ListOut } from "./worker";
 
 const TITLE = "Invoices";
+/** Said where a team works together: what other apps keep there is for everyone, and these are not. */
+const ONLY_YOU = "Only you see these invoices, on this device.";
 /** Long enough to read and to take back; the stack waits while it is pointed at or has the keyboard. */
 const TOAST_MS = 8000;
 /** From this many on there is a box to find one. */
 const FIND_FROM = 6;
 const FIND_MS = 160;
 
-type Place = { at: "list" } | { at: "one"; id: string } | { at: "form"; of?: InvoiceOut };
+type Place = { at: "list" } | { at: "one"; id: string } | { at: "form"; of?: InvoiceOut; /** Lines another app handed over, and which hand-over it was. */ sent?: PastedLine[]; turn?: number };
 type Open = { kind: "details" } | { kind: "clients" } | { kind: "year" } | { kind: "pay"; of: Payable } | { kind: "sent"; of: InvoiceOut };
 type Also = { label: string; run: () => void };
+
+/** "3 invoices, €1,200 and $80 to be paid": what a search found. With more than the list holds, only how many. */
+function foundText(list: ListOut): string {
+  const left = new Map<string, number>();
+  for (const r of list.invoices) if (isOpen(r.state)) left.set(r.currency, (left.get(r.currency) ?? 0) + minorOf(r.left, r.currency));
+  return `${invoicesWord(list.count)}${list.more ? "" : left.size ? `, ${joined([...left].map(([code, n]) => w.say(n, code)))} to be paid` : ", nothing to be paid"}`;
+}
 
 export function App() {
   const [place, setPlace] = useState<Place>({ at: "list" }), [dialog, setDialog] = useState<Open | null>(null), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [typed, setTyped] = useState(""), [query, setQuery] = useState(""), [limit, setLimit] = useState(STEP), [toasts, setToasts] = useState<StackToast[]>([]);
-  const { shown, error, reload } = useInvoices(query, limit), toastId = useRef(0), page = useRef<HTMLElement>(null), wantFirst = useRef(false), cameFrom = useRef<string | null>(null);
+  const { shown, error, reload } = useInvoices(query, limit), toastId = useRef(0), page = useRef<HTMLElement>(null), wantFirst = useRef(false), cameFrom = useRef<string | null>(null), retried = useRef(false);
+  // Try again goes with the error it stood beside: the keyboard stays in the page.
+  useEffect(() => { if (!error && retried.current) { retried.current = false; if (document.activeElement === document.body) page.current?.querySelector<HTMLElement>("button, input")?.focus(); } }, [error]);
 
   useEffect(() => { const t = setTimeout(() => setQuery(typed.trim()), typed ? FIND_MS : 0); return () => clearTimeout(t); }, [typed]);
   useEffect(() => clearPrint, []);
   // Opened from the launcher or the widget. What is being written stays: only an open form can hold words that are nowhere else.
   useEffect(() => mini.onViewParams((p) => {
     if (asksFirstStep(p)) wantFirst.current = true;
+    if (sentLines(p, "EUR")) { setSent(p); return; }
     setPlace((now) => (now.at === "form" ? now : typeof p.invoice === "string" ? { at: "one", id: p.invoice } : p.new === true ? { at: "form" } : now));
   }), []);
   useEffect(() => { if (wantFirst.current && shown) { wantFirst.current = false; if (!shown.setup.invoices) setPlace({ at: "form" }); } }, [shown]);
@@ -76,14 +95,44 @@ export function App() {
     page.current?.scrollTo?.(0, 0);
   }
   // Back in the list the keyboard is on the row of the invoice that was open, or on the button for a new one.
+  // After “Try again” too: that button is gone once the list is read.
   useEffect(() => {
     const id = cameFrom.current;
-    if (place.at !== "list" || id === null) return;
+    if (place.at !== "list" || id === null || !shown) return;
     cameFrom.current = null;
     ((id && page.current?.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)) || page.current?.querySelector<HTMLElement>(".btn.primary"))?.focus();
-  }, [place]);
+  }, [place, !shown]);
+  // The button goes away with what it says, so the keyboard goes back to the search.
+  const showAll = (): void => { setTyped(""); (page.current?.querySelector<HTMLElement>("input[type=search]") ?? page.current?.querySelector<HTMLElement>(".btn.primary"))?.focus(); };
+  /** Down goes from the box to the first invoice that was found. */
+  function toRows(e: KeyboardEvent): void {
+    const first = e.key === "ArrowDown" && !e.isComposing && page.current?.querySelector<HTMLElement>(".groups li button");
+    if (first) { e.preventDefault(); first.focus(BY_KEY); }
+  }
   const toOne = (id: string): void => { setPlace({ at: "one", id }); page.current?.scrollTo?.(0, 0); };
   const toForm = (of?: InvoiceOut): void => { setPlace(of ? { at: "form", of } : { at: "form" }); page.current?.scrollTo?.(0, 0); };
+
+  // One that is linked to something in another app, once the list is here.
+  const [linked, setLinked] = useState<string | null>(null);
+  useEffect(() => mini.shared?.onOpen(setLinked), []);
+  useEffect(() => {
+    if (linked === null || !shown) return;
+    const id = mineId(linked), missing = new Error("That invoice is not there any more.");
+    setLinked(null);
+    if (place.at === "form" || dialog) desk.fail(new Error("Finish or close what is open in Invoices first."));
+    else if (!id) desk.fail(missing);
+    else api.call("invoices.get.v1", { id }).then(() => toOne(id), (e: unknown) => desk.fail((e as { code?: string }).code === "not_found" ? missing : e));
+  }, [linked, shown]);
+
+  // Words another app hands over with "Make an invoice" (pasted.ts), once it is known in which currency they are read.
+  const [handOver, setSent] = useState<Record<string, unknown> | null>(null);
+  useEffect(() => {
+    if (!handOver || !shown) return;
+    setSent(null);
+    if (place.at === "form" || dialog) { desk.fail(new Error("Finish or close what is open in Invoices first, then send it again.")); return; }
+    setPlace({ at: "form", sent: sentLines(handOver, shown.setup.currency.code) ?? [], turn: ++toastId.current });
+    page.current?.scrollTo?.(0, 0);
+  }, [handOver, shown]);
 
   // ---------------------------------------------------------------- one invoice
   const markSent = (o: Pick<InvoiceOut, "id">, sent: boolean): Promise<void> => attempt(() => api.call("invoices.sent.v1", { id: o.id, sent }));
@@ -114,32 +163,40 @@ export function App() {
   const more = <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={openMenu} />;
 
   const list = shown?.list, setup = shown?.setup, sums = list?.waiting.map((x) => ({ ...x, total: minorOf(x.total, x.currency), overdue: minorOf(x.overdue, x.currency) })) ?? [], { late, rest } = overdueSum(sums, w);
+  const inTeam = isTeamWorkspace(mini.context);
+  useScreen(page, !shown ? "" : place.at === "list" ? `list ${setup?.invoices ? "" : "first"}` : `${place.at} ${place.at === "form" ? place.of?.id ?? place.turn ?? "" : ""}`, place.at === "one");
   return (
     <main ref={page} class="page mini-root" data-page-scroll aria-busy={!shown && !error}>
       <h1 class="sr-only">{TITLE}</h1>
-      {!list || !setup ? <div class="column">{error ? <EmptyPanel kind="error" title="Your invoices could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></>}</div>
-        : place.at === "form" ? <Editor key={place.of?.id ?? "new"} setup={setup} of={place.of} onDetails={() => setDialog({ kind: "details" })} onClose={() => (place.of ? toOne(place.of.id) : toList())}
-            onSaved={(r) => { desk.did(r); toOne(r.invoice.id); void reload(); }} />
-        : place.at === "one" ? <InvoicePage id={place.id} version={shown.version} onGone={() => toList()} onBack={() => toList(place.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
+      {!list || !setup ? <div class="column">{error ? <EmptyPanel kind="error" title="Your invoices could not be read" body={error} action={{ label: "Try again", onClick: () => { cameFrom.current = ""; void reload(); } }} /> : <><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></>}</div>
+        : place.at === "form" ? <Editor key={place.of?.id ?? `new ${place.turn ?? ""}`} setup={setup} of={place.of} sent={place.sent} onDetails={() => setDialog({ kind: "details" })} onClose={() => (place.of ? toOne(place.of.id) : toList())}
+            onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
+        : place.at === "one" ? <InvoicePage id={place.id} version={shown.version} onGone={() => toList()} onBack={() => toList(place.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
             onPaid={(of) => setDialog({ kind: "pay", of })} onUnpay={(o, payment) => void attempt(() => api.call("invoices.payment.remove.v1", { id: o.id, payment }))} onEdit={(of) => (of.sentOn ? setDialog({ kind: "sent", of }) : toForm(of))}
             onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} />
         : (
           <div class="column">
-            {error && <ErrorNote error={error} />}
+            {error && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => { retried.current = true; void reload(); }}>Try again</Button>}>{error}</Banner>}
             {!setup.invoices ? (
               <EmptyPanel fill level={2} icon="doc" title="Write an invoice in a minute" body="Say who it is for and what it costs, then print it or save it as a PDF. Invoices never sends anything itself." action={{ label: "New invoice", icon: "plus", onClick: () => toForm() }}>
                 <p class="muted plain">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" haspopup="dialog" onClick={() => setDialog({ kind: "details" })}>Your details and currency</LinkButton></p>
+                {inTeam && <p class="muted plain">{ONLY_YOU}</p>}
               </EmptyPanel>
             ) : <>
               <header class="head">
-                <div class="sum"><p class="waits">{waitingText(sums, w)}</p>{sums.length > 0 && <p>{late && <><span data-late="">{late}</span>, </>}{rest}</p>}</div>
+                <div class="sum"><p class="waits mini-home-figure">{waitingText(sums, w)}</p>{sums.length > 0 && <p>{late && <><span data-late="">{late}</span>, </>}{rest}</p>}</div>
                 <Button kind="primary" icon="plus" onClick={() => toForm()}>New invoice</Button>
                 {more}
               </header>
-              {(setup.invoices >= FIND_FROM || typed) && <Field ariaLabel="Find by client or number" icon="search" type="search" placeholder="Find by client or number" value={typed} onInput={setTyped} />}
-              {typed && query && <p class="sr-only" role="status">{`${list.count} found`}</p>}
+              {(setup.invoices >= FIND_FROM || typed) && (
+                // biome-ignore lint/a11y/noStaticElementInteractions: the arrow key only leaves the box for the list under it
+                <div onKeyDown={toRows}><SearchField label="Find by client or number" value={typed} onInput={setTyped} /></div>
+              )}
+              {/* Always here, or the first count would not be read out. */}
+              <p class={list.invoices.length ? "found" : "sr-only"} role="status">{!typed || !query ? "" : list.invoices.length ? foundText(list) : "No invoice has those words"}</p>
               {list.invoices.length ? <InvoiceList rows={list.invoices} more={list.more} onOpen={toOne} onPaid={(of: RowOut) => setDialog({ kind: "pay", of })} onMore={() => setLimit((n) => n + STEP)} />
-                : <EmptyPanel size="compact" icon="search" title="No invoice has those words" body="Try the client's name or the number." secondary={{ label: "Show all", onClick: () => setTyped("") }} />}
+                : <EmptyPanel size="compact" icon="search" title="No invoice has those words" body="Try the client's name or the number." secondary={{ label: "Show all", onClick: showAll }} />}
+              {inTeam && <p class="muted plain">{ONLY_YOU}</p>}
             </>}
           </div>
         )}

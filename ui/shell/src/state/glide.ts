@@ -109,7 +109,7 @@ export function stepIndex(i: number, step: number, count: number): number {
  */
 export function frontLayout(l: ShellLayout, focusedId: string | null | undefined, targetId: string): ShellLayout | null {
   const target = findItem(l, targetId);
-  if (!target || target.slot !== "pane") return null;
+  if (target?.slot !== "pane") return null;
   const shown = columnSlots(l, l.mode).filter((x): x is ViewItem => !!x);
   if (shown.some((x) => x.id === targetId)) return null;
   const victim = shown.find((x) => x.id === focusedId) ?? shown[0];

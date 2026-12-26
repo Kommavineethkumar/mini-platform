@@ -4,6 +4,7 @@
 // Only what a board really keeps is said. It keeps no "finished at", so a finished task counts by its last change
 // (`updatedAt`): editing an old finished task brings it back into the list, and the action's description says so.
 // Dates are written by hand, because the worker's runtime ignores the options of `toLocaleDateString`.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { assigneeKind, assigneeName, boardDoneColumn, dayString } from "./core";
 import type { BoardData, Task } from "./core";
 import { addDays, isDay } from "./plan";
@@ -25,11 +26,10 @@ export const NAMED = 20;
 const TITLE_MAX = 120;
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "Thu 24 Dec" of a `YYYY-MM-DD` day. */
+/** "Thu 24 Dec", "Thu, Dec 24" of a `YYYY-MM-DD` day. */
 export function dayWords(day: string): string {
   const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
-  return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MONTHS[m - 1]}`;
+  return sayDate(d, SHORT_MONTHS[m - 1] ?? "", undefined, WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]);
 }
 
 /**

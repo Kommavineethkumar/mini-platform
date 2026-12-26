@@ -209,7 +209,7 @@ it("stops asking a private page that moved on", async () => {
   expect((await finished())[0]).toMatchObject({ state: "failed", why: "gone" });
 });
 
-it("asks for nothing the organization blocks, and says when a file turns out to be a program", async () => {
+it("asks for nothing the organisation blocks, and says when a file turns out to be a program", async () => {
   O.orgPolicy.value = { ...O.NO_POLICY, org: "Acme", blockedDomains: ["bad.example"] } as never;
   F.saveFiles(source(), [file(0, "https://files.bad.example/a.pdf"), file(1, "https://cdn.example/b.pdf", { asks: "b.exe" })]);
   site["https://cdn.example/b.pdf"] = "shows";

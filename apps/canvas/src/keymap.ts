@@ -111,6 +111,16 @@ export interface KeyHost {
   tools: readonly ToolEntry[];
 }
 
+/**
+ * For the mousedown of a bar beside the board: a press on one of its buttons leaves the keyboard on the board, so the arrows, Delete and
+ * the tool letters go on right after Undo, a colour or a menu. Only when the board has the keyboard: words being written are finished as
+ * the field loses it, and somebody who came to the bar with Tab stays there.
+ */
+export function keepBoardKeys(e: MouseEvent, canvas: HTMLElement | null): void {
+  const button = (e.target as Element | null)?.closest?.("button"), doc = button?.ownerDocument;
+  if (doc && (doc.activeElement === canvas || doc.activeElement === doc.body)) e.preventDefault();
+}
+
 /** Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus. */
 export function useBoardKeys(host: KeyHost): void {
   const live = useRef(host);

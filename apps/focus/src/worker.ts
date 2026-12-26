@@ -8,7 +8,7 @@ import { mayAskTaskTime, taskTime } from "./taskTime";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
 import { blockOrigin, packFrom, readFrom } from "./sentIn";
 import { changeKey, readKey } from "./store";
-import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
+import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSitesOver, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
 import { placeOf, type TaskPlace } from "./focusTasks";
 import { taskIdOf } from "./planned";
 import { KEPT_BLOCKS } from "./spentTime";
@@ -26,7 +26,7 @@ type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; /*
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
 const validPresets = (value: unknown): value is Preset[] => Array.isArray(value) && value.every(p =>
-  p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes >= 15 && p.minutes <= 180);
+  p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes >= BLOCK_MIN && p.minutes <= BLOCK_MAX);
 const presetConflict = () => Object.assign(new Error("Saved presets changed. Check them before trying again."), { code: "conflict" });
 // Shortest first, so the lengths read in order; 25 minutes is still the one picked when nothing is chosen.
 const defaults = [{minutes:15,title:"Short block"},{minutes:25,title:"Deep block"},{minutes:50,title:"Long block"},{minutes:60,title:"Full hour"}];
@@ -74,14 +74,15 @@ function dayKey(t: number) { const d = new Date(t); return `${d.getFullYear()}-$
 async function record(c: WorkerCtx, s: Session, completedAt: string, i: Input) {
   try {
     const log = await get<Digest[]>(c, LOG_KEY) ?? [];
-    if (log.some(e => e.id === s.startedAt)) return;
+    if (log.some(e => e?.id === s.startedAt)) return;
     const focusedMin = Math.max(0, Math.min(s.durationMin, Math.round((s.durationMin * 60000 - remaining(s)) / 60000)));
     const name = s.title || "Focus block";
     const entry: Digest = { id: s.startedAt, title: s.title, ...(s.category ? { category: s.category } : {}), ...(s.linkedHourId ? { linkedHourId: s.linkedHourId } : {}), ...(s.linkedTaskId ? { linkedTaskId: s.linkedTaskId } : {}), ...(s.linkedNoteId ? { linkedNoteId: s.linkedNoteId } : {}), startedAt: s.startedAt, completedAt, plannedMin: s.durationMin, focusedMin, summary: `Focused ${focusedMin} min on "${name}"${s.category ? ` (${s.category})` : ""}` };
     await set(c, LOG_KEY, [...log, entry].slice(-KEPT_BLOCKS), i);
   } catch { /* the digest is best effort; never fail a completion for it */ }
 }
-async function digests(c: WorkerCtx) { return [...(await get<Digest[]>(c, LOG_KEY) ?? [])].sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)); }
+/** A log that cannot be read, or a row of it, is left out here and stays as it is stored: a block can still be started. */
+async function digests(c: WorkerCtx) { const log = await get<unknown>(c, LOG_KEY); return (Array.isArray(log) ? log : []).filter((d): d is Digest => typeof d?.completedAt === "string" && Number.isFinite(Date.parse(d.completedAt)) && Number.isFinite(d.focusedMin)).sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)); }
 /** Complete an overdue active block exactly once; returns the current session and the completed session if this call settled it. */
 function requireTimer(s: Session | undefined, value: unknown) {
   if (value === undefined) return;
@@ -304,7 +305,7 @@ async function sitesNow(i: Input, c: WorkerCtx) {
  onlyBrowser(c, true); guard(i,c);
  const ws = c.context.workspace, [stored, s] = await Promise.all([readKey(c, SITES_KEY, ws), get<Session>(c,"focus.session")]);
  const w = parseSites(stored), now = Date.now(), tied = tieOpen(w, s, now);
- if (tied !== w) await changeKey(c, SITES_KEY, ws, (v) => packSites(tieOpen(parseSites(v), s, now))).catch(() => {});
+ if (tied !== w) await changeKey(c, SITES_KEY, ws, (v) => packSitesOver(tieOpen(parseSites(v), s, now), v)).catch(() => {});
  // The Browser asks at every start of a block and of itself, so a kept page whose day is over goes even if Focus is never opened.
  await changeKey(c, KEPT_KEY, ws, (v) => pruneKept(v, now)).catch(() => {});
  const waits = waitsNow(tied, s, now);
@@ -315,14 +316,14 @@ async function sitesKeep(i: Input, c: WorkerCtx) {
  onlyBrowser(c, false); guard(i,c);
  const ws = c.context.workspace, now = Date.now();
  if (i.opened === true) {
-  if (typeof i.id === "string") { const id = i.id; await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withoutKept(l, id); return n === l ? v : packKept(n); }); }
+  if (typeof i.id === "string") { const id = i.id; await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withoutKept(l, id); return n === l ? v : packKept(n, v, now); }); }
   return { kept: false };
  }
  const page = keptFrom(i, now);
  if (!page) throw Object.assign(new Error("That is not a page Focus can keep."), { code: "invalid_input" });
  const s = await get<Session>(c,"focus.session");
  if (s?.status !== "active") return { kept: false };
- await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withKept(l, page); return n === l ? v : packKept(n); });
+ await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withKept(l, page); return n === l ? v : packKept(n, v, now); });
  return { kept: true };
 }
 
@@ -368,10 +369,12 @@ export default defineWorker<Actions>({
    guard(i,c); await settle(c);
    return taskTime(await digests(c), i.task);
  },
- async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,PRESETS_KEY) ?? defaults}; },
+ async "focus.presets.list.v1"(_i,c) { const kept=await get<unknown>(c,PRESETS_KEY); return {presets:Array.isArray(kept) ? kept : defaults}; },
  async "focus.presets.save.v1"(i,c) {
    if (!validPresets(i.presets)) throw Object.assign(new Error("Invalid presets"), { code: "invalid_input" });
    if (i.expectedPresets === undefined) {
+     const kept = await get<unknown>(c,PRESETS_KEY);
+     if (kept !== undefined && !Array.isArray(kept)) throw Object.assign(new Error("Your presets could not be read. Nothing was changed, and what was kept is still there. An update of Focus, or a backup, may bring them back."), { code: "conflict" });
      await set(c,PRESETS_KEY,i.presets,i);
    } else {
      const reviewed = i.expectedPresets;

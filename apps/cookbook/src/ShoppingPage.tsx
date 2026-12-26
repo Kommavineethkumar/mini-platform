@@ -111,12 +111,12 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
     <>
       <header class="head">
         <div class="head-text">
-          <h1>{items.length ? toBuyText(list.left) : "Shopping list"}</h1>
+          <h1 class="mini-home-figure">{items.length ? toBuyText(list.left) : "Shopping list"}</h1>
           {/* There from the start: the first tick must not push the list down under the pointer. */}
           {(list.ticked > 0 || yours > 0 || (list.left > 0 && mayWrite)) && <p class="muted ticks-line">{[youGet(yours, list.left), list.ticked ? `${list.ticked} ticked` : ""].filter(Boolean).join(", ") || "Tick what you have."}{mayWrite && list.ticked > 0 && <LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton>}</p>}
         </div>
-        {list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
-        {menu.length > 0 && <More label="More" items={menu} />}
+        {(list.left > 0 || menu.length > 0) && <span class="top-acts">{list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
+          {menu.length > 0 && <More label="More" items={menu} />}</span>}
       </header>
       {top}
       {mayWrite && <form class="add-line" onSubmit={(e) => { e.preventDefault(); void add(); }}>
@@ -132,7 +132,7 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
           <section key={g.id} aria-label={g.name}>
             <div class="group-head"><h2>{g.name}</h2>{groupGet(g)}</div>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-            <ul class="items" role="list">
+            <ul class="items mini-home-list" role="list">
               {g.items.map((i) => (
                 <li key={i.id} data-item={i.id} data-flip-key={i.id} data-ticked={i.ticked || undefined}>
                   <div class="item" onFocusIn={() => setAt(i.id)}>

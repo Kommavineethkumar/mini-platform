@@ -141,7 +141,7 @@ function FromLine({ s, from, name }: { s: SentToPhoneApi; from: string; name?: s
 /** The pair button that belongs to where the phone is: pair one, or see how it was paired. */
 function PairStep({ reach, onPair, size }: { reach: PhoneReach; onPair?: () => void; size?: "strip" }) {
   if (!onPair || (reach !== "none" && reach !== "cannot")) return null;
-  const label = reach === "none" ? "Pair a phone" : "Change how it is paired";
+  const label = reach === "none" ? "Connect a phone" : "Change what it may do";
   return size === "strip"
     ? <button type="button" class={`tb-btn tp-go${reach === "none" ? " on" : ""}`} onClick={onPair}><Icon name="qr" size={14} />{label}</button>
     : <Button size="sm" class="tp-go" kind={reach === "none" ? "primary" : undefined} icon="qr" onClick={onPair}>{label}</Button>;
@@ -205,18 +205,18 @@ export function SentToPhone({ s, onPair }: { s: SentToPhoneApi; onPair?: () => v
       )}
       {s.items.length > 0 && s.reach === "none" && (
         <div class="tp-pair tp-next">
-          <span class="tp-say">No phone is paired now. What you sent stays on this computer for up to three days, and goes to the next phone you pair.</span>
+          <span class="tp-say">No phone is connected now. What you sent stays on this computer for up to three days, and goes to the next phone you connect.</span>
           <PairStep reach={s.reach} onPair={onPair} />
         </div>
       )}
       {s.items.length > 0 && s.reach === "cannot" && (
         <div class="tp-pair tp-next">
-          <span class="tp-say">Your phone was paired for less than full access, so it does not show what you send. Stop sharing, then pair it again with full access.</span>
+          <span class="tp-say">Your phone was connected for less than full access, so it does not show what you send. Stop sharing, then connect it again with full access.</span>
           <PairStep reach={s.reach} onPair={onPair} />
         </div>
       )}
       {s.reach === "yes" && s.until && s.items.some((x) => !x.seen) && (
-        <p>Your phone is paired until {s.until}. What it has not shown by then waits here for the next phone you pair.</p>
+        <p>Your phone is connected until {s.until}. What it has not shown by then waits here for the next phone you connect.</p>
       )}
       <ul ref={list} class="tp-list">
         {sending?.item && (

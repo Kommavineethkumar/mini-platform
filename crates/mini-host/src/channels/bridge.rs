@@ -49,7 +49,7 @@ const FILE_UNSUPPORTED: &str = "I can take images (PNG, JPEG, WebP, GIF), voice 
 const FILE_TOO_LARGE: &str = "That is too large for me: an image or a voice message can be up to 4 MB and a text file up to 256 KB, 6 MB in one message. Nothing was run.";
 const TOO_MANY_FILES: &str = "That is too many files for one message: I can take 6. Nothing was run.";
 /// Nothing set up in Mini can turn this voice message into text.
-const NO_LISTENER: &str = "I can't read voice messages yet. In Mini, add a speech to text model under Settings › Models, or send it as text. Nothing was run.";
+const NO_LISTENER: &str = "I can't read voice messages yet. In Mini, add a speech to text model under Settings › Agent › Models, or send it as text. Nothing was run.";
 /// It was heard and there were no words in it, or the speech model failed.
 const NOT_HEARD: &str = "I couldn't make out that voice message, so nothing was run. Send it again, or as text.";
 /// The prompt for a file sent with no caption.

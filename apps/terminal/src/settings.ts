@@ -1,5 +1,6 @@
 // Terminal settings: defaults per platform, validation of what the host stored, and the font stack.
-// Pure (no DOM), so it is unit-tested; `mini.settings` feeds `readSettings`.
+// Pure but for the page's text size, so it is unit-tested; `mini.settings` feeds `readSettings`.
+import { textScaleNow } from "@mini/kit/src/textScale";
 import { SCHEME_IDS, type SchemeId } from "./theme";
 
 export type OsKind = "mac" | "win" | "linux";
@@ -246,7 +247,8 @@ export function xtermOptions(s: TermSettings, os: OsKind) {
   return {
     screenReaderMode: s.screenReader,
     fontFamily: fontStack(s.fontFamily, os),
-    fontSize: s.fontSize,
+    // The size the person set, larger or smaller with Mini's own text.
+    fontSize: clampFont(s.fontSize * textScaleNow()),
     lineHeight: LINE_HEIGHT,
     letterSpacing: 0,
     fontWeight: "400" as const,

@@ -119,7 +119,7 @@ export function BlockerList({ way, away, needs, above, talk, onGone }: { way: Wa
     <h2 id="way-title">What is in the way</h2>
     {/* Always here: it still says what was answered, with Undo, once nothing waits any more. */}
     <Needs rows={needs.below} way={way} away={away} />
-    <p class="muted lab-small">Blockers from the latest check-ins of the past week. {canWrite ? `Everyone in ${place} sees who is helping.` : "Your access to this project is view only, so you cannot offer to help here."}{!canWrite && <>{" "}<LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></>}</p>
+    <p class="muted lab-small">Blockers from the latest check-ins of the past week. {canWrite ? `Everyone in ${place} sees who is helping.` : `Whoever can add to ${place} can offer to help.`}</p>
     {rows.length > 0 && <ul class="lab-list" ref={list}>{rows.map(b => {
       const words = shortText(b.text), task = taskOf(b, talk.thread), helping = helpWords(b.helpers), mine = b.helpers.some(h => h.mine);
       const asked = way.asked(b), waited = waitingWords(asked), told = asked.filter(a => a.said || (a.left && waits(a)));
@@ -162,7 +162,7 @@ export function BlockerList({ way, away, needs, above, talk, onGone }: { way: Wa
           <p class="muted lab-small">They see it first when they open Check-ins. Everyone in {place} sees whom you ask and what they say.</p>
           <span class="way-acts">{!!left?.length && <Button size="sm" class="way-send" disabled={!choosing.length} onClick={once(() => void ask(b, choosing))}>{choosing.length ? `Ask ${listNames(choosing.map(p => p.name))}` : "Ask"}</Button>}<Button size="sm" kind="ghost" onClick={() => stopChoosing(b)}>Cancel</Button></span>
           {/* Last, so that nothing moves under a press when Schedule turns out to be here. */}
-          {schedule && !ahead.some(m => m.mine) && <p class="lab-small way-said"><span>Needs more than an answer?</span><LinkButton label={`Talk about “${words}” in a meeting`} onClick={() => pickMeeting(b)}>Talk about it in a meeting</LinkButton></p>}
+          {schedule && !ahead.some(m => m.mine) && <p class="lab-small way-said"><span>Needs more than an answer?</span><LinkButton tone="muted" label={`Talk about “${words}” in a meeting`} onClick={() => pickMeeting(b)}>Talk about it in a meeting</LinkButton></p>}
         </div>}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: watches Escape from the meetings and buttons inside, which stay the keyboard path */}
         {picking && <div class="way-choose" onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); donePicking(b); } }}>

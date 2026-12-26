@@ -66,14 +66,14 @@ export function shownPlace(raw: unknown, now: () => ShownDeps): Extract<Place, {
     if (c.do === "copy") return [main(() => { const d = now(); d.host.close(); d.host.copy(c.text); })];
     const go = () => now().launch({ from: "own", own: { id: "shown", title: it.title, icon, ...c } });
     const ask = (more: string, submit: string, done: () => void) => { const d = now(); d.push({ kind: "ask", title: it.title, icon, sentence: `${says}${ownSentence(c, d.actions)}${more}`, submit, done }); };
-    const keep = () => ask("\nKeep it in your launcher as a command of your own? Mini will not ask this again.", "Keep it", () => {
+    const keep = () => ask("\nKeep it in your command bar as a command of your own? Mini will not ask this again.", "Keep it", () => {
       const d = now(), title = cut(it.title, 60);
       const command: LauncherOwnCommand = { id: ownId(title, new Set(d.settings.commands.map((x) => x.id))), title, ...(it.subtitle ? { subtitle: cut(it.subtitle, 120) } : {}), ...(it.icon ? { icon: it.icon } : {}), ...c };
-      void d.change({ do: "command", command }).then((no) => { now().pop(); now().say(no ?? `“${title}” is in your launcher now.`, no ? "warn" : "check"); });
+      void d.change({ do: "command", command }).then((no) => { now().pop(); now().say(no ?? `“${title}” is in your command bar now.`, no ? "warn" : "check"); });
     });
     return [
       main(c.do === "open" && !(c.params && Object.keys(c.params).length) ? go : () => ask("", mainWord(c), () => { now().pop(); go(); })),
-      { id: "keep", section: "Your launcher", title: "Keep in my launcher", icon: "plus", run: once(keep) },
+      { id: "keep", section: "Your command bar", title: "Keep in my command bar", icon: "plus", run: once(keep) },
     ];
   };
   return { kind: "list", title: list.title, from, note: list.note, screen: shownScreen(list), actions };

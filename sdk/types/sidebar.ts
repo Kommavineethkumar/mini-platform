@@ -16,6 +16,9 @@ export interface SidebarEntry {
   ownerInstance?: string;
   /** `data:` URL (SVG/PNG, ≤ 8 KB) or a path inside the app's package. */
   icon?: string;
+  /** The same icon as it moves: a `data:` GIF, PNG, WebP or SVG, ≤ 48 KB. Mini plays it in place of `icon` on the selected row and
+   * draws `icon` everywhere else, and always with motion reduced, so give both, and only on the row in front. */
+  iconMotion?: string;
   /** Tabs: the page URL (shown as the domain). */
   url?: string;
   /** Arc folder / Stacks pile. */

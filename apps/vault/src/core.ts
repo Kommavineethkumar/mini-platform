@@ -3,19 +3,21 @@ import { WORDS } from "./wordlist";
 export interface Item { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean; /** Unix ms of the last change to anything on it. */ updatedAt?: number }
 export type Filter = "all" | "login" | "api_key" | "note" | "totp" | "old";
 const passes = (item: Item, filter: Filter): boolean => filter === "all" || (filter === "totp" ? item.hasTotp : filter === "old" ? isOldLogin(item) : item.kind === filter);
-const matchesQuery = (item: Item, q: string): boolean => {
-  if (!q) return true;
-  if (item.name.toLocaleLowerCase().includes(q)) return true;
-  if (item.site?.toLocaleLowerCase().includes(q)) return true;
-  if (item.username?.toLocaleLowerCase().includes(q)) return true;
-  return false;
+/** As it is looked for: without capitals, accents and hyphens, so "wifi" finds "Wi-Fi" and "cafe" finds "Café". */
+const plain = (text = ""): string => text.normalize("NFD").replace(/[\p{M}\u2010\u2011-]/gu, "").toLocaleLowerCase();
+/** The words of a search. Each has to be somewhere on an item, in any order and in any of its lines. */
+export const searchWords = (query: string): string[] => plain(query).split(/\s+/).filter(Boolean);
+const matchesQuery = (item: Item, words: string[]): boolean => {
+  if (!words.length) return true;
+  const text = `${plain(item.name)}\n${plain(item.site)}\n${plain(item.username)}`;
+  return words.every(word => text.includes(word));
 };
 export function filterItems(items: Item[], query: string, filter: Filter): Item[] {
-  const q = query.trim().toLocaleLowerCase();
+  const words = searchWords(query);
   const out: Item[] = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    if (passes(item, filter) && matchesQuery(item, q)) out.push(item);
+    if (passes(item, filter) && matchesQuery(item, words)) out.push(item);
   }
   return out;
 }
@@ -23,7 +25,7 @@ export function filterItems(items: Item[], query: string, filter: Filter): Item[
 export function countFilterChips(items: Item[], query: string, chips: readonly Filter[]): Partial<Record<Filter, number>> {
   const counts: Partial<Record<Filter, number>> = {};
   for (let i = 0; i < chips.length; i++) counts[chips[i]] = 0;
-  const q = query.trim().toLocaleLowerCase();
+  const words = searchWords(query);
   const wantAll = counts.all !== undefined;
   const wantLogin = counts.login !== undefined;
   const wantApiKey = counts.api_key !== undefined;
@@ -32,7 +34,7 @@ export function countFilterChips(items: Item[], query: string, chips: readonly F
   const wantOld = counts.old !== undefined;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    if (!matchesQuery(item, q)) continue;
+    if (!matchesQuery(item, words)) continue;
     if (wantAll) counts.all!++;
     if (wantLogin && item.kind === "login") counts.login!++;
     else if (wantApiKey && item.kind === "api_key") counts.api_key!++;
@@ -65,6 +67,25 @@ export function itemLine(item: Pick<Item, "name" | "site" | "username" | "kind">
   if (item.kind === "login" && site && item.name.toLowerCase() === site.toLowerCase()) return item.username || kindLabel(item.kind);
   return site || item.username || (item.kind === "login" ? kindLabel(item.kind) : "");
 }
+const looksLike = (item: Item): string => `${item.kind}\n${item.name}\n${itemLine(item)}`.toLocaleLowerCase();
+/**
+ * The items whose username belongs in their line: two that read the same without it, and one that a search found by its username
+ * alone, which would otherwise stand there with nothing of what was typed.
+ */
+export function withUsername(items: Item[], query: string): Set<string> {
+  const times = new Map<string, number>();
+  for (const item of items) times.set(looksLike(item), (times.get(looksLike(item)) ?? 0) + 1);
+  const words = searchWords(query);
+  const says = (item: Item) => !!item.username?.trim() && itemLine(item) !== item.username
+    && ((times.get(looksLike(item)) ?? 0) > 1 || (words.length > 0 && !matchesQuery({ ...item, username: undefined }, words) && matchesQuery(item, words)));
+  return new Set(items.filter(says).map(item => item.id));
+}
+/** The login that is there already for a site and username being typed, letter case aside. None while either is missing. */
+export function sameLogin(site: string, username: string, items: Item[]): Item | undefined {
+  const host = siteLabel(typedSite(site) ?? "").toLowerCase(), user = username.trim().toLowerCase();
+  if (!host || !user) return undefined;
+  return items.find(item => item.kind === "login" && (item.username ?? "").trim().toLowerCase() === user && siteLabel(typedSite(item.site ?? "") ?? "").toLowerCase() === host);
+}
 /** The address Open site goes to: a web page only, "github.com" as https. Null for anything else a site field can hold. */
 export function siteUrl(site: string | undefined): string | null {
   const text = site?.trim() ?? "";
@@ -89,6 +110,8 @@ export function loginName(site: string, username: string, items: Item[]): string
   return name && user && items.some(item => item.name.toLowerCase() === name.toLowerCase()) ? `${name} (${user})` : name;
 }
 export const kindLabel = (kind: string): string => kind === "login" ? "Login" : kind === "api_key" ? "API key" : "Secure note";
+/** The colour of each kind beside its name in the list (the kit's mini-tone). */
+export const kindTone = (kind: string): "blue" | "amber" | "violet" => kind === "login" ? "blue" : kind === "api_key" ? "amber" : "violet";
 export const kindIcon = (kind: string): string => kind === "login" ? "globe" : kind === "api_key" ? "key" : "note";
 const filterOrder: Filter[] = ["login", "api_key", "note", "totp", "old"];
 // A chip is offered only when it would split the list (some items match, not all); the chosen one always stays. "old" also

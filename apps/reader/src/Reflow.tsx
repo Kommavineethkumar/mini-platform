@@ -89,10 +89,12 @@ function BlockView({ block, query, lit, uses, notes, team, own, onTable }: { own
     case "code": return <pre tabIndex={0} aria-label="Code" {...common}><code><Spans spans={[{ t: block.code }]} query={query} /></code></pre>;
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
-      return <Tag {...common}>{block.items.map((it, i) => <li key={i} value={block.numbers?.[i]}><Run spans={it} query={query} uses={uses?.[i]} notes={notes} team={team} own={own} /></li>)}</Tag>;
+      // Room for the longest number: the page clips what stands left of it (`content-visibility`), and a list may start at 98.
+      const digits = block.ordered ? String(Math.max(block.items.length, ...(block.numbers ?? []))).length : undefined;
+      return <Tag {...common} style={digits ? { "--digits": digits } : undefined}>{block.items.map((it, i) => <li key={i} value={block.numbers?.[i]}><Run spans={it} query={query} uses={uses?.[i]} notes={notes} team={team} own={own} /></li>)}</Tag>;
     }
     case "table": {
-      const table = <div class="tablewrap" tabIndex={0} role="region" aria-label="Table" {...common}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((c, i) => (c.header ? <th scope="col" key={i}><Spans spans={c.spans} query={query} /></th> : <td key={i}><Spans spans={c.spans} query={query} /></td>))}</tr>)}</tbody></table></div>;
+      const table = <section class="tablewrap" tabIndex={0} aria-label="Table" {...common}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((c, i) => (c.header ? <th scope="col" key={i}><Spans spans={c.spans} query={query} /></th> : <td key={i}><Spans spans={c.spans} query={query} /></td>))}</tr>)}</tbody></table></section>;
       return onTable ? <>{table}<div class="tbl-under"><Button size="sm" icon="copy" onClick={() => onTable(block)}>Copy table</Button></div></> : table;
     }
   }
@@ -220,8 +222,10 @@ export function reflowPageAt(scroller: HTMLElement): number {
 }
 
 /** Scroll `el` so `target`'s top sits on the reading line. Never `scrollIntoView`: it also scrolls the document root (even
- *  with overflow hidden), which shifts the whole app inside its Mini frame. */
+ *  with overflow hidden), which shifts the whole app inside its Mini frame. The first page goes to the very top: its title
+ *  is above it, and would stand half under the floating toolbar. */
 export function scrollWithin(el: HTMLElement, target: HTMLElement) {
+  if (target.matches(".rpage") && target.previousElementSibling?.matches(".rtitle")) { el.scrollTop = 0; return; }
   el.scrollTop = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - READING_LINE;
 }
 

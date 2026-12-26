@@ -150,7 +150,7 @@ describe("Bot · studio-saving", () => {
       await h.open(c, scout, "triggers");
       const before = snapshot(data, scout);
       await h.click(h.field("Delete trigger: Deploys", automation()));
-      await h.click(h.field("Disable trigger: Alerts", automation()));
+      await h.click(h.field("Turn off trigger: Alerts", automation()));
       expect(snapshot(data, scout)).toBe(before);
       expect(waiting(automation())).toBe(true);
       await h.click(h.button("Save automation", automation()));
@@ -250,6 +250,31 @@ describe("Bot · studio-saving", () => {
       await h.type(role(), "Analyst");
       await h.click(saveBehaviour());
       expect(marked()).toEqual([]);
+    });
+
+    it("asks before unsaved changes are lost to Escape, Close or another bot, and leaves at once with none", async () => {
+      const { c, scout, relay } = await h.setup();
+      await h.open(c, scout, "builder");
+      const asks = () => document.querySelector(".mini-dialog")?.textContent ?? "";
+      const answer = async (name: string) => { await act(async () => { [...document.querySelectorAll<HTMLButtonElement>(".mini-dialog button")].find((b) => b.textContent === name)?.click(); }); await h.settle(60); };
+      const pressEscape = async () => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await h.settle(); };
+      const pick = (name: string) => h.click([...document.querySelectorAll<HTMLButtonElement>(".bs-bot")].find((b) => b.textContent?.includes(name)));
+      await h.type(instructions(), "Three careful paragraphs"); instructions().focus();
+      await pressEscape();
+      expect(asks()).toContain("Leave without saving?What you changed here will be lost.");
+      await answer("Keep editing");
+      expect([c.state.studioOpen, instructions().value]).toEqual([true, "Three careful paragraphs"]);
+      await pick("Relay");
+      expect([asks().includes("Leave without saving?"), c.state.studioBotId]).toEqual([true, scout]);
+      await answer("Discard");
+      expect(c.state.studioBotId).toBe(relay);
+      await pick("Scout");
+      expect([asks(), c.state.studioBotId]).toEqual(["", scout]);
+      await h.goTab("Behaviour");
+      expect(instructions().value).toBe("Be brief");
+      await h.type(role(), "Analyst"); await h.click(saveBehaviour());
+      await h.click([...document.querySelectorAll<HTMLButtonElement>(".mini-sheet .df button")].find((b) => b.textContent === "Close"));
+      expect([asks(), c.state.studioOpen]).toEqual(["", false]);
     });
 
     it("marks Profile too", async () => {
@@ -558,8 +583,16 @@ describe("Bot · studio-truth", () => {
       expect(text(held)).not.toContain("Nothing is stuck");
       broken.clear();
       await h.click(h.button("Retry", block as Element));
-      expect(failedBlock(held, "held trigger keys")).toBeUndefined();
-      expect(text(held)).toContain("Nothing is stuck");
+      // Nothing is held: the card is for a decision, so it is gone.
+      expect(h.section("runs", "Held trigger keys")).toBeNull();
+    });
+
+    it("a bot with nothing to decide shows no card about undelivered runs or held keys", async () => {
+      const { c, scout } = await h.setup();
+      await h.open(c, scout, "runs");
+      expect(h.section("runs", "Runs")).toBeTruthy();
+      expect(h.section("runs", "Undelivered runs")).toBeNull();
+      expect(h.section("runs", "Held trigger keys")).toBeNull();
     });
   });
 
@@ -1328,7 +1361,7 @@ describe("Bot · wakes-ui", () => {
       await act(async () => { render(<Studio c={c} />, env.root); });
       await act(() => { c.openBotStudio(id, "triggers"); });
       await settle();
-      expect(card()?.textContent).toContain("No wake-ups waiting.");
+      expect(card()?.textContent).toContain("No wake-ups waiting");
     });
   });
 

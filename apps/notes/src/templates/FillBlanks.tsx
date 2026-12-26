@@ -31,6 +31,8 @@ export function FillBlanks({ taRef, filler, text, known, visit, shown, blocked, 
 }) {
   const [stopped, setStopped] = useState(-1);
   const [said, setSaid] = useState("");
+  /** The opening of a note for which the way out was said: Tab goes round the blanks, so it is told once. */
+  const told = useRef(-1);
   const left = useMemo(() => leftIn(text, known), [text, known]);
   const names = useMemo(() => left.filter((b, i) => left.findIndex((o) => sameBlank(o.name, b.name)) === i).map((b) => b.name), [left]);
   const on = shown && !blocked && stopped !== visit;
@@ -71,7 +73,8 @@ export function FillBlanks({ taRef, filler, text, known, visit, shown, blocked, 
       reveal(ta);
       filling = here.name ? beginFilling(ta.value, here, live.current.known) : null;
       const n = leftIn(ta.value, live.current.known).length;
-      setSaid(here.name ? `${here.name}. ${n} ${n === 1 ? "blank" : "blanks"} left.` : "An empty to-do.");
+      setSaid(`${here.name ? `${here.name}. ${n} ${n === 1 ? "blank" : "blanks"} left.` : "An empty to-do."}${told.current === live.current.visit ? "" : " Escape, then Tab, leaves the text."}`);
+      told.current = live.current.visit;
     };
     const next = (back: boolean): boolean => {
       settle();

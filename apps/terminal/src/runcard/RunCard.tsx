@@ -43,6 +43,8 @@ export function RunCard(p: RunCardProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  /** It was running while this was open, so how it ended is news. */
+  const ran = useRef(e.running);
   const parts = useMemo(() => (e.running ? [] : PARTS.flatMap((part) => { const found = part.look(run, tools); return found ? [{ id: part.id, ...found }] : []; })), [run]);
 
   // The popover gives the keyboard to what carries `autofocus`. A command that ends under the open card brings new buttons: the first of
@@ -72,6 +74,7 @@ export function RunCard(p: RunCardProps) {
   return (
     <Popover x={p.x} y={p.y} width={Math.min(WIDTH, window.innerWidth - 16)} role="dialog" modal label="About the last command" onClose={tools.close}>
       <div class="runcard" ref={box}>
+        <p class="sr-only" role="status">{ran.current && !e.running ? state.word : ""}</p>
         <div class="rc-top">
           <div class="rc-head">
             <Pill kind={state.kind} dot={e.running}>{state.word}</Pill>

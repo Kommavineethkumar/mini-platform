@@ -38,7 +38,7 @@ describe("one line", () => {
 
   it.each([
     "milk and eggs", "spent 3 hours on the report", "you owe me 20 for the taxi", "we were at the lake at 3pm yesterday", "maybe lunch on Friday at 1pm",
-    "Call me when you land", "Leave us 5 stars on March 3 at 14:00", "Can you bring the drill on Saturday?", "20 for dinner", "I didn't pay Sam",
+    "Call me when you land", "Leave us 5 stars on March 3 at 14:00", "Can you bring the drill on Saturday?", "20 for dinner", "I didn't pay Sam", "out of office", "I'm out of town",
     // Two times and one day: which of them the day is for is a guess. The 27th is a Sunday. One event does not repeat.
     "lunch at 1pm and call with Ana at 3pm tomorrow", "dinner on Saturday 27 Dec at 7:30pm", "standup every weekday 9:30",
   ])("does not guess at “%s”", (line) => { expect(read(line)).toEqual([`? | ${line}`]); });

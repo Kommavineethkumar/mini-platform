@@ -21,6 +21,9 @@ export function openFailure(name: string, e: unknown): string {
   }
 }
 
+/** The file is gone, but changes typed into it are not: where they are, and how they come back. */
+export const goneButKept = (name: string, changes: number): string => `${name} is not in the workspace any more. Your ${count(changes, "unsaved change")} to it ${changes === 1 ? "is" : "are"} kept. If it was moved or renamed, open it where it is now and ${changes === 1 ? "it comes" : "they come"} back.`;
+
 /** The one thing a save that failed offers. */
 export type Way = "again" | "copy" | "look" | "library";
 export interface Failure { title: string; body: string; ways: Way[] }
@@ -68,10 +71,10 @@ const quoted = (words: readonly string[]): string => { const q = words.slice(0, 
 /** How it went with the person's model: not asked, stopped by the person, too slow, not reached, or its reply was no question of this table. */
 export type ModelWent = "unasked" | "stopped" | "slow" | "failed" | "unsure";
 
-/** What could not be placed in the words, and what to do. `reading`: a closest reading is on screen to be corrected. */
-export function unsure(missed: readonly string[], went: ModelWent, reading: boolean, headings: readonly string[]): string {
+/** What could not be placed in the words, and what to do. `second`: a column that the answer could not go by as well. `reading`: a closest reading is on screen to be corrected. */
+export function unsure(missed: readonly string[], went: ModelWent, reading: boolean, headings: readonly string[], second?: string): string {
   const why = went === "slow" ? "Your model took too long. " : went === "failed" ? "Your model could not be reached. " : "";
-  const what = missed.length ? `Not sure what ${quoted(missed)} ${missed.length > 1 ? "mean" : "means"} here.` : reading ? "This is the closest reading of your words." : "Not sure what you mean.";
+  const what = second ? `An answer goes by one column at a time, so “${second}” was left out.` : missed.length ? `Not sure what ${quoted(missed)} ${missed.length > 1 ? "mean" : "means"} here.` : reading ? "This is the closest reading of your words." : "Not sure what you mean.";
   const next = reading ? "Press a word to change it." : headings.length ? `Try words from the headings, such as ${quoted(headings)}.` : "Try other words.";
   // With a reading on screen the line beside its figure says this (modelLine).
   const told = reading || went === "unasked" ? "" : " Your model was asked too. It saw the column names and a few of their values, not your rows.";

@@ -16,6 +16,22 @@ export const UNDO_INPUT_MAX = 8 * 1024;
 /** Thrown when a way back finds the record changed since the change it would take back. */
 export const CHANGED_SINCE = "That changed since, so it was left as it is.";
 
+/**
+ * The `updatedAt` a record is as it was at: its own, or an earlier one when what came after was taken back (`stands`, written by
+ * `putBack`). So several changes can be taken back one after the other, the last first. Any later write has another `updatedAt`,
+ * and then `stands` says nothing.
+ */
+export function standsAt(row: Row): unknown {
+  const s = row.stands as { at?: unknown; as?: unknown } | undefined;
+  return s && s.at === row.updatedAt ? s.as : row.updatedAt;
+}
+/** `given`, the record as it was before a change or a delete, as it goes back at `updatedAt`. */
+export const putBack = (given: Row, updatedAt: string): Row => ({ ...given, updatedAt, stands: { at: updatedAt, as: standsAt(given) } });
+/** A record as it is answered: without `stands`, which is for the way back alone. */
+export function shown(row: Row): Row { const { stands: _, ...rest } = row; return rest as Row; }
+/** Whether `expected`, when a way back names it, is the record as it is now. */
+export const asExpected = (expected: unknown, row: Row): boolean => expected === undefined || expected === row.updatedAt || expected === standsAt(row);
+
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** A short quoted name: “Write the Q3 summary”. */

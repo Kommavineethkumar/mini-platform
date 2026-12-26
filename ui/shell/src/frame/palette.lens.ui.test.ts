@@ -279,7 +279,7 @@ describe("switch on: ⇧⌘K for the whole window", () => {
     twoPanes();
     barWholeWindow.value = true;
     act(() => render(h(Palette, { standalone: true }), root)); await flush();
-    expect(palette().getAttribute("aria-label")).toBe("Command palette");
+    expect(palette().getAttribute("aria-label")).toBe("Command bar");
     act(() => render(null, root));
     expect(barWholeWindow.value).toBe(true);
   });

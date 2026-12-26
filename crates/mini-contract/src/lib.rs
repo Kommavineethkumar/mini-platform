@@ -42,6 +42,7 @@ pub mod desktop_capabilities;
 pub mod desktop; // `host.desktop`: the programs a grant may name, and the ones no grant reaches
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
 pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
+pub mod host_range; // how far one `net.fetch` `hosts` entry reaches (`*.com` is every site under .com)
 pub mod invoke_scope; // `actions.invoke` narrowed to named actions of other apps (`actions: ["*.kept.list.v1"]`)
 pub mod webview_data; // `host.webview` `data.clear` (CONTRACT § 3.1.1, PAR10): the arguments, their check and the answer
 pub mod webview_download; // `host.webview` `answerDownload` and `create {holdDownloads}` (CONTRACT § 3.1.1, CR F3-4)
@@ -1010,6 +1011,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.desktop",
     "skills.write",
     "shell.launcher",
+    "shell.settings",
     "web.pdf",
     "net.listen",
 ];
@@ -1049,7 +1051,8 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "channels.send" => "send messages to your chats",
         "host.desktop" => "use other programs",
         "skills.write" => "save skills",
-        "shell.launcher" => "change the launcher",
+        "shell.launcher" => "change the command bar",
+        "shell.settings" => "change everyday settings",
         "web.pdf" => "save PDFs from the web",
         "net.listen" => "answer other programs on this computer",
         topbar_activities::CONSENT_ID => "show top bar alerts",
@@ -2233,6 +2236,12 @@ pub trait HostEnv: Send + Sync {
     /// Workers expose the result as `ctx.settings` (CR R2/H5).
     fn app_settings(&self, _app_id: &str, _context: &Context) -> MiniResult<Value> {
         Ok(Value::Null)
+    }
+
+    /// The country the person chose in Settings, General, "Where you are" (`general.region`), like `IN`. Workers read it
+    /// as `miniCountry` and write dates in its order, as the app's page does. `None` where nothing is chosen.
+    fn person_country(&self) -> Option<String> {
+        None
     }
 
     /// The published org policy that applies in `context`: `{<area>: {<key>: value}}`, `{}` outside an

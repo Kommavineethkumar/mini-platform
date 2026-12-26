@@ -3330,7 +3330,7 @@ describe("Sending before the model list arrives", () => {
   it("still says so when the list arrives empty", async () => {
     const { c, requests, done } = await make({ models: false });
     await c.send("hello");
-    expect(c.state.error).toBe("Add a model in Settings › Models first.");
+    expect(c.state.error).toBe("Add a model in Settings › Agent › Models first.");
     expect(requests).toHaveLength(0);
     await done();
   });

@@ -15,7 +15,7 @@ const e = (o: Partial<CatalogEntry>): CatalogEntry => ({ packageId: "dev.mini.no
 describe("catalog", () => {
   const list = [
     e({}),
-    e({ packageId: "dev.acme.board", name: "Team board", publisher: "Acme", scopeKind: "org", scopeId: "org_1", source: "portal:acct_1", availability: "required", installed: true }),
+    e({ packageId: "dev.acme.board", name: "Board", publisher: "Acme", scopeKind: "org", scopeId: "org_1", source: "portal:acct_1", availability: "required", installed: true }),
     e({ packageId: "dev.acme.dash", name: "Dashboards", publisher: "Acme", scopeKind: "workspace", scopeId: "ws_1", source: "portal:acct_1", updateAvailable: true, installed: true }),
     e({ packageId: "dev.x.pg", name: "Postgres", publisher: "Community", source: "portal:acct_1", scopeKind: "public", description: "Query a database" }),
   ];
@@ -27,7 +27,7 @@ describe("catalog", () => {
   it("filters by scope", () => {
     expect(scopeFilterOptions(tree).map((o) => o.value)).toEqual(["all", "global", "org:org_1"]);
     expect(filterCatalog(list, { tab: "apps", scope: "global", query: "", tree }).map((x) => x.name)).toEqual(["Notes", "Postgres"]);
-    expect(filterCatalog(list, { tab: "apps", scope: "org:org_1", query: "", tree }).map((x) => x.name)).toEqual(["Team board", "Dashboards"]);
+    expect(filterCatalog(list, { tab: "apps", scope: "org:org_1", query: "", tree }).map((x) => x.name)).toEqual(["Board", "Dashboards"]);
     expect(filterCatalog(list, { tab: "apps", scope: "all", query: "", tree })).toHaveLength(4);
   });
   it("filters updates and search", () => {
@@ -60,14 +60,14 @@ describe("catalog", () => {
     const row = { id: "acme.demo", scope, enabled: false, source: "local", required: false, notices: [{ kind: "host_range", scope, keepSlot: true, message: "Needs a newer Mini" }] };
     expect(installedStatus(row as never)).toEqual({ kind: "warn", text: "Incompatible Mini version" });
     expect(installedStatus({ ...row, enabled: true, scope: { kind: "user" } } as never)).toEqual({ kind: "ok", text: "On" });
-    expect(installedStatus({ ...row, notices: [{ ...row.notices[0], keepSlot: false }] } as never)).toEqual({ kind: "neutral", text: "Disabled" });
+    expect(installedStatus({ ...row, notices: [{ ...row.notices[0], keepSlot: false }] } as never)).toEqual({ kind: "neutral", text: "Off" });
   });
   it("shows an install the host turned off for using a reserved name", () => {
     const row = { id: "dev.mini.island", enabled: false, source: "portal:acct_1", required: false, notices: [{ kind: "reserved_namespace", message: "Island was turned off." }] };
     expect(noticesOf(row as never)).toHaveLength(1);
     expect(installedStatus(row as never)).toEqual({ kind: "warn", text: "Turned off: reserved name" });
     expect(noticesOf({ id: "x", enabled: true } as never)).toEqual([]);
-    expect(installedStatus({ id: "x", enabled: false, source: "local", required: false } as never).text).toBe("Disabled");
+    expect(installedStatus({ id: "x", enabled: false, source: "local", required: false } as never).text).toBe("Off");
   });
   it("says when the installed copy was rolled back by the org's rollout, or its version was blocked (LIB-23)", () => {
     const app = { id: "dev.mini.notes", version: "0.9.2", source: "portal:acct_1", enabled: true } as never;

@@ -189,7 +189,7 @@ describe("resizing and moving one", () => {
     s.dispose();
   });
 
-  it("changes nothing on a Dashboard the organization sets", async () => {
+  it("changes nothing on a Dashboard the organisation sets", async () => {
     const p = place([LINKS], [decl()], { policy: async () => ({}), orgConfig: async () => ({ values: { layout: { items: [{ widget: "builtin:clock" }] }, layoutMode: "fixed" } }) });
     await change(p, { id: "w_links", size: "l" });
     const s = await p.open();
@@ -239,7 +239,7 @@ describe("which widgets there are", () => {
     const ask = (host: Partial<HostApi>, store = { docWorkspace: "", doc: { peek: () => null } }) => widgetsForAgent({ query: "notes" }, { host: { ...p.host, ...host } as HostApi, kv: p.kv, store: store as never, context: () => ({ workspace: "local:w" }) });
     expect((await ask({})).widgets[0]).toMatchObject({ widget: "recent", onDashboard: ["w_notes"] });
     expect((await ask({}, { docWorkspace: "local:w", doc: { peek: () => doc([]) as never } })).widgets[0]?.onDashboard).toEqual([]);
-    expect(await ask({ orgConfig: async () => ({ values: { layout: { items: ["builtin:clock"] }, layoutMode: "fixed" } }) })).toMatchObject({ locked: true, note: expect.stringContaining("organization") });
+    expect(await ask({ orgConfig: async () => ({ values: { layout: { items: ["builtin:clock"] }, layoutMode: "fixed" } }) })).toMatchObject({ locked: true, note: expect.stringContaining("organisation") });
     expect((await ask({ orgConfig: async () => { throw new Error("offline"); } })).locked).toBeUndefined();
     await expect(ask({ widgets: async () => ({ decls: [], source: "none", note: "This Mini does not list apps' widgets." }) })).rejects.toThrow("does not list");
   });

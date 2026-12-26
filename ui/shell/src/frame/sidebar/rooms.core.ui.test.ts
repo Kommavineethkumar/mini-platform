@@ -95,6 +95,28 @@ describe("Rooms · rooms list", () => {
       expect(rooms.value[0].name).toBe("Writing");
     });
 
+    it("a name typed with the keys leaves the keyboard on the name or the row, and Leave on what stands there next", async () => {
+      const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+      const end = (k: string) => act(() => { must(env.root.querySelector(".rm-rename")).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
+      const other = must(saveAsRoom({ name: "Elsewhere" }));
+      leaveRoom();
+      saveAsRoom({ name: "Research" });
+      draw();
+      act(() => must(env.root.querySelector<HTMLElement>(".rm-here .rm-name")).click());
+      end("Enter"); await frame();
+      expect(document.activeElement).toBe(env.root.querySelector(".rm-here .rm-name"));
+      const row = () => env.root.querySelector<HTMLElement>(`[data-room-row="${other.id}"]`);
+      act(() => row()?.focus());
+      act(() => { row()?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true })); });
+      end("Escape"); await frame();
+      expect(document.activeElement).toBe(row());
+      const leave = must([...env.root.querySelectorAll<HTMLElement>(".rm-here button")].find((b) => b.textContent === "Leave"));
+      leave.focus();
+      act(() => leave.click());
+      await frame();
+      expect(document.activeElement).toBe(env.root.querySelector(".rm-here .rm-save"));
+    });
+
     it("names the cells by app and active tab, and only the focused one is pressed", () => {
       sidebarEntries.value = [entry("browser", "Ring buffer vs durable queue", { ownerInstance: "b", state: { active: true } })];
       saveAsRoom({ name: "Research" });

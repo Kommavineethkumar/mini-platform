@@ -270,6 +270,7 @@ it("says why a file can't be opened, and asks before changes are lost", async ()
   await press(button("Leave page 1 out"));
   await press(sheet()?.querySelector<HTMLButtonElement>(".dh button")); await settle();
   expect(sheet()?.textContent).toContain("Close without saving?");
+  expect(document.activeElement?.textContent).toBe("Keep arranging");
   await press(button("Keep arranging"));
   expect(words()).toBe("two three four");
   await press(sheet()?.querySelector<HTMLButtonElement>(".dh button"));
@@ -290,4 +291,11 @@ it("a stop leaves nothing behind", async () => {
   expect(files()).toEqual(Object.keys(FILES).sort());
   expect(sheet()?.querySelector('[role="status"]')?.textContent).toBe("Stopped. Nothing was saved.");
   expect(words()).toBe("two three four");
+});
+
+it("says that the pages are there, and how the keyboard moves one", async () => {
+  await mount(FILES);
+  await openOne("Lease.pdf");
+  expect(sheet()?.querySelector('[role="status"]')?.textContent).toBe("4 pages ready");
+  expect(sheet()?.querySelector(".papers-hint")?.textContent).toContain("press Shift and an arrow key");
 });

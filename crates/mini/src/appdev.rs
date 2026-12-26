@@ -739,7 +739,7 @@ pub fn check(path: &Path) -> Result<CheckReport> {
             // AK11: what the person will be told about work in the background (the host's parser above judged the block itself).
             if let Some(b) = &p.manifest.background {
                 report.notes.push(format!(
-                    "background: {} trigger(s). The install review adds: {} Until the person turns it on in Settings, Running, a package from outside Mini does nothing.",
+                    "background: {} trigger(s). The install review adds: {} Until the person turns it on in Settings › Advanced › Background tasks, a package from outside Mini does nothing.",
                     b.triggers.len(),
                     p.manifest.background_review_lines(false).join(" ")
                 ));

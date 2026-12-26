@@ -116,6 +116,8 @@ export class Questions extends TopRoom<QuestionsValue, Question> {
   }
 
   // ---------------------------------------------------------------- one's own questions
+  /** Added to what is said of a change that waits on this device. */
+  private later(waits: boolean | undefined): string { return waits ? " It is sent when Mini is back online." : ""; }
   noRoom(): string | null { const rows = this.rows.value ?? []; return noRoomFor(questionsNow(rows, this.now()), this.me(), rows.length); }
   /** The question as it is now, by its id. */
   find(id: string): Question | undefined { return questionsNow(this.rows.value ?? [], this.now()).find((q) => q.id === id); }
@@ -140,9 +142,10 @@ export class Questions extends TopRoom<QuestionsValue, Question> {
       if (!same && now.people) return ANSWERED;
       if (same && v.until === q.until) return;
       const next = newAsk({ ...v, rev: same ? now.rev : Math.max(now.rev, q.rev) + 1 }, self.name);
-      try { await r.update(q.id, next, e.pending ? undefined : { ifSeq: q.seq }); }
+      let kept: { pending?: boolean };
+      try { kept = await r.update(q.id, next, e.pending ? undefined : { ifSeq: q.seq }); }
       catch (x) { if (codeOf(x) === "collab_conflict") return r.get(q.id) ? "You changed this question in another window. Save again to use this one." : GONE; throw x; }
-      this.store.say(same ? `Your question is now open until ${endWords(v.until, this.now())}.` : "Your question is changed.");
+      this.store.say(`${same ? `Your question is now open until ${endWords(v.until, this.now())}.` : "Your question is changed."}${this.later(kept.pending)}`);
     });
   }
 
@@ -151,8 +154,8 @@ export class Questions extends TopRoom<QuestionsValue, Question> {
       const e = r.get(q.id), now = questionsNow(r.entries(), this.now()).find((x) => x.id === q.id);
       if (!e || !now || now.closed || q.by !== self.id) return;
       const value = structuredClone(e.value) as AskValue;
-      await r.update(q.id, { ...value, closed: true }, e.pending ? undefined : { ifSeq: e.seq });
-      this.offerUndo(`Your question is closed for everyone. ${outcomeWords(now)}.`, async (back) => {
+      const kept = await r.update(q.id, { ...value, closed: true }, e.pending ? undefined : { ifSeq: e.seq });
+      this.offerUndo(`Your question is closed for everyone. ${outcomeWords(now)}.${this.later(kept.pending)}`, async (back) => {
         const cur = back.get(q.id);
         if (!cur) return GONE;
         if (value.until <= this.now()) return "Its time is over by now, so it stays closed.";
@@ -168,7 +171,7 @@ export class Questions extends TopRoom<QuestionsValue, Question> {
       const value = structuredClone(e.value);
       await r.remove(q.id);
       // The same words and version: the answers people gave are still theirs.
-      this.offerUndo("Your question is taken down for everyone.", (now) => now.update(q.id, value, { ifSeq: 0 }).catch((x) => { if (codeOf(x) !== "collab_conflict") throw x; }),
+      this.offerUndo(`Your question is taken down for everyone.${this.later(r.status === "offline")}`, (now) => this.putBack(now, q.id, value),
         "Your question is up again, with its answers.", "The workspace changed, so the question was not put back.");
     });
   }

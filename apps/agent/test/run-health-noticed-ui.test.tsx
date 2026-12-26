@@ -159,12 +159,12 @@ it("does not show the first run's late answer for the run that replaced it", asy
   expect(marker()).toBeNull();
 });
 
-it("sits after the reply actions and before the footer in the thread, and not in compact or live runs", async () => {
+it("sits before the one line of the reply actions and the footer in the thread, and not in compact or live runs", async () => {
   await show(run(), fake());
   const m = marker();
   const actions = root.querySelector(".msg-actions");
   const footer = root.querySelector(".run-footer");
-  expect(m && actions && actions.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(m && actions && m.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   if (footer) expect(m && m.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const compact = fake();
   await show(run(), compact, true);

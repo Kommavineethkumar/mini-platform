@@ -449,7 +449,7 @@ pub fn status_json(state: &HostState) -> MiniResult<Value> {
 /// status.
 pub fn rotate_for(state: &HostState, actor: &Actor, how: Rotation) -> MiniResult<Value> {
     if !enabled(state) {
-        return Err(MiniError::invalid("Turn on Agent IDs in Settings › Labs first."));
+        return Err(MiniError::invalid("Turn on Agent IDs in Settings › Advanced › Labs first."));
     }
     let promoted = how == Rotation::Planned && next_key(&state.profile).is_some();
     let old_kid = kid(&signing_key(&state.profile)?.verifying_key());
@@ -474,7 +474,7 @@ pub fn rotate_for(state: &HostState, actor: &Actor, how: Rotation) -> MiniResult
 /// new status. Nothing signs with it until the next planned rotation.
 pub fn prepare_next_for(state: &HostState, actor: &Actor) -> MiniResult<Value> {
     if !enabled(state) {
-        return Err(MiniError::invalid("Turn on Agent IDs in Settings › Labs first."));
+        return Err(MiniError::invalid("Turn on Agent IDs in Settings › Advanced › Labs first."));
     }
     let had = next_key(&state.profile).is_some();
     let next = prepare_next(&state.profile)?;

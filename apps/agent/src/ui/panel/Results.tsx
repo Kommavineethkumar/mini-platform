@@ -11,7 +11,7 @@ import { AgentFaceStack } from "../agents/AgentFace";
 import { type AgentNode, familyCounts, familyLine, flatFamily } from "../agents/family";
 import { useFamily } from "../agents/view";
 import type { Controller, UiState } from "../controller";
-import { MadeChips, useMade } from "../MadeRow";
+import { MadeChips, useMade, useMadeInList } from "../MadeRow";
 import { openRun, openView } from "../parts";
 
 /** How many names a card spells out before it counts the rest. */
@@ -89,11 +89,11 @@ function Card({ kind, lead, title, sub, hint, tip, onOpen }: { kind: string; lea
  * left none of these, nor for one still going. Its sub-agents are not a card: they are one quiet line in the reply (`AgentsUsed`).
  */
 export function ResultCards({ c, run }: { c: Controller; run: Run }) {
-  const all = useMade(c, run, runEnded(run));
+  const all = useMade(c, run, runEnded(run)), inList = useMadeInList(c, run);
   if (!runEnded(run)) return null;
   const files = changedFiles(run, new Set(all.filter((t) => !t.key.startsWith("file:")).map((t) => t.ref)));
-  // A file the card below names is not a chip as well.
-  const made = all.filter((t) => !files.includes(t.ref));
+  // A file the card below names is not a chip as well, nor is what a list of changes has on a line of its own.
+  const made = all.filter((t) => !files.includes(t.ref) && !inList.has(t.key));
   // What was read, not every link that came past: the same list the answer's chips start with.
   const read = shownSources(run).read;
   const docs = read.filter((s) => s.ref).map(sourceName);

@@ -367,7 +367,7 @@ describe("Library · turn on background", () => {
 
   it("keeps the offer and says why when the host refuses", async () => {
     vi.spyOn(api, "running").mockResolvedValue(list());
-    vi.spyOn(api, "runningAct").mockRejectedValue(new Error("Your organization does not allow it."));
+    vi.spyOn(api, "runningAct").mockRejectedValue(new Error("Your organisation does not allow it."));
     await show();
     await act(async () => { env.root.querySelector("button")?.click(); }); await flush();
     expect(env.root.textContent).toContain("does not allow it");

@@ -137,7 +137,7 @@ async function boot() {
   if (view === "nightcrew") {
     const { nightCrewOn } = await import("./core/nightcrew");
     if (!nightCrewOn(init.settings)) {
-      render(<Empty icon="kanban" title="Overnight tasks are off" sub="Turn it on in Settings › Labs › Overnight tasks for helpers." />, root);
+      render(<Empty icon="kanban" title="Overnight tasks are off" sub="Turn it on in Settings › Advanced › Labs › Overnight tasks for helpers." />, root);
       return;
     }
     const { NightCrew } = await import("./ui/NightCrew");
@@ -217,6 +217,8 @@ async function boot() {
   if (keptNote) void c.openMemory(keptNote);
   // Opened by the bar's "Browse skills" when no Agent was open (view param `skills`): the Skills sheet.
   if ((init.view?.params as { skills?: unknown } | undefined)?.skills === true) void c.openSkills();
+  // Opened for "What the Agent can do", or for one idea of it: the sheet, or that idea in the message box, never sent.
+  c.ideas.fromParams(init.view?.params);
   // Opened from what "Send to…" sent on (ui/sendTo.ts), with no Agent open yet: the chat is shown, now at that answer.
   const sentFrom = seamItemOf(init.view?.params);
   if (sentFrom) void c.seamGoBack(sentFrom.convId, sentFrom.item);

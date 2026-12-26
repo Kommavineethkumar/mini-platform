@@ -2,6 +2,8 @@
 import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Draft, draftOf, enterSaves, fieldsOf, TitleFieldsBox, type Usual } from "./AddTitles";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import { copyText } from "@mini/kit/src/copyText";
 import { explain, saveFile, watchread } from "./api";
 import { listCsv } from "./listFile";
@@ -10,11 +12,12 @@ import type { Dates, Deleted, Details } from "./worker";
 
 export function EditDialog({ row, usual, today, onSave, onClose }: { row: Row; usual: Usual; today: string; onSave: (fields: Details & Dates) => Promise<void>; onClose: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(row)), [began, setBegan] = useState(row.began ?? ""), [ended, setEnded] = useState(row.ended ?? "");
-  const [busy, setBusy] = useState(false), [missing, setMissing] = useState(false), [error, setError] = useState("");
-  const change = (part: Partial<Draft>) => { setDraft((d) => ({ ...d, ...part })); setMissing(false); setError(""); };
+  const [busy, setBusy] = useState(false), [missing, setMissing] = useState(0), [error, setError] = useState("");
+  const kept = useKeptForm(mini, `edit:${row.id}`, row.name, { draft, began, ended }, (v) => { setDraft(v.draft); setBegan(v.began); setEnded(v.ended); });
+  const change = (part: Partial<Draft>) => { setDraft((d) => ({ ...d, ...part })); setMissing(0); setError(""); };
   async function save() {
     if (busy) return;
-    if (!draft.name.trim()) { setMissing(true); return; }
+    if (!draft.name.trim()) { setMissing((n) => n + 1); return; }
     setBusy(true); setError("");
     // Notes are written on the title's page.
     const { notes: _notes, ...fields } = fieldsOf(draft);
@@ -24,6 +27,7 @@ export function EditDialog({ row, usual, today, onSave, onClose }: { row: Row; u
     <Dialog title="Edit title" width={500} typed={[draft, began, ended]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save changes</BusyButton></>}>
       <form class="wr-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={enterSaves(() => void save())}>
+        <TypedBack kept={kept} />
         <TitleFieldsBox draft={draft} usual={usual} missing={missing} autoFocus onChange={change} onEnter={() => void save()} />
         <Field label="Who made it" value={draft.by} onInput={(by) => change({ by })} placeholder="Author or director" onEnter={() => void save()} />
         {row.state !== "waiting" && <div class="wr-pair">
@@ -42,7 +46,7 @@ export function ExportDialog({ rows, today, onSay, onClose }: { rows: readonly R
   const save = (words: string) => { onClose(); onSay(words); };
   const copy = async () => { const ok = await copyText(text()); setCopied(ok); setError(ok ? "" : "This window cannot copy. Save the list as a file instead."); };
   return (
-    <Dialog title="Take your list out" sub={rows.length === 1 ? "Your 1 title" : `All ${rows.length} titles`} width={440} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+    <Dialog title="Export your list" sub={rows.length === 1 ? "Your 1 title" : `All ${rows.length} titles`} width={440} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <div class="wr-ways">
         <ListRow size="lg" wrap icon="download" title="Save as a spreadsheet file" sub="A CSV file with everything. Watch and read can bring it back in." onClick={() => save(saveFile(`Watch and read ${today}.csv`, listCsv(rows), "text/csv"))} />
         <ListRow size="lg" wrap icon="text" title="Save as a text file" sub="Easy to read and to send on. Without your notes." onClick={() => save(saveFile(`Watch and read ${today}.txt`, text(), "text/plain"))} />

@@ -5,6 +5,7 @@ import { mini } from "@mini/sdk";
 import { IconButton, MenuItem, Popover, WentTo, useWentTo } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, healthLabel, type Update } from "./core";
+import { plainCheckin } from "./spoken";
 
 const WIDTH = 220;
 /** The way back that names a check-in, as it is sent and as Mini remembers where it went. */
@@ -29,7 +30,7 @@ export function EntryMore({ u, onNotice }: { u: Update; onNotice: (words: string
   const box = useRef<HTMLSpanElement>(null);
   /** The menu gives way; what follows (a copy, Mini's chooser) finds the keyboard on its button. */
   const close = () => { setAt(null); box.current?.querySelector("button")?.focus({ preventScroll: true }); };
-  const copy = () => { close(); void navigator.clipboard?.writeText(u.body).then(() => onNotice("Check-in copied."), () => onNotice("Could not copy this check-in.")); };
+  const copy = () => { close(); void navigator.clipboard?.writeText(plainCheckin(u)).then(() => onNotice("Check-in copied."), () => onNotice("Could not copy this check-in.")); };
   const send = async () => {
     close();
     // Mini's own notice says what became of it.

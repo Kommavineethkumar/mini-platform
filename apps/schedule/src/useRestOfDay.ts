@@ -196,7 +196,7 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
   useEffect(() => {
     if (!asked || a.place === null || !a.ready) return;
     setAsked(false);
-    if (!a.on) a.onCannot("Move the rest of the day is off. Turn it on in Settings › Labs, then try again.");
+    if (!a.on) a.onCannot("Move the rest of the day is off. Turn it on in Settings › Advanced › Labs, then try again.");
     else if (!a.canWrite) a.onCannot("Your Only me events are not open here, so nothing can be moved.");
     else start();
   }, [asked, a.place, a.ready, a.on, a.canWrite]);

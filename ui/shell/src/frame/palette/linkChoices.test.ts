@@ -17,8 +17,19 @@ describe("a link in the launcher", () => {
     expect(readLink(`snooze ${URL_}`)).toEqual({ url: URL_, job: "snooze", rest: "" });
     expect(readLink(`Snooze ${URL_} until friday 9am`)).toEqual({ url: URL_, job: "snooze", rest: "until friday 9am" });
   });
-  it("is nothing else: a sentence with a link, another kind of address, a word", () => {
-    for (const t of [`lunch tomorrow 1pm ${URL_}`, `${URL_} is nice`, "javascript:alert(1)", "file:///etc/hosts", "mini://open?app=x", "snooze", "snooze friday", "snooze javascript:alert(1)", "example.com"]) expect(readLink(t), t).toBeNull();
+  it("is nothing else: another kind of address, a word", () => {
+    for (const t of ["javascript:alert(1)", "file:///etc/hosts", "mini://open?app=x", "snooze", "snooze friday", "snooze javascript:alert(1)", "example.com"]) expect(readLink(t), t).toBeNull();
+  });
+  it("is found in a message, without the punctuation around it", () => {
+    for (const t of [`${URL_} is nice`, `Hi Sam, have a look at ${URL_}. Thanks!`, `[10:42] Ana: ${URL_}, tell me`, `the plans (${URL_}) are out`, `see <${URL_}> now`, `both ${URL_} and ${URL_}`]) expect(readLink(t), t).toEqual({ url: URL_, job: null, rest: "", amongWords: true });
+    expect(readLink("about https://en.example.org/wiki/Mini_(car).")?.url).toBe("https://en.example.org/wiki/Mini_(car)");
+  });
+  it("is not guessed at: two links, or an address inside another word", () => {
+    for (const t of [`${URL_} or https://example.org/`, "open xhttps://example.com now", "see javascript:alert(1) now"]) expect(readLink(t), t).toBeNull();
+  });
+  it("says the address on both rows when it stood among words, and is only opened when it may sign someone in", () => {
+    expect(rows(`look at ${URL_} please`).map((r) => [r.title, r.sub])).toEqual([["Open example.com/plans", "In the Browser"], ["Snooze until tomorrow at 9:00 AM", "example.com/plans"]]);
+    expect(rows(`your code: ${URL_}?token=abc123 bye`).map((r) => r.id)).toEqual([ADDRESS_ID]);
   });
   it("shows two choices when pasted, opening it first", () => {
     expect(titles(URL_)).toEqual(["Open example.com/plans", "Snooze until tomorrow at 9:00 AM"]);

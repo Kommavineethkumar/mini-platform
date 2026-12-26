@@ -1,9 +1,9 @@
 html, body, #app { height: 100%; }
-body { margin: 0; overflow: hidden; background: var(--ground); }
+body { margin: 0; overflow: hidden; }
 .boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
 
 /* One centred column, however wide the pane is. */
-.trips { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.trips { box-sizing: border-box; height: 100%; overflow: auto; color: var(--ink); font-size: var(--fs-body); }
 .trips :is(p, h1, h2, h3, ul, dl, dd), .mini-dialog :is(.tr-sources, .tr-preview, .tr-found p, dd) { margin: 0; padding: 0; }
 :is(.trips, .mini-dialog) :is(.tr-card, .tr-bookings, .tr-sources) { list-style: none; }
 .tr-column { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
@@ -12,7 +12,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* The buttons stand on the title's first line, also when a long name takes more. */
 .tr-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
-.tr-head h1 { padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
+.tr-head h1 { padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); overflow-wrap: anywhere; }
 /* It takes the focus so that a screen reader says which trip is open; it is no control. */
 .tr-head h1:is(:focus, :focus-visible) { outline: none; }
 .tr-trip-head > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
@@ -35,7 +35,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-menu { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 /* ---------------------------------------------------------------- the trips */
-.tr-main { display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+.tr-main { display: flex; flex-direction: column; overflow: hidden; }
 .tr-main > button { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: default; border-radius: var(--c-card-r, var(--r-xl)); transition: background-color var(--dur-fast) var(--ease); }
 /* Only the card's own corners are round: where a part meets the next one, its wash and its line go straight across. */
 .tr-main > button:not(:first-child) { border-top-left-radius: 0; border-top-right-radius: 0; }
@@ -43,7 +43,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-main > button:hover { background: var(--hover); }
 .tr-main > button:active { background: var(--press); }
 .tr-main > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.tr-main-open { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-5) var(--sp-5) var(--sp-4); }
+/* The words keep clear of the picture in the corner. */
+.tr-main-open > :not(.tr-main-pic) { margin-inline-end: calc(var(--sp-10) + var(--sp-8)); }
+.tr-main-pic { position: absolute; inset-block-start: var(--sp-5); inset-inline-end: var(--sp-5); }
+.tr-main-open { position: relative; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-5) var(--sp-5) var(--sp-4); }
 .tr-when { font-family: var(--font-display); font-size: calc(var(--fs-head) * 1.5); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); }
 .tr-name { padding-top: var(--sp-1); font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); overflow-wrap: anywhere; }
 .tr-next { display: grid; gap: var(--sp-15); padding: var(--sp-3) var(--sp-5); border-top: 1px solid var(--hair-0); }
@@ -54,7 +57,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-main > .tr-main-pack { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-5) var(--sp-4); border-top: 1px solid var(--hair-0); }
 .tr-track { display: block; height: 6px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .tr-track > span { display: block; height: 100%; border-radius: var(--r-pill); background: var(--accent); transition: width var(--dur-layout) var(--ease); }
-.tr-sec { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .trips .tr-sec { padding-bottom: var(--sp-15); }
 .tr-starters { justify-content: center; }
 /* The first trip, typed as one line, with its packing list. */
@@ -71,11 +73,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :is(.tr-column, .tr-parts) > .mini-disc > .mini-disc-head { color: var(--muted); }
 
 /* ---------------------------------------------------------------- lists */
-.tr-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
-/* It does not clip, so that a row can be seen on its way in from another card: the rows at its ends take its corners. */
-.tr-card > li:first-child { border-top-left-radius: var(--c-card-r, var(--r-lg)); border-top-right-radius: var(--c-card-r, var(--r-lg)); }
-.tr-card > li:last-child { border-bottom-left-radius: var(--c-card-r, var(--r-lg)); border-bottom-right-radius: var(--c-card-r, var(--r-lg)); }
-.tr-card :is(.mini-lr, .mini-lr-main) { border-radius: inherit; }
 .tr-card .mini-lr-title { font-weight: var(--fw-medium); }
 .tr-parts { display: flex; flex-direction: column; gap: var(--sp-4); }
 .tr-part-head { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding-inline-start: var(--sp-1); font-size: var(--fs-sm); }
@@ -98,7 +95,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* Times stand under each other; what has none keeps the place free. */
 .tr-time { min-width: 2.9em; color: var(--ink2); font-size: var(--fs-body); text-align: start; }
-.tr-card :is(.mini-lr:not([data-actions]), .mini-lr-main) { align-items: baseline; padding-block: var(--sp-2); }
+.tr-card :is(.mini-lr, .mini-lr-main):has(> .mini-lr-lead > .tr-time, > .tr-time) { align-items: baseline; }
 .tr-lines { white-space: pre-line; }
 /* The words under it say why it is quieter. */
 .tr-card > li[data-out] :is(.mini-lr-title, .tr-time) { color: var(--muted); }
@@ -108,7 +105,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- bookings */
 .tr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .tr-bookings { display: grid; gap: var(--sp-3); }
-.tr-booking { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.tr-booking { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4); }
 .tr-booking:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .tr-booking header { display: flex; align-items: flex-start; gap: var(--sp-3); }
 .tr-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
@@ -178,9 +175,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-preview dt { font-weight: var(--fw-semibold); }
 .tr-preview dd { color: var(--ink2); }
 .tr-text { max-height: 320px; margin: 0; padding: var(--sp-3); overflow: auto; border-radius: var(--r-md); background: var(--fill2); font-family: var(--font); font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-
-/* Lines between the rows of a list. */
-.tr-card > li + li { border-top: 1px solid var(--hair-0); }
 
 @media (max-width: 460px) {
   .tr-wants .tr-faces, .tr-way-faces { display: none; }

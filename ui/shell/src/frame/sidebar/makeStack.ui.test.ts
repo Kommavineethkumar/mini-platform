@@ -9,7 +9,7 @@ import { EntryMenu, EntryRow, type MenuAt } from "./rows";
 import { MakeStackMount } from "./MakeStack";
 import { apps, toasts } from "../../state/store";
 import { entries, sidebarEntries } from "../../state/sidebar";
-import { clearPicked, makeStackAsk, pickedRows } from "../../state/makeStack";
+import { MAKE_STACK_MAX, clearPicked, makeStackAsk, pickedRows } from "../../state/makeStack";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { sidebarCommand } from "./commands";
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
@@ -96,4 +96,16 @@ it("offers a stack of one from a plain row's menu, and Escape lets the picks go"
   makeStackAsk.value = null;
   rightClick("Tab pin");
   expect(menuItem("Make a group")).toBeUndefined();
+});
+
+it("says aloud that the group is full, as the other boxes turn off", () => {
+  act(() => { sidebarEntries.value = Array.from({ length: MAKE_STACK_MAX + 1 }, (_, i) => tab(`t${i}`)); });
+  rightClick("Tab t0");
+  act(() => { must(menuItem("Make a group"), "menu item").click(); });
+  const d = must(dialog(), "dialog");
+  const boxes = () => [...d.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  const waiting = [...d.querySelectorAll('[role="status"]')]; // there already: one that arrives with its words is often not said
+  for (const i of boxes().keys()) { const b = boxes()[i]; if (b && !b.checked && !b.disabled) act(() => { b.click(); }); }
+  expect(boxes().filter((b) => b.disabled)).toHaveLength(1);
+  expect(waiting.map((x) => x.textContent)).toContain(`A group holds ${MAKE_STACK_MAX} tabs at most.`);
 });

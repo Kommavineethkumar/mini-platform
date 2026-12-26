@@ -9,6 +9,8 @@ import { TOOLTIP_REST_MS, formatShortcut, setTooltipMode, shortcutTitle } from "
 import { Frame } from "./Frame";
 import { apps, focusedId, layout, sidebarCollapsed, sidebarSheet, winW } from "../state/store";
 import { must } from "../testSupport";
+import { shortcutPrefs } from "../state/shortcuts";
+import { EMPTY_PREFS } from "../state/shortcutsModel";
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null } }));
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
@@ -62,6 +64,31 @@ describe.each(BUTTONS)("$name", (b) => {
     else expect(caps).toBeNull();
     // it says more than the name (a shortcut, or a title that differs from the name), so it describes the button
     expect(el.getAttribute("aria-describedby")).toBe(tip.id);
+  });
+});
+
+describe("top band, one look for every tip", () => {
+  it("Inbox and the layout menu have the kit's tip too, which adds nothing to a name that says it", () => {
+    setTooltipMode("kit");
+    mount();
+    for (const [sel, words] of [[".topband .tb-inbox", "Inbox"], [".topband .lp-btn", "Arrange and saved layouts"], [".topband .island", "Activity: nothing is running"]]) {
+      const el = pick(sel);
+      expect(el.hasAttribute("title"), sel).toBe(false);
+      expect(must(rest(el)).textContent, sel).toBe(words);
+      act(() => { el.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" })); });
+    }
+    expect(pick(".topband .lp-btn").hasAttribute("aria-describedby")).toBe(false);
+  });
+  it("shows the key the person chose, and none once it has none", () => {
+    setTooltipMode("kit");
+    mount();
+    const tip = () => { const el = pick('.tb-layouts .ib[aria-label="2 panes"]'); const t = must(rest(el)).querySelector("kbd.kbd")?.textContent; act(() => { el.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" })); }); return t; };
+    expect(tip()).toBe(formatShortcut("Mod+2"));
+    act(() => { shortcutPrefs.value = { ...EMPTY_PREFS, overrides: { "layoutColumns.2": { key: "Mod+Alt+2" } } }; });
+    expect(tip()).toBe(formatShortcut("Mod+Alt+2"));
+    act(() => { shortcutPrefs.value = { ...EMPTY_PREFS, overrides: { "layoutColumns.2": { key: null } } }; });
+    expect(tip()).toBeUndefined();
+    act(() => { shortcutPrefs.value = EMPTY_PREFS; });
   });
 });
 

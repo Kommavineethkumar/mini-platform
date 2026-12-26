@@ -26,7 +26,7 @@ class Fake {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const voice: BrokerApp = { id: "dev.mini.voice", version: "1.2.0", enabled: true, provides: [{ id: "voice.session", version: "1.2.0", features: ["level-signal"] }] };
 const island: BrokerApp = { id: "dev.mini.island", version: "1.0.0", enabled: true, consumes: [{ id: "voice.session", range: "^1.0.0" }], provides: [{ id: "island.activities", version: "1.0.0", features: ["actions"] }] };
-const statusOf = (f: { posted: Posted[] }) => f.posted.filter((m) => m.type === "link.status").map((m) => `${m.state}${m.reason ? ":" + m.reason : ""}`);
+const statusOf = (f: { posted: Posted[] }) => f.posted.filter((m) => m.type === "link.status").map((m) => `${m.state}${m.reason ? `:${m.reason}` : ""}`);
 const accept = (version = "1.2.0") => async (name: string) => (name === "link.open" ? { output: { accept: true, version, features: ["level-signal"] } } : { output: { ok: 1 } });
 
 function setup(opts: { voiceAnswer?: (n: string, a: unknown) => Promise<any>; apps?: BrokerApp[] } = {}) {

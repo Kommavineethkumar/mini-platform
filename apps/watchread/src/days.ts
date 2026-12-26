@@ -1,6 +1,8 @@
 // Calendar days as `YYYY-MM-DD` and the plain words for them. Pure. A day is counted by its calendar place, never by hours, so a
 // clock change neither skips nor repeats one. The words are written here, not by Intl: the worker's runtime has none.
 
+import { sayDate } from "@mini/sdk/days";
+
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAY_MS = 86_400_000;
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
@@ -25,15 +27,15 @@ export const daysBetween = (a: string, b: string): number => serial(b) - serial(
 export const yearOf = (day: string): number => parts(day)[0];
 
 const monthName = (day: string): string => MONTHS[parts(day)[1] - 1] ?? "";
-/** "2 Nov". */
-export const shortDate = (day: string): string => `${parts(day)[2]} ${monthName(day).slice(0, 3)}`;
+/** "2 Nov" or "Nov 2", as dates are written where the person is. */
+export const shortDate = (day: string, year?: number): string => sayDate(parts(day)[2], monthName(day).slice(0, 3), year);
 /** "today", "yesterday", "2 Nov", and with its year once that is not this one. */
 export function dateText(day: string, today: string): string {
   const ago = daysBetween(day, today);
-  return ago === 0 ? "today" : ago === 1 ? "yesterday" : yearOf(day) === yearOf(today) ? shortDate(day) : `${shortDate(day)} ${yearOf(day)}`;
+  return ago === 0 ? "today" : ago === 1 ? "yesterday" : shortDate(day, yearOf(day) === yearOf(today) ? undefined : yearOf(day));
 }
 /** "2 November 2026". */
-export const fullDate = (day: string): string => `${parts(day)[2]} ${monthName(day)} ${yearOf(day)}`;
+export const fullDate = (day: string): string => sayDate(parts(day)[2], monthName(day), yearOf(day));
 
 /**
  * Days as other programs write them in a file: 2026-03-12, 2026/03/12, 12 Mar 2026, March 12, 2026, 12.03.2026. Null when it is not a

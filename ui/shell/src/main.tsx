@@ -8,7 +8,7 @@ import { receiveWindowKey } from "./state/windowKey";
 import { render } from "preact";
 import { installAssetRecovery } from "./state/assetRecovery";
 installAssetRecovery(); // before any lazy import can fail: a gone chunk or a missing main stylesheet reloads onto the current build
-import "@mini/kit";
+import { markActed } from "@mini/kit";
 import "./styles.css";
 import "./sidebar.css";
 import "./frame/quiet.css";
@@ -44,6 +44,7 @@ import { installTooltips } from "./state/tooltipSetup";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
 import { afterFirstScreen } from "./state/firstScreen";
+import { bringVoiceFramesAfterFirstScreen } from "./frame/voice/afterPage";
 import { startLauncherLink } from "./state/launcherLink";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import { receiveMenubarFiles } from "./state/pickedFiles";
@@ -109,7 +110,8 @@ function bootShell() {
       screenShared(on: unknown): boolean;
     };
   }).__MINI_SHELL__ = {
-    command: runCommandSoon, // before the command list has loaded: taken (true), and run once it has
+    // Before the command list has loaded: taken (true), and run once it has. The menu bar and its keys are a press in this window.
+    command: (name) => { markActed(); return runCommandSoon(name); },
     nativePageFocus: (instance) => handleNativePageFocus(focusView, instance),
     // Windows and Linux have no native menu: a shell shortcut pressed while a native page has the keyboard comes here by name
     // (mini-desktop's page script, the same table as @mini/types/shellKeys). Only the window's code shows native pages, so
@@ -204,6 +206,8 @@ function bootShell() {
   // A `mini://` link clicked outside Mini (state/hostLinks.ts): desktop main window only, once loaded and unlocked.
   if (isDesktop()) startHostLinks();
 
+  // Voice and the Island, first in the queue: each job waits for a quiet moment of its own, and a person can miss these two.
+  if (!isAuxiliaryWindow) bringVoiceFramesAfterFirstScreen();
   // Look again (Labs): another window's word that browsing data was deleted reaches this window's Browser frames
   // (state/historyCleared.ts). Its own chunk, once the window is quiet; it acts only while Look again is on.
   afterFirstScreen(() => import("./state/historyCleared").then((m) => { m.startClearedRelay(); }, () => {}));

@@ -158,7 +158,7 @@ function exactRevisedPlanDecision(reply: unknown, expected: AssignedAgentPlanSig
   if (r.decision === "signed-off" && r.feedback === null) return {decision:r.decision};
   if (r.decision === "changes-requested" && typeof r.feedback === "string" && planFeedback(r.feedback) === r.feedback)
     return {decision:r.decision,feedback:r.feedback};
-  throw new Error("Portal did not return a recognized revised decision.");
+  throw new Error("Portal did not return a recognised revised decision.");
 }
 
 export type AssignedPlanCompletion =
@@ -484,6 +484,9 @@ type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | 
 export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>> & {
   /** The personal board only: puts a task back as `deleteTask` answered it (`was`). A Portal keeps a deleted task itself: `bringBackTask`. */
   restoreTask?: (deleted: DeletedTask) => Promise<Task>;
+  /** The personal board only: takes one of the person's own comments away, and puts it back. A bot's report stays. */
+  removeComment?: (id: string, comment: string) => Promise<Task>;
+  restoreComment?: (comment: Comment) => Promise<Task>;
   /** The personal board only: adds a whole plan in one change, in the place of the samples nobody touched (projectPlan.ts). */
   setUpProject?: (plan: ProjectPlan) => Promise<ProjectMade>;
   /** Takes that change back: the plan's tasks as long as they are as it made them, and the samples return. `kept` changed since. */

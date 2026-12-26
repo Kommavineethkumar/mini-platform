@@ -53,3 +53,13 @@ export function firstTimeHere(key: string): boolean {
   } catch { /* storage is off: say it */ }
   return true;
 }
+
+/**
+ * What to say when the system refuses the voice key, or null for nothing. The key in use (`good`) was refused at a start, as when
+ * another app holds it: nothing changes hands, and it is said once here for each key. A key somebody just chose gives way to `good`.
+ */
+export function refusedWords(key: Shortcut, good: Shortcut, reason: string | undefined, label: (s: Shortcut) => string): string | null {
+  const why = reason ? ` ${reason.replace(/\.?$/, ".")}` : "";
+  if (key !== good) return `${label(key)} could not be used.${why} Keeping ${label(good)}.`;
+  return firstTimeHere(`mini.voice.keyTakenTold.${key}`) ? `${label(key)} starts Voice only inside Mini.${why}` : null;
+}

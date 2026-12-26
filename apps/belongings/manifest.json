@@ -720,6 +720,10 @@
             "type": "string",
             "description": "Anything else worth knowing",
             "maxLength": 4000
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
         },
         "required": [
@@ -895,6 +899,10 @@
           "change": {
             "type": "boolean",
             "description": "Correct the loan it has now"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
         },
         "required": [
@@ -1061,6 +1069,10 @@
           "mistake": {
             "type": "boolean",
             "description": "It was never lent: takes the loan away without keeping it"
+          },
+          "loan": {
+            "type": "object",
+            "description": "For Undo only: the loan that was shown. If it was lent out again since, nothing happens."
           }
         }
       },
@@ -1674,6 +1686,13 @@
               "type": "string"
             }
           },
+          "people": {
+            "type": "array",
+            "description": "Who something was lent to, whoever borrowed last first",
+            "items": {
+              "type": "string"
+            }
+          },
           "deleted": {
             "type": "integer",
             "description": "How many deleted things and photos can still be brought back"
@@ -1687,6 +1706,7 @@
           "counts",
           "things",
           "places",
+          "people",
           "deleted"
         ]
       },
@@ -2251,6 +2271,26 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -2842,7 +2882,7 @@
     {
       "id": "belongings.linked.items.v1",
       "title": "Name belongings for a link",
-      "description": "For links between items of different apps: what the person's things with these keys are called and where they are kept, or which things a few words find. Never a price or a serial number, and never what a team shares. Only Mini's own linking asks this. To find out more, use belongings.get.v1.",
+      "description": "For links between items of different apps: what the things with these keys are called and where they are kept, or which things a few words find: the person's own, and what the team in front shares. Never a price, a serial number or who has a thing. Only Mini's own linking asks this. To find out more, use belongings.get.v1, or belongings.shared.v1 for the team's.",
       "input": {
         "type": "object",
         "properties": {
@@ -3169,8 +3209,8 @@
     },
     {
       "id": "belongings.launcher.find.v1",
-      "title": "Find a belonging in the launcher",
-      "description": "The list the launcher searches in.",
+      "title": "Find a belonging in the command bar",
+      "description": "The list the command bar searches in.",
       "input": {
         "type": "object",
         "properties": {

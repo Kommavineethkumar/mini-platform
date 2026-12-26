@@ -1,9 +1,10 @@
 // The polls of a workspace or project (docs/design/collaboration-framework.md, "A poll for everyone"): what is open, with the answers to
 // press, what closed lately, and the form that asks everybody here something.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Fieldset, ListRow, Segmented, Select, Skeleton } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Fieldset, ListRow, Segmented, Select, Skeleton, Waiting } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { POLLS_MAX, canReopen, type Counted } from "@mini/types/teamPolls";
+import { useRowMotion } from "../pages/common/hooks";
 import { announce } from "../state/announce";
 import { askedRoom, loadAsked } from "../state/askedRoom";
 import { canMakeTask, openTask } from "../state/itemTask";
@@ -38,7 +39,7 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
   const [form, setForm] = useState(asking && may), [draft, setDraft] = useState<PollDraft>(() => draftIn(scope) ?? blank());
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [all, setAll] = useState(false);
   /** The closed poll a task is being made of. */
-  const [task, setTask] = useState<string | null>(null);
+  const [task, setTask] = useState<string | null>(null), asOf = useRef<Counted>();
   const live = useRef(true), box = useRef<HTMLDivElement>(null), go = useRef(form ? ".poll-words input" : at ? `[data-poll="${at}"] .poll-q` : "");
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => { if (go.current && box.current) { const el = go.current === LIST ? box.current : box.current.querySelector<HTMLElement>(go.current); if (el) { go.current = ""; el.focus(); } } });
@@ -79,7 +80,11 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
     toast("The poll is taken out.", { action: "Undo", undo: true, onAction: undo(back, "The poll is back.") });
   }, LIST);
 
-  const from = may ? polls?.over.find((c) => c.poll.key === task) : undefined;
+  // What somebody is typing stays up when a teammate opens the poll again or takes it out: making the task says what happened.
+  const from = may && task ? (polls?.over.find((c) => c.poll.key === task) ?? (asOf.current?.poll.key === task ? asOf.current : undefined)) : undefined;
+  asOf.current = from;
+  // A poll that is closed, or opened again, travels to its other list.
+  useRowMotion(box, polls && !from && !(form && may) ? [...polls.open, ...(all ? polls.over : polls.over.slice(0, OVER))].map((c) => c.poll.key) : undefined);
   if (from) {
     const back = () => { setError(undefined); go.current = `[data-poll="${from.poll.key}"] .poll-q`; setTask(null); };
     return <PlaceTask scope={scope} place={place} words={taskWords(from)} hint="Book the room for Tuesday" busy={busy} error={error} box={box} shut={busy ? undefined : closePolls} onBack={back}
@@ -102,11 +107,11 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
           <div class="poll-words"><Field label="Question" value={draft.text} disabled={busy} placeholder="Which day suits you for the review?" onInput={(text) => change({ text: [...text].slice(0, QUESTION_MAX).join("") })} /></div>
           <Fieldset legend="Answers" class="poll-part">
             <AnswerFields answers={draft.answers} readOnly={busy} onChange={(answers) => change({ answers })} />
-            {draft.answers.every((a) => !a.trim()) && <Button size="sm" kind="ghost" disabled={busy} onClick={() => change({ answers: [...YES_NO] })}>Use Yes and No</Button>}
+            {draft.answers.every((a) => !a.trim()) && <Button class="flush" size="sm" kind="ghost" disabled={busy} onClick={() => change({ answers: [...YES_NO] })}>Use Yes and No</Button>}
           </Fieldset>
           <Segmented kind="choice" label="How many answers a person can pick" value={draft.several ? "several" : "one"} onChange={(v) => change({ several: v === "several" })} items={[{ value: "one", label: "One answer" }, { value: "several", label: "Several" }]} />
           <Select label="Closes" value={times.some((c) => c.id === draft.closes) ? draft.closes : ""} disabled={busy} onChange={(closes) => change({ closes })} options={[...times.map((c) => ({ value: c.id, label: c.label })), { value: "", label: "When I close it" }]} />
-          <p class="poll-line" role="status">{"why" in ready && ready.why ? ready.why : `Everyone in ${place} sees who picked what.`}</p>
+          <p class="poll-line" role="status" data-tells>{"why" in ready && ready.why ? ready.why : `Everyone in ${place} sees who picked what.`}</p>
           <ErrorNote error={error} />
         </div>
       </Dialog>
@@ -135,17 +140,17 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
     </>}>
       {!polls ? (failed
         ? <Empty icon="warn" title={`Mini could not read this ${word}`} sub="Check your connection, then try again." action={<Button onClick={() => void loadAsked(scope)}>Try again</Button>} />
-        : <div class="poll-form" role="status" aria-label={`Reading the polls in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        : <Waiting class="poll-form" role="status" aria-label={`Reading the polls in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
       ) : (
         <div ref={box} class="poll-lists" tabIndex={-1}>
           {failed && <div class="sheet-old" role="status"><span>What people picked may not be up to date.</span><Button size="sm" onClick={() => void loadAsked(scope)}>Try again</Button></div>}
-          {polls.open.length ? <ul class="poll-list" aria-label="Open polls">{polls.open.map((c) => <li key={c.poll.key}><PollCard c={c} scope={scope}>{own(c)}</PollCard></li>)}</ul>
+          {polls.open.length ? <ul class="poll-list" aria-label="Open polls">{polls.open.map((c) => <li key={c.poll.key} data-flip-key={c.poll.key}><PollCard c={c} scope={scope}>{own(c)}</PollCard></li>)}</ul>
             : <Empty icon="chat" title={over.length ? "No poll is open" : "No polls yet"} sub={may ? "Ask one question and let everyone pick an answer." : `Someone who can change this ${word} can ask one.`} />}
           {full && may && <p class="poll-line">{POLLS_MAX} polls are the most at one time.</p>}
           {over.length > 0 && (
             <section class="poll-over" aria-labelledby="poll-over">
               <h3 id="poll-over">Closed lately</h3>
-              <ul class="poll-list">{over.map((c) => <li key={c.poll.key}><PollCard c={c} scope={scope} heading="h4">{made(c)}{own(c)}</PollCard></li>)}</ul>
+              <ul class="poll-list">{over.map((c) => <li key={c.poll.key} data-flip-key={c.poll.key}><PollCard c={c} scope={scope} heading="h4">{made(c)}{own(c)}</PollCard></li>)}</ul>
               {more > 0 && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show {more} more</Button>}
             </section>
           )}

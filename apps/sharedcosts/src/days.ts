@@ -8,6 +8,7 @@ import {
   localDay,
   MONTHS,
   monthOf,
+  sayDate,
   weekdayOf,
 } from "@mini/sdk/days";
 
@@ -22,17 +23,16 @@ export const isMonth = (v: unknown): v is string => typeof v === "string" && isD
 
 export { addDays, daySerial as dayCount, MONTHS, monthOf };
 
-/** "3 December", with its year only when that is not the year of `today`. */
-export function dayName(day: string, today: string): string {
-  const name = `${dayOfMonth(day)} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
-  return day.slice(0, 4) === today.slice(0, 4) ? name : `${name} ${day.slice(0, 4)}`;
+/** "3 December" or "December 3", as dates are written where the person is, with its year only when that is not the year of `today`. */
+export function dayName(day: string, today: string, weekday?: string): string {
+  return sayDate(dayOfMonth(day), MONTHS[Number(day.slice(5, 7)) - 1] ?? "", day.slice(0, 4) === today.slice(0, 4) ? undefined : day.slice(0, 4), weekday);
 }
 
 /** "Today", "Yesterday", or "Thursday 3 December": a heading. */
 export function dayTitle(day: string, today: string): string {
   if (day === today) return "Today";
   if (day === addDays(today, -1)) return "Yesterday";
-  return `${weekdayOf(day)} ${dayName(day, today)}`;
+  return dayName(day, today, weekdayOf(day));
 }
 
 /** "today", "yesterday" or "3 December": a day inside a sentence. */

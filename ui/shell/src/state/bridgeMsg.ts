@@ -10,6 +10,7 @@ import { parseModeRequest, type TakeoverMode } from "./island";
 import type { EngineActionRequest, TabDragState } from "@mini/types";
 import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
+import { outsideUrl } from "./openOutside";
 import { ADD_ON_DATA_MAX } from "@mini/types/extensionPoints";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
@@ -36,7 +37,7 @@ import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDi
 import { FIRST_DONE, parseFirstDone, type FirstDoneMessage } from "@mini/types/firstDone";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
-import { BOARD_MADE, parseBoardId } from "@mini/types/projectBoard";
+import { BOARD_ASK, BOARD_MADE, parseBoardId } from "@mini/types/projectBoard";
 import { CONTACT_ASKED, type ContactAsk, parseContactAsk } from "@mini/types/contactPick";
 import { PLACE_ASKED, PLACE_COPIED, PLACE_SHOW, PLACE_UNDONE, type PlaceAsk, type PlaceCopied, isPlaceId, parsePlaceAsk, parsePlaceCopied, parsePlaceUndone } from "@mini/types/placeCopy";
 import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
@@ -75,6 +76,8 @@ export type AppMessage =
   | { type: "shared.linkable"; item: SharedItem | null }
   /** The person changed the item on show, or the one named here (a row of a list). `whole`: that one is the whole workspace's, also in a project. */
   | { type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
+  /** The person took back an item of theirs: it is no longer shared with this team (state/takenBack.ts). */
+  | { type: "shared.gone"; key: string }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
@@ -189,6 +192,7 @@ export type AppMessage =
   | { type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
   /** Projects (labs): the person made a board in Canvas; it joins the project the window is in (frame/projectBoardFrames.ts). */
   | { type: "project.board.made"; board: string }
+  | { type: "project.board.ask"; name?: string }
   /** Projects (labs): the person pressed "Add to project…" in an app, on these things of its own (frame/projectPickFrames.ts). */
   | ({ type: "project.pick" } & PickAsk)
   /** The person pressed "Choose from People" in an app: opens the shell's own list of their contacts (frame/contactPickFrames.ts). */
@@ -237,6 +241,7 @@ export type AppMessage =
   // App links (docs/INTEGRATION.md): validated by `@mini/sdk/link`, brokered by state/islandLink.ts.
   | LinkIn
   | { type: "developerMode.ask"; id: string }
+  | { type: "open.outside"; id: string; url: string }
   // Add-ons in an app's own menu (frame/addOnsBridge.ts checks the point and the row against the manifests).
   | { type: "addons.menu"; id: string; point: string }
   | { type: "addons.run"; id: string; point: string; item: string; input: unknown }
@@ -505,6 +510,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const title = pickTitle(d.title);
       return id ? { type: "shared.pick", id, ...(title ? { title } : {}) } : null;
     }
+    case "shared.gone": {
+      const key = parseSharedKey(d.key);
+      return key ? { type: "shared.gone", key } : null;
+    }
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.
       const words = parseDid(d.words), item = d.item === undefined ? undefined : parseSharedItem(d.item);
@@ -635,6 +644,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const p = envProposalOf(d);
       return p ? { type: ENV_PROPOSED, ...p } : null;
     }
+    case BOARD_ASK: return { type: BOARD_ASK, ...(typeof d.name === "string" && d.name.trim() ? { name: d.name.trim().slice(0, 120) } : {}) }; // the same: "Lay out pages…" in Canvas
     case BOARD_MADE: { // Projects (labs): read only from a Canvas frame, with the lab on, in a project (frame/projectBoardFrames.ts)
       const board = parseBoardId(d);
       return board ? { type: BOARD_MADE, board } : null;
@@ -848,6 +858,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       let size = Infinity;
       try { size = (JSON.stringify(d.input) ?? "").length; } catch { /* cyclic: drop */ }
       return size > ADD_ON_DATA_MAX ? null : { type: "addons.run", id, point, item, input: d.input };
+    }
+    case "open.outside": { // needs an id (the answer is `open.outside.result {re}`)
+      const url = outsideUrl(d.url);
+      return id && url ? { type: "open.outside", id, url } : null;
     }
     case "developerMode.ask": // the Browser's Inspect Element while developer mode is off: the shell asks the person
       return id ? { type: "developerMode.ask", id } : null;
@@ -1161,7 +1175,7 @@ export function questionDecision(r: ApprovalRequest | undefined, msg: Pick<Quest
   if (r.kind !== "question") return { ok: false, reason: "Only a question can be answered from here. Review this request in Mini." };
   if (!requestFrom(r, appId, place)) return { ok: false, reason: "This question was asked by another app." };
   if (r.status !== "pending") return { ok: false, reason: gone };
-  if (r.routedTo && r.routedTo !== "user") return { ok: false, reason: "An admin of your organization answers this question." };
+  if (r.routedTo && r.routedTo !== "user") return { ok: false, reason: "An admin of your organisation answers this question." };
   if (msg.decision === "deny") return { ok: true, decision: "deny" };
   const d = (r.detail ?? {}) as { choices?: unknown; allowText?: unknown; waitFor?: unknown };
   const choices = Array.isArray(d.choices) ? d.choices.filter((c): c is { id: string } => !!c && typeof (c as { id?: unknown }).id === "string").map((c) => c.id) : [];

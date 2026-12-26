@@ -856,7 +856,7 @@ it("opens nothing for a key that is no share, with the switch off, or alone", as
   await act(() => render(null, root));
   await mount({ on: false });
   await mini.go(newToken());
-  expect(sdk.toast).toHaveBeenLastCalledWith("Shared files is off. Turn it on in Settings › Labs.");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Shared files is off. Turn it on in Settings › Advanced › Labs.");
   expect(server.opened).toEqual([]);
   expect(mini.shows().filter(Boolean)).toEqual([]);
 });
@@ -1401,9 +1401,9 @@ it("shows the first lines of long words, then all of them", async () => {
 // ------------------------------------------------------------------ "What changed", and what an agent can read
 
 it("tells Mini what this person did to the file on show, and not what a teammate did or what is in it", async () => {
-  const did: (string | undefined)[] = [];
+  const did: (string | undefined)[] = [], gone: string[] = [];
   await mount();
-  sdk.shared = { show: () => {}, onOpen: () => () => {}, onInfo: () => () => {}, discuss: () => {}, did: (w?: string) => { did.push(w); } };
+  sdk.shared = { show: () => {}, onOpen: () => () => {}, onInfo: () => () => {}, discuss: () => {}, did: (w?: string) => { did.push(w); }, gone: (key: string) => { gone.push(key); } };
   await openShare("server.txt"); await press(button(share(), "Share file")); await settle(20);
   // It was shared, but it is not on show.
   expect(did).toEqual([]);
@@ -1423,6 +1423,11 @@ it("tells Mini what this person did to the file on show, and not what a teammate
   await act(async () => { await bens("Agenda.md", "# Agenda"); }); await settle();
   await pick("Agenda.md");
   expect(did).toHaveLength(2);
+  // What stopped being shared leaves no name behind in what Mini keeps for the team.
+  const id = listed().find((f) => f.name === "server.txt")?.id;
+  await pick("server.txt"); await paneRow("Stop sharing…");
+  await press(button(dialog("Stop sharing this file?"), "Stop sharing")); await settle(12);
+  expect(gone).toEqual([id]); expect(did).toHaveLength(2);
 });
 
 const ask = async (id: string, input: unknown = {}, context: Record<string, unknown> = { workspace: "fixture" }) => await (sdk.handlers.get(id) as (i: unknown, c: unknown) => Promise<Record<string, unknown>>)(input, { context, actor: { kind: "agent" } });
@@ -1849,4 +1854,21 @@ it("tells who opened it and when, starts again after an update, and believes nob
   await act(() => { says(BEN.id, "Ben", 2); }); await settle();
   expect(line()).toBe("Opened by Ben");
   expect(pane()?.querySelector(".shelf-opened-who")?.textContent).toContain("Before the last update<i>Priya</i>");
+});
+
+it("says that your comment was added or deleted, and how many files a filter leaves", async () => {
+  await mount();
+  await bens("Agenda.md", "# Agenda");
+  for (let i = 0; i < 9; i++) await bens(`Other ${i}.txt`, "x");
+  await openShelf();
+  const said = () => [...(sheet()?.querySelectorAll('.sr-only[role="status"]') ?? [])], lines = said();
+  await type(sheet()?.querySelector<HTMLInputElement>('input[aria-label="Filter shared files"]') ?? null, "agenda"); await settle();
+  expect(lines.map((el) => el.textContent)).toContain("1 file found");
+  await pick("Agenda.md");
+  const talk = [...(pane()?.querySelectorAll('.shelf-talk .sr-only[role="status"]') ?? [])];
+  await type(pane()?.querySelector("textarea") ?? null, "Fine by me");
+  await press(button(pane(), "Add comment")); await settle();
+  expect(talk.map((el) => el.textContent)).toContain("Comment added");
+  await press(pane()?.querySelector<HTMLButtonElement>('button[aria-label^="Delete your comment"]') ?? null); await settle();
+  expect(talk.map((el) => el.textContent)).toContain("Comment deleted. You can undo it.");
 });

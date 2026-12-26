@@ -228,7 +228,7 @@ export function applyProgress(map: ProgressMap, ev: EngineProgress): ProgressMap
 
 /** 0..1, or undefined when the total is not known. */
 export function progressFraction(p?: EngineProgress): number | undefined {
-  if (!p || !p.total || p.total <= 0) return undefined;
+  if (!p?.total || p.total <= 0) return undefined;
   return Math.max(0, Math.min(1, (p.received ?? 0) / p.total));
 }
 

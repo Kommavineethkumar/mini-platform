@@ -103,7 +103,7 @@ export function neverWider(next: LeashPlan, cur: { mode: AgentModeValue; interac
 function leashSentence(answer: LeashAnswer, p: LeashPlan, cur: AgentModeValue): string {
   if (p.mode === "read") {
     return answer === "read" || cur !== "read"
-      ? "The agent only reads and answers. It never clicks, types or runs until you give it more room in Settings, Agent."
+      ? "The agent only reads and answers. It never clicks, types or runs until you give it more room in Settings › Agent."
       : "The agent stays read-only, as it is now: stricter than what you picked, so Mini leaves it.";
   }
   const plan = answer === "plan" ? " It writes a plan for you to approve before it acts." : "";

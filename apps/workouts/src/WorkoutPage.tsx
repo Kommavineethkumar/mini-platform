@@ -1,12 +1,12 @@
 // One workout that is done: what was in it, and correcting it.
-import { BusyButton, Button, ListRow, Skeleton, Waiting } from "@mini/kit";
+import { BusyButton, Button, ListRow, Skeleton, useUnsaved, Waiting } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { WorkoutOut } from "./answers";
 import { call, type Desk, isGone, lastMap, messageOf } from "./api";
 import { dayTitle } from "./days";
 import { Editor } from "./Editor";
 import type { Exercise } from "./exercises";
-import { LeaveDialog, More, NotRead, Top, useEscape, Words } from "./parts";
+import { LeaveDialog, More, NotRead, Top, useEscape, useLinkable, Words } from "./parts";
 import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sets";
 import { doneItems, type Last, type OpenItem } from "./workout";
@@ -21,6 +21,7 @@ export function useWorkout(id: string, known: WorkoutOut | undefined, stamp: num
 export function WorkoutPage({ desk, id, known, stamp, onBack }: { desk: Desk; id: string; known?: WorkoutOut; stamp: number; onBack: () => void }) {
   const { workout: w, error, gone } = useWorkout(id, known, stamp);
   useEscape(onBack);
+  useLinkable(w?.id, w?.title);
   const back = { label: "Back", go: onBack };
   if (!w) return <><Top title="Workout" back={back} />{error ? <NotRead error={error} retry={gone ? undefined : () => void desk.refresh()} /> : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={20} /><Skeleton width="70%" /></Waiting>}</>;
   const plan = (): void => {
@@ -29,15 +30,15 @@ export function WorkoutPage({ desk, id, known, stamp, onBack }: { desk: Desk; id
   return (
     <>
       <Top title={w.title} sub={dayTitle(w.date, desk.today)} back={back}>
+        {!desk.busy && <Button icon="play" title="Start a workout with the same exercises" onClick={() => desk.start({ workout: w.id })}>Do it again</Button>}
         <Button icon="edit" onClick={() => desk.edit(w)}>Edit</Button>
         <More label="More for this workout" items={[
-          ...(desk.busy ? [] : [{ label: "Do it again", icon: "play" as const, onSelect: () => desk.start({ workout: w.id }) }]),
           { label: "Save as plan", icon: "list", onSelect: plan },
           { label: "Delete", icon: "trash", danger: true, onSelect: () => desk.remove(w) },
         ]} />
       </Top>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" class="rows done" onKeyDown={moveRows}>
+      <ul role="list" class="rows mini-home-list done" onKeyDown={moveRows}>
         {w.exercises.map((e, i) => <li key={i}><ListRow data-col="open" title={<Words>{e.name}</Words>} sub={<span class="num">{e.text}</span>} tip={`See every time you did ${e.name}`} onClick={() => desk.openExercise(e.id)} /></li>)}
       </ul>
       {w.note && <section class="note"><h2>Note</h2><p dir="auto">{w.note}</p></section>}
@@ -55,6 +56,9 @@ export function EditWorkout({ desk, workout: w, onSaved, onBack }: { desk: Desk;
   const open = doneItems(form.items, (ex) => exercises.get(ex)?.kind), changed = form !== first;
   const leave = (): void => { if (changed) setLeaving(true); else onBack(); };
   useEscape(leave);
+  useUnsaved(changed);
+  useLinkable(w.id, w.title);
+  useEffect(() => { desk.typing(changed); return () => desk.typing(false); }, [changed]);
 
   async function save(): Promise<void> {
     if (open.begun) { desk.fail(new Error(`${counted(open.begun, "set")} ${open.begun === 1 ? "has" : "have"} no reps or time yet. Fill ${open.begun === 1 ? "it" : "them"} in, or clear the weight.`)); return; }

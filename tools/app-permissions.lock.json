@@ -142,6 +142,7 @@
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
+      "host.webview": {},
       "model": {},
       "portal.api": {},
       "shell.sidebar": {
@@ -189,7 +190,8 @@
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "notes.create.v1"
+          "notes.create.v1",
+          "platform.timer.start.v1"
         ]
       },
       "notify": {},
@@ -509,6 +511,7 @@
       "portal.api": {},
       "schedule": {},
       "shell.launcher": {},
+      "shell.settings": {},
       "storage.kv": {}
     }
   },

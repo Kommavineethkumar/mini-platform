@@ -3,6 +3,7 @@ import { ABOUT_KINDS, MEMORY_TYPES, SCOPE_KINDS, type About, type MemoryContext,
 import type { MemoryEngine } from "./engine";
 import { findFile, grepFiles, listFiles } from "./files";
 import { showCommit } from "./history";
+import { dayLabel } from "./digest";
 import { publicItem } from "./inject";
 import { pageTask } from "./upkeep";
 
@@ -95,7 +96,7 @@ export async function remember(engine: MemoryEngine, input: RememberInput | unde
     remembered,
     id: item.id,
     entry: item.text,
-    ...(task ? { keptUntil: new Date(item.expiresAt ?? 0).toISOString().slice(0, 10) } : {}),
+    ...(task ? { keptUntil: dayLabel(item.expiresAt ?? 0, engine.tz) } : {}),
     scope: item.scope,
     type: item.type,
     ...(replaced.length ? { replaced } : {}),
@@ -127,14 +128,14 @@ export async function recall(engine: MemoryEngine, input: RecallInput | undefine
   const query = typeof input?.query === "string" ? input.query : "";
   let hits = await engine.recall(query, c.ctx, { limit: query.trim() ? limit : 50, types, scopes, includeDormant: input?.includeDormant === true });
   if (!query.trim()) hits = [...hits].sort((a, b) => b.item.updatedAt - a.item.updatedAt).slice(0, limit); // no query: the newest
-  const items = hits.map((h) => publicItem(h.item, c.ctx));
+  const items = hits.map((h) => publicItem(h.item, c.ctx, engine.tz));
   return {
     items,
     // The wave 6 shape, so callers that read `notes` and `tasks` keep working.
     notes: hits.filter((h) => h.item.type !== "episode").map((h) => h.item.text),
     tasks: hits
       .filter((h) => h.item.type === "episode")
-      .map((h) => ({ when: new Date(h.item.createdAt).toISOString().slice(0, 10), prompt: h.item.text, outcome: h.item.detail ?? "", kept: h.item.kept === true, ...(pageTask(h.item) ? { unconfirmed: true as const } : {}) })),
+      .map((h) => ({ when: dayLabel(h.item.createdAt, engine.tz), prompt: h.item.text, outcome: h.item.detail ?? "", kept: h.item.kept === true, ...(pageTask(h.item) ? { unconfirmed: true as const } : {}) })),
   };
 }
 
@@ -156,7 +157,6 @@ export interface FilesInput {
   limit?: number;
 }
 
-const when = (t: number) => new Date(t).toISOString().slice(0, 10);
 const cut = (text: string) => (text.length > FILE_READ ? { text: `${text.slice(0, FILE_READ)}\n…`, truncated: true } : { text });
 
 /**
@@ -169,6 +169,7 @@ export async function files(engine: MemoryEngine, input: FilesInput | undefined,
   if (!op) return bad(`op must be one of ${FILE_OPS.join(", ")}`, { op: input?.op });
   const count = (dflt: number, max: number) => Math.max(1, Math.min(max, typeof input?.limit === "number" && Number.isFinite(input.limit) ? Math.floor(input.limit) : dflt));
   const path = str(input?.path)?.trim() ?? "";
+  const when = (t: number) => dayLabel(t, engine.tz);
 
   if (op === "log" || op === "show") {
     const commits = await engine.history(c.ctx);

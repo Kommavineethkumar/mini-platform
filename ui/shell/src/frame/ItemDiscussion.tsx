@@ -8,6 +8,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { AppIcon, Avatar, Button, Empty, ErrorNote, Icon, IconButton, ListRow, Radio, Segmented, StatePanel, ago, markWords, useExit, useFocusScope, useOverlayHold, useScrollEdges, SETTLE_SM, personActed, settle, useMakesRoom, useSettle } from "@mini/kit";
 import { segments, type Person } from "@mini/sdk/conversations";
 import type { Message } from "@mini/types";
+import { SaidWhenSettled } from "../pages/common/said";
 import { api } from "../api/client";
 import { itemLinkParts } from "@mini/types/itemLink";
 import type { SharedTo } from "@mini/types/sharedItem";
@@ -192,7 +193,7 @@ interface Outcomes { decided?: readonly Decision[]; tasks?: readonly TaskFrom[];
 
 function Body({ t, item, hand, ...out }: { t: Thread | null; item: DiscussedItem; hand: boolean } & Outcomes) {
   const again = () => void openThread(item);
-  if (!t || t.status === "loading") return <div class="db"><StatePanel kind="loading" title="Loading the discussion" rows={4} /></div>;
+  if (!t || t.status === "loading" || t.reading && t.away && !t.messages.length) return <div class="db"><StatePanel kind="loading" title="Loading the discussion" rows={4} /></div>;
   if (t.status === "outside") return <div class="db"><Empty icon="chat" title="You are not in this discussion yet" sub="You can read it once a teammate mentions you here." /></div>;
   const off = isAway(item.scope);
   if (t.status === "failed" || t.away && !t.messages.length && !off) return <div class="db"><StatePanel kind="error" title="Mini cannot load this discussion" message={t.error} action={{ label: "Try again", onClick: again }} /></div>;
@@ -444,14 +445,16 @@ function Hand({ t, item, to, onDone, onCancel }: { t: Thread; item: DiscussedIte
     if (r.warning) toast(r.warning, { icon: "warn" }); else announce(`Handed to ${who.name}.`);
     onDone();
   };
+  const none = found.status === "failed" ? "Mini cannot look people up right now. Check the connection and type the name again." : found.status === "ready" ? "No one found." : "Looking for people";
   return (
     <form class="idisc-foot idisc-hand idisc-task" aria-labelledby={`${id}-t`} onSubmit={(e) => { e.preventDefault(); void go(); }}
       onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
       <h3 id={`${id}-t`}>Hand to a teammate</h3>
       <input ref={search} class="inp" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+      <SaidWhenSettled text={!found.people.length ? none : q.trim() && found.status === "ready" ? `${found.people.length} found` : ""} />
       <div ref={pick} class="idisc-pick" role="radiogroup" aria-label="People" aria-busy={found.status === "busy"}>
         {people.slice(0, PEOPLE_SHOWN).map((p) => <Radio key={p.address} name={`${id}-who`} checked={who?.address === p.address} onChange={() => setWho(p)} label={p.name} />)}
-        {!people.length && <p class="idisc-quiet" role="status">{found.status === "failed" ? "Mini cannot look people up right now. Check the connection and type the name again." : found.status === "ready" ? "No one found." : "Looking for people"}</p>}
+        {!people.length && <p class="idisc-quiet">{none}</p>}
         {people.length > PEOPLE_SHOWN && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
       <StatusHint scope={item.scope} item={item} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />

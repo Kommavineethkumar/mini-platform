@@ -36,7 +36,7 @@ export function PinResult({ run, session, team, offline, again, onPin, onClose }
     <Dialog title={again ? "Replace my pin" : "Pin this result"} width={560} onClose={() => { if (!busy) onClose(); }}
       footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy || !goes || !!secret} onClick={() => void pin()}>{again ? "Replace my pin" : "Pin the result"}</Button></>}>
       <div class="sf-share">
-        <p class="sf-p">Everyone in {team} sees this copy under the snippet. It stays as it is when you run the script again.{again && " It takes the place of the one you pinned before."}</p>
+        <p class="sf-p" data-tells>Everyone in {team} sees this copy under the snippet. It stays as it is when you run the script again.{again && " It takes the place of the one you pinned before."}</p>
         {goes ? <PinnedCopy copy={goes} label="What everyone sees" /> : <p class="sf-muted" role="status"><Spinner size={12} /> Drawing it…</p>}
         <dl class="sf-goes">
           <dt>Shared</dt><dd>What you see above, as words and numbers{cut && `: ${cut[0]?.toLowerCase()}${cut.slice(1)}`}</dd>

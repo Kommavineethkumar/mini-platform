@@ -5,7 +5,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { moveRows } from "./ChoreList";
 import type { ChoreRow } from "./core";
-import { capital, fullDate } from "./days";
+import { capital, dateBeside, fullDate } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useSettled } from "./motion";
 import { useRowStops } from "@mini/kit/src/rowStops";
@@ -13,7 +13,7 @@ import type { Entry } from "./worker";
 import { chores, explain } from "./useChores";
 
 const SHOWN = 12;
-const ALL = 4000;
+export const ALL = 4000;
 
 export interface ChorePageProps { row: ChoreRow; today: string; version: number; onDone: (row: ChoreRow) => void; onDoneOn: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void; onEntry: (row: ChoreRow, entry: Entry) => void }
 
@@ -34,7 +34,7 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
   const state = useRef<HTMLParagraphElement>(null);
   useSettled(state, `${row.when} ${row.doneToday}`);
   const slow = useDelayed(!history);
-  const paused = row.status === "paused";
+  const paused = row.status === "paused", on = paused ? "" : dateBeside(row.due, today, row.when);
   const facts = [
     ["How often", capital(row.rhythm) + (row.season ? `, only ${row.season}` : "")],
     ["Really done", row.usually ? `Usually ${row.usually}` : ""],
@@ -42,7 +42,7 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
   ].filter(([, v]) => v);
   return (
     <div ref={page} class="ch-page">
-      <p ref={state} class="ch-state">{capital(row.when)}{row.doneToday && !paused ? <span class="muted"> · done today</span> : null}</p>
+      <p ref={state} class="ch-state">{capital(row.when)}{on && <span class="muted"> · {on}</span>}{row.doneToday && !paused ? <span class="muted"> · done today</span> : null}</p>
       <div class="ch-acts">
         {paused ? <Button onClick={() => onResume(row)}>Turn on again</Button>
           : <Button icon={row.doneToday ? "check" : undefined} disabled={row.doneToday} onClick={() => onDone(row)}>{row.doneToday ? "Done today" : "Done"}</Button>}
@@ -52,9 +52,9 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
       </div>
       {!paused && row.due && <AsideTime host={mini} date={{ id: row.id, title: row.name, day: row.due < today ? today : row.due, open: { view: "main", params: { chore: row.id } } }} />}
       <dl class="ch-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {row.notes && <section><h3 class="ch-group">Notes</h3><p class="ch-notes">{row.notes}</p></section>}
+      {row.notes && <section><h3 class="ch-group mini-home-label">Notes</h3><p class="ch-notes">{row.notes}</p></section>}
       <section ref={times}>
-        <h3 class="ch-group">History</h3>
+        <h3 class="ch-group mini-home-label">History</h3>
         {error ? <EmptyPanel size="compact" kind="error" title="The history could not be read" body={error} action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }} /> : !history ? slow && <Skeleton height={34} />
           : history.length === 0 ? <p class="muted ch-none">No dates yet. Press Done once it is done, or give the day it was last done.</p>
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none

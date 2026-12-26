@@ -100,7 +100,7 @@ export function MenubarReset() {
 
 export function MenubarCustomize({ onClose }: { onClose: () => void }) {
   return (
-    <Dialog title="Customize menu bar" sub="Choose what the menu bar shows while Mini runs. The notch island shows the same activities." width={480} onClose={onClose}
+    <Dialog title="Customise menu bar" sub="Choose what the menu bar shows while Mini runs. The notch island shows the same activities." width={480} onClose={onClose}
       footer={<><MenubarReset /><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
       <MenubarCustomizeBody />
     </Dialog>

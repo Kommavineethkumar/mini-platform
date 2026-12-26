@@ -67,6 +67,17 @@ it("a note is written in place, says who could read it, and waits where its writ
   expect(said()).toBe("Your note for Asha is taken back.");
 });
 
+it("a note written without a connection is said to wait for one, not to be left", async () => {
+  await mount();
+  await someone("a", "Asha", 30);
+  await press(labelled("Leave a note for Asha"));
+  await write("Tea at four?");
+  await act(async () => { team.setStatus("offline"); });
+  await key("Enter");
+  expect(said()).toContain("Your note for Asha goes out when Mini can reach Studio again.");
+  expect(said()).not.toContain("is left");
+});
+
 it("Escape and Cancel close the box, an empty one is not sent, and one press sends one note", async () => {
   await mount();
   await someone("a", "Asha", 30);

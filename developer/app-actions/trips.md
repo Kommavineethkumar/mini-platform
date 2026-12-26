@@ -37,7 +37,7 @@ The plan, the bookings and the packing list of each trip, together in one place.
 | [Delete a saved packing list](#delete-a-saved-packing-list) | Deletes a packing list the person saved. | Deletes |
 | [Take things out of a trip](#take-things-out-of-a-trip) | Takes plan items, bookings, things to pack or things to do before it out of a trip, by their ids from trips.get.v1. | Deletes |
 
-**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Add to a trip).
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Add to a trip) and `pick.booking` (Add to a trip).
 
 **It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
 
@@ -528,6 +528,7 @@ const out = await ctx.invoke("trips.add.v1", { name: "Trip" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `trip` | object |  |
 | `trip.id` | string |  |
 | `trip.name` | string |  |
@@ -555,7 +556,7 @@ const out = await ctx.invoke("trips.add.v1", { name: "Trip" });
 | `also[].why` | string | What it is, and when to make the call. |
 | `also[].action` | string |  |
 | `also[].input` | object |  |
-| `undo` | object | How to take this back: run this action with this input. |
+| `undo` | object or null | How to take this back: run this action with this input. |
 
 ## Change a trip
 
@@ -730,6 +731,7 @@ const out = await ctx.invoke("trips.plan.add.v1", { text: "Call the plumber" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `item` | object |  |
 | `item.id` | string |  |
 | `item.text` | string |  |
@@ -737,7 +739,7 @@ const out = await ctx.invoke("trips.plan.add.v1", { text: "Call the plumber" });
 | `item.time` | string |  |
 | `item.note` | string |  |
 | `where` | string | Where it went, like “Fri 14 May” or “Ideas”. |
-| `undo` | object | How to take this back: run this action with this input. |
+| `undo` | object or null | How to take this back: run this action with this input. |
 
 ## Change something on a plan
 
@@ -812,6 +814,7 @@ const out = await ctx.invoke("trips.booking.add.v1", { title: "Call the plumber"
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `booking` | object |  |
 | `booking.id` | string |  |
 | `booking.type` | "flight", "train", "bus", "car", "stay", "ticket", "other" |  |
@@ -832,7 +835,7 @@ const out = await ctx.invoke("trips.booking.add.v1", { title: "Call the plumber"
 | `booking.taker` | string | On a shared trip, who will book it while nobody did: an id from “people”. |
 | `booking.for` | list of strings | On a shared trip, whom it is for: ids from “people”. Left out when it is for everyone who goes. |
 | `booking.freeSeats` | integer | On a shared trip, for a car whose driver offers seats: how many are left. |
-| `undo` | object | How to take this back: run this action with this input. |
+| `undo` | object or null | How to take this back: run this action with this input. |
 
 ## Change a booking
 
@@ -921,6 +924,7 @@ const out = await ctx.invoke("trips.todo.add.v1", { text: "Call the plumber" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `item` | object |  |
 | `item.id` | string |  |
 | `item.text` | string |  |
@@ -930,7 +934,7 @@ const out = await ctx.invoke("trips.todo.add.v1", { text: "Call the plumber" });
 | `item.everyone` | object | On a shared trip, when everyone who goes does it for themselves: ids from “people”. |
 | `item.everyone.did` | list of strings | Who has done it. |
 | `item.everyone.left` | list of strings | Who has not yet. |
-| `undo` | object | How to take this back: run this action with this input. |
+| `undo` | object or null | How to take this back: run this action with this input. |
 
 ## Change or tick off something to do before a trip
 
@@ -1229,7 +1233,7 @@ const out = await ctx.invoke("trips.import.undo.v1", { id: "<its id>" });
 
 `trips.reminder.set.v1`
 
-Turns Trips' own morning reminder on or off, and sets its time. It says when a trip starts tomorrow and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+Turns Trips' own morning reminder on or off, and sets its time. It says when a trip is about to start and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 

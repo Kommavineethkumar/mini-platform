@@ -98,7 +98,7 @@ export function isNotRepo(e: unknown): boolean {
 export function gitError(e: unknown): string {
   const code = (e as { code?: string })?.code;
   const msg = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
-  if (code === "capability_not_granted" || code === "capability_not_declared") return "The Agent is not allowed to use git here. Allow “git repositories” for Agent in Settings › Apps.";
+  if (code === "capability_not_granted" || code === "capability_not_declared") return "The Agent is not allowed to use git here. Allow “git repositories” for Agent in Library › Installed.";
   if (code === "unsupported_role") return "Git is only available where Mini runs on a computer.";
   if (isNotRepo(e)) return "This folder is not a git repository.";
   if (code === "not_found" && /git is not installed/i.test(msg)) return "Git is not installed on this computer.";

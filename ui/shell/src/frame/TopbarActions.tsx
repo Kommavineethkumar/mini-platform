@@ -7,21 +7,37 @@
 // button the pointer or focus is on shows its `mini call` line in a chip with Copy (callView.tsx); the copy key copies the focused
 // button's line and a press copies instead of running. More shows nothing.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Icon, isApplePlatform } from "@mini/kit";
+import { Icon, Spinner, isApplePlatform, usePending } from "@mini/kit";
 import type { TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
 import { labCopyCall } from "../state/labSignals";
-import { hasChoices, pressTopbarAction, running, strip, topbarShortcut, wireTopbarActions } from "../state/topbarActions";
+import { finished, hasChoices, pressTopbarAction, running, strip, topbarShortcut, wireTopbarActions } from "../state/topbarActions";
 import { appById } from "../state/store";
 import { CallChip, copyCallLine, isControlCopyKey, pressCopies, topbarCallLine, useCallsShown } from "./callView";
 import { shortcutLabel, useMoreActions } from "./MoreActions";
 import { BAND_ICON } from "./PaneCount";
+import { TipButton } from "./TipButton";
 import "./topbarActions.css";
 
 export { shortcutLabel };
 
 const MAC = isApplePlatform();
-const tip = (a: TopbarAction) => (a.shortcut ? `${a.title} (${shortcutLabel(a.shortcut)})` : a.title);
+
+/**
+ * What an action's button shows: its icon, a spinner once the press has run for a second (the kit's ladder, `usePending`), and a tick
+ * for a moment after such a press ended well. All in one box, so nothing beside it moves.
+ */
+function ActionGlyph({ icon, busy, done }: { icon: string; busy: boolean; done: boolean }) {
+  const stage = usePending(busy);
+  const spin = stage === "spin" || stage === "stage", tick = done && !busy;
+  return (
+    <span class="tb-ag" aria-hidden="true">
+      <span class="tb-ag-i" data-on={spin || tick ? "0" : "1"}><Icon name={icon} size={BAND_ICON} /></span>
+      {spin && <span class="tb-ag-i came"><Spinner size={14} color="currentColor" label="" /></span>}
+      {tick && <span class="tb-ag-i came ok"><Icon name="check" size={BAND_ICON} /></span>}
+    </span>
+  );
+}
 
 export function TopbarActions() {
   useEffect(() => { wireTopbarActions(); }, []);
@@ -97,20 +113,22 @@ export function TopbarActions() {
     <div ref={bar} class="tb-acts nodrag" data-mini-region="shell.topbar-actions" data-mini-region-label={`${appName} actions`} role="toolbar" aria-label={`${appName} actions`} data-testid="topbar-actions" data-app={appId} onKeyDown={onKeyDown as never}
       onContextMenu={(e) => { e.preventDefault(); more.open(e.currentTarget as HTMLElement); }}>
       {model.visible.map((a, i) => (
-        <button key={a.id} type="button" class="ib tb-act" data-tbact={a.id} {...(preview || !/^[A-Za-z0-9_.:-]{1,60}$/.test(a.id) ? {} : { "data-mini-region": `shell.topbar-action.${a.id}`, "data-mini-region-label": a.title, "data-mini-topbar-app": appId, "data-mini-topbar-action": a.id })} aria-label={a.title} title={tip(a)} aria-keyshortcuts={a.shortcut} tabIndex={i === at ? 0 : -1}
+        <TipButton key={a.id} class="ib tb-act" data-tbact={a.id} {...(preview || !/^[A-Za-z0-9_.:-]{1,60}$/.test(a.id) ? {} : { "data-mini-region": `shell.topbar-action.${a.id}`, "data-mini-region-label": a.title, "data-mini-topbar-app": appId, "data-mini-topbar-action": a.id })} aria-label={a.title} tip={a.title} shortcut={a.shortcut} hush={shown} aria-keyshortcuts={a.shortcut} tabIndex={i === at ? 0 : -1}
           aria-describedby={target?.id === a.id && targetLine ? chipId : undefined}
           aria-disabled={busy(a) ? "true" : undefined} aria-busy={busy(a) ? "true" : undefined} onFocus={() => { setCur(i); if (trackCalls) setFocusId(a.id); }} onBlur={() => { if (focusId === a.id) setFocusId(null); }}
           onMouseEnter={() => { if (trackCalls) setHover(a.id); }} onMouseLeave={() => { if (hover === a.id) setHover(null); }}
-          onClick={(e) => { const line = pressCopies(e) ? callOf(a) : null; if (line) copyCallLine(line); else press(a); }}>
-          <Icon name={a.icon} size={BAND_ICON} />
-        </button>
+          onClick={(e: MouseEvent) => { const line = pressCopies(e) ? callOf(a) : null; if (line) copyCallLine(line); else press(a); }}>
+          <ActionGlyph icon={a.icon} busy={busy(a)} done={finished.value === `${appId}/${a.id}`} />
+        </TipButton>
       ))}
-      {withMore && <button type="button" class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" title="More actions" aria-describedby={overflow > 0 ? moreNote : undefined} aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
+      {withMore && <TipButton class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" tip="More actions" aria-describedby={overflow > 0 ? moreNote : undefined} aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
         tabIndex={model.visible.length === at ? 0 : -1} onFocus={() => { setCur("more"); if (trackCalls) setFocusId("more"); }} onBlur={() => { if (focusId === "more") setFocusId(null); }}
         onMouseEnter={() => { if (trackCalls) setHover("more"); }} onMouseLeave={() => { if (hover === "more") setHover(null); }}
-        onClick={(e) => more.open(e.currentTarget as HTMLElement)}>
+        onClick={(e: MouseEvent) => more.open(e.currentTarget as HTMLElement)}>
         <Icon name="more" size={BAND_ICON} />
-      </button>}
+      </TipButton>}
+      {/* The tick, in words. */}
+      <span class="sr-only" role="status">{model.visible.filter((a) => finished.value === `${appId}/${a.id}`).map((a) => `${a.title}: done`)}</span>
       {/* How many wait behind More actions: quiet words beside it ("2 more", as beside the widgets' own overflow), not a badge on it. Drawn for the eye only; the same news
           reaches assistive tech as the button's description. */}
       {overflow > 0 && <span class="quiet-n" aria-hidden="true">{`${overflow} more`}</span>}

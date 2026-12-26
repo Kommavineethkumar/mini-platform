@@ -116,7 +116,7 @@ describe("the menu bar popover", () => {
     expect(button("Open Mini")).toBeDefined();
   });
 
-  it("keeps the rest under More: pause, background tasks, customizing, Settings and Quit", async () => {
+  it("keeps the rest under More: pause, background tasks, customising, Settings and Quit", async () => {
     const menubar = vi.spyOn(bridge, "sendMenubarAction").mockReturnValue(true as never);
     const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
     const words = () => items().map((i) => i.textContent?.trim());
@@ -127,7 +127,7 @@ describe("the menu bar popover", () => {
     expect(items()).toEqual([]);
     await show(model());
     await tap(named("More"));
-    expect(words()).toEqual([PAUSE_LABEL, "Background tasks", "Keep this window open", "Customize this window…", "Settings", "Quit Mini"]);
+    expect(words()).toEqual([PAUSE_LABEL, "Background tasks", "Keep this window open", "Customise this window…", "Settings", "Quit Mini"]);
     await tap(items()[3]);
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: "customize" });
   });

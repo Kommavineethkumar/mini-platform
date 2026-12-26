@@ -46,7 +46,7 @@ STARTER_COMMANDS.polls = () => { paletteOpen.value = false; openPolls(); };
 STARTER_COMMANDS.lookBack = () => { paletteOpen.value = false; openLooks(); };
 STARTER_COMMANDS.canDo = () => { paletteOpen.value = false; openCanDo(); };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
-  name: "invitePeople", title: "Invite people…", sub: "Bring teammates into this workspace. The Portal sends the invites",
+  name: "invitePeople", title: "Invite people…", sub: "Bring teammates into this workspace. You get an invite for each to send them",
   keywords: ["invite", "add", "people", "person", "teammate", "member", "team", "join", "share", "workspace", "email", "bring"], icon: "users", available: () => canInvite.value,
 }, {
   name: "canDo", title: "What your team can do here…", sub: "The everyday things a team does in Mini, each one press away",

@@ -5,8 +5,14 @@ import type { Context } from "@mini/types";
 import { Icon, IconButton, LinkButton, useListMotion, useMakesRoom, useProjectHere } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import type { DocRecord } from "./core";
+import { isFinished } from "./continueWidget";
+import { onRowKey } from "./labs/PanelShell";
 import { basename } from "./policy";
+import { readWhen } from "./readWhen";
 import { offerAction } from "./toastActions";
+
+/** How far it is read, in the words of the shelf (shelf/model.ts). One page has no place in it to say. */
+const placeOf = (d: DocRecord): string => (d.pages === 1 ? "1 page" : isFinished(d) ? `Read · ${d.pages} pages` : `Page ${d.page} of ${d.pages}`);
 
 export function RecentList({ docs, fold = 0, onOpen, onRemove }: { docs: readonly DocRecord[]; /** How many show at first, the rest behind a row that says how many; 0 for all. */ fold?: number; onOpen: (path: string) => void; onRemove?: (doc: DocRecord) => void }) {
   const list = useRef<HTMLUListElement>(null);
@@ -23,6 +29,7 @@ export function RecentList({ docs, fold = 0, onOpen, onRemove }: { docs: readonl
   const titles = new Map<string, number>();
   for (const d of docs) titles.set(d.title, (titles.get(d.title) ?? 0) + 1);
   const fileOf = (d: DocRecord) => ((titles.get(d.title) ?? 0) > 1 ? ` · ${basename(d.path)}` : "");
+  const whenOf = (d: DocRecord) => { const when = readWhen(d.updatedAt); return when && ` · ${when}`; };
   // A PDF taken off fades where it stood, and the others close the gap. The start screen is centred, so the card itself goes to a new
   // place too: it slides there, or its rows would be cut at its edge on their way.
   const card = useRef<HTMLDivElement>(null), paths = docs.map((d) => d.path);
@@ -36,10 +43,10 @@ export function RecentList({ docs, fold = 0, onOpen, onRemove }: { docs: readonl
     onRemove?.(doc);
   };
   return <div ref={card}>
-    <ul class="recent" ref={list}>{(hidden ? docs.slice(0, fold) : docs).map((d, i) => <li key={d.path} data-flip-key={d.path}>
-      <button type="button" class="ropen" title={d.path} onClick={() => onOpen(d.path)}>
+    <ul class="recent" ref={list} onKeyDown={onRowKey}>{(hidden ? docs.slice(0, fold) : docs).map((d, i) => <li key={d.path} data-flip-key={d.path}>
+      <button type="button" class="ropen" data-row="" title={d.path} onClick={() => onOpen(d.path)}>
         <span class="doc-badge" aria-hidden="true"><Icon name="doc" size={16} /></span>
-        <span class="rbody"><span class="rt">{d.title}</span>{d.pages > 0 ? <><span class="rm">Page {d.page} of {d.pages}{fileOf(d)}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></> : <span class="rm">No page saved yet{fileOf(d)}</span>}</span>
+        <span class="rbody"><span class="rt">{d.title}</span>{d.pages > 0 ? <><span class="rm">{placeOf(d)}{fileOf(d)}{whenOf(d)}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></> : <span class="rm">No page saved yet{fileOf(d)}</span>}</span>
       </button>
       {onRemove && <span class="rgone"><IconButton icon="x" size={14} label={`Remove ${d.title} from this list`} title="Remove from this list" onClick={() => remove(d, i)} /></span>}
     </li>)}</ul>

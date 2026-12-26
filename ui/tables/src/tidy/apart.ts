@@ -1,5 +1,6 @@
 // What makes an answer wrong and can be put right: figures that are not counted for the way they are written, and two groups that are
 // most likely one. The only things "Tidy up" says without being asked. Pure.
+import { readNumber, saysNothing } from "../file/values";
 import type { Answer, Sheet } from "../types";
 import { reading } from "./numbers";
 import { spellings } from "./spelling";
@@ -29,4 +30,50 @@ export function uncounted(sheet: Sheet, a: Answer): { column: number; cells: num
     if (one && (!one.point || !one.comma || one.point.n === one.comma.n)) cells++;
   }
   return cells ? { column: m.column, cells } : null;
+}
+
+/** A column of figures that is not added up, and why: a few cells that are no number like the others, or more than one currency. */
+export interface Unadded { column: number; odd: { row: number; text: string }[]; more: number; signs: string[] }
+const FIGURE = /\b(?:how much|totals?|sum|add(?:ed)? up|average|mean|spend|spent|costs?|paid|earn(?:ed)?|highest|lowest|largest|smallest|biggest)\b/i;
+const SHOWN = 2, LOOK_ROWS = 200;
+
+/** Why the words of a question got no figure, when a column they ask for looks like one: named in them, or the only one there is. */
+export function unadded(sheet: Sheet, words: string): Unadded | null {
+  const typed = ` ${words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `, found: Unadded[] = [];
+  const named = (name: string): boolean => { const n = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); return n !== "" && typed.includes(` ${n} `); };
+  // A figure that can be asked for is what the words are about, unless they name another column.
+  const others = sheet.columns.some((c) => c.kind === "number" && c.adds);
+  for (const [c, column] of sheet.columns.entries()) {
+    const said = named(column.name);
+    if ((!said && (others || !FIGURE.test(words))) || (column.kind !== "text" && (column.kind !== "number" || column.adds))) continue;
+    const u = column.kind === "text" ? oddOnes(sheet, c) : signsOf(sheet, c);
+    if (!u) continue;
+    if (said) return u;
+    found.push(u);
+  }
+  return found.length === 1 ? found[0] ?? null : null;
+}
+
+function oddOnes(sheet: Sheet, column: number): Unadded | null {
+  let points = 0, commas = 0, filled = 0;
+  const point: number[] = [], comma: number[] = [];
+  for (let r = 0; r < sheet.rows; r++) {
+    const s = sheet.text(r, column).trim();
+    if (!s || saysNothing(s)) continue;
+    filled++;
+    if (readNumber(s)) points++; else if (point.length <= filled / 2) point.push(r);
+    if (readNumber(s, true)) commas++; else if (comma.length <= filled / 2) comma.push(r);
+    // A column of words is told by its first cells.
+    if (filled === LOOK_ROWS && Math.max(points, commas) * 2 < filled) return null;
+  }
+  const numbers = Math.max(points, commas), odd = points >= commas ? point : comma;
+  // Most of it figures, and at least three of them: "3" and "12" among words are no amounts.
+  if (numbers < 3 || numbers * 2 <= filled || !odd.length) return null;
+  return { column, odd: odd.slice(0, SHOWN).map((row) => ({ row, text: sheet.text(row, column).trim() })), more: filled - numbers - Math.min(SHOWN, odd.length), signs: [] };
+}
+
+function signsOf(sheet: Sheet, column: number): Unadded | null {
+  const signs = new Set<string>();
+  for (let r = 0; r < sheet.rows && signs.size < 3; r++) { const n = readNumber(sheet.text(r, column)); if (n?.sign && !n.unit && n.sign !== "%") signs.add(n.sign); }
+  return signs.size > 1 ? { column, odd: [], more: 0, signs: [...signs] } : null;
 }

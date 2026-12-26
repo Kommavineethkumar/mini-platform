@@ -415,7 +415,7 @@ export interface ReadyFacts {
 export type Offered = IntentHandler & { first?: string };
 /** Handlers that need something to be there first, and what the person would do about it. One line each. */
 const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts; first: string }[] = [
-  { appId: MINI.remote, intents: ["share.url", "share.text"], fact: "phonePaired", first: "Pair a phone first" },
+  { appId: MINI.remote, intents: ["share.url", "share.text"], fact: "phonePaired", first: "Connect a phone first" },
   { appId: MINI.builder, intents: ["make.app"], fact: "makeApp", first: "" },
   { appId: MINI.files, intents: ["share.text"], fact: "teamFiles", first: "Choose a team first" },
 ];

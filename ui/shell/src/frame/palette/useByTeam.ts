@@ -22,7 +22,7 @@ export interface ByTeamNow {
   /** Return on a row of its own; false for any other row. */
   run: (it: PaletteItem) => boolean;
 }
-export function useByTeam({ on, q, opening, type }: { on: boolean; q: string; /** Which opening of the launcher this is. */ opening: number; /** Puts these words in the field. */ type: (words: string) => void }): ByTeamNow {
+export function useByTeam({ on, q, opening, type }: { on: boolean; q: string; /** Which opening of the command bar this is. */ opening: number; /** Puts these words in the field. */ type: (words: string) => void }): ByTeamNow {
   const known = on ? teamKnown.value : null;
   const r = useMemo(() => readingAt(Date.now()), [q, on, opening]);
   const read = useMemo((): ByTeam | null => (known ? readByTeam(q, r, known) : null), [known, q, r]);

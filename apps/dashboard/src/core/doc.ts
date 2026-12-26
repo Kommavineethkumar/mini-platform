@@ -199,6 +199,24 @@ export function sanitizeDoc(raw: unknown): Doc | null {
   return { v: 1, items, customs, edited: raw.edited !== false, ...(Array.isArray(raw.inboxSeen) ? { inboxSeen: raw.inboxSeen.filter((x): x is string => typeof x === "string" && /^[\w-]{1,100}$/.test(x)) } : {}), seeded: Array.isArray(raw.seeded) ? raw.seeded.filter((x): x is string => typeof x === "string").slice(0, 60) : [] };
 }
 
+/** The tiles of a stored dashboard that `sanitizeDoc` leaves out, with their own widgets: a newer Mini's, or damaged. They are the person's all the same. */
+export interface OddTiles { items: unknown[]; customs: Record<string, unknown> }
+export function oddTiles(raw: unknown): OddTiles | null {
+  const read = sanitizeDoc(raw);
+  if (!read || !isObj(raw) || !Array.isArray(raw.items)) return null;
+  const kept = isObj(raw.customs) ? raw.customs : {}, customs: Record<string, unknown> = {};
+  const items = raw.items.filter((it, n) => {
+    if (!isObj(it) || (n < MAX_ITEMS && sanitizeDoc({ items: [it], customs: read.customs })?.items.length)) return false;
+    const ref = isObj(it.ref) && it.ref.t === "custom" ? String(it.ref.id) : "";
+    if (ref && !Object.hasOwn(kept, ref)) return false; // its widget is gone, so nothing is left of it
+    if (ref) customs[ref] = kept[ref];
+    return true;
+  });
+  return items.length ? { items, customs } : null;
+}
+/** What is stored for `d`, with the tiles it cannot show behind the others. */
+export const withOddTiles = (d: Doc, odd: OddTiles | null): unknown => (odd ? { ...d, items: [...d.items, ...odd.items], customs: { ...odd.customs, ...d.customs } } : d);
+
 export function exportDoc(d: Doc, now = Date.now()): string {
   return JSON.stringify({ format: EXPORT_FORMAT, exportedAt: new Date(now).toISOString(), dashboard: { items: d.items, customs: d.customs } }, null, 2);
 }

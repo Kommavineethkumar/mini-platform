@@ -155,6 +155,7 @@ export type LabId =
   | "blockplan"
   | "boardkits"
   | "boardmap"
+  | "boardpages"
   | "boardtalk"
   | "boardthings"
   | "boardtime"
@@ -293,7 +294,6 @@ export type LabId =
   | "fork"
   | "formblanks"
   | "framehop"
-  | "framerefused"
   | "games"
   | "genui"
   | "getready"
@@ -353,6 +353,7 @@ export type LabId =
   | "liveboard"
   | "livecards"
   | "livedoor"
+  | "livedraw"
   | "livemarks"
   | "livenotify"
   | "livewindow"
@@ -795,8 +796,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "touch",
     name: "What an app can reach",
-    sentence: "Before you install an app, see a map of what it can reach, with anything sensitive lit in amber. Settings, Privacy and data shows the same map for every app you have, with Revoke where it can be undone.",
-    where: "Installing an app, and Settings, Privacy and data",
+    sentence: "Before you install an app, see a map of what it can reach, with anything sensitive lit in amber. Settings › Privacy and security › Privacy and data shows the same map for every app you have, with Revoke where it can be undone.",
+    where: "Installing an app, and Settings › Privacy and security › Privacy and data",
     switch: { kind: "core", key: "labs.touch" },
     place: "privacy",
     defaultOn: true,
@@ -928,7 +929,7 @@ export const LABS: readonly Lab[] = [
     id: "hyper",
     name: "A spare key for shortcuts",
     get sentence() { return `A layer of Hyper shortcuts (${hyperKeys(osOf(platformKind()))} held together, or Caps Lock), and a map of the window that lights every Hyper shortcut while you hold it.`; },
-    where: "Settings › Shortcuts",
+    where: "Settings › General › Shortcuts",
     switch: { kind: "core", key: "labs.hyper" },
     place: "commands",
   },
@@ -936,7 +937,7 @@ export const LABS: readonly Lab[] = [
     id: "cairn",
     name: "A note when you leave a pane",
     sentence: "When you leave a pane, Mini drafts a two line note of where you were and what you were about to do. It stays on this computer, and reopening it puts you back.",
-    where: "Command bar: \"Pane notes\", and Settings › Hand-off",
+    where: "Command bar: \"Pane notes\", and Settings › Devices and remote access › Hand-off",
     switch: { kind: "core", key: "labs.cairn" },
     place: "history",
   },
@@ -952,7 +953,7 @@ export const LABS: readonly Lab[] = [
     id: "receipt",
     name: "What Mini keeps on this device",
     sentence: "A plain receipt of what Mini keeps on this device today, each line with how many, where, for how long and a Forget button.",
-    where: "Settings › Privacy and data, and the command bar: \"See what Mini keeps on this device\"",
+    where: "Settings › Privacy and security › Privacy and data, and the command bar: \"See what Mini keeps on this device\"",
     switch: { kind: "core", key: "labs.receipt" },
     place: "privacy",
     defaultOn: true,
@@ -1066,7 +1067,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "diagram",
     name: "Describe a diagram",
-    sentence: "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it; you preview it, then insert it as ordinary shapes. Select a diagram to refine it in place, or one shape to suggest ideas under it.",
+    sentence: "Describe a flowchart or mind map and the model you chose in Settings › Agent › Models drafts it; you preview it, then insert it as ordinary shapes. Select a diagram to refine it in place, or one shape to suggest ideas under it.",
     where: "Canvas, the toolbar or the command menu",
     switch: { kind: "app", app: CANVAS_APP, key: "labsDiagram" },
   },
@@ -1075,7 +1076,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "boardtalk",
     name: "Talk to the board",
-    sentence: "Ask about your notes, or say what to do with them. The words of the notes you picked, or up to 120 notes, go to the model you chose in Settings › Models. It never deletes, and each change is one Undo.",
+    sentence: "Ask about your notes, or say what to do with them. The words of the notes you picked, or up to 120 notes, go to the model you chose in Settings › Agent › Models. It never deletes, and each change is one Undo.",
     where: "Canvas, the board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsBoardTalk" },
   },
@@ -1140,7 +1141,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "cursorchat",
     name: "Cursor chat",
-    sentence: "Press ' on a shared board to type a short bubble beside your pointer that everyone sees as you type; Mod+Enter keeps it as a sticky note.",
+    get sentence() { return `Press ' on a shared board to type a short bubble beside your pointer that everyone sees as you type; ${formatShortcut("Mod+Enter")} keeps it as a sticky note.`; },
     where: "Canvas, shared boards",
     switch: { kind: "app", app: CANVAS_APP, key: "labsCursorChat" },
   },
@@ -1275,9 +1276,16 @@ export const LABS: readonly Lab[] = [
   {
     id: "boardthings",
     name: "Cards from your other apps",
-    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now, more of it when you make it larger, and opens the real thing. On a board other people can open, only tasks from its own Board can be added.",
-    where: "Canvas, the shapes menu; or drag a row from the sidebar onto a board",
+    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now, more of it when you make it larger, and opens the real thing. The Agent's chats show how their work stands, and you can answer and steer them there. On a board other people can open, only tasks from its own Board can be added.",
+    where: "Canvas, the shapes menu; drag a row from the sidebar onto a board; or the Agent's Tasks, By setup: Lay out on a board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsThings" },
+  },
+  {
+    id: "boardpages",
+    name: "Web pages on a board",
+    sentence: "Put web pages on a board and move between them like a map: pictures from far away, and the page itself once you are close. Double-click one to step into it, press Escape to step back. Hundreds stay light, the pictures stay on this device, and nobody you share a board with sees your pages.",
+    where: "Canvas, paste web addresses or drag a tab onto a board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsPages" },
   },
   // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
   {
@@ -1293,7 +1301,7 @@ export const LABS: readonly Lab[] = [
     id: "leash",
     name: "Suggest more room for the Agent",
     sentence: "Mini may suggest giving a yes more room after it has run cleanly. Nothing widens unless you accept.",
-    where: "Settings › Agent › Access, under Trust, and Requests",
+    where: "Settings › Agent › Access, under What you've allowed, and Requests",
     switch: { kind: "core", key: "labs.leash" },
     place: AGENT_APP,
   },
@@ -1348,7 +1356,7 @@ export const LABS: readonly Lab[] = [
     id: "glance",
     name: "Hide details when others can see",
     sentence: "Say who may be looking: just you, someone beside you, sharing, or away. Mini sees by itself when it is locked, Presenting or unused, but not that another app shares your screen. Nothing leaves this device.",
-    where: "The chip at the top of the window, the command bar (\"Who's looking\") and Settings › Privacy and data",
+    where: "The chip at the top of the window, the command bar (\"Who's looking\") and Settings › Privacy and security › Privacy and data",
     switch: { kind: "core", key: "labs.glance" },
     place: "privacy",
   },
@@ -2367,7 +2375,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "river",
     name: "The day at a glance",
-    sentence: "Schedule draws the day as one line of events, and free time between them says how long it is. Drop a Team board task into free time to plan it, with an Undo. That block stays on this device, and in a shared schedule only you see what it is.",
+    sentence: "Schedule draws the day as one line of events, and free time between them says how long it is. Drop a Board task into free time to plan it, with an Undo. That block stays on this device, and in a shared schedule only you see what it is.",
     where: "Schedule, the At a glance view",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
   },
@@ -2487,7 +2495,7 @@ export const LABS: readonly Lab[] = [
     id: "whohasroom",
     name: "Who has room",
     sentence: "Shows each person's open tasks, on this board and the others you can open, beside their next two weeks: days away, hours busy and what is due. Hand a task to someone there, with an undo, and see who is away wherever a task is given to somebody. Nobody is ranked.",
-    where: "An organisation's Board: More, Who has room, or the launcher",
+    where: "An organisation's Board: More, Who has room, or the command bar",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWhoHasRoom" },
   },
   {
@@ -2592,7 +2600,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "focustasks",
     name: "Start from your tasks",
-    sentence: "Before a block starts, Focus lists your own open tasks from the Team board, due soon first. Press one to use it as the intention, and open it again when the block completes.",
+    sentence: "Before a block starts, Focus lists your own open tasks from Board, due soon first. Press one to use it as the intention, and open it again when the block completes.",
     where: "Focus, under the Start button",
     switch: { kind: "app", app: FOCUS_APP, key: "labsFocusTasks" },
   },
@@ -2752,8 +2760,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "appdates",
     name: "Dates from your apps",
-    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick, and when you ask the launcher about a day. An event says when it falls on a trip, and one note in the morning can name the day's dates. Press a date to open it in its app. Only you see them.",
-    where: "Schedule, More menu: Dates from your apps…; the launcher: \"friday\", \"next week\"",
+    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick, and when you ask the command bar about a day. An event says when it falls on a trip, and one note in the morning can name the day's dates. Press a date to open it in its app. Only you see them.",
+    where: "Schedule, More menu: Dates from your apps…; the command bar: \"friday\", \"next week\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsAppDates" },
   },
   {
@@ -2780,7 +2788,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "workhours",
     name: "My working hours",
-    sentence: "Set the hours you work, your days off and a time for lunch, once. Schedule, Board, Capital, Focus, the Dashboard and the launcher then offer you time inside them. Only you see them, and they stay on this device.",
+    sentence: "Set the hours you work, your days off and a time for lunch, once. Schedule, Board, Capital, Focus, the Dashboard and the command bar then offer you time inside them. Only you see them, and they stay on this device.",
     where: "Schedule, More menu: My working hours…",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsWorkHours" },
   },
@@ -2948,7 +2956,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "asknotes",
     name: "Ask your notes",
-    sentence: "Ask a question in the search box and get an answer made only from your notes, each sentence beside the line it came from. When they don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask.",
+    sentence: "Ask a question in the search box and get an answer made only from your notes, each sentence beside the line it came from. When they don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Agent › Models, only when you ask.",
     get where() { return `Notes list: type in the search box, then "Ask your notes" or ${formatShortcut("Mod+Enter")}`; },
     switch: { kind: "app", app: NOTES_APP, key: "labsAsk" },
   },
@@ -3040,7 +3048,7 @@ export const LABS: readonly Lab[] = [
     id: "printnote",
     name: "Print a note",
     sentence: "Print the open note, or save it as a PDF from the print window. Headings, to-dos, tables and pictures come out in black on white, with a page number and none of Mini around them.",
-    where: "Notes: a note's More, \"Print or save as PDF\", or Mod+P",
+    get where() { return `Notes: a note's More, "Print or save as PDF", or ${formatShortcut("Mod+P")}`; },
     switch: { kind: "app", app: NOTES_APP, key: "labsPrint" },
   },
   {
@@ -3646,7 +3654,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "recipefile",
     name: "Share a recipe as a file",
-    sentence: "Save a recipe as a file, and look over one from someone else step by step before you add it. A file never runs or schedules anything, and it never brings Full mode.",
+    sentence: "Save a recipe as a file, and look over one from someone else step by step before you add it. A file never runs or schedules anything, and it never comes set to “Run every step”.",
     where: "Recipes, open a recipe: More, and More in the header › Open a recipe file…",
     switch: { kind: "app", app: RECIPES_APP, key: "labsRecipeFile" },
   },
@@ -3708,7 +3716,7 @@ export const LABS: readonly Lab[] = [
     id: "surface",
     name: "One note in several places",
     sentence: "It is one note, not a copy. Deleting it in one place leaves the others. Only notes and boards on this device are linked, never a team's board. Turning this off forgets the links and keeps every note, sticky and card.",
-    where: "Notes: \"Put on a canvas\", \"Put on a board\", \"Also on\" above a note and the \"Also on…\" menu; Canvas: \"Also on\" and \"Put in Notes\" on a selected sticky; Team board: \"Also on\" on a card, in the Table and Timeline views and in its sheet, with \"Put in Notes\"",
+    where: "Notes: \"Put on a canvas\", \"Put on a board\", \"Also on\" above a note and the \"Also on…\" menu; Canvas: \"Also on\" and \"Put in Notes\" on a selected sticky; Board: \"Also on\" on a card, in the Table and Timeline views and in its sheet, with \"Put in Notes\"",
     switch: { kind: "core", key: "labs.surface" },
     place: MINI.notes,
   },
@@ -3964,7 +3972,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pagelook",
     name: "Change how it looks",
-    sentence: "On a page you are building on this computer, right-click a part and change its colors, text size, room or corners. The page shows it as you press, and Keep writes it into your style sheet, or your Tailwind classes, with Undo.",
+    sentence: "On a page you are building on this computer, right-click a part and change its colours, text size, room or corners. The page shows it as you press, and Keep writes it into your style sheet, or your Tailwind classes, with Undo.",
     where: "Browser, right-click on your page or its menu",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageLook" },
   },
@@ -4440,7 +4448,7 @@ export const LABS: readonly Lab[] = [
     id: "enginesites",
     name: "Engine per site, in Settings",
     sentence: "Remove sends a site back to your default engine, and its open tabs follow at once. To show the list, Settings reads the Browser's saved rules on this device; nothing is sent.",
-    where: "Settings › Browser engine, under Engine per site",
+    where: "Settings › Advanced › Browser engine, under Engine per site",
     switch: { kind: "core", key: "labs.enginesites" },
     place: BROWSER_APP,
   },
@@ -4450,6 +4458,16 @@ export const LABS: readonly Lab[] = [
     sentence: "The Agent can show a small form, choices or a short table in the chat, and what you press or fill in goes back to it. It is made only from Mini's own parts, so nothing in it can load or run anything.",
     where: "Agent chat",
     switch: { kind: "app", app: AGENT_APP, key: "labsGenUi" },
+  },
+  // Watch answers being drawn (docs/design/agent-live-drawing.md): the same cards, from the first word the model writes of them.
+  // Off: a card comes whole, as before (apps/agent/src/core/surface-draft.ts, ui/genui/src/live.ts and pen.ts). On, it brings
+  // "Answers you can press" with it, since there is nothing to draw without it.
+  {
+    id: "livedraw",
+    name: "Watch answers being drawn",
+    sentence: "When the Agent answers with a form, choices or a table, you see it drawn while it is written, and you can start filling it in before it is finished. Its buttons work only once all of it is there and checked.",
+    where: "Agent chat",
+    switch: { kind: "app", app: AGENT_APP, key: "labsLiveUi" },
   },
   // Compare sources (docs/design/agent-compare-sources.md): a table over a message's attachments whose quotes are looked for
   // on the device. Off: nothing is offered and a message is only a message (apps/agent/src/core/compare.ts, src/ui/CompareCard.tsx).
@@ -4920,17 +4938,6 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.molt" },
     place: "library",
   },
-  // Flow SET-39: "This site does not allow embedding" (settings.html#flow=SET-39; SHELL-IDEAS-BUILT.md). Lives in the Browser,
-  // so it is the Browser's own setting (apps/browser core/frameRefused.ts, frameRefused.ts, ui/FrameRefusedNote.tsx). Off by
-  // default: a refusal can only be seen where the browser Mini is shown in leaves a readable blank frame (WebKit, Firefox);
-  // Chromium hides it, so there the note can't appear yet.
-  {
-    id: "framerefused",
-    name: "This site does not allow embedding",
-    sentence: "This is for Mini in a web browser, where some sites refuse to be shown inside another page and leave it blank. Some browsers hide the refusal, so the note can't always appear. Nothing is fetched or sent.",
-    where: "Browser, in place of the page, when pages open in a frame",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsFrameRefused" },
-  },
   // From a liquid-glass motion post (craft_120): a glass control that splits like a liquid and swells into a menu. The
   // kit's droplet.tsx on the shared springs; Canvas is the first app to use it, above a selection.
   {
@@ -5042,8 +5049,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "tilt",
     name: "Tiles that lean",
-    sentence: "Pinned app tiles in the launcher lean a little toward the pointer as it moves over them, catch a soft light where it is, and spring back when it leaves. Touch, dragging and reduced motion keep them still.",
-    where: "The launcher, the Pinned group",
+    sentence: "Pinned app tiles in the command bar lean a little toward the pointer as it moves over them, catch a soft light where it is, and spring back when it leaves. Touch, dragging and reduced motion keep them still.",
+    where: "The command bar, the Pinned group",
     switch: { kind: "core", key: "labs.tilt" },
     place: "look",
   },

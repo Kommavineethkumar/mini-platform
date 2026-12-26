@@ -1,5 +1,6 @@
 // A failed run, inline: the message, the frames it died in, the locals of the selected frame, the source with the line
 // marked, and what the script printed before it stopped: last, as that can be any number of lines.
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { Icon, MenuItem } from "@mini/kit";
 import type { ScriptError } from "@mini/moldscript";
@@ -7,9 +8,9 @@ import { namedValues, type Inspect } from "./BasicViews";
 import { MenuButton } from "./MenuButton";
 import { ViewHost } from "./ViewHost";
 
-interface Props { error: ScriptError; source: string; printed: readonly string[]; onInspect: Inspect; onCopy(text: string): void }
+interface Props { error: ScriptError; source: string; printed: readonly string[]; onInspect: Inspect; onCopy(text: string): void; /** What to do about it, when that is known. */ help?: ComponentChildren }
 
-export function Debugger({ error, source, printed, onInspect, onCopy }: Props) {
+export function Debugger({ error, source, printed, onInspect, onCopy, help }: Props) {
   const [at, setAt] = useState(0);
   const frame = error.frames[Math.min(at, error.frames.length - 1)];
   const summary = [`${error.name}: ${error.message} (line ${error.line})`, ...error.frames.map((f) => `  at ${f.name} (line ${f.line})`)].join("\n");
@@ -36,6 +37,7 @@ export function Debugger({ error, source, printed, onInspect, onCopy }: Props) {
           )}
         </MenuButton>
       </div>
+      {help}
       {frame && (
         <div class="mo-debug-cols">
           <div role="listbox" aria-label="Frames" class="mo-list" onKeyDown={onKeyDown}>

@@ -277,15 +277,22 @@ const nameFiles = (paths: readonly string[]) => (paths.length > NOTE_PATHS ? `${
 
 /**
  * Remember, on the chat, that the person put files back (`back`) or wrote them again as the agent left them (`again`), so
- * the agent's next message says so. Nothing is added when no file changed. Only the newest few lines are kept.
+ * the agent's next message says so. Nothing is added when no file changed, and the line of a change that was undone before the
+ * agent heard of it goes. Only the newest few lines are kept.
  */
 export function noteFileChange(conv: Conversation, how: "back" | "again", changed: readonly string[]): void {
   const paths = [...new Set(changed)];
   if (!paths.length) return;
-  const line = how === "back"
-    ? `The person took back some of your earlier changes. These files were put back to how they were before: ${nameFiles(paths)}.`
-    : `The person undid that. These files were written again as you left them: ${nameFiles(paths)}.`;
-  conv.fileNotes = [...(conv.fileNotes ?? []), line].slice(-NOTE_LINES);
+  const back = (names: readonly string[]) => `The person took back some of your earlier changes. These files were put back to how they were before: ${nameFiles(names)}.`;
+  const notes = conv.fileNotes ?? [];
+  // Undone before the agent was told: nothing changed for it.
+  if (how === "again" && [paths, [...paths].reverse()].some((x) => notes.at(-1) === back(x))) {
+    if (notes.length > 1) conv.fileNotes = notes.slice(0, -1);
+    else delete conv.fileNotes;
+    return;
+  }
+  const line = how === "back" ? back(paths) : `The person undid that. These files were written again as you left them: ${nameFiles(paths)}.`;
+  conv.fileNotes = [...notes, line].slice(-NOTE_LINES);
 }
 
 /** The note for the agent's next message, and clears it from the chat; undefined when there is none. */

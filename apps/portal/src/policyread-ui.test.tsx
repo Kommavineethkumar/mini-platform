@@ -89,21 +89,21 @@ describe("Policies editor with the lab on", () => {
   it("reads the policy in force as sentences, then rewrites them live as the admin edits, sending nothing", async () => {
     render(h(Harness, {}), root);
     await vi.waitFor(() => expect(panel()).toBeTruthy());
-    expect(line("agent.allowFull")?.textContent).toContain("You can't use the agent's Full mode.");
+    expect(line("agent.allowFull")?.textContent).toContain("You can't let the agent make changes without asking.");
     expect(panel()!.textContent).toContain("Reads the same as the version in force.");
 
     await flush();
-    const full = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Full mode"]')!;
+    const full = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Make changes in Mini"]')!;
     expect(full.disabled).toBe(false);
     await act(() => { full.click(); });
     await flush();
-    expect(line("agent.allowFull")?.textContent).toContain("You may use the agent's Full mode");
+    expect(line("agent.allowFull")?.textContent).toContain("You may let the agent make changes in Mini without asking");
     expect(line("agent.allowFull")?.getAttribute("data-change")).toBe("looser");
-    expect(line("agent.allowFull")?.textContent).toContain("Was: You can't use the agent's Full mode.");
+    expect(line("agent.allowFull")?.textContent).toContain("Was: You can't let the agent make changes without asking.");
     expect(panel()!.textContent).toContain("1 line looser than the version in force.");
     expect(panel()!.textContent).toContain("Looser lines let members, or their agents, do more");
 
-    const read = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Read mode"]')!;
+    const read = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Look only"]')!;
     await act(() => { read.click(); });
     expect(line("agent.allowRead")?.getAttribute("data-change")).toBe("tighter");
     expect(panel()!.textContent).toContain("1 line tighter, 1 line looser");
@@ -117,18 +117,18 @@ describe("Policies editor with the lab on", () => {
     const toggle = (label: string) => root.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${label}"]`);
     await vi.waitFor(() => expect(panel()).toBeTruthy());
     await flush();
-    await vi.waitFor(() => expect(toggle("Read mode")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(toggle("Look only")?.disabled).toBe(false));
     // One quiet status line instead of three pills: what is in force, then what is pending.
     const status = () => root.querySelector('[role="status"]')?.textContent ?? "";
     expect(status()).toContain("Published v2");
     const bar = root.querySelector('[role="status"]')?.parentElement;
     expect(bar?.querySelectorAll(".pill").length).toBe(0);
     expect([...(bar?.querySelectorAll("button.primary") ?? [])].map((b) => b.textContent?.trim())).toEqual(["Publish…"]);
-    await act(() => toggle("Read mode")?.click());
+    await act(() => toggle("Look only")?.click());
     expect(status()).toContain("Unsaved edits");
     const save =[...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Save draft");
     if (!save || save.disabled) throw new Error("Missing enabled draft save");
-    await act(async () => { toggle("Full mode")?.click(); save.click(); save.click(); });
+    await act(async () => { toggle("Make changes in Mini")?.click(); save.click(); save.click(); });
     await flush();
     expect(state.writes).toEqual([expect.objectContaining({
       method: "PUT", path: "/orgs/acme/policies/agent", body: { json: expect.objectContaining({ allowRead: false, allowFull: true }) },
@@ -146,7 +146,7 @@ describe("Policies editor with the lab on", () => {
     // Under a full run's load the editor can still be settling, so click the switch only once it is ready, as the test above does.
     await flush();
     const toggle = await vi.waitFor(() => {
-      const found = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Read mode"]');
+      const found = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Look only"]');
       if (!found || found.disabled) throw new Error("Missing fixture policy switch");
       return found;
     }, { timeout: 3000 });
@@ -248,7 +248,7 @@ describe("Policies editor with the lab on", () => {
   it("is absent with the lab off, and appears when the Portal's setting turns on", async () => {
     state.settings = {};
     render(h(Harness, {}), root);
-    await vi.waitFor(() => expect(root.querySelector('button[role="switch"][aria-label="Full mode"]')).toBeTruthy());
+    await vi.waitFor(() => expect(root.querySelector('button[role="switch"][aria-label="Make changes in Mini"]')).toBeTruthy());
     await flush();
     expect(panel()).toBeNull();
     state.settings = { labsPolicyRead: true };
@@ -304,7 +304,7 @@ describe("PolicyYouCanRead on Home", () => {
     await act(() => { btn.click(); });
     const all = [...root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Show all"));
     await act(() => { all?.click(); });
-    expect(line("agent.allowAsk")?.textContent).toContain("Ask mode");
+    expect(line("agent.allowAsk")?.textContent).toContain("Ask first");
     expect(line("models.allowedProviders")?.textContent).toContain("Mini's default · nothing published for models");
     render(null, root);
     render(h(PolicyYouCanRead, { policies: {}, orgName: "Acme" }), root);

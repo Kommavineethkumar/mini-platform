@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Thread (build plan §2, phase U2): each ask, what came of it, and the box for the next one.
+import { usesLine } from "../src/core/app/crossApp";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -253,8 +254,8 @@ describe("Thread", () => {
   it("asks before an app that reads from other apps is kept, with Allow and Not now", async () => {
     const onAllow = vi.fn();
     const onNotNow = vi.fn();
-    show({ running: { ask: "My notes at a glance", uses: 'read "List notes" from Notes' }, onAllow, onNotNow });
-    expect(root.textContent).toContain('This lets the app read "List notes" from Notes. It can only read, never change anything there.');
+    show({ running: { ask: "My notes at a glance", uses: usesLine([{ id: "notes.list.v1", title: "List notes", app: "Notes" }]) }, onAllow, onNotNow });
+    expect(root.textContent).toContain("This lets the app read \"List notes\" from Notes. It can only read, never change anything there.");
     await click("Allow");
     expect(onAllow).toHaveBeenCalledOnce();
     await click("Not now");

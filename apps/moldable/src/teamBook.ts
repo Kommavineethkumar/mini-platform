@@ -55,6 +55,8 @@ export interface Around {
   workspace?: string;
   /** Hears what this person did, once the team has it. */
   did?: Did;
+  /** Hears the key of a page of theirs that this person took back. */
+  gone?: (page: string) => void;
 }
 
 /** The shared pages of the team this app is open in. Rejects when the room cannot be opened. */
@@ -296,12 +298,14 @@ export class TeamBook {
   /** Take a page away for everyone. The page's own entry goes first, so nobody sees it empty out. */
   async removePage(page: string): Promise<void> {
     this.removing.add(page);
+    const mine = this.room.get(pageKey(page))?.by === this.me;
     const ids = [pageKey(page), ...this.room.entries().map((e) => e.id).filter((k) => readKey(k)?.part && readKey(k)?.page === page)];
     for (const id of ids) this.drop(id);
     const ops: CollabOp<TeamEntry, string[]>[] = ids.map((id) => ({ op: "del", id }));
     if (this.room.arrangement()[page]) ops.push({ op: "arr", key: page, value: null });
     try { await this.room.batch(ops); }
     catch (e) { this.removing.delete(page); throw new Error(said(e)); }
+    if (mine) this.around.gone?.(page);
   }
 
   /** Send what waits, now. False when some of it was not taken. */

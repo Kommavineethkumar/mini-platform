@@ -1,6 +1,6 @@
-# The launcher
+# The command bar
 
-The launcher is the box that finds and does things anywhere in Mini. Press ⌘K on a Mac, or Ctrl+K on Windows and Linux, and type. You do not have to open an app first.
+The command bar is the box that finds and does things anywhere in Mini. Press ⌘K on a Mac, or Ctrl+K on Windows and Linux, and type. You do not have to open an app first.
 
 This page is for people who use Mini. What you see depends on the apps you have: a row that needs an app you do not have is not shown.
 
@@ -20,7 +20,7 @@ Not sure what to type? Type `?`. Mini shows examples that work for you now, and 
 
 ## Find anything
 
-Type part of a name. The launcher looks in your apps, notes, tasks, events, files, open tabs, bookmarks, chats, people and settings at once, in the workspace you are in. You can also say it as a sentence, like `open budget` or `find budget note`.
+Type part of a name. The command bar looks in your apps, notes, tasks, events, files, open tabs, bookmarks, chats, people and settings at once, in the workspace you are in. You can also say it as a sentence, like `open budget` or `find budget note`.
 
 | Type | To find |
 | --- | --- |
@@ -42,7 +42,7 @@ Type `/` to see the folders and files of your workspace, or start with a folder,
 
 ## Look before you open
 
-When there is room, the side of the launcher shows what the selected thing holds: the text of a note, part of a file, the details of a task. Alt+Page Down and Alt+Page Up scroll it. Looking changes nothing.
+When there is room, the side of the command bar shows what the selected thing holds: the text of a note, part of a file, the details of a task. Alt+Page Down and Alt+Page Up scroll it. Looking changes nothing.
 
 ## Do something with it
 
@@ -102,13 +102,13 @@ Type `what needs me`. You get what waits for your answer, reminders you have not
 
 ## Take it back
 
-Type `undo` to see what you changed from the launcher, newest first. Enter takes the selected change back. `undo` and a word, like `undo venue`, finds one of them.
+Type `undo` to see what you changed from the command bar, newest first. Enter takes the selected change back. `undo` and a word, like `undo venue`, finds one of them.
 
 The list holds the last 10 changes, for the workspace you are in. It is empty again after you go to another workspace, or after Mini locks or closes. A few things cannot be taken back, and those are not listed.
 
 ## Ask the Agent
 
-Type a question and press Ctrl+Enter to ask the Agent. For a quick answer without leaving the launcher, press Ctrl+Shift+Enter.
+Type a question and press Ctrl+Enter to ask the Agent. For a quick answer without leaving the command bar, press Ctrl+Shift+Enter.
 
 To ask about something of yours, type `@` and its first letters, like `summarise @budget`, and pick it from the list. Up to 5 things can go with one question. Mini reads them only when you ask, and what you add goes to the AI you use, with the question.
 
@@ -116,13 +116,13 @@ To ask about something of yours, type `@` and its first letters, like `summarise
 
 You can give a row a short word of your own. Select it, open **Actions** and choose **Give it your own word…**. From then on, typing that word puts it first.
 
-A word has no spaces and at most 20 letters. To change or remove your words, go to Settings, then General, then **Your launcher**. The same page turns off the things the launcher shows before you type.
+A word has no spaces and at most 20 letters. To change or remove your words, go to **Settings › General**, then **Your command bar**. The same page turns off the things the command bar shows before you type.
 
 ## The keys
 
 | Press | To |
 | --- | --- |
-| Ctrl+K | Open the launcher. On a row, open its Actions |
+| Ctrl+K | Open the command bar. On a row, open its Actions |
 | Up and Down | Move one row |
 | Page Up and Page Down | Move several rows |
 | Enter | Do what the bottom line says |
@@ -140,13 +140,13 @@ A word has no spaces and at most 20 letters. To change or remove your words, go 
 
 ## Use it from any program
 
-Press Shift+⌘K on a Mac, or Ctrl+Shift+K on Windows and Linux, while you are in another program. A small launcher opens on top. This works while Mini is running and no other program uses the same keys.
+Press Shift+⌘K on a Mac, or Ctrl+Shift+K on Windows and Linux, while you are in another program. A small command bar opens on top. This works while Mini is running and no other program uses the same keys.
 
-Adding a task or a reminder there leaves you in the program you are in, and a short line says how it went. Opening something brings Mini to the front. This launcher cannot see text you selected in another program, so copy the text first.
+Adding a task or a reminder there leaves you in the program you are in, and a short line says how it went. Opening something brings Mini to the front. This command bar cannot see text you selected in another program, so copy the text first.
 
 ## What it never shows
 
-- **The Vault.** The launcher can open the Vault app, but it never searches or shows what is in it.
+- **The Vault.** The command bar can open the Vault app, but it never searches or shows what is in it.
 - **Private tabs.** They are not in what it finds. In the list of what is open, a private tab has no title.
 - **Anything while Mini is locked.** Unlock Mini first.
 
@@ -154,5 +154,5 @@ While you present or share your screen, events marked Only me and bookmarks made
 
 ## More
 
-- [A web link in the launcher](launcher-links.md): what you can do with a page when you paste its address.
-- [Commands and screens in the launcher](../../developer/launcher.md): for people who build apps for Mini.
+- [A web link in the command bar](launcher-links.md): what you can do with a page when you paste its address.
+- [Commands and screens in the command bar](../../developer/launcher.md): for people who build apps for Mini.

@@ -22,6 +22,9 @@ describe("autosave rules", () => {
   it("does not autosave over a file that changed on disk since it was opened", () => {
     expect(autosaveHold(true, { ...file, external: true }, false)).toBe("changed-on-disk");
   });
+  it("does not autosave a file that was moved or deleted", () => {
+    expect(autosaveHold(true, { ...file, missing: true }, false)).toBe("missing");
+  });
   it("leaves alone what has nothing to save or cannot be saved in place", () => {
     expect(autosaveHold(true, { ...file, dirty: false }, false)).toBe("clean");
     expect(autosaveHold(true, { ...file, unavailable: true }, false)).toBe("no-file");

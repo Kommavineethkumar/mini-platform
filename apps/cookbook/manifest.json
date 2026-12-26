@@ -37,9 +37,10 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Put your week or your shopping list in a note, when you press for it",
+      "reason": "Put your week or your shopping list in a note, and start a timer for a step while you cook, when you press for it",
       "actions": [
-        "notes.create.v1"
+        "notes.create.v1",
+        "platform.timer.start.v1"
       ]
     },
     {
@@ -1475,13 +1476,19 @@
     {
       "id": "cookbook.week.get.v1",
       "title": "See the week's plan",
-      "description": "Returns what is planned for seven days, from today or from another day. Use this when the person asks what is for dinner or what is planned.",
+      "description": "Returns what is planned for seven days, or for as many as asked, from today or from another day. Use this when the person asks what is for dinner or what is planned.",
       "input": {
         "type": "object",
         "properties": {
           "from": {
             "type": "string",
             "description": "The first day, like 2026-12-24. Without it, today."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "How many days, up to 31. Without it, 7."
           }
         }
       },
@@ -3186,6 +3193,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -3197,6 +3208,26 @@
         "properties": {
           "message": {
             "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -3549,7 +3580,7 @@
     {
       "id": "cookbook.linked.items.v1",
       "title": "Name dishes for a link",
-      "description": "For links between items of different apps: what the person's own dishes with these keys are called, or which of them a few words find. Never one of the team's. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1.",
+      "description": "For links between items of different apps: what the dishes with these keys are called, or which dishes a few words find: the person's own, and the ones the team in front shares. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1, or cookbook.team.v1 for the team's.",
       "input": {
         "type": "object",
         "properties": {
@@ -3618,8 +3649,8 @@
     },
     {
       "id": "cookbook.launcher.dishes.v1",
-      "title": "Find a dish in the launcher",
-      "description": "The screen behind the launcher's “Find a dish”.",
+      "title": "Find a dish in the command bar",
+      "description": "The screen behind the command bar's “Find a dish”.",
       "input": {
         "type": "object",
         "properties": {

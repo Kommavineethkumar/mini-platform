@@ -3,9 +3,10 @@
 // after the other, and a window reads again when it comes back on screen.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { NOTHING_KEPT, bringKey, followed, readKept, type Kept } from "./bring";
+import { NOTHING_KEPT, bringKey, changeKept, followed, readKept, type Kept } from "./bring";
 
-const read = async (key: string): Promise<Kept> => readKept((await mini.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value);
+const readStored = async (key: string): Promise<unknown> => (await mini.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? undefined;
+const read = async (key: string): Promise<Kept> => readKept(await readStored(key));
 
 export interface BringStore {
   /** What is kept for an event of this schedule; undefined until it was read. */
@@ -46,11 +47,11 @@ export function useBring(scope: string | null): BringStore {
     if (!scope) return Promise.reject(new Error(NOT_KEPT));
     const key = bringKey(scope, event);
     const work = line.current.catch(() => {}).then(async () => {
-      const was = await read(key).catch(() => { throw new Error(NOT_KEPT); });
-      const { kept, said } = fn(was);
-      if (kept !== was) {
+      const stored = await readStored(key).catch(() => { throw new Error(NOT_KEPT); });
+      const { kept, said, store } = changeKept(stored, fn);
+      if (store !== stored) {
         try {
-          if (kept.items.length > 0) await mini.cap("storage.kv", "set", { key, value: kept }); else await mini.cap("storage.kv", "delete", { key });
+          if (store !== undefined) await mini.cap("storage.kv", "set", { key, value: store }); else await mini.cap("storage.kv", "delete", { key });
         } catch { throw new Error(NOT_KEPT); }
       }
       asked.current.add(event);

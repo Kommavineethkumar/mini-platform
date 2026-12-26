@@ -4,7 +4,7 @@ import type { AppNotification, ContextsTree, OrgNotification } from "@mini/types
 import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
-const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: "t_" + id, commentId: "c1" });
+const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: `t_${id}`, commentId: "c1" });
 const msg: OrgNotification = { ...base, id: "m1", createdAt: 5, readAt: null, body: "yo", kind: "message", conversationId: "cv_1", messageId: "ms_1", title: null, projectId: null };
 const items = (...n: OrgNotification[]) => toItems("acc", "org_1", "Acme", n);
 const tree = { local: [], active: { workspace: "x" }, accounts: [{ id: "acc", portalUrl: "", user: { id: "u", email: "", name: "" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Design", role: "member", projects: [{ id: "prj_1", name: "Launch", role: "member" }] }] }] }] } as ContextsTree;
@@ -170,8 +170,8 @@ describe("inbox rows", () => {
 describe("actionable queue (Prompt 22)", () => {
   const assigned = (id: string, at: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt: at, readAt, body: "Ship v1", kind: "task_assigned", taskId: "t_ship", assignee: "user:u" });
   const review = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "", kind: "review_requested", taskId: "t_ship" });
-  const mention = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "see this", kind: "task", taskId: "t_ship", commentId: "c_" + id });
-  const canvas = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "@you", kind: "message", conversationId: "cv_room", messageId: "ms_" + id, title: "canvas:room_1", projectId: null });
+  const mention = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "see this", kind: "task", taskId: "t_ship", commentId: `c_${id}` });
+  const canvas = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "@you", kind: "message", conversationId: "cv_room", messageId: `ms_${id}`, title: "canvas:room_1", projectId: null });
 
   it("says what gave a task on for somebody: they did not choose the reader themselves", () => {
     const [row] = flatten(group(tree, items({ ...assigned("n1", 1), via: "Team rule" } as OrgNotification), 0)), [own] = flatten(group(tree, items(assigned("n1", 1)), 0));

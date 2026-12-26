@@ -18,8 +18,6 @@
 /* Pinned is an icon grid (the order is the person's); the other groups stay lists, for their descriptions and badges. */
 .lc-grid[data-group="pinned"] { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--sp-2); }
 .lc-open { touch-action: pan-y; }
-.lc-grid[data-group="pinned"] .lc-open { flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-15) var(--sp-2); min-height: max(96px, var(--hit)); }
-.lc-grid[data-group="pinned"] .lc-ico { width: 48px; height: 48px; border-radius: var(--c-tile-r, 13px); }
 .lc-n { font-size: var(--fs-body); line-height: var(--lh-tight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lc-grid[data-group="pinned"] .lc-n { max-width: 100%; font-size: var(--fs-sm); }
 .lc-grid[data-group="pinned"] .lc-pin, .lc-grid[data-group="pinned"] .lc-arr, .lc-grid[data-group="pinned"] .lc-upd { position: absolute; top: 2px; margin: 0; }
@@ -37,8 +35,10 @@
 .lc-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .lc-row:focus-within { background: var(--hover); }
 .lc-open { flex: 1; min-width: 0; min-height: max(44px, var(--hit)); display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border: 0; background: transparent; text-align: left; border-radius: var(--c-row-r, var(--r-md)); color: var(--ink); }
+.lc-grid[data-group="pinned"] .lc-open { flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-15) var(--sp-2); min-height: max(96px, var(--hit)); }
 .lc-open:focus-visible, .lc-pin:focus-visible, .lc-arr:focus-visible, .lc-arrbar button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .lc-ico { flex: none; width: 32px; height: 32px; border-radius: var(--c-tile-r, 9px); background: var(--c-tile-c, var(--raised)); box-shadow: var(--c-tile-sh, var(--card-shadow)); display: grid; place-items: center; color: var(--ink); }
+.lc-grid[data-group="pinned"] .lc-ico { width: 48px; height: 48px; border-radius: var(--c-tile-r, 13px); }
 .lc-ico:has(.mini-app-icon) { background: transparent; box-shadow: none; }
 .lc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .lc-grid[data-group="pinned"] .lc-t { flex: none; width: 100%; align-items: center; }

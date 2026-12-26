@@ -92,7 +92,7 @@ describe("each setting of the launcher", () => {
     const key = "core" in e.stored ? e.stored.core : e.stored.device;
 
     const other = must(e.options().find((o) => o.value !== before && o.value !== "now"));
-    expect(await wrote(() => e.set(other.value)), "what the launcher writes").toContain(key);
+    expect(await wrote(() => e.set(other.value)), "what the command bar writes").toContain(key);
     await openPage(e);
     expect(control(e.at.row).reads(), "what Settings shows after it").not.toBe(first);
     if (e.id !== "command:setting.dnd") expect(e.value()).toBe(other.value);
@@ -104,7 +104,7 @@ describe("each setting of the launcher", () => {
     // Facts no signal holds are read again when the launcher opens.
     await act(async () => { await loadSettingFacts(false); });
     await wait();
-    expect(e.value(), "what the launcher reads after it").toBe(before);
+    expect(e.value(), "what the command bar reads after it").toBe(before);
     expect(valueLine(e)).not.toBe("");
   }, 20_000);
 

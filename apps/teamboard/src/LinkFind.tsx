@@ -129,9 +129,8 @@ export function LinkFind(p: LinkFindProps) {
   const several = groups.length > 1;
   return (
     <Dialog title="Link something" sub={p.task.title} width={480} onClose={p.onClose}
-      footer={<><Button onClick={p.onClose}>Close</Button><span class="grow" />{canMake && <>
-        {p.place.team && <span class="work-mine muted"><Icon name="lock" size={11} />Only you</span>}
-        <Button icon="plus" disabled={busy !== null} title={p.place.team ? "Makes a note of your own, named after this task. Nobody else sees it." : "Makes a note named after this task"} onClick={() => void note()}>{busy === "note" ? "Making…" : "New note"}</Button></>}</>}>
+      footer={<>{canMake && <><Button icon="plus" disabled={busy !== null} title={p.place.team ? "Makes a note of your own, named after this task. Nobody else sees it." : "Makes a note named after this task"} onClick={() => void note()}>{busy === "note" ? "Making…" : "New note"}</Button>
+        {p.place.team && <span class="work-mine muted"><Icon name="lock" size={11} />Only you</span>}</>}<span class="grow" /><Button onClick={p.onClose}>Close</Button></>}>
       <div class="work-add">
         <span class="tb-ctl dep-find">
           <Icon name="search" size={13} />

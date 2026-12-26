@@ -27,6 +27,7 @@ export class FakeHost {
   collab: unknown;
   /** What Mini shows teammates as open here, what was said to be done to it, and who opens an item by its key. */
   onShow: { key: string; title: string } | null = null;
+  linkable: { key: string; title: string } | null = null;
   did: { words: string; key?: string; title?: string }[] = [];
   openers = new Set<(key: string) => unknown>();
   settings: Record<string, unknown> = {};
@@ -116,6 +117,7 @@ export class FakeHost {
       get collab() { return host.collab; },
       shared: {
         show: (item: { key: string; title: string } | null) => { host.onShow = item; },
+        linkable: (item: { key: string; title: string } | null) => { host.linkable = item; },
         onOpen: (fn: (key: string) => unknown) => { host.openers.add(fn); return () => { host.openers.delete(fn); }; },
         did: (words: string, item?: { key: string; title: string }) => { const at = item ?? host.onShow; if (at) host.did.push({ words, key: at.key, title: at.title }); },
       },
@@ -171,6 +173,6 @@ export class FakeHost {
   async touched(path: string): Promise<void> { for (const w of this.watches) if (w.path === path) w.tell(); }
   reset(): void {
     for (const m of [this.files, this.kv, this.rows, this.listeners, this.handlers, this.sidebar]) m.clear();
-    this.active.clear(); this.offered = []; this.asked = []; this.answer = () => null; this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.sendBreaks = false; this.params = {}; this.workspace = "ws-a"; this.collab = undefined; this.onShow = null; this.did = []; this.openers.clear(); this.fault = this.after = undefined;
+    this.active.clear(); this.offered = []; this.asked = []; this.answer = () => null; this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.sendBreaks = false; this.params = {}; this.workspace = "ws-a"; this.collab = undefined; this.onShow = this.linkable = null; this.did = []; this.openers.clear(); this.fault = this.after = undefined;
   }
 }

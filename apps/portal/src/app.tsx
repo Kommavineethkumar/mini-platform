@@ -76,7 +76,7 @@ export function NoOrganisation() {
           <Button kind="primary" size="lg" onClick={open}>Join with a link</Button>
           <Button size="lg" expanded={making} onClick={() => setMaking(!making)}>Make one for your team</Button>
         </div>
-        {tried && <p role="status" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts, and paste your link there.</p>}
+        {tried && <p role="status" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings › Accounts, and paste your link there.</p>}
         {making && (
           <div role="group" aria-label="Make one for your team" style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div>Run this in a terminal, on a computer that stays on. It prints a link: open it to name your team and invite people.</div>

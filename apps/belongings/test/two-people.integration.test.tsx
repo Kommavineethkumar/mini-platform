@@ -61,7 +61,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await asha.anywhere("Share with");
     (await until("the box for its picture", () => document.querySelector<HTMLInputElement>("[role=dialog] input[type=checkbox]"))).click();
     await asha.anywhere("Share it");
-    for (const p of [ben, vic]) await p.says("Free · Cellar");
+    for (const p of [ben, vic]) await p.says("Free · ask Asha first · Cellar");
     const room = await ben.mini.collab.room("equipment", { presenceMs: 0 });
     for (const p of [ben, vic]) await until("the picture", () => p.root.querySelector(`img[src="${THUMB}"]`));
     const picture = await until("the picture in the room", () => room.get(`p:${thing.id}`));

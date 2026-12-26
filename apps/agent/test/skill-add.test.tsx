@@ -173,6 +173,26 @@ describe("adding a skill from a package", () => {
     expect(writes).toEqual([{ op: "save", name: "pdf", description: "Does pdf", body: "1. Do pdf." }]);
   });
 
+  it("one the window is not given says to press Add a skill, and a link let go there does nothing", async () => {
+    const { c } = setup();
+    await c.openSkills();
+    await show(c);
+    const at = document.querySelector(".mini-sheet");
+    const fire = (kind: string, uri: string) => {
+      const e = Object.assign(new Event(kind, { bubbles: true, cancelable: true }), { dataTransfer: { files: [], items: [], types: ["text/uri-list", "text/html"], getData: (k: string) => (k === "text/uri-list" ? uri : "") } });
+      at?.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(fire("dragover", "")).toBe(true); // or the drop would never come
+    expect(fire("drop", "https://harbour.example/")).toBe(true);
+    expect(sheet(c).error).toBeUndefined();
+    expect(fire("drop", "")).toBe(true);
+    expect(sheet(c).error).toBe(SKILL_ADD_WORDS.notHanded);
+    await show(c);
+    expect(document.body.textContent).toContain("Press Add a skill, then pick it.");
+    button("Add a skill");
+  });
+
   it("with several skills, lists them to pick one, and goes back to the list", async () => {
     const { c, writes } = setup();
     await c.addSkillFile({ file: two(), path: "pack.zip" });

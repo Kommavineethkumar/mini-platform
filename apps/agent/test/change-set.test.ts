@@ -212,7 +212,7 @@ describe("Agent change set on a disposable repo", () => {
     const cs = await propose(h);
     const rec = await decideChangeSet(h.p, cs, "approved");
     expect(outcomes(rec)).toEqual({ "src/greet.ts": "reverted", "README.md": "failed", "docs/USAGE.md": "untouched" });
-    expect(rec.files.find((f) => f.path === "README.md")?.reason).toMatch(/Denied: not now/);
+    expect(rec.files.find((f) => f.path === "README.md")?.reason).toMatch(/Not allowed: not now/);
     expect(status()).toBe("");
   });
 

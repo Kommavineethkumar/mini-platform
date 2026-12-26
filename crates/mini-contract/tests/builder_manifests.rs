@@ -106,5 +106,5 @@ fn the_manifests_of_described_apps_are_valid_with_and_without_their_surfaces() {
     assert_eq!(launcher.search.as_ref().map(|s| s.action.as_str()), Some("com.acme.tasks.launcher.records.v1"));
     assert_eq!(serde_json::to_value(launcher).unwrap(), golden["app/tables"]["launcher"], "nothing of it is dropped on the way in");
     // A package from outside Mini starts with its background work off, and the install review says so.
-    assert!(all.background_review_lines(false).iter().any(|l| l.contains("Settings, Running")));
+    assert!(all.background_review_lines(false).iter().any(|l| l.contains("Settings › Advanced › Background tasks")));
 }

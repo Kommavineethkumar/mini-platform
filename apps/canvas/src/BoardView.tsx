@@ -26,7 +26,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, Kbd, MenuItem, PeerCursor, Pill, Popover, PresenceStack, Segmented, Toast, VersionsPrompt, markActed, reducedMotion, RollingTally, useAutoChunk, useListMotion, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, Kbd, MenuItem, PeerCursor, Pill, Popover, PresenceStack, Segmented, Toast, VersionsPrompt, markActed, reducedMotion, RollingTally, useAutoChunk, useLeaving as useExitPicture, useListMotion, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -56,6 +56,7 @@ import { ArrangeMenu, BoardMoreMenu, ShapePicker, useAnchored, ZoomMenu, type Mo
 import { OpenLock, ToolIcon } from "./toolIcons";
 import { hintText } from "./CommandMenu";
 import type { StarterId } from "./starters";
+import { keepBoardKeys } from "./keymap";
 import { MENU_SHORTCUT } from "./navigation";
 import { FirstRunCard, StarterDialog, toolHint } from "./FirstRun";
 import { KeyboardHelpSheet, shortcutGroups, useKeyboardHelp } from "./KeyboardHelp";
@@ -134,9 +135,13 @@ export interface BoardViewProps {
   copies?: import("./useCopies").Copies;
   /** "Lay out a note or table…" (useLayOut.tsx, Labs): its row in More and its dialog. */
   layOut?: import("./useLayOut").LayOutParts;
+  /** "Lay out pages…" (Labs, pages/useLayPages.tsx). */
+  layPages?: import("./pages/useLayPages").LayPagesParts;
   /** Cards of other apps' things (useThings.tsx): their names as they are now, opening one, and adding more. */
   things?: Pick<import("./useThings").Things, "name" | "row" | "rows" | "add" | "picker" | "notice">;
   thingsNow?: { current: import("./thingDraw").ThingsNow | null };
+  /** The web pages on the board (pages/useBoardPages.tsx): the bar above the one the person is at. */
+  pages?: import("./pages/useBoardPages").BoardPages;
   /** Where frames stand (FrameState.tsx): the row of a frame's menu, the menu of its mark, and the list in Comments. */
   stands?: Omit<import("./FrameState").FrameStates, "marks">;
   /** Asking a teammate to look (useAsks.ts), and what the board has to say since you last looked (SinceLine.tsx). */
@@ -392,6 +397,8 @@ export interface BoardViewProps {
   setLayoutPicker: (on: boolean) => void;
 }
 
+/** The notes and groups whose buttons leave with the press: the keyboard goes back to the board. */
+const PRESSED_AWAY = ".canvas-notes, .sel-group, .laser-pill, .follow-pill, .vote-pill, .timer-pill";
 /** How narrow the pane is before the toolbar folds its extra controls into More (and the tools show only their glyphs). With a finger the
  *  buttons are twice as wide, so the bar runs out of room sooner. */
 export const NARROW_BAR = "(max-width: 560px), (pointer: coarse) and (max-width: 760px)";
@@ -707,14 +714,16 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // button, a time-out, Escape, the "Close without keeping…" dialog inside it. Remember the focused element before the DOM
   // changes; if it went with them and focus fell to the page, hand it back to the panel's toolbar button (Comments, or
   // Chat while it shows), else to the board, never to nothing. Focus moving inside a panel that stays is the panel's own
-  // business: this only acts once the whole notice or panel is gone.
+  // business: this only acts once the whole notice or panel is gone. A button on a note under the toolbar or over the board
+  // ("Stop", "Dismiss") and one for the selection ("Delete") goes as it is pressed: that one hands it to the board.
   const lostFocus = useRef<{ from: Element; to: "board" | "comments" | "chat" } | null>(null);
   {
     const at = stageRef.current?.ownerDocument.activeElement;
     const app = stageRef.current?.closest(".canvas-app");
     const notice = at && app?.contains(at) ? at.closest(".mini-toast") : null;
     const panel = at && app?.contains(at) && !notice ? at.closest('.chat.feedback, .chat[data-mini-region="chat"]') : null;
-    lostFocus.current = notice ? { from: notice, to: "board" } : panel ? { from: panel, to: panel.classList.contains("feedback") ? "comments" : "chat" } : null;
+    lostFocus.current = notice ? { from: notice, to: "board" } : panel ? { from: panel, to: panel.classList.contains("feedback") ? "comments" : "chat" }
+      : at && app?.contains(at) && at.closest(PRESSED_AWAY) ? { from: at, to: "board" } : null;
   }
   useLayoutEffect(() => {
     const lost = lostFocus.current;
@@ -783,7 +792,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       <Button size="sm" kind="ghost" onClick={() => setIncomplete(null)}>Dismiss</Button>
       <details class="set-disc">
         <summary>Unconfirmed shapes ({incomplete.missing.length})</summary>
-        <div style={{ maxHeight: "6rem", overflow: "auto" }}>
+        {/* biome-ignore lint/a11y/useSemanticElements: words to read, not a set of form fields */}
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+        <div role="group" aria-label="Unconfirmed shapes" tabIndex={0} style={{ maxHeight: "6rem", overflow: "auto" }}>
           {incomplete.missing.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<span title={id}>{shapeName(store.current.doc.get(id))}</span></Fragment>)}
         </div>
       </details>
@@ -902,6 +913,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (selection.length) moreRest.unshift(...starting);
   if (p.boardFiles?.open) { const bring = p.boardFiles.open; moreRest.push({ label: "Import a board…", icon: "folder", run: () => bring() }); }
   if (p.layOut?.row) moreRest.push(p.layOut.row);
+  if (p.layPages?.row) moreRest.push(p.layPages.row);
   // One row for both: what is selected, or the whole board when nothing is. The words beside it say which.
   if (p.addToTask && room && !nav.presenting) { const add = p.addToTask, what = selection.length > 0 ? "selection" : "board"; moreRest.push({ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, sub: what === "board" ? "This board" : "Selection", run: () => add(what) }); }
   if (p.outcomes && !outcomesFirst) moreRest.push(p.outcomes.row);
@@ -977,9 +989,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   // What applies to the selection: Delete, Arrange and Copy link, together. On a wide pane they sit in the toolbar after
   // Undo and Redo; on a narrow one they float at the foot of the board, so the toolbar keeps one row and does not jump.
+  const selLeaves = useExitPicture<HTMLFieldSetElement>();
   const selActions = selection.length > 0 && !nav.presenting ? (
     // A fieldset, so the buttons are one named group ("Selection") for a screen reader, as the sticky's surface strip is.
-    <fieldset class={floating ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
+    <fieldset ref={selLeaves} class={floating ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
       {hasSel && <IconButton icon="trash" label="Delete" shortcut="Delete" onClick={removeSelection} />}
       {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} loose={tidyScope(store.current, selection).ids.length} onOrder={reorderSelection} onTidy={tidy} onLineUp={p.lineUp ?? null} />}
       {floating && canComment && focus && <IconButton icon="chat" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
@@ -1042,8 +1055,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   }, [holding]);
 
   return (
-    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
-      <header ref={barRef} class="bar" data-narrow={narrow ? "" : undefined} data-mini-region="toolbar" data-mini-region-label="Toolbar">
+    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined} data-in-page={p.pages?.inside ? "" : undefined}>
+      <header ref={barRef} class="bar" data-narrow={narrow ? "" : undefined} data-mini-region="toolbar" data-mini-region-label="Toolbar" onMouseDown={(e) => keepBoardKeys(e, canvasRef.current)}>
         {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: (
           <span class="tool-tab" title={`${t.label} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{t.label}</span></span>
         ) }))} value={tool} onChange={(t) => setTool(t)} />}
@@ -1182,6 +1195,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
               stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
           )}
+          {p.pages?.node}
           {p.boardDock}
           {p.cardEditor}
           {editing && editShape && (
@@ -1239,13 +1253,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               recents={nav.recents} run={nav.runCommand} clear={() => setSelection([])} focusBoard={() => canvasRef.current?.focus({ preventScroll: true })} />
           ) : (
             <ColourBar doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
-              off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
+              off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={p.saySoftly} keepKeys={(e) => keepBoardKeys(e, canvasRef.current)}
               near={(r) => store.current.seen(r)} setTextSize={p.pressMenu?.textSize} addText={(id) => p.dispatch({ type: "edit", id })} />
           )}
           {floating && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           <BoardLoading on={opening} />
-          {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet. Shapes appear here when someone who can edit adds them.</div>}
+          {room && readOnly && rs.status !== "loading" && !count && <div class="hint nothing">Nothing on this board yet. What your team draws shows up here.</div>}
           {room && !readOnly && rs.status !== "loading" && !count && !editing && toolHint(tool, TOOLS) && <p class="hint tool-hint">{toolHint(tool, TOOLS)} <Kbd>{hintText("Escape")}</Kbd> goes back to Select.</p>}
           {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} timeline={p.timelines?.starter} own={p.layouts?.start} {...(p.boardFiles?.open ? { onImport: () => p.boardFiles?.open?.() } : {})}
             copied={p.pressMenu?.clipboard.copied()} onPaste={p.pressMenu && (() => {
@@ -1331,6 +1345,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {p.tasks?.dialog}
       {p.copies?.dialog}
       {p.layOut?.dialog}
+      {p.layPages?.dialog}
       {p.saveFiles?.dialog}
       {p.stands?.menu}
       {p.plan?.panel}

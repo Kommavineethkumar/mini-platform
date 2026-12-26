@@ -129,7 +129,7 @@ try {
     const o = await open(`${D}/src/cart.ts`);
     await caret(o, 9);
     await o.page.keyboard.press(SAY);
-    await says(o.frame, "Choose a model in Settings › Models");
+    await says(o.frame, "Choose a model in Settings › Agent › Models");
     await snap(o.page, "no-model");
     await o.page.keyboard.press("Escape");
     assert.equal(await panel(o.frame).count(), 0);

@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { RiskPill } from "./AskCard";
 import { answerQuestion, inShell, reviewRequest } from "./askBridge";
 import { openRequests } from "./common";
+import { glide } from "./motion";
 import type { Controller, UiState } from "./controller";
 import { crewColor, crewOn } from "../core/crew";
 import { DICTATE_CHORD, afterword, crewLine, dictationEndNote, dictationError, elapsed, endLine, joinDictation, latestRunId, nowLine, recognitionCtor, shadesOn, stepById, tidyDictation, type CrewLine, type Recognition, type RecognitionCtor } from "./shadesModel";
@@ -28,7 +29,7 @@ export function useShades(c: Controller): boolean {
 function showInThread(sel: string): void {
   const all = document.querySelectorAll<HTMLElement>(`.ag-thread ${sel}`);
   const el = all[all.length - 1];
-  el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  el?.scrollIntoView?.({ block: "center", behavior: glide() });
   el?.focus?.();
 }
 
@@ -99,7 +100,7 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
   if (after) {
     return (
       <div class="ag-shade-now done" role="status">
-        <Icon name={after.startsWith("Denied") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={14} color="var(--muted)" />
+        <Icon name={after.startsWith("Not allowed") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={14} color="var(--muted)" />
         <span class="ag-shade-t" title={after}>{after}</span>
       </div>
     );

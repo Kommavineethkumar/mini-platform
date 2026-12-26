@@ -1,4 +1,4 @@
-// The public page of a booking (a flight's status, a venue's own page) that Mini watches for the person: its address, how often it is
+// The public page of a booking (a flight's status, a venue's own page) that Mini watches for the person, or only the page it was added from: its address, how often it is
 // looked at as the day comes near, and what it said differently. Pure.
 //
 // This is never part of a trip. It is kept by itself (pageStore.ts), so nothing that carries a trip further can take it along: not the
@@ -11,8 +11,11 @@ import { TYPE_NAMES } from "./plan";
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const URL_MAX = 2000, SAID_MAX = 200, LINES_MAX = 6;
 
-/** How the last look went. "signin": the page asks for one, so what is behind it is not read. "ended": the person ended the watch in the Browser. */
-export type PageState = "waiting" | "ok" | "signin" | "failed" | "ended";
+/** How the last look went. "signin": the page asks for one, so what is behind it is not read. "ended": the person ended the watch in the Browser.
+ *  "link": it is not looked at, and only the way back to it is kept. */
+export type PageState = "waiting" | "ok" | "signin" | "failed" | "ended" | "link";
+/** Whether Mini looks at it. */
+export const isWatched = (p: { state: PageState }): boolean => p.state !== "ended" && p.state !== "link";
 /** One detail of a page, before and now. Empty: it was not there, or is not any more. */
 export interface Line { was: string; now: string }
 /** What the page said when the person last looked, and what it says now, however often it changed in between. */
@@ -186,7 +189,7 @@ export function readPage(v: unknown): BookingPage | null {
   const checked = moment(v.checked), heard = moment(v.heard), rung = moment(v.rung), n = isObj(v.news) ? v.news : null, at = moment(n?.at);
   const lines = joined([], (Array.isArray(n?.lines) ? n.lines : []).flatMap((l) => (isObj(l) ? [{ was: said(l.was), now: said(l.now) }] : [])));
   const cards = (Array.isArray(v.cards) ? v.cards : []).filter((c): c is string => typeof c === "string" && CARD_ID.test(c)).slice(-CARDS_MAX);
-  const states: readonly unknown[] = ["waiting", "ok", "signin", "failed", "ended"] satisfies PageState[];
+  const states: readonly unknown[] = ["waiting", "ok", "signin", "failed", "ended", "link"] satisfies PageState[];
   return {
     v: 1, booking: v.booking, url, since: moment(v.since) ?? 0, state: states.includes(v.state) ? (v.state as PageState) : "waiting",
     ...(checked ? { checked } : {}), ...(heard ? { heard } : {}), ...(rung ? { rung } : {}), ...(v.anyHour === true ? { anyHour: true as const } : {}), ...(cards.length ? { cards } : {}), ...(typeof v.told === "string" && v.told ? { told: v.told } : {}), ...(isDay(v.gone) ? { gone: v.gone } : {}),

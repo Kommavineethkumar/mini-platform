@@ -16,9 +16,9 @@ export const fsx = {
 /** What the system leaves in folders and nobody opens: `.DS_Store`, and on Windows `desktop.ini` and the like. */
 const clutter = (name: string): boolean => name === ".DS_Store" || isSystemClutter(name, platformKind());
 
-/** Folders first, then files, case-insensitive; `.git`, what Files keeps for itself and the system's own files are hidden. */
+/** Folders first, then files, case-insensitive and with numbers in number order, as Files has them; `.git`, what Files keeps for itself and the system's own files are hidden. */
 export function sortEntries(entries: FsEntry[]): FsEntry[] {
-  return entries.filter((e) => e.name !== ".git" && !FILES_KEEPS.includes(e.name) && !clutter(e.name)).sort((a, b) => (a.kind === "dir" ? 0 : 1) - (b.kind === "dir" ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  return entries.filter((e) => e.name !== ".git" && !FILES_KEEPS.includes(e.name) && !clutter(e.name)).sort((a, b) => (a.kind === "dir" ? 0 : 1) - (b.kind === "dir" ? 0 : 1) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
 }
 
 /** Folders read at the same time. */
@@ -93,7 +93,7 @@ export function isNotText(e: unknown): boolean {
 export function explain(e: unknown): string {
   const x = e as { code?: string; message?: string };
   switch (x?.code) {
-    case "capability_not_granted": case "capability_not_declared": return "Editor is not allowed to read or write files. Allow “Open and save files in your workspace folder” for Editor in Settings › Apps.";
+    case "capability_not_granted": case "capability_not_declared": return "Editor is not allowed to read or write files. Allow “Open and save files in your workspace folder” for Editor in Library › Installed.";
     case "forbidden": return `That path is outside your workspace folder. ${x.message ?? ""}`.trim();
     case "not_found": return x.message || "That file or folder does not exist (anymore).";
     case "network_error": return "Can't reach Mini right now. Is it still running?";

@@ -13,13 +13,13 @@ const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown,
-  handled: {} as Record<string, (input: unknown) => unknown>,
+  handled: {} as Record<string, (input: unknown) => unknown>, linkable: undefined as unknown, open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.keepintouch" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
-    typed: () => ({ call }), call,
+    typed: () => ({ call }), call, shared: { linkable: (i: unknown) => { shell.linkable = i; }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
     handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
@@ -121,6 +121,8 @@ describe("first run", () => {
     await key(await type("Birthday: year, if you know it", "1987"), "Enter");
     expect(dialog()).toBeNull();
     expect(group("Coming up")).toContain("Ravi Menon's birthday");
+    // A name in Arabic stays one piece, and "'s birthday" stands after it.
+    expect([...document.querySelectorAll(".mini-lr-title bdi")].map((b) => b.textContent)).toContain("Ravi Menon");
     expect(group("Coming up")).toContain("Saturday, in 9 days · turns 40");
     expect(button("Ravi Menon's birthday, Saturday 2 Jan, turns 40")).toBeTruthy();
     expect(shell.setTitle).toHaveBeenLastCalledWith("Keep in touch", "1 coming up");
@@ -217,6 +219,20 @@ describe("home", () => {
     expect(text()).toContain("12 May");
     expect(has("Add a birthday")).toBe(false);
   });
+  it("asks on their page how often to talk to someone who has no answer yet, and then brings them up", async () => {
+    await run("keepintouch.person.add.v1", { name: "Bob", lastTalked: "2026-12-05" });
+    await mount();
+    expect(group("Say hello")).not.toContain("Bob");
+    await press("Bob");
+    await press("Set how often to talk");
+    await press("Every 2 weeks");
+    expect(has("Set how often to talk")).toBe(false);
+    expect(group("Say hello")).toContain("Bob");
+    expect(text()).toContain("every 2 weeks");
+    await press("Undo");
+    expect(group("Say hello")).not.toContain("Bob");
+    expect(has("Set how often to talk")).toBe(true);
+  });
   it("deletes with a way back, and never loses the keyboard", async () => {
     await mount();
     await press("More for Hannah"); await press("Delete");
@@ -270,6 +286,7 @@ describe("home", () => {
     await press("Family");
     expect(group("Family")).not.toContain("Lina");
     await press("Add person");
+    await act(async () => { [...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.textContent === "Family")?.click(); });
     await key(await type("Name", "Noor"), "Enter");
     expect(group("Everyone")).toContain("Noor");
   });
@@ -455,8 +472,12 @@ describe("the morning reminder", () => {
     await add("Ravi");
     await mount();
     await press("More"); await press("Remind me in the morning");
-    expect(has("Also tell me on Mondays")).toBe(false);
-    await press("Morning reminder"); await type("Time", "07:30"); await press("Also tell me on Mondays"); await press("Save");
+    // On already, as asked for; turned off, it has no time and no Mondays.
+    await press("Morning reminder"); expect(has("Also tell me on Mondays")).toBe(false);
+    await press("Morning reminder"); await type("Time", ""); await press("Save");
+    const time = document.querySelector('[role="dialog"] input[type="time"]');
+    expect([time?.getAttribute("aria-invalid"), document.getElementById(time?.getAttribute("aria-describedby") ?? "")?.textContent]).toEqual(["true", "Give a time, like 09:00."]);
+    await type("Time", "07:30"); await press("Also tell me on Mondays"); await press("Save");
     expect(dialog()).toBeNull();
     expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
     expect(shell.settings).toEqual({ remind: true, remindAt: "07:30", remindHello: true });
@@ -511,5 +532,93 @@ describe("what moves", () => {
     expect(played).toContain([...page?.children ?? []].find((e) => e.textContent?.includes("Worth remembering")));
     expect(played).not.toContain(page?.querySelector(":scope > .kt-acts"));
     vi.restoreAllMocks();
+  });
+});
+
+describe("linked to something in another app", () => {
+  it("opens a person by their key, tells Mini that they can be linked, and says so when they are gone", async () => {
+    const { person: { id } } = await run("keepintouch.person.add.v1", { name: "Priya Raman" });
+    wide = true;
+    await mount(); expect(shell.linkable).toBeNull();
+    await act(async () => { shell.open?.(`mine:${id}`); }); await settle();
+    expect(document.querySelector("aside h2")?.textContent).toBe("Priya Raman");
+    expect(shell.linkable).toEqual({ key: `mine:${id}`, title: "Priya Raman" });
+    await press("Close"); expect(shell.linkable).toBeNull();
+    // A key without `mine:` is a team's, and is never looked up among the person's own.
+    for (const key of ["mine:nope", id]) { await act(async () => { shell.open?.(key); }); await settle(); expect(document.querySelector("aside")).toBeNull(); }
+    expect(document.body.textContent).toContain("That person is not there any more.");
+  });
+  it("takes nothing half written away: a line on a person's page, or an open form", async () => {
+    const { person: { id } } = await run("keepintouch.person.add.v1", { name: "Priya Raman" }), { person: { id: tomas } } = await run("keepintouch.person.add.v1", { name: "Tomas" });
+    const go = async (to: string) => { await act(async () => { shell.open?.(`mine:${to}`); }); await settle(); }, shown = () => document.querySelector("aside h2")?.textContent, BUSY = "Finish or close what is open in Keep in touch first.";
+    wide = true;
+    await mount(); await go(id);
+    const line = await type("Something worth remembering", "Got the flat");
+    await go(id); expect(document.body.textContent).not.toContain(BUSY);
+    await go(tomas); expect(document.body.textContent).toContain(BUSY);
+    expect([shown(), line.isConnected, line.value]).toEqual(["Priya Raman", true, "Got the flat"]);
+    await press("Add this note"); await go(tomas); expect(shown()).toBe("Tomas");
+    await press("Add person"); await type("Name", "Ada"); await go(id);
+    expect([shown(), dialog()?.querySelector("input")?.value]).toEqual(["Tomas", "Ada"]);
+  });
+});
+
+describe("one step instead of three", () => {
+  const group9 = async () => { for (const n of ["Ada", "Ben", "Cleo", "Dev", "Eli", "Finn", "Gus", "Hana", "Ines"]) await add(n, n === "Ines" ? { circles: ["Family"] } : n === "Ben" ? { circles: ["Friends"] } : {}); };
+  const search = () => root.querySelector<HTMLInputElement>('input[type="search"]') as HTMLInputElement;
+  it("keeps the name of a new group that was typed and not added yet", async () => {
+    await add("Ada"); await mount();
+    await press("Add person"); await type("Name", "Theo"); await press("New group"); await type("Name of the new group", "Choir");
+    await primary();
+    expect((await host.run<{ person: { circles: string[] } }>(worker, "keepintouch.person.get.v1", { name: "Theo" })).person.circles).toEqual(["Choir"]);
+  });
+  it("starts somebody new in the group the list is showing", async () => {
+    await group9(); await mount();
+    await press("Family"); await press("Add person"); await type("Name", "Uma"); await primary();
+    expect((await host.run<{ person: { circles: string[] } }>(worker, "keepintouch.person.get.v1", { name: "Uma" })).person.circles).toEqual(["Family"]);
+    expect(button("Family").getAttribute("aria-pressed")).toBe("true");
+  });
+  it("calls, texts and writes from the page, and never to what is not a number", async () => {
+    const id = await add("Ravi", { phone: "+44 (0)20 7946 0958 ext 12", email: "ravi@example.com", address: "12 MG Road" }), odd = await add("Ina", { phone: "ask Mum", email: "none" });
+    shell.view.params = { person: id }; await mount(); await settle(20);
+    const links = () => [...document.querySelectorAll(".kt-copy a")].map((a) => [a.getAttribute("aria-label"), a.getAttribute("href")]);
+    expect(links()).toEqual([["Text Ravi", "sms:+442079460958"], ["Call Ravi", "tel:+442079460958"], ["Write to Ravi", "mailto:ravi@example.com"]]);
+    await act(async () => { send("params", { person: odd }); }); await settle(20);
+    expect(has("Copy phone")).toBe(true); expect(links()).toEqual([]);
+  });
+  it("notes a talk on the birthday itself and just after it, from the row, and takes it back", async () => {
+    await add("Maya", { birthday: "1990-12-24" }); await add("Ravi", { birthday: "1990-12-22" }); await add("Zoe", { birthday: "1990-12-30" });
+    await mount();
+    const act1 = (title: string) => [...root.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent?.startsWith(title))?.querySelectorAll<HTMLElement>('[data-col="act"] button') ?? [];
+    expect([...act1("Coming up")].map(nameOf)).toEqual(["Talked to Maya today"]);
+    await act(async () => { act1("Just passed")[0]?.click(); }); await settle();
+    expect(group("Just passed")).toBe("");
+    expect(text()).toContain("Talked to Ravi today");
+    await press("Undo");
+    expect(group("Just passed")).toContain("Ravi");
+    await act(async () => { act1("Coming up")[0]?.click(); }); await settle();
+    expect(group("Coming up")).toContain("Talked");
+    expect(act1("Coming up")).toHaveLength(0);
+  });
+  it("changes how often to talk from the menu, and says it", async () => {
+    await add("Maya", { every: "month" }); await mount();
+    await press("More for Maya"); await press("How often to talk…");
+    const now = document.querySelector('[role="menuitem"][aria-current="true"]');
+    expect(now?.textContent).toContain("Every month"); expect(document.activeElement).toBe(now);
+    await press("Every week");
+    expect(text()).toContain("Talk to Maya every week");
+    await press("Undo");
+    await press("More for Maya"); await press("How often to talk…"); await press("No set time");
+    expect((await host.run<{ person: { every?: string } }>(worker, "keepintouch.person.get.v1", { name: "Maya" })).person.every).toBeUndefined();
+  });
+  it("goes from the search into the list, back up, and opens the first with Enter", async () => {
+    wide = true; await group9(); await mount();
+    search().focus(); await key(search(), "ArrowDown");
+    expect(document.activeElement?.closest("li")).toBe(root.querySelector(".kt-groups li"));
+    await key(document.activeElement as Element, "ArrowUp");
+    expect(document.activeElement).toBe(search());
+    await type("Search people and notes", "ha"); await key(search(), "Enter"); await settle(20);
+    expect(root.querySelector(".kt-beside h2")?.textContent).toBe("Hana");
+    expect(document.activeElement?.closest(".kt-beside")).toBeTruthy();
   });
 });

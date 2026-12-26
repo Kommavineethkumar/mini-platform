@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coming, dayWords, isRealDay, readDay } from "../src/core/days";
+import { passed, coming, dayWords, isRealDay, readDay } from "../src/core/days";
 import type { Contact } from "../src/types";
 
 const person = (id: string, more: Partial<Contact>): Contact => ({ id, name: id, emails: [], phones: [], links: [], addresses: [], tags: [], dates: [], createdAt: 0, updatedAt: 0, ...more });
@@ -13,6 +13,14 @@ describe("days of the calendar", () => {
     expect([{ month: 4, day: 31 }, { month: 13, day: 1 }, { month: 0, day: 1 }, { month: 5, day: 0 }, { month: 5, day: 1.5 }, { month: 5, day: 4, year: 90 }].some(isRealDay)).toBe(false);
     expect(readDay("2026-02-29")).toBeNull();
     expect(readDay("2026-2-9")).toBeNull();
+  });
+});
+
+describe("passed", () => {
+  it("finds the days of the last week, the latest first, with the age somebody has now", () => {
+    const people = [person("Asha", born(12, 23, 1986)), person("Tom", born(12, 18)), person("Early", born(12, 17)), person("Today", born(12, 25)), person("Bea", { dates: [{ label: "Turns the page", month: 12, day: 20 }] })];
+    expect(passed(people, "2026-12-25", 7).map((c) => [c.id, c.day, c.inDays, c.label])).toEqual([["Asha", "2026-12-23", -2, "Turned 40"], ["Bea", "2026-12-20", -5, "Turns the page"], ["Tom", "2026-12-18", -7, "Birthday"]]);
+    expect(passed([person("Eve", born(12, 30, 1990))], "2027-01-02", 7).map((c) => [c.day, c.label])).toEqual([["2026-12-30", "Turned 36"]]);
   });
 });
 

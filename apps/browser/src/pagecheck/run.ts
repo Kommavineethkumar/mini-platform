@@ -64,7 +64,7 @@ function pageDriver(tabId: string | undefined, profile: string | undefined, onTa
     now: () => performance.now(), sleep, stopped: () => stopping || !pageChecksOn.peek() || (!!tab && !tabs.peek().tabs.some((t) => t.id === tab)),
     async open(url) {
       const host = hostOf(url);
-      if (blockFor(url)) throw new Error(`your organization does not allow ${host}`);
+      if (blockFor(url)) throw new Error(`your organisation does not allow ${host}`);
       const before = tab ? await ask<unknown>("hello").then((r) => r.doc, () => "") : "";
       const from = Date.now();
       if (!tab) {

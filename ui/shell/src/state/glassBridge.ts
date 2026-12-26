@@ -241,7 +241,7 @@ export function parseCssRgb(css: string): Rgb | null {
 export function wallpaperPath(p: string | null): string | null {
   if (typeof p !== "string" || !p.startsWith("/") || new TextEncoder().encode(p).length > MAX_PATH) return null;
   // eslint-disable-next-line no-control-regex
-  return /[\u0000-\u001f\u007f-\u009f]/.test(p) ? null : p;
+  return /\p{Cc}/u.test(p) ? null : p;
 }
 
 const clampTo = (n: number, max: number) => (Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0);

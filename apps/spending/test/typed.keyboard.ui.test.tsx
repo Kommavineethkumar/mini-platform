@@ -12,7 +12,7 @@ import { LimitsDialog } from "../src/BookDialogs";
 import { EntryForm } from "../src/EntryForm";
 import { ImportDialog } from "../src/ImportDialog";
 import { SoFarDialog } from "../src/SoFarDialog";
-import type { Desk } from "../src/shared";
+import { type Desk, spending } from "../src/shared";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); });
@@ -105,4 +105,17 @@ it("asks before a file that was read goes, and not before one is chosen", async 
   await pressEscape();
   expect(asks()).toBe(true);
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("sends only what was changed, so what was changed elsewhere meanwhile stays", async () => {
+  const sent = vi.spyOn(spending, "call").mockResolvedValue({ entry, undo: null } as never), form: Form = (onClose) => <EntryForm desk={desk} entry={entry} onClose={onClose} />;
+  const save = () => press(all("button").find((b) => b.textContent === "Save") as HTMLElement);
+  await show(form);
+  await change(controls().find((e) => nameOf(e).startsWith("Note")) as HTMLInputElement);
+  await save();
+  expect(sent).toHaveBeenLastCalledWith("spending.update.v1", { id: "e", note: "7" });
+  await show(form);
+  await change(controls().find((e) => nameOf(e).startsWith("Amount")) as HTMLInputElement);
+  await save();
+  expect(sent).toHaveBeenLastCalledWith("spending.update.v1", { id: "e", amount: 807 });
 });

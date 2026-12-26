@@ -32,6 +32,12 @@ it("does not post an empty check-in: it asks for a line and brings the keyboard 
   expect(root.textContent).not.toContain(ASK);
 });
 
+it("counts the words of a list, not its dashes", async () => {
+  await mount(App);
+  await type("Completed", "- Order flour\n- Print 200 menus");
+  expect(root.querySelector(".composer-foot")?.textContent).toContain("5 words");
+});
+
 it("takes a check-in that only says how it is going, once somebody chose that", async () => {
   await mount(App);
   await click("Post check-in");
@@ -71,6 +77,18 @@ it("adds a milestone with Enter", async () => {
   await press(field("Name"), "Enter");
   expect(root.querySelector("h2")?.textContent).toBe("Readiness");
   expect((state.store.get(key(LOCAL, "milestones")) as { title: string }[]).map(m => m.title)).toEqual(["Spring release"]);
+});
+
+it("says how many check-ins a search finds, in a line that was there before", async () => {
+  saveLocal(["One", "Two", "Three", "Four"].map((text, n) => post(`p${n}`, 1000 - n, text)));
+  await mount(App);
+  const lines = [...root.querySelectorAll('[role="status"]')], search = field("Search check-ins");
+  await fill(search, "two");
+  expect(lines.map(l => l.textContent)).toContain("1 check-in found");
+  await fill(search, "nowhere");
+  expect(lines.map(l => l.textContent)).toContain("No check-ins match");
+  await fill(search, "");
+  expect(lines.some(l => /found|match/.test(l.textContent ?? ""))).toBe(false);
 });
 
 it("clears the search with Escape or its button, and stays in the search box", async () => {

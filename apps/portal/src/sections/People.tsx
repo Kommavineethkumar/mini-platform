@@ -160,7 +160,7 @@ export function People() {
   const networkView = (data: NetworkData) => (
     <>
       <NetworkToolbar data={data} filter={filter} onFilter={setFilter} query={netQ} onQuery={setNetQ} />
-      <div style={{ display: "flex", minWidth: 0, height: "max(480px, calc(100dvh - 190px))", border: "1px solid var(--hair)", borderRadius: "var(--r-xl)", overflow: "hidden" }}>
+      <div style={{ display: "flex", minWidth: 0, height: "max(480px, calc(100dvh - 230px))", border: "1px solid var(--hair)", borderRadius: "var(--r-xl)", overflow: "hidden" }}>
         <div style={{ flex: 1, minWidth: 0, display: "flex" }}>
           <NetworkCanvas data={data} selected={selected} onSelect={setSelected} onReassign={reassign} onOpenTask={openTask} filter={filter} query={netQ} />
         </div>
@@ -203,7 +203,7 @@ export function People() {
           {() => (
             <>
               {!q && people.length > 1 && !people.some((p) => p.managerUserId) && (
-                <Note>Nobody reports to anyone yet. {s.isAdmin ? "Open a person to set their manager." : "An admin sets who reports to whom."}</Note>
+                <div style={{ marginBottom: "var(--sp-25)" }}><Note>Nobody reports to anyone yet. {s.isAdmin ? "Open a person to set their manager." : "An admin sets who reports to whom."}</Note></div>
               )}
               <OrgChart roots={chart} q={q} meId={s.me.user.id} onOpen={(p) => setOpenId(p.userId)} />
             </>

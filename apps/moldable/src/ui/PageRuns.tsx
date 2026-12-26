@@ -87,7 +87,7 @@ export function ShareRun({ run, snippets, me, team, offline, again, onShare, onC
     <Dialog title="Share how it ran" width={440} onClose={() => { if (!busy) onClose(); }}
       footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy || !!secret} onClick={() => void share()}>Share how it ran</Button></>}>
       <div class="sf-share">
-        <p class="sf-p">Everyone in {team} sees this at the top of the page.{again && " It takes the place of what you shared before."}</p>
+        <p class="sf-p" data-tells>Everyone in {team} sees this at the top of the page.{again && " It takes the place of what you shared before."}</p>
         <section class="sf-ran-goes" aria-label="What everyone sees">
           <p class="sf-p">{runSaid({ ...goes, by: me, mine: false }, snippets)}</p>
           <RunBody run={goes} snippets={snippets} said={goes.stopped === 1} />

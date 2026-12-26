@@ -197,14 +197,14 @@ const BOOKMARK_ORDER_OPTIONS: { value: BookmarkOrder; label: string }[] = [
   { value: "title", label: "Title A to Z" },
 ];
 
-/** The Browser's own compass (apps/browser/icon.svg) in one ink, drawn faint. A private tab shows the private glyph instead. */
+/** The Browser's own compass, its needle on a blue disc. A private tab shows the private glyph instead. */
 function StartMark({ privateTab }: { privateTab: boolean }) {
   return (
     <div class="start-mark" aria-hidden="true">
       {privateTab ? <Icon name="eyeoff" size={40} /> : (
-        <svg viewBox="14 14 36 36" width="40" height="40" fill="none" aria-hidden="true">
-          <circle cx="32" cy="32" r="17" stroke="currentColor" stroke-width="1.5" opacity=".55" />
-          <path d="M32 15V17.8M32 46.2V49M15 32H17.8M46.2 32H49" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        <svg viewBox="12 12 40 40" width="56" height="56" fill="none" aria-hidden="true">
+          <circle class="start-disc" cx="32" cy="32" r="19" />
+          <path d="M32 16.5V18.5M32 45.5V47.5M16.5 32H18.5M45.5 32H47.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" opacity=".5" />
           <path d="M42.5 21.5L35.2 35.2L28.8 28.8Z" fill="currentColor" />
           <path d="M21.5 42.5L28.8 28.8L35.2 35.2Z" fill="currentColor" opacity=".55" />
         </svg>

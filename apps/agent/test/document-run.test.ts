@@ -49,6 +49,29 @@ describe("a report in a chat", () => {
     expect(JSON.stringify(p.requests.at(-1)?.messages)).not.toContain("t1~1");
   });
 
+  it("asks each app once for what its things are called, and the source leads to the very one", async () => {
+    const w = new World(), asked: unknown[] = [];
+    const p = start(w, [write(), [text("Done."), done()]], [...ACTIONS, app("bills.linked.items.v1", "Bills")]);
+    p.invokeImpl = (a, i) => { if (a !== "bills.linked.items.v1") return w.invoke(a, i); asked.push(i); return { status: "ok", invocation: "i", output: { items: [{ key: "mine:Rent", title: "Rent", kind: "Bill" }] } }; };
+    const { run } = await runTurn(p, { text: "Write up my month", options: opts({ origin: "ui", rememberTasks: false }) });
+    expect(asked).toEqual([{ keys: ["mine:Rent", "Rent"] }]);
+    expect(run.steps.filter((s) => s.kind === "tool").map((s) => s.action)).toEqual(["spending.month.v1", "bills.list.v1", "bills.linked.items.v1", "notes.create.v1"]);
+    expect(w.notes.get("n_1")!.text).toContain("[^bills]: [Rent](mini://open?app=dev.mini.bills&item=mine%3ARent) in Bills, 1 listed.");
+  });
+
+  it("has its title once, also when the text starts with it", async () => {
+    const w = new World();
+    await runTurn(start(w, [write({ ...ASK, text: `# My month\n\n${ASK.text}` }), [text("Done."), done()]]), { text: "Write up my month", options: opts({ rememberTasks: false }) });
+    expect(w.notes.get("n_1")?.text.match(/# My month/g)).toHaveLength(1);
+  });
+
+  it("says so when no try at it was written, whatever the answer says, and not once one was", async () => {
+    const bad = { ...ASK, facts: [{ ...ASK.facts[0], value: "nowhere" }, ASK.facts[1]] };
+    const run = async (...tries: unknown[]) => (await runTurn(start(new World(), [...tries.map((t) => write(t)), [text("Your report is in Notes."), done()]]), { text: "Write up my month", options: opts({ rememberTasks: false }) })).run;
+    expect((await run(bad)).unresolved).toEqual([expect.stringMatching(/ \(failed: a fact in it could not be used\)$/)]);
+    expect((await run(bad, ASK)).unresolved).toBeUndefined();
+  });
+
   it("asks once, with the finished words, and writes nothing on a no", async () => {
     const w = new World(), p = start(w, [write(), [text("Not done."), done()]]);
     let shown = "";
@@ -112,6 +135,13 @@ describe("the same outside a chat", () => {
     w.total = 1;
     expect(await serveRefresh(host(w, p), { id: "n_1" })).toMatchObject({ changed: [{ name: "spent", from: "€612.40", to: "€1" }], kept: [], notRead: [] });
     await expect(serveRefresh(host(w, p), { id: "n_2" })).rejects.toThrow(/no record/);
+  });
+  it("asks what a source is called as the Agent when the person writes one, since no app tells another that", async () => {
+    const w = new World(), p = start(w, []), actions = async () => [...ACTIONS, app("bills.linked.items.v1", "Bills")];
+    const linked = async () => ({ items: [{ key: "mine:Rent", title: "Rent", kind: "Bill" }] });
+    const h = host(w, p, { actor: { kind: "user" }, actions, readAsAgent: linked });
+    await serveWrite(h, ASK);
+    expect(w.notes.get("n_1")!.text).toContain("[Rent](mini://open?app=dev.mini.bills&item=mine%3ARent) in Bills");
   });
   it("Notes gets the text with new facts for the open note, reads by the agent's rules and saves nothing itself", async () => {
     const w = new World(), p = start(w, []), notes = { actor: { kind: "app", appId: "dev.mini.notes" } };

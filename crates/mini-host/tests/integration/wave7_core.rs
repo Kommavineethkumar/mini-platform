@@ -401,7 +401,7 @@ async fn org_policy_is_cached_enforced_in_the_org_and_team_skills_are_listed() {
     let (_, r) = t.cap(&agent, "actions.invoke", "invoke", json!({"action": "shop.visit.v1", "input": {"url": "https://ok.example"}, "task": "run_1"})).await;
     assert!(pending(&r) || r["status"] == "denied", "full mode is not allowed by the org: {r}");
     assert_eq!(r["status"], "denied", "highRisk blocked rule wins: {r}");
-    assert!(r["error"]["message"].as_str().unwrap_or_default().contains("organization"), "{r}");
+    assert!(r["error"]["message"].as_str().unwrap_or_default().contains("organisation"), "{r}");
     // the person is not limited by agent policy
     let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "shop.visit.v1", "input": {"url": "https://ok.example"}}))).await;
     assert_eq!(st, 200, "{r}");

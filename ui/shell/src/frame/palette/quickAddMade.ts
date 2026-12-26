@@ -58,7 +58,7 @@ const AS_VISITOR = "Mini read the page without signing in, so it may see less th
 function answerSaid(q: QuickMade, output: unknown, allowed: boolean): Notice {
   const out = (output && typeof output === "object" ? output : {}) as { needs?: unknown; answer?: { says?: unknown; parts?: unknown; partly?: unknown; late?: unknown } | null; visitor?: unknown };
   const url = q.url ?? "";
-  if (out.needs === "model") return allowed || !url ? { text: "Mini needs an AI service to find this. Add one in Settings > Models, then try again.", more: { icon: "info", private: true } }
+  if (out.needs === "model") return allowed || !url ? { text: "Mini needs an AI service to find this. Add one in Settings › Agent › Models, then try again.", more: { icon: "info", private: true } }
     : { text: `Mini can’t find “${cut(q.made, 60)}” by itself. Your AI service can read the page’s text and look for it.`, more: { icon: "info", private: true, ttl: ANSWER_MS, action: "Use my AI service", onAction: () => {
       sayStarts(q);
       return api.invoke({ action: GET_ACTION, input: { url, ask: q.made, allowModel: true } }).then(

@@ -24,6 +24,8 @@ import type { NeededMeal } from "./worker";
 
 /** Faces beside "Asha and Ben cook"; the words name everyone. */
 const FACES = 3;
+/** What the team said about a dinner, on one line: who is in, who brings what, and thanks. */
+const said = (m: Planned): string => [m.eats?.text, m.brings?.text, m.thanks?.text].filter(Boolean).join(" · ");
 
 export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, showList, notFor }: { plan: WeekPlan; /** Whose week it is, when it is a team's. */ place?: string; more: MoreItem[]; /** Under the heading while nothing is planned. */ hint?: ComponentChildren; dishes: DishRow[]; away: number; onWeek: (away: number) => void; desk: Desk; showList: ToastExtra; notFor?: NotFor }) {
   const { week, mayWrite, takeOn, readyAt, eat, guests, bring, left, thanks } = plan;
@@ -94,7 +96,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
       <header class="head">
         <div class="week-nav">
           <IconButton icon="left" label="Seven days earlier" onClick={() => onWeek(away - 1)} />
-          <div class="head-text" aria-live="polite"><h1>{shown || rangeWords(week.from, week.to, desk.today)}</h1>{shown && <p class="muted">{rangeWords(week.from, week.to, desk.today)}</p>}</div>
+          <div class="head-text" aria-live="polite"><h1 class="mini-home-figure">{shown || rangeWords(week.from, week.to, desk.today)}</h1>{shown && <p class="muted">{rangeWords(week.from, week.to, desk.today)}</p>}</div>
           <IconButton icon="right" label="Seven days later" onClick={() => onWeek(away + 1)} />
           {away !== 0 && <Button size="sm" kind="ghost" onClick={() => onWeek(0)}>Today</Button>}
         </div>
@@ -108,7 +110,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
       {thanks && away === 0 && <ThanksLine thanks={thanks} mayWrite={mayWrite} desk={desk} />}
       {left && away === 0 && <LeftLine left={left} mayWrite={mayWrite} desk={desk} onChange={setLeaving} />}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed */}
-      <div class="week" ref={box} onKeyDown={onKeyDown}>
+      <div class="week mini-home-list" ref={box} onKeyDown={onKeyDown}>
         {week.days.map((d) => (
           <section key={d.date} class="day" data-today={d.date === desk.today || undefined} data-past={d.date < desk.today || undefined} aria-label={`${d.weekday} ${dayAndMonth(d.date, desk.today)}`}>
             <h2><span>{d.date === desk.today ? "Today" : d.weekday}</span> <span class="muted">{d.date === desk.today ? `${d.weekday} ${dayAndMonth(d.date, desk.today)}` : dayAndMonth(d.date, desk.today)}</span></h2>
@@ -123,9 +125,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
                         {m.servings !== null && <span class="muted num">{`for ${m.servings}`}</span>}
                         {m.shoppedFor !== null && <span class="meal-shopped muted" title="Its ingredients were put on the shopping list"><Icon name="check" size={13} />{m.shoppedFor === m.servings ? "Added to shopping" : `Added to shopping for ${m.shoppedFor}`}</span>}
                         {m.cooks?.text && <span class="meal-cooks" data-mine={m.cooks.mine || undefined}><span class="faces">{m.cooks.people.slice(0, FACES).map((c) => <Avatar key={c.id} name={c.name} size={18} />)}</span><Words>{m.cooks.text}</Words></span>}
-                        {m.eats?.text && <Words class="meal-eats">{m.eats.text}</Words>}
-                        {m.brings?.text && <Words class="meal-eats">{m.brings.text}</Words>}
-                        {m.thanks?.text && <Words class="meal-eats">{m.thanks.text}</Words>}
+                        {said(m) && <Words class="meal-eats">{said(m)}</Words>}
                         {m.eats?.tooFew && <span class="meal-not"><Icon name="info" size={13} /><Words>{m.eats.tooFew}</Words></span>}
                         {m.notFor && <span class="meal-not"><Icon name="info" size={13} /><Words>{m.notFor}</Words></span>}
                       </button>
@@ -142,7 +142,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
           </section>
         ))}
       </div>
-      {adding && <PlanDialog day={adding} weeks={{ [place === undefined ? "yours" : "shared"]: { plan: plan.plan, place, notFor } }} side={place === undefined ? "yours" : "shared"} dishes={dishes} desk={desk} onClose={() => setAdding(null)} />}
+      {adding && <PlanDialog day={adding} next={(day) => week.days.find((d) => d.date > day && !d.meals.length)?.date} weeks={{ [place === undefined ? "yours" : "shared"]: { plan: plan.plan, place, notFor } }} side={place === undefined ? "yours" : "shared"} dishes={dishes} desk={desk} onClose={() => setAdding(null)} />}
       {bringing && bring && <BringDialog meal={bringing} place={place ?? ""} onClose={() => setBringing(null)} onSave={async (what) => { const m = bringing, r = await bring(m, what); setBringing(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}
       {inviting && guests && <CountDialog title={`Bring guests to ${inviting.name}`} sub={`People from outside ${place}. Everyone here sees how many come, not who.`} label="Guests" hint={inviting.eats?.mine || inviting.cooks?.mine ? undefined : "You are in too, then."} was={inviting.eats?.guests ?? 0} max={GUESTS_MAX} none="No guests" onClose={() => setInviting(null)} onSave={async (n) => { const m = inviting, r = await guests(m, n); setInviting(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}
       {timing && readyAt && <ReadyDialog meal={timing} place={place ?? ""} onClose={() => setTiming(null)} onSave={async (at) => { const m = timing, r = await readyAt(m, at); setTiming(null); desk.tell(r.message, r.undo); setMoved({ id: m.id }); }} />}

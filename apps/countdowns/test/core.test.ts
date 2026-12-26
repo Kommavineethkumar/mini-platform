@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { findByName, fromStore, newCountdown, NAME_MAX, rowOf, rowsOf, summary, tooOld, withFields, type Countdown, type Fields } from "../src/core";
+import { farText, findByName, fromStore, newCountdown, NAME_MAX, rowOf, rowsOf, summary, tooOld, withFields, type Countdown, type Fields } from "../src/core";
 import { addDays, addMonths, dateText, daysBetween, isDay, nextYearly, spanText, timeText, workingDays } from "../src/days";
+import { pastedLines } from "../src/pasted";
 import { readLine } from "../src/read";
 
 const TODAY = "2026-12-24", at = (h = 10, m = 0, d = 24) => new Date(2026, 11, d, h, m).getTime();
@@ -74,6 +75,23 @@ describe("a line in plain words", () => {
     expect(read("Sundance film 4 May 2027")?.name).toBe("Sundance film");
     expect(read("Room 12 painting 4 May 2027")?.name).toBe("Room 12 painting");
   });
+  it("counts to the first of several days, and to the last once they have begun", () => {
+    const at = (line: string) => { const r = readLine(line, "2026-12-25"); return [r?.name, r?.date, r?.other]; };
+    expect([at("Trip to Goa 9 to 13 January"), at("Goa Jan 9-13, 2028"), at("Conference Dec 28 to Jan 3"), at("School holiday 20 Dec to 4 Jan"), at("Leave 20 Dec 2026 to 4 Jan 2027")]).toEqual([
+      ["Trip to Goa", "2027-01-09", "2026-01-09"], ["Goa", "2028-01-09", undefined], ["Conference", "2026-12-28", "2025-12-28"], ["School holiday", "2027-01-04", "2026-12-20"], ["Leave", "2027-01-04", "2026-12-20"]]);
+    // Hours, not days.
+    expect(readLine("Party May 5 to 9 pm", "2026-12-25")).toMatchObject({ date: "2027-05-05", time: "21:00" });
+  });
+  it("leaves the weekday beside a date out of the name, but not one that is the name", () => {
+    const at = (line: string) => { const r = readLine(line, "2026-12-25"); return [r?.name, r?.date]; };
+    expect([at("Fri 8 Jan school starts"), at("School starts Friday, 8 January 2027"), at("Exam on Monday 11 January 2027"), at("Good Friday 26 March")]).toEqual([["school starts", "2027-01-08"], ["School starts", "2027-01-08"], ["Exam", "2027-01-11"], ["Good Friday", "2027-03-26"]]);
+  });
+  it("knows other ways to say a day", () => {
+    const at = (line: string) => { const r = readLine(line, "2026-12-25"); return [r?.name, r?.date]; };
+    expect([at("Exam 14/3"), at("Rent due on the 5th"), at("Rent the 31st"), at("Sale ends tonight"), at("14 days until exam"), at("Christmas"), at("New Year’s Eve")]).toEqual([
+      ["Exam", "2027-03-14"], ["Rent due", "2027-01-05"], ["Rent", "2026-12-31"], ["Sale ends", "2026-12-25"], ["exam", "2027-01-08"], ["Christmas", "2026-12-25"], ["New Year’s Eve", "2026-12-31"]]);
+    for (const line of ["24/7 support", "Exam 3/4", "Christmas party", "The 5th element"]) expect(at(line), line).toEqual([line, ""]);
+  });
   it("counts to the start of a stretch of hours, not to its end", () => {
     const time = (s: string) => { const r = read(`Exam 30 Dec ${s}`); return [r?.name, r?.time]; };
     expect(["9 - 11 am", "1:30 to 3pm", "11-1 pm", "9am - 5pm", "10:00-12:30", "10 pm to 1 am", "5 pm"].map(time)).toEqual([["Exam", "09:00"], ["Exam", "13:30"], ["Exam", "11:00"], ["Exam", "09:00"], ["Exam", "10:00"], ["Exam", "22:00"], ["Exam", "17:00"]]);
@@ -116,7 +134,7 @@ describe("what a countdown says", () => {
   });
   it("comes round every year and never passes", () => {
     expect(row({ date: "2020-12-24", yearly: true })).toMatchObject({ count: "Today", group: "coming" });
-    expect(row({ date: "2020-12-24", yearly: true }, at(0, 0, 25))).toMatchObject({ count: "364", day: "2027-12-24", when: "Friday 24 December 2027 · every year" });
+    expect(row({ date: "2020-12-24", yearly: true }, at(0, 0, 25))).toMatchObject({ count: "364", day: "2027-12-24", when: "Friday 24 December 2027 · every year · 7 years" });
   });
   it("lists coming ones by when, the others latest first", () => {
     const all = [["Old", "2020-01-01", false], ["Recent", "2026-12-20", false], ["Since", "2025-01-01", true], ["Far", "2028-01-01", false], ["Near", "2026-12-26", false]].map(([name, date, up], i) => ({ ...make({ name: String(name), date: String(date), up: !!up }), id: String(i) }));
@@ -157,4 +175,47 @@ describe("what is kept", () => {
     expect(() => findByName(all, "trip")).toThrow("There is no countdown called “trip”");
   });
   it("keeps deleted ones 30 days", () => expect([tooOld("2026-11-24", TODAY), tooOld("2026-11-23", TODAY)]).toEqual([false, true]));
+});
+
+describe("what comes round by what it is", () => {
+  const read = (s: string) => readLine(s, TODAY);
+  it("counts to a birthday or an anniversary every year, without being told", () => {
+    expect(read("Mum's birthday 3 Feb")).toEqual({ name: "Mum's birthday", date: "2027-02-03", yearly: true, usual: true });
+    expect(read("Wedding anniversary 6 June 2007")).toEqual({ name: "Wedding anniversary", date: "2007-06-06", yearly: true, usual: true });
+    expect(read("Birthday of Ann 9 May")).toMatchObject({ yearly: true, usual: true });
+    // One that was said is not one that was taken for granted.
+    expect(read("Mum's birthday 3 Feb every year")).not.toHaveProperty("usual");
+  });
+  it.each(["Dad's 60th birthday 9 May", "Birthday party 3 Feb", "Mum's birthday 3 Feb 2027", "Exam 14 March"])("counts to “%s” once", (line) => { expect(read(line)).not.toHaveProperty("yearly"); });
+  it("says how old somebody will be, or how many years it is, when the year was given", () => {
+    const mum = row({ name: "Mum's birthday", date: "1960-02-03", yearly: true });
+    expect(mum).toMatchObject({ day: "2027-02-03", when: "Wednesday 3 February 2027 · 67 years old" }); expect(mum.text).toMatch(/, 67 years old$/);
+    expect(row({ name: "Wedding anniversary", date: "2007-06-06", yearly: true }).when).toBe("Sunday 6 June 2027 · every year · 20 years");
+    expect(row({ name: "Leo's birthday", date: "2026-02-03", yearly: true }).when).toMatch(/ · 1 year old$/);
+  });
+  it("says no years for a day written without its year, however long it is kept", () => {
+    const kept = (date: string, now: number) => rowOf(newCountdown(`${at().toString(36)}abc123`, { name: "Birthday", date, yearly: true }, TODAY), now).when;
+    expect(kept("2027-02-03", new Date(2030, 0, 5).getTime())).toBe("Sunday 3 February · every year");
+    expect(kept("2024-02-29", new Date(2029, 0, 5).getTime())).toBe("Wednesday 28 February · every year");
+    expect(kept("1996-02-29", at())).toMatch(/ · 31 years old$/);
+  });
+  it("tells a day more than a month away in months too", () => {
+    const far = (date: string, x: Partial<Countdown> = {}) => farText(row({ date, ...x }), "2026-12-24");
+    expect([far("2027-03-14"), far("2027-01-24"), far("2027-01-23"), far("2026-12-01")]).toEqual(["2 months, 18 days", "1 month", "", ""]);
+    expect(far("2020-01-01", { up: true })).toBe("");
+  });
+});
+describe("a list that was pasted", () => {
+  const lines = (text: string) => pastedLines(text, "2026-12-24");
+  it("is a countdown to a line, with the marks before the lines taken off", () => {
+    expect(lines("- Mum's birthday 3 Feb\r\n\r\n2. Exam 14 March\n• Moved here 3 Aug 2024")).toEqual([
+      { text: "Mum's birthday", fields: { name: "Mum's birthday", date: "2027-02-03", yearly: true, up: false } },
+      { text: "Exam", fields: { name: "Exam", date: "2027-03-14", up: false } },
+      { text: "Moved here", fields: { name: "Moved here", date: "2024-08-03", up: true } },
+    ]);
+  });
+  it("keeps a line without a day, to say that it is left out", () => { expect(lines("Birthdays\nMum 3 Feb\nDad 9 May")?.map((l) => !!l.fields)).toEqual([false, true, true]); });
+  it("is no list when fewer than two lines have a day, or there are too many", () => {
+    expect(lines("Exam 14 March")).toBeNull(); expect(lines("The exam\nis on 14 March")).toBeNull(); expect(lines("Mum 3 Feb\n".repeat(101))).toBeNull();
+  });
 });

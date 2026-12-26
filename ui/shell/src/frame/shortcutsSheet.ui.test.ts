@@ -46,7 +46,7 @@ describe("the shortcuts sheet", () => {
     const heads = [...document.querySelectorAll(".sc-grid > h4")].map((e) => e.textContent);
     expect(heads.slice(0, 4)).toEqual(["The bar and Mini", "Palette", "Layout", "Panes"]);
     expect(heads).toEqual(expect.arrayContaining(["Arrange", "Workspaces"]));
-    expect(keyOf("Command palette")).toBe(formatChord("Mod+K", shortcutOs));
+    expect(keyOf("Command bar")).toBe(formatChord("Mod+K", shortcutOs));
     // A palette command whose own key is not available now (a lab's) is not listed.
     expect(grid()).not.toContain("Show running work beside the pointer");
   });
@@ -55,9 +55,9 @@ describe("the shortcuts sheet", () => {
     await act(() => { render(h(ShortcutsSheet, {}), root); });
     await find(formatChord("Mod+Shift+L", shortcutOs));
     expect(grid()).toContain("Appearance & layout");
-    expect(grid()).not.toContain("Command palette");
+    expect(grid()).not.toContain("Command bar");
     await find("palette");
-    expect(grid()).toContain("Command palette");
+    expect(grid()).toContain("Command bar");
     await find("zzz");
     expect(document.querySelector('[role="status"]')?.textContent).toContain("No binding matches");
   });

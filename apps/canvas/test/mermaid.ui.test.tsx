@@ -212,6 +212,9 @@ describe("the import dialog", () => {
     expect(said).toContain("3 shapes");
     expect(said).toContain("2 connectors");
     expect(need(document.querySelector('ul[aria-label="Warnings"]'), "the warnings").textContent).toContain("Line 4");
+    expect(need(document.querySelector<HTMLElement>('ul[aria-label="Warnings"]'), "the warnings").tabIndex).toBe(0); // a long list scrolls
+    // Said where the count is read out, and only there: the list itself is further down.
+    expect(need(document.querySelector('.canvas-mermaid-count[role="status"]'), "the count").textContent).toMatch(/ 1 line was not read\.$/);
     expect(insert().disabled).toBe(false);
 
     await click(insert());

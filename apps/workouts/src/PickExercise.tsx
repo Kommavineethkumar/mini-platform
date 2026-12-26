@@ -9,8 +9,8 @@ import { type Kind, KIND_WORDS, KINDS } from "./sets";
 const ROWS = 60;
 const KIND_EXAMPLE: Record<Kind, string> = { weight: "Bench press, a machine", reps: "Pull-ups, sit-ups", time: "Plank, yoga", distance: "Run, swim, cycle" };
 
-export function PickExercise({ desk, onPick, onClose, stay, has }: {
-  desk: Desk; onPick: (e: Exercise) => void; onClose: () => void;
+export function PickExercise({ desk, title, onPick, onClose, stay, has }: {
+  desk: Desk; title?: string; onPick: (e: Exercise) => void; onClose: () => void;
   /** Several are chosen one after another, as for a plan; `has`: those chosen already. */
   stay?: boolean; has?: ReadonlySet<string>;
 }) {
@@ -33,7 +33,7 @@ export function PickExercise({ desk, onPick, onClose, stay, has }: {
   const choose = (i: number): void => { const row = rows[i]; if (row) void pick(row.e); else if (canAdd) setNaming({ name, kind: "weight" }); };
   const keys = (e: KeyboardEvent): void => {
     if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (count) setAt((active + (e.key === "ArrowDown" ? 1 : count - 1)) % count); }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setSaid(""); if (count) setAt((active + (e.key === "ArrowDown" ? 1 : count - 1)) % count); }
     if (e.key === "Enter") { e.preventDefault(); choose(active); }
   };
 
@@ -49,10 +49,11 @@ export function PickExercise({ desk, onPick, onClose, stay, has }: {
   }
   let group = "";
   return (
-    <Dialog title={stay ? "Add exercises" : "Add exercise"} width={420} onClose={onClose} footer={stay ? <Button kind="primary" onClick={onClose}>Done</Button> : undefined}>
+    <Dialog title={title ?? (stay ? "Add exercises" : "Add exercise")} width={420} onClose={onClose} footer={stay ? <Button kind="primary" onClick={onClose}>Done</Button> : undefined}>
       <div class="pick">
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the field inside; the list follows it */}
-        <div onKeyDown={keys}><Field icon="search" ariaLabel="Find or name an exercise" placeholder="Bench press, run, plank…" value={text} onInput={(v) => { setText(v); setAt(0); setError(""); }} autoFocus describedBy="pick-now" /></div>
+        <div onKeyDown={keys}><Field icon="search" ariaLabel="Find or name an exercise" placeholder="Bench press, run, plank…" value={text} onInput={(v) => { setText(v); setAt(0); setError(""); setSaid(""); }} autoFocus describedBy="pick-now" /></div>
+        {/* What was just added is said until the next key; from then on, the row that Enter takes. */}
         <span id="pick-now" class="sr-only" aria-live="polite">{said || (rows[active]?.e.name ?? (canAdd ? `Add ${name}` : ""))}</span>
         <div ref={list} role="listbox" aria-label="Exercises" class="pick-list">
           {rows.map((r, i) => {

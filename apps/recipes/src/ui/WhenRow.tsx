@@ -48,7 +48,7 @@ export function WhenRow({ w, recipe }: { w: EditorWhen; recipe: Recipe }) {
   const shown = useRef(w.by);
   useEffect(() => { if (shown.current !== w.by) box.current?.scrollIntoView?.({ block: "nearest" }); shown.current = w.by; }, [w.by]);
   if (w.rows.length) return <div class="rc-sub">When: {w.rows.map((r) => `${runsWords(r)}${r.enabled ? "" : " (paused)"}`).join("; ")}. Change it under Routines.</div>;
-  if (w.byHandOnly) return <div class="rc-sub">When: by hand. Checking a page by itself is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>;
+  if (w.byHandOnly) return <div class="rc-sub">When: by hand. Checking a page by itself is still being tried out: turn on “Check a web page by itself” in Settings › Advanced › Labs.</div>;
   const now = w.on ? w.routine(recipe) : null;
   const says = !w.on ? "by hand" : typeof now === "string" || !now ? (w.by === "event" ? "something happens" : "at a time") : runsWords(now).replace(/^when /, "");
   return (

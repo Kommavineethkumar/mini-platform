@@ -66,7 +66,7 @@ describe("linking a price page", () => {
     await type("Price page", "music.example/pricing"); await confirm();
     expect(text()).toContain("Solo, $9.99 every month. Looked at today.");
     await press("Open music.example");
-    expect(shell.sent).toEqual([{ intent: "open.url", data: { url: PAGE } }]);
+    expect(shell.sent).toEqual([{ intent: "open.url", data: { url: PAGE, again: true } }]);
   });
   it("is not offered without a Browser, or for a bill that changes each time", async () => {
     await add({ changesEachTime: true }); await mount();

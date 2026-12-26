@@ -14,7 +14,7 @@ export function CanDoDialog() {
   const go = (then: () => void) => () => { closeCanDo(); then(); };
   return (
     <Dialog class="can-do" title={`What your team can do in ${placeName(scope)}`} width={480} onClose={closeCanDo}
-      footer={<><Button kind="ghost" onClick={go(openTeamLabs)}>Try new things for teams…</Button><Button onClick={closeCanDo}>Close</Button></>}>
+      footer={<><Button class="flush" kind="ghost" onClick={go(openTeamLabs)}>Try new things for teams…</Button><Button onClick={closeCanDo}>Close</Button></>}>
       {groups.map((g) => (
         <section key={g.title} aria-label={g.title}>
           <h3 class="can-do-head">{g.title}</h3>

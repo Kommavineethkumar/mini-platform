@@ -421,7 +421,7 @@ fn agent_app() -> Value {
 async fn agent_domains_limit_where_an_agent_may_act_in_the_org_only() {
     let t = T::start().await;
     let state = Arc::new(PortalState::default());
-    *state.policy.lock().unwrap() = json!({"agent": pol(json!({"domains": ["shop.example", "*.docs.example"]}))});
+    *state.policy.lock().unwrap() = json!({"agent": pol(json!({"domains": ["shop.example", "*.docs.example", "https://bank.example/", "odd.example:8443"]}))});
     let (portal_url, stop) = fake_portal(state).await;
     let agent = t.install(agent_app(), &["actions.invoke"]).await;
     t.install(shop(), &[]).await;
@@ -441,6 +441,13 @@ async fn agent_domains_limit_where_an_agent_may_act_in_the_org_only() {
     let agent = org_view["token"].as_str().unwrap();
     let (_, p) = t.sh("GET", "/api/v1/policy?context=current", None).await;
     assert_eq!(p["enforcement"]["agent.domains"], "host");
+    assert_eq!(p["unread"], json!({"agent.domains": ["odd.example:8443"]}), "whoever looks at the policy learns what does nothing");
+    assert_eq!(visit(agent, "https://bank.example/").await["status"], "ok", "an entry written as a whole address");
+    let r = visit(agent, "http://bank.example/").await;
+    assert_eq!(r["status"], "denied", "and only over https: {r}");
+    assert!(r["error"]["message"].as_str().unwrap().contains("only as https://bank.example"), "{r}");
+    assert_eq!(visit(agent, "https://odd.example:8443/").await["status"], "denied", "an entry that is not understood allows nothing");
+    assert_eq!(visit(agent, "https://evil.example\\@shop.example/").await["status"], "denied", "the address goes where a browser would go");
     assert_eq!(visit(agent, "https://shop.example/cart").await["status"], "ok", "a listed site");
     assert_eq!(visit(agent, "https://a.docs.example/x").await["status"], "ok", "a subdomain of a wildcard entry");
     let r = visit(agent, "https://evil.example/x").await;
@@ -524,7 +531,7 @@ async fn agent_stain_blocks_or_routes_text_from_a_web_page_in_the_org() {
     assert_eq!(r["status"], "denied", "{r}");
     assert_eq!(r["error"]["code"], "denied_by_rule", "{r}");
     assert_eq!(r["error"]["detail"], json!({"policy": "agent.stain"}), "{r}");
-    assert_eq!(r["error"]["message"], "Your organization's policy doesn't let the agent send text from a web page.");
+    assert_eq!(r["error"]["message"], "Your organisation's policy doesn't let the agent send text from a web page.");
     assert_eq!(note("blocked", false).await["status"], "ok", "only the stained call is refused");
     // The person's own call is never limited by the agent rules.
     let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "shop.note.v1", "input": {"text": "mine"}, "stain": stain}))).await;
@@ -975,7 +982,7 @@ async fn a_published_claude_account_list_reaches_the_host_and_applies_across_org
     let refused = claude_turn(&t, &other_id).await;
     assert_eq!(refused["type"], "error", "{refused}");
     let sentence = refused["message"].as_str().unwrap();
-    assert!(sentence.starts_with("Your organization only allows Claude accounts it has approved"), "{sentence}");
+    assert!(sentence.starts_with("Your organisation only allows Claude accounts it has approved"), "{sentence}");
     assert!(!sentence.contains("evil.io") && !sentence.contains("bo@"), "the sentence names no account: {sentence}");
     assert!(!other.join("prompted").exists(), "nothing was sent to the refused account");
 

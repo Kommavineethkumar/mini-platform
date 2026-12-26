@@ -95,7 +95,6 @@
 .bb-addr { position: fixed; z-index: 61; } /* style-ok: one above .bb-start-cover, over native pages */
 .bb-addr.centered {
   --bb-top: max(44px, calc(.30 * var(--vvh)));
-  /* `translate`, not `transform`: the box cut out of the live page for this panel reads a transform as an entrance and made room for the panel to its right too. */
   left: 50%; translate: -50%; top: var(--bb-top);
   width: min(640px, calc(100vw - 32px)); overflow: hidden;
   background: var(--raised); border-radius: var(--c-dlg-r, var(--r-2xl));
@@ -140,6 +139,7 @@
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */
 .bb-it { position: relative; display: inline-flex; }
+.bb-ii { display: inline-flex; }
 /* Through a load the change chip keeps its room but is not shown, read out or pressable, so the pill beside it never resizes. */
 .bb-changes.held { visibility: hidden; }
 .bb-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }

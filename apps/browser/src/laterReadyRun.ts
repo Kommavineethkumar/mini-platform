@@ -7,7 +7,7 @@
 import { aboutChoices, aboutOf, aboutPicked, aboutQuestion, ABOUT_SYSTEM } from "./core/laterAbout";
 import { laterCopyKey, readLaterCopy, type LaterCopy } from "./core/laterCopy";
 import { choosePages, clockSays, isQuiet, mayOffer, mayTryAgain, packRows, packWords, passTime, putPack, readReady, readyAt, READY_AGAIN_MS, swapPick, tidyReady, toldPack, type Cannot, type LaterReady, type ReadyPick } from "./core/laterReady";
-import { copiesToDrop, laterTitle, readLaterList, setLaterCopy, setLaterMinutes, type LaterItem, type LaterList } from "./core/readLater";
+import { copiesToDrop, laterOver, laterTitle, readLaterList, setLaterCopy, setLaterMinutes, type LaterItem, type LaterList } from "./core/readLater";
 import { KV } from "./core/types";
 import { copyOfHtml } from "./laterWords";
 import { lasting, readingProblem } from "./watch/core/health";
@@ -34,17 +34,17 @@ const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: 
 
 // ---------------------------------------------------------------- what is kept
 
-async function changeKey<T>(ctx: Ctx, key: string, read: (raw: unknown) => T | null | undefined, fn: (now: T) => T): Promise<T | null> {
+async function changeKey<T>(ctx: Ctx, key: string, read: (raw: unknown) => T | null | undefined, fn: (now: T) => T, over: (raw: unknown, next: T) => T = (_raw, next) => next): Promise<T | null> {
   for (let i = 0; i < TRIES; i++) {
     const raw = await get<unknown>(ctx, key), now = read(raw);
     if (!now) return null;
     const next = fn(now);
-    if (next === now || (await ctx.cap("storage.kv", "compareExchangeMany", { checks: { [key]: wrap(raw) }, entries: { [key]: next } }))?.swapped) return next;
+    if (next === now || (await ctx.cap("storage.kv", "compareExchangeMany", { checks: { [key]: wrap(raw) }, entries: { [key]: over(raw, next) } }))?.swapped) return next;
   }
   throw Object.assign(new Error("That kept changing. Try again."), { code: "conflict" });
 }
 const changeReady = (ctx: Ctx, fn: (s: LaterReady) => LaterReady) => changeKey(ctx, KV.laterReady, readReady, fn);
-const changeList = (ctx: Ctx, fn: (s: LaterList) => LaterList) => changeKey(ctx, KV.readLater, readLaterList, fn);
+const changeList = (ctx: Ctx, fn: (s: LaterList) => LaterList) => changeKey(ctx, KV.readLater, readLaterList, fn, laterOver);
 const readList = async (ctx: Ctx): Promise<LaterList> => readLaterList(await get<unknown>(ctx, KV.readLater)) ?? { v: 1, items: [] };
 
 /** Keep a page's words beside its row, as the Browser's view does (../readLater.ts `keepWords`). False when there is no room, or no row any more. */

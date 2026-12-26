@@ -27,7 +27,7 @@ const ASK_KEY = "mini.editor.ask.v1";
 const host: ModelHost = {
   app: "Editor", catalog: () => mini.model.catalog(), complete: (req, opts) => mini.model.complete(req, opts),
   load: () => mini.kv.get<unknown>(ASK_KEY), save: async (v) => { const was = await mini.kv.get<unknown>(ASK_KEY).catch(() => null); await mini.kv.set(ASK_KEY, { ...(was && typeof was === "object" ? was : {}), ...(v as object) }); },
-  openModels: () => { try { mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } } as never); } catch { mini.ui.toast("Open Settings, then Models"); } },
+  openModels: () => { try { mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } } as never); } catch { mini.ui.toast("Open Settings › Agent › Models"); } },
 };
 
 interface OpenTab { path: string; name: string; lang: Lang; kind: string; draft?: boolean; mtime: number }

@@ -242,3 +242,50 @@ describe("a refresh keeps what the person wrote", () => {
     expect(text).toContain("- x[spent]: {food}} # Big | y\n");
   });
 });
+
+describe("a source leads to the very thing where its app can open that", () => {
+  const LINKED = [action("bills.linked.items.v1", "Bills"), action("trips.linked.items.v1", "Trips")];
+  const named: Record<string, [string, string][]> = { "bills.linked.items.v1": [["mine:r", "Rent [flat]"], ["mine:g", "Gym"]], "trips.linked.items.v1": [["mine:t1", "Lisbon"], ["trip:t9", "Team trip"]] };
+  const knows = (data = world(), items = named) => {
+    const r = reader(data);
+    return { ...r, actions: [...ACTIONS, ...LINKED], read: async (a: ActionInfo, input: Record<string, unknown>) => {
+      if (!(a.id in items)) return r.read(a, input);
+      r.calls.push(`${a.id} ${JSON.stringify(input)}`);
+      return { output: { items: (items[a.id] ?? []).map(([key, title]) => ({ key, title, kind: "Thing" })) } };
+    } };
+  };
+  const line = async (fact: Record<string, unknown>, r: Reader = knows(), more: Record<string, unknown>[] = []) =>
+    (await written(r as ReturnType<typeof reader>, { title: "T", text: `{{${fact.name}}}`, facts: [...more, fact] })).text.split("\n").at(-1)?.replace(/ Read .*/, "");
+  const bill = { action: "bills.list.v1", rows: "bills" };
+
+  it("names one, several, and what a figure was worked out from", async () => {
+    const r = knows();
+    expect(await line({ name: "rent", ...bill, where: { field: "name", is: "Rent" }, calc: "sum", field: "amount", as: "money" }, r)).toBe("[^rent]: [Rent flat](mini://open?app=dev.mini.bills&item=mine%3Ar) in Bills, 1 amount, only Rent.");
+    expect(r.calls.at(-1)).toBe('bills.linked.items.v1 {"keys":["mine:r","r"]}');
+    expect(await line({ name: "all", ...bill, calc: "list", show: "name" })).toBe("[^all]: [Rent flat](mini://open?app=dev.mini.bills&item=mine%3Ar) and [Gym](mini://open?app=dev.mini.bills&item=mine%3Ag) in Bills, 2 listed.");
+    const one = (name: string, id: string) => ({ name, ...bill, where: { field: "id", is: id }, calc: "sum", field: "amount", as: "money" });
+    expect(await line({ name: "both", of: ["a", "b"], calc: "sum" }, knows(), [one("a", "r"), one("b", "g")])).toMatch(/^\[\^both\]: Worked out from \[Rent flat\]\(.*\) and \[Gym\]\(.*\) in Bills: a plus b\.$/);
+  });
+  it("finds it by the answer round a value, or by the id that was asked for, also for a team's", async () => {
+    const data = world(); (data["trips.get.v1"] as { trip: Record<string, unknown> }).trip.id = "t1";
+    expect(await line({ name: "days", action: "trips.get.v1", value: "trip.days" }, knows(data))).toBe("[^days]: [Lisbon](mini://open?app=dev.mini.trips&item=mine%3At1) in Trips, as shown there.");
+    const team = { ...knows(), where: { account: "acc", workspace: "acc/ws_1", project: "acc/prj_1" } };
+    expect(await line({ name: "days", action: "trips.get.v1", input: { id: "t9" }, value: "trip.days" }, team)).toBe("[^days]: [Team trip](mini://open?app=dev.mini.trips&item=trip%3At9&ws=ws_1&prj=prj_1) in Trips, as shown there.");
+  });
+  it("leads to the app when one of them is not known there, when there are many, and when the app does not say", async () => {
+    const plain = "[^all]: [Bills](mini://open?app=dev.mini.bills), 2 listed.", all = { name: "all", ...bill, calc: "list", show: "name" };
+    expect(await line(all, knows(world(), { ...named, "bills.linked.items.v1": [["mine:r", "Rent"]] }))).toBe(plain);
+    expect(await line(all, { ...knows(), actions: ACTIONS })).toBe(plain);
+    const mute = knows();
+    expect(await line(all, { ...mute, read: async (a, i) => (a.id === "bills.linked.items.v1" ? { why: "No." } : mute.read(a, i)) })).toBe(plain);
+    const many = world(); many["bills.list.v1"] = { bills: Array.from({ length: 7 }, (_, i) => ({ id: `b${i}`, name: `B${i}` })) };
+    expect(await line(all, knows(many, { "bills.linked.items.v1": Array.from({ length: 7 }, (_, i) => [`mine:b${i}`, `B${i}`]) }))).toBe("[^all]: [Bills](mini://open?app=dev.mini.bills), 7 listed.");
+    expect(await line({ name: "spent", ...month, rows: "entries", calc: "sum", field: "amount" }, knows())).toBe("[^spent]: [Spending](mini://open?app=dev.mini.spending), 3 numbers added up.");
+  });
+  it("a report from before gets its links the next time it is read", async () => {
+    const { text, record } = await written();
+    const { next } = await refreshed(record, text, knows());
+    expect(next.text).toContain("[^bills]: [Rent flat](mini://open?app=dev.mini.bills&item=mine%3Ar) and [Gym]");
+    expect(next.changed).toEqual([]);
+  });
+});

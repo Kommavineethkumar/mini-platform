@@ -3,7 +3,7 @@
 import type { LauncherAnswer, LauncherItem, WidgetData, WidgetDays } from "@mini/types";
 import { appName, type Book, categoryName, type Entry, signed, sum } from "./book";
 import { currencyOf } from "@mini/types/currencies";
-import { addMonths, dayInWords, dayNumber, daysInMonth, dayTitle, monthName, monthOf, monthTitle } from "./days";
+import { addMonths, beginsWithDate, dayInWords, dayNumber, daysInMonth, dayTitle, monthName, monthOf, monthTitle } from "./days";
 import { monthText } from "./forNote";
 import { entriesWord } from "./importPlan";
 import { example, plainMoney, toDecimal } from "./money";
@@ -83,7 +83,7 @@ export function monthDays(entries: readonly Entry[], before: readonly Entry[], b
   const spent = minor.map((n) => Math.max(0, n)), most = Math.max(...spent);
   if (spent.filter((n) => n > 0).length < 2) return undefined;
   const then = soFar(before, true, today), top = `${month}-${String(spent.indexOf(most) + 1).padStart(2, "0")}`, when = dayInWords(top, today);
-  const text = then ? compareWords(soFar(entries, true, today), then, month, today, say) : `Most ${/^\d/.test(when) ? `on ${when}` : when}: ${say(most)}`;
+  const text = then ? compareWords(soFar(entries, true, today), then, month, today, say) : `Most ${beginsWithDate(when) ? `on ${when}` : when}: ${say(most)}`;
   return { text, from: `${month}-01`, bars: spent.map((n) => toDecimal(n, book.cash)), today: dayNumber(today) - 1,
     values: spent.map((n, i) => (i < dayNumber(today) || n ? say(n) : "")) };
 }

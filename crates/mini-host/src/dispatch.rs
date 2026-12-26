@@ -84,13 +84,18 @@ pub fn where_for_action(def: &ActionDef, input: &Value) -> Option<String> {
 
 /// Like [`where_for_action`], with the input key it came from.
 fn where_key_for_action(def: &ActionDef, input: &Value) -> Option<(&'static str, String)> {
+    where_given_for_action(def, input).map(|(k, v, _)| (k, v))
+}
+
+/// The same, and the input as it was given: an address with its scheme and port.
+fn where_given_for_action<'a>(def: &ActionDef, input: &'a Value) -> Option<(&'static str, String, &'a str)> {
     let props = declared_properties(def)?;
     for k in WHERE_KEYS {
         if !props.contains_key(k) {
             continue;
         }
-        if let Some(v) = input.get(k).and_then(|v| v.as_str()).and_then(|u| where_value(k, u)) {
-            return Some((k, v));
+        if let Some((v, given)) = input.get(k).and_then(|v| v.as_str()).and_then(|u| Some((where_value(k, u)?, u))) {
+            return Some((k, v, given));
         }
     }
     None
@@ -493,7 +498,7 @@ pub fn evaluate_call(
         MiniError::new(
             ErrorCode::DeniedByRule,
             if r.source.starts_with("org:") {
-                format!("Your organization's policy blocks {id}.")
+                format!("Your organisation's policy blocks {id}.")
             } else {
                 format!("A rule blocks {id}.")
             },
@@ -582,13 +587,19 @@ pub fn evaluate_call(
                     ErrorCode::DeniedByRule,
                     format!("Agents are in read-only mode, so {id} was not run."),
                 )),
-                ("full", SideEffect::Local) => Verdict::Allow,
+                ("full", SideEffect::Local) if !types_into_a_shell(id) => Verdict::Allow,
                 _ => Verdict::Ask,
             };
             let verdict = if cap_missed && matches!(verdict, Verdict::Allow) { Verdict::Ask } else { verdict };
             Ok((verdict, None))
         }
     }
+}
+
+/// Keys typed into a shell can run any command, or say yes to a question in it, so an agent asks for it as it does for
+/// `terminal.run.v1`, in Full too. For the person's own hand it stays a local change: no confirm step, and a dry run in the pane.
+pub(crate) fn types_into_a_shell(id: &str) -> bool {
+    id == "terminal.input.v1"
 }
 
 /// The person's own ask line that makes an agent's or external agent's call ask, when one does (earned leash, TRUST-SPEC.md
@@ -972,7 +983,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
         return Err(MiniError::new(ErrorCode::Conflict, format!("This request is already {:?}.", r.status).to_lowercase()));
     }
     if r.routed_to != by {
-        let message = if by == "user" { "An admin of your organization decides this request." } else { "This request is assigned to a different approver." };
+        let message = if by == "user" { "An admin of your organisation decides this request." } else { "This request is assigned to a different approver." };
         return Err(MiniError::forbidden(message).with_detail(json!({ "routedTo": r.routed_to })));
     }
     // A surface that says it showed swaps must show the count the request has now: one that showed a swap the person then
@@ -1114,14 +1125,15 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
         }
     }
     state.emit(Event::new("request.decided", json!({ "request": r })));
+    let ends_at = lasting.as_ref().filter(|_| decision == Decision::AllowAlways).and_then(|l| l.ms).map(|ms| now + ms);
     state.log(
         &Actor::User,
         r.app_id.as_deref(),
         "request.decided",
         r.action.as_deref().or(r.capability.as_deref()),
-        format!("{}: {}", decision_label(decision), r.summary),
+        format!("{}: {}", decision_label(decision, ends_at.is_some()), r.summary),
         if decision == Decision::Deny { "denied" } else { "ok" },
-        json!({ "request": r.id, "decision": decision, "actor": r.actor, "by": by }),
+        json!({ "request": r.id, "decision": decision, "actor": r.actor, "by": by, "endsAt": ends_at }),
         r.task.as_deref(),
         None,
     );
@@ -1269,15 +1281,17 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
     Ok(Some(Lasting { ms: Some(ms), place, kind, risk: crate::card::of(r).map_or(risk, |c| c.risk.max(risk)) }))
 }
 
-fn decision_label(d: Decision) -> &'static str {
+/// `ends`: the lasting yes has an end, as every one but a network address or a saved key has.
+fn decision_label(d: Decision, ends: bool) -> &'static str {
     match d {
         Decision::AllowOnce => "Allowed once",
         Decision::AllowTask => "Allowed for this task",
         Decision::AllowTaskSite => "Allowed for this task on this site",
         Decision::AllowTaskWhere => "Allowed for this task at this place",
+        Decision::AllowAlways if ends => "Allowed for a while",
         Decision::AllowAlways => "Always allowed",
         Decision::Answer => "Answered",
-        Decision::Deny => "Denied",
+        Decision::Deny => "Not allowed",
     }
 }
 
@@ -2114,7 +2128,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 RiskDecision::Blocked => {
                     if !matches!(verdict, Verdict::Deny(_)) {
                         verdict = Verdict::Deny(
-                            MiniError::new(ErrorCode::DeniedByRule, format!("Your organization's policy blocks {}.", def.id))
+                            MiniError::new(ErrorCode::DeniedByRule, format!("Your organisation's policy blocks {}.", def.id))
                                 .with_detail(json!({ "policy": "agent.highRisk", "rule": hit.rule })),
                         );
                     }
@@ -2151,7 +2165,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             RiskDecision::Blocked => {
                 if !matches!(verdict, Verdict::Deny(_)) {
                     verdict = Verdict::Deny(
-                        MiniError::new(ErrorCode::DeniedByRule, "Your organization's policy doesn't let the agent send text from a web page.")
+                        MiniError::new(ErrorCode::DeniedByRule, "Your organisation's policy doesn't let the agent send text from a web page.")
                             .with_detail(json!({ "policy": "agent.stain" })),
                     );
                 }
@@ -2172,15 +2186,13 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     // for navigations an agent tab makes on its own (apps/browser/src/orgPolicy.ts).
     if let Some(eff) = &org_eff {
         if !matches!(verdict, Verdict::Deny(_)) {
-            if let Some(site) = site_for_action(def, &req.input) {
+            if let (Some(site), Some((_, _, address))) = (site_for_action(def, &req.input), where_given_for_action(def, &req.input)) {
                 if let Some(list) = crate::policy::agent_domains(eff) {
-                    if !crate::policy::domain_listed(&list, &site, false) {
+                    if let Err(only) = list.allows(address) {
+                        let listed = only.map_or_else(|| format!("{site} is not one of them"), |only| format!("lists {site} only as {only}"));
                         verdict = Verdict::Deny(
-                            MiniError::new(
-                                ErrorCode::DeniedByRule,
-                                format!("Your organization's policy only lets the agent work on certain sites, and {site} is not one of them."),
-                            )
-                            .with_detail(json!({ "policy": "agent.domains", "site": site })),
+                            MiniError::new(ErrorCode::DeniedByRule, format!("Your organisation's policy only lets the agent work on certain sites, and {listed}."))
+                                .with_detail(json!({ "policy": "agent.domains", "site": site })),
                         );
                     }
                 }
@@ -2417,7 +2429,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let input = asked.as_ref().map_or_else(|| req.input.clone(), |a| a.input_for_run(&req.input));
     // The person asked the Agent something that needs a contact: People may read its own store for that (personscope.rs).
     let window = calling.filter(|c| c.window).map(|c| c.app);
-    let lend = crate::personscope::lend(state.dev, window, &actor, task, app, def, &req.input);
+    let lend = crate::personscope::lend(state.dev, window, &actor, task, app, def, &req.input).or_else(|| crate::personscope::lend_rules(&actor, app, def));
     let work = execute(state, app, def, input, actor.clone(), ctx.clone(), req.task.clone(), &invocation, lend, asked.as_ref().map(|a| a.servers.clone()));
     // A background run that reads from another app: that app answers with its own permissions, as it does for an open one.
     let result = if crate::surfaces::reads_another_app_in_background(&app.id, def.side_effect == SideEffect::None) {
@@ -3606,6 +3618,19 @@ mod tests {
         assert!(state.store.request_list(Some(RequestStatus::Pending), 10).unwrap().is_empty(), "the rule covers it");
         assert!(matches!(call(call_mode(&json!({ "mode": "ask", "mustAsk": true }))).await, Ok(InvokeResponse::Pending { .. })));
         assert!(matches!(call(call_mode(&json!({ "mode": "full", "mustAsk": true }))).await, Ok(InvokeResponse::Pending { .. })));
+    }
+
+    /// Keys typed into a shell can be a command: an agent asks in Full too, and the person's own hand does not.
+    #[test]
+    fn typing_into_a_shell_asks_an_agent_in_full_and_not_the_person() {
+        let (_dir, host) = host();
+        let state = host.state.clone();
+        state.store.setting_set("agent.mode", &json!("full")).unwrap();
+        let agent = Actor::External { agent_id: "ag-check".into(), name: "Some agent".into() };
+        let says = |actor: &Actor, id: &str| evaluate(&state, actor, id, SideEffect::Local, None, &Context::default()).unwrap();
+        assert!(matches!(says(&agent, "terminal.input.v1"), Verdict::Ask));
+        assert!(matches!(says(&agent, "terminal.clear.v1"), Verdict::Allow), "another change in Terminal stays free in Full");
+        assert!(matches!(says(&Actor::User, "terminal.input.v1"), Verdict::Allow));
     }
 
     // ---------------------------------------------------------------- a caller that stops waiting

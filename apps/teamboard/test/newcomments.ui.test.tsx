@@ -130,6 +130,19 @@ it("draws the line above the first new comment, marks what was drawn as read, an
   expect(list(root)).not.toContain("NEW");
 });
 
+it("says aloud that a comment went, in a line that was there before", async () => {
+  const root = await open();
+  await openTask(root, "a");
+  const said = must(root.querySelector('.comments > .sr-only[role="status"]'), "the line for screen readers");
+  expect(said.textContent).toBe("");
+  const box = must(root.querySelector<HTMLTextAreaElement>(".cm-new textarea, .cm-new input"));
+  await act(async () => { box.focus(); box.value = "It works"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press(root, "Post comment");
+  await vi.waitFor(() => expect(list(root)).toContain("It works"));
+  expect(root.querySelector('.comments > .sr-only[role="status"]')).toBe(said);
+  expect(said.textContent).toBe("Comment posted");
+});
+
 it("brings the line into sight, but not past a card that hands the task over or says what to look at", async () => {
   const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const top = this.classList.contains("cm-line") ? 900 : 100;

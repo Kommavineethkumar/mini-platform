@@ -59,7 +59,7 @@ it("filters sections as you type and opens one with the keyboard", async () => {
   expect(f.getAttribute("aria-activedescendant")).toBe(must(opts[0]).id);
   // The section list gives way to the results while searching.
   expect(root.querySelector("nav button.row")).toBeNull();
-  expect(must(root.querySelector('[role="status"][aria-live="polite"]')).textContent).toMatch(/sections? match/);
+  expect(must(root.querySelector('[role="status"][aria-live="polite"]')).textContent).toMatch(/settings? match/);
   key("Enter");
   expect(navigate).toHaveBeenCalledWith("settings", { section: "privacy", row: "recovery-key" });
   expect(field().value).toBe("");
@@ -136,7 +136,7 @@ it("lists the settings opened from it lately when the empty field has the keyboa
   navigate.mockClear();
   act(() => field().blur());
   act(() => field().focus());
-  expect(recents().map((r) => r.querySelector(".b")?.textContent)).toEqual(["Text size", "Recovery key"]);
+  expect(recents().map((r) => r.querySelector(".a")?.textContent)).toEqual(["Text size", "Recovery key"]);
   expect(root.querySelector("nav button.row")).not.toBeNull(); // the sections stay where they were
   // Return does nothing until one is chosen.
   key("Enter");
@@ -302,7 +302,7 @@ it("finds a section by its tab's name and by its item's name", async () => {
 
 it("shows a result by the row's own name, whatever word found it", async () => {
   await type("dark");
-  expect(root.querySelector('#set-hits [role="option"] .b')?.textContent).toBe("Theme");
+  expect(root.querySelector('#set-hits [role="option"] .a')?.textContent).toBe("Theme");
 });
 
 it("says in one line when Mini has no such setting, with the closest ones to pick", async () => {

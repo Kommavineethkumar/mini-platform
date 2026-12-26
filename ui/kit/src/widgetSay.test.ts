@@ -11,7 +11,7 @@ describe("the words a state line has room for", () => {
     expect(sayIn(LINE, upTo(20))).toBe("Couldn't refresh");
   });
   it("keeps the first part when nothing fits", () => {
-    expect(sayIn("Paused: used too much. Resume it in Settings, Diagnostics.", upTo(2))).toBe("Paused");
+    expect(sayIn("Paused: used too much. Resume it in Settings › Advanced › Diagnostics.", upTo(2))).toBe("Paused");
     expect(sayIn("Out of date", upTo(2))).toBe("Out of date");
   });
   it("ends at a middle dot and a comma, not inside a figure", () => {

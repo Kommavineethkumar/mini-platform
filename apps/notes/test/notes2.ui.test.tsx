@@ -255,16 +255,16 @@ describe("Trash", () => {
     apiMocks.trash.mockRejectedValue(new Error("Fixture Trash unavailable"));
     await mount();
     await click(must(host.querySelector(".trash-open")));
-    expect(host.textContent).toContain("Could not verify Trash");
+    expect(host.textContent).toContain("Could not open Trash");
     expect(host.textContent).not.toContain("Trash is empty");
     expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(true);
     const listReads = apiMocks.list.mock.calls.length;
     const trashReads = apiMocks.trash.mock.calls.length;
     apiMocks.trash.mockResolvedValue([GONE]);
-    await click(buttons(/^Retry Trash$/)[0]);
+    await click(buttons(/^Open Trash again$/)[0]);
     expect(apiMocks.list).toHaveBeenCalledTimes(listReads);
     expect(apiMocks.trash).toHaveBeenCalledTimes(trashReads + 1);
-    expect(host.textContent).not.toContain("Could not verify Trash");
+    expect(host.textContent).not.toContain("Could not open Trash");
     expect(host.querySelector(".item .title")?.textContent).toBe("Old idea");
     expect(apiMocks.restore).not.toHaveBeenCalled();
     expect(apiMocks.remove).not.toHaveBeenCalled();
@@ -279,30 +279,14 @@ describe("Trash", () => {
     expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(false);
     apiMocks.trash.mockRejectedValueOnce(new Error("Fixture refresh unavailable"));
     await act(() => { window.dispatchEvent(new Event("focus")); }); await tick();
-    expect(host.textContent).toContain("Could not verify Trash");
+    expect(host.textContent).toContain("Could not open Trash");
     expect(host.querySelector(".item .title")?.textContent).toBe("Old idea");
     expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(true);
     apiMocks.trash.mockResolvedValue([]);
-    await click(buttons(/^Retry Trash$/)[0]);
+    await click(buttons(/^Open Trash again$/)[0]);
     expect(host.textContent).toContain("Trash is empty");
-    expect(host.textContent).not.toContain("Could not verify Trash");
+    expect(host.textContent).not.toContain("Could not open Trash");
     expect(apiMocks.remove).not.toHaveBeenCalled();
-  });
-
-  it.each(["cancel", "switch"] as const)("does not delete a Notes item after %s retires its review", async action => {
-    await mount();
-    await more();
-    await click(buttons(/^Delete note$/)[0]);
-    const old = buttons(/^Delete$/)[0] as HTMLButtonElement;
-    const leave = (action === "cancel" ? buttons(/^Cancel$/)[0] : [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(b => b.querySelector(".title")?.textContent === "Roadmap")) as HTMLButtonElement;
-    await act(() => { leave.click(); old.click(); });
-    await tick();
-    expect(apiMocks.remove).not.toHaveBeenCalled();
-    expect([...host.querySelectorAll(".item .title")].map(t => t.textContent)).toEqual(["Plan", "Roadmap"]);
-    await more();
-    await click(buttons(/^Delete note$/)[0]);
-    await click(buttons(/^Delete$/)[0]);
-    expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith(action === "cancel" ? "n_1" : "n_2", "local:ws_1");
   });
 
   it("does not start a Notes delete after navigation while the draft is saving", async () => {
@@ -314,7 +298,6 @@ describe("Trash", () => {
     await act(() => { input.value = `${PLAN_TEXT}\nNew words`; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await more();
     await click(buttons(/^Delete note$/)[0]);
-    await act(() => { buttons(/^Delete$/)[0]?.click(); });
     await vi.waitFor(() => expect(apiMocks.update).toHaveBeenCalledTimes(1));
     const road = [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(b => b.querySelector(".title")?.textContent === "Roadmap");
     await click(road);
@@ -324,7 +307,6 @@ describe("Trash", () => {
     expect([...host.querySelectorAll(".item .title")].map(t => t.textContent)).toEqual(["Plan", "Roadmap"]);
     await more();
     await click(buttons(/^Delete note$/)[0]);
-    await click(buttons(/^Delete$/)[0]);
     expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith("n_2", "local:ws_1");
   });
 
@@ -335,7 +317,6 @@ describe("Trash", () => {
     expect(before).toBe(PLAN_TEXT);
     await more();
     await click(buttons(/^Delete note$/)[0]);
-    await click(buttons(/^Delete$/)[0]);
     expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith("n_1", "local:ws_1");
     expect(host.querySelector("textarea")?.value).toBe(before);
     expect([...host.querySelectorAll(".item .title")].map(t => t.textContent)).toEqual(["Plan", "Roadmap"]);
@@ -351,8 +332,8 @@ describe("Trash", () => {
     await mount();
     await more();
     await click(buttons(/^Delete note$/)[0]);
-    expect(document.body.textContent).toContain("It moves to Trash");
-    await click(buttons(/^Delete$/)[0]);
+    // Undo takes it back, so nothing is asked first.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(apiMocks.remove).toHaveBeenCalledWith("n_1", "local:ws_1");
     expect(sdk.toast).toHaveBeenCalledWith("Note moved to Trash", "Undo");
     expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Roadmap"]);
@@ -387,7 +368,7 @@ describe("Trash", () => {
     expect(host.textContent).toContain("Confirmed 0 of 1 permanent deletions");
     expect(sdk.toast).not.toHaveBeenCalled();
     apiMocks.trash.mockResolvedValue((await worker["notes.trash.list.v1"](undefined, ctx)).notes);
-    await click(buttons(/^Retry Trash$/)[0]);
+    await click(buttons(/^Open Trash again$/)[0]);
     expect(apiMocks.remove).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Trash is empty");
   });
@@ -613,7 +594,7 @@ describe("Trash", () => {
     expect(sdk.toast).not.toHaveBeenCalled();
 
     apiMocks.trash.mockResolvedValue([third]);
-    await click(buttons(/^Retry Trash$/)[0]);
+    await click(buttons(/^Open Trash again$/)[0]);
     expect(apiMocks.remove).toHaveBeenCalledTimes(2);
     expect(host.querySelector(".item .title")?.textContent).toBe("Unattempted note");
     expect(host.textContent).not.toContain("Confirmed 1 of 3");

@@ -14,7 +14,9 @@ import type { PaneNow } from "./callType";
 import { copilotView, type CopilotView } from "./copilot";
 import { dragLabel, readDropped, type Dropped, type ShellKind } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
+import { leaveGhost } from "@mini/kit";
 import { SecretCovers } from "./coverSecrets";
+import { LatestPill } from "./latest";
 import { isSecretPrompt } from "./history";
 import { pasteChord, shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import { LastCommand } from "./lastCommand";
@@ -81,9 +83,9 @@ export interface LiveHooks {
   /** Shell integration: the folder (OSC 7), the title (OSC 0/2), a finished command (OSC 133 D), a bell. */
   onCwd?(cwd: string, id: string): void;
   onTitle?(title: string, id: string): void;
-  onCommandDone?(exitCode: number | null, id: string): void;
-  /** Shell integration: a command started running (OSC 133 C). */
-  onCommandStart?(id: string): void;
+  onCommandDone?(exitCode: number | null, id: string, readBack?: boolean): void;
+  /** Shell integration: a command started running (OSC 133 C). `readBack` for both: it was on the screen this window opened with, so it is not known when. */
+  onCommandStart?(id: string, readBack?: boolean): void;
   onBell?(id: string): void;
   /** A `path:line` link was activated (Cmd/Ctrl-click); `cwd` is the folder the shell was in. */
   onFileLink?(link: FileLink, cwd: string, id: string): void;
@@ -389,6 +391,8 @@ export class LiveSession {
   private upHeard = false;
   /** Labs, Drop files to paste paths: the cue shown while something is dragged over the pane. */
   private dropCue: HTMLDivElement | null = null;
+  /** The way back to the newest output while the pane is scrolled back (latest.ts). */
+  private latest: LatestPill;
 
   /** Labs: this session's commands (sessionLog.ts) and the pinned one (stickyCommand.tsx). Null while no lab needs them. */
   log: SessionLog | null = null;
@@ -434,6 +438,7 @@ export class LiveSession {
     if (canDraw()) this.term.options.overviewRuler = { width: 14 };
     this.copilotUi = new CopilotOverlay(this.el);
     this.askPill = new AskPill(this.el, () => o.hooks.onAskAgent());
+    this.latest = new LatestPill(this.el, this.term, () => { if (this.id) this.o.hooks.onFocus?.(this.id); this.term.focus(); });
     this.last = new LastCommand(this.term, () => this.cwd);
     this.shellIntegration();
     this.syncCommandLabs();
@@ -580,7 +585,7 @@ export class LiveSession {
         this.outStart?.dispose(); this.outEnd?.dispose();
         this.outStart = t.registerMarker(0) ?? null; this.outEnd = null;
         // A replayed screen (reattach) repeats old marks: they say nothing about when a command ran.
-        if (!this.settling) h.onCommandStart?.(this.id);
+        if (!this.settling) h.onCommandStart?.(this.id, this.last.late);
       }
       if (done && this.outStart && !this.outEnd) { this.outEnd = t.registerMarker(0) ?? null; this.outEndCol = t.buffer.active.cursorX; }
       if (m.kind === "promptStart") this.promptLine.prompt();
@@ -588,7 +593,7 @@ export class LiveSession {
       this.afterFail?.changed();
       this.afterPull?.changed();
       if (done) {
-        h.onCommandDone?.(done.exitCode, this.id);
+        h.onCommandDone?.(done.exitCode, this.id, this.last.late);
         if (this.settings.commandMarks && done.exitCode !== null && done.exitCode !== 0) this.flagFailure();
       }
       return true;
@@ -800,7 +805,7 @@ export class LiveSession {
     if (this.dropCue.textContent !== label) this.dropCue.textContent = label;
   }
 
-  private hideDropCue(): void { this.dropCue?.remove(); this.dropCue = null; }
+  private hideDropCue(): void { if (this.dropCue) leaveGhost(this.dropCue); this.dropCue?.remove(); this.dropCue = null; }
 
   /** Is the drop cue showing (tests)? */
   get dropCueLabel(): string | null { return this.dropCue?.textContent ?? null; }
@@ -1282,6 +1287,11 @@ export class LiveSession {
     if (!addon || this.disposed || generation !== this.findGeneration) return false;
     const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: this.findColors() };
     this.foundSelection = true;
+    // A new search begins at what is on screen, not at the top of everything that was ever printed: from the last line in sight and up.
+    if (dir === -1 && incremental && !this.term.hasSelection()) {
+      const { viewportY, baseY } = this.term.buffer.active;
+      if (viewportY < baseY) this.term.select(0, viewportY + this.term.rows, 1);
+    }
     let hit = false;
     try { hit = dir === 1 ? addon.findNext(term, so) : addon.findPrevious(term, so); } catch { /* counted as no match */ }
     this.setFound(true, hit);
@@ -1311,6 +1321,7 @@ export class LiveSession {
     this.hideDropCue();
     this.scheduleFit.cancel();
     this.copilotUi?.clear();
+    this.latest.dispose();
     this.sticky?.dispose(); this.sticky = null;
     this.log?.dispose(); this.log = null;
     this.afterFail?.dispose(); this.afterFail = null;

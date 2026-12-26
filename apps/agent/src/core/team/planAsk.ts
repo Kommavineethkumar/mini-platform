@@ -4,7 +4,7 @@
 import { hash32 } from "../skillHints";
 import type { Conversation, PlanArtifact } from "../types";
 import { ASK_CHARS } from "./asks";
-import { cleanLine } from "./shared";
+import { cleanLine, cutTo } from "./shared";
 
 export const PLAN_CHOICES = ["I'd start it", "I'd change something first"] as const;
 const STEP = "plan:";
@@ -19,7 +19,7 @@ export const planMark = (plan: Pick<PlanArtifact, "title" | "steps" | "risks">):
 /** The question, short enough to send: long steps are cut first, then the last ones are only counted. */
 export function planQuestion(plan: Pick<PlanArtifact, "title" | "steps" | "risks">): string {
   const steps = (plan.steps ?? []).flatMap((s) => cleanLine(s.text, 500) || []), risks = (plan.risks ?? []).flatMap((r) => cleanLine(r, 300) || []);
-  const cut = (text: string, max: number) => text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+  const cut = (text: string, max: number) => text.length > max ? `${cutTo(text, max - 1).trimEnd()}…` : text;
   const write = (max: number, some: number) => [
     `Would you start this plan? ${cut(cleanLine(plan.title, 300) || "Plan", 160)}`,
     [...steps.slice(0, some).map((s, i) => `${i + 1}. ${cut(s, max)}`), ...(some < steps.length ? [`And ${steps.length - some} more.`] : [])].join("\n"),
@@ -27,7 +27,7 @@ export function planQuestion(plan: Pick<PlanArtifact, "title" | "steps" | "risks
   ].filter(Boolean).join("\n\n");
   for (const max of [500, 200, 90]) if (write(max, steps.length).length <= ASK_CHARS) return write(max, steps.length);
   for (let some = steps.length - 1; some > 0; some--) if (write(90, some).length <= ASK_CHARS) return write(90, some);
-  return write(90, 1).slice(0, ASK_CHARS);
+  return cutTo(write(90, 1), ASK_CHARS);
 }
 
 /** Whether what was asked about is decided: started, not used, sent back, or left behind by a later message. Undefined when this chat can't tell. */

@@ -71,10 +71,10 @@ describe("the way in", () => {
     expect(menuRow("Add to-dos to Board…")).toBeUndefined();
   });
 
-  it("is in More only with Board and an open to-do, in place of Open Team board, within the menu's budget", async () => {
+  it("is in More only with Board and an open to-do, in place of Open Board, within the menu's budget", async () => {
     await start(); await more();
     expect(menuRow("Add to-dos to Board…")).toBeTruthy();
-    expect(menuRow("Open Team board")).toBeUndefined();
+    expect(menuRow("Open Board")).toBeUndefined();
     expect(document.querySelectorAll('[role="menuitem"]').length).toBeLessThanOrEqual(10);
     await more();
     m.actions = [];
@@ -83,7 +83,7 @@ describe("the way in", () => {
     expect(menuRow("Add to-dos to Board…")).toBeUndefined();
     // The note itself can still go on a task, so the row that only opens the board is not needed either.
     expect(menuRow("Add to a task…")).toBeTruthy();
-    expect(menuRow("Open Team board")).toBeUndefined();
+    expect(menuRow("Open Board")).toBeUndefined();
   });
   it("is not there for a note with nothing open", async () => {
     await start("# Done\n- [x] Order lunch"); await more();
@@ -149,6 +149,21 @@ describe("a personal workspace", () => {
     await press(button("Open “Book the big room” on Board"));
     expect(m.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_2" } });
   });
+  it("is offered beside the count of open to-dos, until each of them is on Board, and gives the keyboard back", async () => {
+    const bar = () => [...host.querySelectorAll<HTMLButtonElement>(".collaboration button")], add = () => bar().find((b) => b.textContent === "Add to Board…");
+    await start();
+    expect(bar().map((b) => b.textContent).slice(0, 2)).toEqual(["Give to the Agent", "Add to Board…"]);
+    await press(add());
+    expect(titles()).toHaveLength(2);
+    await press(sheet()?.querySelector('[aria-label="Close"]'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(document.activeElement).toBe(add());
+    // Without Board there is no way in, and a title can still be copied.
+    render(null, host); m.actions = [];
+    await start();
+    expect(add()).toBeUndefined();
+  });
+
   it("a double press adds once; an unticked line stays out", async () => {
     await start(); await open();
     await press([...(sheet()?.querySelectorAll('input[type="checkbox"]') ?? [])][0]);

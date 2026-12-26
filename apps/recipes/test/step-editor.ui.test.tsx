@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import { BUILTIN, type Recipe, validateRecipe } from "../src/core";
+import { QUESTION } from "../src/question";
 import { type ActionInfo, api } from "../src/ui/api";
 import { Editor, type RecipeForm } from "../src/ui/Editor";
 
@@ -171,6 +172,29 @@ describe("filling in a step", () => {
     await pick(size, "Large");
     expect(size.getAttribute("aria-invalid")).toBeNull();
     expect(document.querySelector("[data-step] .rc-err")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("reads that a question has no list to choose from together with that choice", async () => {
+    await open(recipe([{ action: QUESTION, input: { question: "Which one?", kind: "list" } }]));
+    await type(field(1, "What to ask you (required)"), "Which note?");
+    await press("Save");
+    const from = field<HTMLSelectElement>(1, "Choose from");
+    expect(from.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(from.getAttribute("aria-describedby") ?? "")?.querySelector(".rc-err")?.textContent).toMatch(/\S/);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("reads what is wrong with a list of texts together with the list", async () => {
+    const TAG: ActionInfo = { ...TEST, id: "fixture.tag.v1", title: "Tag it", input: { type: "object", required: ["title", "tags"], properties: { title: { type: "string" }, tags: { type: "array", items: { type: "string" }, minItems: 1 } } } };
+    await open(recipe([{ action: TAG.id, input: { title: "a" } }]), undefined, [TAG]);
+    await type(field(1, "Title (required)"), "b");
+    await press("Save");
+    const list = card(1).querySelector<HTMLElement>('[data-field="tags"] fieldset');
+    const said = document.getElementById(list?.getAttribute("aria-describedby") ?? "");
+    expect(said?.matches(".rc-err")).toBe(true);
+    expect(said?.textContent).toMatch(/Tags/);
+    expect(list?.contains(document.activeElement)).toBe(true);
     expect(save).not.toHaveBeenCalled();
   });
 

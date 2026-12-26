@@ -1,5 +1,6 @@
 // The team's subscriptions where Bills is not open: the launcher's "Upcoming bills", the widget, and an agent that is asked what the team
 // pays for. All of it from the copy on this device (@mini/sdk/teamCopy), so each says which day that was read. Pure.
+import type { LinkedItem } from "@mini/sdk/linked";
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { dateText, daysBetween, fullDate, rhythmText } from "./days";
 import { plainMoney } from "@mini/sdk/money";
@@ -37,6 +38,11 @@ export function teamSection(c: TeamCopy, today: string, max: number): LauncherSe
   return { title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: rows.slice(0, max).map((r) => item(r, me, today)) };
 }
 
+/** For links from other apps: what the team pays for, and what it is asked to, never with what it costs. */
+export const teamLinks = (c: TeamCopy, today: string): LinkedItem[] => [
+  ...rowsOf(c.entries, today).map((r) => ({ key: r.key, title: r.sub.name, kind: "Subscription", detail: `Shared in ${c.name}` })),
+  ...wishesOf(c.entries).map((w) => ({ key: w.key, title: w.wish.name, kind: "Subscription", detail: `Asked for in ${c.name}` })),
+];
 /** Whether the team shares a subscription here that still runs. */
 export const teamHas = (c: TeamCopy, today: string): boolean => rowsOf(c.entries, today).some((r) => r.where !== "over");
 

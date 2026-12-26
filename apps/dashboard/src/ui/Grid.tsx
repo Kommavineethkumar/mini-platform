@@ -40,7 +40,7 @@ export function Grid() {
   const box = useRef<HTMLDivElement>(null);
   const ctl = useMemo(() => new GridCtl(store), [store]);
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
-  // "All clear" needs no more than a row: a tile with nothing in it lets the ones below move up until it has something again.
+  // "No requests to decide" needs no more than a row: a tile with nothing in it lets the ones below move up until it has something again.
   const resting = editing ? "" : items.filter((i) => canRest(i) && atRest(i, store.state(i.id).value)).map((i) => i.id).join(" ");
   const day = dayShown.value && !editing;
   useLayoutEffect(() => { ctl.setRest(new Set(resting ? resting.split(" ") : [])); ctl.setBand(own.size); ctl.setDay(day); ctl.update(items, editing); }, [ctl, items, editing, resting, own, day]);
@@ -209,7 +209,7 @@ function StateLines({ st, retry, diagnose }: { st: WState; retry: () => void; di
     <>
       {st.host?.status === "stale" && st.status !== "error" && <WidgetStateLine icon="clock" text={st.host.updatedAt ? `Out of date. Last updated ${ago(st.host.updatedAt)}.` : "Out of date."} action={{ label: "Refresh", onClick: retry }} />}
       {st.host?.status === "error" && st.status !== "error" && <WidgetStateLine icon="warn" text={[st.host.reason, st.host.updatedAt ? ago(st.host.updatedAt) : ""].filter(Boolean).join(" · ")} action={{ label: "Retry", onClick: retry }} />}
-      {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings, Diagnostics.`} action={{ label: "Open Diagnostics", short: "Open", onClick: diagnose }} />}
+      {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings › Advanced › Diagnostics.`} action={{ label: "Open Diagnostics", short: "Open", onClick: diagnose }} />}
       {st.status === "error" && st.data !== undefined && <WidgetStateLine icon="warn" tone="danger" role="alert" text={`Couldn't refresh: ${st.error}`} action={{ label: "Retry", onClick: retry }} />}
     </>
   );

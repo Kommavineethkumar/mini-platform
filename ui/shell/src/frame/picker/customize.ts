@@ -59,7 +59,7 @@ export function commandPlace(own: LauncherOwnCommand | null, all: readonly Launc
   const fields = fixed ? FIELDS.slice(0, 1) : own ? FIELDS.slice(0, 3) : FIELDS;
   return {
     kind: "form", title: own ? `Edit ${own.title}` : "New command", icon: "plus", submit: "Save", fields,
-    note: own ? undefined : "It shows in the launcher like any other command. Mini's agent can make commands for you too: just ask it.",
+    note: own ? undefined : "It shows in the command bar like any other command. Mini's agent can make commands for you too: just ask it.",
     values: { title: own?.title ?? "", do: own?.do === "link" ? "link" : "ask", text: own?.do === "ask" ? own.prompt : own?.do === "link" ? own.url : "", alias: "" },
     done: async (v) => {
       const title = String(v.title).trim(), text = String(v.text ?? "").trim();

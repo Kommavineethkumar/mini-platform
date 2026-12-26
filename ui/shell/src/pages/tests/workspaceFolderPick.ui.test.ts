@@ -68,7 +68,7 @@ describe("folderPickFrom", () => {
   });
 });
 
-describe("Settings › Workspaces, opened by Choose folder", () => {
+describe("Settings › Accounts › Workspaces, opened by Choose folder", () => {
   it("opens the named workspace on its folder field", async () => {
     await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
     expect(dialog()?.textContent).toContain("Choose a folder for Ferry notes");

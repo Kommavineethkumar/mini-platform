@@ -2,8 +2,9 @@
 // change it, and why. Someone who can only look reads here what makes it so, and can ask a person who can change that. The Portal
 // decides who sees what; this only reads it out. Nothing is sent until "Send".
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, IconButton, MenuItem, MenuSep, Popover, Select, Skeleton, TextArea } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, IconButton, MenuItem, MenuSep, Popover, Select, Skeleton, TextArea, Waiting } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { SaidWhenSettled } from "../pages/common/said";
 import type { Member } from "../state/newHere";
 import { guestsScope, openGuests } from "../state/guestsStore";
 import { placeName, placeWord } from "../state/starters";
@@ -57,7 +58,7 @@ function WhoCanSee({ scope, item, ask }: { scope: CollabScope; item?: string; as
       {failed ? (
         <Empty icon="warn" title="Mini could not read who can see this" sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
       ) : !seen ? (
-        <div class="who-sees-wait" role="status" aria-label="Reading who can see this"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        <Waiting class="who-sees-wait" role="status" aria-label="Reading who can see this"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
       ) : <>
         <p class="who-sees-sum">{summary(seen)}</p>
         {!may && (
@@ -69,7 +70,8 @@ function WhoCanSee({ scope, item, ask }: { scope: CollabScope; item?: string; as
         {seen.people.length > LONG && <Field ariaLabel="Find a person" placeholder="Find a person" icon="search" value={q} onInput={setQ} />}
         {group("Can change it", found.filter((p) => p.reach === "change"))}
         {group("Can look, not change it", found.filter((p) => p.reach === "look"))}
-        {!found.length && <p class="who-sees-note" role="status">Nobody here is called “{q.trim()}”.</p>}
+        <SaidWhenSettled text={!q.trim() ? "" : found.length ? `${found.length} found` : `Nobody here is called “${q.trim()}”.`} />
+        {!found.length && <p class="who-sees-note">Nobody here is called “{q.trim()}”.</p>}
         {!seen.whole && <p class="who-sees-note">Everyone in {names.workspace} can see this too. Only people in that workspace can read who they are.</p>}
         {seen.people.some((p) => p.guest) && guestsScope.value && <Button size="sm" kind="ghost" class="who-sees-more" onClick={() => { closeWhoSees(); openGuests(); }}>See what each guest can open…</Button>}
         <p class="who-sees-note">Whoever runs the Portal for {names.org} can also see what is on it.</p>

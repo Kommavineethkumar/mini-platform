@@ -95,7 +95,7 @@ describe("the row", () => {
   });
   it("keeps a full menu to ten rows, with the rarer ones behind More…", async () => {
     const full: Partial<MessageMenuProps> = {
-      text: "# One\n\n- a\n- b\n\n## Two\n\n- c\n- d", board: true, onRoutine() {}, onRegenerate() {}, sources: [{ title: "Rice", url: "https://rice.example/a" }] as never,
+      text: "# One\n\n- a\n- b\n\n## Two\n\n- c\n- d", board: true, onRoutine() {}, sources: [{ title: "Rice", url: "https://rice.example/a" }] as never,
       run: { id: "r1", segments: [], sources: [], steps: [{ kind: "tool", id: "s1", tool: "browser.read", status: "done", input: { url: "https://rice.example/a" }, output: { url: "https://rice.example/a", title: "Rice", text: "Rice keeps for years. ".repeat(20) } }] } as never,
     };
     await open(full);
@@ -109,8 +109,9 @@ describe("the row", () => {
     await reopen();
     expect(names()).toContain("More…");
     await act(async () => { makeAppSwitch.set(false); });
-    expect(names()).not.toContain("More…");
+    await press("More…");
     expect(names()).toContain("Save as slides");
+    expect(names()).not.toContain(LABEL);
   });
   it("says so when it could not be sent", async () => {
     send.mockRejectedValue(new Error("no"));

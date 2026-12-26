@@ -110,7 +110,7 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
             onInput={(v) => { setName(v); setError(undefined); }} onEnter={() => void create()} />
           {kind === "addon" ? (
             <div class="stack" data-testid="start-addon">
-              <p class="muted small">An add-on puts a panel inside another app, so it starts from the terminal, not in Builder. Run this, then link the folder in Settings › Developer:</p>
+              <p class="muted small">An add-on puts a panel inside another app, so it starts from the terminal, not in Builder. Run this, then link the folder in Settings › Advanced › Developer:</p>
               <pre class="code mono ro">{addonCommand(name)}</pre>
               <div class="row-gap"><CopyButton text={() => addonCommand(name)} label="Copy the command" word="Copy command" /></div>
             </div>

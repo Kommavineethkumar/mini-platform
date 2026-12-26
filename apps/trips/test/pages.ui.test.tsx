@@ -71,13 +71,30 @@ describe("the page of a booking", () => {
     await link();
     expect(text()).toContain("Watching flights.example.com · twice a day");
     await press("More for Flight to Pisa"); await press("Open its page");
-    expect(shell.sent).toEqual([{ intent: "open.url", data: { url: URL } }]);
+    expect(shell.sent).toEqual([{ intent: "open.url", data: { url: URL, again: true } }]);
     await press("More for Flight to Pisa");
     expect(names()).not.toContain("Watch its page…");
     await press("Stop watching its page");
     expect(text()).not.toContain("Watching flights.example.com");
     await press("Undo");
     expect(text()).toContain("Watching flights.example.com");
+  });
+  it("keeps the way back to a page that is not watched, watches it from there, and lets it go", async () => {
+    await run("page.set", { trip, item, url: URL, watch: false });
+    await open("bookings");
+    expect(text()).toContain("From flights.example.com"); expect(text()).not.toContain("Watching flights");
+    await press("Open the page of Flight to Pisa on flights.example.com");
+    expect(shell.sent).toEqual([{ intent: "open.url", data: { url: URL, again: true } }]);
+    await press("More for Flight to Pisa");
+    expect(names()).not.toContain("Stop watching its page"); expect(names()).not.toContain("How it is watched…");
+    await press("Watch its page…"); await press("Watch page");
+    expect(text()).toContain("Watching flights.example.com");
+    await press("More for Flight to Pisa"); await press("Stop watching its page");
+    expect(text()).toContain("From flights.example.com");
+    await press("More for Flight to Pisa"); await press("Remove the link to its page");
+    expect(text()).not.toContain("flights.example.com");
+    await press("Undo");
+    expect(text()).toContain("From flights.example.com"); expect(text()).not.toContain("Watching flights");
   });
   it("is not offered without a watcher, nor for a booking without a day", async () => {
     web.here = false;

@@ -54,7 +54,7 @@ beforeEach(() => {
       if (fail.rooms === place) throw err("unavailable");
       if (!ops) return { head: 1, entries: rooms[key] ?? {}, capabilities: { canWrite: true } };
       if (fail.ops) throw fail.ops;
-      const op = (body?.ops as { id: string; value: unknown }[])[0];
+      const op = (body?.ops as { id: string; value: unknown }[] | undefined)?.[0];
       if (op) rooms = { ...rooms, [key]: { ...rooms[key], [op.id]: { value: op.value, by: "ana", seq: 9 } } };
       return { applied: [{ i: 0, seq: 9 }], rejected: [] };
     }

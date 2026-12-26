@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useRef, useState } from "preact/hooks";
 import { Icon, SETTLE_SM, useMakesRoom, useSettle } from "@mini/kit";
 import type { LinkSource } from "../client";
-import { AppGlyph, ConnBanner, ConnPill } from "./bits";
+import { AppGlyph, ConnBanner, ConnPill, Pops } from "./bits";
 import { ActionsList, AppOptions, AppRail, FocusedApp } from "./Deck";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
@@ -40,6 +40,7 @@ import { Today } from "./Today";
 import { WentOff, useWentOff } from "./WentOff";
 import { updatesCommand, type UpdatesWire } from "../pageupdates";
 import { PageUpdates, usePageUpdates } from "./PageUpdates";
+import { Kept, KeptWords } from "./kept";
 
 type Tab = "controls" | "needs" | "apps" | "capture" | "hand";
 
@@ -52,6 +53,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   const s = ctl.snapshot;
   const activeShell = ctl.target.source === "relay" && s.relayShell ? s.relayShell : s.shell;
   const desktopApp = s.apps.find((a) => a.id === activeShell.activeAppId) ?? null;
+  const [kept] = useState(() => new KeptWords());
   const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
   const [timing, setTiming] = useState(false);
   // Say it, land it (labs.sayland): only on a paired phone, and only while the Mac publishes its Rooms. With the lab
@@ -96,8 +98,10 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   const toggleDnd = () => {
     ctl.haptic();
     const enabled = !s.shell.dnd.enabled;
-    ctl.patchSnapshot((x) => ({ ...x, shell: { ...x.shell, dnd: { enabled } } }));
-    void ctl.send({ op: "set_dnd", enabled }, "set_dnd");
+    const show = (on: boolean) => ctl.patchSnapshot((x) => ({ ...x, shell: { ...x.shell, dnd: { enabled: on } } }));
+    show(enabled);
+    // A small bell with nothing beside it: say what it did, and put it back when it did not.
+    void ctl.send({ op: "set_dnd", enabled }, "set_dnd").then((r) => { if (r.ok) ctl.say(`Do Not Disturb is ${enabled ? "on" : "off"}`, "ok"); else show(!enabled); });
   };
   // Kept here, not on the first tab, so a timer that ends while another tab is open is still said and kept.
   const went = useWentOff(ctl, phone);
@@ -126,11 +130,12 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
           <button type="button" class={`tb-btn icon${timing ? " on" : ""}`} aria-expanded={timing} aria-label="Timers and reminders" title="Timers and reminders" onClick={() => { pick("controls"); setTiming(!timing || shownTab !== "controls"); }}><Icon name="clock" size={16} /></button>
         )}
         <button type="button" class={`tb-btn icon${s.shell.dnd.enabled ? " on" : ""}`} aria-pressed={s.shell.dnd.enabled} aria-label="Do Not Disturb" title="Do Not Disturb" onClick={toggleDnd}><Icon name="bell" size={16} /></button>
-        {onPair && <button type="button" class="tb-btn icon" aria-label="Pair a phone" title="Pair a phone" onClick={onPair}><Icon name="qr" size={16} /></button>}
+        {onPair && <button type="button" class="tb-btn icon" aria-label="Connect a phone" title="Connect a phone" onClick={onPair}><Icon name="qr" size={16} /></button>}
       </header>
       {ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void ctl.source.refresh()} />}
 
       <main ref={body} class="m-body" role="tabpanel" aria-label={tabs.find((t) => t.id === shownTab)!.label}>
+        <Kept.Provider value={kept}>
         {shownTab === "controls" && (
           <>
             {top}
@@ -174,10 +179,11 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
           <>
             <AppRail ctl={ctl} />
             {ctl.via !== "mini" && (
-              <button type="button" class="tb-btn danger m-forget" onClick={() => (ctl.source as LinkSource).forget?.()}><Icon name="logout" size={14} />Unpair this phone</button>
+              <button type="button" class="tb-btn danger m-forget" onClick={() => (ctl.source as LinkSource).forget?.()}><Icon name="logout" size={14} />Disconnect this phone</button>
             )}
           </>
         )}
+        </Kept.Provider>
       </main>
 
       <div class={`m-strip${pocket && pocketPrefs.docked ? ` pocket-docked hand-${pocketPrefs.hand}` : ""}`}>
@@ -188,7 +194,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
       <nav class="m-tabs" role="tablist" aria-label="Remote">
         {tabs.map((t) => (
           <button type="button" role="tab" aria-selected={shownTab === t.id} class={shownTab === t.id ? "on" : ""} onClick={() => pick(t.id)}>
-            <span class="m-tab-ic"><Icon name={t.icon} size={18} />{t.badge ? <span class="m-badge num">{t.badge}</span> : null}</span>
+            <span class="m-tab-ic"><Icon name={t.icon} size={18} />{t.badge ? <Pops n={t.badge} class="m-badge num" /> : null}</span>
             <span>{t.label}</span>
           </button>
         ))}

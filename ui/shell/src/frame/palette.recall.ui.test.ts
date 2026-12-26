@@ -1492,6 +1492,12 @@ describe("Palette · now new", () => {
       expect(focusedId.value).toBe("n");
     });
 
+    it("says the app first when it only tells how things stand, not a name", async () => {
+      titles.value = { e: { title: "budget.ts" }, n: { title: "Notes", subtitle: "2 to read" } };
+      await show("notes");
+      expect(open()).toEqual(["Go to Notes · 2 to read"]);
+    });
+
     it("names a private tab and the Vault by the app alone", async () => {
       layout.value = { mode: 3, items: [pane("e", "editor"), pane("b", "browser"), pane("v", "vault")] };
       titles.value = { b: { title: "Private tab", subtitle: "Private · 2 tabs" }, v: { title: "Chase login", subtitle: "Vault" } };

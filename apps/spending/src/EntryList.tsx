@@ -1,9 +1,10 @@
 // Entries in their days, each day with its total. The whole list is one stop for Tab: the arrow keys move from entry to entry,
 // Enter opens one, Delete deletes it (with an undo).
-import { Button, Icon, ListRow, listStep, MenuItem, Popover, RollingTally, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Icon, KindTile, ListRow, listStep, MenuItem, Popover, RollingTally, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { EntryOut } from "./answers";
 import { nameOf } from "./answers";
+import { lookOf } from "./categoryLook";
 import { dayTitle } from "./days";
 import { byDay } from "./month";
 import { Sum, useChanged } from "./motion";
@@ -15,12 +16,14 @@ const FIRST = 300;
 /** The entry menu's width: it opens under its button, lined up on the right. */
 const MENU = 200;
 
-export function EntryList({ desk, entries, newest, plainCategory }: {
+export function EntryList({ desk, entries, newest, plainCategory, further = 0, onFurther }: {
   desk: Desk; entries: readonly EntryOut[];
   /** The entry just added, marked for a moment. */
   newest?: string | null;
   /** All entries are of one category, so it is not repeated on each. */
   plainCategory?: boolean;
+  /** How many there are beyond `entries`, and what brings them. */
+  further?: number; onFurther?: () => void;
 }) {
   const { money, today } = desk;
   const box = useRef<HTMLDivElement>(null);
@@ -63,16 +66,16 @@ export function EntryList({ desk, entries, newest, plainCategory }: {
         const rows = d.entries.filter((e) => drawn.has(e));
         return rows.length > 0 && (
           <section key={d.date} class="day">
-            <h3 class="day-head" data-flip-key={d.date}><span>{dayTitle(d.date, today)}</span><span class="num" title="This day in all"><Sum money={money} minor={d.total} decimals={decimals} about=" in all" /></span></h3>
+            <h3 class="day-head mini-home-label" data-flip-key={d.date}><span>{dayTitle(d.date, today)}</span><span class="num" title="This day in all"><Sum money={money} minor={d.total} decimals={decimals} about=" in all" /></span></h3>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-            <ul role="list">
+            <ul role="list" class="mini-home-list">
               {rows.map((e) => {
                 const category = e.what && !plainCategory ? e.category : "", rest = [e.moneyBack ? "money back" : "", e.note ?? "", e.addedBy ? `from ${e.addedBy}` : ""].filter(Boolean).join(" · ");
                 const about = [category, rest].filter(Boolean).join(" · ");
                 const amount = money.say(minorOf(e.amount, money)), said = [nameOf(e), e.moneyBack ? `${amount} money back` : amount, e.what && !plainCategory ? e.category : "", e.note, e.addedBy ? `from ${e.addedBy}` : ""].filter(Boolean).join(", ");
                 return (
                   <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
-                    <ListRow tabIndex={e.id === stop ? 0 : -1} aria-label={said} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => desk.edit(e)}
+                    <ListRow wrap tabIndex={e.id === stop ? 0 : -1} aria-label={said} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => desk.edit(e)} lead={<KindTile {...lookOf(e.category, e.what)} />}
                       tip={about ? `${nameOf(e)}, ${about}` : nameOf(e)}
                       title={<span class="row-line"><span class="row-name">{nameOf(e)}</span>{category && <span class="row-about"> {category}</span>}{rest && <span class="row-about row-rest">{category ? " · " : " "}{rest}</span>}</span>}
                       trail={<span class="num row-amount"><RollingTally key={decimals} value={money.column(signedOf(e, money), decimals)} /></span>}
@@ -87,7 +90,7 @@ export function EntryList({ desk, entries, newest, plainCategory }: {
           </section>
         );
       })}
-      {shown.length < entries.length && <Button kind="ghost" onClick={() => setAll(true)}>{`Show ${entries.length - shown.length} more`}</Button>}
+      {shown.length < entries.length + further && <Button kind="ghost" onClick={() => { setAll(true); onFurther?.(); }}>{`Show ${entries.length + further - shown.length} more`}</Button>}
       {menu && (
         <Popover label={`More for ${nameOf(menu.entry)}`} x={menu.x} y={menu.y} width={MENU} onClose={() => setMenu(null)}>
           <MenuItem icon="edit" onClick={() => { setMenu(null); desk.edit(menu.entry); }}>Edit</MenuItem>

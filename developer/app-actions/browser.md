@@ -511,7 +511,11 @@ Lists the web pages the team in front collected in the Browser, each once: who s
 const out = await ctx.invoke("browser.team.pages.v1", {});
 ```
 
-It takes nothing.
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `screen` | boolean | For Mini's command bar only: the pages as rows to open. |
 
 **What comes back**
 
@@ -593,7 +597,7 @@ const out = await ctx.invoke("browser.watch.list.v1", {});
 
 `browser.watch.choices.v1`
 
-The pages that are watched now, by name and address, for the person to choose one in Recipes. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.
+The pages that are watched now, by name and address, for the person to choose one in Recipes. With words, also what each said when it last had news. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.
 
 **Changes nothing. Nobody is asked.**
 
@@ -601,7 +605,11 @@ The pages that are watched now, by name and address, for the person to choose on
 const out = await ctx.invoke("browser.watch.choices.v1", {});
 ```
 
-It takes nothing.
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `words` | boolean | true adds last: what the page said when it last had news. |
 
 **What comes back**
 

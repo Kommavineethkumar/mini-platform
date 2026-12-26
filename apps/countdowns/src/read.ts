@@ -4,7 +4,7 @@
 import { addDays, addMonths, dayInYear, dayOf, isDay, isTime, MONTHS, nextYearly, parts, WEEKDAYS, weekdayOf } from "./days";
 
 export interface Read {
-  name: string; /** Empty when no day was found. */ date: string; time?: string; yearly?: true; weekdays?: true; /** It is a day to count up from. */ up?: true;
+  name: string; /** Empty when no day was found. */ date: string; time?: string; yearly?: true; /** `yearly` was not said: birthdays and anniversaries are. */ usual?: true; weekdays?: true; /** It is a day to count up from. */ up?: true;
   /** The other day it may have meant, when the line did not say the year. */ other?: string;
 }
 
@@ -16,10 +16,27 @@ const re = (s: string) => new RegExp(`(?<![\\p{L}\\d])(?:${s})(?![\\p{L}\\d])`, 
 const ISO = re("(\\d{4})-(\\d{1,2})-(\\d{1,2})");
 const DAY_MONTH = re(`${DAY_NO}(?:\\s+of)?\\s+${MONTH}(?:,?\\s+(\\d{4}))?`);
 const MONTH_DAY = re(`${MONTH}\\s+${DAY_NO}(?:,?\\s+(\\d{4}))?`);
+const TO = "\\s*(?:-|–|—|to|until|till)\\s*", YEAR = "(?:,?\\s+(\\d{4}))?";
+/** "9 to 13 January", "Jan 9-13", "20 Dec to 4 Jan": days from one to another. */
+const DAYS_MONTH = re(`${DAY_NO}${TO}${DAY_NO}(?:\\s+of)?\\s+${MONTH}${YEAR}`);
+// "14 March 9-11 am" and "May 5 to 9 pm" end in hours.
+const MONTH_DAYS = re(`(?<!\\d(?:st|nd|rd|th)?(?:\\s+of)?\\s+)${MONTH}\\s+${DAY_NO}${TO}${DAY_NO}(?!\\s*(?:[:.]\\d|[ap]\\.?m\\b))${YEAR}`);
+const DAYS_APART = re(`${DAY_NO}(?:\\s+of)?\\s+${MONTH}${YEAR}${TO}${DAY_NO}(?:\\s+of)?\\s+${MONTH}${YEAR}`);
+const MONTHS_APART = re(`${MONTH}\\s+${DAY_NO}${YEAR}${TO}${MONTH}\\s+${DAY_NO}${YEAR}`);
+/** "25/12" is one day in every country. "24/7" is none. */
+const SLASHED_SHORT = re("(?!24/7)(\\d{1,2})/(\\d{1,2})(?![/.]\\d)");
+const THE_DAY = re("on\\s+the\\s+(\\d{1,2})(?:st|nd|rd|th)|the\\s+(\\d{1,2})(?:st|nd|rd|th)$");
+const LEFT = /^(\d{1,4}|a|an|one)\s+(day|week|month|year)s?\s+(?:until|till)\s+/i;
+/** A weekday said beside its date: "Fri 8 Jan". In "Good Friday 26 March" it is the name. */
+const BESIDE = new RegExp(`(?<!\\b(?:good|black|cyber|easter|super|ash|shrove|palm|holy|maundy|whit|giving)\\s)(?<![\\p{L}\\d])(?:(?:on|next|this)\\s+)?${WEEKDAY.replace("(", "(?:")}[\\s,]*(?=\u0001)|(?<=\u0001)[\\s,]*${WEEKDAY.replace("(", "(?:")}(?![\\p{L}\\d])`, "iu");
+/** Days that are the same every year, when the whole line is their name. */
+const KNOWN: readonly [RegExp, number, number][] = [
+  [/^christmas(?: day)?$/i, 12, 25], [/^christmas eve$/i, 12, 24], [/^new year['’]?s eve$/i, 12, 31], [/^new year(?:['’]?s(?: day)?)?$/i, 1, 1], [/^valentine['’]?s(?: day)?$/i, 2, 14], [/^hallowe['’]?en$/i, 10, 31],
+];
 const SLASHED = re("(\\d{1,2})[/.](\\d{1,2})[/.](\\d{4})");
 const IN = re("in\\s+(\\d{1,4}|a|an|one)\\s+(day|week|month|year)s?");
 const AGO = re("(\\d{1,4}|a|an|one)\\s+(day|week|month|year)s?\\s+ago");
-const NEAR = re("(today|tomorrow|yesterday)");
+const NEAR = re("(today|tonight|tomorrow|yesterday)");
 const NEXT_WEEKDAY = re(`(?:(?:on|next|this)\\s+)?${WEEKDAY}`);
 const TIME_12 = re("(?:at\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*([ap])\\.?m\\.?");
 /** "9 - 11 am", "1:30 to 3pm": it counts to where that starts. */
@@ -31,6 +48,9 @@ const WORKING = re("(?:in\\s+)?(?:working days|work days|workdays|weekdays)(?:\\
 const SINCE = re("days since|since");
 /** A name that begins like this tells of something that happened, so a day without its year is the last one. */
 const HAPPENED = /^(?:i |we )?(?:stopped|quit|started|moved|joined|left|began|gave|bought|met|got|born|became|adopted|finished|last|married|retired|arrived|opened|launched|lost|became|signed|passed)\b/i;
+
+/** "Mum's birthday", "Anniversary of the shop": they come round by what they are. "60th birthday" and "birthday party" come once. */
+const COMES_ROUND = /(?:\b(?:birthday|b-?day|anniversary)|^(?:birthday|b-?day|anniversary) of .+)$/i, ONCE = /\b\d+(?:st|nd|rd|th)\b/i;
 
 const monthNo = (s: string): number => MONTHS.findIndex((m) => m.slice(0, 3).toLowerCase() === s.slice(0, 3).toLowerCase()) + 1;
 const step = (today: string, n: number, unit: string): string => {
@@ -69,32 +89,53 @@ export function readLine(line: string, today: string): Read | null {
   // "5 Jan 28": two figures that end the line are its year when they can be one to come.
   const now = parts(today)[0], short = /(?:^|\s)(?:\d{1,2}(?:st|nd|rd|th)?\s+\p{L}{3,9}\.?|\p{L}{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?),?\s+['’]?(\d\d)$/iu.exec(text), year = 2000 + Number(short?.[1]);
   if (short && (DAY_MONTH.test(short[0]) || MONTH_DAY.test(short[0])) && year >= now && year <= now + 20) text = `${text.slice(0, -2).replace(/['’]$/, "")}${year}`;
-  const yearly = !!take(YEARLY), weekdays = !!take(WORKING);
-  let date = "", open = false, time = "";
+  let yearly = !!take(YEARLY);
+  const weekdays = !!take(WORKING);
+  let date = "", open = false, time = "", begun = "";
+  /** The year was said. */
+  let dated = false;
   /** A day and month, with the year when it was said. Empty when there is no such day, and the words stay where they were typed. */
   const at = (y: string | undefined, month: number, d: string | undefined): string => {
     const day = dayOf(y ? Number(y) : 2000, month, Number(d));
     if (!isDay(day)) return "";
-    if (y) return day;
+    if (y) { dated = true; return day; }
     open = true;
     // 29 February is the next one there is. Every year it is kept as the last one, so that it is not the 28th for good.
     return day.endsWith("02-29") ? leapDay(today, yearly ? -1 : 1) : nextYearly(day, today);
   };
+  /** The first of several days. Once they have begun, the last one is still to come. */
+  const stretch = (d1: string | undefined, m1: number, y1: string | undefined, d2: string | undefined, m2: number, y2: string | undefined): string => {
+    const from = at(y1 ?? (y2 && String(Number(y2) - (m1 > m2 ? 1 : 0))), m1, d1), fixed = !open;
+    if (!from || !isDay(dayOf(2000, m2, Number(d2)))) return "";
+    // The end follows its own start: the one before, too, when that is the one that began.
+    const endOf = (start: string) => nextYearly(dayOf(2000, m2, Number(d2)), start), last = fixed ? from : dayInYear(from, parts(from)[0] - 1);
+    if (last < today && endOf(last) >= today) { begun = last; open = false; return endOf(last); }
+    return from;
+  };
   const tries: [RegExp, (m: RegExpExecArray) => string][] = [
     [ISO, (m) => at(m[1], Number(m[2]), m[3])],
+    [DAYS_APART, (m) => stretch(m[1], monthNo(m[2] ?? ""), m[3], m[4], monthNo(m[5] ?? ""), m[6])],
+    [MONTHS_APART, (m) => stretch(m[2], monthNo(m[1] ?? ""), m[3], m[5], monthNo(m[4] ?? ""), m[6])],
+    [DAYS_MONTH, (m) => (Number(m[1]) < Number(m[2]) ? stretch(m[1], monthNo(m[3] ?? ""), m[4], m[2], monthNo(m[3] ?? ""), m[4]) : "")],
+    [MONTH_DAYS, (m) => (Number(m[2]) < Number(m[3]) ? stretch(m[2], monthNo(m[1] ?? ""), m[4], m[3], monthNo(m[1] ?? ""), m[4]) : "")],
     [DAY_MONTH, (m) => at(m[3], monthNo(m[2] ?? ""), m[1])],
     [MONTH_DAY, (m) => at(m[3], monthNo(m[1] ?? ""), m[2])],
     // 3/4/2027 is two different days in two countries, so only one that can be read one way counts.
     [SLASHED, (m) => { const a = Number(m[1]), b = Number(m[2]); return a > 12 || a === b ? at(m[3], b, m[1]) : b > 12 ? at(m[3], a, m[2]) : ""; }],
+    [SLASHED_SHORT, (m) => { const a = Number(m[1]), b = Number(m[2]); return a > 12 || a === b ? at(undefined, b, m[1]) : b > 12 ? at(undefined, a, m[2]) : ""; }],
+    [LEFT, (m) => step(today, amount(m[1] ?? ""), m[2] ?? "")],
     [IN, (m) => step(today, amount(m[1] ?? ""), m[2] ?? "")],
     [AGO, (m) => step(today, -amount(m[1] ?? ""), m[2] ?? "")],
-    [NEAR, (m) => addDays(today, { today: 0, tomorrow: 1, yesterday: -1 }[(m[1] ?? "").toLowerCase()] ?? 0)],
+    [NEAR, (m) => addDays(today, { today: 0, tonight: 0, tomorrow: 1, yesterday: -1 }[(m[1] ?? "").toLowerCase()] ?? 0)],
+    [THE_DAY, (m) => { const d = Number(m[1] ?? m[2]), [y, mo, now] = parts(today); for (let i = d < now ? 1 : 0; d && i < 4; i++) { const day = addMonths(dayOf(y, mo, 1), i).slice(0, 8) + pad(d); if (isDay(day)) return day; } return ""; }],
     [NEXT_WEEKDAY, (m) => addDays(today, (WEEKDAYS.findIndex((d) => d.slice(0, 3).toLowerCase() === (m[1] ?? "").toLowerCase()) - weekdayOf(today) + 7) % 7 || 7)],
   ];
   for (const [what, day] of tries) {
     const m = what.exec(text);
     date = m ? day(m) : "";
-    if (date) { take(what); break; }
+    if (!date) continue;
+    text = `${text.slice(0, m?.index)}\u0001${text.slice((m?.index ?? 0) + (m?.[0].length ?? 0))}`.replace(BESIDE, "").replace("\u0001", " , ");
+    break;
   }
   const twelve = TIME_12.exec(text), hour = Number(twelve?.[1]), full = TIME_24.exec(text), at24 = `${(full?.[1] ?? "").padStart(2, "0")}:${full?.[2] ?? ""}`, at12 = `${String((hour % 12) + (twelve?.[3]?.toLowerCase() === "p" ? 12 : 0)).padStart(2, "0")}:${twelve?.[2] ?? "00"}`;
   const first = startOf(HOURS.exec(text) ?? []);
@@ -104,14 +145,19 @@ export function readLine(line: string, today: string): Read | null {
   else if (take(NOON)) time = "12:00";
   const since = !!take(SINCE);
   const name = tidy(text);
-  let other: string | undefined;
+  const known = date ? undefined : KNOWN.find(([what]) => what.test(name));
+  if (known) date = nextYearly(dayOf(2000, known[1], known[2]), today);
+  // A year to come that was said means that one alone.
+  const usual = !yearly && !!date && !(dated && date >= today) && COMES_ROUND.test(name) && !ONCE.test(name);
+  yearly ||= usual;
+  let other: string | undefined = begun && !yearly ? begun : undefined;
   if (date && open && !yearly) {
     const year = parts(date)[0], before = date === today ? date : date.endsWith("02-29") ? leapDay(today, -1) : dayInYear(date, year - 1);
     if (since || HAPPENED.test(name)) { other = date; date = before; } else other = before;
     if (other === date) other = undefined;
   }
   const up = !yearly && !!date && (since || date < today || (date === today && HAPPENED.test(name)));
-  return { name, date, ...(time ? { time } : {}), ...(yearly ? { yearly } : {}), ...(weekdays ? { weekdays } : {}), ...(up ? { up } : {}), ...(other ? { other } : {}) };
+  return { name, date, ...(time ? { time } : {}), ...(yearly ? { yearly } : {}), ...(usual ? { usual } : {}), ...(weekdays ? { weekdays } : {}), ...(up ? { up } : {}), ...(other ? { other } : {}) };
 }
 
 /** What is left once the day is out: without the small words that led to it. */

@@ -2,6 +2,7 @@
 // All of it from the copy on this device (@mini/sdk/teamCopy), so each says which day that was read. A worker can not write in the team's list,
 // so a shared chore opens in Chores to be marked done. Pure.
 import type { DateItem } from "@mini/sdk/dates";
+import type { LinkedItem } from "@mini/sdk/linked";
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { turnsAhead } from "./ahead";
 import { summaryText } from "./core";
@@ -34,6 +35,8 @@ const asOf = (c: TeamCopy, today: string): string => (c.day === today ? "" : `as
 export const teamSection = (c: TeamCopy, today: string): LauncherSection =>
   ({ title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: listOf(c, today).map((x) => item(x, c.me, today)) });
 
+/** For links from other apps. */
+export const teamLinks = (c: TeamCopy, today: string): LinkedItem[] => listOf(c, today).map(({ row }) => ({ key: row.id, title: row.name, kind: "Chore", detail: `Shared in ${c.name}` }));
 /** "due 3 days ago" as the person's own rows say what is late (glances.ts). */
 const late = (when: string): string => (when === "due yesterday" ? "overdue 1 day" : when.replace(/^due (\d.*) ago$/, "overdue $1"));
 

@@ -48,8 +48,16 @@ export function sameTime({ stored, except, me, allMine, span, now, declined }: A
   return { events, next: start + length <= last && startOfDay(start) === day ? { start, end: start + length } : null };
 }
 
-/** "You also have “Lunch with Priya” then, 12:30 – 1:30 PM", and how many more. */
-export function sameTimeSaid(events: readonly Occurrence[], hour12: boolean): string {
+const fold = (s: string): string => s.trim().toLowerCase();
+/** The event itself, on the schedule already: the same name at the same time, or on the same whole days, as when a page is added twice. */
+export function sameEvent({ stored, except, span }: Pick<Asking, "stored" | "except" | "span">, title: string): Occurrence | undefined {
+  if (!fold(title) || span.end <= span.start) return undefined;
+  return expandEvents(stored.filter((s) => s.id !== except), span).find((o) => o.value.start === span.start && fold(o.value.title) === fold(title));
+}
+
+/** "You also have “Lunch with Priya” then, 12:30 – 1:30 PM", and how many more. `itself`: the event that is being made is there (`sameEvent`). */
+export function sameTimeSaid(events: readonly Occurrence[], hour12: boolean, itself?: Occurrence): string {
+  if (itself) return `“${itself.value.title}” is on your schedule already${itself.value.end - itself.value.start < DAY_LONG ? `, ${rangeLabel(itself.value.start, itself.value.end, hour12)}` : ""}.`;
   const [first, ...more] = events;
   if (!first) return "";
   const rest = more.length === 0 ? "" : more.length === 1 ? ", and 1 more event" : `, and ${more.length} more events`;

@@ -8,6 +8,7 @@ import { newTabKey, type Place, type Tab } from "./layout";
 import type { LiveSession } from "./live";
 import type { SessionView } from "./sessions";
 import type { TermSettings } from "./settings";
+import { withUnread } from "./unread";
 import { SETUPS_KEY, capture, keepableCommand, openedWords, placePane, readSetups, unputWords, type OpeningTab, type Setup, type SetupPane, type SetupTab } from "./setups";
 
 type Dialogs = typeof import("./SetupDialogs");
@@ -79,6 +80,7 @@ function look(d: SetupsDeps, id: string): SetupPane {
   return { cwd: v?.cwd || s?.cwd || place?.cwd || "", name: v ? v.customName : place?.name, ...(command ? { command } : {}) };
 }
 
+const SETUPS = "Your set-ups";
 export function useSetups(d: SetupsDeps): Setups {
   const [on, setOn] = useState(() => d.settings().labsSetups);
   const [which, setWhich] = useState<{ kind: "save"; tabs: SetupTab[]; left: number } | { kind: "open" } | null>(null);
@@ -98,16 +100,16 @@ export function useSetups(d: SetupsDeps): Setups {
 
   const read = useCallback(async () => {
     setList("loading");
-    try { setList(readSetups(await mini.kv.get<unknown>(SETUPS_KEY))); } catch { setList("failed"); }
+    try { const stored = await mini.kv.get<unknown>(SETUPS_KEY); withUnread([], stored, () => true, SETUPS); setList(readSetups(stored)); } catch { setList("failed"); }
   }, []);
   // Every change starts from what is stored now, one at a time: another Terminal view may have saved a set-up since this one read.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const change = useCallback((next: (list: Setup[]) => Setup[] | null): Promise<boolean> => {
     const run = queue.current.then(async () => {
-      const kept = readSetups(await mini.kv.get<unknown>(SETUPS_KEY));
+      const stored = await mini.kv.get<unknown>(SETUPS_KEY), kept = readSetups(stored);
       const changed = next(kept);
       if (!changed) { setList(kept); return false; }
-      await mini.kv.set(SETUPS_KEY, changed);
+      await mini.kv.set(SETUPS_KEY, withUnread(changed, stored, (row) => readSetups([row]).length > 0, SETUPS));
       setList(changed);
       return true;
     });

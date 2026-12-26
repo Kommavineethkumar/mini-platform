@@ -81,12 +81,17 @@ describe("any other row", () => {
 });
 
 describe("the card of an item", () => {
-  const CHAT = must(row("agent", "c_1", "chat", "Plan the launch")), CRM: Thing = { kind: "item", app: "com.acme.big-crm", id: "d", title: "Acme" };
+  const CHAT = must(row("creative", "c_1", "item", "Plan the launch")), CRM: Thing = { kind: "item", app: "com.acme.big-crm", id: "d", title: "Acme" };
   it("says its app and what it is, with that app's icon, and nothing about how it is now", () => {
-    expect(thingFace(CHAT)).toEqual({ title: "Plan the launch", line: "Chat", icon: "agent", app: "Agent", gone: false });
-    expect(thingName(CHAT)).toBe("Chat: Plan the launch, in Agent");
+    expect(thingFace(CHAT)).toEqual({ title: "Plan the launch", line: "Session", icon: thingIcon(CHAT), app: "Creative", gone: false });
+    expect(thingName(CHAT)).toBe("Session: Plan the launch, in Creative");
     expect([thingWords(CRM), thingIcon(CRM)]).toMatchObject([{ word: "Item", appName: "Big crm" }, "grid"]);
     for (const app of ["agent", "builder", "canvas", "creative", "files", "moldable", "recipes", "terminal", "schedule"]) expect(ICONS, app).toHaveProperty(thingIcon(must(row(app, "x"))));
+  });
+  it("is the chat's work now for one that was put down before the Agent said how it stands, but not a team's shared one", () => {
+    const was = { kind: "item", app: "dev.mini.agent", id: "c_1", title: "Plan the launch" };
+    expect(readThing(was)).toEqual({ kind: "work", id: "c_1", title: "Plan the launch" });
+    expect(readThing({ ...was, shared: true })).toEqual({ ...was, shared: true });
   });
   it("is read strictly", () => {
     expect(readThing({ ...CHAT, later: 1 })).toEqual(CHAT);
@@ -150,7 +155,7 @@ describe("tasks, before they go down", () => {
   });
   it("and what a board takes from the sidebar", () => {
     expect([rowsWanted(false), rowsWanted(true)]).toEqual(["any", ["dev.mini.teamboard"]]);
-    expect(rowThings([{ app: "dev.mini.agent", id: "c", kind: "chat", title: "Plan" }, { app: "dev.mini.agent", id: "found:c:1", kind: "item", title: "x" }], { workspace: "w" })).toEqual([{ kind: "item", app: "dev.mini.agent", id: "c", title: "Plan", place: { workspace: "w" } }]);
+    expect(rowThings([{ app: "dev.mini.agent", id: "c", kind: "chat", title: "Plan" }, { app: "dev.mini.agent", id: "found:c:1", kind: "item", title: "x" }], { workspace: "w" })).toEqual([{ kind: "work", id: "c", title: "Plan", place: { workspace: "w" } }]);
     expect([addedWords([NOTE]), addedWords([NOTE, TASK])]).toEqual(["Note added to the board.", "2 cards added to the board."]);
   });
 });

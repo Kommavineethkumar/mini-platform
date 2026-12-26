@@ -28,7 +28,7 @@ export function answerLauncher(q: Question): FarNeeds | FarChange[] | true {
 }
 
 /** The buttons of what was said last, by the number the floating launcher has for them: pressed there, run here. */
-interface Buttons { action?: (() => unknown) | undefined; second?: (() => unknown) | undefined; /** Its Undo is this change of the launcher's. */ change?: string | undefined }
+interface Buttons { action?: (() => unknown) | undefined; second?: (() => unknown) | undefined; /** Its Undo is this change of the command bar's. */ change?: string | undefined }
 const buttons = new Map<string, Buttons>();
 const KEPT = 6;
 function keep(nonce: string, b: Buttons): void {

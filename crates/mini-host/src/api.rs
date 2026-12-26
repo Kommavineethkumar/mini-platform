@@ -3,7 +3,7 @@
 use crate::auth::{Caller, SameOrigin};
 use crate::error::{err, forbidden, ApiError, ApiResult};
 use crate::state::S;
-use crate::{app_update, apps, assets, caps, dispatch, env, policy, portal, updates, ws};
+use crate::{app_update, apps, assets, caps, dispatch, env, policy, portal, updates, vibe, ws};
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
@@ -112,6 +112,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
         .route("/apps/{id}/rollback", post(roll_back_app))
+        .route("/vibe/check", post(vibe_check).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/publish", post(publish).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/inspect", post(inspect_package))
         .route("/dev/link", post(dev_link))
@@ -132,6 +133,9 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/mcp/servers/{name}", put(mcp_put).delete(mcp_delete))
         .route("/mcp/servers/{name}/start", post(mcp_start))
         .route("/mcp/servers/{name}/tools", post(mcp_tools))
+        .route("/mcp/servers/{name}/sign-in", post(mcp_sign_in))
+        .route("/mcp/servers/{name}/sign-in/{id}", get(mcp_sign_in_step).post(mcp_sign_in_return).delete(mcp_sign_in_cancel))
+        .route("/mcp/servers/{name}/sign-out", post(mcp_sign_out))
         .route("/mcp/servers/{name}/stop", post(mcp_stop))
         .route("/mcp/servers/{name}/enable", post(mcp_enable))
         .route("/mcp/servers/{name}/disable", post(mcp_disable))
@@ -200,6 +204,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/vault/status", get(vault_status))
         .route("/vault/unlock", post(vault_unlock))
         .route("/vault/lock", post(vault_lock))
+        .route("/vault/start-empty", post(vault_start_empty))
         .route("/vault/items", get(vault_list).post(vault_create))
         .route("/vault/items/{id}", get(vault_get).patch(vault_update).delete(vault_delete))
         .route("/vault/items/{id}/reveal", post(vault_reveal))
@@ -419,7 +424,7 @@ fn set_active_blocking(s: &S, ctx: &Context) -> Result<(), ApiError> {
                 return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
             }
             if ctx.org.is_some() || ctx.project.is_some() {
-                return Err(err(ErrorCode::InvalidInput, "Personal workspaces have no organization or projects."));
+                return Err(err(ErrorCode::InvalidInput, "Personal workspaces have no organisation or projects."));
             }
         }
         Some(acct) => {
@@ -700,10 +705,10 @@ async fn collab_action(
         return Err(err(ErrorCode::InvalidInput, "The Canvas workspace and account must be explicit."));
     }
     if notes_initialize && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
-        return Err(err(ErrorCode::InvalidInput, "The Notes brief account and organization must be explicit."));
+        return Err(err(ErrorCode::InvalidInput, "The Notes brief account and organisation must be explicit."));
     }
     if walkthrough_receipt && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
-        return Err(err(ErrorCode::InvalidInput, "The walkthrough receipt account and organization must be explicit."));
+        return Err(err(ErrorCode::InvalidInput, "The walkthrough receipt account and organisation must be explicit."));
     }
     collab_forward(&s, &c, method, (kind, scope, room, Some(action)), q, req).await
 }
@@ -839,7 +844,7 @@ fn messages_scope(s: &S, c: &Caller, account: &str, org: &str) -> Result<(), Api
     if ctx.account.is_none() && account == mini_store::PERSONAL_ACCOUNT_ID {
         return Ok(());
     }
-    Err(forbidden("This app may use team messages only in the organization it is open in."))
+    Err(forbidden("This app may use team messages only in the organisation it is open in."))
 }
 
 /// Sends a messages call to `orgs/{org}/{rest}` on the portal of `?account=&org=` with the person's portal token, passing on
@@ -1016,7 +1021,7 @@ async fn app_org_config(State(s): State<S>, c: Caller, Path(id): Path<String>, Q
     match (&c.actor, &c.app_id) {
         (Actor::App { app_id }, Some(_)) if app_id == &id => {}
         _ if c.is_user() => {}
-        _ => return Err(forbidden("An app can read only its own organization settings.")),
+        _ => return Err(forbidden("An app can read only its own organisation settings.")),
     }
     apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
     let supplied = ctx_from_query(&s, &q)?;
@@ -1239,9 +1244,11 @@ async fn app_icon_layer(State(s): State<S>, Path((id, n)): Path<(String, String)
 
 fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, String>, headers: &axum::http::HeaderMap) -> Response {
     let rev = s.store.app_revision();
-    // A layer is cached under `id#n`: an app id never holds `#`.
+    let own = q.get("pack").is_some_and(|p| p == "classic");
+    // A layer is cached under `id#n` and the app's own icon under `id#own`: an app id never holds `#`.
     let key = match layer {
         Some(n) => format!("{id}#{n}"),
+        None if own => format!("{id}#own"),
         None => id.clone(),
     };
     let cached = s.caches.icons.read().ok().filter(|g| g.0 == rev).and_then(|g| g.1.get(&key).cloned());
@@ -1256,6 +1263,9 @@ fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, Strin
                     found
                         .and_then(|app| {
                             if apps::is_first_party(&app) {
+                                if let Some(ours) = crate::icon_pack::icon(&app.id).filter(|_| !own) {
+                                    return Some(ours.to_string());
+                                }
                                 if let Some(bundled) = apps::local_icon(&app.id) {
                                     return Some(bundled);
                                 }
@@ -1268,7 +1278,11 @@ fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, Strin
                             // An outline in the text's colour would be drawn black here, whatever is behind it.
                             Some(if apps::is_first_party(&app) { own } else { crate::icon_tile::tiled(&app.id, &own).unwrap_or(own) })
                         })
-                        .or_else(|| apps::local_icon(&id))
+                        .or_else(|| {
+                            // Not installed: only an app that ships with Mini has one here.
+                            let shipped = apps::local_icon(&id)?;
+                            Some(crate::icon_pack::icon(&id).filter(|_| !own).map_or(shipped, str::to_string))
+                        })
                         .unwrap_or_else(|| DEFAULT_ICON.to_string()),
                 ),
             };
@@ -1717,6 +1731,40 @@ async fn inspect_package(State(_s): State<S>, c: Caller, JsonBody(b): JsonBody<V
     })))
 }
 
+/// `POST /api/v1/vibe/check {account?, scope: {kind, id}, pkg | listing: {packageId, version}}`: reads an app against the style of the
+/// place it is for (vibe.rs), and answers `{check, guide, decides, sha256, result}`. For the person in Mini's own window and the CLI, and
+/// for an app that holds `portal.api` (the Portal app's approvals), which can have only a shared one checked.
+async fn vibe_check(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    use base64::Engine;
+    let by_app = !c.is_user();
+    if by_app {
+        let app_id = match &c.actor {
+            Actor::App { app_id } => app_id.clone(),
+            _ => return Err(forbidden("Only the Mini shell, the CLI or an app with portal.api can check an app.")),
+        };
+        let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+        dispatch::grant_constraints(&s, &app, "portal.api")?;
+    }
+    let ctx = s.current_context()?;
+    let account = b["account"].as_str().map(String::from).or(ctx.account.clone()).ok_or_else(|| err(ErrorCode::InvalidInput, "account is required"))?;
+    let kind = b["scope"]["kind"].as_str().filter(|k| matches!(*k, "org" | "workspace" | "project")).ok_or_else(|| err(ErrorCode::InvalidInput, "scope.kind must be org, workspace or project"))?;
+    let id = b["scope"]["id"].as_str().map(|i| i.strip_prefix(&format!("{account}/")).unwrap_or(i)).ok_or_else(|| err(ErrorCode::InvalidInput, "scope.id is required"))?;
+    let bytes = if let Some(l) = b["listing"].as_object() {
+        let app = l.get("packageId").and_then(Value::as_str).ok_or_else(|| err(ErrorCode::InvalidInput, "listing.packageId is required"))?;
+        portal::download(&s, &account, app, l.get("version").and_then(Value::as_str)).await?
+    } else if let Some(b64) = b["pkg"].as_str().filter(|_| !by_app) {
+        base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| err(ErrorCode::InvalidInput, "pkg is not valid base64"))?
+    } else {
+        return Err(err(ErrorCode::InvalidInput, "pkg or listing is required"));
+    };
+    let page = vibe::page_of(bytes)?;
+    let acct = portal::account(&s, &account)?;
+    let mut out = vibe::place(&s, &acct, kind, id, page.style.as_deref()).await?;
+    out["result"] = vibe::run(&s, &ctx, &page, &out["guide"]).await?;
+    out["sha256"] = json!(page.sha256);
+    ok(out)
+}
+
 async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     // S and C (the person), or an app that holds `portal.api` (the Portal app's Publish form, CR A1).
     let by_app = !c.is_user();
@@ -1777,7 +1825,12 @@ async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) ->
         ),
         _ => return Err(err(ErrorCode::InvalidInput, "people must be a list of user ids")),
     };
-    ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str(), people.as_deref()).await?)
+    let vibe = match &b["vibe"] {
+        Value::Null => None,
+        v @ Value::Object(_) => Some(v),
+        _ => return Err(err(ErrorCode::InvalidInput, "vibe must be an object")),
+    };
+    ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str(), people.as_deref(), vibe).await?)
 }
 
 async fn dev_patch(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -2035,6 +2088,33 @@ async fn mcp_tools(State(s): State<S>, c: Caller, Path(name): Path<String>, Json
     }
 }
 
+/// Signing in to a server on its own web page, and out again. Only from Mini's own window: the person gives the access.
+async fn mcp_sign_in(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_in(&s, &name, &b).await?)
+}
+
+async fn mcp_sign_in_step(State(s): State<S>, c: Caller, Path((name, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_ins.step(&name, &id)?)
+}
+
+async fn mcp_sign_in_return(State(s): State<S>, c: Caller, Path((name, id)): Path<(String, String)>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_ins.returned(&s, &name, &id, b["address"].as_str().unwrap_or_default()).await?)
+}
+
+async fn mcp_sign_in_cancel(State(s): State<S>, c: Caller, Path((name, id)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    s.mcp.sign_ins.cancel(&name, &id)?;
+    ok(json!({ "cancelled": true }))
+}
+
+async fn mcp_sign_out(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(s.mcp.sign_out(&s, &name).await?)
+}
+
 async fn mcp_delete(State(s): State<S>, c: Caller, Path(name): Path<String>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
     ok(s.mcp.remove_server(&s, &name)?)
@@ -2260,12 +2340,14 @@ async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
     s.store.grant_delete(&id)?;
     // A folder the app may no longer read is no longer watched for it.
     s.watching.changed();
-    s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id, "capability": g.capability }), None, None);
+    // Nor may a terminal or a program it opened with this go on.
+    let ended = apps::access_taken(&s, &g.app_id, &g.capability)?;
+    s.log(&Actor::User, Some(&g.app_id), "grant.revoked", None, format!("Revoked {} for {}", g.capability, g.app_id), "ok", json!({ "grant": id, "capability": g.capability, "ended": ended }), None, None);
     // A grant made from a request is a Trust line (`grant:<id>`): an open ledger and the pane's beads read it again.
     if g.granted_by == dispatch::GRANTED_BY_REQUEST {
         s.emit(Event::new("trust.changed", json!({ "line": format!("grant:{id}") })));
     }
-    ok(json!({}))
+    ok(json!({ "ended": ended }))
 }
 
 async fn list_rules(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
@@ -2348,7 +2430,7 @@ async fn update_rule(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     c.need_shell()?;
     let mut rule = s.store.rule_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such rule."))?;
     if rule.source != "local" {
-        return Err(forbidden("This rule comes from your organization and cannot be changed here."));
+        return Err(forbidden("This rule comes from your organisation and cannot be changed here."));
     }
     if let Some(v) = b["actorKind"].as_str() {
         rule.actor_kind = v.into();
@@ -2376,7 +2458,7 @@ async fn delete_rule(State(s): State<S>, c: Caller, Path(id): Path<String>) -> A
     c.need_shell()?;
     let rule = s.store.rule_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such rule."))?;
     if rule.source != "local" {
-        return Err(forbidden("This rule comes from your organization and cannot be removed here."));
+        return Err(forbidden("This rule comes from your organisation and cannot be removed here."));
     }
     s.store.rule_delete(&id)?;
     rules_changed(&s, &id);
@@ -3021,7 +3103,7 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
             if k == "general.startPage" && !v.is_null() {
                 let (effective, locked) = start_page(&s2, s2.setting_cached("general.startPage")?.as_ref().and_then(|x| x.as_str()));
                 if locked && v.as_str() != Some(effective.as_str()) {
-                    return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Your organization decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" }))));
+                    return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Your organisation decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" }))));
                 }
             }
             // Top-bar alerts (AK18): Do Not Disturb and the per-app choices.
@@ -3635,6 +3717,16 @@ async fn vault_unlock(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value
     let pass = b["passphrase"].as_str().or(b["password"].as_str()).map(String::from);
     let r = blocking(move || v.unlock(pass.as_deref())).await?;
     s.emit(Event::new("vault.status", json!({ "locked": false })));
+    ok(r)
+}
+
+/// The person's word that a vault which is missing or damaged may be left behind.
+async fn vault_start_empty(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let v = s.vault()?.clone();
+    let r = blocking(move || v.start_empty()).await?;
+    s.log(&Actor::User, None, "vault.started_empty", None, "Started with an empty vault", "ok", json!({}), None, None);
+    s.emit(Event::new("vault.status", json!({ "locked": r["locked"] })));
     ok(r)
 }
 

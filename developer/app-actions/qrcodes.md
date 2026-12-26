@@ -9,7 +9,8 @@ Makes a QR code from a link, some text, your Wi-Fi, a contact or a UPI payment. 
 | [Draw a QR code](#draw-a-qr-code) | Makes a QR code and returns the text in it and its picture as SVG. | Reads |
 | [List saved QR codes](#list-saved-qr-codes) | Lists the QR codes the person saved, newest first. | Reads |
 | [Save a QR code](#save-a-qr-code) | Keeps a QR code under a name on this computer, so it can be shown again. | Changes |
-| [Bring back a deleted QR code](#bring-back-a-deleted-qr-code) | Brings back a QR code deleted within the last day. | Changes |
+| [Change a saved QR code](#change-a-saved-qr-code) | Changes a saved QR code, such as a new Wi-Fi password or another name, and keeps the rest as it was. | Changes |
+| [Bring back a QR code](#bring-back-a-qr-code) | Brings back a QR code deleted within the last day, or puts one back as it was before its last change. | Changes |
 | [Delete a saved QR code](#delete-a-saved-qr-code) | Deletes a saved QR code. | Deletes |
 
 ## Draw a QR code
@@ -54,6 +55,8 @@ const out = await ctx.invoke("qrcodes.make.v1", {});
 | `text` | string | Exactly what a phone reads from the code. |
 | `svg` | string | The picture, as an SVG document. |
 | `name` | string | The saved code's name. |
+| `kind` | "text", "wifi", "contact", "phone", "email", "sms", "upi" | For a saved code: what it is for. |
+| `fields` | object | For a saved code: what was filled in, by the names this action takes. |
 
 ## List saved QR codes
 
@@ -129,11 +132,57 @@ const out = await ctx.invoke("qrcodes.save.v1", {});
 | `code.detail` | string | Like “Wi-Fi · Home”. A Wi-Fi password is never in it. |
 | `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in words. |
 
-## Bring back a deleted QR code
+## Change a saved QR code
+
+`qrcodes.change.v1`
+
+Changes a saved QR code, such as a new Wi-Fi password or another name, and keeps the rest as it was. For a day it can be put back. A picture already printed or sent still holds what it held before: say so.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("qrcodes.change.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The code's id, from the list of saved codes. |
+| `name` | string | A new name; it keeps the one it has when left out. At most 80 characters. |
+| `kind` | "text", "wifi", "contact", "phone", "email", "sms", "upi" | What the code is for, when that changes: then give everything that goes in it. |
+| `text` | string | For text: the link or text itself. A link starts with https://. |
+| `network` | string | For wifi: the network's name. |
+| `password` | string | For wifi: its password, exactly as it is. |
+| `security` | "wpa", "wep", "none" | For wifi: “wpa” for nearly every network (when left out), “none” for one without a password. |
+| `person` | string | For contact: the person's name. |
+| `company` | string | For contact: where they work. |
+| `website` | string | For contact: their website. |
+| `phone` | string | For contact, phone and sms: the number, best with its country code. |
+| `email` | string | For contact and email: the address. |
+| `subject` | string | For email: the subject. |
+| `message` | string | For email and sms: the message to begin with. |
+| `upi` | string | For upi: the UPI ID that gets the money, like asha@okbank. |
+| `payee` | string | For upi: the name of who gets the money. |
+| `amount` | string | For upi: rupees, like 250 or 99.50. The payer chooses when it is left out. |
+| `note` | string | For upi: what the payment is for. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `code` | object |  |
+| `code.id` | string |  |
+| `code.name` | string |  |
+| `code.kind` | "text", "wifi", "contact", "phone", "email", "sms", "upi" |  |
+| `code.detail` | string | Like “Wi-Fi · Home”. A Wi-Fi password is never in it. |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in words. |
+
+## Bring back a QR code
 
 `qrcodes.restore.v1`
 
-Brings back a QR code deleted within the last day.
+Brings back a QR code deleted within the last day, or puts one back as it was before its last change.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -145,7 +194,7 @@ const out = await ctx.invoke("qrcodes.restore.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` (needed) | string | Its id, from the answer of the delete. |
+| `id` (needed) | string | Its id, from the answer of the delete or the change. |
 
 **What comes back**
 

@@ -127,11 +127,11 @@ for (const n of [200, 500]) {
       await until(() => rows().length === n);
       const denied = n / 4;
       rowsDrawn = 0;
-      act(() => { chip("Status: Denied")?.click(); });
+      act(() => { chip("Status: Not allowed")?.click(); });
       expect(rows()).toHaveLength(denied);
       // The first row kept is now the one shown on the right, so it alone is drawn again.
       expect(rowsDrawn).toBeLessThanOrEqual(1);
-      act(() => { chip("Status: Denied")?.click(); });
+      act(() => { chip("Status: Not allowed")?.click(); });
       expect(rows()).toHaveLength(Math.max(FIRST_ROWS, denied));
       expect(titles()).toEqual(decidedOrder().slice(0, Math.max(FIRST_ROWS, denied)));
       await until(() => rows().length === n);

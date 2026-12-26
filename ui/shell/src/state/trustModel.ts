@@ -307,11 +307,11 @@ export function offersFor(kind: ActionKind, risk: Risk, opts: OfferOpts = {}): O
 
 /**
  * What a choice is called wherever the person sees it (the review dialog and the Requests page): one choice, one name. Only the
- * words: which choices there are, and which one is the default, stay the host's (`offersFor`). "Always allow…" ends in dots
- * where a press asks for a place and an end first.
+ * words: which choices there are, and which one is the default, stay the host's (`offersFor`). "Allow for a while…" says that it ends,
+ * and its dots that a press asks for a place and an end first; a lasting yes with no end keeps "Always allow".
  */
 export function offerLabel(kind: ActionKind, o: Pick<Offer, "id" | "label" | "maxExpiryMs">): string {
-  if (o.id === "always") return o.maxExpiryMs !== undefined ? "Always allow…" : o.label;
+  if (o.id === "always") return o.maxExpiryMs !== undefined ? "Allow for a while…" : o.label;
   if (o.id === "once" && (kind === "install" || kind === "update")) return "Allow";
   return o.label;
 }
@@ -745,7 +745,7 @@ const SWAP_REFUSALS: Record<string, string> = {
   not_stained: "This send has no marked values.",
   decided: "This request is already decided.",
   agent_card: "Mini's Agent shows this send on its own card. Swap the address there.",
-  routed: "An admin of your organization decides this request.",
+  routed: "An admin of your organisation decides this request.",
 };
 
 /** A refused swap or undo in one plain line: the host's reason in Mini's words, or what the error says. */

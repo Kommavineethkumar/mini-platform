@@ -369,8 +369,7 @@ function Mine({ hours, work, place, now, hour12, onShared, onClose }: OpenHoursD
   return (
     <Dialog title={draft ? (of ? "Change your open hours" : "Offer times to meet") : "Your open hours"} width={460} typed={changed} onClose={close}
       footer={draft ? <>
-        {hours.mine.length > 0 ? <Button kind="ghost" icon="left" disabled={working} onClick={() => form(null)}>Your open hours</Button> : <Button disabled={working} onClick={close}>Cancel</Button>}
-        <span class="grow" />
+        {hours.mine.length > 0 ? <><Button kind="ghost" icon="left" disabled={working} onClick={() => form(null)}>Your open hours</Button><span class="grow" /></> : <><span class="grow" /><Button disabled={working} onClick={close}>Cancel</Button></>}
         <Button kind="primary" class="away-share" disabled={working || hours.offline || hours.readOnly} onClick={share}>{of ? "Save for" : "Share with"} everyone in {place}</Button>
       </> : <>
         <Button kind="ghost" icon="plus" class="open-add" disabled={working || hours.readOnly || hours.mine.length >= MINE_MAX} onClick={() => form(blankDraft(now, work))}>Offer more times</Button>
@@ -397,7 +396,7 @@ function Mine({ hours, work, place, now, hour12, onShared, onClose }: OpenHoursD
             <button type="submit" hidden disabled={hours.offline || hours.readOnly} />
           </form>
         ) : <>
-          <p class="which-say">Everyone in {place} can take these.</p>
+          <p class="which-say" data-tells>Everyone in {place} can take these.</p>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
           {hours.mine.length > 0 ? <ul role="list" class="team-list away-own">
             {hours.mine.map(({ offer: o, times, taken }, i) => {

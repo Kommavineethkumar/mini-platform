@@ -214,7 +214,7 @@ describe("MetricExplainer", () => {
     const pop = q(`#${b.getAttribute("aria-controls")}`);
     expect(b.getAttribute("aria-expanded")).toBe("false");
     expect(pop.hidden).toBe(true);
-    expect(pop.getAttribute("role")).toBe("region");
+    expect(pop.localName).toBe("section");
     expect(pop.getAttribute("aria-label")).toBe("Memory breakdown");
     click(b);
     expect(b.getAttribute("aria-expanded")).toBe("true");

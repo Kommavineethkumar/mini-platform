@@ -11,7 +11,7 @@ import { readsOtherwise, refOf, type TableRef } from "./ref";
 
 /** What Tables said of the last update: rows with changed cells, new ones, those that are gone or back, and cells left as the person wrote them. */
 export interface TableSaid { changed: number; added: number; gone: number; back: number; kept: number }
-export interface TableHeld { words: string; /** It goes on by itself. */ wait: boolean; /** The person can say that the page is right as it is now. */ anyway?: true; since: number; told?: true }
+export interface TableHeld { words: string; /** It goes on by itself. */ wait: boolean; /** The person can say that the page is right as it is now. */ anyway?: true; /** The file is not where it was: the person can say where it is. */ lost?: true; since: number; told?: true }
 /** The link, as the Browser keeps it. The rows, the columns and the person's words are Tables'. */
 export interface TableLink { v: 1; path: string; key: string[]; since: number; /** All times of one file are in the time zone it began in. */ zone: string; at?: number; changedAt?: number; said?: TableSaid; held?: TableHeld }
 /** `differs`: the site shows the person something else than it shows Mini, which is signed in nowhere. */
@@ -80,7 +80,7 @@ async function heard(ctx: LogCtx, id: string, r: Answer, here: boolean): Promise
     const { held: was, ...rest } = l;
     if (r.why) {
       const words = String(r.words ?? "The table could not be brought up to date."), wait = r.wait === true, same = was?.words === words;
-      return { ...rest, held: { words, wait, ...(r.anyway === true ? { anyway: true as const } : {}), since: same ? was.since : now, ...((same && was.told) || (here && !wait) ? { told: true as const } : {}) } };
+      return { ...rest, ...(typeof r.path === "string" && r.path ? { path: r.path } : {}), held: { words, wait, ...(r.anyway === true ? { anyway: true as const } : {}), ...(r.why === "gone" ? { lost: true as const } : {}), since: same ? was.since : now, ...((same && was.told) || (here && !wait) ? { told: true as const } : {}) } };
     }
     const said: TableSaid = { changed: count(r.changed), added: count(r.added), gone: count(r.gone), back: count(r.back), kept: count(r.kept) }, news = Object.values(said).some(Boolean);
     return { ...rest, path: typeof r.path === "string" && r.path ? r.path : rest.path, at: now, ...(news ? { said, changedAt: now } : {}) };
@@ -113,6 +113,13 @@ export async function goOn(ctx: LogCtx, id: string, anyway: boolean): Promise<Ta
   let r: Answer;
   try { r = await ask<Answer>(ctx, "tables.page.update.v1", { id, ...(anyway ? { anyway } : {}) }); } catch (e) { r = { why: "failed", ...refused(e) }; }
   return r.why === "none" ? tableOf(ctx, id) : heard(ctx, id, r, true);
+}
+
+/** The person moved or renamed the file and says where it is. Words: why it can't be that one, and then nothing is changed. */
+export async function pointAt(ctx: LogCtx, id: string, file: string): Promise<TableLink | string | null> {
+  let r: Answer;
+  try { r = await ask<Answer>(ctx, "tables.page.update.v1", { id, file }); } catch (e) { return refused(e).words.replace("Mini tries again at the next check.", "Try again."); }
+  return r.why && !r.path ? String(r.words ?? "That file could not be used. Choose another.") : heard(ctx, id, r, true);
 }
 
 /** The watch is gone: the file stays, the person's, and no longer follows the page. */

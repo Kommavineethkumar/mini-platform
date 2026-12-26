@@ -1,7 +1,8 @@
 import { createContext, type ComponentChildren, type JSX, type Ref } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion } from "@mini/kit";
+import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion, useLeaving, useMakesRoom } from "@mini/kit";
+import { useNewWords } from "../common/hooks";
 import "./settingsUi.css";
 
 /**
@@ -148,6 +149,16 @@ export function ChoiceGroup({ label, labelledBy, class: cls, selectOnMove = true
 
 // ---------------------------------------------------------------- groups and rows (the settings revamp)
 
+/**
+ * The place of a part that a press shows, takes away or replaces (a form behind a button, the steps for another client). It draws no
+ * box of its own and stays on the page while it is empty. `shows` names what it holds, "" for nothing (kit `useMakesRoom`).
+ */
+export function Room({ shows, children }: { shows: string; children?: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  useMakesRoom(box, shows);
+  return <div ref={box} class="set-room">{children}</div>;
+}
+
 /** A table cell's heading, said beside its value where a narrow card stacks the cells and hides the headings (settingsPages.css). */
 export const CellName = ({ children }: { children: string }) => <span class="set-cell-name" aria-hidden="true">{children} </span>;
 
@@ -167,7 +178,7 @@ export function SettingGroup({ title, sub, id, flush, boxRef, children, ...rest 
 }
 
 /** A row whose setting is not how Mini came: what it was, and the way back. `busy` while it is being put back. */
-export interface RowChange { dflt: string; busy: boolean; back: () => void }
+export interface RowChange { dflt: string; busy: boolean; back: () => void; /** Changed while the page was open, not before: its dot pops in. */ now?: boolean }
 /** Which rows of the section on show are changed, by row id (RowChanges.tsx fills it in). Empty outside the Settings page. */
 export const ChangedRows = createContext<ReadonlyMap<string, RowChange>>(new Map());
 
@@ -181,7 +192,11 @@ function HelpTip({ label, change, children }: { label: string; change?: RowChang
   const [near, setNear] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const tipId = useId();
+  const leaving = useLeaving<HTMLSpanElement>();
   const shown = pinned || near;
+  // Put back was pressed and it is back: the bubble that said so goes, and does not stay open as the plain tip.
+  const had = useRef(!!change);
+  useLayoutEffect(() => { if (had.current && !change) { setPinned(false); setNear(false); } had.current = !!change; }, [!change]);
   useEffect(() => {
     if (!shown) return;
     const close = () => { setPinned(false); setNear(false); };
@@ -199,9 +214,9 @@ function HelpTip({ label, change, children }: { label: string; change?: RowChang
         onFocus={(e) => { if (focusVisible(e.currentTarget)) setNear(true); }} onBlur={leave}
         onClick={() => { if (shown) { setPinned(false); setNear(false); } else setPinned(true); }}>?</button>
       {/* With Put back in it the bubble is not a tooltip, which may hold no button: Tab goes from the "?" into it. */}
-      {shown && !change && <span id={tipId} class="set-tip" role="tooltip">{children}</span>}
+      {shown && !change && <span key="tip" id={tipId} class="set-tip" role="tooltip">{children}</span>}
       {shown && change && (
-        <span class="set-tip" data-change="" onFocusOut={leave}>
+        <span key="back" ref={leaving} class="set-tip" data-change="" onFocusOut={leave}>
           <span id={tipId}>{children && <span class="set-tip-help">{children}</span>}Changed from default. It was {change.dflt}.</span>
           <Button size="sm" class="set-tip-back" label={`Put back ${label}`} disabled={change.busy} onClick={change.back}>Put back</Button>
         </span>
@@ -277,10 +292,11 @@ export function Setting({ id, title, what, sub, help, control, lock, flipKey }: 
   const subRef = useRef<HTMLDivElement>(null);
   const row = useRowWords(titleId, whatId, subId, titleRef, whatRef, subRef);
   const change = useContext(ChangedRows).get(id ?? "");
+  useNewWords(subRef, typeof sub === "string" ? sub : undefined);
   return (
     <div ref={row} class="set-row" data-setting={id} data-flip-key={flipKey} data-locked={lock ? "" : undefined}>
       <div class="tx">
-        <div class="ti"><span ref={titleRef} id={titleId}>{title}</span>{change && <span class="set-changed" title="Changed from default"><span class="sr-only">Changed from default</span></span>}{(help || change) && <HelpTip label={label} change={change}>{help}</HelpTip>}</div>
+        <div class="ti"><span ref={titleRef} id={titleId}>{title}</span>{change && <span class="set-changed" data-now={change.now ? "" : undefined} title="Changed from default"><span class="sr-only">Changed from default</span></span>}{(help || change) && <HelpTip label={label} change={change}>{help}</HelpTip>}</div>
         {what && <div ref={whatRef} class="wh" id={whatId}>{what}</div>}
         {sub && <div ref={subRef} class="su" id={subId}>{sub}</div>}
         {lock && <div class="su"><OrgLock {...lock} /></div>}

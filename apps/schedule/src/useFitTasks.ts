@@ -367,7 +367,7 @@ export function useFitTasks(a: FitArgs): Fit {
     if (!ask || a.place === null) return;
     if (!on) {
       setAsk(null);
-      a.onCannot("Fit my tasks is off, so these tasks were not placed. Turn it on in Settings › Labs, then try again.");
+      a.onCannot("Fit my tasks is off, so these tasks were not placed. Turn it on in Settings › Advanced › Labs, then try again.");
       return;
     }
     if (!a.ready || !settled || placeNow.current !== place) return;

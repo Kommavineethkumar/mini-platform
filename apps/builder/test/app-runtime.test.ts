@@ -234,6 +234,22 @@ describe("app runtime: localStorage shim", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("the memory host answers past one read, so 3,000 seeded records are all there", async () => {
+    const seed = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`tb:items:${String(i).padStart(4, "0")}`, { n: i }]));
+    const m = boot().memory(seed);
+    const first = (await m.cap("storage.kv", "getPrefix", { prefix: "tb:items:", limit: 2000 })) as { entries: unknown[] };
+    const { keys } = (await m.cap("storage.kv", "list", { prefix: "tb:items:" })) as { keys: string[] };
+    expect([first.entries.length, keys.length, keys[0], keys.at(-1)]).toEqual([2000, 3000, "tb:items:0000", "tb:items:2999"]);
+    // A key that is not there is left out, as Mini does.
+    expect(await m.cap("storage.kv", "getMany", { keys: ["tb:items:2999", "tb:items:none"] })).toEqual({ values: { "tb:items:2999": { n: 2999 } } });
+  });
+
+  it("words an app keeps past one read are read back in the preview too", async () => {
+    boot().kv(mb().memory(Object.fromEntries(Array.from({ length: 2100 }, (_, i) => [`k${i}`, String(i)]))));
+    const { local } = await run();
+    expect([local.length, local.getItem("k2099")]).toEqual([2100, "2099"]);
+  });
+
   it("start without kv() falls back to an empty in-frame store", async () => {
     boot();
     const { local } = await run();

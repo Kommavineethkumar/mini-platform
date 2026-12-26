@@ -31,6 +31,7 @@ import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture, trimThumbs } from "./thumbs";
 import { fetchIcon } from "./icons";
+import { followable, followIcons, iconMayChange, startTabIcons, tabIcons, type IconPage } from "./tabIcons";
 import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
@@ -63,7 +64,7 @@ import { blockedTabs, blockFor, downloadVerdict, enforceTab, forgetBlocked, orgP
 import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
 import { darkPending, darkStart } from "./darkPagesLab";
 import { holdStart } from "./hidePartsLab";
-import { noteFrameLoad, readFrameDocument } from "./frameRefused";
+import { forgetFrame, noteFrameLoad, readFrameDocument } from "./frameRefused";
 import { waitFor } from "./sitesWait";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
@@ -814,7 +815,9 @@ async function writeOwnersIf(expected: unknown, next: Owners): Promise<boolean> 
 }
 
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
-const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), sharing: sharing.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id] });
+/** Why a page did not open, for the record. The engine's words name the site, so a private tab's are left out. */
+const failedNote = (id: string) => pages.value[id]?.failed && (tabs.value.tabs.find((t) => t.id === id)?.private ? "The page could not load." : pages.value[id]?.failed);
+const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, failed: failedNote(id), audible: audible.value.has(id), sharing: sharing.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id], icon: tabIcons.value[id]?.icon });
 async function publishOwner(tabId: string) {
   if (pendingCommits.has(tabId)) return;
   // Exchanged against what was read, like the heartbeat: a newer owner published meanwhile is never overwritten.
@@ -1147,7 +1150,7 @@ async function giveBack(tabId: string, prev: Owners[string] | undefined, epoch: 
 async function bindLivePage(t: Tab, id: string, owner: Owners[string] | undefined, adopted: Awaited<ReturnType<typeof wv.adopt>> | undefined, adapter: "native" | "offscreen" | undefined) {
   const tabId = t.id;
   wvToTab.set(id, tabId);
-  setPage(tabId, { wvId: id, engine: adopted?.engine ?? owner?.engine, adapter, loading: adopted?.loading ?? owner?.loading ?? false, elsewhere: false, failed: undefined });
+  setPage(tabId, { wvId: id, engine: adopted?.engine ?? owner?.engine, adapter, loading: adopted?.loading ?? owner?.loading ?? false, elsewhere: false, failed: owner?.failed });
   if (adapter === "offscreen") { openSurface(id, tabId); startFrames(); } else if (!externalBrowser() && mode.value !== "iframe") mode.value = "native";
   const muted = t.muted ?? adopted?.muted ?? false;
   await setTabMuted(tabId, muted);
@@ -1318,7 +1321,7 @@ export function ensurePage(tab: Tab): Promise<void> {
   return p;
 }
 
-const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Settings, then Apps, then Browser, and allow “Show web pages”.";
+const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Library › Installed › Browser and allow “Show web pages”.";
 
 async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
   const epoch = epochOf(tab.id);
@@ -1561,6 +1564,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loads.drop(tabId);
+  forgetFrame(tabId);
   firstVisit.delete(tabId);
   scrollRestore.delete(tabId);
   recordGen.delete(tabId);
@@ -2137,6 +2141,16 @@ export function startPageEffects() {
       });
     }),
     effect(() => { void pages.value; untracked(armLoading); }),
+    // Icons that pages change while they are open, such as an unread count (tabIcons.ts).
+    startTabIcons(evalIn),
+    effect(() => {
+      const list = tabs.value.tabs, open: IconPage[] = [], front = visible.value ? activeTab.value?.id : undefined;
+      for (const [id, p] of Object.entries(pages.value)) {
+        const t = p.wvId ? findTab(list, id) : undefined;
+        if (t && p.wvId && followable(t) && answersScripts(id)) open.push({ id, wvId: p.wvId, url: t.url, front: id === front, loading: !!p.loading });
+      }
+      untracked(() => followIcons(open));
+    }),
     // Reuse the existing ownership beat to notice split panes. A renewed lease alone needs no budget work.
     effect(() => {
       const me = viewInstance();
@@ -2190,13 +2204,14 @@ export function startPageEffects() {
         const shares = sharing.value;
         const mutes = muteStatus.value;
         const asks = askingLines.value;
+        const icons = tabIcons.value;
         const dirty: string[] = [];
         const liveIds = new Set<string>();
         for (const [id, p] of Object.entries(ps)) {
           if (!p.wvId) continue;
           liveIds.add(id);
           const m = mutes[id];
-          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${shares.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}`;
+          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${p.failed ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${shares.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}\0${icons[id]?.icon ?? ""}`;
           if (lastPublished.get(id) !== sig) {
             lastPublished.set(id, sig);
             dirty.push(id);
@@ -2361,7 +2376,7 @@ export async function inspectTab(tabId: string, opts: InspectOptions = {}): Prom
     // lock), and the inspector opens once the person says yes. Locked by the organization or declined: a plain sentence.
     if (reasonOf(e) !== "developer_mode_off") throw e;
     const r = await mini.ui.askDeveloperMode();
-    if (!r.enabled) throw new MiniApiError("forbidden", r.reason === "locked" ? "Your organization has turned developer mode off, so pages cannot be inspected." : "Developer mode stays off, so the page was not inspected.");
+    if (!r.enabled) throw new MiniApiError("forbidden", r.reason === "locked" ? "Your organisation has turned developer mode off, so pages cannot be inspected." : "Developer mode stays off, so the page was not inspected.");
     try { await wv.inspect(id, opts); inspectedTabs.add(tabId); }
     catch (e2) {
       if (String((e2 as { code?: unknown }).code) === "unsupported") throw new MiniApiError("unsupported_role", "This engine has no web inspector.");
@@ -2653,13 +2668,15 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
       return;
     }
     const pending = beginLoad(info.wvId);
-    setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined });
+    // The note of a page that did not open goes with that page, and comes back when there is nowhere to go.
+    const { failed, failedEngine } = info;
+    setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined, failed: undefined, failedEngine: undefined });
     const loadVer = loads.begin(tabId);
     let result: NavigationResult | undefined;
     try { result = await wv[op](info.wvId); }
     catch (e) {
       endLoad(info.wvId, pending);
-      if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress });
+      if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress, failed, failedEngine });
       throw e;
     }
     if (result && pages.value[tabId]?.wvId === info.wvId && loads.loadVersion.get(tabId) === loadVer && loads.accepts(tabId, result.loadVersion)) {
@@ -2669,6 +2686,7 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
     }
     if ((op === "back" || op === "forward") && result?.navigated === false) {
       endLoad(info.wvId, pending);
+      if (failed && pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { failed, failedEngine });
       const res = await Promise.resolve().then(() => wv.list()).catch(() => undefined);
       const hostIdle = res?.webviews ? res.webviews.find((p) => p.id === info.wvId)?.loading === false : true;
       if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version && !pendingLoads.has(info.wvId) && hostIdle) setPage(tabId, { loading: false, progress: undefined });
@@ -3011,6 +3029,8 @@ function onEvent(e: WebviewEvent) {
   switch (e.event) {
     case "navigated":
       answered(tabId);
+      // The page came after all, by itself: Chromium asks again when the network is back. So the note over it goes.
+      if (e.opened && e.url && isWebUrl(e.url) && pages.value[tabId]?.failed) setPage(tabId, { failed: undefined, failedEngine: undefined });
       if (e.loading === false) { bumpLoad(e.id); pendingLoads.delete(e.id); fire(tabId); setPage(tabId, { loading: false }); }
       if (typeof e.canGoBack === "boolean" || typeof e.canGoForward === "boolean") setPage(tabId, { canBack: e.canGoBack, canForward: e.canGoForward });
       if (e.url && e.url !== tab.url) {
@@ -3023,7 +3043,7 @@ function onEvent(e: WebviewEvent) {
       break;
     case "title":
       answered(tabId);
-      if (e.title != null) { void dispatch({ type: "update", id: tabId, patch: { title: e.title } }); noteTitle(tab, e.url ?? tab.url, e.title); }
+      if (e.title != null) { void dispatch({ type: "update", id: tabId, patch: { title: e.title } }); noteTitle(tab, e.url ?? tab.url, e.title); iconMayChange(tabId); }
       break;
     case "loading": {
       bumpLoad(e.id);
@@ -3162,8 +3182,8 @@ export function onFrameLoad(tabId: string) {
   else if (tab && !tab.title) { const h = hostOf(tab.url); if (h) void dispatch({ type: "update", id: tabId, patch: { title: h } }); }
   const href = doc?.URL ?? null;
   if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } });
-  // SET-39 (Labs, off by default): a site that refused to be embedded leaves a readable blank frame; the page then says so.
-  noteFrameLoad(tabId, iframeSrc.value[tabId], href);
+  // SET-39: a site that refused to be shown in a frame leaves it blank; the page then says so.
+  noteFrameLoad(tabId, iframeSrc.value[tabId], href, !!tab && !tab.private && !tab.agent);
   afterLoad(tabId);
   fire(tabId);
 }

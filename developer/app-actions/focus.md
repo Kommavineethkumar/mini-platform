@@ -125,7 +125,7 @@ const out = await ctx.invoke("focus.session.start.v1", {});
 | `linkedHourId` | string | The planned hour in Capital that the block is for, if there is one. |
 | `category` | string | What it is counted under in Focus. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
-| `linkedTaskId` | string | The Team board task the block is for, so Focus can offer to finish it afterwards. An id the board does not know is harmless. |
+| `linkedTaskId` | string | The Board task the block is for, so Focus can offer to finish it afterwards. An id the board does not know is harmless. |
 | `back` | object | From an app only: the view params that open the thing the block is about again in that app (docs/CONTRACT.md § 3.8), ids only. |
 | `linkedNoteId` | string | The note that the block is about, if there is one. |
 

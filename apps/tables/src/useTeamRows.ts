@@ -124,7 +124,10 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
     const { room } = now.current;
     if (!room || !rows.length || full(rows.length)) return false;
     for (const [i, r] of rows.entries()) mine.current.add(numberOf(r.id, wantedNumbers[i]));
-    await room.batch(rows.map((r) => ({ op: "set" as const, id: rowKey(r.id), value: r.row })));
+    // A row that a teammate put back at the same time stays as they have it. Away, the room itself knows which version is there.
+    if (room.status !== "live") { for (const r of rows) await room.update(rowKey(r.id), r.row); return true; }
+    try { await room.batch(rows.map((r) => ({ op: "set" as const, id: rowKey(r.id), value: r.row, ifSeq: 0 }))); }
+    catch (e) { if (codeOf(e) !== "collab_conflict" || rows.some((r) => !nowOf(r.id))) throw e; }
     return true;
   };
   const wordsIn = (row: TeamRow): string => now.current.table.columns.map((c) => row[c.id]).filter(Boolean).join(", ");
@@ -172,7 +175,7 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
         for (const c of step.cells) { const row = byRow.get(c.id) ?? nowOf(c.id); if (row && (row[c.col] ?? "") === c.now) { byRow.set(c.id, withCell(row, c.col, c.was)); done++; } }
         const added = step.added.filter((r) => { const v = nowOf(r.id); return v && equal(v, r.row); });
         done += added.length;
-        const ops = [...[...byRow].map(([id, value]) => ({ op: "set" as const, id: rowKey(id), value, base: nowOf(id) as TeamRow })), ...added.map((r) => ({ op: "del" as const, id: rowKey(r.id) }))];
+        const ops = [...[...byRow].map(([id, value]) => ({ op: "set" as const, id: rowKey(id), value, base: nowOf(id) as TeamRow })), ...added.map((r) => { const e = room.get(rowKey(r.id)); return { op: "del" as const, id: rowKey(r.id), ...(e && !e.pending ? { ifSeq: e.seq } : {}) }; })];
         if (ops.length) await room.batch(ops);
       }
       if (done) say.did("took back a change"); else say.toast("It was changed again since, so it was left as it is.");
@@ -219,6 +222,17 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
       did({ kind: "cells", cells: [], added: [row] });
       say.did("added a row");
       return numberOf(row.id);
+    })()),
+    /** The same rows once more, under the last of them. The number of the first new one, or null when they did not get in. */
+    duplicateRows: (numbers: readonly number[]): Promise<number | null> => track((async () => {
+      const some = numbers.flatMap((n) => { const id = ids.current.get(n), row = id && nowOf(id); return row ? [{ id: id as string, row }] : []; });
+      const i = now.current.placed.findIndex((p) => p.id === some.at(-1)?.id);
+      if (i < 0) return null;
+      const places = betweenMany(now.current.placed[i]?.row.o ?? "", now.current.placed[i + 1]?.row.o ?? "", some.length), rows = some.map((r, k): Placed => ({ id: newKey(), row: { ...r.row, o: places[k] ?? "z" } }));
+      try { if (!(await add(rows))) return null; } catch (e) { say.toast(`${roomWords(e)} Nothing was added.`); return null; }
+      did({ kind: "cells", cells: [], added: rows });
+      say.did(`added ${many(rows.length, "row")}`);
+      return numberOf(rows[0]?.id ?? "");
     })()),
     /** What was removed and can come back; undefined where nothing is kept. It is gone as long as one of its rows is. */
     removed,

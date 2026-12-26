@@ -192,8 +192,8 @@ describe("saving", () => {
 
   it("says a denied or waiting call beside its row", async () => {
     const a = apps(), { review } = await a.review(IKEA);
-    const denied = { ...a.p, invoke: async (): Promise<InvokeResponse> => ({ status: "denied", invocation: "", error: { code: "denied_by_rule", message: "A rule of your organization says no." } }) };
-    expect((await saveReceipt(denied, review, review.rows.slice(0, 1), { now })).failed).toEqual([{ row: "cost", why: "A rule of your organization says no." }]);
+    const denied = { ...a.p, invoke: async (): Promise<InvokeResponse> => ({ status: "denied", invocation: "", error: { code: "denied_by_rule", message: "A rule of your organisation says no." } }) };
+    expect((await saveReceipt(denied, review, review.rows.slice(0, 1), { now })).failed).toEqual([{ row: "cost", why: "A rule of your organisation says no." }]);
   });
 });
 

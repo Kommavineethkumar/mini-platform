@@ -1,6 +1,7 @@
 // "Keep a PDF's dates" (Labs, `labsKeepDates`): what is kept of a date the person circled, in the Reader's own storage on this
 // device: one record a workspace, so that the worker answers Schedule and the start screen has its line from one read. A date is
 // found again by its sentence, on its page. What Schedule hears of it is here too. Pure: no DOM, no SDK, and small enough for the worker.
+import { leftOut } from "../stored";
 import type { DateItem } from "@mini/sdk/dates";
 import { oneClean, clipWords } from "../passon/text";
 import { requirePdfPath } from "../policy";
@@ -81,6 +82,11 @@ export function readDates(raw: unknown): Kept {
   return { told: r.told === true, items: items.slice(0, LIMITS.dates) };
 }
 export const writeDates = (k: Kept) => ({ v: 1, ...(k.told ? { told: true } : {}), items: k.items });
+/** The same in place of `raw`: a date that could not be read stays with the rest. Throws when none could. */
+export function writeDatesOver(raw: unknown, k: Kept) {
+  const rest = leftOut(raw, "items", readDates(raw).items.map((d) => d.id)), made = writeDates(k);
+  return rest.length ? { ...made, items: [...made.items, ...rest] } : made;
+}
 
 /** With this date, at its old place when it is put back. A full list lets go of the day longest past; null when none is. */
 export function withDate(k: Kept, d: KeptDate, today: number, index = k.items.length): Kept | null {

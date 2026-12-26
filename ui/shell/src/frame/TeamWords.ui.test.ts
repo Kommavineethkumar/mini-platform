@@ -95,7 +95,8 @@ describe("looking a word up", () => {
     contexts.value = tree("viewer"); put("a", "NPI", "New product introduction"); put("c", "Zed", undefined, { id: "u_asha", name: "Asha" });
     await start(); await open({ find: "xyz" });
     expect([...dialog().querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent).filter((t) => t !== "Close")).toEqual([]);
-    expect(dialog().querySelector("[role=status]")?.textContent).toBe("Nothing here is about “xyz”.");
+    expect(dialog().querySelector(".team-words-none")?.textContent).toBe("Nothing here is about “xyz”.");
+    await vi.waitFor(() => expect(dialog().querySelector("[role=status]")?.textContent).toBe("Nothing here is about “xyz”."), { timeout: 2000 });
     expect(texts()).toEqual([]);
   });
 

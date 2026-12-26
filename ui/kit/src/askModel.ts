@@ -100,7 +100,7 @@ export async function wholeText(chunks: AsyncIterable<Chunk>, { onText, max = RE
 /** Why an ask failed, for the person. `app`: the app that asked, by the name in the Library. */
 export function askFailed(e: unknown, model: string, app: string): string {
   const x = (e ?? {}) as { code?: string; message?: string };
-  if (x.code === "capability_not_granted" || x.code === "capability_not_declared") return `${app} is not allowed to use your models. Allow it for ${app} in Settings › Apps.`;
+  if (x.code === "capability_not_granted" || x.code === "capability_not_declared") return `${app} is not allowed to use your models. Allow it for ${app} in Library › Installed.`;
   if (x.code === "network_error") return "Mini cannot be reached right now. Try again in a moment.";
   const said = plainText(x.message, 240);
   return `${model} did not answer.${said ? ` ${said}${/[.!?…]$/.test(said) ? "" : "."}` : ""}`;

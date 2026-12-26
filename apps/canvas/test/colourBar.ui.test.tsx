@@ -7,7 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown, toast: vi.fn() }));
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
   const handle = () => () => {};
@@ -16,7 +16,7 @@ vi.mock("@mini/sdk", async (actual) => {
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
       view: { params: {} }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
-      ui: { setTitle: () => {}, toast: vi.fn() },
+      ui: { setTitle: () => {}, toast: mocks.toast },
       activeInterval: () => () => {},
     },
   };
@@ -125,6 +125,32 @@ describe("the colour bar on the board", () => {
     await act(async () => { undo?.click(); });
     await tick();
     expect(fills()).toEqual({ "me1:1": "accent", "me1:2": "ok" });
+  });
+
+  it("leaves the keyboard on the board after a press on a colour or in the toolbar, and says a new colour without a notice", async () => {
+    await open({ "me1:1": rect({ x: 100, y: 200 }) });
+    await press("pointerdown", 190, 290);
+    await press("pointerup", 190, 290);
+    const canvas = el.querySelector("canvas")!, undo = [...el.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.getAttribute("aria-label") === "Undo")!;
+    /** A press with the mouse: the button takes the focus unless the page keeps it, as a browser does. */
+    const mouse = async (on: HTMLElement) => { await act(async () => {
+      if (on.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))) on.focus();
+      on.click();
+    }); };
+    canvas.focus();
+    await mouse(chip("Red")!);
+    await tick();
+    expect(document.activeElement).toBe(canvas);
+    expect([...el.querySelectorAll('.sr-only[role="status"]')].map((x) => x.textContent).join(" ")).toContain("Colour changed to Red.");
+    expect(mocks.toast).not.toHaveBeenCalled();
+    await mouse(undo);
+    await tick();
+    expect(document.activeElement).toBe(canvas);
+    expect(fills()).toEqual({ "me1:1": "accent" });
+    // Somebody who came to the bar with Tab stays there.
+    chip("Green")!.focus();
+    await mouse(chip("Red")!);
+    expect(document.activeElement).toBe(chip("Red"));
   });
 
   it("offers Add text on a shape without words, which opens the editor on it, and not once it has some", async () => {

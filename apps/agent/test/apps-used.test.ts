@@ -25,9 +25,9 @@ describe("the line under a run", () => {
     expect(line([step("notes.search.v1")])).toBe("Read Notes");
   });
 
-  it("counts the rest once there are more than three", () => {
+  it("counts them once more than three were only read", () => {
     expect(line(["bills", "trips", "habits"].map((a) => step(`${a}.list.v1`)))).toBe("Read Bills, Trips and Habits");
-    expect(line(["bills", "trips", "habits", "chores", "people"].map((a) => step(`${a}.list.v1`)))).toBe("Read Bills, Trips and 3 more");
+    expect(line(["bills", "trips", "habits", "chores", "people"].map((a) => step(`${a}.list.v1`)))).toBe("Read 5 apps");
   });
 
   it("says nothing for a run that used no app: its own checklist, memory, questions and helpers are not apps", () => {

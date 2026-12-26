@@ -8,7 +8,7 @@
 //! row is part of the restore, so undoing the restore forgets it too.
 
 use crate::state::HostState;
-use mini_contract::{ErrorCode, MiniError, MiniResult};
+use mini_contract::{app_ids, ErrorCode, MiniError, MiniResult};
 use mini_store::LocalWorkspace;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -19,18 +19,17 @@ pub(crate) const NS: &str = "core:restored-into";
 /// What apps put into a workspace by themselves when they are first opened: `(app, start of the key)`. A workspace that holds nothing
 /// else was never used. An app that is not here only makes Mini more careful: its row counts as the person's.
 const OPENED: &[(&str, &str)] = &[
-    ("dev.mini.agent", "mem2.migrated"),
-    ("dev.mini.belongings", "money"),
-    ("dev.mini.browser", "browser.engine"),
-    ("dev.mini.browser", "browser.focus"),
-    ("dev.mini.browser", "browser.tabs"),
-    ("dev.mini.canvas", "collab/v1/p/canvas/a/coords"),
-    ("dev.mini.canvas", "collab/v1/p/canvas/meta"),
-    ("dev.mini.dashboard", "dashboard.start.v1"),
-    ("dev.mini.dashboard", "dashboard.v1"),
-    ("dev.mini.moldable", "play:source"),
+    (app_ids::AGENT, "mem2.migrated"),
+    (app_ids::BELONGINGS, "money"),
+    (app_ids::BROWSER, "browser.engine"),
+    (app_ids::BROWSER, "browser.focus"),
+    (app_ids::BROWSER, "browser.tabs"),
+    (app_ids::CANVAS, "collab/v1/p/canvas/a/coords"),
+    (app_ids::CANVAS, "collab/v1/p/canvas/meta"),
+    (app_ids::DASHBOARD, "dashboard.start.v1"),
+    (app_ids::DASHBOARD, "dashboard.v1"),
+    (app_ids::MOLDABLE, "play:source"),
 ];
-const BOARD: &str = "dev.mini.teamboard";
 
 /// The caller's answer to "where does it go".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -73,7 +72,7 @@ fn untouched(s: &HostState, all: &[LocalWorkspace], ws: &str) -> MiniResult<bool
     for (namespace, key) in s.store.restore_rows_in(ws, OPENED.len() + 2)? {
         let app = super::app_of(&namespace).unwrap_or_default();
         let opened = OPENED.iter().any(|(id, start)| *id == app && key.starts_with(start));
-        if !opened && !(app == BOARD && key.starts_with("personal:board:") && first_board(s.store.kv_get(&namespace, &key)?.as_ref())) {
+        if !opened && !(app == app_ids::TEAMBOARD && key.starts_with("personal:board:") && first_board(s.store.kv_get(&namespace, &key)?.as_ref())) {
             return Ok(false);
         }
     }

@@ -323,9 +323,9 @@ it("never shows a previous candidate's held preview when another eligible versio
   expect(a.decideDecision).not.toHaveBeenCalled();
 });
 
-it.each(["foreign workspace prefix", "wrong organization", "wrong project", "no project", "unknown actor"] as const)("does not offer decision impact without the exact active context (%s)", async condition => {
+it.each(["foreign workspace prefix", "wrong organisation", "wrong project", "no project", "unknown actor"] as const)("does not offer decision impact without the exact active context (%s)", async condition => {
   impactHost.context = condition === "foreign workspace prefix" ? { ...scopedHost, workspace: "acct_other/ws1" }
-    : condition === "wrong organization" ? { ...scopedHost, org: "org_other" }
+    : condition === "wrong organisation" ? { ...scopedHost, org: "org_other" }
     : condition === "wrong project" ? { ...scopedHost, project: "p_other" }
     : condition === "no project" ? { ...scopedHost, project: "" } : scopedHost;
   const a = api({ decision: vi.fn(async () => displayedRecord()) });
@@ -1069,4 +1069,16 @@ it("waits for the exact suggestion receipt while its review date is locked", asy
   expect(suggest).toHaveBeenCalledTimes(1);
   expect(text()).toContain("Version 3");
   expect(text()).not.toContain("could not confirm your suggestion");
+});
+
+it("reads out the affected work when it comes, in the block that was there while it was checked", async () => {
+  await showScoped(api({ decision: vi.fn(async () => displayedRecord()) }));
+  const { finish, result } = held<unknown>();
+  impactHost.request.mockReturnValueOnce(result as never);
+  await click(btn(previewButton));
+  const live = preview();
+  expect([live?.getAttribute("aria-live"), live?.textContent]).toEqual(["polite", expect.stringContaining("Checking affected work…")]);
+  await act(async () => { finish(affected([visibleReview])); await result; });
+  await vi.waitFor(() => expect(previewTitles()).toEqual(["Review B"]));
+  expect(preview()).toBe(live);
 });

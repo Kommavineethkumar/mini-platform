@@ -15,8 +15,9 @@ import { COMMENT_LIMIT, NOD, READ_ONLY, answerBody, answersFor, arrived, backBod
 import { inboxGiven, refreshGiven } from "./inboxGiven";
 import { ASK, ASK_LOOK, lookedAt } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
-import { noteSaid, teamOfRow, withNow } from "./itemDiscussions";
-import { parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, withoutPeople, type Question } from "./itemQuestionLogic";
+import { discussedIn, loadIndex, noteSaid, teamOfRow, withNow } from "./itemDiscussions";
+import { LOOKS_GOOD, isLook, parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, withoutPeople, type Question } from "./itemQuestionLogic";
+import { itemMoment } from "./sharedItems";
 import { selfWindowId } from "./runtimeBus";
 import { contexts } from "./store";
 import { rolesIn } from "./teamWrites";
@@ -283,11 +284,19 @@ export async function pickAnswer(key: string, picked: readonly number[]): Promis
     set(key, { ...NEW, phase: "done", done: `You picked ${words}` });
     announce(`You picked ${words}.`);
     void markInboxRead(key, n.createdAt);
+    if (isLook(m, q)) void lookSaid(it, scope, q.answers[picked[0] ?? 0] === LOOKS_GOOD);
     return true;
   } catch (e) {
     // Pressed twice it is still one pick, so a try whose answer was lost can go again.
     return stop(unclear(e) ? `Mini could not confirm that this went. ${explain(e)}` : `Not picked. ${explain(e)}`);
   }
+}
+
+/** What was said of a look is what a team's rules may start with, from the inbox as from the discussion. */
+async function lookSaid(it: InboxItem, scope: CollabScope, good: boolean): Promise<void> {
+  if (!discussedIn(it)) await loadIndex(scope).catch(() => {});
+  const at = discussedIn(it);
+  if (at) itemMoment({ scope, appId: at.entry.app, key: at.entry.key, title: at.entry.title }, { m: good ? "good" : "changes" });
 }
 
 /** For tests. */

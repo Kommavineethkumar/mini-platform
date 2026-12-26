@@ -1,6 +1,6 @@
-// What other parts of Mini show of the trips: the "Next trip" widget and the launcher's "Open a trip". Data only: Mini draws it. Pure.
+// What other parts of Mini show of the trips: the "Next trip" widget and the command bar. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetChoice, WidgetData } from "@mini/types";
-import { isAhead, isTheirs, type Booking, type PackItem, type Todo, type TripRow } from "./core";
+import { isAhead, isTheirs, type Booking, type PackItem, type PlanItem, type Todo, type TripRow } from "./core";
 import { addDays, dayTitle, daysBetween } from "./days";
 import { progressText, type Progress } from "./packs";
 import { byStart, isOver, whatOf, type Entry } from "./plan";
@@ -65,8 +65,8 @@ function drawTrip(g: Glimpse | null, today: string, chosen: boolean): WidgetData
   items.unshift(...due);
   if (!items.length) items.push({ id: "none", title: "Nothing planned yet", subtitle: "Open the trip to add to it", icon: "cal", open: open("plan") });
   const days = row.status === "ahead" && row.from ? daysBetween(today, row.from) : 0;
-  // Before it starts, the figure over the list is the days to go.
-  return { kind: "list", title: row.name, ...(days > 1 ? { value: days, unit: "days", subtitle: `days until ${row.name}` } : { subtitle: facts(row.when, row.dates) }), glance, items, ...add };
+  // Before it starts, the figure over the list is the days to go. Then there is none: "Day 4 of 8" says it, and the rows are no count of anything.
+  return { kind: "list", title: row.name, ...(days > 1 ? { value: days, unit: "days", subtitle: `days until ${row.name}` } : { value: "", subtitle: facts(row.when, row.dates) }), glance, items, ...add };
 }
 
 function item(g: Glimpse, today: string, codes: boolean): LauncherItem {
@@ -93,4 +93,26 @@ export function openScreen(all: readonly Glimpse[], today: string, codes: boolea
     screen: "list", placeholder: "Which trip?", sections: [part("Coming up", isAhead), part("Shared with you", (r) => isTheirs(r) && r.status !== "past"), part("Past", (r) => r.status === "past")].filter((s) => s.items.length),
     empty: { title: "No trips yet", text: "Open Trips to plan the first one." },
   };
+}
+
+const FOUND = 200;
+const plainWords = (s: string): string => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/**
+ * What the command bar finds: every trip, and what is in it by its own name (a hotel, a flight, a plan). Return opens the trip where
+ * that stands. With more than the bar takes, only what has the words goes. A booking is also found by its code, for the person alone.
+ */
+export function findScreen(trips: readonly { glimpse: Glimpse; plan: readonly PlanItem[] }[], query: string, today: string, codes: boolean): LauncherAnswer {
+  const within = (r: TripRow, id: string, title: string, about: string, icon: string, tab: string, words: (string | undefined)[], more: LauncherAction[] = []): LauncherItem => ({
+    id: `${r.id}/${id}`, title, subtitle: facts(r.name, about), icon, keywords: words.flatMap((w) => (w ? [w.replace(/\s+/g, " ").trim().slice(0, 100)] : [])),
+    actions: [{ do: "open", title: tab === "bookings" ? "Open the booking" : "Open the plan", icon: "right", view: "main", params: { trip: r.id, tab } }, ...more],
+  });
+  const bookings = trips.flatMap(({ glimpse: { row, bookings: all } }) => all.map((b) => within(row, b.id, b.title, whenOf({ day: b.from, time: b.fromTime }, today) || "No day yet", "bookmark", "bookings", [b.place, codes ? b.code : undefined],
+    codes && b.code ? [{ do: "copy", title: "Copy the code", icon: "copy", text: b.code }] : [])));
+  const plans = trips.flatMap(({ glimpse: { row }, plan }) => plan.map((p) => within(row, p.id, p.text, whenOf(p, today) || "Idea", "clock", "plan", [])));
+  let items = [...trips.map((t) => item(t.glimpse, today, codes)), ...bookings, ...plans];
+  if (items.length > FOUND) {
+    const typed = plainWords(query).split(/\s+/).filter(Boolean);
+    items = items.filter((i) => { const has = plainWords([i.title, i.subtitle, ...(i.keywords ?? [])].join(" ")); return typed.every((w) => has.includes(w)); });
+  }
+  return { screen: "list", placeholder: "Find a trip or a booking", items: items.slice(0, FOUND), empty: { title: "No trips yet", text: "Open Trips to plan the first one." } };
 }

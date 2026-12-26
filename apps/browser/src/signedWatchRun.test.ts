@@ -63,7 +63,7 @@ describe("the yes", () => {
     show([tab("t", { private: true })], "t");
     await expect(W.allowAndWatch(tab("t", { private: true }), change)).rejects.toThrow("private tabs");
     show([tab("t")], "t"); box.blocked = true;
-    await expect(W.allowAndWatch(tab("t"), change)).rejects.toThrow("organization");
+    await expect(W.allowAndWatch(tab("t"), change)).rejects.toThrow("organisation");
     box.blocked = false; store.set("browser.lookAgainNever", { v: 1, hosts: ["shop.example"] });
     await expect(W.allowAndWatch(tab("t"), change)).rejects.toThrow("never reads or keeps");
     store.clear(); show([tab("t", { url: "https://shop.example/account/billing" })], "t");

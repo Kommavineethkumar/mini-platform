@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { SETTLE_SM, personActed, settle, useListMotion, useSettle, type ListMotionOptions } from "@mini/kit";
+import { ACTED_MS, SETTLE_SM, personActed, settle, useListMotion, useMakesRoom, useSettle, type ListMotionOptions } from "@mini/kit";
 import { effect, untracked } from "@preact/signals";
 import { humanError } from "./errors";
 import { visibleInterval } from "../../state/visibleInterval";
@@ -224,6 +224,11 @@ export function useSettlePicked(ref: RefObject<HTMLElement | null>, id: string |
   useSettleSm(ref, last.current.n);
 }
 
+/** "Show 4 more" and "Show fewer" under a list that shows its `first` rows: the rest drops in, and what is under the list goes down with it, and back. */
+export function useMoreRows(list: RefObject<HTMLElement | null>, all: boolean, first: number, /** Which of the rows can be more: one that always stands last is not. */ of = ""): void {
+  useMakesRoom(list, all ? "all" : "", `:scope > ${of}:nth-child(n + ${first + 1})`);
+}
+
 const NO_ROWS: readonly string[] = [];
 
 /** What stands after the element in `ref` settles, the small step, when a press changed `key`: a choice above a page of cards that brings other cards. */
@@ -235,6 +240,27 @@ export function useSettleBelow(ref: RefObject<HTMLElement | null>, key: string):
     if (!personActed()) return;
     for (let el = ref.current?.nextElementSibling; el; el = el.nextElementSibling) if (el instanceof HTMLElement) settle(el, SETTLE_SM);
   }, [key]);
+}
+
+/** The figures in words, taken out: "45%" and "46%" are the same words, so a line that counts by itself does not blink. */
+const sameWords = (a: string, b: string) => a.replace(/\d+/g, "#") === b.replace(/\d+/g, "#");
+/** What new words start from: they can be read in their first frame, also a warning. */
+const WORDS_FROM = 0.35;
+
+/**
+ * Words that say what a choice does ("On: requests reach you outside Mini.") come up where the old ones stood when a press changed
+ * them. They stand still, since they are about to be read, and nothing plays for a line that changes by itself or only counts.
+ */
+export function useNewWords(ref: RefObject<HTMLElement | null>, words: string | undefined): void {
+  const last = useRef(words);
+  // The press that opened the page is no answer to give: what is read next takes the place of a stand-in.
+  const drawn = useRef(performance.now());
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = words;
+    if (was === undefined || words === undefined || sameWords(was, words) || !personActed(Math.min(ACTED_MS, performance.now() - drawn.current))) return;
+    if (ref.current) settle(ref.current, { scale: 1, opacity: WORDS_FROM });
+  }, [words]);
 }
 
 /**

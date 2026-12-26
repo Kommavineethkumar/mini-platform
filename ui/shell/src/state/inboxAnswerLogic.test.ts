@@ -74,7 +74,7 @@ it("does not mention a bot, someone who left, or a writer it cannot see", () => 
   for (const said of [[wrote("bot:helper")], [wrote("user:gone")], []]) expect(messageTarget(msg("hi"), conv(), said, "me").to).toBeUndefined();
 });
 
-it("says when a conversation goes to another organization, and when it cannot be written in", () => {
+it("says when a conversation goes to another organisation, and when it cannot be written in", () => {
   expect(messageTarget(msg("hi"), conv({ members: ["user:me", "user:ana", "user:joe@other.example"] }), [wrote("user:ana")], "me").reads).toContain("It also goes to other.example.");
   expect(messageTarget(msg("hi"), conv({ members: ["user:ana"] }), [wrote("user:ana")], "me").closed).toBe("You can read this conversation but not write in it.");
   expect(messageTarget(msg("hi", discussionTitle("dev.mini.notes", "n_1")), conv({ title: discussionTitle("dev.mini.notes", "n_1") }), [wrote("user:ana")], "me").reads).toBe("Ana Diaz is told. Everyone who can open the item can read it.");

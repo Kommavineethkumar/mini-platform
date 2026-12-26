@@ -57,6 +57,25 @@ describe("presenting with a paired phone", () => {
     press("next");
     expect(pads.at(-1)).not.toHaveProperty("notes");
   });
+  it("lets the keyboard into long notes, where up and down scroll them and other keys still turn the slide", () => {
+    show({ notes: () => "Say this\n".repeat(80) });
+    const key = (on: Element, k: string) => { let went = false; act(() => { went = on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); return went; };
+    if (!el.querySelector(".canvas-notes-say")) key(el.querySelector(".canvas-present") ?? el, "n");
+    const say = el.querySelector<HTMLElement>('.canvas-notes-say[role="group"][aria-label="What to say"]');
+    if (!say) throw new Error("Expected the notes");
+    expect(say.tabIndex).toBe(0);
+    say.focus();
+    Object.defineProperty(say, "scrollHeight", { configurable: true, value: 900 });
+    Object.defineProperty(say, "clientHeight", { configurable: true, value: 100 });
+    expect(key(say, "ArrowDown")).toBe(true); // not taken: the browser scrolls the notes
+    expect(pads.at(-1)).toMatchObject({ line: "Welcome" });
+    key(say, "ArrowRight");
+    expect(pads.at(-1)).toMatchObject({ line: "Numbers" });
+    // Nothing to scroll: the arrow turns the slide, as before.
+    Object.defineProperty(say, "scrollHeight", { configurable: true, value: 100 });
+    key(say, "ArrowDown");
+    expect(pads.at(-1)).toMatchObject({ line: "Next steps" });
+  });
   it("is the presenter's alone: a follower's phone shows nothing and steers nothing", () => {
     show({ follow: { name: "Asha", state: { slide: F2, index: 1 } }, notes: () => "Private" });
     expect(pads.filter(Boolean)).toEqual([]);

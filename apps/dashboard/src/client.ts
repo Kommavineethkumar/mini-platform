@@ -28,8 +28,8 @@ export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | 
 export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
 export interface AppSummary { count: number | null; apps: { id: string; name: string }[]; sessions: number | null; source: "apps" | "actions" }
 export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "paused" | "off"; data: unknown; updatedAt?: number | null; reason?: string; error?: string }
-/** `beside`: stand next to what was just opened, in a pane added for it, never in its place. `context`: another place the person has, like a project of this workspace; the shell goes there first. */
-export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string; beside?: boolean; context?: Context }
+/** `context`: another place the person has, like a project of this workspace; the shell goes there first. */
+export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string; context?: Context }
 
 /** Schedule's day with titles. Only `readDay` reads it. */
 export const DAY_ACTION = "schedule.day.v1";

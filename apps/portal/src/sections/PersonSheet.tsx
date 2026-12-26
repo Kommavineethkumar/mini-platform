@@ -113,7 +113,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
       <KV keyWidth={110} rows={[
         ...(person.email ? [["Email", person.email] as [string, string]] : []),
         ["Reports to", above.length ? <span>{above.map((p, i) => <>{i > 0 && <span class="muted"> › </span>}{link(p)}</>)}</span> : <span class="muted">Nobody</span>],
-        ["Reports", reports.length ? <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-05) var(--sp-25)" }}>{reports.map(link)}</span> : <span class="muted">None</span>],
+        ...(reports.length ? [["Reports", <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-05) var(--sp-25)" }}>{reports.map(link)}</span>] as [string, ComponentChildren]] : []),
       ]} />
       {access}
       {/* Your own work is on Home, and a guest is given names only. */}

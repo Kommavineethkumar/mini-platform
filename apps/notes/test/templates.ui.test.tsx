@@ -126,12 +126,16 @@ describe("your own templates", () => {
     const day = new Date(), iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
     expect(box().value).toBe(`# Call with {Client}, ${iso}\n\nClient: {Client}\nMood: {Mood}\n\n- [ ] `);
     expect(chosen()).toBe("{Client}"); expect(host.querySelector(".tpl-line")).toBeNull();
+    // Tab goes round the blanks from here, so the way out is said, once.
+    const said = () => all('[role="status"]').map((e) => e.textContent).join(" ");
+    expect(said()).toContain("Client. 3 blanks left. Escape, then Tab, leaves the text.");
     await later(150);
     expect(host.querySelector(".fill-words")?.textContent).toBe("2 left to fill inClient, Mood");
     await type("Acme");
     expect(await key("Tab")).toBe(true);
     expect(box().value).toContain("# Call with Acme, "); expect(box().value).toContain("\nClient: Acme\n"); expect(chosen()).toBe("{Mood}");
     expect(await key("Tab", true)).toBe(true); expect(chosen()).toBe("{Mood}");
+    expect(said()).not.toContain("Escape");
     await type("good");
     // The last one is filled in: the empty to-do is next, and then Tab is the list's and the page's again.
     expect(await key("Tab")).toBe(true); expect(box().selectionStart).toBe(box().value.length);
@@ -190,6 +194,9 @@ describe("your own templates", () => {
     expect(all(".tpl-text mark").map((m) => m.textContent)).toEqual(["{Client}"]);
     await act(async () => { text.value = "# {Client} {When}"; text.dispatchEvent(new Event("input", { bubbles: true })); }); await tick();
     await press(named("Cancel")); expect(document.querySelector(".tpl-foot")?.textContent).toBe("Your changes are not saved.");
+    // The keyboard stands on the answer that loses nothing, so Cancel pressed twice throws nothing away.
+    expect(document.activeElement?.textContent).toBe("Keep editing"); await press(named("Keep editing"));
+    expect(document.querySelector(".tpl-foot")?.textContent).toBe("");
     await press(named("Save changes"));
     expect(templates()[0]).toMatchObject({ name: "Call", text: "# {Client} {When}" }); expect(document.activeElement?.getAttribute("aria-label")).toBe("Edit Call");
     await press(named("Delete Call"));

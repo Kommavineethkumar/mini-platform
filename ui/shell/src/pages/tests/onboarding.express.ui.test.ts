@@ -262,7 +262,7 @@ describe("Welcome and the opening steps", () => {
     expect(m.auto).not.toHaveBeenCalled();
   });
 
-  it("seeds the customized personal workspace when continuing", async () => {
+  it("seeds the customised personal workspace when continuing", async () => {
     const m = mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     await click(button(/^Choose each step/));

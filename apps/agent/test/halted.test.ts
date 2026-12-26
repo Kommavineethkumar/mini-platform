@@ -80,8 +80,8 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
     expect(unsettled.unsure).toEqual(["“Send the report” was started and did not confirm it took effect; it may still."]);
     // An unsettled step is not claimed as gone through.
     expect(unsettled.made).toBeUndefined();
-    const waited = haltedSummary(run({ steps: [step("Send mail", { risk: "send_publish", status: "stopped", request: "req_1", error: "Stopped while waiting for approval: unless the host withdraws the request, someone may still approve it and the action run." })] }));
-    expect(waited.unsure[0]).toBe("“Send mail”: Stopped while waiting for approval: unless the host withdraws the request, someone may still approve it and the action run.");
+    const waited = haltedSummary(run({ steps: [step("Send mail", { risk: "send_publish", status: "stopped", request: "req_1", error: "Stopped while waiting for approval: unless the request is withdrawn, someone may still approve it and the action run." })] }));
+    expect(waited.unsure[0]).toBe("“Send mail”: Stopped while waiting for approval: unless the request is withdrawn, someone may still approve it and the action run.");
     // A dry run's simulated write changed nothing.
     expect(haltedSummary(run({ steps: [step("Move a.pdf", { status: "stopped", simulated: true })] })).title).toBe("Stopped");
   });

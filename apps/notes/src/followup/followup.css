@@ -5,7 +5,7 @@
 .follow-say { margin: 0; font-size: var(--fs-body); line-height: var(--lh); }
 .follow-marks { margin: var(--sp-2) 0 0; padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--wash); font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh-loose); white-space: pre-wrap; overflow-wrap: anywhere; }
 .follow-message textarea { line-height: var(--lh); }
-.follow-lines { display: flex; flex-direction: column; gap: var(--sp-4); }
+.follow-lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); } /* a grid for its legends, as .capture */
 .follow-hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .follow-part, .follow-who { min-width: 0; margin: 0; padding: 0; border: 0; }
 .follow-part legend { margin-bottom: var(--sp-2); }

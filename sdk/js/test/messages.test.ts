@@ -41,7 +41,7 @@ function fakePortal() {
       if (!self.up) throw new MiniApiError("network_error", "The portal cannot be reached.");
       const [p = "", query = ""] = path.split("?");
       const q = new URLSearchParams(query);
-      if (self.gone.has(q.get("org") ?? "")) throw new MiniApiError("upstream_error", "Not connected to the portal of this organization.", 502);
+      if (self.gone.has(q.get("org") ?? "")) throw new MiniApiError("upstream_error", "Not connected to the portal of this organisation.", 502);
       if (p === "/api/v1/messages/conversations" && method === "POST") {
         self.posts.push({ path: p, body });
         // the portal's title limit (crates/mini-portal/src/service/messages.rs MAX_TITLE_CHARS)

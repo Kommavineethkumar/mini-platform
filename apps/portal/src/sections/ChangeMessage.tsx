@@ -17,14 +17,16 @@ export const askTakeBack = (): Promise<boolean> => confirmDialog({
 });
 
 /** The message as a box to write in. `onSave` and `onTakeBack` answer whether it was done; the box stays open when it was not. */
-export function MessageEditor({ m, names, people, onSave, onTakeBack, onClose }: {
-  m: Message; names: Names; people: readonly Person[]; onSave: (body: string) => Promise<boolean>; onTakeBack: () => Promise<boolean>; /** `back`: the person is done with it here, so the keyboard goes back to where they were. */ onClose: (back: boolean) => void;
+export function MessageEditor({ m, names, people, begun, onDraft, onSave, onTakeBack, onClose }: {
+  m: Message; names: Names; people: readonly Person[]; /** Its words so far, from before another conversation was opened. */ begun?: string; onDraft?: (draft: string) => void; onSave: (body: string) => Promise<boolean>; onTakeBack: () => Promise<boolean>; /** `back`: the person is done with it here, so the keyboard goes back to where they were. */ onClose: (back: boolean) => void;
 }) {
   const [was] = useState(() => wordsOf(m, names));
-  const [draft, setDraft] = useState(was.draft);
+  const [draft, setDraft] = useState(begun ?? was.draft);
   const [busy, setBusy] = useState(false);
   const running = useRef(false), composing = useRef(false), box = useRef<HTMLTextAreaElement>(null), id = useId();
   useEffect(() => {
+    // Back in the conversation the keyboard stays where the person put it.
+    if (begun !== undefined) return;
     const el = box.current;
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
@@ -49,7 +51,7 @@ export function MessageEditor({ m, names, people, onSave, onTakeBack, onClose }:
   return <form class="msg-edit" onSubmit={(e) => { e.preventDefault(); save(); }}>
     <span id={id} class="sr-only">Enter saves. Shift+Enter starts a new line. Escape keeps it as it was.</span>
     <textarea ref={box} class="inp" rows={Math.min(8, Math.max(2, draft.split("\n").length))} aria-label="Edit your message" aria-describedby={id} value={draft} disabled={busy}
-      onInput={(e) => setDraft(e.currentTarget.value)} onKeyDown={onKey} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
+      onInput={(e) => { setDraft(e.currentTarget.value); onDraft?.(e.currentTarget.value); }} onKeyDown={onKey} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
     <div class="msg-edit-actions">
       <Button size="sm" kind="ghost" disabled={busy} onClick={() => void askTakeBack().then((yes) => { if (yes) void run(onTakeBack, true); else box.current?.focus(); })}>Take back</Button>
       <span class="msg-edit-gap" />

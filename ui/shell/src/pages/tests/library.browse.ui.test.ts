@@ -59,7 +59,7 @@ describe("Library · calm", () => {
       vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] } as never);
       apps.value = [installed("Notes"), installed("Timer", { enabled: false })] as never;
       await show("installed");
-      expect(heads()).toEqual(["App", "Installed for", "Enabled", "Open or remove"]);
+      expect(heads()).toEqual(["App", "Installed for", "On", "Open or remove"]);
       const notes = must([...env.root.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("Notes")));
       expect(notes.textContent).toContain(" · 1.0.0");
       expect(notes.querySelector(".pill")).toBeNull();
@@ -69,7 +69,7 @@ describe("Library · calm", () => {
       vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] } as never);
       apps.value = [installed("Notes"), installed("Timer", { required: true })] as never;
       await show("installed");
-      expect(heads()).toEqual(["App", "Installed for", "Status", "Enabled", "Open or remove"]);
+      expect(heads()).toEqual(["App", "Installed for", "Status", "On", "Open or remove"]);
       expect(env.root.querySelector("tbody")?.textContent).toContain("Required");
     });
   });
@@ -264,7 +264,7 @@ describe("Library · grid", () => {
       await act(async () => button!.click());
     };
 
-    it.each(["apps", "updates"] as const)("keeps an unavailable organization selected in Library %s until another scope is chosen", async (tab) => {
+    it.each(["apps", "updates"] as const)("keeps an unavailable organisation selected in Library %s until another scope is chosen", async (tab) => {
       const prior = contexts.peek();
       const orgA = { id: "fixture-alpha", name: "Alpha", role: "member", workspaces: [] };
       const orgB = { id: "fixture-beta", name: "Beta", role: "member", workspaces: [] };
@@ -304,10 +304,10 @@ describe("Library · grid", () => {
         const readCount = catalogue.mock.calls.length;
 
         await act(async () => activate([orgB]));
-        expect(env.root.textContent).toContain("Selected organization is unavailable");
+        expect(env.root.textContent).toContain("Selected organisation is unavailable");
         expect(control().getAttribute("aria-label")).toBe("Library scope");
         expect(control().value).toBe(`org:${orgA.id}`);
-        expect(control().selectedOptions[0]?.textContent).toBe("Organization unavailable");
+        expect(control().selectedOptions[0]?.textContent).toBe("Organisation unavailable");
         expect(env.root.textContent).not.toContain(tab === "apps" ? "Nothing matches" : "No updates match");
         expect(shown(first)).toBe(false);
         expect(shown(second)).toBe(false);
@@ -316,7 +316,7 @@ describe("Library · grid", () => {
         await choose(orgB.id);
         expect(control().selectedOptions[0]?.textContent).toBe("Scope: Beta");
         expect([...control().options].some(o => o.value === `org:${orgA.id}`)).toBe(false);
-        expect(env.root.textContent).not.toContain("Selected organization is unavailable");
+        expect(env.root.textContent).not.toContain("Selected organisation is unavailable");
         expect(shown(second)).toBe(true);
         expect(shown(filteredOut)).toBe(false);
         expect(query.value).toBe("plan");
@@ -1182,30 +1182,10 @@ describe("Library · shop", () => {
 
   beforeEach(() => { vi.stubGlobal("fetch", async () => new Response("", { status: 404 })); });
 
-  describe("the Library card's awning", () => {
-    it("gives every card an awning in its own hue, hidden from assistive tech", () => {
-      act(() => render(h(CatalogGrid, { entries: [entry("Agent"), entry("Browser")], tree: undefined, onOpen: () => {}, onGet: () => {}, onUpdate: () => {} }), env.root));
-      const cards = [...env.root.querySelectorAll<HTMLElement>(".lib-card")];
-      expect(cards).toHaveLength(2);
-      for (const [i, c] of cards.entries()) {
-        expect(c.querySelector(".lib-aw")?.getAttribute("aria-hidden")).toBe("true");
-        expect(c.style.getPropertyValue("--h")).toBe(String(appHue(["dev.test.agent", "dev.test.browser"][i])));
-      }
-    });
-
+  describe("an app's own hue", () => {
     it("keeps an app's hue stable and inside the colour wheel", () => {
       expect(appHue("dev.test.agent")).toBe(appHue("dev.test.agent"));
       for (const id of ["a", "dev.mini.notes", "com.halcyon.focus", ""]) { expect(appHue(id)).toBeGreaterThanOrEqual(0); expect(appHue(id)).toBeLessThan(360); }
-    });
-
-    it("shapes the card and its awning from named properties", () => {
-      const css = readFileSync(`${process.cwd()}/src/pages/library/library.css`, "utf8");
-      expect(css).toMatch(/\.lib-grid \.lib-card\s*\{[^}]*padding:\s*var\(--lb-pad-top\) var\(--lb-pad-x\) var\(--sp-25\)/);
-      expect(css).toMatch(/border-radius:\s*var\(--c-card-r, var\(--r-md\) var\(--r-md\) var\(--r-lg\) var\(--r-lg\)\)/);
-      expect(css).toMatch(/--lb-aw-height:\s*16px/);
-      // Whole stripes only, an odd number of them, so both corners end in the same colour.
-      expect(css).toMatch(/--lb-aw-stripe:\s*calc\(100% \/ \d*[13579]\)/);
-      expect(css).toMatch(/repeating-linear-gradient\(90deg/);
     });
   });
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Routine } from "../src/core";
 import worker from "../src/worker";
 import { dryUndo, recipesDryRun, type DryRoutine, type RecipesDryContext } from "../src/barPreview";
-import { expectedProblem, routineName, undoPause, undoResume } from "../src/undo";
+import { expectedProblem, type RoutineState, routineName, stoodBack, undoPause, undoResume } from "../src/undo";
 import { fakeCtx } from "./fake-ctx";
 
 const PERSON = { kind: "user" } as never;
@@ -21,13 +21,13 @@ const must = <T>(v: T | null | undefined): T => { if (v == null) throw new Error
 describe("the undo hint", () => {
   it("turns a paused routine back on, and pauses a resumed one again, naming it", () => {
     const paused = { id: "rt_1", label: "Morning sweep", enabled: false, updatedAt: 5 };
-    expect(undoPause(paused, true)).toEqual({ action: "recipes.routine.resume.v1", input: { id: "rt_1", expectedRoutine: { updatedAt: 5, enabled: false } }, title: "Turn “Morning sweep” back on" });
-    expect(undoResume({ ...paused, enabled: true }, true)).toEqual({ action: "recipes.routine.pause.v1", input: { id: "rt_1", expectedRoutine: { updatedAt: 5, enabled: true } }, title: "Pause “Morning sweep” again" });
+    expect(undoPause(paused, { ...paused, enabled: true, updatedAt: 4 })).toEqual({ action: "recipes.routine.resume.v1", input: { id: "rt_1", expectedRoutine: { updatedAt: 5, enabled: false, was: 4 } }, title: "Turn “Morning sweep” back on" });
+    expect(undoResume({ ...paused, enabled: true }, { ...paused, updatedAt: 4 })).toEqual({ action: "recipes.routine.pause.v1", input: { id: "rt_1", expectedRoutine: { updatedAt: 5, enabled: true, was: 4 } }, title: "Pause “Morning sweep” again" });
   });
 
   it("offers none when nothing changed", () => {
-    expect(undoPause({ id: "rt_1", enabled: false, updatedAt: 5 }, false)).toBeUndefined();
-    expect(undoResume({ id: "rt_1", enabled: true, updatedAt: 5 }, false)).toBeUndefined();
+    expect(undoPause({ id: "rt_1", enabled: false, updatedAt: 5 }, { id: "rt_1", enabled: false })).toBeUndefined();
+    expect(undoResume({ id: "rt_1", enabled: true, updatedAt: 5 }, { id: "rt_1", enabled: true })).toBeUndefined();
   });
 
   it("names the routine on one line, cut past 40 characters", () => {
@@ -44,6 +44,14 @@ describe("the undo hint", () => {
     expect(expectedProblem({ updatedAt: 5, enabled: true }, r)).toMatch(/changed since/);
     expect(expectedProblem("5", r)).toMatch(/changed since/);
     expect(expectedProblem(null, r)).toMatch(/changed since/);
+  });
+
+  it("lets the way back of an earlier change fit again once what came after it was taken back, and not after a new change", () => {
+    const earlier = { updatedAt: 5, enabled: false, was: 3 }, back = stoodBack<RoutineState>({ id: "rt_1", enabled: false, updatedAt: 9 }, { updatedAt: 8, enabled: true, was: 5 });
+    expect(back.stands).toEqual({ at: 9, as: 5 });
+    expect(expectedProblem(earlier, back)).toBeNull();
+    expect(expectedProblem(earlier, { ...back, updatedAt: 10 })).toMatch(/changed since/);
+    expect(stoodBack({ ...back, updatedAt: 11 }, undefined)).toEqual({ id: "rt_1", enabled: false, updatedAt: 11 });
   });
 });
 

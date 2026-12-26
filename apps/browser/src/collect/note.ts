@@ -1,6 +1,7 @@
 // Save what's on this page (`labsCollect`): the note left in the folder, so that it still explains itself a year later: where the
 // files are from, when, and what each was called on the page. Files' lab "Folder notes" shows a README.md at the top of its folder. The
 // words come from a web page, so nothing in them may turn into markup. Pure.
+import { MONTHS, sayDate } from "@mini/sdk/days";
 export const NOTE_NAME = "README.md";
 export interface NoteRow { name: string; said: string; leaf: string }
 export interface NotePage { title: string; url: string | null; at: Date }
@@ -11,7 +12,7 @@ const plain = (s: string, max = 160): string => {
   return cut.replace(/([\\`*_[\]<>|~#!])/g, "\\$1").replace(/:\/\//g, ":\u200b//");
 };
 const address = (url: string) => url.replace(/[\s()<>[\]"`\\*_~|]/g, (c) => (c === "(" ? "%28" : c === ")" ? "%29" : c === "*" ? "%2A" : c === "_" ? "%5F" : c === "~" ? "%7E" : encodeURIComponent(c)));
-const day = (d: Date) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(d);
+const day = (d: Date) => sayDate(d.getDate(), MONTHS[d.getMonth()] ?? "", d.getFullYear());
 const host = (url: string) => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return "the web"; } };
 
 function table(rows: readonly NoteRow[]): string {

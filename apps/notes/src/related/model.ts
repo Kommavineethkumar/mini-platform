@@ -53,7 +53,7 @@ const plain = (text: string): string => text.slice(0, READ)
   .replace(/!?\[([^\]\n]*)\]\([^)\s]*\)/g, "$1")
   .replace(/\[\[[^\]\n]*\]\]/g, " . ")
   .replace(/\b(?:https?:\/\/|www\.)\S+|\S+@\S+\.\S+/gi, " ")
-  .replace(/(^|\s)#[A-Za-z][\w/-]*/g, "$1 ");
+  .replace(/(^|\s)#\p{L}[\p{L}\p{M}\p{N}_/-]*/gu, "$1 ");
 
 export function digestOf(note: { title: string; text: string; tags: readonly string[]; links: readonly string[] }): Digest {
   const found = new Map<string, { shown: string; count: number; name: boolean; low: boolean; title: boolean }>();

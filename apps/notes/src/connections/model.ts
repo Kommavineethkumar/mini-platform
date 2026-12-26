@@ -130,7 +130,7 @@ export function buildLibrary(reads: readonly Read[], old: readonly OldTitle[] = 
 
 const letters = (s: string) => s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
 /** Its words only: no tags, marks, accents or doubled spaces. */
-const plain = (title: string) => letters(title.replace(/(^|\s)#[A-Za-z][\w/-]*/g, "$1")).replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const plain = (title: string) => letters(title.replace(/(^|\s)#\p{L}[\p{L}\p{M}\p{N}_/-]*/gu, "$1")).replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const root = (w: string) => (w.length > 4 && w.endsWith("ies") ? `${w.slice(0, -3)}y` : w.length > 3 && w.endsWith("s") && !/(?:ss|us|is)$/.test(w) ? w.slice(0, -1) : w);
 const numbers = (s: string) => (s.match(/\p{N}+/gu) ?? []).join(" ");
 

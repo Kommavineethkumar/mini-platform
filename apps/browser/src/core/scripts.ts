@@ -1,5 +1,7 @@
 // Scripts evaluated inside pages (host.webview eval). Each is an expression that returns JSON-serialisable data.
 // User-provided values are embedded as JSON literals only.
+import { MAX_ICON } from "./icon";
+import { MAX_MOVING_ICON } from "./movingIcon";
 
 const lit = (v: unknown) => JSON.stringify(v).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
@@ -117,21 +119,82 @@ s.removeAllRanges();if(a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)&&a.selectionStart
 /** Reads title and href for sync after navigation events that lack them. */
 export const pageInfoScript = `({url:location.href,title:document.title||''})`;
 
-/** Native eval serializes immediately. Keep the asynchronous decode in this document until the app reads it. */
-export const faviconScript = (key: string, origin: string) => String.raw`(function(){
-if(location.origin!==${lit(origin)})return false;
-const key=${lit(key)}, limit=256*1024;
-const sources=new Set();
-for(const link of document.querySelectorAll('link[rel~="icon" i][href],link[rel="apple-touch-icon" i][href]')){
-  if(/^(https?:|data:image\/)/i.test(link.href)&&link.href.length<=limit)sources.add(link.href);
-  if(sources.size===2)break;
+/** An address a script made in the page: how a count is usually drawn onto an icon. */
+const DRAWN_ICON = String.raw`/^(blob:|data:image\/png)/i`;
+/** A title that counts something new, as "Inbox (3)" and "• Chat" do: the icon beside it may carry the count too. */
+const COUNTING_TITLE = String.raw`/\(\d{1,3}\+?\)|^\s*[•●*!]/`;
+/** Where a document keeps what {@link iconNowScript} knows about its icon. */
+const ICON_NOW = "__miniIconNow";
+
+/**
+ * Whether the page shows another icon now than the one it opened with, and which, for a tab whose icon the sidebar follows (tabIcons.ts).
+ * Nothing runs in the page between two asks. `doc` names the document and `n` the icon: 0 is the page's first icon, any other number
+ * changes with it. A page that opens with a count on its icon has no first icon, so what it shows is always read.
+ */
+export const iconNowScript = (origin: string) => `(function(){
+if(location.origin!==${lit(origin)}||!document.head)return null;
+const drawn=${DRAWN_ICON}, sel='link[rel~="icon" i][href]';
+let all=document.head.querySelectorAll(sel);
+if(!all.length)all=document.querySelectorAll(sel);
+const links=Array.from(all).slice(0,40).filter(l=>!l.media||matchMedia(l.media).matches).map(l=>l.href);
+let w=window[${lit(ICON_NOW)}];
+if(!w||w.of!==document){
+  const counts=drawn.test(links[0]||'')||${COUNTING_TITLE}.test(document.title);
+  w={of:document,doc:Math.random(),n:0,href:'',counts,first:new Set(counts?[]:links)};
+  Object.defineProperty(window,${lit(ICON_NOW)},{value:w,configurable:true});
 }
-sources.add(location.origin+'/favicon.ico');
+const others=links.filter(h=>!w.first.has(h)), last=others.length-1;
+const href=others.filter(h=>drawn.test(h)).pop()||others[w.counts?0:last]||'';
+if(href!==w.href){w.href=href;if(href)w.n++;}
+return {doc:w.doc,n:href?w.n:0};
+})()`;
+
+/**
+ * Native eval serializes immediately. Keep the asynchronous decode in this document until the app reads it: `icon`, the picture as it
+ * stands (a PNG), and for a file that may move also `motion`, the file itself (core/movingIcon.ts decides whether it does).
+ * It reads the site's own icon, the one to keep; with `now`, the one the page shows at this moment ({@link iconNowScript}).
+ */
+export const faviconScript = (key: string, origin: string, now = false) => String.raw`(function(){
+if(location.origin!==${lit(origin)})return false;
+const key=${lit(key)}, limit=256*1024, most=${MAX_MOVING_ICON};
+const usable=u=>typeof u==='string'&&/^(https?:|data:image\/|blob:)/i.test(u)&&u.length<=limit;
+const sources=new Set();
+if(${now}){
+  const w=window[${lit(ICON_NOW)}];
+  if(!w||w.of!==document||!usable(w.href))return false;
+  sources.add(w.href);
+}else{
+  for(const link of document.querySelectorAll('link[rel~="icon" i][href],link[rel="apple-touch-icon" i][href]')){
+    if(usable(link.href))sources.add(link.href);
+    if(sources.size===2)break;
+  }
+  // A count is not the site's icon: the file every site can have speaks for it first, or alone when the title counts too.
+  const links=[...sources], file=location.origin+'/favicon.ico';
+  if(${COUNTING_TITLE}.test(document.title)||${DRAWN_ICON}.test(links[0]||'')){
+    sources.clear();sources.add(file);
+    if(!${COUNTING_TITLE}.test(document.title))for(const u of links)sources.add(u);
+  }
+  sources.add(file);
+}
 const controller=new AbortController();
 window[key]='pending';
 const deadline=setTimeout(()=>controller.abort(),3000);
 setTimeout(()=>delete window[key],5000);
-async function load(url){
+// The file as a data: URL when its bytes look like a moving picture's. Most icons are not, and cost no more than this look.
+async function moving(blob){
+  if(blob.size>most*3/4)return null;
+  const bytes=new Uint8Array(await blob.arrayBuffer()), text=new TextDecoder('latin1').decode(bytes);
+  const type=/^GIF8/.test(text)?'gif':/^RIFF[^]{4}WEBPVP8X/.test(text)?'webp':/^.PNG/.test(text)?(text.includes('acTL')?'png':'')
+    :/<svg[\s>]/i.test(text)&&/<animate|<set[\s>]|keyframes/i.test(text)?'svg+xml':'';
+  return type?'data:image/'+type+';base64,'+btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')):null;
+}
+/** The bytes of a data: address, read here: a page's own rules may bar a fetch of one, though its icon shows. */
+function bytesOf(url){
+  const comma=url.indexOf(','), text=unescape(url.slice(comma+1));
+  const raw=/;base64$/i.test(url.slice(0,comma))?atob(text):text;
+  return new Blob([Uint8Array.from(raw,c=>c.charCodeAt(0))]);
+}
+async function fetched(url){
   const response=await fetch(url,{signal:controller.signal,credentials:'same-origin',referrerPolicy:'no-referrer'});
   if(!response.body)return null;
   if(!response.ok||Number(response.headers.get('Content-Length'))>limit){
@@ -146,8 +209,13 @@ async function load(url){
     if(bytes>limit){await reader.cancel();return null;}
     parts.push(value);
   }
-  const blob=new Blob(parts,{type:response.headers.get('Content-Type')||'image/x-icon'});
-  const src=URL.createObjectURL(blob);
+  return new Blob(parts,{type:response.headers.get('Content-Type')||'image/x-icon'});
+}
+async function load(url){
+  const inPage=/^(data|blob):/i.test(url);
+  const blob=/^data:/i.test(url)?bytesOf(url):inPage?null:await fetched(url);
+  if(!blob&&!inPage)return null;
+  const src=inPage?url:URL.createObjectURL(blob);
   try{
     const img=new Image();
     controller.signal.addEventListener('abort',()=>img.removeAttribute('src'),{once:true});
@@ -160,8 +228,8 @@ async function load(url){
     const scale=32/Math.max(img.naturalWidth,img.naturalHeight);
     const w=img.naturalWidth*scale,h=img.naturalHeight*scale;
     ctx.drawImage(img,(32-w)/2,(32-h)/2,w,h);
-    return canvas.toDataURL('image/png');
-  }finally{URL.revokeObjectURL(src);}
+    return {icon:canvas.toDataURL('image/png'),motion:blob?await moving(blob).catch(()=>null):null};
+  }finally{if(!inPage)URL.revokeObjectURL(src);}
 }
 (async()=>{
   let data=null;
@@ -180,7 +248,8 @@ if(location.origin!==${lit(origin)})return null;
 const key=${lit(key)}, data=window[key];
 if(data==='pending')return data;
 delete window[key];
-return typeof data==='string'&&data.length<=8192?data:null;
+if(!data||typeof data.icon!=='string'||data.icon.length>${MAX_ICON})return null;
+return {icon:data.icon,motion:typeof data.motion==='string'&&data.motion.length<=${MAX_MOVING_ICON}?data.motion:null};
 })()`;
 
 /**

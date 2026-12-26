@@ -11,6 +11,8 @@ vi.mock("../live", async (real) => ({ ...(await real<object>()), quietToast: (te
 
 import { pageHtml, watchHost } from "../test-support/watchHost";
 import { historyShown, loadWatched, startWatch, startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
+import { describePart } from "../core/pagePart";
+import { treeOfHtml, wordsOf } from "../core/pagePartTree";
 import { DEFAULT_SETTINGS } from "../core/types";
 import { settings } from "../state";
 import { watchOffer } from "../watchOfferNow";
@@ -249,6 +251,42 @@ describe("a page that can’t be checked", () => {
   });
 });
 
+describe("a watched part that is gone from its page", () => {
+  const rate = (inner: string) => pageHtml(`<h2>Exchange rate</h2><div>${inner}</div>`, "Rates");
+  const gone = async () => {
+    host.now.state.site = { body: rate("<p>We no longer show rates here, and never will again.</p>") };
+    await loadWatched(); for (const _ of [1, 2]) await host.now.mini.call("browser.watch.check.v1", { id: watched.value[0]?.id ?? "" });
+  };
+  const menuRows = () => [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent);
+  const whole = async () => { await press("More for Rates"); await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Watch the whole page")?.click(); }); await settle(20); };
+  beforeEach(async () => {
+    const body = rate("<span>One dollar:</span> <b>84.91</b>"), tree = treeOfHtml(body), el = tree.els.filter((e) => wordsOf(tree, e) === "84.91").at(-1), d = describePart(tree, el?.i ?? -1);
+    if (!d.ok) throw new Error(d.why);
+    host.now.state.site = { body };
+    await host.now.mini.call("browser.watch.create.v1", { url: "https://rates.example/page", part: d.ref });
+  });
+  it("offers nothing of the kind while the part is there", async () => {
+    await show(); await press("More for Rates");
+    expect(rows()[0]?.querySelector(".ho")?.textContent).toMatch(/^One dollar: /);
+    expect(menuRows()).toContain("Pause"); expect(menuRows()).not.toContain("Watch the whole page");
+  });
+  it("watches the whole page instead in one press, and Undo goes back to the part", async () => {
+    await gone();
+    await show(); expect(watched.value[0]?.problem?.code).toBe("part_gone");
+    await whole();
+    expect(watched.value[0]?.part).toBeUndefined(); expect(watched.value[0]?.problem).toBeUndefined();
+    expect(rows()[0]?.querySelector(".ho")?.textContent).not.toContain("One dollar");
+    expect(toasts.at(-1)?.text).toBe("Watching all of “Rates”.");
+    await act(async () => { toasts.at(-1)?.action?.run(); }); await settle(20);
+    expect(watched.value[0]?.part?.name).toBe("One dollar"); expect(toasts.at(-1)?.text).toBe("Watching only “One dollar” again.");
+  });
+  it("stays as it is when that could not be saved, and says so", async () => {
+    await gone();
+    await show(); host.now.state.fail.add("browser.watch.edit.v1"); await whole();
+    expect(watched.value[0]?.part?.name).toBe("One dollar"); expect(host.now.errors).toEqual(["Couldn’t change that. Try again."]);
+  });
+});
+
 describe("Mini’s own offers", () => {
   const menu = async () => { await press("More for all pages"); return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.startsWith("Offer to watch pages")); };
   it("are turned off and on again here, also while nothing is watched", async () => {
@@ -367,6 +405,24 @@ describe("how a page changed over time", () => {
     // The watch is gone: there is nothing to show but the list.
     await act(async () => { historyShown.value = "w_nothere"; });
     expect(rows()).toHaveLength(1);
+  });
+  it("copies one change as text, without opening it, and says so when it can't", async () => {
+    await kept(three);
+    const copied: string[] = [], before = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    let works = true;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { if (!works) throw new Error("no"); copied.push(t); } } });
+    try {
+      const buttons = () => [...view().querySelectorAll<HTMLButtonElement>(".wh-copy button")], lists = view().querySelectorAll(".wh-changes").length;
+      // How the page was at first is no change.
+      expect(buttons()).toHaveLength(2);
+      await act(async () => { buttons()[1]?.click(); }); await settle();
+      expect(copied[0]?.split("\n").filter((_l, i) => i !== 2)).toEqual(["hall", URL_, "", "“Sold out” became “Buy tickets”"]);
+      expect(toasts.at(-1)?.text).toBe("Change copied.");
+      expect(view().querySelectorAll(".wh-changes")).toHaveLength(lists);
+      works = false;
+      await act(async () => { buttons()[0]?.click(); }); await settle();
+      expect(host.now.errors.at(-1)).toBe("Couldn’t copy that. Try again.");
+    } finally { if (before) Object.defineProperty(navigator, "clipboard", before); else Reflect.deleteProperty(navigator, "clipboard"); }
   });
   it("can be deleted, and brought back", async () => {
     const id = await kept(three);

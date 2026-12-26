@@ -18,7 +18,8 @@ const WATCHER = [
 ];
 const GET = "browser.page.answer.v1";
 const GETTER = { id: GET, appId: "dev.mini.browser", appName: "Browser", title: "Get one thing from a page", sideEffect: "external", input: { type: "object", required: ["url", "ask"], properties: { url: { type: "string" }, ask: { type: "string" } } } };
-let watcher = false, getter = false;
+const REMIND = { id: "platform.reminder.set.v1", appId: "dev.mini.platform", appName: "Reminders", title: "Set a reminder", sideEffect: "local", input: { type: "object", required: ["text"], properties: { text: { type: "string" }, at: { type: "string" } } } };
+let watcher = false, getter = false, reminders = false;
 let answer: Record<string, unknown> = {};
 const ACTIONS = [
   { id: SNOOZE, appId: "dev.mini.browser", appName: "Browser", title: "Snooze a link", sideEffect: "local", input: { type: "object", required: ["url", "until"], properties: { url: { type: "string" }, until: { type: "string" }, repeat: { type: "object" } } } },
@@ -27,7 +28,7 @@ const ACTIONS = [
 const calls: { action: string; input: Record<string, unknown> }[] = [];
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
-  return { ...m, api: { ...m.api, actions: async () => [...ACTIONS, ...(watcher ? WATCHER : []), ...(getter ? [GETTER] : [])], coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
+  return { ...m, api: { ...m.api, actions: async () => [...ACTIONS, ...(watcher ? WATCHER : []), ...(getter ? [GETTER] : []), ...(reminders ? [REMIND] : [])], coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
     invoke: async (r: { action: string; input: Record<string, unknown> }) => {
       calls.push(r);
       if (r.action in answer) return { status: "ok", invocation: "i", output: answer[r.action] };
@@ -52,7 +53,7 @@ const show = async (typed: string, props: { standalone?: boolean } = {}) => {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-  calls.length = 0; watcher = getter = false; answer = {}; toasts.value = []; usageInfo.value = null; layout.value = { mode: 1, items: [] };
+  calls.length = 0; watcher = getter = reminders = false; answer = {}; toasts.value = []; usageInfo.value = null; layout.value = { mode: 1, items: [] };
   apps.value = [{ id: "dev.mini.browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", category: "browser", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Browser", slots: ["pane"] }] } }] as never;
   paletteSession.value = { shown: true, locked: false, seq: 1 }; paletteOpen.value = true;
   root = document.createElement("div"); document.body.appendChild(root);
@@ -121,6 +122,21 @@ describe("“snooze” and a link", () => {
     await key("Enter");
     expect(Date.parse(String(must(calls[0]).input.until)) - Date.now()).toBeGreaterThan(110 * 60_000);
   });
+  it("is found in a pasted message, with the whole address shown", async () => {
+    await show(`Hi Sam, the new plans are on ${LINK}. See you!`);
+    expect(address()).toEqual(["Open example.com/plans", expect.stringMatching(/^Snooze until tomorrow at /)]);
+    expect(selected()).toBe("Open example.com/plans");
+    expect(root.querySelector(".pal-detail")?.textContent).toContain(LINK);
+    await key("ArrowDown"); await key("Enter");
+    expect(calls).toEqual([expect.objectContaining({ action: SNOOZE, input: { url: LINK, until: expect.any(String) } })]);
+  });
+  it("comes after what the words ask to make", async () => {
+    reminders = true;
+    await show(`remind me to read ${LINK} tomorrow 9am`);
+    expect(selected()).toMatch(/remind/i);
+    expect(address()[0]).toBe("Open example.com/plans");
+  });
+
   it("comes back on the days that were typed", async () => {
     await show(`snooze ${LINK} every monday 9am`);
     expect(selected()).toBe("Bring it back every Monday at 9:00 AM");

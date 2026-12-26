@@ -60,7 +60,7 @@ export async function runSendPayload(p: Record<string, unknown>): Promise<void> 
   let actions: ActionInfo[];
   try { actions = await api.actions(); } catch (e) { failToast(e); return; }
   const w = rec(p.words), h = rec(p.hit);
-  if (isText(w.text) && w.text.trim()) { await send({ kind: "words", text: w.text, label: "", from: isText(w.from) ? w.from : "the launcher", ...(isText(w.appId) ? { appId: w.appId } : {}) }, actions); return; }
+  if (isText(w.text) && w.text.trim()) { await send({ kind: "words", text: w.text, label: "", from: isText(w.from) ? w.from : "the command bar", ...(isText(w.appId) ? { appId: w.appId } : {}) }, actions); return; }
   if (![h.id, h.kind, h.title, h.appId].every(isText)) return;
   const hit = h as unknown as CrossHit;
   const source = sendSource({ id: hit.id, kind: hit.kind, title: hit.title, data: hit }, { typed: "", selection: null }, actions);

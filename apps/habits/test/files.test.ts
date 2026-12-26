@@ -159,6 +159,11 @@ describe("taking an import back", () => {
   });
 });
 
+it("reads a column called Habit 1 as a habit, not as a column of names", async () => {
+  expect((await look("Date,Habit 1,Habit 2\n2026-12-20,1,\n2026-12-21,yes,x\n")).sample.map((s) => [s[0], s[2]])).toEqual([["Habit 1", "2 days"], ["Habit 2", "1 day"]]);
+  expect((await look("Date,Habit,Status\n2026-12-20,Read,done\n")).sample.map((s) => s[0])).toEqual(["Read"]);
+});
+
 describe("hostile files", () => {
   it("refuses what it cannot read", async () => {
     for (const bad of ["", "a,b", "a,b\n1,2\n", "\u0000\u0001", "Date\n2026-12-01\n"]) await expect(look(bad), bad).rejects.toThrow("not a file that Habits can read");

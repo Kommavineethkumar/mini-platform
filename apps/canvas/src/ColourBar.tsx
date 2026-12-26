@@ -15,6 +15,7 @@ import { FRAME_LABEL } from "./textLayout";
 import { cardOf } from "./cards";
 import { pictureOf } from "./pictures";
 import { thingOf } from "./things";
+import { pageOf } from "./pages/page";
 import { rememberStickyColour } from "./stickyColour";
 import { sizableIn, sizeNow, TEXT_SIZES, type SizeChoice } from "./textSize";
 import { BAR_FILLS, barSize, colourOps, colourable, currentColour, dockRoom, fingerSized, inSight, overAdd, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
@@ -43,6 +44,8 @@ export interface ColourBarProps {
   addText?(id: ShapeId): void;
   /** Says what happened to screen readers. */
   say?(text: string): void;
+  /** The bar's mousedown (keymap.ts `keepBoardKeys`): a press on a chip leaves the keyboard on the board. */
+  keepKeys?(e: MouseEvent): void;
   /** The shapes whose boxes may meet a board rect (the board's spatial index), so the bar can keep clear of them. */
   near?(r: Rect): readonly ShapeId[];
 }
@@ -139,7 +142,7 @@ const ADD_TEXT = 82;
 /** The one shape selected, when it can hold words and has none: a press on it selects, so how to write in it is said here. */
 export function wordless(doc: Doc, selection: readonly ShapeId[]): ShapeId | null {
   const id = selection.length === 1 ? selection[0] : undefined, s = id === undefined ? undefined : doc.get(id);
-  return id !== undefined && isBox(s) && s.kind !== "frame" && s.kind !== "text" && !s.text?.trim() && !isLocked(s) && !cardOf(s) && !thingOf(s, false) && !pictureOf(s) ? id : null;
+  return id !== undefined && isBox(s) && s.kind !== "frame" && s.kind !== "text" && !s.text?.trim() && !isLocked(s) && !cardOf(s) && !thingOf(s, false) && !pageOf(s) && !pictureOf(s) ? id : null;
 }
 
 export function ColourBar(p: ColourBarProps) {
@@ -148,7 +151,7 @@ export function ColourBar(p: ColourBarProps) {
   const ids = p.selection.filter((id) => colourable(p.doc.get(id)) && !isLocked(p.doc.get(id)) && !mapOf(p.doc.get(id))); // a map of code has its colours from its folders
   const { setTextSize } = p, sized = setTextSize ? sizableIn(p.doc, p.selection) : [];
   // Cards of other apps' things have a button of their own under them; their colour is in Inspect.
-  if (p.off || moving || !(ids.length || sized.length) || p.selection.every((id) => thingOf(p.doc.get(id), false))) return null;
+  if (p.off || moving || !(ids.length || sized.length) || p.selection.every((id) => thingOf(p.doc.get(id), false) || pageOf(p.doc.get(id)))) return null;
   // The bar sits off the whole selection, not only the shapes it colours: a text shape selected with them stays in sight.
   const rects = p.selection.map((id) => p.bounds(id)).filter((r): r is Rect => !!r);
   const box = screenBounds(rects, p.vp);
@@ -173,7 +176,7 @@ export function ColourBar(p: ColourBarProps) {
     // Keyed by the selection: a new one (Duplicate, Select all, an undo) brings the bar in afresh at its new place,
     // fading in with the selection outline, instead of jumping there.
     <div key={p.selection.join(" ")} class="colour-bar" role="group" aria-label={!ids.length ? "Text size" : ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`}
-      data-below={at.below ? "" : undefined} data-over-add={overAdd(at.x, at.y, size.w, stage.clientWidth) ? "" : undefined} style={{ left: at.x, top: at.y }}>
+      data-below={at.below ? "" : undefined} data-over-add={overAdd(at.x, at.y, size.w, stage.clientWidth) ? "" : undefined} style={{ left: at.x, top: at.y }} onMouseDown={p.keepKeys}>
       {ids.length > 0 && BAR_FILLS.map((f) => (
         <button key={f} type="button" class="colour-chip" data-fill={f} title={FILL_LABEL[f]} aria-label={FILL_LABEL[f]} aria-pressed={now === f}
           onClick={() => pick(f)}>

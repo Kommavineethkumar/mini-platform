@@ -4,7 +4,8 @@
 // empty copy of the menu draws it, under the rows. Transform only, nothing is held back, and nothing is left behind.
 // It answers a press: a filter field that shortens the menu while the person types, or rows that come by themselves, just resize it.
 import { personActed } from "./acted";
-import { land, play } from "./flight";
+import { land, play, slide } from "./flight";
+import { isEl } from "./neighbours";
 import { toMs } from "./ms";
 import { motionLevel } from "./motion";
 
@@ -36,7 +37,15 @@ export function growGround(el: HTMLElement, was: MenuBox, now: MenuBox): void {
   host.append(copy);
   el.setAttribute("data-ground-lent", "");
   lent.set(el, copy);
-  play(copy, [{ transform: `translateY(${top - now.top}px) scaleY(${h / now.h})` }, { transform: "none" }],
-    { duration: toMs(cs.getPropertyValue("--dur-settle"), 320), easing: cs.getPropertyValue("--ease-settle").trim() || "cubic-bezier(.22,1,.36,1)" },
+  const opts = { duration: toMs(cs.getPropertyValue("--dur-settle"), 320), easing: cs.getPropertyValue("--ease-settle").trim() || "cubic-bezier(.22,1,.36,1)" };
+  // Low in the window there is no room under the menu, so it goes up as it grows: its rows go up with their ground, on top of the way
+  // each has inside the menu, and are never seen above it.
+  const up = was.top - now.top;
+  if (Math.abs(up) >= 1) {
+    const from = el.getBoundingClientRect().top + el.clientTop - el.scrollTop;
+    const rows = [...el.children].filter(isEl).map((row) => ({ row, dy: row.offsetParent === el ? row.getBoundingClientRect().top - from - row.offsetTop : 0 }));
+    for (const { row, dy } of rows) slide(row, 0, dy + up, opts);
+  }
+  play(copy, [{ transform: `translateY(${top - now.top}px) scaleY(${h / now.h})` }, { transform: "none" }], opts,
     () => { copy.remove(); el.removeAttribute("data-ground-lent"); lent.delete(el); });
 }

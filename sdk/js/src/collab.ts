@@ -103,6 +103,9 @@ export interface CollabRoom<T, A> {
   readonly status: CollabStatus;
   /** Set on a fork: where it was copied from. */
   readonly origin: CollabOrigin | undefined;
+  /** What the portal says it does for this room beyond storing it, once it has answered. Empty with an older portal, or before
+   *  the first answer; always empty for a personal room. */
+  readonly features?: readonly string[];
 
   get(id: string): CollabEntry<T> | undefined;
   entries(): CollabEntry<T>[];
@@ -286,6 +289,7 @@ export type CollabDriverEvent =
 
 export interface CollabDriver {
   readonly roomGeneration?: string;
+  readonly features?: readonly string[];
   load(since?: number): Promise<CollabLoadResult>;
   /** Capture the room generation before these changes join the asynchronous send chain. */
   pinGeneration?(ops: WireOp[]): void;
@@ -738,6 +742,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   // A first offline open and legacy queue rows can target only a room with no recorded deletion.
   const initialGeneration = "initial";
   let roomGeneration: string | undefined;
+  let features: readonly string[] = [];
   // Unlike roomGeneration, this never comes from KV, a POST receipt or the initial fallback.
   // Only a live Portal load can establish support for the strict one-shot generation guard.
   let loadedGeneration: string | undefined;
@@ -1435,6 +1440,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
 
   return {
     get roomGeneration() { return roomGeneration; },
+    get features() { return features; },
     load: async function load(since = 0): Promise<CollabLoadResult> {
       loadedGeneration = undefined;
       await prepare();
@@ -1458,6 +1464,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const ops = Array.isArray(r?.ops) ? r.ops.filter(validOp) : undefined;
         const doc = raw ? normalizeDoc(raw, room) : undefined;
         if (recheckingAccess && !doc) { schedule(); return denied; }
+        if (isRecord(r)) features = Array.isArray(r.features) ? r.features.filter((f): f is string => typeof f === "string") : [];
         const next = typeof r.roomGeneration === "string" ? r.roomGeneration : undefined;
         const q = await loadDrafts(next);
         if (version !== accessVersion) return denied;
@@ -1727,6 +1734,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
    * The `ifSeq` predates it, so `rebase` moves it on once its `fate` is known (AP-15, ruling 24).
    */
   const readOver = new WeakMap<WireOp, WireOp>();
+  /** The version of the entry each removal of mine was made on. */
+  const takenAt = new WeakMap<WireOp, number>();
   /**
    * What became of a write of mine: the seq it was stored at as sent, or the code it was refused or not stored with.
    * One the portal merged has neither: what is stored is not what the later write was built on.
@@ -2316,14 +2325,20 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         return set;
       }
       if (op.op === "set") {
-        const set: WireOp = { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+        // "Only where nothing stands", said of an entry that my own removal took away, still waiting to be stored (Undo without a
+        // connection): it goes by the version the removal was made on, so somebody else's change since is still a conflict.
+        const waiting = pending.get(`e:${op.id}`), gone = op.ifSeq === 0 && waiting?.op === "del" ? waiting : undefined;
+        const ifSeq = gone ? takenAt.get(gone) ?? op.ifSeq : op.ifSeq;
+        const set: WireOp = { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(ifSeq !== undefined ? { ifSeq } : {}) };
         // The room read this `ifSeq` (`update`, `patch`): it predates my own write of the entry still unstored, if any.
-        const prior = roomRead.has(op) ? pending.get(`e:${op.id}`) : undefined;
+        const prior = roomRead.has(op) || gone ? waiting : undefined;
         if (prior) readOver.set(set, prior);
         return set;
       }
       if (op.op !== "del" || !validId(op.id)) throw new CollabError("collab_invalid", 'Each op is {op: "set" | "del" | "arr", …} with a string id or key.');
-      return { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+      const del: WireOp = { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+      takenAt.set(del, liveSeq(doc.entries[op.id]));
+      return del;
     });
     // Compare-and-set against what we know: a stale `ifSeq` never leaves this device, unless the portal is to merge it.
     for (const op of wire) {
@@ -2390,6 +2405,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     get readOnly() { return !roomCaps().canWrite; },
     get status() { return status; },
     get origin() { return origin; },
+    get features() { return driver.features ?? []; },
 
     get: entryOf,
     removedBy(id) { const r = canRead() ? doc.entries[id] : undefined; return r && "tomb" in r && !entryOf(id) ? { by: r.by, at: r.at } : undefined; },

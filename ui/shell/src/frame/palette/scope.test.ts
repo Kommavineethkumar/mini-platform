@@ -136,7 +136,7 @@ describe("the Browse skills row", () => {
     expect(browseRow("skills", false)).toBeNull();
   });
 
-  it("is also found by the words for changing a skill: edit, change, customise, customize and reset", () => {
+  it("is also found by the words for changing a skill: edit, change, customise, customise and reset", () => {
     for (const q of ["edit", "Change", "customise", "customize", "cust", "reset", "edit skills", "reset skill"]) expect(browseRow(q, true)?.id).toBe(BROWSE_ROW_ID);
     expect(browseRow("edit", false)).toBeNull();
     for (const q of ["ed", "edit my notes today", "changelog entry"]) expect(browseRow(q, true)).toBeNull();

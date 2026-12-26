@@ -1,6 +1,8 @@
 // The costs and payments in their days. The whole list is one stop for Tab: the arrow keys move from entry to entry, Enter opens
 // one, Delete deletes it (with an undo).
-import { Button, EmptyPanel, Field, Icon, ListRow, listStep, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, Icon, KindTile, ListRow, listStep, MenuItem, pictureOf, Popover, SearchField, useKeepFocus, useListMotion } from "@mini/kit";
+import { banknoteGlyph, receiptGlyph } from "@mini/kit/src/parts/homeGlyphs";
+import { BY_KEY } from "@mini/kit/src/rowStops";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayName, dayTitle } from "./days";
 import { useChanged } from "./motion";
@@ -61,6 +63,8 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
   useEffect(() => { if (newest) box.current?.querySelector(`[data-entry="${CSS.escape(newest)}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [newest, g]);
 
   function onKeyDown(ev: KeyboardEvent): void {
+    // Down goes from the search box to the first entry that was found.
+    if (ev.key === "ArrowDown" && !ev.isComposing && (ev.target as HTMLElement).tagName === "INPUT" && shown[0]) { ev.preventDefault(); setAt(shown[0].e.id); box.current?.querySelector<HTMLElement>("[data-entry] button")?.focus(BY_KEY); return; }
     const row = (ev.target as HTMLElement).closest<HTMLElement>("[data-entry]"), i = shown.findIndex((r) => r.e.id === row?.dataset.entry), now = shown[i];
     if (!now || ev.altKey || ev.ctrlKey || ev.metaKey) return;
     if (ev.key === "Delete" && !fixed) { ev.preventDefault(); onRemove(now.e); return; }
@@ -74,19 +78,19 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed
     <div ref={box} class="days" onKeyDown={onKeyDown}>
-      {(rows.length >= SEARCH_FROM || query) && <Field ariaLabel="Search costs" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+      {(rows.length >= SEARCH_FROM || query) && <SearchField label="Search costs" placeholder="Search" value={query} onInput={setQuery} />}
       {/* Always there, so that a screen reader hears it change. */}
       <p class={comesTo ? "found muted" : "sr-only"} role="status">{comesTo}</p>
       {!found.length && <EmptyPanel size="compact" icon="search" announce title={`Nothing found for “${query.trim()}”`} action={{ label: "Show all", onClick: () => setQuery("") }} />}
       {[...days].map(([d, of]) => (
         <section key={d}>
-          <h3 class="day" data-flip-key={d}>{dayTitle(d, today)}</h3>
+          <h3 class="day mini-home-label" data-flip-key={d}>{dayTitle(d, today)}</h3>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul class="card-list" role="list">
+          <ul class="card-list mini-home-list" role="list">
             {of.map(({ e, title, about, amount, asks }) => (
               <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
                 <ListRow wrap aria-label={[title, amount, about, e.note, asks].filter(Boolean).join(", ")} tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts={fixed ? undefined : "Delete"} onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
-                  lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={14} />} title={title} sub={<>{e.note ? `${about}. ${e.note}` : about}{asks && <>{about && ". "}<span class="asks" data-open={e.question?.kept ? undefined : ""}>{asks}</span></>}</>}
+                  lead={e.kind === "payment" ? <KindTile glyph={banknoteGlyph} tone="green" /> : <KindTile {...pictureOf(title, { glyph: receiptGlyph, tone: "amber" })} />} title={title} sub={<>{e.note ? `${about}. ${e.note}` : about}{asks && <>{about && ". "}<span class="asks" data-open={e.question?.kept ? undefined : ""}>{asks}</span></>}</>}
                   trail={<span class="num amount">{say(minorOf(e.value, g.currency), g.currency, decimals)}</span>}
                   actions={!fixed && (
                     <button type="button" class="ib mini-ib" aria-label={`More for ${title}`} title="More" aria-haspopup="menu" aria-expanded={menu?.entry.id === e.id} tabIndex={e.id === stop ? 0 : -1} onFocus={() => setAt(e.id)}

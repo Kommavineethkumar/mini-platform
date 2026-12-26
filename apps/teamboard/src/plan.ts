@@ -1,5 +1,6 @@
 // Planning logic of the Team board: milestones, blockers, the timeline and the approval gate for agent runs.
 // Pure: no DOM and no host calls, so the views, the personal board and the tests share it.
+import { homeDates } from "@mini/types/region";
 import { daysUntil } from "./core";
 import type { ApprovalStatus, Approver, BlockedBy, BoardCan, Column, Milestone, Person, Risk, Task } from "./core";
 import { openBlockers } from "./triage";
@@ -32,7 +33,7 @@ const maxDay = (a: string, b: string): string => (a > b ? a : b);
 
 export function dayLabel(day: string, opts: Intl.DateTimeFormatOptions): string {
   const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(homeDates(), { ...opts, timeZone: "UTC" });
 }
 /** "Dec 3". */
 export const shortDay = (day: string): string => dayLabel(day, { month: "short", day: "numeric" });
@@ -81,7 +82,7 @@ export const milestoneTitle = (list: Milestone[], id: string | null | undefined)
 /** What a `409 blocked_by_dependencies` carries: the unfinished blockers. Null for any other error. */
 export function blockedGate(e: unknown): { blockers: BlockedBy[] } | null {
   const d = (e as { detail?: { reason?: string; blockers?: unknown } } | null)?.detail;
-  if (!d || d.reason !== "blocked_by_dependencies") return null;
+  if (d?.reason !== "blocked_by_dependencies") return null;
   const blockers: BlockedBy[] = [];
   for (const b of Array.isArray(d.blockers) ? d.blockers : []) {
     if (typeof b === "string") blockers.push({ id: b, title: b });

@@ -152,7 +152,7 @@ export const inProgress = (list: Download[]) => list.filter((d) => d.state === "
 /** What is shown under the file name. */
 export function statusLine(d: Download, now: number, step: number = sizeStep()): string {
   const secs = Math.max(0, Math.round(((d.endedAt ?? now) - d.startedAt) / 1000));
-  if (d.blocked) return d.state === "completed" ? "Blocked by your organization. Delete the file if it was saved" : "Blocked by your organization";
+  if (d.blocked) return d.state === "completed" ? "Blocked by your organisation. Delete the file if it was saved" : "Blocked by your organisation";
   const took = secs < 2 ? "" : secs < 90 ? ` · ${secs} s` : ` · ${Math.round(secs / 60)} min`;
   if (d.state === "started") {
     const { receivedBytes, totalBytes } = d;

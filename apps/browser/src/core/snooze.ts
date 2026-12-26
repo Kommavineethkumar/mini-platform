@@ -7,6 +7,9 @@ import { dayOf, momentOf, nextRepeat, sameRepeat, type SnoozeRepeat } from "@min
 import type { SnoozeChange } from "./snoozeChange";
 import type { Tab } from "./types";
 
+/** "When it changes": how the choice and a tab that waits are named, everywhere. */
+export const WHEN_CHANGED = "When it changes";
+
 export type SnoozePreset = "tonight" | "tomorrow" | "nextweek";
 
 export const SNOOZE_PRESETS: { id: SnoozePreset; label: string }[] = [

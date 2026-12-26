@@ -1,6 +1,7 @@
 // Live pieces (Labs, core setting `labs.pieces`, off by default; docs/design/live-pieces.md): a working part of one web page, used in
 // a window of its own, in the sidebar or on another site's page. This is the pure half: what is kept, which pages stay out, and how
 // a piece fits its place.
+import { oddRows } from "../core/unread";
 import { onNeverList, siteOf } from "../core/lookAgain";
 import { type PartMark, MARK_ATTRS } from "../core/siteCards";
 import { isWebUrl } from "../core/url";
@@ -59,6 +60,10 @@ export function piecesOf(v: unknown): KeptPiece[] {
   }
   return out;
 }
+
+/** `next` as it is stored: with the rows of the stored value that cannot be read behind it, so that no change takes them away. */
+export const piecesOver = (raw: unknown, next: KeptPiece[]): KeptPiece[] =>
+  [...next, ...oddRows(raw, (row) => !!pieceOf(row) && !!placeOf((row as { place?: unknown }).place), "The kept pieces") as KeptPiece[]];
 
 // ---------------------------------------------------------------- which pages
 

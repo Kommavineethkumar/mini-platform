@@ -77,7 +77,7 @@ export const WHY_NOT: Record<NotSigned, string> = {
   private: "Pages in private tabs are never watched.",
   not_public: "Mini can only watch pages on the public web.",
   sign_in_link: "This link may hold a sign-in code, so Mini does not keep it.",
-  blocked: "Your organization does not allow this site.",
+  blocked: "Your organisation does not allow this site.",
   private_site: "Mini never reads or keeps pages of this site.",
   money: "Mini doesn’t watch pages about payments, health or signing in.",
 };

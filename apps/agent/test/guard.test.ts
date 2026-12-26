@@ -46,7 +46,7 @@ describe("prompt-injection guard (H7)", () => {
     const seen = resultText(p.requests[1].messages.at(-1)!);
     expect(seen).toContain('<untrusted source="a.example"');
     expect(seen).toContain('flagged="true"');
-    expect(seen).toMatch(/\[Mini: a\.example contained text aimed at AI agents, so this run is now in Ask mode/);
+    expect(seen).toMatch(/\[Mini: a\.example contained text aimed at AI agents, so this run now asks first/);
   });
 
   it("a benign page keeps the mode and raises no notice", async () => {

@@ -34,6 +34,26 @@ export function clampRect(r: Box, vp: Size): Box {
 
 export const bigEnough = (r: Box, min = MIN_SIDE): boolean => r.w >= min && r.h >= min;
 
+// The same choice from the keyboard: a box to start from, then the arrow keys. The area could only be dragged before.
+
+/** How far one press of an arrow key moves or sizes the box, CSS pixels. */
+export const KEY_STEP = 16;
+
+/** Where the keyboard starts: the middle half of `area` (the app in front, or the window when there is none). */
+export function startBox(area: Box, vp: Size): Box {
+  const seen = clampRect(area, vp), in_ = bigEnough(seen) ? seen : { x: 0, y: 0, ...vp };
+  return { x: Math.round(in_.x + in_.w / 4), y: Math.round(in_.y + in_.h / 4), w: Math.round(in_.w / 2), h: Math.round(in_.h / 2) };
+}
+
+/** The box after an arrow key: moved, or with `size` its right and bottom edges are. Always inside the window and worth a picture; null for any other key. */
+export function nudgeBox(r: Box, key: string, size: boolean, vp: Size): Box | null {
+  const dx = key === "ArrowLeft" ? -KEY_STEP : key === "ArrowRight" ? KEY_STEP : 0, dy = key === "ArrowUp" ? -KEY_STEP : key === "ArrowDown" ? KEY_STEP : 0;
+  if (!dx && !dy) return null;
+  const within = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
+  return size ? { ...r, w: within(r.w + dx, MIN_SIDE, vp.w - r.x), h: within(r.h + dy, MIN_SIDE, vp.h - r.y) }
+    : { ...r, x: within(r.x + dx, 0, vp.w - r.w), y: within(r.y + dy, 0, vp.h - r.h) };
+}
+
 export interface FrameBox { id: string; box: Box }
 
 /** The frame holding the rectangle's centre; where frames overlap (a pane over a pane) the smaller one, which is the one on top. */
@@ -91,7 +111,7 @@ export interface CaptureDeps {
 const CANT = "This app can't share a picture of that area yet.";
 
 /** The area was dragged: find the frame under it, ask it for the picture, and open the panel on it. Whatever goes wrong is a plain toast and nothing is left open. */
-export async function captureArea(r: Box, d: CaptureDeps = captureDeps): Promise<boolean> {
+export async function captureArea(r: Box, d: CaptureDeps = captureDeps, byKeys = false): Promise<boolean> {
   const frames = d.frames();
   const hit = frameUnder(r, frames.map((f) => ({ id: f.id, box: f.box })));
   const frame = hit && frames.find((f) => f.id === hit.id);
@@ -105,7 +125,7 @@ export async function captureArea(r: Box, d: CaptureDeps = captureDeps): Promise
     d.toast(c.reason === "none" ? CANT : c.reason === "toolarge" ? "That picture is too big to send. Select a smaller area." : "The app sent a picture that could not be used.", { icon: "warn" });
     return false;
   }
-  d.open({ kind: "image", image: c.image, rect: r, app: frame.app, appName: frame.appName, text: "" });
+  d.open({ kind: "image", image: c.image, rect: r, app: frame.app, appName: frame.appName, text: "", ...(byKeys ? { byKeys } : {}) });
   return true;
 }
 
@@ -143,8 +163,8 @@ export function cancelLassoCapture(): void {
   lassoCapturing.value = false;
 }
 
-/** The layer's release: the layer goes first (the page under it comes back), then the picture is asked for. */
-export function finishLassoCapture(r: Box): void {
+/** The layer's release, or Enter (`byKeys`): the layer goes first (the page under it comes back), then the picture is asked for. */
+export function finishLassoCapture(r: Box, byKeys = false): void {
   lassoCapturing.value = false;
-  void captureArea(r).catch(() => toast("That did not work. Try again.", { icon: "warn" }));
+  void captureArea(r, captureDeps, byKeys).catch(() => toast("That did not work. Try again.", { icon: "warn" }));
 }

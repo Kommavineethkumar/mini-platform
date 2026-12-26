@@ -37,7 +37,7 @@ export function availableWidgets(input: unknown, o: { decls: readonly WidgetDecl
   const fit = all.filter((w) => { const text = `${w.title} ${w.shows} ${w.appName} ${w.app}`.toLowerCase(); return words.every((x) => text.includes(x)); });
   const widgets = [...fit.filter((w) => !w.onDashboard.length), ...fit.filter((w) => w.onDashboard.length)].slice(0, Math.min(limit ?? USUAL, MOST));
   const note = [
-    o.locked ? "The organization sets this Dashboard, so widgets can't be added, changed or taken off here." : "",
+    o.locked ? "The organisation sets this Dashboard, so widgets can't be added, changed or taken off here." : "",
     !fit.length && words.length ? "No installed app has a widget like that. Ask without query to see them all." : fit.length > widgets.length ? `${fit.length - widgets.length} more fit. Say what it should show in query.` : "",
   ].filter(Boolean).join(" ");
   return { widgets, total: fit.length, ...(o.locked ? { locked: true } : {}), ...(note ? { note } : {}) };

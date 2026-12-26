@@ -353,7 +353,7 @@ it("says where to turn it on when the launcher asks for it with the switch off",
   await start();
   await handOver({ restOfDay: true });
   await settle();
-  expect(root.textContent).toContain("Move the rest of the day is off. Turn it on in Settings › Labs, then try again.");
+  expect(root.textContent).toContain("Move the rest of the day is off. Turn it on in Settings › Advanced › Labs, then try again.");
 });
 
 it("in a narrow pane is a sheet, and Cancel gives it back untouched", async () => {

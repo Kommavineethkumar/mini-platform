@@ -130,7 +130,7 @@ pub async fn gate(state: &S, actor: &Actor, app: &InstalledApp, def: &ActionDef,
         return Ok((verdict, None));
     }
     if routed {
-        return Ok((Verdict::Deny(refused(format!("Your organization answers for the agent here, and only you can allow this. Do it in {}.", app.manifest.name), "every_time_routed")), None));
+        return Ok((Verdict::Deny(refused(format!("Your organisation answers for the agent here, and only you can allow this. Do it in {}.", app.manifest.name), "every_time_routed")), None));
     }
     Ok(match describe(state, app, def, &req.input, ctx).await {
         Ok(asked) => (Verdict::Ask, Some(asked)),

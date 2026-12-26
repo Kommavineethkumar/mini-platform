@@ -2,7 +2,7 @@
 // quiet line that offers it. pageTranslate.ts does the work; this shows it and takes presses. One line of news at a time.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { TranslateLanguage } from "@mini/types";
-import { Banner, Button, Icon, IconButton, MenuItem, MenuSep, Segmented, Spinner, keyWord } from "@mini/kit";
+import { Banner, Button, Icon, IconButton, MenuItem, MenuSep, Segmented, Spinner, keyWord, useKeepFocus } from "@mini/kit";
 import type { Tab } from "../core/types";
 import { keptWords, languageName, languageRows, type LanguageRow } from "../core/translate";
 import {
@@ -31,11 +31,19 @@ type Menu = { kind: "language" | "more"; x: number; y: number } | null;
 
 function Bar({ tabId, t, onOpen }: { tabId: string; t: Translation; onOpen(url: string): void }) {
   const [menu, setMenu] = useState<Menu>(null);
+  // Keep going, Got it and a problem's step go with their line: the keyboard stays in the bar.
+  const bar = useRef<HTMLElement>(null);
+  useKeepFocus(bar);
   const to = languageName(t.to), kept = keptWords(t.kept);
   const said = t.problem ? "" : t.show === "original" ? "Showing the original." : t.begun ? `Translated into ${to}.` : "Translating…";
+  // The bar goes: the keyboard goes to the toolbar's More, where a page is translated from.
+  const close = () => {
+    if (bar.current?.contains(document.activeElement)) document.querySelector<HTMLElement>('.br-bar button[aria-label="More"]')?.focus({ preventScroll: true });
+    void stopTranslate(tabId);
+  };
   const open = (kind: "language" | "more", width: number) => (e: MouseEvent) => setMenu({ kind, ...anchorBelow(e.currentTarget as Element, width) });
   return (
-    <section class="tr-bar" aria-label="Translation of this page" data-mini-region="translate" data-mini-region-label="Translation of this page">
+    <section ref={bar} class="tr-bar" aria-label="Translation of this page" data-mini-region="translate" data-mini-region-label="Translation of this page">
       <div class="tr-row">
         <Icon name="globe" size={14} />
         <span class="tr-pair">{t.from ? `From ${languageName(t.from)} to` : "To"}</span>
@@ -48,7 +56,7 @@ function Bar({ tabId, t, onOpen }: { tabId: string; t: Translation; onOpen(url: 
         <span class="sr-only" role="status">{said}</span>
         <span class="tr-end">
           <IconButton icon="more" label="More translation options" haspopup="menu" active={menu?.kind === "more"} onClick={open("more", 260)} />
-          <IconButton icon="x" label="Close and show the original" onClick={() => void stopTranslate(tabId)} />
+          <IconButton icon="x" label="Close and show the original" onClick={close} />
         </span>
       </div>
       <News tabId={tabId} t={t} kept={kept} onOpen={onOpen} />

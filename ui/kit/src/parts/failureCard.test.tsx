@@ -302,7 +302,7 @@ describe("FailureCard aria and keyboard", () => {
     click(more);
     expect(more.getAttribute("aria-expanded")).toBe("true");
     const region = root.querySelector(".mini-fail-details")!;
-    expect(region.getAttribute("role")).toBe("region");
+    expect(region.localName).toBe("section");
     expect(region.getAttribute("aria-label")).toBe("Details");
     expect(region.querySelector("pre.mono")!.textContent).toBe("ECONNRESET at 15:12:04");
     click(more);

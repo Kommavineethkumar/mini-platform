@@ -556,7 +556,7 @@ describe("back from Schedule", () => {
     fx.kvReads.length = 0;
     await tell("params", { task: "pass:p00000000a1" });
     await flush();
-    expect(fx.toasts.at(-1)?.text).toMatch(/Turn on “Turn words into a task, event or card” in Settings › Labs/);
+    expect(fx.toasts.at(-1)?.text).toMatch(/Turn on “Turn words into a task, event or card” in Settings › Advanced › Labs/);
     expect(fx.kvReads).toEqual([]);
     expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
   });

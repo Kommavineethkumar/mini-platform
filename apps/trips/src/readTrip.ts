@@ -1,5 +1,6 @@
 // A trip typed as one line: "Lisbon 3 to 7 May", "Oslo 28 Feb - 3 March", "Rome May 3 for 4 nights", "Visit to Ana next weekend". What
 // is not a day is its name. The view shows the reading before anything is kept. Pure.
+import { sayDaysOf } from "@mini/sdk/days";
 import { addDays, dayOf, daysBetween, MONTHS, rangeText } from "./days";
 
 export type TripReading = { ok: true; name: string; /** Both or neither. */ from?: string; to?: string } | { ok: false; help: string };
@@ -104,9 +105,9 @@ export function readTripLine(line: string, today: string): TripReading {
   if (typeof s === "string") return { ok: false, help: s };
   // The line break marks where the days were.
   const rest = s ? `${text.slice(0, s.at)}\n${text.slice(s.end)}` : text;
-  if ((s ? HALF_IN_NUMBERS : IN_NUMBERS).test(rest)) return { ok: false, help: "Write the days with their month in words, like 3 to 7 May." };
+  if ((s ? HALF_IN_NUMBERS : IN_NUMBERS).test(rest)) return { ok: false, help: `Write the days with their month in words, like ${sayDaysOf(3, 7, "May")}.` };
   const name = rest.replace(/\s+/g, " ").replace(/^[\s,;:-]+|[\s,;:-]+$/g, "").replace(/\s+(?:from|on|in|for)$/i, "").trim();
-  if (!name) return { ok: false, help: "Say where to, like Lisbon 3 to 7 May." };
+  if (!name) return { ok: false, help: `Say where to, like Lisbon ${sayDaysOf(3, 7, "May")}.` };
   if (s && (s.to < s.from || daysBetween(s.from, s.to) > LONG)) return { ok: false, help: LOOK_AGAIN };
   return { ok: true, name: name.charAt(0).toUpperCase() + name.slice(1), ...(s ? { from: s.from, to: s.to } : {}) };
 }
@@ -114,7 +115,7 @@ export function readTripLine(line: string, today: string): TripReading {
 const nightsText = (n: number): string => (n === 0 ? "1 day" : `${n} ${n === 1 ? "night" : "nights"}`);
 /** "3 to 7 May 2027, 4 nights", or how to say the days. */
 export const daysText = (r: Extract<TripReading, { ok: true }>, today: string): string =>
-  (r.from && r.to ? `${rangeText(r.from, r.to, today)}, ${nightsText(daysBetween(r.from, r.to))}` : "without its days yet. Add them, like 3 to 7 May");
+  (r.from && r.to ? `${rangeText(r.from, r.to, today)}, ${nightsText(daysBetween(r.from, r.to))}` : `without its days yet. Add them, like ${sayDaysOf(3, 7, "May")}`);
 
 /** Lines to start from, with days that can be typed over: from a Friday at least a week away. */
 export function tripStarters(today: string): { name: string; line: string }[] {

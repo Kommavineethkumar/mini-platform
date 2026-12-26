@@ -3,6 +3,7 @@ import { Button, Dialog, ErrorNote, Field, NumberField, Select, TextArea, useFie
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { copyText, words } from "./api";
+import { counted } from "./days";
 import { type Card, type DeckRow, NAME_MAX, nameProblem, NEW_PER_DAY_MAX, type Pair, pairProblem, TEXT_MAX, tidy, tidyName } from "./decks";
 import { focusField, SideField } from "./parts";
 import { deckText } from "./paste";
@@ -42,11 +43,25 @@ export function EditCard({ card, sub, below, onSave, onClose }: { card: Pair; su
   );
 }
 
-export function MoveCard({ card, decks, onMove, onClose }: { card: Card; decks: DeckRow[]; onMove: (to: string) => Promise<void>; onClose: () => void }) {
-  const [to, setTo] = useState(decks[0]?.id ?? "");
+const NEW_DECK = "new";
+/** `create`: `to` is the name of a deck that is to be made. */
+export function MoveCards({ cards, decks, all, onMove, onClose }: { cards: readonly Card[]; /** Where they can go. */ decks: DeckRow[]; /** Also the deck they are in: its name is taken. */ all: readonly DeckRow[]; onMove: (to: string, create: boolean) => Promise<void>; onClose: () => void }) {
+  const [to, setTo] = useState(decks[0]?.id ?? NEW_DECK), [name, setName] = useState(""), making = to === NEW_DECK;
+  const what = cards.length === 1 ? "card" : counted(cards.length, "card"), form = useRef<HTMLDivElement>(null);
+  const act = () => {
+    if (!making) return onMove(to, false);
+    const wanted = tidyName(name), problem = nameProblem(wanted) ?? (all.some((d) => d.name.toLowerCase() === wanted.toLowerCase()) ? `You already have a deck called “${wanted}”.` : null);
+    if (problem) focusField(form.current, 0);
+    return problem ?? onMove(wanted, true);
+  };
   return (
-    <Ask title="Move card" sub={card.front} verb="Move card" onClose={onClose} act={() => onMove(to)}>
-      {() => <Select label="To" value={to} options={decks.map((d) => ({ value: d.id, label: d.team ? `${d.name}, shared with ${d.team.where}` : d.name }))} onChange={setTo} />}
+    <Ask title={`Move ${what}`} sub={cards.length === 1 ? cards[0]?.front : undefined} verb={`Move ${what}`} typed={[name]} onClose={onClose} act={act}>
+      {(submit, wrong) => (
+        <div class="form" ref={form}>
+          {decks.length > 0 && <Select label="To" value={to} options={[...decks.map((d) => ({ value: d.id, label: d.team ? `${d.name}, shared with ${d.team.where}` : d.name })), { value: NEW_DECK, label: "New deck" }]} onChange={(v) => { setTo(v); if (v === NEW_DECK) requestAnimationFrame(() => focusField(form.current, 0)); }} />}
+          {making && <Field label="Name of the new deck" {...wrong} value={name} onInput={(v) => setName(v.slice(0, NAME_MAX))} onEnter={submit} />}
+        </div>
+      )}
     </Ask>
   );
 }

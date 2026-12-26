@@ -120,7 +120,7 @@ describe("Voice settings", () => {
       await act(() => fold(el).click());
       expect(rows(el, false)).not.toContain("Speaking rate");
       expect(rows(el, true)).toContain("When a session starts");
-      expect(el.textContent).toContain("Add one in Settings › Models");
+      expect(el.textContent).toContain("Add one in Settings › Agent › Models");
     } finally { host.browserVoice = true; }
   });
 
@@ -154,6 +154,23 @@ describe("Voice settings", () => {
       await act(() => button("Remove", must([...document.querySelectorAll('[role="alertdialog"], [role="dialog"]')].at(-1))).click());
       await flush();
       expect(pack).toHaveBeenCalledExactlyOnceWith("remove", "small");
+    } finally { Object.assign(host, was); }
+  });
+
+  it("says a download began once, not every megabyte of it", async () => {
+    const was = { packs: host.packs, pack: host.pack };
+    const at = (over: Record<string, unknown>) => ({ supported: true, items: [{ id: "small", role: "transcribe", name: "Whisper small", detail: "", bytes: 5e6, licence: "", ...over }] }) as never;
+    host.packs = async () => at({ state: "available" });
+    host.pack = async () => at({ state: "installing", received: 1e6, total: 5e6 });
+    try {
+      const el = await openSettings();
+      const list = () => must(el.querySelector(".packlist"));
+      const said = () => [...list().querySelectorAll('[role="status"]')].map((x) => x.textContent);
+      expect(said()).toEqual([""]);
+      await act(() => must(list().querySelector("button")).click());
+      await flush();
+      expect(list().textContent).toContain("(20%)");
+      expect(said()).toEqual(["Downloading Whisper small."]);
     } finally { Object.assign(host, was); }
   });
 

@@ -24,7 +24,7 @@ export function InvitedList({ rows, narrow, by, actions }: { rows: Invite[]; nar
   const role = (i: Invite) => ROLE_LABEL[i.role as OrgRole] ?? i.role;
   const who = (i: Invite) => <span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}><b style={{ fontWeight: "var(--fw-semibold)" }}>{i.email}</b>
     {by(i) && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>Invited by {by(i)}</span>}</span>;
-  const dates = (i: Invite) => <span class="muted" style={{ display: "block", whiteSpace: "normal" }}>{inviteDates(i)}</span>;
+  const dates = (i: Invite) => <span class="muted" style={{ display: "block", whiteSpace: "normal", minWidth: 130 }}>{inviteDates(i)}</span>;
   // One word for one thing: the button says Take back, so the state does too.
   const state = (i: Invite) => <StatusPill status={i.state === "revoked" ? "taken back" : i.state ?? "pending"} />;
   const stacked = (last: (i: Invite) => ComponentChildren) => [{ key: "email", title: "Email", render: (i: Invite) => (

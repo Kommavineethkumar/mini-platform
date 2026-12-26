@@ -100,10 +100,10 @@ export async function putOnBoard(o: { room: PutRoom; board: Board; key: string; 
   let place: Entry;
   try { place = await room.update(key, { ...base, board: "" }, { ifSeq: was?.seq ?? 0 }); }
   catch (e) { return codeOf(e) === "collab_conflict" ? { is: "taken" } : refused(codeOf(e) === "collab_forbidden" ? "You can read these handoffs, but not change them." : AGAIN); }
+  /** The task is as it was before: nobody's, or this person's. `ifSeq`: only over that, so what a teammate wrote meanwhile stays. */
+  const letGo = (ifSeq: number) => (was && !stuck ? room.update(key, was.value, { ifSeq }) : room.remove(key, { ifSeq })).then(() => {}, () => { /* free again after MAKING_MS */ });
   // Kept on this device only: nobody else knows yet, so two people could both go on.
-  if (place.pending) { await room.remove(key).catch(() => {}); return refused(OFFLINE); }
-  /** The task is as it was before: nobody's, or this person's. */
-  const letGo = () => (was && !stuck ? room.update(key, was.value, { ifSeq: place.seq }) : room.remove(key, { ifSeq: place.seq })).then(() => {}, () => { /* free again after MAKING_MS */ });
+  if (place.pending) { await letGo(was?.seq ?? 0); return refused(OFFLINE); }
 
   /** A task with these words from this handoff that no other task here is. `old`: and that was not there at that reading. */
   const find = (read: BoardRead | null, old?: BoardRead): string => {
@@ -119,7 +119,7 @@ export async function putOnBoard(o: { room: PutRoom; board: Board; key: string; 
       const after = await board.read().catch(() => null), code = str(rec(failed).code);
       id = find(after, first);
       if (!id && (!after?.whole || UNSURE.has(code))) return refused(LOOK); // its place stays kept for a while, so nobody makes a second one straight away
-      if (!id) { await letGo(); return refused(why(code, task)); }
+      if (!id) { await letGo(place.seq); return refused(why(code, task)); }
     }
   }
   try { await room.update(key, { ...base, board: id }, { ifSeq: place.seq }); }

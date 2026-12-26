@@ -340,6 +340,21 @@ describe("the line and its tray", () => {
     expect(root.innerHTML).toBe("");
   });
 
+  it("keeps the keyboard in the tray after Done on the last row, beside Bring back", () => {
+    away();
+    timeOut("A", {}, 0);
+    back();
+    drawLine();
+    press(count());
+    const done = rows()[0].querySelector<HTMLElement>(".tide-x")!;
+    done.focus();
+    press(done);
+    wait(50);
+    const tray = root.querySelector(".tide-tray")!;
+    expect(document.activeElement).toBe(tray);
+    expect(tray.textContent).toContain("Bring back");
+  });
+
   it("is mounted by the toast host only with the lab on", () => {
     away();
     timeOut("Missed");

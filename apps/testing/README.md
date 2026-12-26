@@ -32,7 +32,7 @@ press. App id `dev.mini.testing`; not a starter app, added from the Library.
 
 ## Labs
 
-Each has its own setting, off by default, with a row in Settings › Labs. With all of them off the app is as it was: the ways to
+Each has its own setting, off by default, with a row in Settings › Advanced › Labs. With all of them off the app is as it was: the ways to
 run (`src/ui/Ways.tsx`) are not drawn, and a check compares with what is typed in it.
 
 - **Run once for each row** (`labsRows`): `core/table.ts` reads pasted cells or a .csv file, `core/rows.ts` runs the rows and finds

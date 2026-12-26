@@ -63,7 +63,7 @@ export function PublishDialog(props: {
   if (!accounts.length) {
     return (
       <Dialog title="Publish" width={460} onClose={close} footer={<Button onClick={close}>Close</Button>}>
-        <EmptyPanel size="compact" icon="cloud" title="Connect a portal first" body="Publishing sends your package to a portal account. Add one in Settings under Accounts and organisations."
+        <EmptyPanel size="compact" icon="cloud" title="Connect a portal first" body="Publishing sends your package to a portal account. Add one in Settings › Accounts."
           action={{ label: "Open Accounts", onClick: () => { props.onClose(); props.goAccounts(); } }} />
       </Dialog>
     );

@@ -104,8 +104,8 @@ export const examplesNow = (c: SheetContext): Example[] => EXAMPLES.filter((e) =
 
 /** What was asked: the sheet itself, with the words that narrow it, or in a sentence, which gets one row that leads there. */
 export interface SheetAsk { how: "sheet" | "row"; words: string }
-const HERE = "(?: here| in (?:the )?(?:launcher|search|field|mini))?";
-const WHOLE = new RegExp(`^(?:help|what (?:can i|you can|do i|should i|to) (?:type|write|search|find|say)${HERE}|how (?:do i|to|can i) (?:search|type|use (?:this|the launcher|search))${HERE})$`);
+const HERE = "(?: here| in (?:the )?(?:command bar|launcher|search|field|mini))?";
+const WHOLE = new RegExp(`^(?:help|what (?:can i|you can|do i|should i|to) (?:type|write|search|find|say)${HERE}|how (?:do i|to|can i) (?:search|type|use (?:this|the (?:command bar|launcher)|search))${HERE})$`);
 const ABOUT = /^(?:help (?:with|on|about|for)|how (?:do i|to|can i) (?:search|type|filter)(?: things)?(?: by| for| in| with)?|what can i type (?:about|for|with)) (.+)$/;
 /** Words of a question that name nothing on the sheet. */
 const SMALL = new Set("a an the by for in of on to with my me i about and or how do can what is typing type things thing".split(" "));

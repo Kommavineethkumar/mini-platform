@@ -31,9 +31,19 @@ export function RoundLine({ round, onAside }: { round: Round; onAside(): void })
 /** Beside Recent check-ins, while nobody goes round. */
 export function RoundStart({ round }: { round: Round }) {
   const [problem, setProblem] = useState<string | null>(null);
+  const box = useRef<HTMLSpanElement>(null), went = useRef(false);
+  // The button is away while the round goes on, so the page gives the keyboard to its neighbour when I leave: it goes on to the
+  // button it came from, unless it has been moved since.
+  useEffect(() => {
+    if (round.inside) { went.current = true; return; }
+    if (!went.current || !round.canStart) return;
+    went.current = false;
+    const at = document.activeElement;
+    if (!at || at === document.body || box.current?.parentElement?.contains(at)) box.current?.querySelector("button")?.focus();
+  }, [round.inside, round.canStart]);
   if (!round.canStart) return null;
   return <>
-    <Button size="sm" title="Everyone who joins sees the same check-in, one person at a time" onClick={() => { setProblem(null); void round.start().then(setProblem); }}>Go round together</Button>
+    <span ref={box} class="round-start"><Button size="sm" title="Everyone who joins sees the same check-in, one person at a time" onClick={() => { setProblem(null); void round.start().then(setProblem); }}>Go round together</Button></span>
     {problem && <div class="round-problem"><ErrorNote error={problem} /></div>}
   </>;
 }

@@ -1,6 +1,6 @@
 # Pages to try Notes on a video with
 
-Everything is beside them and was made with `ffmpeg` (a test picture with its second on it), so nothing is downloaded. Serve the folder above, and open the pages in the Browser of the desktop app, with Settings › Labs › "Notes on a video" on:
+Everything is beside them and was made with `ffmpeg` (a test picture with its second on it), so nothing is downloaded. Serve the folder above, and open the pages in the Browser of the desktop app, with Settings › Advanced › Labs › "Notes on a video" on:
 
     python3 -m http.server 8099 --bind 127.0.0.1 -d apps/browser/test-pages
 

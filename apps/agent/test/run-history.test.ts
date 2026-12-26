@@ -57,7 +57,7 @@ describe("a run told in plain lines", () => {
 
   it("tells the question it asked and the answer, what you added, and the room it made", () => {
     const ask = step({ virtual: "ask", action: "agent.ask_user.v1", title: "Asked you: Which Sam?", ask: { prompt: "Which Sam?" }, summary: "Sam Lee" });
-    const r = run([ask, step({ kind: "model", action: "compact", title: "Summarize earlier messages", summary: "4 messages summarized", startedAt: 0, endedAt: 2000 }), read(2000, 3000, "a.txt")]);
+    const r = run([ask, step({ kind: "model", action: "compact", title: "Summarise earlier messages", summary: "4 messages summarized", startedAt: 0, endedAt: 2000 }), read(2000, 3000, "a.txt")]);
     r.segments.push({ type: "steer", text: "Also the blue one." });
     expect(told(r)).toEqual(["Asked you: Which Sam? | You said: Sam Lee", "Shortened the earlier conversation to make room", "a.txt", "You added: Also the blue one."]);
   });

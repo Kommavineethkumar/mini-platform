@@ -89,7 +89,7 @@ export function agentHandoff(task: Task, board?: BoardShape, extra: HandoffConte
     app: AGENT_APP,
     view: "panel",
     slot: "sidebar-panel" as const,
-    params: { prompt: buildTaskPrompt(task, board, { ...extra, ownChat: true }), send: false, source: "teamboard" },
+    params: { prompt: buildTaskPrompt(task, board, { ...extra, ownChat: true }), send: false, source: "teamboard", task: { title: task.title, labels: task.labels, notes: task.notes.slice(0, 4000) } },
   };
 }
 
