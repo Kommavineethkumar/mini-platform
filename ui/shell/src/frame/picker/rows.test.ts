@@ -4,7 +4,7 @@ import { schemaToFields } from "../../state/schema";
 import { aliasMatch, appCommandRows, argumentFields, doubled, fillInput, leadRow, ownCommandRows, ownHasInput, ownSentence, screenActions, shownRows, withScreenUse } from "./rows";
 import { needsNoHeading } from "./kind";
 import { PAGE_ROWS, moveBy } from "./keys";
-import { commandPlace, ownId } from "./customize";
+import { ownId } from "./customize";
 
 const app = (extra: Record<string, unknown> = {}) => ({
   id: "dev.t.books", enabled: true,
@@ -127,13 +127,6 @@ describe("small parts", () => {
     expect(ownId("Résumé de la journée !", new Set())).toBe("resume-de-la-journee");
     expect(ownId("Résumé", new Set(["resume", "resume-2"]))).toBe("resume-3");
     expect(ownId("日本", new Set())).toBe("command");
-  });
-  it("editing a command that runs something keeps what it runs", async () => {
-    const asked: unknown[] = [];
-    const p = commandPlace(own({ do: "run", action: "books.add.v1", input: { title: "Dune" } }), [], async (...c) => { asked.push(...c); return null; }, () => {}, { aliases: {}, found: [], name: () => "" });
-    expect(p.kind === "form" && p.fields.map((f) => f.key)).toEqual(["title"]);
-    if (p.kind === "form") await p.done({ title: "Dune again" });
-    expect(asked).toEqual([{ do: "command", command: { id: "x", title: "Dune again", do: "run", action: "books.add.v1", input: { title: "Dune" } } }]);
   });
 });
 

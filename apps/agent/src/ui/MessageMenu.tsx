@@ -424,6 +424,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                   {!kept && <span class="s">Bring it back by typing / in an empty box</span>}
                 </button>
               )}
+              {kept && (
+                <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); c.prompts.edit(kept.id); }}>
+                  <span class="l"><Icon name="edit" size={14} />Edit saved prompt…</span>
+                  <span class="s">Give it a name, a folder, or blanks to fill in</span>
+                </button>
+              )}
               {door?.scope.capabilities.canWrite && text.trim() && what === "message" && (
                 <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" onClick={() => { close(); door.prompts(text.trim()); }}>
                   <span class="l"><Icon name="share" size={14} />Share as a prompt…</span>

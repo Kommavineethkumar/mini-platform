@@ -737,6 +737,11 @@ export function renameSavedLayoutChecked(id: string, name: string): { ok: true; 
 }
 export const renameSavedLayout = (id: string, name: string) => renameSavedLayoutChecked(id, name).ok;
 export const deleteSavedLayout = (id: string) => edit(id, () => null);
+/** Turn the columns round: the last one first, each with its own width. */
+export const turnSavedLayout = (id: string) => edit(id, (s) => ({
+  ...s, weights: [...s.weights].reverse(), updatedAt: Date.now(),
+  ...(s.panes ? { panes: s.panes.map((p) => ({ ...p, col: s.mode - 1 - p.col })).sort((a, b) => a.col - b.col) } : {}),
+}));
 
 /**
  * Delete with Undo (SHL-15): the layout goes at once and a toast offers Undo for LAYOUT_UNDO_MS, which puts it back as it
