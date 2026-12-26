@@ -52,6 +52,7 @@ mod give_back; // memory Mini has freed goes back to the system (Linux)
 mod grants; // per-app file grants: an app's files reach only its own frame
 pub mod hygiene;
 mod packet_presence;
+mod icon_pack; // the icons the sidebar shows, for apps that show another app
 mod icon_tile; // a bare outline icon on a coloured tile, so an app is recognisable wherever it is shown
 mod housekeeping; // request expiry, portal refresh, token purge: event-driven, no polling
 pub mod intents;
