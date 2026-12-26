@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Item, Person } from "./model";
 import type { Room } from "./rooms";
 import {
-  STEP_JOIN_MS, CHANGES_MAX, cancels, cardOf, joinStep, planUndo, sayStep, SHELF_PREFIX, shelfId, shelfList, shelfOf, shelfTrim, putBackOps, touchesOf,
+  CHANGES_MAX, cancels, cardOf, joins, joinStep, planUndo, sayStep, SHELF_PREFIX, shelfId, shelfList, shelfOf, shelfTrim, putBackOps, touchesOf,
   undoneText, type Op, type Shelf, type Step, type Touch,
 } from "./history";
 
@@ -104,7 +104,7 @@ export function useHistory(opts: {
         setChanges((c) => c.filter((x) => x.step !== latest));
         return;
       }
-      const merging = latest !== undefined && now - latest.at <= STEP_JOIN_MS;
+      const merging = joins(latest, mine, now);
       let joined = joinStep(stepsRef.current, mine, now);
       const step = joined[joined.length - 1];
       if (!step) return;
@@ -128,7 +128,7 @@ export function useHistory(opts: {
   function listChange(who: Who, step: Step, at: number) {
     setChanges((c) => {
       const top = c[0];
-      if (top && !top.who.me && top.who.id === who.id && who.id !== "" && at - top.at <= 250) {
+      if (top && !top.who.me && top.who.id === who.id && who.id !== "" && joins(top.step, step.touches, at)) {
         const merged = joinStep([top.step], step.touches, at)[0];
         if (merged) return [{ ...top, step: merged, at }, ...c.slice(1)];
       }

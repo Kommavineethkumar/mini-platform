@@ -13,7 +13,7 @@ export const EMPTY: Draft = { text: "", marks: [] };
 type Named = Pick<Person, "id" | "name">;
 /** A name on one line, as an input would hold it. */
 const nameOf = (p: Named) => p.name.replace(/\s+/g, " ").trim() || "teammate";
-const token = (id: string) => `@{${id}}`;
+export const token = (id: string) => `@{${id}}`;
 
 /**
  * The draft after the box changed to `text`. A mention the change did not touch moves with its words; one it cut into is plain

@@ -256,6 +256,7 @@ export type LabId =
   | "fanoutcreative"
   | "fifteen"
   | "filechanges"
+  | "filecollections"
   | "filedrag"
   | "filefinder"
   | "fileflags"
@@ -264,6 +265,7 @@ export type LabId =
   | "filenames"
   | "filepreviews"
   | "fileproblems"
+  | "filerules"
   | "filesgit"
   | "filespace"
   | "filestable"
@@ -271,6 +273,7 @@ export type LabId =
   | "filestory"
   | "filetables"
   | "filetree"
+  | "fileviews"
   | "filldetails"
   | "fillhours"
   | "fillsign"
@@ -3168,6 +3171,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsLook" },
   },
   {
+    id: "filerules",
+    name: "Folder rules",
+    sentence: "Say what a file is like, and Files moves, copies, renames or marks each one that comes into the folder. You see which files fit before a rule is on, nothing is replaced or deleted, and each run can be undone.",
+    where: "Files: the folder's More, then Sort this folder by rules",
+    switch: { kind: "app", app: FILES_APP, key: "labsRules" },
+  },
+  {
     id: "comparefiles",
     name: "Compare two files",
     sentence: "Puts two files side by side: which one is newer, which words changed, which rows of a table differ, or two pictures together. Nothing is changed.",
@@ -3271,6 +3281,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Files opens on one page with your last files, your bookmarks, what changed lately and how much each kind of file takes. Go back and forward between folders, and type part of a path to go to a folder. You choose which parts show.",
     where: "Files: the house button in the bar",
     switch: { kind: "app", app: FILES_APP, key: "labsStart" },
+  },
+  {
+    id: "fileviews",
+    name: "Icons, columns and groups in Files",
+    sentence: "Look at a folder as a list, as icons with the pictures themselves, or in columns where each folder opens in the next one. Group it by kind, by when files changed or by size, and fold a group away. Each folder keeps its own view.",
+    where: "Files: the three buttons at the top, and the one beside them",
+    switch: { kind: "app", app: FILES_APP, key: "labsViews" },
   },
   {
     id: "newhere",

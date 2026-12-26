@@ -379,6 +379,42 @@ describe("cooking", () => {
     // Stopped in Mini meanwhile: it goes from here too.
     h.gone = true; await press("Pause the timer for Step 1"); expect(document.querySelector(".timer-bar")).toBeNull();
   });
+  describe("read aloud", () => {
+    let said: string[] = [], voices: { lang: string; localService: boolean; default: boolean }[] = [];
+    beforeEach(() => {
+      said = []; voices = [{ lang: "en-US", localService: true, default: true }];
+      vi.stubGlobal("SpeechSynthesisUtterance", class { onend: (() => void) | null = null; constructor(public text: string) {} });
+      vi.stubGlobal("speechSynthesis", { getVoices: () => voices, speak: (u: { text: string }) => { said.push(u.text); }, cancel: () => { said.push("(quiet)"); } });
+    });
+    afterEach(() => { vi.unstubAllGlobals(); });
+    it("reads the step in front with what goes in, and each one they go to", async () => {
+      await open({ dish: await curry(), cook: true }); expect(said).toEqual([]); expect(has("Read it again")).toBe(false);
+      await press("Read the steps aloud"); expect(find("Read the steps aloud").getAttribute("aria-pressed")).toBe("true");
+      expect(said).toEqual(["Step 1.", "Heat half of the oil and fry the onion for 8 minutes.", "You need 1 tablespoon oil, 1 onion."]);
+      said = []; await press("Next step"); expect(said).toEqual(["(quiet)", "Step 2.", "Add the tomatoes and the rest of the oil.", "You need 400 grams tinned tomatoes, some of the 2 tablespoons oil."]);
+      said = []; await press("Read it again"); expect(said.slice(0, 2)).toEqual(["(quiet)", "Step 2."]);
+      said = []; await press("All steps"); expect(said).toEqual(["(quiet)"]);
+      await press("One step"); said = []; await press("Read the steps aloud"); expect(said).toEqual(["(quiet)"]); await press("Next step"); expect(said).toEqual(["(quiet)"]);
+      await press("Finish");
+    });
+    it("goes quiet when they stop cooking", async () => {
+      const id = await curry(); await open({ dish: id, cook: true }); await press("Read the steps aloud");
+      said = []; await press("Stop cooking"); expect(said).toEqual(["(quiet)"]);
+    });
+    it("says that a timer is up, once", async () => {
+      Object.assign(h, { timers: [], gone: false, apps: [{ id: "dev.mini.platform", enabled: true }] });
+      await open({ dish: await curry(), cook: true }); await press("Read the steps aloud"); await press("Start a timer for 8 minutes"); said = [];
+      await act(async () => { await h.host.clock.advance(9 * 60_000); await new Promise((r) => setTimeout(r, 1100)); }); await settle(); expect(said).toEqual(["Time is up for step 1."]);
+      await press("Next step"); expect(said.filter((x) => x.startsWith("Time is up"))).toHaveLength(1);
+      await press("Done"); await press("Read the steps aloud"); await press("Next step"); await press("Finish");
+    });
+    it("says so when this device has no voice of its own", async () => {
+      voices = [{ lang: "en-US", localService: false, default: true }];
+      await open({ dish: await curry(), cook: true }); await press("Read the steps aloud");
+      expect(said).toEqual([]); expect(text()).toContain("This device has no voice for this."); expect(find("Read the steps aloud").getAttribute("aria-pressed")).toBe("false");
+      await press("Next step"); await press("Next step"); await press("Finish");
+    });
+  });
   it("says when time is up, and gives one more minute", async () => {
     Object.assign(h, { timers: [], gone: false, apps: [{ id: "dev.mini.platform", enabled: true }] });
     await open({ dish: await curry(), cook: true }); await press("Start a timer for 8 minutes");
@@ -416,6 +452,41 @@ async function moving(work: () => Promise<void>): Promise<Element[]> {
   try { await work(); } finally { applyMotion("system"); box.mockRestore(); delete proto.animate; }
   return seen;
 }
+
+describe("what was cooked", () => {
+  it("keeps the day once a dish is finished, asks how it was, and shows it with the others", async () => {
+    const id = await add("Khichdi"); await add("Pie");
+    await open({ dish: id, cook: true }); await press("All steps"); await press("Finish");
+    expect(text()).toContain("You cooked this today. How was it?"); await press("Loved it"); expect(text()).not.toContain("How was it?"); expect(text()).toContain("Cooked once, today");
+    await press("Cooked once, today"); expect(document.querySelector(".made-days")?.textContent).toContain("Loved it");
+    await press("More"); await press("I cooked this"); await write("Day", "2026-12-20"); await press("Good"); await press("Save"); expect(text()).toContain("Cooked 2 times, last today");
+    await press("All dishes"); expect(text()).toContain("Loved it"); await press("More"); await press("What you cooked");
+    expect(h1()).toBe("You cooked twice this month"); expect(text()).toContain("You make these most"); expect(document.querySelectorAll(".rows li")).toHaveLength(2);
+    await press("More for Khichdi, today"); await press("Remove this day"); expect(document.querySelectorAll(".rows li")).toHaveLength(1); await press("Undo"); expect(document.querySelectorAll(".rows li")).toHaveLength(2);
+  });
+});
+
+describe("at home", () => {
+  it("says what can be cooked from what is there, and buys only what is missing", async () => {
+    await add("Khichdi", ["200 g rice", "100 g lentils", "Salt"]); await add("Saag", ["400 g spinach", "1 onion"]);
+    await open({ tab: "home" }); expect(h1()).toBe("What is at home?");
+    await press("Rice is at home"); await write("Add what is at home", "red lentils, 3 onions"); await press("Add");
+    expect(h1()).toBe("You can cook 1 dish now"); expect(h.title).toBe("3 things at home"); expect(text()).toContain("You have everything"); expect(text()).toContain("Missing spinach");
+    await press("Add what is missing for Saag to shopping"); expect(text()).toContain("At home already: onion."); expect((await run<{ groups: { items: { name: string }[] }[] }>("cookbook.shopping.list.v1", {})).groups.flatMap((g) => g.items.map((i) => i.name))).toEqual(["Spinach"]);
+    await press("Rice is used up"); expect(text()).toContain("Rice is used up."); expect(h1()).toBe("3 things at home".replace("3", "2")); await press("Undo"); expect(h1()).toBe("You can cook 1 dish now");
+    await press("More for Onions"); await press(/^Runs low/); expect(document.querySelector(".thing-note")?.textContent).toBe("Runs low");
+    await press("More for Onions"); await press(/^Use by a day/); await write("Use by", "2026-12-25"); await press("Save"); expect(text()).toContain("Use by tomorrow, Runs low"); expect(text()).toContain("Uses your onions");
+    await press("More for Onions"); await press(/^Always at home/); expect(document.querySelector(".always")?.textContent).toContain("Salt, Water, Oil, Onions");
+  });
+  it("takes what was bought, and asks what is used up once a dish is done", async () => {
+    const id = await add("Khichdi", ["200 g rice", "100 g lentils"]);
+    await run("cookbook.shopping.add.v1", { text: "rice, milk" }); await run("cookbook.shopping.tick.v1", { name: "rice" });
+    await open({ tab: "shopping" }); await press("Put them away at home"); expect(text()).toContain("Put 1 thing away at home."); expect(h1()).toBe("1 thing to buy");
+    await act(async () => { render(null, root); }); await open({ dish: id }); expect(text()).toContain("Missing lentils"); await press("Cook"); await press("All steps"); await press("Finish");
+    await press("Used something up"); await press("Rice"); await press("1 thing used up"); expect(text()).toContain("Rice is used up, and on the shopping list.");
+    expect(h1()).toBe("Khichdi"); expect((await run<{ things: unknown[] }>("cookbook.pantry.get.v1", {})).things).toEqual([]);
+  });
+});
 
 describe("the week", () => {
   it("shows a dish travel to its new day, also when it is the only one", async () => {
@@ -515,7 +586,7 @@ describe("shopping", () => {
     const line = () => document.querySelector(".head-text p")?.textContent;
     expect(line()).toBe("Tick what you have.");
     await press(/^Onions2$/);
-    expect(line()).toBe("1 tickedClear ticked");
+    expect(line()).toBe("1 tickedPut them away at homeClear ticked");
     expect(items()).toEqual(["Carrots", "x Onions, 2", "Milk"]); expect(focused()).toBe("Carrots");
     expect(h.title).toBe("2 things to buy");
     await key("ArrowDown"); expect(focused()).toBe("Onions2"); await key("End"); expect(focused()).toBe("Milk");

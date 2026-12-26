@@ -16,6 +16,8 @@ export const KEYS = {
   search: "s",
   /** In a session, outside a field: things from the other apps, to bring in as cards (BringIn.tsx). */
   bring: "b",
+  /** In a session, outside a field: its cards on a timeline, and back to the lanes (Timeline.tsx). */
+  timeline: "p",
   /** On the list, outside a field: the title of a new session. */
   create: "n",
   /** On a session of the list. */
@@ -29,6 +31,8 @@ export const KEYS = {
   label: "l",
   /** On a card that asks something. */
   answer: "a",
+  /** On a card: opens its details. */
+  details: "d",
   /** On a card, where the Board is installed: its task. */
   task: "t",
   pick: "x",
@@ -79,6 +83,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [KEYS.find], what: "Go to the add field of the first lane shown", writes: true },
       { keys: [shown(KEYS.search)], what: "Go to Find a card, when it shows" },
       { keys: [shown(KEYS.bring)], what: "Bring in tasks, notes and pages from your other apps", writes: true },
+      { keys: [shown(KEYS.timeline)], what: "Show the cards on a timeline, or go back to the lanes" },
       { keys: [KEYS.help], what: "Show these keyboard shortcuts" },
       { keys: [shown(KEYS.full)], what: "Open or close Full view, while a card is on screen" },
       { keys: [UNDO_KEYS], what: "Undo the latest step, while its notice shows", writes: true },
@@ -96,6 +101,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.by)], what: "Show only the cards of the person who wrote this one" },
       { keys: [PICK_ALL_KEYS], what: "Select every card in the lane" },
       { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
+      { keys: [shown(KEYS.details)], what: "Open the card's details: notes, checklist and cover" },
       { keys: [shown(KEYS.edit)], what: "Edit the card", writes: true },
       { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
       { keys: [shown(KEYS.answer)], what: "Answer a question, or change your answer", writes: true },

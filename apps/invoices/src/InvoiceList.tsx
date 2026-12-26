@@ -21,7 +21,7 @@ export function groupsOf(rows: readonly RowOut[]): Group[] {
 }
 
 /** Up and Down go to the same control of the next row, Home and End to the first and last. */
-function moveRows(e: KeyboardEvent): void {
+export function moveRows(e: KeyboardEvent): void {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
   if (!from || !row) return;

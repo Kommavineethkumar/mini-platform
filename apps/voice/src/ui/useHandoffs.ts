@@ -7,7 +7,7 @@ import { heardFrom, isNews, withHeard } from "../core/listenNew";
 import { withBoard, type HandoffContent, type TeamHandoff } from "../core/teamHandoff";
 import type { HandoffTeam } from "../session/handoffTeam";
 import { teamOf } from "../session/teamOf";
-import { joined } from "./SpeakBox";
+import { joined } from "../words/take";
 import type { TeamStatus } from "../session/teamRoom";
 import type { Board } from "../session/handoffBoard";
 import { useBoard } from "./useBoard";

@@ -66,6 +66,8 @@ import { useTeamBoards } from "./useTeamBoards";
 import { useLayoutParts } from "./KeptLayouts";
 import { placeLayout } from "./teamLayouts";
 import { useTeamLayouts } from "./useTeamLayouts";
+import { COPY_HELD, exactly, guardCopies } from "./parts";
+import { useParts, type Parts } from "./useParts";
 import { FRAME_LABEL, TEXT_SIZE, textPx } from "./textLayout";
 import { nameSpot, useTypeView } from "./typeView";
 import { stickyShape, textOfShape } from "./surface";
@@ -131,6 +133,9 @@ import { isChatBoard } from "./chatBoard";
 import { sweepGone } from "./chatGone";
 import { CHECKED_SIZE, checkedIn, checkedWidth, checkedWords, isChecklist, LIST_WIDE } from "./checklist";
 import { fontOf, heightFor, measureFor, takeAim } from "./textFit";
+import { registerWordCommands } from "./wordCommands";
+import { wordOps, wordPatch, wordsSaid, wordy, wordyIn, type WordChange } from "./wordOps";
+import { pickedOf, typedIn } from "./WordsField";
 import { sizable, sizableIn, sizeNow, sizeOf, sizeStep, sizeWords, TEXT_SIZES, textSizeOps, type SizeChoice } from "./textSize";
 import { kitInUse } from "./kits";
 import { outsideOn } from "./outside";
@@ -317,6 +322,10 @@ export function App() {
   const [boardArrival, setBoardArrival] = useState<BoardArrived | null>(null);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
+  // Layers and Parts stand in the same place beside the board: opening one puts the other away.
+  const [partsOpen, setPartsOpen] = useState(false), partsRef = useRef<Parts | null>(null);
+  const openParts = (on: boolean) => { setPartsOpen(on); if (on) setLayersOpen(false); };
+  useEffect(() => { if (layersOpen) setPartsOpen(false); }, [layersOpen]);
   const layersOpenRef = useRef(layersOpen);
   layersOpenRef.current = layersOpen;
   const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
@@ -853,7 +862,8 @@ export function App() {
       failed: e => { travelled.current = null; deleteLanding.current = false; setDeleted(null); arriveLanding.current = false; setLanded(null); if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
       incomplete: setIncomplete,
       // Whatever makes a timeline wider or narrower takes what stands on it along, in the same step (timeline.ts).
-      prepare: (asked) => { const l = store.current, ops = stretchedOps(l.doc, asked), all = anyTimeline(l.doc) ? stretchOps(l.doc, l.tree, ops) : ops; return splitThings(sources.current?.prepare(all) ?? all, sharedPlace(room.scope)); },
+      // A copy of a part keeps its original's layout (parts.ts).
+      prepare: (asked) => { const l = store.current, { ops, held } = guardCopies(l, asked, stretchedOps(l.doc, asked)), all = anyTimeline(l.doc) ? stretchOps(l.doc, l.tree, ops) : ops; if (held) setToast(COPY_HELD); return splitThings(sources.current?.prepare(all) ?? all, sharedPlace(room.scope)); },
       replaced() {
         boardEpoch.current++;
         retirePresentation.current();
@@ -882,10 +892,11 @@ export function App() {
   const nameIn = (id: ShapeId, doc: Doc) => { const s = doc.get(id); return s ? layerName(s) : "Shape"; };
   const namesNow = (ids: readonly ShapeId[]) => ids.map((id) => nameIn(id, store.current.doc));
   const travelled = useRef<{ dir: "undo" | "redo"; doc: Doc; moved: ShapeId[]; over: ShapeId[] } | null>(null);
-  const commit = (ops: DocOp[], extend = false) => { travelled.current = null; return edits.current?.commit(ops, extend, (r) => { if (r?.confirmed) boardDid(ops); }) ?? false; };
+  const commit = (ops: DocOp[], extend = false) => { travelled.current = null; partsRef.current?.touched(); return edits.current?.commit(ops, extend, (r) => { if (r?.confirmed) boardDid(ops); }) ?? false; };
   const travel = (dir: "undo" | "redo") => {
     if (mode.current.kind !== "idle" || !edits.current) return;
     if (historyLen[dir]) travelled.current = { dir, doc: store.current.doc, moved: [], over: [] };
+    partsRef.current?.touched();
     edits.current.travel(dir);
   };
 
@@ -1310,6 +1321,20 @@ export function App() {
     if (ids.length) freeNow();
     if (commit(sizeOpsFor(ids, size))) sayEdit(sizeWords(names, size));
   };
+  /** Change how the words of the selected shapes look (wordOps.ts), as one undo step, or of `only`, the shape typed in. False when nothing selected has words of its own. */
+  const setWords = (c: WordChange, only?: ShapeId): boolean => {
+    const { doc } = store.current, ids = only ? [only] : wordyIn(doc, selRef.current);
+    if (readOnly || (!only && mode.current.kind !== "idle")) return false;
+    if (!ids.length) { if (selRef.current.some((id) => wordy(doc.get(id)))) { freeNow(); return true; } return false; }
+    const { patch, on } = wordPatch(doc, ids, c), nodes = mind.textLook(ids, patch), done = new Set(nodes.map((op) => op.id)), font = fontOf(canvasRef.current);
+    const names = namesNow(ids);
+    if (!only) freeNow();
+    if (commit([...nodes, ...wordOps(doc, ids.filter((id) => !done.has(id)), c, (px) => measureFor(font, px), { patch, typing: !!only })])) sayEdit(wordsSaid(names, c, on));
+    return true;
+  };
+  const wordsAct = useRef(setWords);
+  wordsAct.current = setWords;
+  useEffect(() => registerWordCommands((c) => wordsAct.current(c)), []);
   /** The keys > and <: the words of the selection one size larger or smaller. False when nothing selected has words of its own. */
   const stepTextSize = (by: 1 | -1): boolean => {
     const { doc } = store.current, ids = sizableIn(doc, selRef.current), size = sizeStep(doc, ids, by);
@@ -1945,8 +1970,8 @@ export function App() {
   // A locked node stays when Delete is pressed, like any other locked shape.
   const mindKey = (e: KeyboardEvent): boolean => ((e.key === "Delete" || e.key === "Backspace") && !freeOf(store.current, selRef.current).free.length ? false : mind.key(e));
   const flagKey = (flag: LayerFlag) => flagAct.current([...selRef.current], flag, flagNext(store.current.doc, selRef.current, flag));
-  const acts = useRef<KeyActs>({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, textStep: stepTextSize, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id) || (readOnly && !!tablesHere.current?.open(id)), mindKey, stays: freeNow, flag: flagKey });
-  acts.current = { dateStep: (by) => timelineRef.current?.step(by) ?? false, dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, textStep: stepTextSize, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id) || (readOnly && !!tablesHere.current?.open(id)), mindKey, stays: freeNow, flag: flagKey };
+  const acts = useRef<KeyActs>({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, makePart: () => partsRef.current?.make(), frame: frameSelection, textStep: stepTextSize, words: (c) => setWords(c), borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id) || (readOnly && !!tablesHere.current?.open(id)), mindKey, stays: freeNow, flag: flagKey });
+  acts.current = { dateStep: (by) => timelineRef.current?.step(by) ?? false, dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, makePart: () => partsRef.current?.make(), frame: frameSelection, textStep: stepTextSize, words: (c) => setWords(c), borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id) || (readOnly && !!tablesHere.current?.open(id)), mindKey, stays: freeNow, flag: flagKey };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -1986,8 +2011,8 @@ export function App() {
         if (e.removed.length && selRef.current.some((id) => !doc.has(id))) setSelection(selRef.current.filter((id) => doc.has(id)));
         const m = mode.current;
         if (m.kind === "editingText" && !doc.has(m.id)) {
-          const field = stageRef.current?.querySelector<HTMLTextAreaElement>("textarea.text-edit");
-          if (roomRef.current === room && field?.dataset.shape === m.id) keepRemovedText(m.id, field.value);
+          const field = stageRef.current?.querySelector<HTMLElement>(".text-edit");
+          if (roomRef.current === room && field?.dataset.shape === m.id) keepRemovedText(m.id, typedIn(field));
           dispatch({ type: "cancel" });
         }
         invalidate();
@@ -2153,7 +2178,7 @@ export function App() {
   const past: BoardHistory = useBoardHistory({
     collab, room: room && rs.status !== "loading" ? room : null, board: copyBoard, readOnly, doc: () => store.current.doc, peers: rs.peers,
     client: client.current.id, newId: nextId, setSelection,
-    commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
+    commitConfirmed: (ops) => edits.current?.commitConfirmed(exactly(ops)) ?? Promise.resolve("not-started"),
     viewport: () => vpRef.current, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, toast: setToast, say,
     done: (text, sub) => { setDeleted(null); setLanded({ text, sub, from: "canvas", icon: "history", at: Date.now() }); },
     ...(isChatBoard(copyBoard) ? { foot: (m) => <WayBar host={{ board: copyBoard, running: wayRun.current, call: (action, input) => mini.call(action, input), tell: setToast, go: (board) => { past.close(); setCopyBoard(board); } }} at={m.at} /> } : {}),
@@ -2179,6 +2204,7 @@ export function App() {
     peers: room?.presence() ?? [], present, speakerNotes: speakerNotes.notesFor, phone: mini.phone,
     panels: [
       { id: "layers", label: "Layers", available: true, open: layersOpen, show: () => setLayersOpen(true) },
+      { id: "parts", label: "Parts", available: !!room, open: partsOpen, show: () => openParts(true) },
       { id: "comments", label: "Comments", available: !!room && hasComments, open: feedbackOpen, show: () => setFeedbackOpen(true) },
       { id: "inspect", label: "Inspect", available: reviewOn && !!room, open: reviewOpen, show: () => setReviewOpen(true) },
       { id: "workshop", label: "Workshop", available: team, open: workshopOpen, show: () => setWorkshopOpen(true) },
@@ -3120,14 +3146,14 @@ export function App() {
   // run only on the person's press in the seam's ledger, change the words in the field while the shape is being edited (and
   // on the board as one step of its Undo when the field closes), or as one step of the board's Undo otherwise, and only
   // while what landed is still there as it landed.
-  const wordsField = (id: string): HTMLTextAreaElement | null => {
+  const wordsField = (id: string): HTMLElement | null => {
     const m = mode.current;
-    return m.kind === "editingText" && m.id === id ? document.querySelector<HTMLTextAreaElement>("textarea.text-edit") : null;
+    return m.kind === "editingText" && m.id === id ? document.querySelector<HTMLElement>(".text-edit") : null;
   };
   /** The words of shape `id` now: in its field while it is being edited, else on the board; undefined when it is not there. */
   const wordsNow = (id: string): string | undefined => {
     const field = wordsField(id);
-    if (field) return field.value;
+    if (field) return typedIn(field);
     const s = store.current.doc.get(id as ShapeId);
     return s && isKnown(s) ? s.text ?? "" : undefined;
   };
@@ -3136,20 +3162,20 @@ export function App() {
     return r && r.status !== "loading" && r.status !== "closed" ? boardKey(r) : null;
   };
   useEffect(() => landWords((e) => {
-    const field = e.target instanceof HTMLTextAreaElement && e.target.classList.contains("text-edit") ? e.target : null;
+    const field = e.target instanceof Element ? e.target.closest<HTMLElement>(".text-edit") : null;
     const m = mode.current, r = roomRef.current, board = openBoard();
     if (!field || m.kind !== "editingText" || !r || r.readOnly || !board) return null;
-    const id = m.id, before = field.value;
+    const id = m.id, before = typedIn(field);
     return () => {
       const now = mode.current;
       if (!field.isConnected || now.kind !== "editingText" || now.id !== id || openBoard() !== board) return null;
-      return wordsFollow.current?.land(board, id, before, field.value) ?? null;
+      return wordsFollow.current?.land(board, id, before, typedIn(field)) ?? null;
     };
   }), [copyBoard]);
   useEffect(() => sourceSeams((how) => {
-    const m = mode.current, field = document.activeElement, board = openBoard();
-    if (how === "cut" || m.kind !== "editingText" || !board || !(field instanceof HTMLTextAreaElement) || !field.classList.contains("text-edit")) return null;
-    return wordsFollow.current?.source(board, m.id, field.value, field.selectionStart, field.selectionEnd) ?? null;
+    const m = mode.current, field = document.activeElement?.closest<HTMLElement>(".text-edit"), board = openBoard(), picked = field && pickedOf(field);
+    if (how === "cut" || m.kind !== "editingText" || !board || !field || !picked) return null;
+    return wordsFollow.current?.source(board, m.id, typedIn(field), picked.from, picked.to) ?? null;
   }), [copyBoard]);
   // Follow every change to a followed shape's words: typing in its field, a commit, the board's Undo, a collaborator's edit.
   useEffect(() => {
@@ -3181,7 +3207,7 @@ export function App() {
     if (next === null) return { ok: false, reason: "It was changed since, so Canvas left it as it is." };
     if (next.length > MAX_TEXT) return { ok: false, reason: "That change is longer than a shape holds." };
     const field = wordsField(l.id);
-    if (field) { field.value = next; setDraft(next); }
+    if (field) { if (field instanceof HTMLTextAreaElement) field.value = next; setDraft(next); }
     else if (!putWords(l.id as ShapeId, next)) return { ok: false, reason: "The board did not take it." };
     if (put === null) { f.dropLanding(token); f.sync(l.board, l.id, next); }
     else f.swapped(token, next, put);
@@ -3467,8 +3493,25 @@ export function App() {
     on: outAndBackOn, kv, board: keptBoard, workspace: workspaceNow, title: boardTitleNow, layout: () => store.current, selection, frameName, target: readableCopyTarget, say: sayDone,
     palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), things: () => thingsNow.current, team: () => mini.team ?? null,
   });
+  // Parts (useParts.tsx): the library beside the board, linked copies, and keeping them in step with their originals.
+  const parts = useParts({
+    collab, ready: !!room && roomBoard === copyBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" && !past.open, board: copyBoard, readOnly, online: rs.status === "live",
+    doc: store.current.doc, selection, editing, layout: () => store.current, idle: () => mode.current.kind === "idle", open: partsOpen && !nav.presenting && !past.open, setOpen: openParts, hidden: nav.presenting || past.open,
+    stage: stageRef, vp, palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), nextId, fits, commit: (ops) => commit(ops), settle: (ops) => edits.current?.settle(ops) ?? Promise.resolve(false), viewMiddle,
+    toBoard: (c) => {
+      const st = stageRef.current, r = st?.getBoundingClientRect(), v = vpRef.current;
+      if (!st || !r || c.x < r.left || c.x > r.right || c.y < r.top || c.y > r.bottom) return null;
+      const on = typeof document.elementFromPoint === "function" ? document.elementFromPoint(c.x, c.y) : null;
+      return on && !st.contains(on) ? null : { x: v.x + (c.x - r.left) / v.zoom, y: v.y + (c.y - r.top) / v.zoom };
+    },
+    select: (ids) => { setTool("select"); setSelection(ids); }, show: (ids) => showAdded(ids),
+    openBoard: (home) => nav.openParams({ params: { go: home.shape, ...(home.board ? { board: home.board } : {}) } }),
+    boardName: (board) => (board === copyBoard ? boardTitleNow() : board === null ? (room ? `${room.scope.label.project ?? room.scope.label.workspace ?? "Shared"} board` : undefined) : isTeamBoard(board) ? teamBoards.find(board)?.title : undefined),
+    nameOf: (id) => nameIn(id, store.current.doc), tell: setToast, done: tell, say: sayEdit, explain, focus: () => canvasRef.current?.focus({ preventScroll: true }),
+  });
+  partsRef.current = parts;
   return (<>
-    <BoardView tables={tables} pages={pages} layPages={layPages} boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView parts={{ ...parts, open: partsOpen, setOpen: openParts }} tables={tables} pages={pages} layPages={layPages} boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
@@ -3552,6 +3595,7 @@ export function App() {
       projectOffer={projectOffer ?? workOffer}
       sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()} askAgent={() => void askAgent()} saveToNotes={writeUpNote}
       addToTask={mayWriteHere(mini) ? (what) => void addToTask(what) : undefined}
+      setWords={setWords}
       pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape, textSize: setTextSize, centreLabel, copyLook: () => void borrowKey("copy"), pasteLook: () => copiedLook.current ? () => void borrowKey("paste") : undefined }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{

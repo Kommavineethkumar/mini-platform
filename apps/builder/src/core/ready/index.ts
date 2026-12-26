@@ -145,31 +145,35 @@ export function readyName(name: string, taken: readonly string[]): string {
 /** Words that say nothing about which app is meant: "an app for stock". */
 const FILLER = new Set("a an the my our for to of and or with app apps list tracker log make made new create ready-made".split(" "));
 /** The ready-made apps for what was typed, the best first: every word has to be in its name or its other words. Nothing typed: all. */
-export function findReady(query: string): readonly ReadyApp[] {
+export const findReady = (query: string): readonly ReadyApp[] => findIn(READY, query);
+/** The same among any list of them, the person's own starters (core/starters.ts) included. */
+export function findIn<T extends Pick<ReadyApp, "name" | "find" | "has"> & { group: string }>(from: readonly T[], query: string): readonly T[] {
   const all = query.toLowerCase().split(/[^\p{L}\p{N}-]+/u).filter(Boolean);
   // "a list" means nothing here, so its words count only when there are no others.
   const said = all.filter((w) => !FILLER.has(w));
   const words = said.length ? said : all;
-  if (!words.length) return READY;
-  const score = (r: ReadyApp) => {
+  if (!words.length) return from;
+  const score = (r: T) => {
     const name = ` ${r.name.toLowerCase()}`, more = ` ${r.find} ${r.group.toLowerCase()} ${r.has.join(" ").toLowerCase()}`;
     let n = 0;
     for (const w of words) {
       // "customers" finds "customer list", and "stoc" what is still being typed.
       const stem = ` ${w.length > 3 ? w.replace(/s$/, "") : w}`;
-      const at = name.includes(stem) ? 3 : ` ${r.find}`.includes(stem) ? 2 : more.includes(stem) ? 1 : 0;
+      const at = name.includes(stem) ? 3 : ` ${r.find.toLowerCase()}`.includes(stem) ? 2 : more.includes(stem) ? 1 : 0;
       if (!at) return 0;
       n += at;
     }
     return n;
   };
-  return READY.map((r) => ({ r, n: score(r) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).map((x) => x.r);
+  return from.map((r) => ({ r, n: score(r) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).map((x) => x.r);
 }
 
 /** The page of a tool or a game. Each is a file of its own, so one that is used brings no other. */
 const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   meeting: () => import("./pages/meeting"), mood: () => import("./pages/mood"), price: () => import("./pages/price"), quiz: () => import("./pages/quiz"),
   retro: () => import("./pages/retro"), score: () => import("./pages/score"), wheel: () => import("./pages/wheel"), workout: () => import("./pages/workout"),
+  till: () => import("./pages/till"), register: () => import("./pages/register"), sums: () => import("./pages/sums"),
+  room: () => import("./pages/room"), kitchen: () => import("./pages/kitchen"), palette: () => import("./pages/palette"),
 };
 const pageOf = async (id: string): Promise<ReadyPage> => {
   const page = PAGES[id];

@@ -1,0 +1,1 @@
+minor: Start an hour and work on it: see what it is for and how much time is left, tick off small steps, write notes and put a stray thought in the backlog. When the time is up, the close-out is filled in from what you wrote and the time you really spent. Start now does it with nothing planned.

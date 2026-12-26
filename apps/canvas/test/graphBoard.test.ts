@@ -114,8 +114,10 @@ describe("a graph onto the board", () => {
     const p = placed(graphToBoard(graph, onto().target));
     const doc = applied(EMPTY, p);
     expect(p.lines.map((id) => { const c = lineAt(doc, id); return [c.fromHead, c.toHead]; })).toEqual([["arrow", "arrow"], ["none", "none"], ["arrow", "arrow"]]);
-    expect(p.losses).toEqual({ heads: 2, hidden: 1, loops: 1, folded: 0, clipped: 0 });
-    expect(lossWords(p.losses)).toBe("2 arrowheads drawn as arrows, 1 hidden edge left out, 1 self-loop left out");
+    // A circle and a cross are marks of the line, beside the arrow a Canvas that does not know them draws.
+    expect(lineAt(doc, p.lines[0] as ShapeId)).toMatchObject({ fromMark: "cross", toMark: "dot" });
+    expect(p.losses).toEqual({ hidden: 1, loops: 1, folded: 0, clipped: 0 });
+    expect(lossWords(p.losses)).toBe("1 hidden edge left out, 1 self-loop left out");
     expect(lossWords(placed(graphToBoard({ nodes: graph.nodes, edges: [] }, onto().target)).losses)).toBe("");
     expect(headOfArrow("cross")).toBe("arrow");
     expect(headOfArrow("none")).toBe("none");
