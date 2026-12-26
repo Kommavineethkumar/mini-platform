@@ -1,4 +1,5 @@
 import { checkWidgetData } from "@mini/sdk";
+import { OFFER_CALL } from "@mini/sdk/offerData";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
 import { checkLauncherScreen, type LauncherAction, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
@@ -26,7 +27,7 @@ const names = async () => (await list()).bills.filter((b) => b.group !== "over")
 
 describe("the manifest", () => {
   it("describes exactly the actions the worker has, with previews that hold", () => {
-    expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).filter((id) => id !== OFFER_CALL).sort());
     for (const a of manifest.actions) {
       if (a.sideEffect === "none") continue;
       expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
@@ -320,4 +321,11 @@ describe("bills.linked.items.v1", () => {
     expect(await ask({ keys: [`mine:${bill.id}`] }, PERSON)).toEqual({ items: [] });
   });
   it("refuses another app", async () => { await expect(ask({ query: "rent" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});
+
+it("offers the bills to come to other apps with the fields it declares, and no note or card", async () => {
+  await add("Rent", 900, { note: "ask Sam", paidWith: "HDFC" });
+  const { rows } = await host.run<{ rows: Record<string, unknown>[] }>(worker, OFFER_CALL, { set: "upcoming" });
+  expect(rows[0]).toEqual({ name: "Rent", date: "2026-12-27", amount: 900, currency: "INR", estimated: false, waiting: false });
+  expect(Object.keys(rows[0]!)).toEqual(manifest.sharedData[0]!.fields.map((f) => f.id));
 });

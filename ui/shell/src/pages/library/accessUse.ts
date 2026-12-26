@@ -1,4 +1,4 @@
-// How long an access is allowed for, and what an app really used lately, in words (docs/CONTRACT.md § 3.21). No DOM, no host.
+// How long an access is allowed for, and what an app really used lately, in words (docs/CONTRACT.md § 3.22). No DOM, no host.
 import { signal } from "@preact/signals";
 import type { AppAccessUse } from "../../api/client";
 

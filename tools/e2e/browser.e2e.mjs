@@ -88,7 +88,9 @@ try {
   });
 
   await check("new tab, switch, close tab; closing the last tab leaves a usable tab", async () => {
-    await frame.getByRole("button", { name: "New tab", exact: true }).click(); await settle(frame, 400);
+    await frame.getByRole("button", { name: "New tab", exact: true }).click();
+    // On a busy computer the second tab takes longer than a moment to be drawn.
+    await frame.locator("[role=tab][data-tab-id]").nth(1).waitFor(); await settle(frame, 400);
     let ts = await tabs(frame);
     assert.equal(ts.length, 2); assert.equal(ts.filter((x) => x.selected).length, 1); assert.equal(ts[1].selected, true);
     await go(frame, "example.org"); await settle(frame, 400);

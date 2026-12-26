@@ -23,6 +23,7 @@ import { EntryList } from "./EntryList";
 import { ImportDialog } from "./ImportDialog";
 import { InsightsView } from "./InsightsView";
 import { entriesWord } from "./importPlan";
+import { BillsToCome } from "./BillsToCome";
 import { MonthSide } from "./MonthSide";
 import { useSettled } from "./motion";
 import { type Place, placeIn, Places } from "./Places";
@@ -296,7 +297,7 @@ export function App() {
             {more}
           </div>
           {place === "budgets" ? <div ref={monthBox}><BudgetsView desk={desk} month={month} version={version} askWhole={askWhole} onAsked={() => setAskWhole(false)} showEntries={showCategory} /></div> : <div ref={monthBox} class="month">
-            {(data.count > 0 || (data.limit !== null && month === thisMonth)) && <MonthSide desk={desk} data={data} filter={only} setFilter={setFilter} />}
+            {(data.count > 0 || (data.limit !== null && month === thisMonth)) && <MonthSide desk={desk} data={data} filter={only} setFilter={setFilter}>{month === thisMonth && <BillsToCome desk={desk} />}</MonthSide>}
             <div ref={entriesBox} class="list">
               {only && <p class="filter-line"><Chip pressed onRemove={() => setFilter(null)} removeLabel="Show all categories">{only}</Chip> <span class="muted num"><RollingFigures key={`${data.month} ${only}`} text={`${entriesWord(entries.length)}, ${onlySum}`} /></span></p>}
               {data.count > 0

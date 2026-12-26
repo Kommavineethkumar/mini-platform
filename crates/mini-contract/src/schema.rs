@@ -8,6 +8,7 @@
 //! The schema permits unknown fields. The host checks top-level fields at third-party install,
 //! and `mini app check` reports them as warnings.
 
+use crate::shared_data::{DESCRIPTION_MAX, FIELDS_MAX, FIELD_KINDS, ID as SET_ID, SETS_MAX, TITLE_MAX};
 use crate::desktop::{APPS_MAX, BUNDLE_ID_MAX};
 use crate::{AppKind, CAPABILITIES, INTRO_BADGE_MAX, INTRO_BODY_MAX, INTRO_MAX_NOTES, INTRO_TITLE_MAX, LINKS_MAX, PACK_TYPES, RETENTION_CLASSES, RETENTION_MAX, WIDGET_SIZES};
 use serde_json::{json, Value};
@@ -15,7 +16,7 @@ use serde_json::{json, Value};
 /// Top-level manifest fields this version of Mini knows. `mini app check` warns about any other.
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "iconLayers", "category", "entry", "views", "actions", "capabilities",
-    "settings", "orgSettings", "roles", "needsComputer", "requires", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
+    "settings", "orgSettings", "roles", "needsComputer", "requires", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "sharedData", "retention", "kind", "audience",
     "extends", "extensionPoints", "contributes", "webExtension", "pack", "background", "topbar", "launcher", "intro", "devKeys",
 ];
 
@@ -214,6 +215,17 @@ pub fn manifest_json_schema() -> Value {
                     "features": { "type": "array", "maxItems": 16, "items": { "type": "string", "pattern": r"^[a-z0-9.-]{1,40}$" } }
                 }
             } },
+            "sharedData": { "type": "array", "maxItems": SETS_MAX, "description": "Sets of the app's own data that other apps can read once the person says yes to each of them. See developer/shared-data.md.", "items": {
+                "type": "object", "required": ["id", "title", "description", "fields"],
+                "properties": {
+                    "id": { "type": "string", "pattern": SET_ID }, "title": { "type": "string", "minLength": 1, "maxLength": TITLE_MAX },
+                    "description": { "type": "string", "minLength": 1, "maxLength": DESCRIPTION_MAX, "description": "One plain sentence that says what is in it." },
+                    "fields": { "type": "array", "minItems": 1, "maxItems": FIELDS_MAX, "items": {
+                        "type": "object", "required": ["id", "name", "kind"],
+                        "properties": { "id": { "type": "string", "pattern": SET_ID }, "name": { "type": "string", "minLength": 1, "maxLength": TITLE_MAX }, "kind": { "enum": FIELD_KINDS } }
+                    } }
+                }
+            } },
             "consumes": { "type": "array", "maxItems": LINKS_MAX, "items": {
                 "type": "object", "required": ["id", "range"],
                 "properties": {
@@ -307,7 +319,7 @@ mod tests {
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, icon_layers: _, category: _, entry: _, views: _, actions: _,
             capabilities: _, settings: _, org_settings: _, roles: _, needs_computer: _, requires: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
-            provides: _, consumes: _, retention: _, kind: _, extends: _, extension_points: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, launcher: _, audience: _, intro: _, dev_keys: _,
+            provides: _, consumes: _, shared_data: _, retention: _, kind: _, extends: _, extension_points: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, launcher: _, audience: _, intro: _, dev_keys: _,
         } = Manifest::default();
         let schema = manifest_json_schema();
         let mut props: Vec<&str> = schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
@@ -315,7 +327,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 43, "42 manifest fields plus $schema");
+        assert_eq!(known.len(), 44, "43 manifest fields plus $schema");
     }
 
     #[test]

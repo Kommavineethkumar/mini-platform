@@ -855,6 +855,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "activity.read" => "Read the activity log".into(),
         "browser.data" => "Read browser history and bookmarks".into(),
         "web.api" => "Call the website APIs you made in the Browser, with your sign-in there: you are asked about each one, and each time before anything is changed".into(),
+        "shared.data" => "Read data your other apps offer, set by set: you are asked about each one".into(),
         "web.data" => "Read data from websites, source by source: you are asked about each one, and Mini fetches it signed in nowhere".into(),
         "net.listen" => "Answer other programs on this computer, at an address only this computer can reach, while its window is open".into(),
         other => other.into(),
@@ -2134,6 +2135,7 @@ pub(crate) fn access_taken(state: &HostState, id: &str, capability: &str) -> Min
     state.access.forget_once(id, capability);
     // Even when the app keeps it: whoever is waiting looks again for itself.
     state.taken.send_modify(|n| *n = n.wrapping_add(1));
+    crate::shareddata::taken(state, id);
     let still = state.store.apps_by_id(id)?.iter().any(|app| app.enabled && crate::dispatch::grant_constraints(state, app, capability).is_ok());
     if still {
         return Ok(0);

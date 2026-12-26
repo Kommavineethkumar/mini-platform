@@ -1003,7 +1003,7 @@ export const api = {
    * from the installed app's manifest, and refuses what the app does not ask for or the organisation keeps off.
    */
   allowGrant: (appId: string, capability: string, how: { forMs?: number; once?: true } = {}) => req<{ grant?: Grant; once?: { capability: string; until: number } }>("POST", `/api/v1/apps/${appId}/grants`, { capability, ...how }),
-  /** What the app really used in the last 30 days, and the yeses for one call that wait for it (docs/CONTRACT.md § 3.21). */
+  /** What the app really used in the last 30 days, and the yeses for one call that wait for it (docs/CONTRACT.md § 3.22). */
   appAccess: (appId: string) => req<AppAccessReport>("GET", `/api/v1/apps/${appId}/access`),
   /** Take back a yes for one call that was not used yet. */
   forgetOnce: (appId: string, capability: string) => req<{ ended: boolean }>("DELETE", `/api/v1/apps/${appId}/access/${capability}`),

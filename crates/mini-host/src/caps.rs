@@ -12,7 +12,7 @@ use mini_contract::{
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY, crate::webdata::CAPABILITY, crate::webapi::CAPABILITY];
+const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY, crate::webdata::CAPABILITY, crate::webapi::CAPABILITY, crate::shareddata::CAPABILITY];
 const CAP_WAIT_MS: u64 = 120_000;
 pub(crate) const OPEN_HERE_EVENT: &str = "view.open.here";
 
@@ -312,6 +312,7 @@ async fn call_as(
         crate::everyday::CAPABILITY => crate::everyday::call(state, &app, &call),
         crate::webdata::CAPABILITY => crate::webdata::call(state, &app, call).await,
         crate::webapi::CAPABILITY => crate::webapi::call(state, &app, call).await,
+        crate::shareddata::CAPABILITY => crate::shareddata::call(state, &app, call).await,
         "browser.data" => Err(MiniError::new(
             ErrorCode::UnsupportedRole,
             "browser.data is reserved for the first-party Browser app and is not available yet.",
@@ -339,6 +340,10 @@ async fn call_as(
     };
     if let (Some(fetch_args), Ok(CapOutput::Json(out))) = (&fetch_args, &result) {
         crate::stain_origins::note_fetch(state, &actor, fetch_args, out);
+    }
+    // What this app shares may be another now: whoever watches it hears of it (shareddata.rs).
+    if side != SideEffect::None && cap.starts_with("storage.") && result.is_ok() {
+        crate::shareddata::wrote(state, &app.id, &ctx);
     }
     if cap == "host.pty" && op == "spawn" && result.is_ok() {
         state.emit(Event::new("sessions.changed", json!({ "appId": app.id })));
