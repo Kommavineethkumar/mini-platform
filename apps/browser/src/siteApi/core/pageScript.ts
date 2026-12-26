@@ -165,12 +165,13 @@ else o.body=b.value}
 o.headers=h;if(A.page&&A.page.indexOf(location.origin)===0)o.referrer=A.page;
 return [url,o]};
 var stop=W.AbortController?new AbortController():null,timer=setTimeout(function(){R.late=true;if(stop)stop.abort()},A.ms);
-var end=function(x){if(R.done)return;clearTimeout(timer);for(var k in x)R[k]=x[k];R.ms=Date.now()-R.t;R.done=true};
+var end=function(x){if(R.done)return;clearTimeout(timer);D.removeEventListener("securitypolicyviolation",bar);for(var k in x)R[k]=x[k];R.ms=Date.now()-R.t;R.done=true};
+var bar=function(e){if(/^(?:connect-src|default-src)/.test(e.violatedDirective||e.effectiveDirective||""))R.barred=true};D.addEventListener("securitypolicyviolation",bar);
 var chain=Promise.resolve();
 (A.before||[]).forEach(function(b){chain=chain.then(function(){var g=go(b.send,stop&&stop.signal);return W.fetch(g[0],g[1])}).then(function(r){if(!r.ok){var e=new Error("before");e.status=r.status;throw e}return r.text()}).then(function(t){answers[b.id]=js(t.replace(/^\)\]\}',?\s*/,""))})});
 chain.then(function(){var g=go(A.send,stop&&stop.signal);R.sent=true;return W.fetch(g[0],g[1])}).then(function(r){var t=r.headers.get("content-type")||"";
 return r.text().then(function(x){end({ok:true,status:r.status,type:t.split(";")[0].trim().toLowerCase(),url:r.url,moved_on:r.redirected||undefined,wait:r.headers.get("retry-after")||undefined,text:x.length<=A.max?x:"",big:x.length>A.max||undefined})})})
-.catch(function(e){end({ok:false,lost:e&&e.lost,status:e&&e.status,late:R.late||undefined,offline:navigator.onLine===false||undefined})});
+.catch(function(e){return new Promise(function(next){setTimeout(function(){next(e)},0)})}).then(function(e){if(R.done)return;if(R.barred)R.sent=false;end({ok:false,lost:e&&e.lost,status:e&&e.status,late:R.late||undefined,offline:navigator.onLine===false||undefined})});
 return {started:true};
 `;
 
@@ -196,6 +197,7 @@ export interface RunAsk { origin: string; page?: string; send: Send; at: Record<
 export interface RunSaid {
   gone?: true; moved?: string; started?: true; done?: boolean; sent?: boolean; ok?: boolean; status?: number; type?: string; url?: string; moved_on?: true; wait?: string; text?: string; big?: true; ms?: number;
   /** A value the page used to have is not there. */ lost?: string; late?: true; offline?: true;
+  /** The page may send nothing there (its content security policy). Nothing was sent. */ barred?: true;
 }
 export const runner = {
   run: (key: string, ask: RunAsk): string => script(RUNNER, key, "run", ask),
