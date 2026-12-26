@@ -316,6 +316,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   projectevents: "Put events in your projects, and see when each one is next.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
   quickinsert: "Type / in a note to add a heading, to-do, table, date or link.",
+  quicklook: "Press Space to see a file large over the list, and open a panel with its details.",
   quiet: "Hold back notices for a while, then see what you missed.",
   quietcards: "Marks the started cards that nobody has touched for a few days.",
   quietdial: "Shows minutes only, or just the ring, while a focus block runs.",
