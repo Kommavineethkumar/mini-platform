@@ -258,7 +258,8 @@ export function useCollections(needs: CollectNeeds): Collections {
     const at = Date.now(), asking = editing;
     if (!asking) return false;
     if (asking.c) {
-      // With the rules gone, what they found stays in it.
+      // With the rules gone, what they found stays in it: that has to be known first.
+      if (asking.c.rules && !to.rules && !files) { mini.ui.toast("Files is still looking for what is in it. Try again in a moment."); return false; }
       const kind = asking.c, stays = kind.rules && !to.rules ? foundIn(kind, fits(kind.rules)).slice(0, MAX_ITEMS).map((f) => ({ path: f.path, kind: "file", size: f.size })) : [];
       const out = await run(kind.id, (c) => c ? edit(c, to, stays, at) : "leave", `Saved “${to.name}”`, (c) => ({ ...c, name: kind.name, colour: kind.colour, icon: kind.icon, words: kind.words, ...(JSON.stringify(kind.rules) === JSON.stringify(c.rules) ? {} : { rules: kind.rules, items: kind.items, out: kind.out, sort: kind.sort, last: kind.last }), changed: at }));
       if (out.said !== "done") return false;

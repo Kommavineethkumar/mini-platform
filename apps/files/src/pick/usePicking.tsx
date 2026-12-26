@@ -167,7 +167,9 @@ export function usePicking(host: PickHost): Picking {
       if (!on || !(event.currentTarget instanceof Element) || !/^(listbox|tree)$/.test(event.currentTarget.getAttribute("role") ?? "") || event.isComposing || event.altKey) return false;
       const mod = event.metaKey || event.ctrlKey;
       if (mod && !event.shiftKey && event.key.toLowerCase() === "a") { event.preventDefault(); picks.all(); return true; }
-      if (mod) return false;
+      // Ctrl and Space always picks, also while Space alone is Quick look's (look/).
+      const own = event.key === " " && event.ctrlKey && !event.metaKey;
+      if (mod && !own) return false;
       if (event.key === " ") {
         // Handled here even with nothing under the cursor, so Space does not also press the row button it is on.
         event.preventDefault();

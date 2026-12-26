@@ -16,6 +16,8 @@ import { labSwitchOn } from "../labSwitch";
 import { withoutPaths, type Turned } from "../leave/turn";
 import { useLeave } from "../leave/useLeave";
 import { picturesForPage } from "../pictures/host";
+import { diagramPictures } from "../rich/raster";
+import { plainRich } from "../rich/plain";
 import { usePrint } from "../print/usePrint";
 import { exportNote, type ExportFormat, type WrittenAs } from "../portable";
 import type { Announce, Ref } from "./types";
@@ -56,7 +58,7 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   const pagePictures = async () => (labSwitchOn("labsPictures") && draft.includes("![") ? picturesForPage(draft) : undefined);
   const save = (format: ExportFormat, said?: string, pictures?: ReadonlyMap<string, string>, as?: WrittenAs) => {
     const now = Date.now();
-    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now }, format, pictures, as);
+    const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now, look: current?.look }, format, pictures, as);
     // The frame's downloads take it from here: Notes cannot see where it lands, so it says "Saving", not "Saved".
     if (saveTextFile(file)) void mini.ui.toast(said ?? `Saving as ${file.fileName}`);
     else mini.ui.toastError("Could not save a file here. Use Copy as Markdown instead.");
@@ -65,16 +67,16 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   const exportAs = async (format: ExportFormat, said?: string) => save(format, said, format === "html" ? await pagePictures() : undefined);
   const saveWord = (t?: Turned) => {
     const title = titleOf(draft);
-    void Promise.all([import("../leave/word"), import("../leave/turn")]).then(([w, { turnSources }]) => {
+    void Promise.all([import("../leave/word"), import("../leave/turn"), diagramPictures(draft)]).then(([w, { turnSources }, pictures]) => {
       const name = w.wordName(title);
-      return saveFile(name, w.wordFile(title, t ?? turnSources(draft, { as: "asIs", style: "apa" })), w.WORD_TYPE) ? name : null;
+      return saveFile(name, w.wordFile(title, t ?? turnSources(draft, { as: "asIs", style: "apa" }), pictures), w.WORD_TYPE) ? name : null;
     }).catch(() => null).then((name) => { if (name) void mini.ui.toast(`Saving as ${name}`); else mini.ui.toastError("Could not save the document here. Try again."); });
   };
   const leave = useLeave({ draft, noteKey: noteOpen ? current?.id ?? "new" : "", pictures: pagePictures, saveAs: (format, as, said) => save(format, said, undefined, as), saveWord });
   const print = usePrint({ draft, open: noteOpen, pictures: pagePictures, sources: () => leave.ask("print"), saveInstead: (said) => void exportAs("html", said) });
 
   const exportSlides = () => {
-    void import("@mini/deck/save").then((m) => m.saveSlides({ title: titleOf(draft), words: withoutPaths(draft), team: mini.team ?? null })).catch(() => null)
+    void import("@mini/deck/save").then((m) => m.saveSlides({ title: titleOf(draft), words: plainRich(withoutPaths(draft)), team: mini.team ?? null })).catch(() => null)
       .then((name) => { if (name) void mini.ui.toast(`Saving as ${name}`); else mini.ui.toastError("Could not save the slides here. Try again."); });
   };
 

@@ -138,7 +138,7 @@ export function Page({ host }: { host: PageHost }) {
     rows: (r) => {
       const out: MoreRow = { key: "take-out", label: "Take out of this collection", icon: "minus", shortcut: "Delete", onSelect: () => takeOut([r]) }, words: MoreRow = { key: "note", label: r.note ? "Change the note…" : "Add a note…", icon: "note", onSelect: () => note(r) };
       if (r.state === "gone" || r.state === "trash") return [[words, out]];
-      const n = shown.indexOf(r), rest = host.wired()?.rows(r) ?? [], theirs = rest.map((g) => g.filter((x) => ["rename", "mark", "trash", "copy-path"].includes(x.key)));
+      const n = shown.indexOf(r), rest = host.wired()?.rows(r) ?? [], theirs = rest.map((g) => g.filter((x) => ["quick-look", "rename", "mark", "trash", "copy-path"].includes(x.key)));
       return [
         [{ key: "open", label: "Open", icon: fileIcon(r), onSelect: () => host.open(r) }, { key: "show", label: "Show in its folder", icon: "folder", onSelect: () => host.show(r.path) }],
         [words, ...(byHand ? [{ key: "up", label: "Move up", icon: "up", disabled: n === 0, onSelect: () => move(r.path, -1) }, { key: "down", label: "Move down", icon: "down", disabled: n === shown.length - 1, onSelect: () => move(r.path, 1) }] : []), out],

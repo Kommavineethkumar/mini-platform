@@ -135,7 +135,8 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 :root[data-motion="reduced"] .msg-sent-icon,
 :root[data-motion-off] .msg-sent-icon { animation: none; }
 .msg-input { position: relative; flex: 1; min-width: 0; }
-.msg-input textarea { width: 100%; padding-block: var(--sp-2); resize: vertical; min-height: calc(var(--field-h) * 1.6); max-height: calc(40 * var(--dvh)); font-size: var(--field-fs); }
+/* As tall as what is written in it, up to a good part of the window; a drag of its corner still sets another height. */
+.msg-input textarea { display: block; width: 100%; height: auto; field-sizing: content; padding-block: var(--sp-2); resize: vertical; min-height: calc(var(--field-h) * 1.6); max-height: calc(40 * var(--dvh)); font-size: var(--field-fs); }
 .msg-subject-input { width: 100%; }
 .msg-people {
   position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 5; list-style: none; margin: 0; padding: calc(var(--sp-1) + 1px); min-width: 200px; max-width: 100%;
@@ -197,7 +198,8 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 }
 
 /* Message bubbles, as the vision draws them (.bub p): others on a neutral fill, your own on the accent, right-aligned. */
-.msg-body { width: fit-content; max-width: min(100%, 76ch); unicode-bidi: plaintext; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--fill2); }
+/* Words wrap as they come: a fitted bubble whose lines were evened out broke a line that had room. */
+.msg-body { text-wrap: wrap; width: fit-content; max-width: min(100%, 76ch); unicode-bidi: plaintext; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--fill2); }
 .msg-item[data-mine] .msg-meta { justify-content: flex-end; }
 .msg-item[data-mine] .msg-body { margin-left: auto; background: var(--accent-fill); color: var(--on-accent); }
 /* A name inside your own bubble: the bubble's white ink with an underline. --wash behind it was near white on light (1.10:1). */
@@ -292,3 +294,34 @@ button.msg-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .msg-item[data-mine] .msg-quote { margin-left: auto; }
 .msg-answering { display: flex; align-items: center; gap: var(--sp-15); padding-left: var(--sp-2); border-left: 2px solid var(--accent-fill); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .msg-answering > .ell { flex: 1; min-width: 0; }
+
+/* Messages in a row by one person: the name and the time stand over the first. The line of the others comes over the bubble's
+   corner under the pointer or the keyboard, and takes no room. */
+.msg-item[data-goes-on] { position: relative; padding-top: 0; }
+.msg-item[data-goes-on] > .msg-meta > .msg-who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) {
+  :root:not([data-pointer="coarse"]) .msg-item[data-goes-on] > .msg-meta {
+    position: absolute; top: calc(-1 * var(--sp-3)); inset-inline-end: var(--sp-4); padding: var(--sp-05) var(--sp-2); opacity: 0; pointer-events: none;
+    background: var(--c-pop-c, var(--pop)); border-radius: var(--r-pill); box-shadow: var(--pop-shadow); transition: opacity var(--dur-fast) var(--ease);
+  }
+  /* At the free end of the row, so it lies over no words unless the bubble is a wide one. */
+  :root:not([data-pointer="coarse"]) .msg-item[data-goes-on][data-mine] > .msg-meta { inset-inline: var(--sp-4) auto; }
+  :root:not([data-pointer="coarse"]) .msg-item[data-goes-on]:is(:hover, :focus-visible, :focus-within) > .msg-meta { opacity: 1; pointer-events: auto; }
+}
+/* Code in a message, on a ground of its own inside the bubble. It scrolls sideways, so its lines stay the lines that were pasted. */
+.msg-body[data-code] { display: flex; flex-direction: column; min-width: 0; }
+.msg-code { position: relative; min-width: 0; margin: var(--sp-1) 0; padding-inline-end: calc(var(--hit-sm) + var(--sp-1)); border-radius: var(--r-md); background: var(--ground); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
+.msg-code pre { margin: 0; width: max-content; padding: var(--sp-2) var(--sp-25); white-space: pre; font-size: var(--fs-sm); line-height: var(--lh); }
+.msg-code > section { overflow-x: auto; border-radius: inherit; }
+.msg-code > section:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.msg-code code, .msg-tick { font-family: var(--mono); }
+.msg-code > .ib { position: absolute; top: var(--sp-05); inset-inline-end: var(--sp-05); background: var(--ground); }
+.msg-tick { padding: 0 var(--sp-05); border-radius: var(--r-xs); background: color-mix(in srgb, currentColor 12%, transparent); font-size: var(--fs-sm); }
+/* All of a long message, or its start again. */
+.msg-more-words { align-self: flex-start; min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--progress-ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.msg-item[data-mine] .msg-more-words { align-self: flex-end; }
+.msg-more-words:hover { background: var(--hover); }
+.msg-more-words:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (forced-colors: active) { .msg-code { border: 1px solid CanvasText; } }
+@media (prefers-reduced-motion: reduce) { .msg-item[data-goes-on] > .msg-meta { transition: none; } }
+:root[data-motion="reduced"] .msg-item[data-goes-on] > .msg-meta, :root[data-motion-off] .msg-item[data-goes-on] > .msg-meta { transition: none; }
