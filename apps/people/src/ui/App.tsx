@@ -12,7 +12,7 @@ import { anyoneThere, readEveryone } from "../keepintouch-client";
 import { coming, passed } from "../core/days";
 import { readContactsFile } from "../core/file";
 import { readWorkbook } from "@mini/bring/sheet";
-import { findPeople } from "../core/find";
+import { findPeople, whyFound } from "../core/find";
 import { fits, type Lack, lacks, lacksOf, type Only } from "../core/lacks";
 import { byPerson, type Connection, connectionsOf } from "../core/links";
 import { companiesOf, companyKey, lastNameOf, type Order } from "../core/order";
@@ -47,7 +47,7 @@ import { SeveralPeople } from "./SeveralPeople";
 import { type ListRead, PASTED } from "../core/list";
 import { useArrivals } from "./useArrivals";
 import { usePicks } from "./usePicks";
-import { groupPeople, knownTags, peopleSaid, sameSaid, shownName, tagsInSight, tagsOf } from "./words";
+import { groupPeople, knownTags, peopleSaid, sameSaid, shownName, tagsInSight, tagsOf, whySaid } from "./words";
 
 /** Under this the list and the page take turns. */
 const NARROW = 620;
@@ -197,6 +197,7 @@ export function App() {
     const some = tagNow || onlyNow ? all.filter((c) => (!tagNow || c.tags.includes(tagNow)) && (!onlyNow || fits(c, onlyNow))) : all;
     return wanted ? findPeople(some, wanted, onlyNames) : some;
   }, [people, tagNow, onlyNow, wanted, onlyNames]);
+  const foundBy = (c: Contact) => { const why = whyFound(c, wanted, onlyNames.get(c.id)); return why ? whySaid(why) : ""; };
   const grouped = (some: Contact[]) => groupPeople(some, sorting, { today, companies });
   const groups = useMemo(() => (wanted ? (found.length ? [{ key: "found", label: "", people: found }] : []) : grouped(found)), [found, wanted, sorting, today]);
   const pairs = useMemo(() => samePairs(all, apart), [people, apart]);
@@ -483,7 +484,9 @@ export function App() {
       try { ({ parts, missed } = await fileWithPhotos(some, related)); } catch (e) { say(`The file was not saved. ${explain(e)}`, { kind: "danger" }); return; } finally { setToasts((t) => t.filter((x) => x.id !== wait)); }
     }
     if (!saveFile(name, parts, "text/vcard;charset=utf-8")) say("The file could not be saved from here.", { kind: "danger" });
-    else if (missed) say(`${missed === 1 ? "1 photo" : `${missed} photos`} could not be read and ${missed === 1 ? "is" : "are"} not in the file.`, { kind: "warn" });
+    // Nothing else says so: the file goes where this computer keeps what it saves.
+    else if (!missed) say("Saved as a file", { sub: name });
+    else say(`${missed === 1 ? "1 photo" : `${missed} photos`} could not be read and ${missed === 1 ? "is" : "are"} not in the file.`, { kind: "warn" });
   };
   const fileOf = (c: Contact) => `${shownName(c).replace(/[\\/:*?"<>|]+/g, " ").trim() || "contact"}.vcf`;
   const saveOne = (c: Contact) => saveAs([c], fileOf(c));
@@ -579,7 +582,7 @@ export function App() {
     onSaveFile={() => saveOne(contact)} onSay={say} company={atCompany > 1 ? { count: atCompany, onShow: () => showCompany(contact) } : undefined} mine={contact.id === mine?.id} onShowCode={() => setShowing(contact.id)}
     onMine={() => void (contact.id === mine?.id ? markMe(null, "No longer marked as you") : markMe({ id: contact.id }, "Marked as you. “Show my card” is under More, above the list"))}
     onYes={asking && !mine ? () => void markMe({ id: contact.id }, "Marked as you").then((ok) => { if (ok) setShowing(contact.id); }) : undefined} />;
-  else page = <ComingUp list={soon} past={past} photoOf={(id) => all.find((c) => c.id === id)?.photo} onOpen={openPerson} back={back} />;
+  else page = <ComingUp list={soon} past={past} personOf={(id) => all.find((c) => c.id === id)} onOpen={openPerson} back={back} />;
 
   const several = picks.on && <SeveralPeople picks={picks} shown={order.length} hiddenBy={hiddenBy} tags={tags.map((t) => t.tag)} bar={narrow}
     onTag={tagSeveral} onCopy={copySeveral} onRemove={removeSeveral} onClose={() => stopPicking()} onSaveFile={() => { const [one] = picks.picked; if (one) saveAs(picks.picked, picks.picked.length === 1 ? fileOf(one) : `${peopleSaid(picks.picked.length)}.vcf`); }} />;
@@ -625,7 +628,7 @@ export function App() {
           {wanted && found.length > 0 && <p class="pp-found" aria-hidden="true">{peopleSaid(found.length)}</p>}
           <span class="sr-only" role="status">{(wanted || tagNow) && found.length > 0 ? peopleSaid(found.length) : ""}</span>
           {found.length > 0
-            ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} picks={picks} narrowed={!!(wanted || tagNow || onlyNow)} view={`${wanted}|${tagNow ?? ""}|${onlyNow ? JSON.stringify(onlyNow) : ""}|${sorting}`} typedFor={sorting === "last" ? lastNameOf : undefined} onScroll={(top) => { if (wanted || tagNow || onlyNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
+            ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} picks={picks} narrowed={!!(wanted || tagNow || onlyNow)} view={`${wanted}|${tagNow ?? ""}|${onlyNow ? JSON.stringify(onlyNow) : ""}|${sorting}`} typedFor={sorting === "last" ? lastNameOf : undefined} underFor={wanted ? foundBy : undefined} onAbove={() => search.current?.querySelector("input")?.focus()} onScroll={(top) => { if (wanted || tagNow || onlyNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
             : !wanted && onlyNow
             ? <OnlyEmpty only={onlyNow} tag={onlyCount > 0 ? tagNow : null} others={lacksOf(all).length > 0} focus={narrow} onEnd={endOnly} onOthers={() => { setOnly(null); open({ at: "complete" }); }} onAllTags={() => setTag(null)} />
             : <EmptyPanel size="compact" icon="search" announce title={`No one found for “${wanted}”`} body="Search looks at names, companies, tags, numbers and addresses." action={{ label: "Clear the search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }}

@@ -29,7 +29,7 @@ const WEIGHT_STEP = { kg: 2.5, lb: 5 }, DISTANCE_STEP: Record<AnyDistance, numbe
 
 export function Editor(p: EditorProps) {
   const { desk, items, change, exercises } = p;
-  const [picking, setPicking] = useState(false), box = useRef<HTMLDivElement>(null), added = useRef<string | null>(null);
+  const [picking, setPicking] = useState(false), [swapping, setSwapping] = useState<OpenItem | null>(null), box = useRef<HTMLDivElement>(null), added = useRef<string | null>(null);
   useKeepFocus(box);
   useListMotion(box, items.map((i) => i.key));
 
@@ -51,6 +51,23 @@ export function Editor(p: EditorProps) {
     });
     desk.say(`${name}, now ${items.findIndex((x) => x.key === key) + by + 1} of ${items.length}.`);
   };
+  /** What was going to come next comes last: the machine is taken. */
+  const later = (item: OpenItem, name: string): void => {
+    const at = items.indexOf(item);
+    change((list) => [...list.filter((i) => i.key !== item.key), ...list.filter((i) => i.key === item.key)]);
+    desk.tell(`${name} is last now.`, () => change((list) => { const now = list.find((i) => i.key === item.key), rest = list.filter((i) => i.key !== item.key); return now ? [...rest.slice(0, at), now, ...rest.slice(at)] : list; }));
+  };
+  /** Another exercise in the same place, with as many sets. What was written down of the first one stays, above it. */
+  async function swap(item: OpenItem, e: Exercise): Promise<void> {
+    setSwapping(null);
+    const old = exercises.get(item.ex);
+    if (!old || e.id === item.ex) return;
+    const last = await p.onKnow(e), done = item.sets.filter((s) => isWhole(old.kind, s.v)), left = Math.max(1, item.sets.length - done.length), key = `i${Date.now().toString(36)}`;
+    const fresh: OpenItem = { key, ex: e.id, sets: Array.from({ length: left }, () => ({ v: {} })) };
+    change((list) => list.flatMap((x) => (x.key !== item.key ? [x] : done.length ? [{ ...x, sets: done }, fresh] : [fresh])));
+    desk.tell(`${e.name} in place of ${old.name}.`, () => change((list) => { const at = list.findIndex((x) => x.key === key), rest = list.filter((x) => x.key !== key); return at < 0 ? list : done.length ? rest.map((x) => (x.key === item.key ? item : x)) : [...rest.slice(0, at), item, ...rest.slice(at)]; }));
+    setTimeout(() => { const card = box.current?.querySelector<HTMLElement>(`[data-key="${key}"]`); card?.scrollIntoView?.({ block: "nearest" }); card?.querySelector<HTMLElement>("input")?.focus(); }, 60);
+  }
   const remove = (item: OpenItem, name: string): void => {
     const at = items.indexOf(item);
     change((list) => list.filter((i) => i.key !== item.key));
@@ -71,7 +88,7 @@ export function Editor(p: EditorProps) {
         return e && (
           <ExerciseCard key={item.key} desk={desk} item={item} exercise={e} last={p.last.get(item.ex)} onSet={p.onSet}
             change={(sets) => change((list) => list.map((x) => (x.key === item.key ? { ...x, sets: sets(x.sets) } : x)))}
-            onUp={i > 0 ? () => move(item.key, -1, e.name) : undefined} onDown={i < items.length - 1 ? () => move(item.key, 1, e.name) : undefined} onRemove={() => remove(item, e.name)} />
+            onUp={i > 0 ? () => move(item.key, -1, e.name) : undefined} onDown={i < items.length - 1 ? () => move(item.key, 1, e.name) : undefined} onLater={i < items.length - 2 ? () => later(item, e.name) : undefined} onSwap={() => setSwapping(item)} onRemove={() => remove(item, e.name)} />
         );
       })}
       {items.length > 0 && <div class="editor-add"><Button icon="plus" haspopup="dialog" onClick={() => setPicking(true)}>Add exercise</Button></div>}
@@ -84,13 +101,14 @@ export function Editor(p: EditorProps) {
           <TextArea label="Note" value={note} rows={2} maxLength={NOTE_MAX} onInput={(v) => p.onAbout({ note: v })} />
         </div>
       </Disclosure>}
+      {swapping && <PickExercise desk={desk} title={`In place of ${exercises.get(swapping.ex)?.name ?? "it"}`} onPick={(e) => void swap(swapping, e)} onClose={() => setSwapping(null)} />}
       {picking && <PickExercise desk={desk} onPick={(e) => void add(e)} onClose={() => setPicking(false)} />}
     </div>
   );
 }
 
-function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDown, onRemove }: {
-  desk: Desk; item: OpenItem; exercise: Exercise; last?: Last; change: (to: (sets: OpenSet[]) => OpenSet[]) => void; onSet?: () => void; onUp?: () => void; onDown?: () => void; onRemove: () => void;
+function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDown, onLater, onSwap, onRemove }: {
+  desk: Desk; item: OpenItem; exercise: Exercise; last?: Last; change: (to: (sets: OpenSet[]) => OpenSet[]) => void; onSet?: () => void; onUp?: () => void; onDown?: () => void; onLater?: () => void; onSwap: () => void; onRemove: () => void;
 }) {
   const { kind } = e, { units } = desk, box = useRef<HTMLElement>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -126,6 +144,8 @@ function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDo
           { label: "See every time", icon: "history", onSelect: () => desk.openExercise(e.id) },
           ...(onUp ? [{ label: "Move up", icon: "up" as const, onSelect: onUp }] : []),
           ...(onDown ? [{ label: "Move down", icon: "down" as const, onSelect: onDown }] : []),
+          ...(onLater ? [{ label: "Do it last", icon: "down" as const, onSelect: onLater }] : []),
+          { label: "Swap for another…", icon: "refresh", onSelect: onSwap },
           ...(item.sets.length > 1 ? [{ label: "Take out the last set", icon: "minus" as const, onSelect: takeLast }] : []),
           { label: "Take out exercise", icon: "trash", danger: true, onSelect: onRemove },
         ]} />

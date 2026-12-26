@@ -90,6 +90,7 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
         <Segmented<ConfigLevel> kind="choice" label="Level to edit" value={level} onChange={v => { if (v !== level) selectScope(() => setLevel(v)); }}
           items={(["org", "workspace", "project"] as const).map((l) => ({ value: l, label: LEVEL_LABEL[l] }))} />
       </div>
+      {app.appId === "dev.mini.builder" && <Note icon="sliders">These are easier to set in Builder: open it in the workspace or project they are for, press the style under the box, then Styles and checks.</Note>}
       {level !== "org" && (
         <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
           <Select<string> label="Workspace" value={ws ? wsId : ""} onChange={v => { if (v !== wsId) selectScope(() => { setWsId(v); setProjectId(""); }); }} width={240}
