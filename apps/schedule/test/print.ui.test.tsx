@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ScheduleEvent, Stored } from "../src/model";
+import { NO_LABELS } from "../src/labels";
 import { PrintDialog } from "../src/PrintDialog";
 
 const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime();
@@ -14,7 +15,7 @@ let root: HTMLDivElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); });
 const show = (more: Partial<Parameters<typeof PrintDialog>[0]> = {}) => act(() => render(
-  <PrintDialog view="week" at={at(23, 9)} stored={stored} shared away={[]} place="Acme" now={at(23, 9)} hour12 weekStart={1} onClose={() => {}} {...more} />, root));
+  <PrintDialog labels={NO_LABELS} view="week" at={at(23, 9)} stored={stored} shared away={[]} place="Acme" now={at(23, 9)} hour12 weekStart={1} onClose={() => {}} {...more} />, root));
 const page = () => decodeURIComponent(root.querySelector<HTMLImageElement>(".print-stage img")?.getAttribute("src") ?? "");
 const button = (name: string | RegExp) => { const b = [...root.querySelectorAll<HTMLElement>("button, [role=radio]")].find((x) => { const t = x.getAttribute("aria-label") ?? x.textContent ?? ""; return typeof name === "string" ? t === name : name.test(t); }); if (!b) throw new Error(`no ${String(name)}`); return b; };
 const press = async (name: string | RegExp) => { await act(async () => { button(name).click(); await Promise.resolve(); }); };
@@ -75,4 +76,21 @@ it("says so when this window has no way to print, and offers the picture", async
   expect(root.textContent).toContain("This window cannot print. Save a picture, then print that.");
   expect(document.querySelector(".schedule-print")).toBeNull();
   vi.useRealTimers();
+});
+
+it("shows the person's labels in colour with a key, and on a shared schedule only once they are ticked", async () => {
+  const labels = { labels: [{ id: "l", name: "Deep work", color: "teal" as const }], on: new Map([["a", "l"]]) };
+  const tick = () => [...root.querySelectorAll("label")].find((l) => l.textContent?.includes("Show my labels"))?.querySelector("input");
+  show({ labels });
+  expect(page()).not.toContain("Deep work");
+  await act(async () => { tick()?.click(); });
+  expect(page()).toContain("Deep work");
+  expect(page()).toContain("#16888a");
+  await press("Black and white");
+  expect(page()).not.toContain("#16888a");
+  await press("List");
+  expect(page()).toContain("Deep work");
+  // Nothing in it has a label: nothing to tick.
+  show({ labels: { ...labels, on: new Map() } });
+  expect(tick()).toBeUndefined();
 });
