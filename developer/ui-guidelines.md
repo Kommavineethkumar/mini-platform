@@ -25,7 +25,7 @@ Wrap your root in `class="mini-root"` (or rely on `body`) so text gets Mini's fo
 
 What the text parts do by themselves, so an app adds nothing for it: a `TextArea` grows with what is typed and, with a `maxLength`, says
 near the end how much room is left; a `Field` with `icon="search"` has the cross that empties it, and Escape empties it before it closes
-the dialog around it; Ctrl+Enter (Command+Return on a Mac) in a text area presses the main button of its `Dialog` or `Sheet`; the + and - of
+the dialog around it (on a page an app may answer Escape itself); Ctrl+Enter (Command+Return on a Mac) in a text area presses the main button of its `Dialog` or `Sheet`; the + and - of
 a `NumberField` go on while they are held; a `FilePicker` takes a file dropped on it. A place that takes drops itself around a `FilePicker`
 is marked `data-own-drop`.
 

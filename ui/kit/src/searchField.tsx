@@ -34,6 +34,6 @@ export function SearchField({ label, placeholder = label, value, onInput, onEnte
     document.addEventListener("keydown", slash);
     return () => document.removeEventListener("keydown", slash);
   }, []);
-  return <div ref={box} class="mini-search" style={{ width, maxWidth: "100%" }}><Field type="search" icon="search" ariaLabel={label} placeholder={placeholder} value={value} onInput={onInput} onEnter={onEnter}
+  return <div ref={box} class="mini-search" style={{ width, maxWidth: "100%" }}><Field type="search" emptiesFirst icon="search" ariaLabel={label} placeholder={placeholder} value={value} onInput={onInput} onEnter={onEnter}
     trailing={value ? undefined : <kbd class="kbd" aria-hidden="true" title="Press / to search">/</kbd>} /></div>;
 }

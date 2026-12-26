@@ -108,6 +108,20 @@ describe("a search box", () => {
     key(box, "Escape");
     expect(close).toHaveBeenCalledOnce();
   });
+  it("on a page the app is asked first, and a box nobody answered for is emptied", () => {
+    const heard = vi.fn((e: KeyboardEvent) => { if (e.key === "Escape") e.preventDefault(); });
+    function Page({ own }: { own: boolean }) {
+      const [v, setV] = useState("oma");
+      return <div role="presentation" onKeyDown={own ? heard : undefined}><Field ariaLabel="Find" icon="search" value={v} onInput={setV} /></div>;
+    }
+    mount(<Page own />);
+    key(q("input"), "Escape");
+    expect(heard).toHaveBeenCalledOnce();
+    expect(q<HTMLInputElement>("input").value).toBe("oma");
+    mount(<Page own={false} />);
+    key(q("input"), "Escape");
+    expect(q<HTMLInputElement>("input").value).toBe("");
+  });
   it("has one cross: its own, when the app draws one", () => {
     mount(<><Field ariaLabel="A" icon="search" value="x" trailing={<button type="button">Clear</button>} /><Field ariaLabel="B" icon="search" value="x" /><Field ariaLabel="C" icon="user" value="x" /></>);
     expect([...document.querySelectorAll("input")].map((i) => [i.type, i.hasAttribute("data-own-end")])).toEqual([["search", true], ["search", false], ["text", false]]);

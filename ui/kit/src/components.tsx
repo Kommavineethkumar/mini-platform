@@ -400,7 +400,7 @@ function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
 const FIT_WIDTH: Record<string, string> = Object.fromEntries(([["date", 10], ["month", 10], ["week", 10], ["time", 9], ["datetime-local", 18]] as const)
   .map(([type, ch]) => [type, `calc(var(--picker-room) + var(--sp-25) + ${ch}ch)`]));
 
-export function Field<N extends string>(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconOf<N>; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean }) {
+export function Field<N extends string>(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconOf<N>; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean; /** A search box whose Escape empties it before the page hears the key; in a dialog, a sheet or a menu every one does. */ emptiesFirst?: boolean }) {
   const id = useFieldId();
   const end = useRef<HTMLSpanElement>(null);
   useTrailingRoom(end, !!props.trailing);
@@ -413,7 +413,7 @@ export function Field<N extends string>(props: { label?: string; ariaLabel?: str
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
         {props.icon && <span style={{ position: "absolute", insetInlineStart: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
-        <input id={id} name={props.name} class="inp" type={type} data-empties={search ? "" : undefined} data-own-end={search && props.trailing ? "" : undefined} spellcheck={fieldSpellcheck(type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
+        <input id={id} name={props.name} class="inp" type={type} data-empties={search ? props.emptiesFirst ? "first" : "" : undefined} data-own-end={search && props.trailing ? "" : undefined} spellcheck={fieldSpellcheck(type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
           aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-required={props.required || undefined} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onCompositionStart={props.onCompositionStart} onCompositionEnd={(e) => props.onCompositionEnd?.(e.currentTarget.value)}
