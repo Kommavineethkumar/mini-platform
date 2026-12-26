@@ -7,7 +7,7 @@ import { dayWords } from "./days";
 import { heart, star } from "./highlightGlyphs";
 import { asText, fits, groupsOf, headline, markedBy, peopleIn, readSpan, thanksWords, type Moment, type Span } from "./highlights";
 import { key, type Client } from "./service";
-import { ShownCards } from "./ShownWork";
+import { ShownCards } from "./ShownWorkParts";
 import type { ShownWork } from "./useShownWork";
 import type { Highlights, TakenBack } from "./useHighlights";
 import "./highlights.css";
