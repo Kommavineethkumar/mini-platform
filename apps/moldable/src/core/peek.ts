@@ -27,6 +27,6 @@ const sizeOfSpec = (s: PeekSpec): number => (s.kind === "graph" ? s.nodes.length
 /** "First 5 of 60 rows", or nothing when all of it shows. */
 export function peekNote(s: PeekSpec): string {
   const n = sizeOfSpec(s);
-  if (s.kind === "table" || s.kind === "list") return n > PEEK_ROWS ? `First ${PEEK_ROWS} of ${n} rows` : "";
-  return s.kind === "bars" && n > PEEK_BARS ? `First ${PEEK_BARS} of ${n}` : "";
+  if (s.kind === "table" || s.kind === "list") return n > PEEK_ROWS ? `First ${PEEK_ROWS} of ${n.toLocaleString("en-US")} rows` : "";
+  return s.kind === "bars" && n > PEEK_BARS ? `First ${PEEK_BARS} of ${n.toLocaleString("en-US")}` : "";
 }

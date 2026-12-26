@@ -1,9 +1,10 @@
-// The Agent's side list: how to start a chat, the places beside the chats (Tasks, Bots, Shared chats), and the chats themselves,
-// those that wait on the person first. What a row says of itself is one mark at its end and, while there is something to follow,
+// The Agent's side list, set like a page: its name, how to start a chat, the places beside the chats (Tasks, Bots, Shared chats) as
+// words, and the chats themselves, those that wait on the person first. What a row says of itself is one mark at its end and, while there is something to follow,
 // a line under its name. Notes on the look: docs/design/agent-side-list.md.
-import { ago, Button, EmptyPanel, HoverCard, Icon, IconButton, ListRow, MenuItem, Popover, SideHead, Skeleton, Spinner, useAutoChunk, useFocusScope, useHoverCard, useListMotion, useMakesRoom, useScrollEdges } from "@mini/kit";
+import { ago, Button, EmptyPanel, HoverCard, Icon, IconButton, MenuItem, Popover, SideHead, Skeleton, Spinner, useAutoChunk, useFocusScope, useHoverCard, useListMotion, useMakesRoom, useScrollEdges } from "@mini/kit";
 import { SEND_TO } from "@mini/sdk/sendTo";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
+import { type ComponentChildren, Fragment } from "preact";
 import { createPortal, memo } from "preact/compat";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayKey, dayLabel, daysBetween } from "../core/stream/days";
@@ -11,14 +12,14 @@ import { kindRefusal } from "../core/team/shared";
 import type { ConversationSummary } from "../core/types";
 import { botActivity, type BotStanding, botStanding, botStateLine } from "./bot";
 import { BotFace } from "./BotFace";
-import { chatDays, DAY_TITLES, TODAY, YESTERDAY } from "./chatDays";
+import { chatDays, EARLIER, TODAY, YESTERDAY } from "./chatDays";
 import "./chatList.css";
 import { pinChat } from "./chatPlace";
 import { shownRunStatus } from "./childRequests";
 import { keyLabel } from "./CommandPalette";
 import type { ChatFilter, Controller, UiState } from "./controller";
 import { DeleteConfirm } from "./DeleteConfirm";
-import { copyChatLink, exportChatFromList } from "./export";
+import { copyChatLink } from "./export";
 import { foundWords } from "./foundWords";
 import { KeptAnswers } from "./KeptAnswers";
 import { BY_KEY, useRovingRows } from "./keyFocus";
@@ -84,7 +85,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
             {mayGoOnTask(cv, s.runs) && <button type="button" role="menuitem" class="mrow" onClick={done(() => chatOnTask(c, cv))}><span class="l"><Icon name={TASK_LINK_ICON} size={14} />{TASK_LINK_LABEL}</span></button>}
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={14} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
             {rest ? <>
-              <button type="button" role="menuitem" class="mrow" ref={firstOfRest} onClick={done(() => exportChatFromList(c, cv))}><span class="l"><Icon name="download" size={14} />Export as Markdown</span></button>
+              <button type="button" role="menuitem" class="mrow" ref={firstOfRest} aria-haspopup="dialog" onClick={done(() => c.set({ exportChat: { id: cv.id } }))}><span class="l"><Icon name="download" size={14} />Export…</span></button>
               <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name={cv.memoryOff ? "eye" : "eyeoff"} size={14} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
             </> : <button type="button" role="menuitem" class="mrow" aria-expanded={false} onClick={() => { unfolded.current = true; setRest(true); }}><span class="l"><Icon name="more" size={14} />More…</span></button>}
             <button type="button" role="menuitem" class="mrow" onClick={done(archive)}><span class="l"><Icon name="box" size={14} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
@@ -220,13 +221,13 @@ function RowCard({ cv, line, state, branches }: { cv: ConversationSummary; line:
   </>;
 }
 
-/** Whether a row's words are cut, so that its card has something to add. */
-const isCut = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>(".t, .conv-line")].some((el) => el.scrollWidth > el.clientWidth + 1);
+/** Whether a row's words are cut (a name after its second line), so that its card has something to add. */
+const isCut = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>(".t, .conv-line")].some((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
 
 /** What the heading over a row already says of it: only a screen reader hears it again, and the title gets the room. */
-type Under = "status" | "day" | undefined;
+type Under = "status" | "day" | "dated" | undefined;
 
-const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPicked, onArchived }: { c: Controller; s: UiState; cv: ConversationSummary; under?: Under; /** It hangs on its project's line. */ inProject?: boolean; /** The last one there: the line ends at it. */ last?: boolean; onPicked?: () => void; onArchived?: (cv: ConversationSummary) => void }) {
+const ConvRow = memo(function ConvRow({ c, s, cv, under, away, onPicked, onArchived }: { c: Controller; s: UiState; cv: ConversationSummary; under?: Under; /** A page beside the list is open, not a chat. */ away?: boolean; onPicked?: () => void; onArchived?: (cv: ConversationSummary) => void }) {
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
   const archive = () => { void c.archive(cv.id, true).then(() => onArchived?.(cv)).catch((e: unknown) => c.set({ error: e instanceof Error ? e.message : String(e) })); };
@@ -246,13 +247,15 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPick
   // The line under the name says that it works or waits, and only today's chats show when: the rest have a day over them, or are
   // pinned, a bot's or a project's, where the name matters more than the date. The words stay for a screen reader.
   const said = under === "status" || (under === "day" && !cls) || (!cls && !under && !cv.bot && !cv.archived && daysBetween(cv.updatedAt, Date.now()) > 0) || (!!follow && cls !== "failed" && live !== "waiting-slot");
+  /** The project a chat belongs to is a word of its row, so one list by day holds them all. */
+  const project = cv.bot ? undefined : cv.project || cv.projectId;
   const card = useHoverCard({ id: `chat-${cv.id}`, disabled: !!menu || renaming });
   /** A short name with nothing behind it needs no card. */
-  const worth = (row: HTMLElement) => !!(cv.bot || cv.forkOf || cv.worktree || branchCount > 1 || (cv.project && !inProject)) || isCut(row);
+  const worth = (row: HTMLElement) => !!(cv.bot || cv.forkOf || cv.worktree || branchCount > 1) || isCut(row);
   // A bot's trouble is on its face and in the line under its name: its row's end keeps the time.
   const told = !!cv.bot && !!follow && cls === "failed";
   return (
-    <div ref={row} data-flip-key={cv.id} class={["row", unread && "unread", cv.bot && "is-bot", under === "status" && "wants", told && "trouble", inProject && "in-project", inProject && last && "last"].filter(Boolean).join(" ")} aria-current={current ? "page" : undefined} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
+    <div ref={row} data-flip-key={cv.id} class={["row", unread && "unread", cv.bot && "is-bot", under === "status" && "wants", told && "trouble"].filter(Boolean).join(" ")} aria-current={current ? (away ? "true" : "page") : undefined} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
       {renaming ? (
         <ChatNameEditor c={c} cv={cv} />
       ) : (
@@ -265,8 +268,9 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPick
           {cv.bot && <BotFace s={s} bot={cv} size="md" />}
           <span class="conv-body">
             <span class="t">{cv.title}</span>
-            {line && <span class="conv-line">{line}</span>}
+            {(line || project) && <span class="conv-line">{[project, line].filter(Boolean).join(" · ")}</span>}
           </span>
+          {cv.pinned && !cv.archived && <span class="ag-fork-badge" role="img" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} ><Icon name="copy" size={12} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`}><Icon name="branch" size={12} />{branchCount}</span>}
           {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`}><Icon name="branch" size={12} /></span>}
@@ -285,7 +289,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPick
     </div>
   );
 }, (prev, next) => {
-  if (prev.c !== next.c || prev.cv !== next.cv || prev.under !== next.under || prev.inProject !== next.inProject || prev.last !== next.last || prev.onPicked !== next.onPicked || prev.onArchived !== next.onArchived) return false;
+  if (prev.c !== next.c || prev.cv !== next.cv || prev.under !== next.under || prev.away !== next.away || prev.onPicked !== next.onPicked || prev.onArchived !== next.onArchived) return false;
   const id = next.cv.id;
   const prevCur = prev.s.conv?.id === id;
   const nextCur = next.s.conv?.id === id;
@@ -396,24 +400,6 @@ function HitWhen({ cv }: { cv: ConversationSummary | undefined }) {
   return cv ? <span class="status">{cv.archived && "Archived · "}<ShortAgo at={cv.updatedAt} /></span> : null;
 }
 
-/** A heading of the list and the chats under it: a day in words, or a project (`project` is its key). */
-interface ListGroup { title: string; list: ConversationSummary[]; project?: string }
-
-/**
- * The chats that are neither waiting, pinned nor bots: those of no project under the days they were last used, and each project
- * after the day of its newest chat. A project used today stands near the top however old the rest of the list is, and one left
- * alone sinks with its day.
- */
-export function listGroups(loose: readonly ConversationSummary[], projects: ReadonlyMap<string, ConversationSummary[]>, now = Date.now()): ListGroup[] {
-  const newest = (list: readonly ConversationSummary[]) => Math.max(...list.map((x) => x.updatedAt));
-  const days = chatDays(loose, now);
-  const byDay = chatDays([...projects.entries()].map(([project, list]) => ({ project, list, updatedAt: newest(list) })).sort((a, b) => b.updatedAt - a.updatedAt), now);
-  return DAY_TITLES.flatMap((title): ListGroup[] => [
-    ...days.filter((d) => d.title === title),
-    ...(byDay.find((d) => d.title === title)?.list ?? []).map(({ project, list }) => ({ title: list[0]?.project || list[0]?.projectId || "", list, project })),
-  ]);
-}
-
 /** The shape of the list while it is read, so nothing jumps when it comes. */
 function ListWaiting() {
   return <div class="ag-list-waiting" aria-hidden="true">{[72, 54, 84, 63, 48].map((w) => <Skeleton key={w} width={`${w}%`} />)}</div>;
@@ -428,8 +414,11 @@ const FOLDS_KEY = "ui:list-folds";
 const foldKey = (title: string) => `#${title}`;
 /** Most folded groups remembered. */
 const MAX_FOLDS = 100;
+/** So many bots stand in the list; the rest wait behind one row, but for a new one or one at work. */
+const BOTS_SHOWN = 5;
+const ALL_BOTS = "all-bots";
 
-/** The groups whose chats are folded away: a project by its key, any other group by `foldKey`. Kept in the app's own storage; without it, for as long as the list is open. */
+/** The groups whose chats are folded away, by `foldKey` (`ALL_BOTS` the other way round: there while every bot is shown). Kept in the app's own storage; without it, for as long as the list is open. */
 function useFolds(c: Controller): [ReadonlySet<string>, (key: string, open: boolean) => void] {
   const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
   const kv = c.mini.kv;
@@ -449,8 +438,8 @@ function useFolds(c: Controller): [ReadonlySet<string>, (key: string, open: bool
 /** The page beside the list, when it is not a chat. */
 export type ListPlace = "tasks" | "bots" | "shared";
 
-/** New chat, and beside it the other ways to start one. */
-function StartRow({ c, onPicked, onNewWorktree }: { c: Controller; onPicked?: () => void; onNewWorktree?: () => void }) {
+/** New chat, and in the same button the rarer things that are made from here. */
+function StartRow({ c, onPicked, onNewWorktree, onNewBot }: { c: Controller; onPicked?: () => void; onNewWorktree?: () => void; onNewBot?: () => void }) {
   const [at, setAt] = useState<{ x: number; y: number }>();
   const more = useRef<HTMLSpanElement>(null);
   const close = () => setAt(undefined);
@@ -458,11 +447,12 @@ function StartRow({ c, onPicked, onNewWorktree }: { c: Controller; onPicked?: ()
   return (
     <div class="ag-start">
       <button type="button" class="ag-new" aria-label="New chat" title={`New chat (${keyLabel("mod+shift+o")})`} onClick={() => { c.newChat(); onPicked?.(); }}>
-        <span class="ag-new-plus" aria-hidden="true"><Icon name="plus" size={12} /></span>New chat
+        <span class="ag-new-plus" aria-hidden="true"><Icon name="plus" size={12} /></span>New
       </button>
-      {onNewWorktree && c.mini.git && <span ref={more} class="ag-start-more"><IconButton icon="down" size={14} label="More ways to start" haspopup="menu" expanded={!!at} onClick={() => (at ? close() : open())} /></span>}
+      {((onNewWorktree && c.mini.git) || onNewBot) && <span ref={more} class="ag-start-more"><IconButton icon="down" size={14} label="More ways to start" haspopup="menu" expanded={!!at} onClick={() => (at ? close() : open())} /></span>}
       {at && <Popover x={at.x} y={at.y} width={240} label="More ways to start" onClose={close}>
-        <MenuItem icon="branch" onClick={() => { close(); onNewWorktree?.(); }}>New chat with its own branch and folder</MenuItem>
+        {onNewBot && <MenuItem icon="agent" onClick={() => { close(); onNewBot(); }}>New bot</MenuItem>}
+        {onNewWorktree && c.mini.git && <MenuItem icon="branch" onClick={() => { close(); onNewWorktree(); }}>New chat with its own branch and folder</MenuItem>}
         <MenuItem icon="download" onClick={() => { close(); c.set({ importChats: true }); }}>Import chats</MenuItem>
       </Popover>}
     </div>
@@ -475,7 +465,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const [composing, setComposing] = useState(false);
   const composingNow = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
-  const chatRows = useRovingRows(".row, .hit, .list-head.toggle");
+  const chatRows = useRovingRows(".row, .hit, .list-head.toggle, .ag-more-bots");
   const panel = useRef<HTMLElement>(null);
   useArrive(panel);
   // The chat just archived here, as its row was: said at the foot of the list, with Undo.
@@ -506,7 +496,6 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     const projects = new Map<string, string>();
     const active: ConversationSummary[] = [], waiting: ConversationSummary[] = [], bots: ConversationSummary[] = [], pinned: ConversationSummary[] = [], archived: ConversationSummary[] = [];
     const eligible: string[] = [];
-    const projectChats = new Map<string, ConversationSummary[]>();
     const loose: ConversationSummary[] = [];
     const byId = new Map<string, ConversationSummary>();
     const scope = { sessions: s.sessions, runs: s.runs, conv: openId === undefined ? undefined : { id: openId } } as Pick<UiState, "sessions" | "conv" | "runs">;
@@ -523,19 +512,16 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       if (needsYou(scope, x)) waiting.push(x);
       else if (x.bot) bots.push(x);
       else if (x.pinned) pinned.push(x);
-      else {
-        const g = key ? projectChats.get(key) : loose;
-        if (g) g.push(x); else projectChats.set(key, [x]);
-      }
+      else loose.push(x);
     }
     // Sorted, so a chat moving up the list while it runs does not search again (and flicker the results).
     const eligibleKey = [...eligible].sort().join("\n");
     return {
       projects: [...projects.entries()], active, waiting, bots, pinned, archived, eligible, eligibleKey, byId,
-      groups: listGroups(loose, projectChats),
+      days: chatDays(loose),
     };
   }, [s.convs, s.sessions, openId, project, filter, needing, today, s.showArchived]);
-  const { projects, active, waiting, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
+  const { projects, active, waiting, bots, pinned, archived, eligible, eligibleKey, days, byId } = list;
   // Kept answers whose chat is still here, and in the project picked above. Archived chats count: the mark was the person's.
   const chatOf = new Map(s.convs.map((x) => [x.id, x]));
   const kept = (s.keptAnswers ?? []).filter((k) => { const x = chatOf.get(k.chat); return x && (!project || projectKey(x) === project); });
@@ -603,13 +589,14 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     void c.runSearch(query, eligible);
   };
   // A chat pinned, archived or deleted: its row travels or goes, and the rest close up. Another filter is another list.
-  // A long list draws its first rows, and more as it is scrolled or walked to. A folded project's rows are not among them.
+  // A long list draws its first rows, and more as it is scrolled or walked to. A folded group's rows are not among them.
   // Folding a group puts away what is at rest: the open chat, a new one and one at work stay in sight under its name.
   const inSight = (x: ConversationSummary) => x.id === openId || !!x.unread || !!s.sessions[x.id]?.running || x.lastStatus === "running";
   const shownOf = (key: string, all: ConversationSummary[]) => (folds.has(key) ? all.filter(inSight) : all);
-  const groupKey = (g: ListGroup) => g.project ?? foldKey(g.title);
+  const allBots = filter === "bots" || bots.length <= BOTS_SHOWN || folds.has(ALL_BOTS);
+  const botsShown = allBots ? bots : bots.filter((x, i) => i < BOTS_SHOWN || inSight(x));
   const listed = query || composing || listRead || missingProject ? []
-    : [...waiting, ...shownOf(foldKey("Pinned"), pinned), ...shownOf(foldKey("Bots"), bots), ...groups.flatMap((g) => shownOf(groupKey(g), g.list)), ...(s.showArchived ? archived : [])];
+    : [...waiting, ...pinned, ...botsShown, ...days.flatMap((d) => shownOf(foldKey(d.title), d.list)), ...(s.showArchived ? archived : [])];
   useListMotion(chatRows, listed.map((x) => x.id), { view: `${filter}|${project}|${query}` });
   useScrollEdges(chatRows, `${listed.length}|${query}`);
   const [listBox, setListBox] = useState<HTMLElement | null>(null);
@@ -623,36 +610,46 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     if (id && (order.get(id) ?? -1) >= chunk.shown - LIST_AHEAD) chunk.loadMore();
   };
   const more = chunk.shown < listed.length && <div key={`more-${chunk.shown}`} ref={chunk.sentinelRef} aria-hidden="true" style={{ flex: "none", height: 1 }} />;
-  const rowOf = (cv: ConversationSummary, under?: Under, inProject?: boolean, last?: boolean) => <ConvRow key={cv.id} c={c} s={s} cv={cv} under={under} inProject={inProject} last={last} onPicked={onPicked} onArchived={setArchivedNow} />;
+  const rowOf = (cv: ConversationSummary, under?: Under) => <ConvRow key={cv.id} c={c} s={s} cv={cv} under={under} away={!!place || tasksOpen} onPicked={onPicked} onArchived={setArchivedNow} />;
   const headKey = (title: string) => ({ "data-flip-key": `head:${title}` });
   /** The chats that wait on the person: always all of them, so this group does not fold. */
   const waits = drawn(waiting);
-  /** A group under its name, which folds it. A project's chats hang on a line from the folder. */
-  const section = (title: string, all: ConversationSummary[], o: { under?: Under; project?: string } = {}) => {
-    const key = o.project ?? foldKey(title), open = !folds.has(key), list = drawn(shownOf(key, all));
+  /** Rows that say themselves what they are, with a pin or a face: they need no heading, only air before them. */
+  const block = (all: ConversationSummary[], more?: ComponentChildren) => {
+    const rows = drawn(all);
+    return rows.length > 0 && <Fragment key={rows[0]?.bot ? "bots" : "pinned"}><div class="ag-list-gap" />{rows.map((cv) => rowOf(cv))}{more}</Fragment>;
+  };
+  /** The chats of a day under its name, which folds them. */
+  const section = (title: string, all: ConversationSummary[], under?: Under) => {
+    const key = foldKey(title), open = !folds.has(key), list = drawn(shownOf(key, all));
     if (!all.length || (open && !list.length)) return null;
     return (
-      <>
-        <SideHead class="list-head" icon={o.project ? "folder" : undefined} title={title} count={all.length} open={open} onToggle={(to) => setFold(key, to)} attrs={headKey(o.project ?? title)} />
-        {list.map((cv, i) => rowOf(cv, o.under, !!o.project, !!o.project && i === list.length - 1))}
-      </>
+      <Fragment key={title}>
+        <SideHead class="list-head" title={title} count={all.length} open={open} onToggle={(to) => setFold(key, to)} attrs={headKey(title)} />
+        {list.map((cv) => rowOf(cv, under))}
+      </Fragment>
     );
   };
+  const placeOf = (name: string, on: boolean, go: () => void, n = 0) => (
+    <button type="button" class="ag-place" aria-current={on ? "page" : undefined} aria-label={n > 1 ? `${name} (${n} running)` : name} title={n > 1 ? `${n} running` : undefined} onClick={go}>
+      <span class="ag-place-word">{name}</span>{n > 1 && <span class="ag-place-n">{n}</span>}
+    </button>
+  );
   const narrowed = filter !== "all" || !!project;
   const filtersShown = filtering || narrowed;
   const clearFilters = () => { if (filter !== "all") c.setChatFilter("all"); setProject(""); setFiltering(false); };
   const chips = CHAT_FILTERS.filter(([f]) => f === "all" || f === "bots" || f === filter || filled.has(f));
-  const places = onTasks || onBots || onShared || onNewBot;
+  const places = onTasks || onBots || onShared;
   return (
     <nav ref={panel} class="ag-list" aria-label="Chats" data-mini-region="chat-list" data-mini-region-label="Chat list">
       <div class="ag-list-top">
-        <StartRow c={c} onPicked={onPicked} onNewWorktree={onNewWorktree} />
+        <h2 class="ag-list-name">Chats</h2>
+        <StartRow c={c} onPicked={onPicked} onNewWorktree={onNewWorktree} onNewBot={onNewBot} />
         {places && (
           <div class="ag-places">
-            {onTasks && <ListRow icon="list" title="Tasks" selected={tasksOpen ?? place === "tasks"} current="page" onClick={onTasks} aria-label={running > 1 ? `Tasks (${running} running)` : "Tasks"} meta={running > 1 ? `${running} running` : undefined} />}
-            {(onBots || onNewBot) && <ListRow icon="agent" title="Bots" selected={place === "bots"} current="page" {...(onBots ? { onClick: onBots } : {})}
-              actions={onNewBot && <Button size="sm" kind="ghost" icon="plus" label="New bot" title="New bot" haspopup="dialog" onClick={onNewBot}><span class="visually-hidden">New bot</span></Button>} />}
-            {onShared && <ListRow icon="users" title="Shared chats" selected={place === "shared"} current="page" onClick={onShared} />}
+            {onTasks && placeOf("Tasks", tasksOpen ?? place === "tasks", onTasks, running)}
+            {onBots && placeOf("Bots", place === "bots", onBots)}
+            {onShared && placeOf("Shared chats", place === "shared", onShared)}
           </div>
         )}
         <div class="ag-seek">
@@ -732,9 +729,11 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             )}
             {waits.length > 0 && <SideHead class="list-head" title="Needs you" tone="attention" count={waiting.length} attrs={headKey("Needs you")} />}
             {waits.map((cv) => rowOf(cv, "status"))}
-            {section("Pinned", pinned)}
-            {section("Bots", bots)}
-            {groups.map((g) => section(g.title, g.list, g.project ? { project: g.project } : g.title === TODAY ? {} : { under: "day" }))}
+            {block(pinned)}
+            {block(botsShown, bots.length > BOTS_SHOWN && filter !== "bots" && (
+              <button type="button" class="ag-more-bots" aria-expanded={allBots} onClick={() => setFold(ALL_BOTS, allBots)}>{allBots ? "Fewer bots" : `${bots.length - botsShown.length} more bots`}</button>
+            ))}
+            {days.map((d) => section(d.title, d.list, d.title === TODAY ? undefined : d.title === EARLIER ? "dated" : "day"))}
             {!s.showArchived && more}
             {archived.length > 0 && (
               <SideHead class="list-head" icon="box" title="Archived" count={archived.length} open={s.showArchived} onToggle={(o) => c.setShowArchived(o)} attrs={headKey("archived")} />

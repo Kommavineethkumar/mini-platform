@@ -123,6 +123,24 @@ Opening `/invite/{token}` previews the invited organization and workspaces. The 
 
 Org join policy (`invite_only`, `domain_auto_join`, `domain_request`) and SSO provider metadata (OIDC/SAML configuration; full OAuth redirect handshake remains external) are managed at `GET/PUT /orgs/{o}/access` (§ Org access & SSO). First-time sign-up without an invite is `POST /auth/register` without `inviteToken` (open on a self-serve portal, refused when `MINI_PORTAL_CLOSED=1`; the first user becomes the operator).
 
+### Two people in one form
+
+A form that saves several values can send `base`: the values it showed for the fields it changes, under the same names. The Portal then checks each field named in `base` before it writes. When a field is no longer what `base` says, and the new value is not what is there already, it answers `409 conflict` with `detail: {reason: "field_conflict", field, current, conflicts: {field: current, …}}` and writes nothing. The form keeps what was typed, shows `current`, and saves again with `base` set to it. `null` and `""` count as the same, and so do `1` and `1.0`. Without `base` the write is made as before, and an older Portal ignores it.
+
+| Route | What `base` holds |
+| --- | --- |
+| `PATCH /tasks/{id}` | task fields (§ Team board) |
+| `PATCH /projects/{p}` | `name`, `description`, `status`, `targetDate`, `leadUserId`, `health` |
+| `PATCH /workspaces/{ws}` | `name`, `description`, `leadUserId` |
+| `PATCH /milestones/{id}` | `title`, `description`, `dueDate`, `status` |
+| `PUT /orgs/{o}/access` | `joinMode`, `allowedDomains`, `ssoProvider` |
+| `PUT …/apps/{appId}/config` | effective values of the keys in `values`, as shown at that level |
+| `PUT /workspaces/{ws}/board`, `PUT /projects/{p}/board` | `columns` |
+
+The description of a project or a workspace is joined line by line when two people changed different lines, as a task's notes are; only a line that both changed is refused.
+
+Settings that are saved whole take the time of the version that was shown, in the address: `PUT /orgs/{o}/policies/{area}?expectedUpdatedAt=`, `POST /orgs/{o}/policies/{area}/publish?expectedUpdatedAt=` (`publishedAt` of the draft, or of the published policy when there is no draft) and `PUT /orgs/{o}/federation?expectedUpdatedAt=` (`updatedAt`). `0` stands for none yet. A newer version answers the same `409`, with `field: "policy"` and that version in `current`.
+
 ## Data model
 
 ```
@@ -1072,6 +1090,22 @@ The event `conversation.renamed` has `{conversation}` for everyone in it: it say
 `GET /orgs/{org}/conversations/{id}/pins` → `{conversation, canPin, pins: [{message, seq, from, at, text, subject?, cut?, by, pinnedAt}]}`, the one pinned last first, never one from before the caller joined. `text` is the start of the message as it reads now, 300 characters at most, and `cut` is there when it says more. `by` is the id of whoever pinned it.
 
 The event `message.pinned` has `{conversation, message, seq}` for whoever may read that message: it says that the list changed, and the list is read with the `GET`. Taking a message back also unpins it, and says only `message.changed`.
+
+## Ask a poll
+
+`POST /orgs/{org}/conversations/{id}/polls {question, options, multiple?, private?, closesAt?, clientId?}` asks a poll in a channel or a direct message and returns `{message, poll}`. The poll is a message like any other (unread, found, answered, told by `message.created`), with the words `Poll: <question>` and a numbered line for each option, for a reader that knows no polls. `question` is one line of 200 characters at most, `options` 2 to 10 different ones of 100 at most. `multiple` takes more than one choice from each person. `closesAt` (unix ms, within a year) closes it by itself. The same `clientId` again answers with the poll that is there. Whoever may write there asks one; mail takes none, and neither does a conversation with someone on another portal or in another org.
+
+`GET /orgs/{org}/conversations/{id}/polls?since=&limit=` → `{conversation, canPoll, canBePrivate, people, at, polls}`: the polls among up to `limit` (500 at most, and by default) messages after `since`, or among the newest, never from before the caller joined. `at` is the portal's clock. Each poll is `{message, seq, question, options: [{text, votes, by?}], multiple, private, voters, mine, canVote, canClose, closesAt?, closedAt?}`: `mine` is what the caller chose, by place in `options`, and `closedAt` is there once it is closed, also by its time.
+
+`POST /orgs/{org}/conversations/{id}/polls/{message}/votes {choices}` makes `choices` all that the caller chose (`[]` takes the vote back) and returns `{poll, at}`. The same request twice changes nothing. After the poll is closed it is `409` with the code `poll_closed`. A vote tells nobody, moves no read mark and does not bring the conversation up.
+
+`POST /orgs/{org}/conversations/{id}/polls/{message}/close {}` ends it for good and returns `{poll, at}`. Whoever asked it may, and an org admin who is in the conversation.
+
+With `private`, nobody is given who chose what, the author and the admins included: `by` is absent from every answer. It needs at least three people in the conversation (`canBePrivate`), since between two the total says it. The portal keeps each vote with the person who cast it, so that they can change it; whoever runs the portal's computer can read its database.
+
+The event `message.polled` has `{conversation, message, seq}` for whoever may read that message: it says that votes changed or that the poll was closed, and the poll is read with the `GET`. It never has an `actorId`, for any poll: a total that moves right after a name would say how that person voted. Votes are not in the audit log.
+
+A poll's message cannot be corrected (`400`), since people voted on its words. Taking it back removes the votes too, and says only `message.changed`.
 
 ## Read one message
 

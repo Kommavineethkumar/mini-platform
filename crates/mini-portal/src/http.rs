@@ -1065,6 +1065,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(project_access_request::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
+        .merge(message_polls::routes())
         .merge(webhook_inbox::routes(&state))
         .merge(crate::federation::share::api())
         .merge(crate::federation::partner_orders::api())
@@ -2204,6 +2205,14 @@ struct ReviewedTemplateDelete {
     expected_updated_at: i64,
 }
 
+/// Settings that are saved whole: the time of the version the writer changed. Without it nothing is checked.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SeenVersion {
+    #[serde(default)]
+    pub(crate) expected_updated_at: Option<i64>,
+}
+
 tx_handlers! {
     write delete_reviewed_template(Path(id): Path<String>, Q(q): Q<ReviewedTemplateDelete>) |tx, u| admin::delete_template_at(tx, u, &id, Some(q.expected_updated_at));
 }
@@ -2428,9 +2437,9 @@ tx_handlers! {
     read get_access(Path(org): Path<String>) |tx, u| service::access::get(tx, u, &org);
     write put_access(Path(org): Path<String>, JsonIn(b): JsonIn<Value>) |tx, u| service::access::put(tx, u, &org, b);
     read list_policies(Path(org): Path<String>) |tx, u| admin::list_policies(tx, u, &org);
-    write put_policy(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| admin::put_policy_draft(tx, u, &org, &area, b) .map(|p| json!({"policy": p}));
+    write put_policy(Path((org, area)): Path<(String, String)>, Q(q): Q<SeenVersion>, JsonIn(b): JsonIn<Value>) |tx, u| admin::put_policy_draft(tx, u, &org, &area, b, q.expected_updated_at) .map(|p| json!({"policy": p}));
     write patch_policy(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) |tx, u| admin::set_policy_keys(tx, u, &org, &area, b) .map(|p| json!({"policy": p}));
-    write publish_policy(Path((org, area)): Path<(String, String)>) |tx, u| admin::publish_policy(tx, u, &org, &area) .map(|p| json!({"policy": p}));
+    write publish_policy(Path((org, area)): Path<(String, String)>, Q(q): Q<SeenVersion>) |tx, u| admin::publish_policy(tx, u, &org, &area, q.expected_updated_at) .map(|p| json!({"policy": p}));
     write create_policy_preview(Path((org, area)): Path<(String, String)>, JsonIn(b): JsonIn<crate::service::policy_preview::PreviewIn>) |tx, u| crate::service::policy_preview::create_preview(tx, u, &org, &area, b);
 }
 
@@ -3941,6 +3950,7 @@ tx_handlers! {
 }
 
 mod knowledge;
+mod message_polls;
 mod p32_document_review;
 mod p34_check_digests;
 mod webhook_inbox;
