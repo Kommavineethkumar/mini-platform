@@ -84,7 +84,7 @@ body { margin: 0; overflow: hidden; }
 .ch-history .mini-lr-actions, .ch-lately .mini-lr-actions { opacity: 1; }
 
 /* ---------------------------------------------------------------- one chore */
-.ch-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
+.ch-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-2); /* as far from the list's scrollbar as its rows are */ }
 .ch-beside-card { padding: var(--sp-4); }
 .ch-beside:focus { outline: none; }
 .ch-beside:focus-visible > .ch-beside-card { outline: 2px solid var(--focus-ring); }

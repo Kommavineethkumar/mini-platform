@@ -53,7 +53,7 @@ body { margin: 0; overflow: hidden; }
 .wr-picked .wr-top > .ib { align-self: start; margin: calc(-1 * var(--sp-1)); }
 
 /* ---------------------------------------------------------------- one title */
-.wr-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
+.wr-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-2); /* as far from the list's scrollbar as its rows are */ }
 .wr-beside-card { padding: var(--sp-4); }
 .wr-beside:focus { outline: none; }
 .wr-beside:focus-visible > .wr-beside-card { outline: 2px solid var(--focus-ring); }

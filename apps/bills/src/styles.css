@@ -91,7 +91,7 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-inside { margin-block: var(--sp-1) var(--sp-3); }
 
 /* ---------------------------------------------------------------- one bill */
-.bi-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
+.bi-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-2); /* as far from the list's scrollbar as its rows are */ }
 .bi-beside-card { padding: var(--sp-4); }
 .bi-beside:focus { outline: none; }
 .bi-beside:focus-visible > .bi-beside-card { outline: 2px solid var(--focus-ring); }

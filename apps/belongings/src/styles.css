@@ -43,7 +43,7 @@ body { margin: 0; overflow: hidden; }
 .bl-sentinel { height: 1px; }
 
 /* ---------------------------------------------------------------- one thing */
-.bl-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
+.bl-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-2); /* as far from the list's scrollbar as its rows are */ }
 .bl-beside-card { padding: var(--sp-4); }
 .bl-beside:focus { outline: none; }
 .bl-beside:focus-visible > .bl-beside-card { outline: 2px solid var(--focus-ring); }

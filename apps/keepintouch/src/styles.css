@@ -55,7 +55,7 @@ body { margin: 0; overflow: hidden; }
 .kt-leaf[data-today] b { color: inherit; }
 
 /* ---------------------------------------------------------------- one person */
-.kt-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
+.kt-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-2); /* as far from the list's scrollbar as its rows are */ }
 .kt-beside-card { padding: var(--sp-4); }
 .kt-beside:focus { outline: none; }
 .kt-beside:focus-visible > .kt-beside-card { outline: 2px solid var(--focus-ring); }
