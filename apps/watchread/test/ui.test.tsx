@@ -14,6 +14,7 @@ vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.watchread" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, intents: { send: (i: unknown) => shell.send(i) }, typed: () => ({ call }), call,
+    onViewParams: (fn: Listener) => { fn(shell.view.params); const set = shell.listeners.get("params") ?? new Set(); shell.listeners.set("params", set.add(fn)); return () => set.delete(fn); },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
@@ -418,5 +419,22 @@ describe("thoughts and lines", () => {
     // What was typed is not lost by Escape, nor when the page is closed over it.
     await press("Keep one"); await key(await type("What do you want to keep", "Half a thou"), "Escape"); expect(field("What do you want to keep").value).toBe("Half a thou"); await press("Close"); await press("Dune"); await press("Keep one"); expect(field("What do you want to keep").value).toBe("Half a thou"); await press("Cancel");
     await press("New list"); await key(await type("Name of the new list", "Boo"), "Escape"); expect(document.activeElement?.textContent).toBe("New list");
+  });
+});
+
+describe("sent from another app", () => {
+  const page = { intent: "share.url", data: { url: "https://www.imdb.com/title/tt1/", title: "Heat (1995) - IMDb" } };
+  it("opens the form with what the page says, and adds nothing before Add", async () => {
+    await seed("Dune book"); await mount(page);
+    expect(field("Title").value).toBe("Heat"); expect(field("Year").value).toBe("1995"); expect(field("Notes").value).toBe(page.data.url); expect(rows("Not started")).not.toContain("Heat");
+    await press("Add title", top() as HTMLElement); expect(text()).toContain("Added: Heat"); expect(await idOf("Heat")).not.toBe("");
+  });
+  it("comes on the empty page too, with one form", async () => {
+    await mount(page); expect(document.querySelectorAll(".wr-box")).toHaveLength(1); await press("Add title", top() as HTMLElement); expect(await idOf("Heat")).not.toBe("");
+  });
+  it("waits for what is being written, and reads marked words as a list", async () => {
+    await seed("Dune book"); await mount(); await press("Add title"); await type(BOX, "Alien film"); await send("params", { intent: "share.text", data: { text: "Heat film\nEmma book" } });
+    expect(field(BOX).value).toBe("Alien film"); expect(text()).toContain("What you sent comes next"); await press("Add title", top() as HTMLElement); await settle(20);
+    expect(field(BOX).value).toBe("Heat film\nEmma book"); await press("Add 2 titles"); expect(await idOf("Emma")).not.toBe("");
   });
 });

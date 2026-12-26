@@ -1,6 +1,6 @@
 /* Working an hour (WorkPage.tsx) and its card on Today. The project's colour, or the app's, is only in the ring and a wash behind it. */
 .wk { --wk-tone: var(--home-tone, var(--accent)); }
-.wk-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-6); padding: var(--sp-6); background: radial-gradient(120% 140% at 100% 0%, color-mix(in oklab, var(--wk-tone) 14%, transparent), transparent 62%), var(--c-card-c, var(--raised)); }
+.wk-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-6); padding: var(--sp-6); background-image: radial-gradient(120% 140% at 100% 0%, color-mix(in oklab, var(--wk-tone) 14%, transparent), transparent 62%); }
 .wk-what { display: grid; gap: var(--sp-2); min-width: 0; }
 .wk-when { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: color-mix(in oklab, var(--wk-tone) 70%, var(--ink)); }
 .wk-what > h2 { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); overflow-wrap: anywhere; }
@@ -41,7 +41,7 @@ input.wk-tick { width: var(--sp-4); height: var(--sp-4); margin: 0 var(--sp-05);
 .wk-later label { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .wk .wk-later form > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); }
 
-.wk-card { --wk-tone: var(--home-tone, var(--accent)); background: linear-gradient(90deg, color-mix(in oklab, var(--wk-tone) 9%, transparent), transparent 70%), var(--c-card-c, var(--raised)); }
+.wk-card { --wk-tone: var(--home-tone, var(--accent)); background-image: linear-gradient(90deg, color-mix(in oklab, var(--wk-tone) 9%, transparent), transparent 70%); }
 .wk-card progress { accent-color: var(--wk-tone); }
 
 @media (max-width: 680px) { .wk .wk-later > form { grid-template-columns: minmax(0, 1fr); } .wk-hero { grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); padding: var(--sp-5); } .wk-time { max-width: none; } }

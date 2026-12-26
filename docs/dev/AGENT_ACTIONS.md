@@ -61,7 +61,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Keep in touch | All of a person's page; the morning reminder on or off | Nothing people need daily | stays |
 | Trips | A personal trip in full; the morning reminder on or off | Changes in a shared trip | open |
 | Cookbook | Dishes, week, shopping list, the morning reminder | Shared week and shared shopping list | open |
-| Bills | All of a person's bills, the morning reminder | The team's list (keep, cancel, look after) | open |
+| Bills | All of a person's bills, when they are paid and what is due before then, the morning reminder | The team's list (keep, cancel, look after) | open |
 | Spending | Everything on screen | A list of deleted entries, to bring one back | open |
 | Shared costs | Groups on this computer, and where the money of any group went by time, kind and person; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete | open |
 | Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
@@ -100,6 +100,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Remind me at five" | `platform.reminder.set.v1` | `<app>.remind.v1`, which only Mini's own timer may call |
 | "What is the euro today", with such data saved | `browser.sitedata.list.v1`, then `browser.sitedata.read.v1` | opening the page again, or `browser.watch` which waits for a change |
 | "Remind me each morning about my bills" | `bills.reminder.set.v1`, and the same in the other everyday apps | a reminder with fixed words |
+| "What is due before payday", "can I cover the bills until I am paid" | `bills.payday.v1` | `bills.upcoming.v1`, which goes by a number of days |
 | "Do that routine at nine instead" | `recipes.routine.update.v1`, which keeps its history | `recipes.routine.create.v1`, which makes a second one |
 | "Put my notes on the Dashboard" | `dashboard.tile.add.v1`, for a widget an app has | `dashboard.widget.add.v1`, which makes a new one |
 | "Make that widget bigger" | `dashboard.tile.update.v1` | `dashboard.layout.apply.v1`, which replaces the whole Dashboard |
