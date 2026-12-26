@@ -35,7 +35,8 @@ const listed = (words: readonly string[]): string => words.map((w, i) => (i && /
 
 /** What a field of a few kinds of item is to a person. */
 const ABOUT: Readonly<Record<string, string>> = { table: "Cells", timeline: "Dates", mind: "Mind map", clip: "Clipping", skip: "Shown in slides", card: "Card", page: "Page", thing: "Card",
-  curve: "Line style", fromMark: "Line style", toMark: "Line style", corners: "Corners", sheer: "See-through fill", shadow: "Shadow" };
+  curve: "Line style", fromMark: "Line style", toMark: "Line style", corners: "Corners", sheer: "See-through fill", shadow: "Shadow",
+  textMarks: "Text style", textAlign: "Text style", textPlace: "Text style", textFont: "Text style" };
 
 /** The fields that only say where an item is: a change in nothing else is a move. */
 const PLACE = new Set(["x", "y"]);
@@ -47,7 +48,8 @@ export function howChanged(was: Shape, now: Shape): { kind: "moved" | "changed";
   const said = new Set<string>();
   let moved = false;
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (same(a[k], b[k])) continue;
+    // Marks are kept with the words they are on, so new words write them again.
+    if (same(a[k], b[k]) || (k === "textMarks" && a.text !== b.text)) continue;
     if (PLACE.has(k)) { moved = true; continue; }
     if (k === "parent") {
       const p = a[k] as Shape["parent"], q = b[k] as Shape["parent"];

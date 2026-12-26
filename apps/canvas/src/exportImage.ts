@@ -12,6 +12,7 @@ import { buildTree, type Doc } from "./model";
 import type { Palette } from "./render";
 import { slidesIn } from "./slides";
 import type { TextMeasure } from "./textLayout";
+import { familyOf, fontCss } from "./wordLayout";
 import type { ThingsNow } from "./thingDraw";
 
 // The writers of the two kinds of file come when one is first asked for.
@@ -35,13 +36,14 @@ export function canvasTextMeasure(font: string): TextMeasure {
     const g = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
     if (!g) return estimate;
     const px = 100;
-    const rise = (baseline: CanvasTextBaseline): number => { g.font = `${px}px ${font}`; g.textBaseline = baseline; return g.measureText("H").actualBoundingBoxAscent; };
+    const rise = (baseline: CanvasTextBaseline, face = font): number => { g.font = `${px}px ${face}`; g.textBaseline = baseline; return g.measureText("H").actualBoundingBoxAscent; };
     const cap = rise("alphabetic"), ascent = (cap - rise("top")) / px, descent = (rise("bottom") - cap) / px;
     const ok = (v: number) => Number.isFinite(v) && v > 0 && v < 2;
     return {
-      width: (t, size) => { g.font = `${size}px ${font}`; return g.measureText(t).width; },
+      width: (t, size, face) => { g.font = face ? fontCss(size, face, font) : `${size}px ${font}`; return g.measureText(t).width; },
       ascent: ok(ascent) ? ascent : estimate.ascent,
       descent: ok(descent) ? descent : estimate.descent,
+      ascentIn: (f) => { const face = familyOf(f, font), a = (rise("alphabetic", face) - rise("top", face)) / px; return ok(a) ? a : ok(ascent) ? ascent : estimate.ascent; },
     };
   } catch {
     return estimate;
@@ -197,7 +199,8 @@ export function plainPalette(pal: Palette): Palette {
   };
   const fills = {} as Palette["fills"];
   for (const k of Object.keys(pal.fills) as (keyof Palette["fills"])[]) fills[k] = { fill: plain(pal.fills[k].fill), stroke: plain(pal.fills[k].stroke) };
-  return { ...pal, ground: plain(pal.ground), ink: plain(pal.ink), muted: plain(pal.muted), accent: plain(pal.accent), sel: plain(pal.sel), fills, peers: pal.peers.map(plain), ...(pal.danger ? { danger: plain(pal.danger) } : {}), ...(pal.hair ? { hair: plain(pal.hair) } : {}), ...(pal.shadow ? { shadow: plain(pal.shadow) } : {}) };
+  const inks = pal.inks && Object.fromEntries(Object.entries(pal.inks).map(([k, c]) => [k, c && plain(c)])) as NonNullable<Palette["inks"]>;
+  return { ...pal, ...(inks ? { inks } : {}), ground: plain(pal.ground), ink: plain(pal.ink), muted: plain(pal.muted), accent: plain(pal.accent), sel: plain(pal.sel), fills, peers: pal.peers.map(plain), ...(pal.danger ? { danger: plain(pal.danger) } : {}), ...(pal.hair ? { hair: plain(pal.hair) } : {}), ...(pal.shadow ? { shadow: plain(pal.shadow) } : {}) };
 }
 
 /** Downloads the shapes in scope as an SVG file: at once, but for the first one, whose writer has to come first. */

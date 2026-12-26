@@ -13,6 +13,7 @@ import { viaOf } from "../codemap/way";
 import { ROOM_MAX } from "../collab";
 import { attached, isBox, isConnector, isKnown, isPlaceholderBox, isShapeId, MAX_TEXT, validShape, type BoxShape, type Connector, type Doc, type Shape, type ShapeId } from "../model";
 import { pictureOf } from "../pictures";
+import { settledMarks } from "../wordStyle";
 import { FAR, LARGE, amount, type ReadBoard } from "./making";
 
 export const BOARD_FORMAT = "mini.canvas.board";
@@ -24,7 +25,7 @@ const SHAPE_CHARS = 32 * 1024;
 
 // `true`: goes as it is. `false`: stays here. A field added to a shape has to be given its answer before this builds.
 const BOX_FIELDS: Record<keyof BoxShape, boolean> = {
-  kind: true, parent: true, x: true, y: true, w: true, h: true, rot: true, fill: true, stroke: true, text: true, textSize: true, mind: true, skip: true, clip: true,
+  kind: true, parent: true, x: true, y: true, w: true, h: true, rot: true, fill: true, stroke: true, text: true, textSize: true, textMarks: true, textAlign: true, textPlace: true, textFont: true, mind: true, skip: true, clip: true,
   notes: true, card: true, source: true, page: true, code: true, timeline: true, picture: true, table: true, locked: true, hidden: true, weight: true, dash: true, corners: true, sheer: true, shadow: true,
   // About an app, a talk or a thing on this computer.
   notInApp: false, madeIn: false, sketched: false, talk: false, review: false, thing: false,
@@ -42,6 +43,8 @@ function plain(s: Shape): Shape {
   const fields: Record<string, boolean> = isConnector(s) ? LINE_FIELDS : BOX_FIELDS, out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(s)) if (fields[k] === true && v !== undefined) out[k] = v;
   if (out.source !== undefined) { const from = parseSource(out.source); if (from?.kind === "page") out.source = from; else delete out.source; }
+  // Marks keep the words they were made for beside them: only the words of now go into a file.
+  if (out.textMarks !== undefined) { const marks = settledMarks(s as BoxShape); if (marks) out.textMarks = marks; else delete out.textMarks; }
   // How a card of code looks goes along; the folder that a map was drawn of is on this computer, so its frame goes as a plain one.
   if (out.code !== undefined) { const face = codeOf(s); if (face) out.code = { as: face.as, ...(face.main === true ? { main: true } : {}), ...(face.now === "new" || face.now === "gone" || face.now === "left" ? { now: face.now } : {}) }; else delete out.code; }
   if (out.via !== undefined && !viaOf(out.via)?.every((p) => near(p.x) && near(p.y))) delete out.via;

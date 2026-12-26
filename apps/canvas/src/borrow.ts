@@ -8,6 +8,8 @@ import { isLocked } from "./layerFlags";
 import { patchOps, type ShapePatch } from "./review";
 import { isBox, isConnector, type BoxShape, type Connector, type Doc, type DocOp, type Fill, type Head, type Line, type Route, type Shape, type ShapeId } from "./model";
 import { sizable, sizableIn, sizeOf, type SizeChoice } from "./textSize";
+import { wordy } from "./wordOps";
+import { looksOf, marksFor, type TextMarks } from "./wordStyle";
 
 /** The Canvas app's own Labs switch (manifest setting `labsBorrow`): only an explicit `true` turns it on. */
 export const borrowLab = (settings: unknown): boolean =>
@@ -15,7 +17,7 @@ export const borrowLab = (settings: unknown): boolean =>
 
 /** A look, as the shape it came from has it: a box's two colours, or a connector's colour and how it is drawn, and how large its words are when it has any. */
 export type Look =
-  | ({ from: "box"; fill: Fill; stroke: Fill; size?: SizeChoice } & BoxLook)
+  | ({ from: "box"; fill: Fill; stroke: Fill; size?: SizeChoice; words?: WordsLook } & BoxLook)
   | ({ from: "connector"; size?: SizeChoice; stroke: Fill; route: Route; fromHead: Head; toHead: Head; line: Line | undefined } & LineLook);
 /** The rest of how each is drawn (drawStyle.ts), as it is stored: what is plain is not there, and is taken off the shape that wears the look. */
 type BoxLook = { [K in "weight" | "dash" | "corners" | "sheer" | "shadow"]?: BoxShape[K] | undefined };
@@ -23,11 +25,25 @@ type LineLook = { [K in "curve" | "fromMark" | "toMark" | "weight" | "dash"]?: C
 const boxLook = (s: BoxLook): BoxLook => ({ weight: s.weight, dash: s.dash, corners: s.corners, sheer: s.sheer, shadow: s.shadow });
 const lineLook = (s: LineLook): LineLook => ({ curve: s.curve, fromMark: s.fromMark, toMark: s.toMark, weight: s.weight, dash: s.dash });
 
+/** How words look as a whole: where they stand, their font, and the marks and colour all of them have. Marks on some words stay with those words. */
+type WordsLook = Pick<BoxShape, "textAlign" | "textPlace" | "textFont"> & { textMarks: TextMarks | undefined };
+const wordsLookOf = (s: BoxShape): WordsLook => {
+  const marks = marksFor(s.text ?? "", looksOf(s));
+  return { textAlign: s.textAlign, textPlace: s.textPlace, textFont: s.textFont, textMarks: marks?.[0] === "all" ? marks : undefined } as WordsLook;
+};
+/** What the words of `s` take of it: only what differs, and nothing of the marks when only some of its own words have them and the look has none. */
+function wordsPatch(s: BoxShape, w: WordsLook): Partial<BoxShape> | null {
+  const own = wordsLookOf(s), out: Record<string, unknown> = {};
+  for (const k of ["textAlign", "textPlace", "textFont"] as const) if (own[k] !== w[k]) out[k] = w[k];
+  if (JSON.stringify(own.textMarks) !== JSON.stringify(w.textMarks)) Object.assign(out, { textMarks: w.textMarks });
+  return Object.keys(out).length ? out as Partial<BoxShape> : null;
+}
+
 /** The look a shape lends, or null for one this build does not know. */
 export function lookOf(s: Shape | undefined): Look | null {
   const size = sizable(s) ? { size: sizeOf(s) } : {};
   if (isConnector(s)) return { ...size, from: "connector", stroke: s.stroke, route: s.route, fromHead: s.fromHead, toHead: s.toHead, line: s.line, ...lineLook(s) };
-  if (isBox(s)) return { ...size, from: "box", fill: s.fill, stroke: s.stroke, ...boxLook(s) };
+  if (isBox(s)) return { ...size, from: "box", fill: s.fill, stroke: s.stroke, ...boxLook(s), ...(wordy(s) ? { words: wordsLookOf(s) } : {}) };
   return null;
 }
 
@@ -57,6 +73,8 @@ export function borrowOps(doc: Doc, ids: readonly ShapeId[], look: Look, sizeOps
   for (const id of new Set(ids)) {
     const s = doc.get(id), patch = s && !isLocked(s) ? lookPatch(s, look) : null;
     if (patch) ops.push(...patchOps(doc, [id], patch));
+    const words = look.from === "box" && look.words && wordy(s) && !isLocked(s) ? wordsPatch(s, look.words) : null;
+    if (words) ops.push({ op: "update", id, patch: words });
   }
   return ops;
 }
