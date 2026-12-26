@@ -122,6 +122,12 @@ describe("taking back", () => {
     fake.files.set("Travel/other.md", { content: "o", kind: "file", mtime: 5 });
     expect((await back(rows()[0])).text).toContain("Another folder"); expect(has("Travel/other.md")).toBe(true);
   });
+  it("out of Trash beside a newer file of that name, and says so", async () => {
+    const { call, rows, back, fake } = start();
+    await call("files.trash.v1", { path: "Plan.md" }); fake.files.set("Plan.md", { content: "newer", kind: "file", mtime: 9 });
+    const out = await back(rows()[0]); expect(out.back).toBe(1); expect(out.text).toContain("It is “Plan 2.md” now, because its old name is in use.");
+    expect(fake.files.get("Plan.md")?.content).toBe("newer"); expect(fake.files.get("Plan 2.md")?.content).toBe("# Plan\n");
+  });
   it("part of many: what can go back does, and the rest says why", async () => {
     const { call, rows, back, fake, has } = start();
     for (const path of ["Downloads/a.pdf", "Downloads/b.png", "Downloads/c.pdf"]) await call("files.trash.v1", { path });

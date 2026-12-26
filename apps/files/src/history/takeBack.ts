@@ -100,6 +100,7 @@ export function takeBackActions(host: TakeBackHost, run: AnyActions, inLine: <T>
     const wanted = (input.items ?? row.items.flatMap((i, n) => i.back ? [] : [n])).filter((n) => row?.items[n]).sort((a, b) => b - a);
     const left: TakenBack["left"] = [], moved: TakenBack["moved"] = [];
     let back = 0;
+    const renamed: string[] = [];
     for (const n of wanted) {
       const item: Item | undefined = row.items[n];
       if (!item) continue;
@@ -114,6 +115,7 @@ export function takeBackActions(host: TakeBackHost, run: AnyActions, inLine: <T>
         back++;
         moved.push({ from: item.to ?? item.from ?? "", ...(to === undefined ? {} : { to }) });
         const mark: Back = { at: Date.now(), by, ...(to !== undefined && to !== item.from ? { path: to } : {}) };
+        if (to !== undefined && item.from !== undefined && to !== item.from) renamed.push(leaf(to));
         // Kept after each, so that one that fails does not lose what the ones before it did.
         row = { ...row, items: row.items.map((i, at) => at === n ? { ...i, back: mark } : i) };
         await saveRow(ctx, host, row).catch(() => undefined);
@@ -122,7 +124,7 @@ export function takeBackActions(host: TakeBackHost, run: AnyActions, inLine: <T>
     const [one] = left, many = plural(back, "item");
     if (input.check) return { ...done(0, left, [], left.length ? one?.why ?? "" : "It can be taken back."), back };
     const text = !back ? wanted.length === 1 && one ? one.why : `Nothing was taken back. ${one ? `${q(one.path)}: ${one.why}` : ""}`.trim()
-      : `Took back: ${said(row).replace(/^./, (c) => c.toLowerCase())}.${left.length ? ` ${plural(left.length, "item")} stayed, ${many} went back.` : ""}`;
+      : `Took back: ${said(row).replace(/^./, (c) => c.toLowerCase())}.${left.length ? ` ${plural(left.length, "item")} stayed, ${many} went back.` : ""}${renamed.length ? ` ${renamed.length === 1 ? `It is “${renamed[0]}” now, because its old name is in use.` : `${plural(renamed.length, "item")} got another name, because the old one is in use.`}` : ""}`;
     return done(back, left, moved, text);
   };
 
