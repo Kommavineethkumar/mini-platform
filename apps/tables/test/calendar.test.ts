@@ -3,6 +3,7 @@ import { sayDate } from "@mini/sdk/days";
 import { newTable, withChanges } from "@mini/tables/file";
 import { describe, expect, it } from "vitest";
 import { writeDate } from "../src/dateText";
+import { huesOf } from "../src/hues";
 import { bestDate, countIn, dateOf, dayAt, dayName, daysOf, guess, monthsOn, msOf, nearest, opensOn, rowsOn, titleOf, weeksOf } from "../src/views/calendar/months";
 
 const sheet = async (columns: string[], rows: string[][]) => (await newTable({ columns, rows }, { dayFirst: true })).sheet(0);
@@ -73,3 +74,13 @@ it("a day changed in a table of 200,000 rows is on the calendar without a wait",
   expect(took).toBeLessThan(2000);
   console.info(`One day changed among 200,000 rows in ${Math.round(took)} ms`);
 }, 30_000);
+
+it("gives each value a hue that stays when rows and values come and go", async () => {
+  const words = ["Open", "Done", "Late", "Waiting", "Blocked", "Draft", "Paid", "New"], a = huesOf(await sheet(["S"], words.map((w) => [w])), 0);
+  expect(new Set(words.map(a)).size).toBe(8);
+  expect([a("  open "), a("")]).toEqual([a("Open"), null]);
+  const b = huesOf(await sheet(["S"], [...words].reverse().map((w) => [w])), 0);
+  expect(words.map(b)).toEqual(words.map(a));
+  const many = huesOf(await sheet(["S"], all(40).map((i) => [`Value ${i}`])), 0);
+  expect(all(40).every((i) => { const h = many(`Value ${i}`); return h !== null && h >= 0 && h < 8; })).toBe(true);
+});

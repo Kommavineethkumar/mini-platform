@@ -131,8 +131,10 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
         <span class="cal-n">{here ? count(here, "row") : ""}</span>
         <span class="grow" />
         {days.none.length > 0 && !small && <Button size="sm" kind="ghost" pressed={tray} onClick={() => onSet({ tray: !tray })}>{days.none.length.toLocaleString("en-US")} without a date</Button>}
-        <Segmented kind="choice" label="Show" items={[{ value: "month", label: "Month" }, { value: "week", label: "Week" }]} value={mode} onChange={(m) => onSet({ mode: m === "week" ? "week" : undefined })} />
-        <button type="button" class="cal-by" aria-haspopup="dialog" aria-expanded={!!choosing} aria-label={`By ${column.name}. Choose what the calendar shows`} title="Choose what the calendar shows" onClick={(e) => setChoosing(choosing ? undefined : choicesAt(e.currentTarget))}><Icon name="sliders" size={14} /><span>By {column.name}</span></button>
+        <span class="cal-how">
+          <Segmented kind="choice" label="Show" items={[{ value: "month", label: "Month" }, { value: "week", label: "Week" }]} value={mode} onChange={(m) => onSet({ mode: m === "week" ? "week" : undefined })} />
+          <button type="button" class="cal-by" aria-haspopup="dialog" aria-expanded={!!choosing} aria-label={`By ${column.name}. Choose what the calendar shows`} title="Choose what the calendar shows" onClick={(e) => setChoosing(choosing ? undefined : choicesAt(e.currentTarget))}><Icon name="sliders" size={14} /><span>By {column.name}</span></button>
+        </span>
       </div>
       {still === "say" ? <div class="cal-say" role="status"><Icon name="lock" size={13} /><span>{works ? `${column.name} is worked out from other columns, so its dates can't be moved here.` : "A formula works this date out, so it can't be moved here."}</span><button type="button" class="cal-link" onClick={() => setStill("said")}>OK</button></div>
         : !days.days.length && days.none.length > 0 ? <div class="cal-say"><span>{adds ? "No row has a date yet. Move one onto its day, or press the plus on a day to add one." : "No row has a date yet."}</span></div> : null}
