@@ -108,6 +108,14 @@ import { inTheWay, marksOf, type TimeMark } from "./whichTime";
 import { CANT, askWords, hasOthers, type Turnout } from "./replies";
 import { countedKeys, placeSig } from "./gridMotion";
 import { copyDraft } from "./copyEvent";
+import { TemplatesDialog } from "./TemplatesDialog";
+import { TemplateMenu } from "./TemplateLine";
+import { beyondEvent, dayFor, draftFrom, kept as keptTemplate, templateOf, type EventTemplate } from "./templates";
+import { useTemplates } from "./useTemplates";
+import { useStartFrom } from "./useStartFrom";
+import { DeletedDialog, type DeletedItem } from "./DeletedDialog";
+import { backTo, isBack, whatGoes, type Row as DeletedRow } from "./deleted";
+import { useDeleted } from "./useDeleted";
 import { oneOf, splitDate } from "./oneDate";
 import { endBefore, fromDate } from "./laterDates";
 import { daysSaid, longDay, weekdayOf } from "./onDays";
@@ -491,6 +499,13 @@ export function App() {
   const [keptOpen, setKeptOpen] = useState(false);
   /** Open hours (openHours.ts): their own, or what the others offer. */
   const [meetsOpen, setMeetsOpen] = useState<HoursAt | null>(null);
+  // Event templates (templates.ts): the person's own, the window with them, the menu beside New event, and which one a new form was filled in from.
+  const templates = useTemplates(!!room), startFrom = useStartFrom();
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [templateMenu, setTemplateMenu] = useState<{ x: number; y: number } | null>(null);
+  /** What this person deleted in the last 30 days (deleted.ts), and its window. */
+  const deletedBefore = useDeleted(room?.scope.key ?? null, privateRoom?.scope.key ?? null);
+  const [deletedOpen, setDeletedOpen] = useState(false);
   /** "Repeat a week" (Labs): its dialog is open. */
   const [repeating, setRepeating] = useState(false);
   const [pickingApps, setPickingApps] = useState(false);
@@ -1541,7 +1556,7 @@ export function App() {
     portfolio.close();
     setAnchor((current) => (view === "month" ? addMonths(current, direction) : view === "year" ? sameDayMonthsOn(current, 12 * direction) : view === "week" ? weekStep(current, direction, weekStart, looks) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
   };
-  onShortcut.current = open || labelsOpen || moving || usualOpen || pickAct || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || (repeating && repeatShown) || wentOpen ? null : (s) => {
+  onShortcut.current = open || labelsOpen || templatesOpen || deletedOpen || moving || usualOpen || pickAct || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || (repeating && repeatShown) || wentOpen ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
     else if (s === "date") setDating(true);
@@ -2303,6 +2318,22 @@ export function App() {
     if (behind && source === roomFor(s.private)) setInfo("Not everything kept with those days went along. Undo the change to see it again.");
   };
 
+  /** Kept for 30 days (deleted.ts), once it is off the schedule. */
+  const keepDeleted = (own: boolean, rows: readonly DeletedRow[], what: "event" | "day" | "later", day = "") => deletedBefore.add(own, whatGoes(rows.map(({ id, value }) => ({ id, value })), what, day, { key: crypto.randomUUID(), at: Date.now() }));
+  const putBack = async ({ d, own }: DeletedItem): Promise<string> => {
+    const target = roomFor(own), first = d.rows[0]?.value;
+    if (!target || !first) throw new Error("This schedule changed. Open Recently deleted again.");
+    if (!isBack(d, (id) => target.get(id)?.value)) {
+      const rows = backTo(d, (id) => target.get(id), () => crypto.randomUUID());
+      wantsOnline(target, "You can put it back");
+      await target.batch(rows.map((r) => ({ op: "set" as const, ...r, value: keptIn(target, r.value) })));
+      const [shown] = rows;
+      if (shown) landing.current = { eventId: shown.id, day: dayKey(first.start), until: Date.now() + LANDING_MS };
+    }
+    portfolio.close(); setQuery(""); setAnchor(startOfDay(first.start));
+    await deletedBefore.drop(own, [d.key]);
+    return `“${cut(first.title, 60)}” is back on your schedule.`;
+  };
   const removeEvent = async (s: Stored, seq: number, which: "one" | "later" | "all", day: string, days: DayKept[] | undefined) => {
     const source = reviewedRoom(s, seq);
     if (days && which !== "one") {
@@ -2310,6 +2341,7 @@ export function App() {
       reviewedDays(s, days);
       const written = await writeDays(source, s.private, later ? deleteLater(days, day) : deleteAll(days));
       offerDays(source, s.private, written, deletedSaid({ series: true, shared, ...(later ? { day: at, later } : {}) }, Date.now()), later ? "Event deleted from this date on." : "Event deleted.");
+      keepDeleted(s.private, days, later ? "later" : "event", day);
       return;
     }
     const series = !oneOff(s.value), shared = !s.private && scope.kind !== "personal";
@@ -2322,6 +2354,7 @@ export function App() {
       const saved = await source.update(s.id, skipped, { ifSeq: seq });
       if (saved?.pending) throw new Error("This date’s deletion is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
       offerUndo({ ...was, after: saved?.seq ?? 0 }, deletedSaid({ series, shared, day: was.day }, Date.now()), "Event deleted on this date.");
+      keepDeleted(s.private, [s], "day", day);
       return;
     }
     const rest = which === "later" && series ? endBefore(s.value, day) : null;
@@ -2329,12 +2362,14 @@ export function App() {
       const saved = await source.update(s.id, rest, { ifSeq: seq });
       if (saved?.pending) throw new Error("The deletion of these dates is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
       offerUndo({ ...was, after: saved?.seq ?? 0 }, deletedSaid({ series, shared, day: was.day, later: true }, Date.now()), "Event deleted from this date on.");
+      keepDeleted(s.private, [s], "later", day);
       return;
     }
     let removed = false;
     await source.batch([{ op: "del", id: s.id, ifSeq: seq }], { onApplied: () => { removed = true; } });
     if (!removed) throw new Error("The deletion has not been confirmed. It may still sync. Closing the editor does not cancel it.");
     offerUndo(was, deletedSaid({ series, shared }, Date.now()), "Event deleted.");
+    keepDeleted(s.private, [s], "event");
   };
 
   const joining = joiningAt?.generation === openGen.current ? joiningAt.occurrence : undefined;
@@ -2598,7 +2633,13 @@ export function App() {
   const reads = (app: string | null, person: boolean) => person || (app === null && chatReadsPrivate(mini.settings));
   changer.current = {
     change: async (input, app, person) => (ownLoading() ? null : changeAsked(input, { app, reads: reads(app, person) }, ownRoom(), BEFORE, Date.now())),
-    remove: async (input, app) => (ownLoading() ? null : removeAsked(input, app, ownRoom(), BEFORE)),
+    remove: async (input, app) => {
+      if (ownLoading()) return null;
+      const id = typeof input === "object" && input !== null ? (input as { id?: unknown }).id : undefined, was = typeof id === "string" ? ownRoom()?.get(id) : undefined;
+      const answer = await removeAsked(input, app, ownRoom(), BEFORE);
+      if (answer.removed && was) keepDeleted(planWhere === "private", [{ id: was.id, value: was.value }], "event");
+      return answer;
+    },
   };
   saver.current = async (input) => {
     if (!blocksRead) return null;
@@ -2751,6 +2792,76 @@ export function App() {
   /** The Agenda has nothing to show. When nothing is planned at all, its New event is the one that stands out, not the bar's. */
   const agendaEmpty = view === "agenda" && !agenda.some((g) => g.planned), offersNew = agendaEmpty && canCreate && agendaEmptyTitle === "Nothing is planned this week.";
   const newEvent = () => (labs.typeEvent ? setOpen({ mode: "line" }) : openNew(plainDraft(now)));
+
+  /** One kept from an Only me event makes one too, where there is that choice. */
+  const templateSeen = (t: EventTemplate): Visibility => (t.own && chooseVisibility ? "me" : defaultVisibility);
+  /** Whether what there is to talk about has no list of its own: only this person sees the event, so it goes in the notes. */
+  const pointsInNotes = (v: Visibility) => scope.kind === "personal" || (chooseVisibility && v === "me");
+  const newFrom = (t: EventTemplate, base = plainDraft(Date.now()), then?: (d: Draft) => Draft) => {
+    const id = crypto.randomUUID();
+    setTemplatesOpen(false); setTemplateMenu(null);
+    setOpen({ mode: "new", id, draft: startFrom.open(id, t, base, me, templateSeen(t), then) });
+  };
+  const templateUndo = (text: string, undo: () => Promise<void>) => {
+    undoOffered("screen");
+    dateUndo.current = { until: Date.now() + UNDO_KEY_MS, run: async () => { try { await undo(); toast("Taken back"); } catch (e) { setNotice(explain(e)); } } };
+    if (typeof mini.ui.toast === "function") mini.ui.toast(text, UNDO); else setSpoken(`${text}.`);
+  };
+  /** "Keep as a template", from an event's menu or its form. */
+  const keepTemplate = async (value: ScheduleEvent, own: boolean, on: string, points: readonly string[]) => {
+    const t = templateOf(value, { id: crypto.randomUUID(), me, own, on, points });
+    let instead = "";
+    try {
+      const did = await templates.change((now) => {
+        const k = keptTemplate(now, t);
+        if ("made" in k) return { list: k.list, said: `Kept “${cut(k.made.name, 40)}” as a template` };
+        instead = "had" in k ? `“${cut(k.had.name, 40)}” is a template already` : "That is as many templates as there is room for. Delete one first.";
+        return null;
+      });
+      if (did) templateUndo(did.said, did.undo); else { toast(instead); setSpoken(instead); }
+    } catch (e) { toast(explain(e), true); }
+  };
+  const templateOfStored = (s: Stored, day: string) => {
+    const beside = daysOfEvent(stored, s), on = beside.length > 1 ? onOfDays(beside) : "";
+    void keepTemplate(s.value, s.private, on, s.private ? [] : talk.points({ event: s.id, day }).map((p) => p.text));
+  };
+  /** A template's points go on the event once it is on the schedule here, which can be a moment after it was saved. */
+  const addPoints = async (id: string, points: readonly string[]) => {
+    const from = scheduleContext();
+    for (let i = 0; i < 40 && scheduleContext() === from; i++) {
+      const e = roomRef.current?.get(id)?.value;
+      if (!e) return;
+      try { await talk.add({ event: id, day: dayKey(e.start), start: e.start, end: e.end }, [...points]); return; }
+      catch (failed) { if (i === 39) setNotice(`“${cut(e.title, 60)}” was added, but not what to talk about: ${explain(failed)}`); }
+      await new Promise((r) => window.setTimeout(r, 100));
+    }
+  };
+  /** A template dropped on the Week: on the schedule at once, with an Undo. One that needs an answer first opens the form there. */
+  const placeTemplate = async (t: EventTemplate, start: number) => {
+    const visibility = templateSeen(t), target = roomFor(visibility === "me" && chooseVisibility), day = startOfDay(start);
+    const base = newDraft(Date.now(), { start, end: start + MINUTE * 60 }, visibility), draft = draftFrom(t, base, me, visibility);
+    const made = eventOf(draft, me, nameable), id = crypto.randomUUID();
+    if (!made || !target || (t.on && t.on !== String(new Date(day).getDay()) && t.fields.repeat === "weekly") || dayFor(t, day) !== day || eventProblem(made) || sendsLater(target)) { newFrom(t, base); return; }
+    const inNotes = pointsInNotes(visibility);
+    startFrom.open(id, t, base, me, visibility);
+    const value = keptIn(target, startFrom.finish(id, made, inNotes));
+    setNotice(null); setInfo(null);
+    try {
+      const saved = await target.update(id, value, { ifSeq: 0 });
+      if (roomFor(target === privateRef.current) !== target) return;
+      if (saved.pending) { setInfo(`“${value.title}” is queued for syncing.`); return; }
+      landing.current = { eventId: id, day: dayKey(value.start), until: Date.now() + LANDING_MS };
+      if (q && !matches(value, q)) setQuery("");
+      offerUndo({ room: target, private: target !== room, id, value: null, before: 0, after: saved.seq, day: value.start, noun: "event" }, addedSaid(value, Date.now(), hour12), `Added “${value.title}”, ${spokenSpan(value, hour12)}.`);
+      daysAway.added(id, value);
+      if (!inNotes && t.points.length > 0) await addPoints(id, t.points);
+    } catch (e) { setNotice(`“${cut(value.title, 60)}” was not added: ${explain(e)}`); }
+  };
+  const saveFrom = (request: NewEvent, value: ScheduleEvent, visibility: Visibility, on?: string): Promise<void> => {
+    const inNotes = pointsInNotes(visibility), points = inNotes ? [] : startFrom.points(request.id);
+    const saving = saveNew(request, startFrom.finish(request.id, value, inNotes), visibility, on);
+    return points.length > 0 ? saving.then(() => { void addPoints(request.id, points); }) : saving;
+  };
 
   const agendaKey = countedKeys();
 
@@ -2925,6 +3036,9 @@ export function App() {
   };
   /** "Copy a week's plan" (weekText.ts): the week on screen, or the one going on in a month that holds it. */
   const copiesWeek = stored.length > 0;
+  /** Without what an Undo, or somebody else, put on the schedule again. Not before it was read: until then all of it looks gone. */
+  const deletedItems: DeletedItem[] = [...(rs.status === "loading" ? [] : deletedBefore.shared.map((d) => ({ d, own: false }))), ...(!privateRoom || ps.status === "loading" ? [] : deletedBefore.own.map((d) => ({ d, own: true })))]
+    .filter(({ d, own }) => !isBack(d, (id) => stored.find((s) => s.id === id && s.private === own)?.value)).sort((a, b) => b.d.at - a.d.at);
   const fitRow = fitShown && !moreAt?.fitOnLine;
   // "Clashes" (clashList.ts): looked for only while the menu or its dialog is open.
   const holdsOf = (o: Occurrence) => keptClear(o.value, travelOf(o), null);
@@ -3400,7 +3514,7 @@ export function App() {
   ) : stored.length === 0 && eventsRead && !canCreate ? <p class="hint">Nothing is planned here yet.</p>
     : stored.length === 0 && eventsRead && !q && !fitSays ? (
       <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined} onPaste={canCreate && readsEnglish(homeDates()) ? () => setOpen({ mode: "paste" }) : undefined}
-        typed={readsEnglish(homeDates()) ? { base: plainDraft, names: otherNames, now, weekStart, hour12,
+        typed={readsEnglish(homeDates()) ? { base: plainDraft, names: otherNames, now, weekStart, hour12, templates: templates.list, onTemplate: (t, base, then) => newFrom(t, base, then), fromTemplate: (t, base) => draftFrom(t, base, me, templateSeen(t)),
           onOpen: (draft, exact) => openNew(draft, exact) } : undefined} />
     ) : null;
 
@@ -3447,6 +3561,10 @@ export function App() {
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>
         <Button kind={(fitShown && fit.open) || restOpen || offersNew ? undefined : "primary"} icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event (N)"} onClick={newEvent}><span class="new-ev-t">New event</span></Button>
+        {canCreate && templates.list.length > 0 && <span class="new-from"><IconButton icon="down" label="New event from a template" haspopup="menu" expanded={!!templateMenu} onClick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          setTemplateMenu(templateMenu ? null : { x: Math.max(8, r.right - 288), y: r.bottom + 4 });
+        }} /></span>}
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
@@ -3479,12 +3597,13 @@ export function App() {
             looks.change(next);
           } }} groups={moreGroups} run={moreRow} />}
           {remind && minds && <MenuItem icon="clock" onClick={() => { setMoreAt(null); setUsualOpen(true); }}>Usual reminders…</MenuItem>}
-          {(canExport || importTo !== null || canCreate || copiesWeek) && <>
+          {(canExport || importTo !== null || canCreate || copiesWeek || deletedItems.length > 0) && <>
             <MenuSep />
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
             {canExport && <MenuItem icon="print" shortcut="P" onClick={() => moreRow(() => setPrinting(true))}>Print or save a picture…</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
             {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
+            {deletedItems.length > 0 && <MenuItem icon="trash" onClick={() => moreRow(() => setDeletedOpen(true))}>Recently deleted…</MenuItem>}
             {copiesWeek && <MenuItem icon="copy" onClick={() => moreRow(() => setCopyingWeek(true))}>Copy a week’s plan…</MenuItem>}
           </>}
           {(clashing.length > 0 || offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitRow || labs.workHours || restCan || canCreate) && <>
@@ -3512,6 +3631,8 @@ export function App() {
           </>}
         </Popover>
       )}
+
+      {templateMenu && <TemplateMenu at={templateMenu} list={templates.list} onPick={(t) => newFrom(t)} onAll={() => setTemplatesOpen(true)} onClose={() => setTemplateMenu(null)} />}
 
       {portfolio.controls}
 
@@ -3798,6 +3919,7 @@ export function App() {
       {eventMenu.at && menuOn && (
         <EventMenu at={eventMenu.at} occ={menuOn} now={now} onOpen={() => openOccurrence(menuOn)} onClose={eventMenu.close}
           onDuplicate={canCreate && storedOf(menuOn) ? () => { const s = storedOf(menuOn); if (s) { setNotice(null); duplicate(s, menuOn.value)(withTravelOf(s, menuOn.day, draftOf(withFrom(s), s.private ? "me" : "everyone"))); } } : undefined}
+          onTemplate={storedOf(menuOn) ? () => { const s = storedOf(menuOn); if (s) templateOfStored(s, menuOn.day); } : undefined}
           onMove={menuOn.readOnly || menuOn.repeating ? undefined : (to) => change(menuOn.id, to)}
           onDelete={mayDelete(menuOn) ? () => deleteHere(menuOn.id) : undefined}
           label={labels.state !== "ready" ? undefined : { labels, now: labelOf(menuOn), onManage: () => setLabelsOpen(true), onPick: (label) => { const s = storedOf(menuOn); return s && putLabel(s, label).catch((e) => setNotice(explain(e))); } }}
@@ -3833,6 +3955,15 @@ export function App() {
             offerUndo({ room, private: false, id, value: null, before: 0, after: seq, day: value.start, noun: "event" },
               `Took ${cut(slotLabel(value, now, hour12), 40)} with ${cut(person.name, 40)}`, `You took a time with ${person.name}, ${spokenSpan(value, hour12)}.`);
           }} />
+      )}
+      {templatesOpen && canCreate && (
+        <TemplatesDialog templates={templates} me={me} known={nameable} hour12={hour12} weekStart={weekStart} chooseVisibility={chooseVisibility} onWeek={(view === "week" || view === "day") && !togetherShown}
+          onUse={(t) => newFrom(t)} onPlace={(t, start) => void placeTemplate(t, start)} onClose={() => setTemplatesOpen(false)} />
+      )}
+      {deletedOpen && (
+        <DeletedDialog items={deletedItems} now={now} hour12={hour12} audience={scope.kind === "personal" ? null : everyone}
+          cannot={(own) => ((own ? ps.readOnly : rs.readOnly) ? "Your role cannot change this schedule, so it cannot be put back." : sendsLater(own ? privateRoom ?? room : room) ? "You are offline. It can be put back when you are online again." : null)}
+          onBack={putBack} onForget={async (items) => { for (const own of [false, true]) { const keys = items.filter((i) => i.own === own).map((i) => i.d.key); if (keys.length) await deletedBefore.drop(own, keys); } }} onClose={() => setDeletedOpen(false)} />
       )}
       {repeating && repeatShown && (
         <RepeatWeekDialog stored={stored} me={me} allMine={scope.kind === "personal"} ready={rs.status !== "loading"} onlyMe={onlyMeRead}
@@ -3877,7 +4008,8 @@ export function App() {
       {moving === "export" && <ExportDialog all={stored.length} coming={stored.filter((s) => !isPast(s.value, todayStart)).length} onExport={exportEvents} onClose={() => setMoving(null)} />}
       {open?.mode === "line" && labs.typeEvent && (
         <TypeEventLine base={plainDraft} names={otherNames} now={now} weekStart={weekStart} hour12={hour12}
-          asOpened={(draft, exact) => early(draft, exact).draft}
+          asOpened={(draft, exact) => early(draft, exact).draft} templates={templates.list} fromTemplate={(t, base) => draftFrom(t, base, me, templateSeen(t))}
+          onTemplate={(t, base, then) => newFrom(t, base, then)}
           onOpen={(draft, exact, plain) => setOpen({ mode: "new", id: crypto.randomUUID(), ...early(draft, exact), blank: early(plain, false).draft })} onClose={() => setOpen(null)} />
       )}
       {open?.mode === "new" && (
@@ -3886,8 +4018,9 @@ export function App() {
           mode="new" initial={open.draft} blank={open.blank} host={me} known={nameable} places={usedBefore} travel={travelIn} team={team} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
           titleReads={readsEnglish(homeDates()) ? weekStart : undefined}
           weekStart={weekStart}
-          onSave={(value, visibility, on) => { labelNew(open.id); return saveNew(open, value, visibility, on); }}
+          onSave={(value, visibility, on) => { labelNew(open.id); return saveFrom(open, value, visibility, on); }}
           label={<LabelField labels={labels} now={newLabel?.id === open.id ? labelKnown(labels, newLabel.label) : undefined} onPick={(label) => setNewLabel({ id: open.id, label: label ?? undefined })} />}
+          startFrom={open.copied || open.sent || open.follows || open.about ? undefined : startFrom.line(open.id, { list: templates.list, me, visibilityOf: templateSeen, inNotes: pointsInNotes, onAll: () => { closeNew(open); setTemplatesOpen(true); } })}
           away={awayFor(open.id, false, me)}
           openLinks={openMeetingLinks}
           onlyMeNote={onlyMeNote}
@@ -3948,6 +4081,7 @@ export function App() {
           onSaveOne={(value) => saveOne(editing, open.seq, open.at, value)}
           onSaveLater={(value, on) => saveLater(editing, open.seq, open.at, value, on, open.days)}
           onDuplicate={canCreate ? duplicate(editing, open.at) : undefined}
+          onTemplate={(value, on, own) => void keepTemplate({ ...beyondEvent(editing.value), ...value }, own, on, editing.private ? [] : talk.points({ event: editing.id, day: open.day }).map((p) => p.text))}
           onSave={(value, visibility, on) => saveEdit(editing, open.seq, value, visibility, open.timing, on, open.days)}
           away={awayFor(editing.id, true, editing.value.host)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day, open.days)}

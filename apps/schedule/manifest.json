@@ -39,7 +39,7 @@
   "capabilities": [
     {
       "id": "storage.kv",
-      "reason": "Keep the schedule, who is coming, what to talk about, who takes turns leading, what came of it, the busy times people share, the days they say they are away, the times they offer and the time your team keeps free of meetings, your Only me events, which other apps' dates you show, which of your other workspaces you hide, and the changes you make offline, on this device"
+      "reason": "Keep the schedule, who is coming, what to talk about, who takes turns leading, what came of it, the busy times people share, the days they say they are away, the times they offer and the time your team keeps free of meetings, your Only me events, your event templates, the events you deleted in the last 30 days, which other apps' dates you show, which of your other workspaces you hide, and the changes you make offline, on this device"
     },
     {
       "id": "actions.invoke",
@@ -752,9 +752,105 @@
       "handler": "worker"
     },
     {
+      "id": "schedule.templates.list.v1",
+      "title": "List my event templates",
+      "description": "Lists the event templates the person keeps in Schedule: events they make often, each with its id, name, title, kind, length, repeat, people, notes, link and what to talk about. Use this when they want an event \"like my usual one\" or name a template, then make it with schedule.event.create.v1 and its template input. Templates kept from Only me events are left out, with how many (hidden), unless the person lets Chat read those.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "templates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "number"
+                },
+                "days": {
+                  "type": "number",
+                  "description": "for whole days: how many"
+                },
+                "repeat": {
+                  "type": "string"
+                },
+                "every": {
+                  "type": "number"
+                },
+                "on": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "its weekdays"
+                },
+                "people": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "link": {
+                  "type": "string"
+                },
+                "talkAbout": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "onlyMe": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "hidden": {
+            "type": "number",
+            "description": "how many Only me ones were left out"
+          },
+          "private": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "templates",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "schedule.event.create.v1",
       "title": "Add an event to my schedule",
-      "description": "Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). Give a title, the local date (YYYY-MM-DD) and the start time (HH:mm, 24-hour); minutes is the length: default 30, at least 5 (use 5 for a reminder). For whole days, like a trip or a day off, give the last day as until and no time. Optional where (a room or an address), notes, an https link, and from: the thing in another app it is for. Needs Schedule to be open; Mini opens it. Asking twice for the same event adds it once. If the answer says reminders are off, tell the person.",
+      "description": "Adds one event to the person's Schedule as an Only me event: nobody else sees it, nobody is invited, and a team schedule is never touched (if the person shares when they are busy, others see only that they are busy then). Give a title, the local date (YYYY-MM-DD) and the start time (HH:mm, 24-hour); minutes is the length: default 30, at least 5 (use 5 for a reminder). For whole days, like a trip or a day off, give the last day as until and no time. With template (schedule.templates.list.v1), what is left out comes from it. Optional where (a room or an address), notes, an https link, and from: the thing in another app it is for. Needs Schedule to be open; Mini opens it. Asking twice for the same event adds it once. If the answer says reminders are off, tell the person.",
       "input": {
         "type": "object",
         "properties": {

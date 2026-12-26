@@ -13,6 +13,8 @@ import { FREE_ACTION, RESTORE_ACTION, runFree, runRestore } from "./freeForApp";
 import { TypedLine, UNDO, addedWords } from "./typedAsk";
 import { remindNote } from "./typeEvent";
 import { POINT_ADD, POINT_UNDO, runAddPoint, runTakePoint } from "./sharePoint";
+import { TEMPLATES_KEY } from "./templates";
+import { TemplateAsk, withTemplate } from "./templateAsk";
 import { TYPE_ACTION } from "./typedLine";
 import { localeHour12, localeWeekStart } from "./locale";
 import { watchReminderJoin } from "./reminderJoin";
@@ -44,12 +46,15 @@ watchProjectHere(mini);
 mini.handle(JOIN_ACTION, (input: unknown) => joinAndSay(input, (text) => mini.ui.toastError(text)));
 // "Add an event" from Chat (askedEvent.ts): registered here for the same reason. It answers in words Chat can say, so nothing more is shown.
 // Who asks is what the host says, never what the input says: an app may say which of its own tasks an event is for, and take that event back.
-mini.handle(CREATE_ACTION, (input: unknown, ctx) => {
+mini.handle(CREATE_ACTION, async (input: unknown, ctx) => {
   const message = aboutRefused(input, ctx.actor) ?? fromRefused(input, ctx.actor);
   if (message) return { created: false, message };
   // A label is the person's own: only they, or an assistant at work for them, add an event with one.
   const label = mayTellLabels({ actor: ctx.actor, task: ctx.task }) ? (input as { label?: unknown } | null)?.label : undefined;
-  return runCreate(input).then((made) => labelMade(made, label, mini.kv, crypto.randomUUID())).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : ctx.actor?.kind === "app" && !ctx.task ? made : addedWayBack(made, beforeStore(mini.kv))));
+  // Made from one of the person's templates (templateAsk.ts), when the ask names one.
+  const asked = await withTemplate(input, { ...ctx, settings: mini.settings }, () => mini.cap<{ value?: unknown }>("storage.kv", "get", { key: TEMPLATES_KEY }).then((r) => r?.value));
+  if (asked !== input && !(asked instanceof TemplateAsk)) return { created: false, message: (asked as { message: string }).message };
+  return runCreate(asked).then((made) => labelMade(made, label, mini.kv, crypto.randomUUID())).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : ctx.actor?.kind === "app" && !ctx.task ? made : addedWayBack(made, beforeStore(mini.kv))));
 });
 // A point for a team event's shared list from Board or Check-ins, and taking it back (sharePoint.ts).
 mini.handle(POINT_ADD, (input: unknown, ctx) => runAddPoint(input, ctx.actor, ctx.task));

@@ -86,6 +86,10 @@ export interface EventDialogProps {
   onSaveLater?: ((value: ScheduleEvent, on?: string) => Promise<void>) | undefined;
   /** Start a new event from what the form holds. Without it the dialog has no Duplicate button. */
   onDuplicate?: ((draft: Draft) => void) | undefined;
+  /** "Keep as a template" (templates.ts): the event as the form shows it, and its weekdays when it is on several. */
+  onTemplate?: ((value: ScheduleEvent, on: string, own: boolean) => void) | undefined;
+  /** "Start from a template" (TemplateLine.tsx), under the title of a new event. `opened`: what the form opened with. */
+  startFrom?: ((draft: Draft, opened: Draft, fill: (next: Draft) => void) => ComponentChildren) | undefined;
   savedTiming?: SavedTiming | undefined;
   /** Project viewers see the confirmed instance, separately from the series template. */
   selectedOccurrence?: Span | "unavailable";
@@ -222,7 +226,7 @@ const wayOf = (d: Draft): Way => ({ there: d.there ?? 0, back: d.back ?? 0 });
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, places = [], travel, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, weekStart = 1, weekdays, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, onTemplate, startFrom, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask, label, remind }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -581,6 +585,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
     ...others.acts,
     ...(days?.act ? { away: days.act } : {}),
     ...(onDuplicate ? { duplicate: { icon: "copy", label: "Duplicate", run: duplicate } } : {}),
+    ...(onTemplate && sendable ? { template: { icon: "layers", label: "Keep as a template", run: () => onTemplate(sendable, weekdaysOf(draft), draft.visibility === "me") } } : {}),
     ...(onSend && sendable ? { send: { icon: "send", label: "Send to…", run: () => onSend(sendable, draft.on ?? "") } } : {}),
     ...(onToTask && sendable ? { toTask: { icon: TASK_LINK_ICON, label: TASK_LINK_LABEL, run: () => onToTask(sendable) } } : {}),
     ...(onToProject ? { toProject: { icon: "folder", label: ADD_TO_PROJECT, run: onToProject } } : {}),
@@ -718,6 +723,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} name="schedule-title" />
           {titleReads !== undefined && mode === "new" && !readOnly && <TitleTime enter={titleEnter} draft={draft} known={known.filter((p) => p.id !== host.id)} weekStart={titleReads} hour12={hour12}
             onUse={(fields) => { patch(fields); form.current?.querySelector("input")?.focus(); }} />}
+          {mode === "new" && !readOnly && startFrom?.(draft, openingDraft.current, (next) => { ending.settle(); patch(next); if (minuteOfInput(next.start) !== null) realStart.current = next.start; })}
           {/* After the title, so the title keeps the first focus. */}
           {draft.from && <OriginLine origin={draft.from} apps={apps} beside={draft.title} shared={!audience.startsWith("Only")} onOpen={(o) => onOpenOrigin?.(o)}
             still={followsSaid(draft.from) !== null && (mode === "new" || changed)}
