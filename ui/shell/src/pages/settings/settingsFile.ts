@@ -1,5 +1,5 @@
 // A file with Mini's settings, to keep or to take to another computer: what is written, what must never be, and how one is read back
-// without trusting it. Pure; settingsMove.ts gathers the settings that are here and sets them, SettingsFile.tsx shows it.
+// without trusting it. Pure; settingsMove.ts gathers the settings that are here and sets them, SettingsFileRows.tsx shows it.
 //
 // The file is plain JSON, so a person can look inside. It is never a way in: nothing in it is run, a setting is set only by its own setter
 // and only to a value that setting can have, and what lets an agent or an app do more, locks Mini or holds a secret is not in the list at all.
