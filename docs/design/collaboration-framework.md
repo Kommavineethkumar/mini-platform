@@ -39,13 +39,14 @@ interface WirePresence { session; id; name; role; selection?; cursor?; editing?;
 
 // Canvas document (apps/canvas). One room entry per shape.
 type ShapeId = `${ClientId}:${number}`;            // client id plus counter, created offline-safe
-type ShapeKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "hexagon" | "cylinder" | "sticky" | "connector";
+type ShapeKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "hexagon" | "cylinder" | "sticky" | "table" | "connector";
 interface BoxShape { kind: Exclude<ShapeKind, "connector">; parent: { id: ShapeId | "root"; pos: string }; // parent and fractional index move together
   x; y;                                            // top-left, relative to the parent frame's origin (the canvas origin at the root)
   w; h; rot; fill; stroke; text?;                  // rot turns the shape about its centre
   mind?: { dir?: "both" | "right" | "left" | "down" | "up"; folded?: boolean };   // mind-map mark; only the mark is stored
   skip?: boolean;                                 // on a top-level frame: passed over when the board is presented, for everyone
-  clip?: boolean }                                 // on a frame: what it holds shows only inside its box; stored only when true
+  clip?: boolean;                                  // on a frame: what it holds shows only inside its box; stored only when true
+  table?: StoredTable }                            // on a table only: its columns, rows, cells and colours, each under a key of its own (apps/canvas/src/table.ts)
 // Mind-map structure is not stored: it is read from the marked boxes and the connectors between them (a node with
 // several incoming connectors takes the smallest id; a loop is cut at its smallest id). dir counts on the root; folded hides the branch.
 interface Connector { kind: "connector"; parent;   // same parent rules as a box; no x/y/w/h/rot: geometry is derived from the joined shapes
@@ -334,6 +335,17 @@ Added 2026-12-24. "Add to…" beside a message in Portal's Messages can also pin
 - The list is the conversation's, not one person's: whoever may write there pins and unpins, ten at most, and the form says that everyone sees it. Unpinning has an Undo. Nobody is told, and nobody's unread count moves.
 - It follows live, also when a pinned message is corrected. One that is taken back leaves the list. Someone who joined later does not see what was written before.
 - There is no pinning where someone in the conversation is on another portal or in another organisation, since they would not see it. A portal from before this shows none.
+
+### Polls
+
+Added 2026-12-26. The plus beside Portal's message box adds a task or project, or asks a poll (`apps/portal/src/sections/AskPoll.tsx`, `sections/Poll.tsx`, `polls.ts` and `usePolls.ts`; the portal's side is in `crates/mini-portal/src/service/message_polls.rs`, the routes in docs/PORTAL_API.md, "Ask a poll").
+
+- A poll is a question with two to ten options. A list pasted into an option becomes one option for each line. Whoever asks chooses whether people may pick more than one, whether votes are private, and when it closes: when they close it, or at a time.
+- It is a message, in place of whose words Portal draws the poll. A reader that knows no polls, the list of conversations, a search and a notification have the words.
+- A press votes, another option moves the vote, and the same option again takes it back, until the poll closes. The bars follow everyone's votes live. "See votes" lists who chose what.
+- In a private poll everyone sees the totals and nobody sees who chose what, not even whoever asked. That is decided on the portal: no answer, event or audit entry has it, and no event of any poll says who voted. It is offered from three people on, since between two the total says it.
+- Whoever asked can close it early, after a question, and so can an org admin in the conversation. Closed, it stays where it is with its result. It is never opened again or edited: people voted on those words. It can be taken back, with its votes.
+- There are none in mail, which stays as it was sent, and none where someone is on another portal or in another organisation. Someone who may only read sees the result and does not vote. A portal from before polls shows only the plus for a task or project.
 
 ### Words not sent yet
 

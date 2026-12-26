@@ -18,6 +18,8 @@ export interface RowActions {
   pin: (note: NoteView) => void;
   copy: (note: NoteView) => void;
   copyLink: (link: string) => void;
+  /** Choose its icon and cover (labs). Absent: not offered. */
+  look?: ((note: NoteView, from: HTMLElement) => void) | undefined;
   /** To Trash; in a shared space it asks first, as nothing keeps the note there. */
   remove: (note: NoteView) => void;
   restore: (note: NoteView) => void;
@@ -77,6 +79,7 @@ export function useRowMenu(host: RowActions): { onContextMenu: (e: MouseEvent) =
           <MenuItem icon="note" onClick={run(host.open)}>Open</MenuItem>
           {!host.readOnly && <MenuItem icon="pin" onClick={run(host.pin)}>{note.pinned ? "Unpin note" : "Pin note"}</MenuItem>}
           {!host.readOnly && <MenuItem icon="doc" onClick={run(host.copy)}>Make a copy</MenuItem>}
+          {!host.readOnly && host.look && <MenuItem icon="image" onClick={() => { const { from } = at; close(); setTimeout(() => host.look?.(note, from), 0); }}>Icon and cover…</MenuItem>}
           {link && <MenuItem icon="link" onClick={run(() => host.copyLink(link))}>Copy a link to this note</MenuItem>}
           {!host.readOnly && <MenuSep />}
           {!host.readOnly && <MenuItem icon="trash" danger shortcut={formatShortcut(DELETE_KEY)} onClick={run(host.remove)}>Delete note</MenuItem>}

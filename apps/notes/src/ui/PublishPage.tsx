@@ -7,12 +7,15 @@ import { readKept, type Kept } from "../leave/kept";
 import { pageMarkdown } from "../leave/render";
 import { SourcesChoice, useDetails, type Chosen } from "../leave/SourcesChoice";
 import { hasSources, turnSources } from "../leave/turn";
+import { hasDrawn, hasRich, plainRich } from "../rich/plain";
 import { pageView, publishNote, readPageRecord, takeDownNote, textMark, type PageDeps, type PageRecord } from "../orgPage";
 
 /** `ago` in the middle of a sentence: "just now" and "yesterday" are not names. */
 const when = (at: number): string => ago(at).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
 
-export interface PublishTarget { id: string; title: string; text: string; org: string; workspace: string | undefined }
+const listed = (titles: readonly string[]): string => { const all = titles.map((t) => `“${t}”`); return all.length > 3 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more notes` : all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : all[0] ?? ""; };
+
+export interface PublishTarget { id: string; title: string; text: string; /** Titles of the notes a part of which is shown in this one: their words are on the page too. */ also?: string[] | undefined; org: string; workspace: string | undefined }
 
 const hostDeps = (): PageDeps => ({
   kv: mini.kv as PageDeps["kv"],
@@ -29,6 +32,7 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
   // A note with sources: how they are written on the page, as wherever else a note leaves Notes (leave/).
   const cites = useMemo(() => hasSources(note.text), [note.text]), facts = useDetails(note.text);
   const [how, setHow] = useState<(Chosen & Pick<Kept, "wrote">) | null>(null);
+  const drawn = useMemo(() => hasDrawn(note.text), [note.text]);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -54,7 +58,7 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
     }
   };
   const written = how && `${how.as}${how.as === "asIs" ? "" : ` ${how.style}`}`;
-  const publish = () => act("publish", () => publishNote(deps, note, note.org, was ?? null, setWaiting, how && written ? { content: pageMarkdown(turnSources(note.text, { ...how, known: facts ?? undefined })), how: written } : undefined), was ? "The page is up to date." : "Published to your organisation.");
+  const publish = () => act("publish", () => publishNote(deps, note, note.org, was ?? null, setWaiting, how && written ? { content: plainRich(pageMarkdown(turnSources(note.text, { ...how, known: facts ?? undefined }))), how: written } : hasRich(note.text) ? { content: plainRich(note.text) } : undefined), was ? "The page is up to date." : "Published to your organisation.");
   const takeDown = () => act("takeDown", async () => { if (was) await takeDownNote(deps, note.id, was, setWaiting); return undefined; }, "The page was taken down.");
   const edited = !!was && was.text !== textMark(note.text), changed = edited || (!!was && !!written && was.sources !== written), wait = cites && (!how || !facts);
 
@@ -72,7 +76,9 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
       <p class="publish-says">{was
         ? edited ? `Published ${when(was.at)}. The note has changed since; the page has not.` : changed ? `Published ${when(was.at)}. Publish changes to have the page's sources as chosen here.` : `Published ${when(was.at)}. The page says what this note says.`
         : "Everyone in your organisation will be able to read it. Later changes to this note stay here until you publish them."}</p>
+      {!!note.also?.length && <p class="publish-says">The page also has the words shown here from {listed(note.also)}.</p>}
       {how && <SourcesChoice value={how} onChange={(v) => setHow({ ...how, ...v })} disabled={!!busy} />}
+      {drawn && <p class="muted">Diagrams and formulas are written out in words on the page.</p>}
       {!was && <p class="muted">Only you or an administrator can change the page or take it down.</p>}
       {waiting && <p class="publish-wait" role="status"><Spinner color="currentColor" /> Waiting for your OK in Requests.</p>}
       <ErrorNote error={problem} />

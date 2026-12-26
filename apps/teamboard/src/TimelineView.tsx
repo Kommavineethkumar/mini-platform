@@ -58,7 +58,7 @@ export function TimelineView(p: {
   /** Forces the narrow (list) or wide (grid) layout; by default the pane's width decides. */
   narrow?: boolean; group?: TimelineGroup; onGroup?: (g: TimelineGroup) => void;
   /** Drag a bar along the days to move its due date; absent on a board you can only view. */
-  onReschedule?: (t: Task, due: string) => void | Promise<void>;
+  onReschedule?: (t: Task, due: string) => void | Promise<unknown>;
   onRescheduleSuperseded?: () => void;
 }) {
   const [ownGroup, setOwnGroup] = useState<TimelineGroup>("milestone");
@@ -138,7 +138,7 @@ type Landing = { offset: number; day: string } | null;
  * A task without a date is dragged onto a day of the grid, and is due then. A finger scrolls the page instead; the keyboard has the
  * task's menu (M). Escape, or letting go anywhere else, leaves the task as it was.
  */
-function usePlaceOnDay(box: RefObject<HTMLElement>, tl: ReturnType<typeof buildTimeline>, onDay: ((t: Task, due: string) => void | Promise<void>) | undefined) {
+function usePlaceOnDay(box: RefObject<HTMLElement>, tl: ReturnType<typeof buildTimeline>, onDay: ((t: Task, due: string) => void | Promise<unknown>) | undefined) {
   type Held = { task: Task; el: HTMLElement; pointer: number; x0: number; y0: number; x: number; y: number; moved: boolean; landing: Landing };
   const [held, setHeld] = useState<Held | null>(null);
   const live = useRef<Held | null>(null), ended = useRef(false), edge = useRef<EdgeScroll>();
@@ -199,7 +199,7 @@ function usePlaceOnDay(box: RefObject<HTMLElement>, tl: ReturnType<typeof buildT
 
 function Grid({ tl, landing, alsoOn, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone, onReschedule, onRescheduleSuperseded }: {
   tl: ReturnType<typeof buildTimeline>; landing: Landing; alsoOn: (taskId: string) => string; group: TimelineGroup; milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; today: string; selected: string | null;
-  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void | Promise<void>;
+  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void | Promise<unknown>;
   onRescheduleSuperseded?: () => void;
 }) {
   // The pointer and task that began a drag own it until release or cancellation.
@@ -235,7 +235,7 @@ function Grid({ tl, landing, alsoOn, group, milestones, tasks, doneColumn, today
     liveDrag.current = null;
     releasedDrag.current = release;
     setDrag(release);
-    let saving: void | Promise<void>;
+    let saving: void | Promise<unknown>;
     // Do not apply a gesture that was based on the day a teammate just moved.
     if (release.days !== 0 && onReschedule) {
       if (t.due === release.due) saving = onReschedule(t, addDays(release.due, release.days));

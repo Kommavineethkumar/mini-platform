@@ -48,7 +48,7 @@ import { CalmAway, type Away } from "./CalmRoom";
 import { useFrameHidden, useLiveDoor, useLiveDoorLab } from "./LiveDoorBand";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
-import { copySettings } from "./duplicate";
+import { copyLanes, copySettings } from "./duplicate";
 import { NEXT_NO_RULES, nextSession, nextTitle } from "./nextSession";
 import { cardAsked } from "./landing";
 import { UNDO_MS } from "./undo";
@@ -694,7 +694,7 @@ export function App() {
     let opening = nextSession(room.entries(), from), note: string | undefined;
     if (!opening) {
       const session = newSessionId(Date.now(), Math.random()), by = room.scope.self ?? ME, title = nextTitle(from.title, from.kind);
-      if (!(await copySettings(mini.collab, from.session, session, by))) note = NEXT_NO_RULES;
+      if (!(await copySettings(mini.collab, from.session, session, by, from.kind))) note = NEXT_NO_RULES;
       const { seq, pending } = await room.update(session, { title, kind: from.kind, by, at: Date.now() });
       // Two who start it in the same moment: whoever was first on the list has it, and the other goes there too.
       const first = pending ? null : nextSession(room.entries().filter((e) => e.seq < seq), from);
@@ -720,6 +720,7 @@ export function App() {
     const room = index.room;
     if (!room || !open || room.scope.key !== open.scope || mini.collab.scope().key !== open.scope || list.readOnly) throw new Error("This workspace's sessions cannot be written here.");
     const session = newSessionId(Date.now(), Math.random());
+    if (r.from.kind === r.kind) await copyLanes(mini.collab, r.from.session, session, index.room?.scope.self ?? ME, r.kind);
     await writeRemixCards(mini.collab, session, r.cards);
     await room.update(session, { title: r.title, kind: r.kind, by: { ...(room.scope.self ?? ME), from: r.from }, at: Date.now(), from: r.from });
     setOpen({ opening: { session, title: r.title, kind: r.kind }, scope: room.scope.key, remixed: true });
