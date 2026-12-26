@@ -469,7 +469,7 @@ export function Shortcuts(props: PageProps) {
                 trailing={q ? undefined : <span class="sc-slash" title="Press / to find an action" aria-hidden="true"><Kbd>/</Kbd></span>} />
             )}
           </div>
-          {own.length > 0 && !looking && <Select ariaLabel="Show the keys of" width={150} value={where} onChange={(v) => { setWhere(v); setPressed(null); setRec(null); }}
+          {own.length > 0 && !looking && <Select ariaLabel="Show the keys of" width={220} value={where} onChange={(v) => { setWhere(v); setPressed(null); setRec(null); }}
             options={[{ value: EVERYWHERE, label: "Everywhere" }, { value: MINI_ONLY, label: "Mini itself" }, ...[...new Map(own.map((e) => [e.app!, e.group]))].map(([value, label]) => ({ value, label }))]} />}
           <Button class="sc-look-btn" title="Press a key to see what it does" onClick={toggleLook}>{looking ? "Cancel" : "Find by key"}</Button>
         </div>

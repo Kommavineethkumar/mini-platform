@@ -33,6 +33,7 @@ const CORE: &[&str] = &[
     "lasso",
     "palette.quicklinks",
     "intents.defaults",
+    "home.arrange",
     "home.widgets",
     "widgets.onScreen",
     "toolbar.addressPalette",

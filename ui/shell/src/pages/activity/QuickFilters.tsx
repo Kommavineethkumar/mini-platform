@@ -17,13 +17,14 @@ export interface QuickFiltersProps {
   partlyOn: boolean;
   whoLabel: string;
   appLabel: string;
+  nameOf: (app: string) => string;
   onPick: (p: Picked) => void;
   onResult: (r: ResultFilter) => void;
   onClear: () => void;
   toast: (text: string, action?: { label: string; run: () => void }, tone?: "error" | "quiet") => void;
 }
 
-export function QuickFilters({ picked, within, partly, partlyOn, whoLabel, appLabel, onPick, onResult, onClear, toast }: QuickFiltersProps) {
+export function QuickFilters({ picked, within, partly, partlyOn, whoLabel, appLabel, nameOf, onPick, onResult, onClear, toast }: QuickFiltersProps) {
   const [saved, setSaved] = useState<SavedView[]>(loadSaved);
   const [form, setForm] = useState<{ x: number; y: number; name: string; id?: string; from: HTMLElement } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; from: HTMLElement } | null>(null);
@@ -56,6 +57,7 @@ export function QuickFilters({ picked, within, partly, partlyOn, whoLabel, appLa
     toast(`Removed ${v.name}`, { label: "Undo", run: () => { const now = loadSaved(); keep([...now.slice(0, at), v, ...now.slice(at)].slice(0, SAVED_MAX)); } });
   };
   const place = (b: HTMLElement, width: number) => { const r = b.getBoundingClientRect(); return { x: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), y: r.bottom + 4, from: b }; };
+  const out = picked.without ?? [];
   if (!quick.length && !saved.length && !some) return null;
   return (
     <div class="act-quick">
@@ -67,8 +69,9 @@ export function QuickFilters({ picked, within, partly, partlyOn, whoLabel, appLa
         {quick.length > 0 && own.length > 0 && <span class="act-quick-sep" aria-hidden="true" />}
         {own.map((v) => <Chip key={v.id} pressed={current?.id === v.id} icon={v.tell ? "bell" : current?.id === v.id ? undefined : "bookmark"} title={current?.id === v.id ? "Show everything again" : v.tell ? "Your saved view. Mini tells you when something new is in it" : "Your saved view"} onClick={() => (current?.id === v.id ? onClear() : onPick(v))}>{v.name}</Chip>)}
       </ChipGroup>}
+      {out.length > 0 && <ChipGroup label="Left out">{out.map((app) => <Chip key={app} title="Not in the list. Remove this to bring it back" removeLabel={`Bring ${nameOf(app)} back`} onRemove={() => onPick({ ...picked, without: out.filter((x) => x !== app) })}>Without {nameOf(app)}</Chip>)}</ChipGroup>}
       {current && <IconButton icon="more" label={`More for ${current.name}`} title="Alerts, name, remove" haspopup="menu" expanded={!!menu} onClick={(e) => setMenu(place(e.currentTarget as HTMLElement, MENU_W))} />}
-      {worthSaving(picked) && !current && saved.length < SAVED_MAX && <Button size="sm" kind="ghost" icon="bookmark" haspopup="dialog" expanded={!!form && !form.id} title="Keep this search and these filters under a name" onClick={(e) => setForm({ ...place(e.currentTarget as HTMLElement, FORM_W), name: suggestName(picked, whoLabel, appLabel) })}>Save this view</Button>}
+      {worthSaving(picked) && !current && saved.length < SAVED_MAX && <Button size="sm" kind="ghost" icon="bookmark" haspopup="dialog" expanded={!!form && !form.id} title="Keep this search and these filters under a name" onClick={(e) => setForm({ ...place(e.currentTarget as HTMLElement, FORM_W), name: suggestName(picked, whoLabel, appLabel, nameOf) })}>Save this view</Button>}
       {picked.result !== "all" && !worthSaving(picked) && canTell(picked) && !current && saved.length < SAVED_MAX && <Button size="sm" kind="ghost" icon="bell" title="Keep this as a view, and hear when something new is in it" onClick={tellQuick}>Tell me about new ones</Button>}
       {some && <Button size="sm" kind="ghost" onClick={onClear}>Clear filters</Button>}
       {menu && current && <Popover x={menu.x} y={menu.y} width={MENU_W} label={`More for ${current.name}`} onClose={() => setMenu(null)}>
