@@ -126,7 +126,7 @@ it("an app is one row with two switches; its details and single alerts open unde
   expect(more.getAttribute("aria-expanded")).toBe("false");
   await press(more, "more");
   expect(more.getAttribute("aria-expanded")).toBe("true");
-  expect(switches("Canvas")).toEqual(["Alerts from Canvas", "Notifications from Canvas", "Details for Canvas", "Session done: t"]);
+  expect(switches("Canvas")).toEqual(["Alerts from Canvas", "Notifications from Canvas", "Live activities from Canvas", "Details for Canvas", "Session done: t"]);
   await press(row("Canvas").querySelector<HTMLElement>('[aria-label="Details for Canvas"]'), "details");
   expect(choices["dev.mini.canvas"]).toEqual({ details: true });
   expect(card().querySelector('[data-setting="topbar-alerts"]')).not.toBeNull();

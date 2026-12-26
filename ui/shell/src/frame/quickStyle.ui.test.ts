@@ -121,7 +121,7 @@ describe("opening and closing", () => {
     expect(c.available()).toBe(false);
     act(() => { phase.value = "off"; shortcutsOpen.value = true; });
     await settle();
-    const sheet = [...document.querySelectorAll('[role="dialog"]')].find((d) => d.textContent?.includes("Keyboard shortcuts"))!;
+    const sheet = [...document.querySelectorAll('[role="dialog"]')].find((d) => d.getAttribute("aria-label") === "Keyboard shortcuts")!;
     expect(sheet.textContent).toContain("Appearance & layout");
     expect(sheet.textContent).toMatch(isMac ? /⇧⌘L/ : /Ctrl\+Shift\+L/);
   });
