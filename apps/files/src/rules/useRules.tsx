@@ -31,15 +31,20 @@ export interface RulesNeeds {
   refresh: () => void;
   go: (folder: string) => void;
   list: () => HTMLElement | null;
+  /** The start page stands in place of the list, so no folder is "this one". */
+  atStart?: boolean;
 }
-export interface Rules { rows: MoreRow[]; strip: ComponentChildren; dot: (path: string) => ComponentChildren; words: (path: string) => ComponentChildren; layer: ComponentChildren }
+const WEEK = 7 * 86_400_000;
+export interface Rules { rows: MoreRow[]; strip: ComponentChildren; /** The strip has something to say, and is not only the sign. */ news: boolean; dot: (path: string) => ComponentChildren; words: (path: string) => ComponentChildren; layer: ComponentChildren;
+  /** For the start page (start/), once there is a rule: how many are on, and what they did lately. */
+  home?: { on: number; folders: number; resting: number; runs: readonly Run[]; open: (tab: "all" | "did") => void } }
 export type RunRules = (input: RulesInput) => Promise<RulesRan>;
 
 export function useRules(needs: RulesNeeds): Rules {
   const on = useLabSwitch(RULES_LAB) && !needs.noFolder, { workspace, folder } = needs;
   const now = useRef(needs);
   now.current = needs;
-  const [held, setHeld] = useState<Held & { of: string | undefined }>(), [last, setLast] = useState<Run>(), [sheet, setSheet] = useState<{ folder: string; workspace: string | undefined; tab?: "did" }>(), [turn, setTurn] = useState(0), [undoing, setUndoing] = useState(false);
+  const [held, setHeld] = useState<Held & { of: string | undefined }>(), [last, setLast] = useState<Run>(), [sheet, setSheet] = useState<{ folder: string; workspace: string | undefined; tab?: "all" | "did" }>(), [turn, setTurn] = useState(0), [undoing, setUndoing] = useState(false);
   const mine = on && held?.of === workspace ? held : undefined, rules = mine?.rules ?? [];
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -87,12 +92,12 @@ export function useRules(needs: RulesNeeds): Rules {
   // The sheet speaks of the workspace it was opened in.
   const open = on && sheet && sheet.workspace === workspace ? sheet : undefined;
   useEffect(() => { if (sheet && !open) setSheet(undefined); }, [sheet, open]);
-  const show = (tab?: "did") => { setTurn((n) => n + 1); setSheet({ folder, workspace, ...(tab ? { tab } : {}) }); };
+  const show = (tab?: "all" | "did") => { setTurn((n) => n + 1); setSheet({ folder, workspace, ...(tab ? { tab } : {}) }); };
   const counts = useMemo(() => { const out = new Map<string, number>(); for (const r of rules) if (r.on) out.set(r.folder, (out.get(r.folder) ?? 0) + 1); return out; }, [mine]);
   // What was done here lately is said for a day, or until the person puts it away.
   const latest = runs.find((r) => r.folder === folder), news = latest && latest.id !== last?.id && Date.now() - latest.at < 86_400_000 && latest.entries.some((e) => !e.undone) ? latest : undefined;
 
-  if (!on) return { rows: [], strip: null, dot: () => null, words: () => null, layer: null };
+  if (!on) return { rows: [], strip: null, news: false, dot: () => null, words: () => null, layer: null };
   const here = rules.filter((r) => r.folder === folder), active = here.filter((r) => r.on), resting = active.filter((r) => mine && isPaused(r, mine.states));
   const undo = async (id: string) => {
     if (undoing) return;
@@ -114,7 +119,10 @@ export function useRules(needs: RulesNeeds): Rules {
   };
   const did = news?.entries.filter((e) => e.did && !e.undone) ?? [];
   return {
-    rows: [{ key: "rules", label: here.length ? "Rules for this folder…" : "Sort this folder by rules…", icon: "wand", ...(here.length ? { sub: `${plural(active.length, "rule")} on` } : {}), disabled: !mine, onSelect: () => show() }],
+    rows: [needs.atStart ? { key: "rules", label: rules.length ? "Folder rules…" : "Sort a folder by rules…", icon: "wand", disabled: !mine, onSelect: () => show(rules.length ? "all" : undefined) } : { key: "rules", label: here.length ? "Rules for this folder…" : "Sort this folder by rules…", icon: "wand", ...(here.length ? { sub: `${plural(active.length, "rule")} on` } : {}), disabled: !mine, onSelect: () => show() }],
+    home: mine && rules.length > 0 ? { on: rules.filter((r) => r.on).length, folders: counts.size, resting: rules.filter((r) => r.on && isPaused(r, mine.states)).length,
+      runs: runs.filter((r) => Date.now() - r.at < WEEK && r.entries.some((e) => e.did && !e.undone)), open: show } : undefined,
+    news: !!news || resting.length > 0,
     strip: (active.length > 0 || news) && <div class={`rules-strip${resting.length ? " warn" : ""}`}>
       <Icon name={resting.length ? "warn" : "wand"} size={13} />
       <p role="status">{resting.length ? `${plural(resting.length, "rule rests", "rules rest")} here: ${mine?.states[resting[0]?.id ?? ""]?.why ?? "it did not work"}`
