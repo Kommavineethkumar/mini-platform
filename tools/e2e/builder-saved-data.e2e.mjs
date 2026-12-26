@@ -181,7 +181,14 @@ await run(async () => {
     await asha.press("Open Job board");
     await until("the app", async () => (await words(asha.frame(id).locator("h1"))) === "Job board");
     const app = asha.frame(id);
-    await app.getByLabel("Job", { exact: true }).fill("Real job for Sam"); await app.getByRole("button", { name: "Add job" }).click();
+    // The page shows a moment before its script has read what is saved and listens: a press before that adds nothing.
+    await until("the app to add a job", async () => {
+      if (await app.locator("#list li").count()) return true;
+      await app.getByLabel("Job", { exact: true }).fill("Real job for Sam"); await app.getByRole("button", { name: "Add job" }).click();
+      await sleep(400);
+      if (!(await app.locator("#list li").count())) { console.log("     the app was not ready for the first press"); return false; }
+      return true;
+    });
     await sleep(600);
     await asha.view.getByRole("button", { name: "Builder", exact: true }).first().click();
     await sleep(500);

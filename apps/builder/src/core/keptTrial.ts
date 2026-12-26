@@ -46,7 +46,7 @@ export class TrialStore {
   private away(key: string) { return this.kv.delete ? this.kv.delete(key) : this.kv.set(key, null); }
   private key(project: string, seat: string) { return `${PREFIX}${project}:${seat}`; }
   /** One write after the other for each place. */
-  private then<T>(key: string, work: () => Promise<T>): Promise<T> {
+  private inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
     const next = (this.busy.get(key) ?? Promise.resolve()).then(work);
     this.busy.set(key, next.then(() => {}, () => {}));
     return next;
@@ -56,7 +56,7 @@ export class TrialStore {
   read(project: string, seat: string): Promise<Kv | null> {
     const key = this.key(project, seat), soon = this.waiting.get(key);
     if (soon) return Promise.resolve(soon.kv);
-    return this.then(key, async () => {
+    return this.inTurn(key, async () => {
       const at = await this.kv.get(key);
       if (!isIndex(at)) return null;
       const parts = await Promise.all(Array.from({ length: at.parts }, (_, n) => this.kv.get(`${key}:${at.gen}:${n}`)));
@@ -81,7 +81,7 @@ export class TrialStore {
     if (!it) return Promise.resolve();
     clearTimeout(it.timer);
     this.waiting.delete(key);
-    return this.then(key, async () => {
+    return this.inTurn(key, async () => {
       const text = JSON.stringify(it.kv);
       // What was kept before stays: it is older, but whole.
       if (text.length > TRIAL_MAX) { it.said("big"); return; }
@@ -102,7 +102,7 @@ export class TrialStore {
     const key = this.key(project, seat);
     clearTimeout(this.waiting.get(key)?.timer);
     this.waiting.delete(key);
-    await this.then(key, async () => {
+    await this.inTurn(key, async () => {
       const had = await this.kv.get(key);
       await this.away(key);
       const parts = this.kv.list ? (await this.kv.list(`${key}:`)) : isIndex(had) ? Array.from({ length: had.parts }, (_, n) => `${key}:${had.gen}:${n}`) : [];
