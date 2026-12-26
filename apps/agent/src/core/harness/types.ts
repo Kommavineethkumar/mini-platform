@@ -16,6 +16,8 @@ export interface SetupWork {
   own?: string;
   /** Brought by this app, whose page is its screen. */
   app?: { id: string; name: string };
+  /** The board kit brought by this setup for its Canvas. */
+  kit?: BoardKit;
 }
 
 // ---------------------------------------------------------------- the work of one chat
@@ -116,7 +118,7 @@ export interface WorkState {
   /** It holds before this one, until the person lets it go on. */
   heldAt?: string;
   /** What the person turned, by the control's id. */
-  turned?: Record<string, { value: ControlValue; at: number; told?: true }>;
+  turned?: Record<string, { value: ControlValue; at: number; told?: true; /** The app whose page turned it, when not the person here. */ by?: string }>;
   /** Controls and panels added in this chat, by the person or the Agent. */
   controls?: Control[];
   /** What was said at a card of the canvas: the person's line, and the Agent's answer to it (`to`). */
@@ -141,7 +143,7 @@ export interface WorkState {
 }
 
 /** The panel of a chat that does not exist yet: it goes with the first message. */
-export interface HarnessStart { /** The canvas as it was set before the first message. */ canvas?: Pick<WorkState, "stops" | "turned" | "controls" | "kit" | "kitFrom">; fill?: Record<string, string>; minutes?: number | null; added?: Indicator[]; picked?: string; /** The app that filled it in. */ by?: string }
+export interface HarnessStart { /** The canvas as it was set before the first message. */ canvas?: Pick<WorkState, "stops" | "turned" | "controls" | "kit" | "kitFrom">; fill?: Record<string, string>; /** Initial control values from an app's start form, checked against the setup's controls. */ controls?: Record<string, ControlValue>; /** Initial stage stops from an app's start form, checked against the setup's stages. */ stops?: string[]; minutes?: number | null; added?: Indicator[]; picked?: string; /** The app that filled it in. */ by?: string }
 
 // ---------------------------------------------------------------- what a setup learned
 

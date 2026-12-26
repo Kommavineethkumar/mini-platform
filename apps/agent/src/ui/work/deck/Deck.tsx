@@ -122,7 +122,7 @@ export function DeckPage({ c, s, setup, onSay }: { c: Controller; s: UiState; se
   const fit = () => { const g = ground.current, w = world.current; if (g && w) setZoom(Math.max(0.35, Math.min(1, (g.clientWidth - 8) / w.offsetWidth, (g.clientHeight - 8) / w.offsetHeight))); };
   return (
     <div class="dk" data-rail={rail || undefined} data-running={running || undefined}>
-      {rail && <Rail c={c} s={s} spec={spec} w={at.w} about={spec.about} name={setup.name} />}
+      {rail && <Rail c={c} s={s} spec={spec} w={at.w} about={spec.about} name={setup.name} {...(setup.work?.kit ? { setupKit: setup.work.kit } : {})} />}
       <div class="dk-main">
         <Instruments spec={spec} w={at.w} seen={seen} begun={runs.length > 0} onGoal={onGoal} />
         <div class="dk-ground-wrap">

@@ -159,29 +159,34 @@ An app made in Builder can bring a setup, and be its screen. `Make one in Builde
 
 ```html
 <script type="application/json" data-mini-setup>
-{ "name": "Release check", "about": "…", "fits": ["release"], "method": "…", "fill": [ … ], "indicators": [ … ] }
+{ "name": "Release check", "about": "…", "fits": ["release"], "method": "…", "fill": [ … ], "indicators": [ … ], "stages": [ … ], "controls": [ … ], "kit": { "v": 1, "id": "…", "name": "…", "colors": { … } } }
 </script>
 ```
 
-The package then has one more action, `<app id>.agent-setup.v1`, that only gives the block back, and the page has `mini.work`:
+A person can describe one on Builder's Start screen, or open **New… › Agent setup** (or **Start from a template › Agent setup**) to pick a preset, configure Canvas stages, live controls, inputs, watch signs, and attach any Canvas board kit (or colour palette) with a live board preview — even without an AI model.
+
+The package then has one more action, `<app id>.agent-setup.v1`, that only gives the block back (including its validated optional `kit`), and the page has `mini.work`:
 
 | In the page | What it does |
 | --- | --- |
-| `mini.work.start(text, { fill, minutes })` | From a press: opens the Agent with this setup, the boxes filled in and the text as a draft. The person sends it |
-| `mini.work.watch(fn)` | The work panel's record, at once and on each change |
+| `mini.work.start(text, { fill, minutes, controls, stops, canvas })` | From a press: opens the Agent on a new chat with this setup (and on the Canvas side when `canvas` is true or the setup has stages, controls or a kit), the boxes, initial controls and stage stops filled in, and the text as a draft. The person sends it |
+| `mini.work.openCanvas()` | From a press: opens the Canvas side of this setup's active Agent chat (or starts one on the Canvas side) |
+| `mini.work.openBoard()` | From a press: opens Mini Canvas's live "Agent work" board (`canvas.open` with `layWork: "all"`) |
+| `mini.work.watch(fn)` | The work panel and Canvas record (`stages`, `heldAt`, `controls`, `panels`, live `picture` SVG + parts/links, `kit`, targets, signs, choices, guesses, findings, outcome), at once and on each change |
 | `mini.work.fill(id, text)`, `.time(minutes)` | Fills in a box, sets the time |
+| `mini.work.turn(controlId, value)`, `.stop(stageId, on)` | Turns a Canvas control or sets/clears a stop before a stage |
 | `mini.work.choose(id, option)`, `.correct(id, text)` | Turns a choice round (only to a way the Agent named), puts a guess right |
 
 * **The person adds it.** The Agent lists it under Setups with the app's name and what it says. Added, it is a copy of theirs: when the app has
-  new words for it, the list offers **Update**, and nothing changes by itself. A setup with words that hand out trust or give orders
+  new words for it, the list offers **Update**, and nothing changes by itself. A setup or board kit with words that hand out trust or give orders
   about safeguards is refused, with the words shown.
 * **It reaches one chat,** the last one that works by the setup it brought, never another, and never the words of the conversation
   (`core/harness/app.ts`). The caller's name comes from the host.
-* **Nothing from a private task reaches it.** After a run that read something private, or a page that gave orders, the app gets the boxes and the
-  time, and `hidden: true` in place of everything that was found, chosen, measured or learned. An app may reach the network.
-* What it fills in, picks or corrects is marked with the app's name, and the Agent is told that it is data from an app.
+* **Nothing from a private task reaches it.** After a run that read something private, or a page that gave orders, the app gets the boxes, stages (without notes), setup controls and
+  time, and `hidden: true` in place of everything that was found, chosen, measured, drawn (`picture`, `panels`), added or learned. An app may reach the network.
+* What it fills in, turns, picks or corrects is marked with the app's name, and the Agent is told that it is data from an app.
 * Builder asks before the app is kept, in words, and the package names the two actions of the Agent it may call and no others.
-* The preview shows an example made from the block and starts nothing.
+* The preview shows an interactive example made from the block — including its stages, controls, panels, and real Board Kit SVG picture — where turning controls and toggling stops updates the preview live while starting or opening other apps does nothing.
 
 ## What a person who never picks one sees
 

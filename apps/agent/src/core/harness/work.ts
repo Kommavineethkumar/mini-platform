@@ -113,10 +113,10 @@ export const PLAIN_STAGES: readonly Stage[] = [{ id: "look", label: "Look around
 export const stagesOf = (spec: Pick<WorkSpec, "stages">): readonly Stage[] => (spec.stages?.length ? spec.stages : PLAIN_STAGES);
 export const controlsOf = (spec: Pick<WorkSpec, "controls">, w: Pick<WorkState, "controls">): Control[] => [...(spec.controls ?? []), ...(w.controls ?? [])];
 export const valueOf = (c: Control, w: Pick<WorkState, "turned">): ControlValue => { const v = w.turned?.[c.id]; return (v && controlValue(c, v.value)) ?? c.start; };
-/** The person turns a control. The Agent hears of it at its next step. */
-export function turn(w: WorkState, spec: Pick<WorkSpec, "controls">, id: string, value: unknown, now: number): WorkState {
+/** The person (or an app screen) turns a control. The Agent hears of it at its next step. */
+export function turn(w: WorkState, spec: Pick<WorkSpec, "controls">, id: string, value: unknown, now: number, by?: string): WorkState {
   const c = controlsOf(spec, w).find((x) => x.id === id), v = c && controlValue(c, value);
-  return v === undefined || v === valueOf(c!, w) ? w : { ...w, turned: { ...w.turned, [id]: { value: v, at: now } } };
+  return v === undefined || v === valueOf(c!, w) ? w : { ...w, turned: { ...w.turned, [id]: { value: v, at: now, ...(by ? { by } : {}) } } };
 }
 export function addControl(w: WorkState, spec: Pick<WorkSpec, "controls">, x: unknown): { work: WorkState; id: string } | undefined {
   const made = readControl(x, new Set(controlsOf(spec, w).map((c) => c.id))), own = w.controls ?? [];

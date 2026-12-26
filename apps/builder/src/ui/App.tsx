@@ -929,7 +929,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     await host.store.save(base);
     // Created: the new project stays on screen, so closing the sheet does not go back to Start.
     fromStart.current = false;
-    return applyDrafted(next, base);
+    const ok = await applyDrafted(next, base);
+    if (ok && next.app) { setAtStart(false); setWorking(true); }
+    return ok;
   };
   // Fan out keeps the drafts it made as projects; the one on screen stays the one on screen.
   const keepFanned = async (drafts: (Draft & { projectId: string })[]): Promise<boolean> => {

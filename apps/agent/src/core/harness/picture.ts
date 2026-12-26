@@ -69,8 +69,25 @@ export function takeKit(w: WorkState, spec: WorkSpec, name: string, raw: unknown
 
 /** Why a kit cannot stay with a setup, or undefined. Its words would be read by the Agent in every later task. */
 export function kitRefused(kit: BoardKit): string | undefined {
-  const words = [kit.name, ...Object.values(kit.words ?? {}), ...(kit.objects ?? []).flatMap((o) => [o.for, o.moves?.about ?? ""])];
+  const sceneWords = (kit.scenes ?? []).flatMap((s) => [
+    s.name, s.use, s.board.goal,
+    ...(s.board.decision ? [s.board.decision.title, s.board.decision.note ?? ""] : []),
+    ...s.board.picture.parts.flatMap((p) => [p.title, p.note ?? "", p.value ?? "", p.tag ?? "", p.why ?? ""]),
+  ]);
+  const words = [kit.name, ...Object.values(kit.words ?? {}), ...(kit.objects ?? []).flatMap((o) => [o.for, o.moves?.about ?? ""]), ...sceneWords];
   return words.some((t) => t && !screen(t).ok) ? "Something in this kit's words reads like an order or a secret, so it was not kept." : undefined;
+}
+
+/** A board kit brought by a setup (e.g. from an app made in Builder): checked and screened, or why it cannot be used. */
+export function readSetupKit(raw: unknown, fallbackName: string): { kit: BoardKit } | { error: string } {
+  if (!isObj(raw)) return { error: "The board kit must be a JSON object." };
+  const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 40) : fallbackName.slice(0, 40);
+  const id = typeof raw.id === "string" && /^[a-z0-9][a-z0-9.-]{0,63}$/.test(raw.id) ? raw.id : `setup-${slug(name)}`;
+  const got = checkKit({ ...raw, v: 1, id, name });
+  if ("wrong" in got) return { error: got.wrong.slice(0, 3).join(" ") };
+  const no = kitRefused(got.kit);
+  if (no) return { error: no };
+  return { kit: got.kit };
 }
 
 /** The picture as it is drawn now: a part that shows a target has its newest reading. */

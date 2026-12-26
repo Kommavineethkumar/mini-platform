@@ -1,7 +1,9 @@
 // A setup that an app brings (made in Builder), and what that app sees of the work: the panel's record of the one chat that last
-// worked by it, never what was said there. The app may fill in the boxes, say how much time there is and turn a choice round, as a
-// person's press in its page does; every line it wrote carries its name. It can reach no other chat, and nothing here allows a call.
-import { AGENT_SETUP_SUFFIX, type AppWork, readOffer } from "@mini/types/agentSetup";
+// worked by it, never what was said there. The app may fill in the boxes, say how much time there is, turn controls, set stage
+// stops and turn a choice round, as a person's press in its page does; every line it wrote carries its name. It can reach no other
+// chat, and nothing here allows a call.
+import { asImage, kitPicture } from "@mini/boardkit/still";
+import { AGENT_SETUP_SUFFIX, type AppControl, type AppPicture, type AppStage, type AppStageState, type AppWork, readOffer } from "@mini/types/agentSetup";
 import type { Setup } from "../setups";
 import { workingSetupOf } from "../setups";
 import { K } from "../store";
@@ -9,10 +11,11 @@ import type { ActionInfo, Conversation, KvStore } from "../types";
 import { indicatorOf, valueIn } from "./indicators";
 import { inUse, openKept } from "./kept";
 import { standOf } from "./numbers";
+import { livePicture, readSetupKit } from "./picture";
 import { wordsRefused } from "./spec";
 import { specOf } from "./builtin";
 import type { Kept, WorkSpec, WorkState } from "./types";
-import { changeNote, changeWork, fillIn, line, openWork, setMinutes } from "./work";
+import { changeNote, changeWork, controlsOf, fillIn, line, openWork, setMinutes, setStop, stagesOf, turn, valueOf } from "./work";
 
 const APP_ID = /^[A-Za-z0-9._-]{1,120}$/;
 export const appSetupId = (app: string): string => `app:${app}`;
@@ -33,7 +36,13 @@ export function offeredSetup(from: { app: string; name: string }, answer: unknow
   if ("error" in o) return o;
   const bad = wordsRefused(o.spec);
   if (bad) return { error: `It says something a setup may not say: “${bad}”` };
-  return { id: appSetupId(from.app), name: o.name, work: { spec: o.spec, app: { id: from.app, name: from.name } } };
+  let kit: (Setup["work"] extends { kit?: infer K } | undefined ? K : never) | undefined = undefined;
+  if (o.kit) {
+    const k = readSetupKit(o.kit, o.name);
+    if ("error" in k) return { error: `Its board kit cannot be used. ${k.error}` };
+    kit = k.kit;
+  }
+  return { id: appSetupId(from.app), name: o.name, work: { spec: o.spec, ...(kit ? { kit } : {}), app: { id: from.app, name: from.name } } };
 }
 
 /** The chat that works by a setup its app brought: remembered when a run or the panel opens it. */
@@ -50,13 +59,52 @@ export async function chatOfApp(store: Chats, app: string): Promise<{ conv: Conv
   return setup?.work?.app?.id === app ? { conv: conv!, setup } : undefined;
 }
 
+function appStages(spec: WorkSpec, w: WorkState, running: boolean, hidden: boolean): AppStage[] {
+  const list = stagesOf(spec), went = w.went ?? [], at = went.at(-1)?.stage ?? (running ? list[0]?.id : undefined);
+  const lastNote = new Map<string, string>();
+  if (!hidden) for (const x of went) if (x.text) lastNote.set(x.stage, x.text);
+  const seen = new Set(went.map((x) => x.stage)), stops = new Set(w.stops ?? []);
+  return list.map((s) => {
+    const state: AppStageState = running && s.id === at ? (w.heldAt === s.id ? "held" : "now") : seen.has(s.id) ? "done" : w.outcome && !running ? "skipped" : "next";
+    const art = w.art?.[s.id] ?? s.art, text = lastNote.get(s.id);
+    return { id: s.id, label: s.label, ...(s.about ? { about: s.about } : {}), ...(art ? { art } : {}), state, stop: stops.has(s.id), ...(text ? { text } : {}) };
+  });
+}
+
+function appPicture(w: WorkState): AppPicture | undefined {
+  const live = livePicture(w);
+  if (!live) return undefined;
+  let svg: string | undefined;
+  try { svg = asImage(kitPicture(live, { ...live.kit, objects: w.kit?.objects ?? [] }, { goal: false })); } catch { /* parts still sent without image */ }
+  return {
+    ...(live.picture.title ? { title: live.picture.title } : {}),
+    goal: live.goal,
+    parts: live.picture.parts.map((p) => ({
+      id: p.id, kind: p.kind, title: p.title,
+      ...(p.tag ? { tag: p.tag } : {}), ...(p.value ? { value: p.value } : {}),
+      ...(p.note ? { note: p.note } : {}), ...(p.state ? { state: p.state } : {}), ...(p.group ? { group: p.group } : {}),
+    })),
+    links: (live.picture.links ?? []).map((l) => [...l] as [string, string, string?, string?]),
+    ...(svg ? { svg } : {}),
+  };
+}
+
 export function appView(spec: WorkSpec, w: WorkState, kept: Kept, running: boolean): AppWork {
   const of = (k: string) => w.notes.filter((n) => n.kind === k).slice(-12), opt = <T>(k: string, v: T | undefined) => (v === undefined || v === "" ? {} : { [k]: v });
-  const base = { running, ...(w.minutes === undefined ? {} : { minutes: w.minutes }), minutesUsed: Math.round(w.spentMs / 6000) / 10, fill: w.fill };
+  const ownIds = new Set((w.controls ?? []).map((c) => c.id));
+  const controls: AppControl[] = (w.closed ? (spec.controls ?? []) : controlsOf(spec, w)).map((c) => ({ ...c, value: valueOf(c, w), ...(ownIds.has(c.id) ? { own: true as const } : {}) }));
+  const kit = w.kit ? { id: w.kit.id, name: w.kit.name, ...(w.kitFrom ? { from: w.kitFrom } : {}) } : undefined;
+  const stages = appStages(spec, w, running, w.closed === true);
+  const base = { running, ...(w.minutes === undefined ? {} : { minutes: w.minutes }), minutesUsed: Math.round(w.spentMs / 6000) / 10, fill: w.fill, stages, controls, ...(kit ? { kit } : {}) };
   // What a private task found stays in Mini: an app may reach the network.
-  if (w.closed) return { ...base, hidden: true, targets: w.targets.map(({ id, text }) => ({ id, text, state: "none", measured: false })), signs: [], choices: [], guesses: [], found: [], varies: [], learned: [] };
+  if (w.closed) return { ...base, hidden: true, targets: w.targets.map(({ id, text }) => ({ id, text, state: "none", measured: false })), signs: [], choices: [], guesses: [], found: [], varies: [], learned: [], panels: [] };
+  const picture = appPicture(w);
+  const panels = (w.panels ?? []).map(({ at: _at, stage: _stage, ...p }) => p);
   return {
     ...base,
+    ...(w.heldAt ? { heldAt: w.heldAt } : {}),
+    panels,
+    ...(picture ? { picture } : {}),
     targets: w.targets.map((t) => { const s = standOf(t); return { id: t.id, text: t.text, ...opt("unit", t.unit), ...opt("before", s.before), ...opt("now", s.now), ...opt("goal", s.goal), state: s.standing, measured: s.measured }; }),
     signs: [...spec.indicators, ...w.added].flatMap((raw) => { const s = w.signs[raw.id], v = s && valueIn(raw, s.value); return v ? [{ id: raw.id, label: indicatorOf(raw).label, value: v.label, tone: v.tone, ...opt("why", s.why), basis: s.basis }] : []; }),
     choices: of("choice").map((n) => ({ id: n.id, ...opt("about", n.about), text: n.changed?.to ?? n.text, ...opt("why", n.changed ? undefined : n.why), options: n.options ?? [] })),
@@ -81,10 +129,14 @@ const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "obj
 /** What can be written to a chat's work is what its panel lets a person write, and nothing else of the chat. `by`: the app that does it, when it is not the person. */
 export async function setWork(kv: KvStore, chat: string, setup: Setup, input: unknown, now: number, by?: string): Promise<void> {
   const i = isRecord(input) ? input : {}, spec = specOf(setup.work!);
+  const knownStages = new Set(stagesOf(spec).map((s) => s.id));
   await changeWork(kv, chat, setup.id, now, (was) => {
     let w = was;
     if (isRecord(i.fill)) for (const [id, text] of Object.entries(i.fill).slice(0, 12)) if (typeof text === "string" && text !== (w.fill[id] ?? "")) w = fillIn(w, spec, id, text, by);
     if (i.minutes === null || (typeof i.minutes === "number" && Number.isFinite(i.minutes))) w = setMinutes(w, i.minutes as number | null);
+    if (isRecord(i.turn) && typeof i.turn.id === "string") w = turn(w, spec, i.turn.id, i.turn.value, now, by);
+    if (isRecord(i.turns)) for (const [id, val] of Object.entries(i.turns).slice(0, 12)) w = turn(w, spec, id, val, now, by);
+    if (isRecord(i.stop) && typeof i.stop.stage === "string" && typeof i.stop.on === "boolean" && knownStages.has(i.stop.stage)) w = setStop(w, i.stop.stage, i.stop.on);
     for (const [key, kind] of [["choose", "choice"], ["correct", "guess"]] as const) {
       const c = i[key], n = isRecord(c) ? w.notes.find((x) => x.id === c.id && x.kind === kind) : undefined, to = isRecord(c) ? line(c.to) : "";
       // Another way is one the Agent named, or the one it had picked: an app cannot write the Agent a new order as if the person had picked it.

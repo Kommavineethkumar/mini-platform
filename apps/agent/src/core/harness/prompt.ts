@@ -53,7 +53,11 @@ export function harnessTail(spec: WorkSpec, w: WorkState, o: { ask: boolean; sta
     const s = standOf(t), n = (x: number | undefined) => (x === undefined ? "" : sayNumber(x, t.unit));
     return `- ${clean(t.text)} (id ${t.id})${s.before !== undefined ? `; before ${n(s.before)}` : ""}${s.now !== undefined ? `; now ${n(s.now)}` : ""}${s.standing === "none" ? "; no reading yet" : `; ${s.standing === "same" ? "no change beyond the spread of the runs" : s.standing === "started" ? "first readings only" : s.standing}`}`;
   }).join("\n")}`);
-  const turned = controlsOf(spec, w).map((c) => { const v = valueOf(c, w), news = w.turned?.[c.id] && !w.turned[c.id]!.told; return `- ${clean(c.label)}: ${typeof v === "boolean" ? (v ? "on" : "off") : v}${c.shape === "number" && c.unit ? ` ${clean(c.unit)}` : c.shape === "steps" ? ` (from ${clean(c.options[0]!)} to ${clean(c.options.at(-1)!)})` : ""}${c.about ? `; ${clean(c.about)}` : ""}${news ? " [new: the person just turned this]" : ""}`; });
+  const turned = controlsOf(spec, w).map((c) => {
+    const v = valueOf(c, w), entry = w.turned?.[c.id], news = entry && !entry.told;
+    const tag = news ? (entry.by ? ` [new: set on the screen of the app ${clean(entry.by)}]` : " [new: the person just turned this]") : entry?.by ? ` [set on the screen of the app ${clean(entry.by)}]` : "";
+    return `- ${clean(c.label)}: ${typeof v === "boolean" ? (v ? "on" : "off") : v}${c.shape === "number" && c.unit ? ` ${clean(c.unit)}` : c.shape === "steps" ? ` (from ${clean(c.options[0]!)} to ${clean(c.options.at(-1)!)})` : ""}${c.about ? `; ${clean(c.about)}` : ""}${tag}`;
+  });
   if (turned.length) out.push(`How the person set it. Work by these from your next step on:\n${turned.join("\n")}`);
   const stops = stagesOf(spec).filter((s) => w.stops?.includes(s.id));
   if (stops.length) out.push(`They want to look before: ${stops.map((s) => s.id).join(", ")}. Note the stage before you start any of it.`);

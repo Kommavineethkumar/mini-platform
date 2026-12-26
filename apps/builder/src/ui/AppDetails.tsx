@@ -1,6 +1,7 @@
 import { BusyButton, Button, Icon, Sheet, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { agentSetupOf } from "../core/app/agentSetup";
 import { problemLines } from "../core/app/problemWords";
 import type { SmokeResult } from "../core/app/smoke";
 import type { AppFace } from "../core/appIcon";
@@ -142,6 +143,7 @@ export function AppDetails({ name, face, version, description, app, pictures, na
   const does = whatItDoes(app);
   const screens = screensSeen(screensOf(app), names);
   const kept = keptThings(app);
+  const setup = agentSetupOf(app.html);
   const { now, offers } = inMini(app);
   const reach = reachOf(app);
   const ask = (text: string) => { onClose(); onAsk(text); };
@@ -206,6 +208,20 @@ export function AppDetails({ name, face, version, description, app, pictures, na
             <dl class="bd-about-kept">
               {kept.map((k) => <List key={k.name} name={k.name} fields={k.fields} byHand={Boolean(onFields)} onPress={() => { if (onFields) { onClose(); onFields(k.name); } else ask(`In ${k.name}, also keep `); }} />)}
             </dl>
+          </Section>
+        )}
+        {setup && (
+          <Section title="Agent setup">
+            <ul class="bd-about-rows">
+              <li><Icon name="sliders" size={14} /><span><b>{setup.name}</b> — {setup.spec.about}</span></li>
+              {setup.spec.stages?.length ? <li><Icon name="check" size={14} /><span>Canvas stages: {setup.spec.stages.map((s) => s.label).join(" → ")}</span></li> : null}
+              {setup.spec.controls?.length ? <li><Icon name="check" size={14} /><span>Live controls: {setup.spec.controls.map((c) => c.label).join(", ")}</span></li> : null}
+              {typeof setup.kit?.name === "string" && setup.kit.name.trim() ? <li><Icon name="grid" size={14} /><span>Canvas board kit: {setup.kit.name}</span></li> : null}
+            </ul>
+            <div class="bd-about-offers">
+              <Button size="sm" title={STARTS} onClick={() => ask("In this Agent setup, change the stages or controls so that ")}>Change stages or controls</Button>
+              <Button size="sm" title={STARTS} onClick={() => ask("In this Agent setup, update the Canvas board kit look to ")}>Change Canvas look</Button>
+            </div>
           </Section>
         )}
         <Section title="In Mini">

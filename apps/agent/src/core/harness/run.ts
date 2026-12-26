@@ -16,7 +16,7 @@ import { checkSafety } from "./safety";
 import { aboutMinutes, fits, questionCost, spentOn } from "./time";
 import type { HarnessStart, Lesson, Met, Outcome, WorkSpec, WorkState } from "./types";
 import { drawBoard, takeKit, useKit } from "./picture";
-import { addControl, putPanel, sayAt, stagesOf, addIndicator, addNote, addReading, changeWork, fillIn, line, newWork, openWork, setMinutes, toldChanges } from "./work";
+import { addControl, putPanel, sayAt, setStop, stagesOf, turn, addIndicator, addNote, addReading, changeWork, fillIn, line, newWork, openWork, setMinutes, toldChanges } from "./work";
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
@@ -137,14 +137,19 @@ export class HarnessRun {
     const h = new HarnessRun(p);
     const kept = await openKept(p.kv, p.setup.id).catch(() => undefined);
     h.lessons = kept ? inUse(kept) : [];
-    const own = kept?.kit;
+    const own = kept?.kit ?? p.setup.work?.kit;
     // A new task in the same chat begins with the panel as the person left it, and without the last one's account.
     await h.change((w) => {
       const { outcome: _o, feedback: _f, heldAt: _h, ...rest } = w;
       const next = w.outcome && w.outcome.run !== p.run.id ? rest : w, s = p.start;
       if (!s || next.asked || next.notes.length || Object.keys(next.fill).length) return next;
-      const filled = Object.entries(s.fill ?? {}).reduce((x, [id, text]) => fillIn(x, h.spec, id, text, s.by), next);
-      return { ...(s.minutes === undefined ? filled : setMinutes(filled, s.minutes)), ...(s.added?.length ? { added: s.added } : {}), ...(s.picked ? { picked: s.picked } : {}), ...s.canvas };
+      const knownStages = new Set(stagesOf(h.spec).map((x) => x.id));
+      let cur = Object.entries(s.fill ?? {}).reduce((x, [id, text]) => fillIn(x, h.spec, id, text, s.by), next);
+      if (s.minutes !== undefined) cur = setMinutes(cur, s.minutes);
+      cur = { ...cur, ...(s.added?.length ? { added: s.added } : {}), ...(s.picked ? { picked: s.picked } : {}), ...s.canvas };
+      for (const [id, val] of Object.entries(s.controls ?? {}).slice(0, 12)) cur = turn(cur, h.spec, id, val, p.now(), s.by);
+      for (const st of (s.stops ?? []).slice(0, 8)) if (knownStages.has(st)) cur = setStop(cur, st, true);
+      return cur;
     });
     // The setup's own kit goes on each new task, unless the person took another for this one.
     if (own) await h.change((w) => (w.kitFrom || w.picture ? w : useKit(w, own, "setup")));

@@ -135,3 +135,12 @@ it("says how to turn the cards on when they are off, and makes nothing", async (
   expect(document.body.textContent).toContain("turn on Cards from your other apps");
   expect((kv.store.get(boardsKey("local:ws_1")) as Boards | undefined)?.boards ?? []).toEqual([]);
 });
+
+it("opens the Agent work board when an app sends the canvas.open intent with layWork", async () => {
+  agent([row("c1", "Release check")]);
+  await act(async () => {
+    for (const f of mocks.commands) f({ name: "view.params", args: { intent: "canvas.open", data: { layWork: "all" } } });
+  });
+  await settle();
+  expect(boards().map((b) => b.title)).toEqual(["Agent work"]);
+});

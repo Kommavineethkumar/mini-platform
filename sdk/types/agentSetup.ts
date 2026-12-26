@@ -194,7 +194,7 @@ export const AGENT_SETUP_SUFFIX = ".agent-setup.v1";
 /** What the Agent answers such an app about the chat that works by its setup, and what the app may write there. */
 export const AGENT_WORK_GET = "agent.work.get.v1";
 export const AGENT_WORK_SET = "agent.work.set.v1";
-export interface AgentSetupOffer { name: string; spec: WorkSpec }
+export interface AgentSetupOffer { name: string; spec: WorkSpec; /** Optional board kit for its Canvas (checked strictly by @mini/boardkit). */ kit?: Record<string, unknown> }
 export const SETUP_NAME_MAX = 40;
 
 /** An app's offer as it was sent, or what is wrong with it. */
@@ -202,9 +202,17 @@ export function readOffer(x: unknown): AgentSetupOffer | { error: string } {
   if (!isRecord(x)) return { error: "It has to be a JSON object." };
   const name = line(x.name, SETUP_NAME_MAX);
   if (!name) return { error: "Give it a name." };
+  if (x.kit !== undefined && x.kit !== null && !isRecord(x.kit)) return { error: "The board kit (kit) must be a JSON object." };
   const spec = readSpec(x);
-  return "error" in spec ? spec : { name, spec };
+  return "error" in spec ? spec : { name, spec, ...(isRecord(x.kit) ? { kit: x.kit } : {}) };
 }
+
+export type AppStageState = "next" | "now" | "held" | "asks" | "done" | "skipped";
+export interface AppStage { id: string; label: string; about?: string; art?: string; state: AppStageState; stop: boolean; text?: string }
+export type AppControl = Control & { value: ControlValue; own?: true };
+export interface AppPicturePart { id: string; kind: string; tag?: string; title: string; value?: string; note?: string; state?: string; group?: string }
+export interface AppPicture { title?: string; goal: string; parts: AppPicturePart[]; links: [string, string, string?, string?][]; /** Self-contained SVG image data URI drawn with the board kit. */ svg?: string }
+export interface AppKitInfo { id: string; name: string; from?: "task" | "setup" | "you" | "mini" }
 
 /** The chat that works by an app's setup, as the app sees it: the panel's record and nothing of what was said. */
 export interface AppWork {
@@ -219,6 +227,18 @@ export interface AppWork {
   found: { text: string; shown: boolean }[];
   varies: { text: string; pin?: string }[];
   learned: string[];
+  /** Stations of the work on the Agent's Canvas, with live state and stops. */
+  stages?: AppStage[];
+  /** Stage id where the run is currently held waiting for the person. */
+  heldAt?: string;
+  /** Controls on the Agent's Canvas with their current values. */
+  controls?: AppControl[];
+  /** Visual panels the Agent made for this task (figures, bars, table, list). */
+  panels?: Panel[];
+  /** The live board-kit picture of what is worked on. */
+  picture?: AppPicture;
+  /** Which board kit draws the Canvas now. */
+  kit?: AppKitInfo;
   /** A task here read something private, so what it found, chose and learned is left out. */
   hidden?: true;
   done?: { text: string; met: { what: string; state: string }[]; left: string[] };

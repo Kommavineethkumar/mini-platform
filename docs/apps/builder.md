@@ -191,7 +191,7 @@ what to do.
 
 ## A setup for the Agent
 
-An app can hold a setup for the Agent, and its page can then be the Agent's screen for that kind of work: `Make one in Builder…` in the Agent's Setups starts one. The page has one block (`data-mini-setup`) and uses `mini.work`. Builder asks before it is kept, the package names the two actions of the Agent it may call, and the person adds the setup in the Agent. What it may see is in `docs/design/agent-harnesses.md`, "Made in Builder". The code is `apps/builder/src/core/app/agentSetup.ts`.
+An app can hold a setup for the Agent, and its page can then be the Agent's screen for that kind of work: `Make one in Builder…` in the Agent's Setups starts one, or open **Start from a template › Agent setup** (or **New… › Agent setup**) to build one directly from presets with custom Canvas stages, live controls, inputs, watch signs, and any Canvas board kit or colour palette, with a live Canvas preview. The page has one block (`data-mini-setup`) and uses `mini.work` (`start`, `watch`, `fill`, `time`, `turn`, `stop`, `choose`, `correct`, `openCanvas`, `openBoard`). Builder asks before it is kept, the package names the two actions of the Agent it may call, and the person adds the setup in the Agent. **About this app** summarises the setup's stages, controls and board kit. What it may see is in `docs/design/agent-harnesses.md`, "Made in Builder". The code is `apps/builder/src/core/app/agentSetup.ts`, `apps/builder/src/core/agentHarnessApp.ts`, and `apps/builder/src/ui/AgentSetupMaker.tsx`.
 
 ## Copy an app to another workspace (Labs)
 

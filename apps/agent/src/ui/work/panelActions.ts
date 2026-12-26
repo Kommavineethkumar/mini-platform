@@ -6,7 +6,7 @@ import { noteAppChat } from "../../core/harness/app";
 import { specOf } from "../../core/harness/builtin";
 import { withoutSuggestion, withSuggestion } from "../../core/harness/spec";
 import type { HarnessStart, Kept, Met, WorkSpec, WorkState } from "../../core/harness/types";
-import { sayAt, addControl, dropControl, dropPanel, setStop, turn, addIndicator, changeNote, changeWork, fillIn, newWork, openWork, setMinutes } from "../../core/harness/work";
+import { sayAt, addControl, dropControl, dropPanel, setStop, stagesOf, turn, addIndicator, changeNote, changeWork, fillIn, newWork, openWork, setMinutes } from "../../core/harness/work";
 import type { BoardKit, Face } from "@mini/boardkit";
 import { wrongColor } from "@mini/boardkit";
 import { kitRefused, useKit } from "../../core/harness/picture";
@@ -47,7 +47,13 @@ export class PanelActions {
     this.host.set({ workPanel: at });
     if (chat) void noteAppChat(this.host.kv, setup, chat).catch(() => undefined);
     const [w, kept] = await Promise.all([chat ? openWork(this.host.kv, chat).catch(() => undefined) : undefined, openKept(this.host.kv, setup.id).catch(() => at.kept)]);
-    if (this.is(at)) this.host.set({ workPanel: { ...this.shown!, kept, ...(w?.setup === setup.id ? { w } : {}) } });
+    if (this.is(at)) {
+      const cur = this.shown!;
+      let next = w?.setup === setup.id ? w : cur.w;
+      const own = kept.kit ?? setup.work.kit;
+      if (own && !next.kitFrom && !next.picture) next = useKit(next, own, "setup");
+      this.host.set({ workPanel: { ...cur, kept, w: next } });
+    }
   }
 
   /** The run wrote into a chat's record. */
@@ -107,9 +113,13 @@ export class PanelActions {
     const spec = workSpec(setup);
     if (!spec) return;
     await this.show(undefined, setup);
+    const known = new Set(stagesOf(spec).map((s) => s.id)), by = setup.work?.app?.name;
     await this.change((w) => {
-      const filled = Object.entries(start.fill ?? {}).reduce((x, [id, text]) => fillIn(x, spec, id, text, setup.work?.app?.name), w);
-      return start.minutes === undefined ? filled : setMinutes(filled, start.minutes);
+      let cur = Object.entries(start.fill ?? {}).reduce((x, [id, text]) => fillIn(x, spec, id, text, by), w);
+      if (start.minutes !== undefined) cur = setMinutes(cur, start.minutes);
+      for (const [id, val] of Object.entries(start.controls ?? {}).slice(0, 12)) cur = turn(cur, spec, id, val, this.host.now(), by);
+      for (const st of (start.stops ?? []).slice(0, 8)) if (known.has(st)) cur = setStop(cur, st, true);
+      return cur;
     });
   }
 

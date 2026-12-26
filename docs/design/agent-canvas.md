@@ -66,7 +66,7 @@ A setup brings its own parts and controls, so the board for performance is not t
 | --- | --- | --- |
 | Performance | Measure, Find the cost, Change one thing, Measure again, Hand over | How far it may go, runs for each number, tries without a gain, keep the code easy to read |
 | Your own | One to a line, under **The parts of the work** in the setup | `Add a control` in the setup |
-| From an app made in Builder | `stages` in its block | `controls` in its block |
+| From an app made in Builder | `stages` in its block (with optional `art`) | `controls` in its block, plus optional `kit` board kit |
 
 While the task goes, the Agent can add a control or a panel (`work_note`, kinds `control`, `panel`, `stage`, `reply`, `kit`, `board`). It cannot change the setup.
 A setup without parts gets plain ones, so every setup has a canvas.
@@ -94,7 +94,6 @@ layout. These are the ideas that helped, and what became of them here:
 
 ## Left out for now
 
-* The full tests: the owner asked to leave them until the shape is settled. Types are checked, and each screen was looked at in Mini's window on Linux in light and dark.
 * Moving the cards by hand, and drawing on the canvas. `Lay out on a board` in Tasks is the place for that today.
 * A canvas for a chat without a setup.
 * Several tasks on one canvas. By setup and the "Agent work" board show those.
