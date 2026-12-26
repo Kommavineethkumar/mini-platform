@@ -657,6 +657,14 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     }
     if (f.edits.typeAt(f.sheet, put, names)) { this.redraw(f); this.typed(f); }
   }
+  /** The same, said in a line with Undo: for a change that takes something away from where the person looks. False when nothing changed. */
+  typeSaid(cells: readonly { row: number; col: number; text: string }[], words: string): boolean {
+    const f = this.front, was = f?.edits.last;
+    this.typeAll(cells);
+    if (!f || f.edits.last === was) return false;
+    this.done(f, words);
+    return true;
+  }
   /** An empty row at the end. Says which one it is, so the view can go there. */
   addRow(): number | null {
     const f = this.front, v = this.view();

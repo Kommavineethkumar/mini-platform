@@ -3,6 +3,7 @@
 import { categories, categoryName, type Row, USUAL_CATEGORY, type Weekly } from "../core";
 import { DAY, HOUR, minutesOf, toMinutes, WORK_END } from "../dayTime";
 import { categoryShares } from "../patternsMath";
+import type { ShareLine } from "../projects/projectModel";
 import { addDays, clockWord, dayInWords, type Span } from "../planTimes";
 import { twoWeeks } from "../sentences";
 import { dayOf } from "../todayGlanceModel";
@@ -180,17 +181,17 @@ export function placesIn(hours: readonly Row[], moving: readonly Row[], target: 
 
 export interface Step { action: string; input: object }
 /** Every change that finishing makes, in order. The review comes last, so it is only finished once the hours are where it says. */
-export function carrySteps(open: readonly Row[], picks: ReadonlyMap<string, Pick>, places: ReadonlyMap<string, Place | null>): { steps: Step[]; carried: Carried[] } {
+export function carrySteps(open: readonly Row[], picks: ReadonlyMap<string, Pick>, places: ReadonlyMap<string, Place | null>, /** The project an hour is in, which goes with it to the backlog. */ projectOf: (h: Row) => string | undefined = () => undefined): { steps: Step[]; carried: Carried[] } {
   const steps: Step[] = [], carried: Carried[] = [];
   for (const h of open) {
     const pick = picks.get(h.id) ?? "leave", title = text(h.intention).trim() || "Untitled", stamp = typeof h.updatedAt === "string" ? { expectedUpdatedAt: h.updatedAt } : {};
-    const place = places.get(h.id);
+    const place = places.get(h.id), project = projectOf(h);
     if (pick === "week" && place && typeof h.updatedAt === "string") {
       steps.push({ action: "hour.restore", input: { hour: { ...h, ...place }, ...stamp } });
       carried.push({ title, to: "week", ...place });
     } else if (pick === "backlog") {
       steps.push(
-        { action: "backlog.add", input: { title, category: (categories as readonly unknown[]).includes(h.category) ? h.category : USUAL_CATEGORY, energy: "Medium", minutes: 60, expectedOutput: text(h.expectedOutput) } },
+        { action: "backlog.add", input: { title, category: (categories as readonly unknown[]).includes(h.category) ? h.category : USUAL_CATEGORY, energy: "Medium", minutes: 60, expectedOutput: text(h.expectedOutput), ...(project ? { project } : {}) } },
         { action: "hour.delete", input: { id: h.id, ...stamp } },
       );
       carried.push({ title, to: "backlog" });
@@ -232,7 +233,7 @@ export function rangeWords(from: string, today: string): string {
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", ...(from.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) }).formatRange(a, b).replace(/\s/g, " ");
 }
 /** The review as plain text, to paste into a note or a message. */
-export function reviewText(f: WeekFacts, r: Words & { carried?: readonly Carried[] }, today: string): string {
+export function reviewText(f: WeekFacts, r: Words & { carried?: readonly Carried[] }, today: string, projects: readonly ShareLine[] = []): string {
   const parts: string[][] = [[
     `Week review, ${rangeWords(f.from, today)}`,
     isEmptyWeek(f) ? "Nothing was planned or closed." : `${hrs(f.now.count)} closed${f.open.length ? `, ${f.open.length} still open` : ""}. ${versusWords(f.now.count, f.before.count)}.`,
@@ -240,6 +241,8 @@ export function reviewText(f: WeekFacts, r: Words & { carried?: readonly Carried
   ]];
   const went = f.went.filter(c => c.hours > 0);
   if (went.length) parts.push(["Where the time went", ...went.map(c => `- ${categoryName(c.category)}: ${hrs(c.hours)}`)]);
+  const worked = projects.filter(l => l.project && l.hours > 0);
+  if (worked.length) parts.push(["Projects", ...worked.map(l => `- ${l.project?.name}: ${hrs(l.hours)}`)]);
   for (const a of ANSWERS) if (r[a].trim()) parts.push([QUESTIONS[a].ask, r[a].trim()]);
   if (r.carried?.length) parts.push(["Carried over", ...r.carried.map(c => `- ${c.title}: ${wentWhere(c, today)}`)]);
   if (f.open.length) parts.push(["Still open", ...f.open.map(h => `- ${text(h.intention)}`)]);

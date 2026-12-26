@@ -18,6 +18,8 @@ export const KEYS = {
   bring: "b",
   /** On the list, outside a field: the title of a new session. */
   create: "n",
+  /** On the list, outside a field: Decisions and actions, from all its sessions (Library.tsx). */
+  library: "d",
   /** On a card. */
   vote: "v",
   edit: "e",
@@ -36,7 +38,7 @@ export const KEYS = {
 /** On a card: these keys delete it (the key a Mac calls "delete" is Backspace). Undo is offered, as from the card's menu. */
 export const DELETE_KEYS: readonly string[] = ["Delete", "Backspace"];
 
-/** On a card: 1, 2 or 3 moves it to that lane, counted from the first. Which lane a key names, or null for any other key. */
+/** On a card: a number moves it to that lane, counted from the first. Which lane a key names, or null for any other key. */
 export function laneOfKey(key: string, lanes: number): number | null {
   const n = /^[1-9]$/.test(key) ? Number(key) : 0;
   return n >= 1 && n <= lanes ? n - 1 : null;
@@ -95,7 +97,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [shown(KEYS.label)], what: "Change the label: Idea, Question, Risk, Action, none", writes: true },
       { keys: [shown(KEYS.answer)], what: "Answer a question, or change your answer", writes: true },
       { keys: [shown(KEYS.task)], what: "Make a task from the card, or open its task, with the Board installed" },
-      { keys: ["1", "2", "3"], what: "Move the card to the first, second or third lane", writes: true },
+      { keys: ["1", "2", "3"], what: "Move the card to the first, second or third lane, and so on", writes: true },
       { keys: ["Alt+Up", "Alt+Down"], what: "Put the card one place up or down in its lane", writes: true },
       { keys: DELETE_KEYS, what: "Delete the card; Undo shows for a few seconds", writes: true },
     ],
@@ -139,6 +141,7 @@ export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
     rows: [
       { keys: [shown(KEYS.create)], what: "Go to New session, to name one", writes: true },
       { keys: [KEYS.find], what: "Go to Search sessions, when it shows" },
+      { keys: [shown(KEYS.library)], what: "Open Decisions and actions, from all your sessions" },
       { keys: ["F2"], what: "Rename the session, on its row", writes: true },
       { keys: [UNDO_KEYS], what: "Undo the latest step, while its notice shows", writes: true },
       { keys: ["Escape"], what: "Clear the search" },
