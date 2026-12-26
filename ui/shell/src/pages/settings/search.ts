@@ -156,6 +156,11 @@ export const ROW_IDS: Record<string, Record<string, string>> = {
   developer: { "developer mode": "developer-mode", "install from file": "install-file", "drop a package": "install-file", "choose a package file": "install-file", "link a dev app": "link-dev-app", publish: "install-file", host: "host-status", "installed versions": "installed-versions", "call an action": "call-action" },
 };
 
+/** "Arrange Home" (state/homeArrange.ts), by what a person would call it. */
+const HOME_WORDS = ["Hide sections on Home", "Home cover", "Apps on Home"];
+SECTION_KEYWORDS.general?.push(...HOME_WORDS);
+Object.assign(ROW_IDS.general ?? {}, rowsFor(HOME_WORDS, "arrange-home"));
+
 // A row this desktop never shows is not findable here either: the words that only lead to it go with it.
 if (linuxDesktop()) {
   for (const [section, rows] of Object.entries(ROW_IDS)) {

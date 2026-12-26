@@ -55,6 +55,8 @@ import { tidyScope } from "./lineup";
 import type { TidyAction } from "./Tidy";
 import { ADD_WORK_ICON, ADD_WORK_LABEL } from "./addWork";
 import { ArrangeMenu, BoardMoreMenu, ShapePicker, useAnchored, ZoomMenu, type MoreRow } from "./boardMenus";
+import type { Library } from "./LibraryPanel";
+import { isMoreKind, wordBox } from "./moreShapes";
 import { OpenLock, ToolIcon } from "./toolIcons";
 import { hintText } from "./CommandMenu";
 import type { StarterId } from "./starters";
@@ -347,6 +349,8 @@ export interface BoardViewProps {
   madeMarks?: ComponentChildren;
   /** The controls of the table a person is in (useTables.tsx). */
   tables?: Tables;
+  /** The shape and sticker library (LibraryPanel.tsx). */
+  library?: Library;
   /** New cards from the session (Trail, Labs; sessionInStep.ts): the quiet line, when a session has cards the board does not. */
   sessionNews?: { arrival: string; text: string; onBring?: () => void; focus?: boolean; onFocused?: () => void } | null;
   /** The board's sketch since you looked (Labs, Trail; sketchSince.ts): what Builder changed on a sketch while you were away. */
@@ -576,6 +580,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   useEffect(() => () => endGrow(), []);
   /** How tall the shape typed in is once it has made room for the words. */
   const typedTall = editing && editBox ? roomTall ?? grownFor(editing, typedText) ?? editBox.h : 0;
+  // A shape of the library holds its words in a part of it (moreShapes.ts): the field stands over that part, as tall as it is now, and is laid out as a plain box.
+  const wholeBox = editBox && editing ? store.current.rectOf(editing) : undefined;
+  const partOf = editBox && wholeBox && isMoreKind(editBox.kind) ? wordBox(editBox.kind, { ...wholeBox, y: wholeBox.y - (typedTall - wholeBox.h) / 2, h: typedTall }) : null;
+  const area = { kind: partOf ? "rect" : editBox?.kind ?? "rect", box: partOf ?? editShape ?? { x: 0, y: 0, w: 0, h: 0 }, tall: partOf?.h ?? typedTall };
   // While the plain field gives way to the one for words with looks, losing the focus does not end the typing.
   const swapping = useRef(false), wasRich = useRef<ShapeId | null>(null);
   if (editing && words.rich && wasRich.current !== editing) swapping.current = true;
@@ -1022,7 +1030,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const menuActs: ContextActs | null = menuUp && p.pressMenu ? {
     edit: (id) => (menuUp.inList && p.renameShape ? startRename(id) : p.dispatch({ type: "edit", id })),
     cut: p.pressMenu.clipboard.cut, copy: p.pressMenu.clipboard.copy, paste: () => p.pressMenu?.clipboard.paste(menuUp.inList ? undefined : menuUp.at),
-    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, textSize: p.pressMenu.textSize, words: (c) => p.setWords?.(c), style: openStyle, centreLabel: p.pressMenu.centreLabel, copyLook: p.pressMenu.copyLook, pasteLook: p.pressMenu.pasteLook(), order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
+    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, moreShapes: p.library ? () => p.library?.open("shape") : undefined, textSize: p.pressMenu.textSize, words: (c) => p.setWords?.(c), style: openStyle, centreLabel: p.pressMenu.centreLabel, copyLook: p.pressMenu.copyLook, pasteLook: p.pressMenu.pasteLook(), order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
     ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
@@ -1108,7 +1116,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: (
           <span class="tool-tab" title={`${tabName(t)} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{tabName(t)}</span></span>
         ) }))} value={tool} onChange={(t) => setTool(t)} />}
-        {!readOnly && <ShapePicker tool={tool} shapes={SHAPE_TOOLS} onPick={setTool} onApps={p.things?.add ?? null} />}
+        {!readOnly && <ShapePicker tool={tool} shapes={SHAPE_TOOLS} onPick={setTool} onApps={p.things?.add ?? null} onMore={p.library ? () => p.library?.open() : null} />}
         {/* Undo and Redo keep their place whatever happens: Redo is greyed out, not hidden, when there is nothing to redo. */}
         {!readOnly && (
           <span class="group hist-group">
@@ -1248,12 +1256,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {p.boardDock}
           {p.cardEditor}
           {p.tables?.node}
+          {p.library?.node}
           {editing && editShape && editBox && words.rich && (
             <WordsField key={editing} id={editing} kind={editBox.kind} text={typedText} words={words} font={typedLook?.font} zoom={vp.zoom} placeholder={typeHere(editBox.kind)}
-              laid={layWords(editBox.kind, typedText, editBox.w, typedTall, look, textMeasure, typedPx)}
-              style={{ ...editorStyle(editBox.kind, typedText, editShape, typedTall, vp, textMeasure, typedPx, laidHere(editBox.kind, typedText, look) ? look : typedLook) }}
+              laid={layWords(area.kind, typedText, partOf?.w ?? editBox.w, area.tall, look, textMeasure, typedPx)}
+              style={{ ...editorStyle(area.kind, typedText, area.box, area.tall, vp, textMeasure, typedPx, laidHere(editBox.kind, typedText, look) ? look : typedLook) }}
               hold={setEditorField}
-              first={() => { const at = takeAim(editing); return at ? caretAt(editBox.kind, typedText, editBox.w, typedTall, textMeasure, { x: at.x - editShape.x, y: at.y - editShape.y }, typedPx, typedLook) : null; }}
+              first={() => { const at = takeAim(editing); return at ? caretAt(area.kind, typedText, partOf?.w ?? editBox.w, area.tall, textMeasure, { x: at.x - area.box.x, y: at.y - area.box.y }, typedPx, typedLook) : null; }}
               onDone={(text) => finishText(editing, text)} onPasted={(text) => p.pastedLines?.(editing, text)}
               onKey={(e, field) => {
                 const at = pickedIn(field) ?? { from: typedText.length, to: typedText.length }, focusBoard = () => { const stage = canvasRef.current; if (stage?.isConnected && !stage.hidden) stage.focus({ preventScroll: true }); };
@@ -1266,7 +1275,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               }} />
           )}
           {editing && editShape && editBox && !readOnly && p.setWords && (
-            <TypingBar box={{ ...editShape, y: grows(editBox.kind) ? editShape.y : editShape.y + (editShape.h - typedTall) / 2, h: typedTall }} vp={vp} stageRef={stageRef} words={words} size={sizeOf(editBox)}
+            <TypingBar box={{ ...(wholeBox ?? editShape), y: grows(editBox.kind) ? editShape.y : (wholeBox ?? editShape).y + ((wholeBox ?? editShape).h - typedTall) / 2, h: typedTall }} vp={vp} stageRef={stageRef} words={words} size={sizeOf(editBox)}
               now={{ marks: words.now.marks, ink: words.now.ink, list: words.now.list, align: typedLook?.align ?? usualAlign(editBox.kind), place: typedLook?.place ?? usualPlace(editBox.kind), font: typedLook?.font ?? null, plain: !look }}
               act={(c) => p.setWords?.(c, editing)} setSize={(size) => p.setWords?.({ size }, editing)} />
           )}
@@ -1282,13 +1291,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                 // A double-click puts the caret where it pressed; Enter, or a box just made, puts it after the words.
                 const at = takeAim(editing);
                 const caret = at && editBox
-                  ? caretAt(editBox.kind, el.value, editShape.w, grownFor(editing, el.value) ?? editShape.h, textMeasure, { x: at.x - editShape.x, y: at.y - editShape.y }, typedPx, look)
+                  ? caretAt(area.kind, el.value, area.box.w, partOf ? area.tall : grownFor(editing, el.value) ?? editShape.h, textMeasure, { x: at.x - area.box.x, y: at.y - area.box.y }, typedPx, look)
                   : el.value.length;
                 el.setSelectionRange(caret, caret);
               }}
               style={naming ? frameNameField(editShape, vp) : captioned
                 ? { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y + editShape.h - CAPTION_H - vp.y) * vp.zoom, width: editShape.w * vp.zoom, height: CAPTION_H * vp.zoom, padding: `${6 * vp.zoom}px ${8 * vp.zoom}px`, fontSize: CAPTION_SIZE * vp.zoom, textAlign: "center", background: "var(--ground-solid)", overflow: "hidden" }
-                : editBox ? { ...editorStyle(editBox.kind, draft, editShape, roomTall ?? grownFor(editing, draft) ?? editShape.h, vp, textMeasure, typedPx, look), ...lookStyle(words.whole, typedLook?.font) }
+                : editBox ? { ...editorStyle(area.kind, draft, area.box, area.tall, vp, textMeasure, typedPx, look), ...lookStyle(words.whole, typedLook?.font) }
                 : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: textPx(isConnector(editingShape) ? editingShape : undefined) * vp.zoom }}
               onInput={(e) => { words.at(e.currentTarget.selectionStart, e.currentTarget.selectionEnd); setDraft(naming ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value); }}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}
