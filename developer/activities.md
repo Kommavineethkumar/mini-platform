@@ -1,6 +1,6 @@
 # Alerts in the top bar (proactive activities)
 
-An **activity** is a live entry in the top band: a download, a timer, a call. [Island activities](sdk-reference.md) are started by your app's code while it runs. A **proactive activity** is different: you *declare* it in the manifest, and Mini starts it for you when something happens, even when your app has no window open. The person stays in charge: they allow it when they add your app, they can mute it, and Do Not Disturb holds it back.
+An **activity** is a live entry in the top band: a download, a timer, a call. [Island activities](sdk-reference.md) are started by your app's code while it runs. A **proactive activity** is different: you *declare* it in the manifest, and Mini starts it for you when something happens, even when your app has no window open. The person stays in charge: they allow it when they add your app, they can mute it, and Do Not Disturb holds it back. They can also turn off all live activities of an app, under "Choose apps" on Mini's page "In progress".
 
 Use it for the few things a person would want to know about while they are somewhere else: a shell that ended, a routine that failed, a download that finished. Do not use it for news, reminders to come back, or anything that happens every minute. The limits below will drop those, and the person will mute you.
 

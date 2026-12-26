@@ -18,12 +18,13 @@ import { DATES_DAY, REMINDERS_LIST, askGlance } from "./dayGlanceAsk";
 import { EVENTS_LIST, ROUTINES_LIST } from "./crossSources";
 import { glanceRequest, shields } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
+import { mayShow } from "./inProgress";
 import { activityNow, activityState, routeAct } from "./islandActivities";
 import { nameOf, presented } from "./islandPresented";
 import {
-  GROUP_INFO, NOW_DEFAULT, barItems, comingUp, countsOf, endedFrom, endedKept, hideApp, isDefault, keepInBar, moveGroup, nowSections, readPrefs, showGroup, withEnded,
-  type NowEnded, type NowGroup, type NowItem, type NowPrefs,
+  GROUP_INFO, barItems, comingUp, countsOf, endedFrom, endedKept, nowSections, withEnded, type NowEnded, type NowItem,
 } from "./nowModel";
+import { NOW_KEY, NOW_SETTING, keptPrefs, nowPrefs, pullPrefs } from "./nowPrefs";
 import { PREVIEW } from "./packPreview";
 import { AGENT_APP, runsFrom, type TailRun } from "./pointerTail";
 import { STEER_ACTION, STEER_MAX, islandTailed } from "./pointerTailStore";
@@ -31,54 +32,13 @@ import { addDays, startOfDay } from "./quickAdd";
 import { entries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
 import { statusView, wireStatus } from "./status";
-import { activeContext, appById, eventTaps, failToast, islandEntries, navigate, openView, pendingRequests, readSetting, reviewRequestId, toast } from "./store";
+import { activeContext, appById, eventTaps, failToast, islandEntries, navigate, openView, pendingRequests, reviewRequestId, toast } from "./store";
 import { buttonAllowed } from "./widgetsModel";
 import { visibleInterval } from "./visibleInterval";
 
 // ---------------------------------------------------------------- what the person chose
 
-const KEY = "mini.now.v1";
-const kept = (raw: string | null): NowPrefs => { try { return readPrefs(raw ? JSON.parse(raw) : null); } catch { return readPrefs(null); } };
-const stored = (): NowPrefs => { try { return kept(localStorage.getItem(KEY)); } catch { return readPrefs(null); } };
-/** The host keeps it (`topbar.now`), so every window and every device on this Mini shows the same bar and a backup has it; a copy here is for
- *  the first draw. What is kept in the bar for as long as it runs (`pins`) stays on this device. */
-export const nowPrefs = signal<NowPrefs>(stored());
-const SETTING = "topbar.now";
-const shared = ({ pins: _, ...rest }: NowPrefs): Omit<NowPrefs, "pins"> => rest;
-/** Saves on their way: what the host says meanwhile is older than what is on screen. */
-let saving = 0;
-function keep(next: NowPrefs): void {
-  nowPrefs.value = next;
-  if (PREVIEW) return;
-  try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* private mode: until this window closes */ }
-}
-function send(p: NowPrefs): void {
-  if (PREVIEW) return;
-  saving++;
-  void api.saveCoreSettings({ [SETTING]: shared(p) }).catch((e) => console.warn("[mini] could not save topbar.now", e)).finally(() => { saving--; });
-}
-function save(next: NowPrefs): void {
-  const before = JSON.stringify(shared(nowPrefs.peek()));
-  keep(next);
-  if (JSON.stringify(shared(next)) !== before) send(next);
-}
-/** Take what the host has. A choice made before the host kept any goes to it once. */
-async function pullPrefs(): Promise<void> {
-  try {
-    const raw = readSetting<unknown>((await api.coreSettings()) as Record<string, unknown>, SETTING, null);
-    if (saving > 0) return;
-    const here = nowPrefs.peek();
-    if (raw === null || typeof raw !== "object") { if (!isDefault(here)) send(here); return; }
-    const next = { ...readPrefs(raw), pins: here.pins };
-    if (JSON.stringify(next) !== JSON.stringify(here)) keep(next);
-  } catch { /* offline: what this device has stays */ }
-}
-export const setNow = (patch: Partial<Pick<NowPrefs, "most" | "icons" | "soon">>): void => save({ ...nowPrefs.peek(), ...patch });
-export const setGroupShown = (g: NowGroup, on: boolean): void => save(showGroup(nowPrefs.peek(), g, on));
-export const setGroupPlace = (g: NowGroup, to: number): void => save(moveGroup(nowPrefs.peek(), g, to));
-export const setAppHidden = (appId: string, on: boolean): void => save(hideApp(nowPrefs.peek(), appId, on));
-export const setKept = (key: string, on: boolean): void => save(keepInBar(nowPrefs.peek(), key, on));
-export const resetNow = (): void => save({ ...NOW_DEFAULT, pins: nowPrefs.peek().pins });
+export { resetNow, setAppHidden, setGroupPlace, setGroupShown, setKept, setNow, nowPrefs } from "./nowPrefs";
 
 /** What the bar shows, in a line for Settings. */
 export const barSummary = (): string => {
@@ -105,7 +65,7 @@ const minute = signal(Date.now());
 const clock = computed(() => Math.max(minute.value, activityNow.value));
 
 const covered = computed(() => shields(glanceAudience.value) || !!audienceContext.value.presenting);
-const runs = computed(() => runsFrom(entries.value.filter((e) => appById.value.get(e.appId)?.enabled)));
+const runs = computed(() => runsFrom(entries.value.filter((e) => appById.value.get(e.appId)?.enabled)).filter((r) => r.waiting || mayShow(r.appId)));
 
 export const nowList = computed(() => {
   if (lockedNow.value) return [];
@@ -275,7 +235,7 @@ export function wireNow(): void {
   wired = true;
   wireStatus();
   if (typeof window !== "undefined") window.addEventListener("storage", (e) => {
-    if (e.key === KEY) nowPrefs.value = kept(e.newValue);
+    if (e.key === NOW_KEY) nowPrefs.value = keptPrefs(e.newValue);
     // Cleared or added to in another window. This one keeps the names it knows itself.
     if (e.key === ENDED_KEY) { const mine = ended.peek(); ended.value = readEnded().map((x) => mine.find((y) => y.key === x.key && y.at === x.at) ?? x); }
   });
@@ -283,7 +243,7 @@ export function wireNow(): void {
   eventTaps.add((ev) => {
     if (ev.type !== "settings.changed") return;
     const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-    if (!keys.length || keys.some((k) => k === SETTING)) void pullPrefs();
+    if (!keys.length || keys.some((k) => k === NOW_SETTING)) void pullPrefs();
   });
   // What ends keeps a line here for some hours: the island lets go of it after a few seconds.
   const seen = new Set<string>();

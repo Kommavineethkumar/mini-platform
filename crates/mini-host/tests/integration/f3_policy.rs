@@ -807,9 +807,23 @@ async fn a_shell_that_starts_reads_what_is_up_and_nobody_else_does() {
     for (who, token) in [("the app itself", timer.as_str()), ("another app", other.as_str()), ("the command line", t.host.cli_token.as_str())] {
         let (st, r) = t.go("GET", "/api/v1/island/activities", token, None).await;
         assert_eq!(st, 403, "{who}: {r}");
+        let (st, r) = t.go("DELETE", "/api/v1/island/activities/ended", token, None).await;
+        assert_eq!(st, 403, "{who}: {r}");
     }
     let (st, _) = t.go("GET", "/api/v1/island/activities", "nobody", None).await;
     assert_eq!(st, 401);
+
+    // What ended lately is listed with its last words, until the person clears it, which the other windows hear.
+    let (st, _) = t.cap(&other, "notify", "activity", json!({"op": "end", "id": "block", "final": {"title": "Mine is over"}, "dismissAfterMs": 1})).await;
+    assert_eq!(st, 200);
+    let (_, r) = up().await;
+    assert_eq!((&r["ended"][0]["title"], &r["ended"][0]["how"], &r["ended"][0]["appId"]), (&json!("Mine is over"), &json!("done"), &json!("dev.test.othertimer")), "{r}");
+    let (st, _) = t.sh("DELETE", "/api/v1/island/activities/ended", None).await;
+    assert_eq!(st, 200);
+    next_event(&mut ws, "island.ended").await;
+    assert_eq!(up().await.1["ended"], json!([]));
+    let (st, _) = t.cap(&other, "notify", "activity", json!({"op": "start", "id": "block", "kind": "timer", "title": "Mine"})).await;
+    assert_eq!(st, 200);
 
     let (st, _) = t.sh("POST", "/api/v1/apps/dev.test.timer/disable", None).await;
     assert_eq!(st, 200);

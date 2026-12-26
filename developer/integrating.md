@@ -63,6 +63,10 @@ await a.end({ final: { title: "Synced", tint: "ok" } });          // the last wo
 
 On a host that is older than your app, `mini.activities` falls back to `notify/island` (title and progress only, no actions), so the same code runs everywhere. The old `mini.ui.island` keeps working and appears as an activity too.
 
+**Steps.** Work of known steps can say so: `steps: { total: 4, done: 1, labels: ["Read", "Sort", "Copy", "Tidy up"] }` (2 to 12 steps, labels optional). Mini's page "In progress" draws them in a row. Send `progress` or a `subtitle` like "Step 2 of 4" beside it, since an older Mini drops `steps`.
+
+**When Mini starts again.** Your entries come back. A countdown goes on by itself. Work (a copy, a download, a run) is dimmed with when it was last heard of, and has no buttons, until your app starts or updates it again; after 30 minutes without a word Mini lists it as not finished. So start the entry again when your app takes the work up again. Give work a `staleAt` a little after the next update you expect, so a crash never looks like progress. End it with a `title` that says how it went: people read it for a day under "Ended lately". `dismissAfterMs: 0` ends it without a word there.
+
 The **Island** app (`dev.mini.island`) draws activities. It is optional: without it, the shell's built-in island shows the same ones. Apps never talk to the Island or to each other; see `docs/INTEGRATION.md` (how Mini apps work together) for the `provides` / `consumes` rules if your app offers or uses an interface.
 
 Your app can also **own an island card** by offering a view in the `topbar-island` slot, a small card (a now-playing strip, a timer) drawn in the band. Design it for a very small height and let the shell decide when it is visible. A view in this slot that must keep running while hidden (a voice session) sets `keepAlive: true`; the shell then mounts it as a one-pixel frame.

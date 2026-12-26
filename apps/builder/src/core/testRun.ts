@@ -1,6 +1,7 @@
 // Test and fix (docs/design/builder-test.md): what a test looks at, and what it found in words a person knows. A test runs copies
 // of the app out of sight at each size (testFrame.ts), adds what the smoke run and the checks know (app/smoke.ts, app/check.ts) and
 // any error the person met while trying the app, and makes one line of a problem that is seen in several places. Pure.
+import type { MadeFill } from "./testData";
 import { problemWords } from "./app/problemWords";
 import type { SmokeProblem } from "./app/engine";
 import type { SeenKind } from "./testFrame";
@@ -15,8 +16,8 @@ export const SIZES: readonly Size[] = [
 ];
 export const OWN_MIN = 320;
 export const OWN_MAX = 1440;
-/** Under this many CSS pixels a button is hard to tap with a finger. */
-export const MIN_TAP = 32;
+/** Smaller than this, a part is reported as hard to tap: the smallest that Builder's own parts are drawn (app/blocks.ts). */
+export const MIN_TAP = 28;
 /** The narrowest size that is not a phone's: a finger is likely below it. */
 export const TOUCH_UNDER = 600;
 export const MAX_SEEN = 80;
@@ -69,6 +70,8 @@ export interface Finding {
   first?: Seen;
   /** The exact words of the check, for the person who wants them and for the model. */
   exact: string;
+  /** The made-up records it needs to show (testData.ts). Absent: it shows without them. */
+  fills?: MadeFill[];
   /** Met only while the person used the app, so a test may not meet it again. */
   live?: boolean;
 }
@@ -108,7 +111,14 @@ export function readAppError(v: unknown): AppError | null {
   return { message: text(v.message, 300) || "Unknown error", line: typeof v.line === "number" && Number.isInteger(v.line) && v.line > 0 ? v.line : null, ...(trigger ? { trigger } : {}) };
 }
 
-export interface PassSeen { size: SizeId; px: number; report: Report | null; errors: AppError[] }
+export interface PassSeen { size: SizeId; px: number; report: Report | null; errors: AppError[]; /** It ran with these made-up records. */ fill?: MadeFill }
+
+/** What the records of a fill are like, for the end of a line: "With long names". */
+const FILL_WORD: Record<MadeFill, string> = { awkward: "awkward records", lot: "a lot in it" };
+const fillWords = (fills: readonly MadeFill[], kind: Kind, said: string) => listed(fills.map((f) => (f === "awkward" && (kind === "side" || kind === "cut" || kind === "overlap") ? (/\d/.test(said) && !/\p{L}{4}/u.test(said) ? "very large numbers" : "long names") : FILL_WORD[f])));
+const withFills = (where: string, fills: readonly MadeFill[], kind: Kind, said = "") => (fills.length ? `${where ? `${where}, with` : "With"} ${fillWords(fills, kind, said)}` : where);
+/** The fills something was seen with, or none when it was also seen without. */
+const onlyWith = (all: readonly (MadeFill | undefined)[]): MadeFill[] => (all.some((f) => !f) ? [] : (["awkward", "lot"] as const).filter((f) => all.includes(f)));
 
 const q = (s: string) => `“${s.length > 34 ? `${s.slice(0, 33).trimEnd()}…` : s}”`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -125,7 +135,7 @@ const BY_SIZE: ReadonlySet<Kind> = new Set<Kind>(["side", "cut", "tap", "overlap
 
 function words(kind: Kind, s: Seen, n: number, themes: readonly Theme[]): { title: string; means: string; severity: Severity } {
   switch (kind) {
-    case "side": return { title: `${cap(named(s))} runs off the side`, means: "People can't see all of it without dragging the page sideways.", severity: "hard" };
+    case "side": return { title: `${s.what === "part" && s.words ? q(s.words) : cap(named(s))} runs off the side`, means: "People can't see all of it without dragging the page sideways.", severity: "hard" };
     case "cut": return { title: n > 1 ? `Words are cut off in ${n} places` : `${q(s.words)} is cut off`, means: "Part of the words is hidden, with nothing to show that there is more.", severity: "hard" };
     case "tap": return { title: n > 1 ? `${many(n, s.what)} are too small to tap` : `${cap(named(s))} is too small to tap`, means: "A finger misses it, or presses what is beside it.", severity: "hard" };
     case "vanish": return {
@@ -162,7 +172,7 @@ export function findingsOf(passes: readonly PassSeen[]): Finding[] {
   const screensAll = new Set(passes.flatMap((p) => p.report?.screens ?? []));
   const ownPx = passes.find((p) => p.size === "own")?.px ?? 0;
   const tested = new Set(passes.map((p) => p.size)).size;
-  const groups = new Map<string, { kind: Kind; all: { s: Seen; size: SizeId }[] }>();
+  const groups = new Map<string, { kind: Kind; all: { s: Seen; size: SizeId; fill?: MadeFill }[] }>();
   for (const p of passes) {
     for (const s of p.report?.seen ?? []) {
       const kind: Kind = s.kind === "faint" && (s.ratio ?? 9) < GONE ? "vanish" : s.kind;
@@ -170,12 +180,14 @@ export function findingsOf(passes: readonly PassSeen[]): Finding[] {
       const own = kind === "blank" ? s.screen : s.sel || `${s.path}`;
       const key = `${kind}|${own}`;
       const g = groups.get(key) ?? { kind, all: [] };
-      g.all.push({ s, size: p.size });
+      g.all.push({ s, size: p.size, ...(p.fill ? { fill: p.fill } : {}) });
       groups.set(key, g);
     }
   }
   const out: Finding[] = [];
-  for (const [key, { kind, all }] of groups) {
+  for (const [key, { kind, all: every }] of groups) {
+    // Seen without them too, the made-up records say nothing new about it.
+    const plain = every.filter((x) => !x.fill), all = plain.length ? plain : every, fills = onlyWith(every.map((x) => x.fill));
     const worst = [...all].sort((a, b) => (kind === "side" ? (b.s.px ?? 0) - (a.s.px ?? 0) : kind === "blank" ? Number(a.s.empty ?? false) - Number(b.s.empty ?? false) : (a.s.ratio ?? 0) - (b.s.ratio ?? 0)))[0]?.s;
     if (!worst) continue;
     const themes = [...new Set(all.map((x) => x.s.theme))];
@@ -189,7 +201,7 @@ export function findingsOf(passes: readonly PassSeen[]): Finding[] {
     const opener = all.every((x) => x.s.opener === worst.opener) ? worst.opener : undefined;
     out.push({
       key, kind, ...said, sizes, themes, screens, count, first: worst,
-      where: whereWords(kind, sizes, themes, screens, opener, screensAll.size, ownPx, tested),
+      where: withFills(whereWords(kind, sizes, themes, screens, opener, screensAll.size, ownPx, tested), fills, kind, worst.words), ...(fills.length ? { fills } : {}),
       exact: [
         kind === "side" ? `${worst.px ?? 0} px past the right edge.` : kind === "tap" ? `${worst.px ?? 0} px at its smallest side; ${MIN_TAP} px or more is easy to tap.` : worst.ratio !== undefined ? `Contrast ${worst.ratio} to 1; 4.5 to 1 is easy to read, or 3 to 1 for large words.` : "",
         worst.tag,
@@ -197,14 +209,19 @@ export function findingsOf(passes: readonly PassSeen[]): Finding[] {
     });
   }
   // Errors a copy ran into as its screens were opened.
-  return out.concat(errorFindings(passes.flatMap((p) => p.errors), false));
+  const met = passes.flatMap((p) => p.errors.map((e) => ({ key: errorKey(e), fill: p.fill })));
+  return out.concat(errorFindings(passes.flatMap((p) => p.errors), false).map((f) => {
+    const fills = onlyWith(met.filter((m) => m.key === f.key).map((m) => m.fill));
+    return fills.length ? { ...f, fills, where: withFills("", fills, "error") } : f;
+  }));
 }
 
 const plainError = (m: string) => m.replace(/^Uncaught (?:\(in promise\) )?/, "").replace(/\.$/, "");
+const errorKey = (e: AppError) => `error|${plainError(e.message)}`;
 export function errorFindings(errors: readonly AppError[], live: boolean): Finding[] {
   const out = new Map<string, Finding>();
   for (const e of errors) {
-    const key = `error|${plainError(e.message)}`;
+    const key = errorKey(e);
     if (out.has(key)) continue;
     const after = e.trigger ? ` when ${q(e.trigger)} is pressed` : "";
     out.set(key, {

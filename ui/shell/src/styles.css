@@ -192,7 +192,8 @@ a.btn { text-decoration: none; }
 @media (forced-colors: active) { .island-card { outline: 1px solid CanvasText; } }
 .isl-scrim { position: fixed; inset: 0; z-index: 30; }
 /* The built-in island's extras: the other visible activities (icons) and an opened row's detail. */
-.island .isl-more { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-05); color: var(--muted); }
+/* The notch's own `.isl-more` (pages/island/island.css) is a link; here it is a count that stands in the middle of the pill. */
+.island .isl-more { align-self: center; text-decoration: none; display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-05); color: var(--muted); }
 .island .isl-dot { display: inline-flex; }
 .island .isl-n { font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 .island-slot { flex: none; }
