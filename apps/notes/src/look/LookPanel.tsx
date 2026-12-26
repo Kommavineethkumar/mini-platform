@@ -106,7 +106,7 @@ function Icons({ title, icon, pick }: { title: string; icon: string | undefined;
     if (asked) return [{ name: "", list: find.findEmoji(asked) }];
     const fits = find.forTitle(title, PER_ROW), known = new Map(find.emojiGroups().flatMap((g) => g.list.map((e) => [e.emoji, e])));
     const lately = before.flatMap((e) => known.get(e) ?? []).slice(0, PER_ROW * 2);
-    return [...(fits.length ? [{ name: "For this note", list: fits }] : []), ...(lately.length ? [{ name: "Used lately", list: lately }] : []), ...find.emojiGroups().slice(0, all ? undefined : 2)];
+    return [...(fits.length ? [{ name: "For this note", list: fits }] : []), ...(lately.length ? [{ name: "Used lately", list: lately }] : []), { name: "Good for notes", list: find.oftenUsed() }, ...find.emojiGroups().slice(0, all ? undefined : 2)];
   }, [find, asked, title, all]);
   const take = (e: Emoji) => { recentIcons.add(e.emoji); pick(e); };
   return (

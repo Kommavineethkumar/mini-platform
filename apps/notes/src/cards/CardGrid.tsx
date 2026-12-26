@@ -154,9 +154,13 @@ function Placed(p: CardGridProps & { room: Size }) {
     card.focus({ preventScroll: true });
   });
   // Words that do not fit fade out, and words that do are left alone: told once the cards are laid out, all read before any is marked.
+  // A scroll asks only about the cards that came in: asking about all of them would lay the page out once more for every row.
+  const asked = useRef<{ layout: Layout; of: WeakSet<Element> }>();
   useLayoutEffect(() => {
-    const bodies = [...(page.current?.querySelectorAll<HTMLElement>(".card-body") ?? [])], cut = bodies.map((b) => b.scrollHeight > b.clientHeight + 2);
-    bodies.forEach((b, i) => { if (b.hasAttribute("data-cut") !== cut[i]) b.toggleAttribute("data-cut", cut[i]); });
+    if (asked.current?.layout !== layout) asked.current = { layout, of: new WeakSet() };
+    const { of } = asked.current;
+    const bodies = [...(page.current?.querySelectorAll<HTMLElement>(".card-body") ?? [])].filter((b) => !of.has(b)), cut = bodies.map((b) => b.scrollHeight > b.clientHeight + 2);
+    bodies.forEach((b, i) => { of.add(b); if (b.hasAttribute("data-cut") !== cut[i]) b.toggleAttribute("data-cut", cut[i]); });
   });
   const cardAt = (e: { target: EventTarget | null }) => (e.target instanceof Element ? e.target.closest<HTMLElement>("[data-card]") : null);
   const noteAt = (key: string | undefined) => { const a = key === undefined ? undefined : layout.at.get(key); return a && layout.rows[a.row]?.notes[a.col]; };

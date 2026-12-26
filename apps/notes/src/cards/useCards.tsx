@@ -247,7 +247,7 @@ export function useCards({ workspace, readOnlyRef, selRef }: NotesRefs, host: Ca
         <div class="cards-set-row"><span class="cap">Size</span><Segmented kind="choice" label="Size of the cards" items={SIZES.map((s) => ({ value: s, label: SIZE_LABEL[s] }))} value={size} onChange={(s) => { keep({ size: s }); host.announce(`${SIZE_LABEL[s]} cards.`); }} /></div>
         {!looked && <>
           <Picks label="Group by" options={GROUPS.map((g) => ({ value: g, label: GROUP_LABEL[g], icon: GROUP_ICON[g] }))} value={by} pick={(g) => { keep({ by: g }); host.announce(g === "none" ? "Without groups." : `Grouped by ${GROUP_LABEL[g].toLowerCase()}.`); }} />
-          <Picks label="Sort by" options={[{ value: "recent", label: "Changed last", icon: "clock" }, { value: "made", label: "Made last", icon: "plus" }, { value: "title", label: "Title", icon: "doc" }] as const} value={sorted} pick={setSorted} />
+          <Picks label="Sort by" options={[{ value: "recent", label: "Last changed", icon: "clock" }, { value: "made", label: "Last made", icon: "plus" }, { value: "title", label: "Title", icon: "doc" }] as const} value={sorted} pick={setSorted} />
         </>}
         <div class="cards-set-row"><span>Covers and pictures</span><Toggle on={!mine.plain} onChange={(on) => { keep({ plain: !on }); host.announce(on ? "Showing covers and pictures." : "Showing words only."); }} label="Covers and pictures" /></div>
       </div>

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { emojiOf, coverOf, lookOf, lookPatch, patched, type NoteLook } from "../src/look/model";
 import { EMOJI_GROUPS } from "../src/look/emojiData";
+import { findEmoji, forTitle, oftenUsed } from "../src/look/emoji";
 import { noteMarkdown, readMarkdownFile } from "../src/portable";
 import { miniFile, readMiniFile } from "../src/bring/miniFile";
 import { readFrontMatter } from "../src/bring/frontMatter";
@@ -16,6 +17,7 @@ describe("what they can be", () => {
   it("an icon is one emoji, and every emoji the picker offers is one", () => {
     const bad = EMOJI_GROUPS.flatMap((g) => g.rows.split("\n").map((r) => r.slice(0, r.indexOf(" ")))).filter((e) => !emojiOf(e));
     expect(bad).toEqual([]);
+    expect(oftenUsed()).toHaveLength(27);
     for (const no of ["", "a", "ab", "🌱🌱", "🌱 ", "<b>", "7", "‍", "🇫🇷🇩🇪", 3, null]) expect(emojiOf(no)).toBeUndefined();
   });
   it("a cover is a named one or a picture inside the workspace", () => {
@@ -32,6 +34,19 @@ describe("what they can be", () => {
     expect(patched(LOOK, { icon: null })).toEqual({ cover: LOOK.cover, at: 20 });
     expect(patched(LOOK, { cover: "color:red" })).toEqual({ icon: "🌱", cover: "color:red" });
     expect(patched(LOOK, { cover: "Pictures/b.png" })).toEqual({ icon: "🌱", cover: "Pictures/b.png" });
+  });
+});
+
+describe("finding an icon", () => {
+  it("by the start of any of its words, the best name first, and none for words that are not there", () => {
+    expect(findEmoji("birthday cake")[0]?.emoji).toBe("🎂");
+    expect(findEmoji("roc").map((e) => e.name)).toContain("rocket");
+    expect(findEmoji("🌱")[0]?.name).toBe("seedling");
+    expect(findEmoji("zzz qqq")).toEqual([]);
+  });
+  it("offers what fits the title, never for its small words", () => {
+    expect(forTitle("Books for the train", 9).some((e) => /book/.test(e.name))).toBe(true);
+    expect(forTitle("Notes for the week", 9)).toEqual([]);
   });
 });
 

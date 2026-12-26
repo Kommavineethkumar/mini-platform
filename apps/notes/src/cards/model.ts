@@ -294,7 +294,7 @@ export const SIZE = {
 export const BY_SIZE: Record<CardSize, { column: number; columns: number; widest: number; lines: number; linesUnder: number; picture: number; cover: number; clamp: number }> = {
   s: { column: 164, columns: 8, widest: 260, lines: 4, linesUnder: 2, picture: 76, cover: 40, clamp: 1 },
   m: { column: SIZE.column, columns: SIZE.columns, widest: SIZE.widest, lines: SIZE.lines, linesUnder: SIZE.linesUnder, picture: SIZE.picture, cover: 60, clamp: 1 },
-  l: { column: 308, columns: 4, widest: 520, lines: 15, linesUnder: 8, picture: 184, cover: 96, clamp: 2 },
+  l: { column: 290, columns: 4, widest: 520, lines: 15, linesUnder: 8, picture: 184, cover: 96, clamp: 2 },
 };
 /** What stands on top of a card, and how tall it is: its cover, else its first picture. */
 export function topOf(card: Card, m: { pictures: boolean; covers?: boolean | undefined; size?: CardSize | undefined }): { cover: string; height: number; at?: number | undefined; own: boolean } | null {

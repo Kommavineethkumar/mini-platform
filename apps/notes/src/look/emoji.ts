@@ -39,6 +39,13 @@ export function findEmoji(query: string, most = 120): Emoji[] {
   return found.sort((a, b) => b.score - a.score).slice(0, most).map((f) => f.e);
 }
 
+/** What notes are most often about, for the top of the picker. */
+const OFTEN = "📝 📌 💡 ✅ 📅 🎯 ⭐️ 📚 🏠 💼 💰 📊 🧠 💬 🛠️ 🎓 ✈️ 🍳 🛒 🌱 🏃 🎵 🎬 📷 🎂 ❤️ 🐾".split(" ");
+export function oftenUsed(): Emoji[] {
+  const all = new Map(emojiGroups().flatMap((g) => g.list.map((e) => [e.emoji.replaceAll("\ufe0f", ""), e])));
+  return OFTEN.flatMap((e) => all.get(e.replaceAll("\ufe0f", "")) ?? []);
+}
+
 /** Words that say nothing about what a note is. */
 const PLAIN = new Set("the and for with from this that new note notes our your my are was has not all out off one two get how what when who why about into over list day week".split(" "));
 /** The emoji whose own words are in a note's title, a few for each word, for the top of the picker. */
