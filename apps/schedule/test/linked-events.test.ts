@@ -18,7 +18,7 @@ describe("linkedEvents", () => {
   it("names events by title and time alone, what is to come first", () => {
     const { items } = linkedEvents(EVENTS, { query: "rent" }, now, true);
     expect(items.map((i) => [i.key, i.title])).toEqual([["mine:soon", "Pay the rent"], ["late", "Rent day"], ["weekly", "Rent club"], ["old", "Rent review"]]);
-    expect(items[0]).toEqual({ key: "mine:soon", title: "Pay the rent", kind: "Event", detail: "Thu 24 Dec, 10:00 to 11:00" });
+    expect(items[0]).toEqual({ key: "mine:soon", title: "Pay the rent", kind: "Event", detail: "Thu 24 Dec, 10:00 to 11:00", state: { label: "Ahead", tone: "progress" } });
     expect(JSON.stringify(items)).not.toMatch(/secret|Asha|Ben/);
   });
   it("leaves out an event only the person can see, by its key and by its name, exactly as one that is gone", () => {

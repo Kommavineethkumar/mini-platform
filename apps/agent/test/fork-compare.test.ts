@@ -63,7 +63,7 @@ describe("forkPreview: what the fork keeps", () => {
     expect(lines.keeps).toEqual([
       "It keeps the project “Finance”, 2 pinned items, Plan mode and memory off.",
       "It works in the same worktree (mini/fix), so file changes there show in both.",
-      "Only the branch you are on is copied; the others stay here.",
+      "Only the direction you are in is copied; the others stay here.",
     ]);
     expect(lines.stays).toBe("This chat stays as it is. Nothing is sent and the agent does not run.");
   });
@@ -104,7 +104,7 @@ describe("Compare branches: choices", () => {
     branchFromItem(conv, "i2", { now: 3, newId: () => "br_b", label: "Try B" });
     const keys = compareChoices(conv, []).map((x) => [x.key, x.detail]);
     expect(conv.activeBranchId).toBe("br_b");
-    expect(keys).toEqual([["branch:main", "The branch this one started from"], ["branch:br_a", "Another branch of this chat"]]);
+    expect(keys).toEqual([["branch:main", "The direction this one started from"], ["branch:br_a", "Another direction of this chat"]]);
     expect(openThreadLabel(conv)).toBe("Try B");
     expect(openThreadLabel(chat())).toBe("Q3 invoices");
   });

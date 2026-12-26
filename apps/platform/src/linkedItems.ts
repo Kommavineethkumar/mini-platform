@@ -83,7 +83,7 @@ async function ask(ctx: Asking, p: LinkedProvider, input: Record<string, unknown
 const placeOf = (ctx: Asking, key: string) => (ctx.context?.account && mineId(key) === null ? { workspace: ctx.context.workspace, project: ctx.context.project } : {});
 const row = (ctx: Asking, app: string, appName: string, item: LinkedItem): LinkedRow => {
   const link = itemLink({ app, key: item.key, ...placeOf(ctx, item.key) });
-  return { app, appName, there: true, key: item.key, title: item.title, kind: item.kind, ...(item.detail ? { detail: item.detail } : {}), ...(link ? { link } : {}) };
+  return { app, appName, there: true, key: item.key, title: item.title, kind: item.kind, ...(item.detail ? { detail: item.detail } : {}), ...(item.state ? { state: item.state } : {}), ...(item.facts ? { facts: item.facts } : {}), ...(link ? { link } : {}) };
 };
 const missing = (app: string, appName: string, why: string): LinkedRow => ({ app, appName, there: false, why });
 
@@ -107,7 +107,7 @@ async function look(ctx: Asking, refs: readonly ItemRef[], providers?: LinkedPro
     if (!p) return missing(app, appNameFromId(app), `${appNameFromId(app)} is not here, so this item can’t be shown.`);
     const items = said.get(app), item = items?.find((x) => x.key === key) ?? items?.find((x) => meansKey(key, x.key));
     if (item) return row(ctx, app, p.appName, item);
-    return missing(app, p.appName, items ? LINKED_GONE : `${p.appName} did not answer. Try again in a moment.`);
+    return items ? missing(app, p.appName, LINKED_GONE) : { ...missing(app, p.appName, `${p.appName} did not answer. Try again in a moment.`), late: true };
   });
 }
 
@@ -148,10 +148,10 @@ async function meant(ctx: Asking, asked: readonly AskedItem[], providers: Linked
 // ---------------------------------------------------------------- the actions
 
 async function linkedTo(ctx: Asking, item: ItemRef, providers: LinkedProvider[]): Promise<LinkedRow[]> {
-  const pairs = (await readPairs(ctx)).flatMap((p) => { const other = otherOf(p, item); return other ? [{ id: p[0], at: p[5], other }] : []; }).sort((a, b) => a.at - b.at);
+  const pairs = (await readPairs(ctx)).flatMap((p) => { const other = otherOf(p, item); return other ? [{ id: p[0], at: p[5], other, from: same({ app: p[3], key: p[4] }, item) }] : []; }).sort((a, b) => a.at - b.at);
   const rows = await look(ctx, pairs.map((p) => p.other), providers);
   // What can be opened first; the rest is there to be taken away.
-  return rows.map((r, i) => ({ id: pairs[i]?.id, ...r })).sort((a, b) => Number(b.there) - Number(a.there));
+  return rows.map((r, i) => ({ id: pairs[i]?.id, ...(pairs[i]?.from ? { from: true as const } : {}), ...r })).sort((a, b) => Number(b.there) - Number(a.there));
 }
 
 export async function itemsLinked(by: WorkerCtx, input: AskedItem): Promise<Linked> {
