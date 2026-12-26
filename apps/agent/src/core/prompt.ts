@@ -3,6 +3,7 @@ import { DOCUMENT_WRITE as REPORT_WRITE } from "./document/names";
 import { worktreePrompt } from "./worktree";
 import { goalPrompt } from "./goal";
 import { PLAN_FIRST_PROMPT } from "./plan-first";
+import { CHART_GUIDE } from "./pieces/chart";
 import { SURFACE_PROMPT_LINE } from "./surface";
 import { AGENT_APP_ID, type ActionInfo, type BotPersonaPreset, type Goal, type InteractionMode, type Mode, type ModelMessage, type PinnedContextItem, type PlanArtifact, type RunOptions } from "./types";
 import { receiptGuide } from "./receipt";
@@ -27,7 +28,7 @@ export interface PromptExtras {
   /** The skills block, see `skillsBlock`. */
   skills?: string;
   /** Which of the loop's own tools are offered. */
-  tools?: { ask: boolean; delegate: boolean; handoff?: boolean; requestedBotId?: string | null; surface?: boolean; report?: boolean };
+  tools?: { ask: boolean; delegate: boolean; handoff?: boolean; requestedBotId?: string | null; surface?: boolean; report?: boolean; /** The answer is read in Mini's own chat, where a chart is drawn. */ charts?: boolean };
   /** This is a sub-agent: it starts clean and reports back. */
   sub?: boolean;
   /** The sub-agent's role, see `roleBlock`. */
@@ -271,6 +272,7 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
     // Only what a tool's own description does not say: the model reads both with every step.
     lines.push("");
     if (extras.tools.surface) lines.push(SURFACE_PROMPT_LINE);
+    if (extras.tools.charts) lines.push(...CHART_GUIDE);
     if (!extras.sub && actions.some((a) => a.id === REPORT_WRITE)) lines.push(`- For a report or a review of what the apps hold, use ${sanitizeToolName(REPORT_WRITE)}, loaded with find_tools: it fills in each figure with its source. Do not type or add up such figures in a note.`);
     if (extras.tools.handoff) lines.push("- handoff_to_bot: hand a task to one of the person's bots, which answers with its own instructions and limits.");
     if (extras.tools.handoff && extras.tools.requestedBotId) {

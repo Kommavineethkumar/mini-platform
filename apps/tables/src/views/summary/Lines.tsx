@@ -105,7 +105,7 @@ export function Lines({ sheet, asked, cross: x, cols, lines, onSort, onFold, onR
   return <>
     <div ref={box} class="sum-scroll" data-scrolls="" onScroll={(e) => setTop(e.currentTarget.scrollTop)} onKeyDown={keys} onFocusCapture={(e) => { const t = (e.target as HTMLElement).closest<HTMLElement>("[data-r]"); if (t) { const r = Number(t.dataset.r), c = Number(t.dataset.c); if (r !== here.r || c !== here.c) setAt({ r, c }); tell(e); } }} onPointerOver={tell}
       onClick={(e) => { const t = (e.target as HTMLElement).closest<HTMLElement>("[data-r]"); if (t) press(Number(t.dataset.r), Number(t.dataset.c)); }}>
-      <table class="sum-table" role={two ? "treegrid" : "grid"} aria-rowcount={last + 2 + (many ? 1 : 0)} aria-colcount={cols.length + 1} style={{ "--name": `${nameWide}ch`, "--name-most": room.w ? `${Math.round(room.w * 0.46)}px` : "46vw" }}>
+      <table class="sum-table" role={two ? "treegrid" : "grid"} aria-rowcount={last + 2 + (many ? 1 : 0)} aria-colcount={cols.length + 1} style={{ "--name": `${nameWide}ch`, "--name-most": room.w ? `${Math.round(room.w * 0.46)}px` : "46vw", width: `calc(min(var(--name) + var(--sp-6), var(--name-most)) + ${wide.reduce((n, w) => n + w, 0).toFixed(2)}ch + ${wide.length} * var(--sp-6))` }}>
         <caption class="sr-only">{titleOf(sheet, asked)}. Enter on a figure shows its rows.</caption>
         <colgroup><col class="sum-c0" />{wide.map((n, i) => <col key={i} style={{ width: `calc(${n}ch + var(--sp-6))` }} />)}</colgroup>
         <thead ref={head}>

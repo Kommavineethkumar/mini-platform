@@ -302,6 +302,21 @@ describe("thoughts and lines", () => {
   });
 });
 
+describe("watchread.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" }, AGENT = { kind: "agent", appId: "dev.mini.agent" };
+  const ask = (input: Actions["watchread.linked.items.v1"]["input"], actor: object = PERSON, task?: string) => host.run<Actions["watchread.linked.items.v1"]["output"]>(worker, "watchread.linked.items.v1", input, { actor: actor as never, ...(task ? { task } : {}) });
+  it("names a title and how far the person is, and nothing they wrote or who told them of it", async () => {
+    const t = await add("Dune book from Ravi");
+    await run("watchread.update.v1", { id: t.id, notes: "The ending with the worm" });
+    const said = await ask({ query: "dune" });
+    expect(said.items).toEqual([expect.objectContaining({ key: `mine:${t.id}`, title: "Dune", kind: "Book", state: { label: "To watch or read", tone: "neutral" } })]);
+    expect(JSON.stringify(said)).not.toMatch(/Ravi|worm/);
+    expect(await ask({ keys: [`mine:${t.id}`] }, AGENT, "run_1")).toEqual(said);
+    expect((await ask({ keys: ["mine:zzz"] })).items).toEqual([]);
+    await expect(ask({ query: "dune" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toBeTruthy();
+  });
+});
+
 describe("the last day somebody has it", () => {
   it("comes back out of a file, is said in the widget, and can be taken away and put back", async () => {
     const t = await add("Dune book, library, due 3 Jan 2027"); expect(t).toMatchObject({ until: "2027-01-03", where: "Library", hurry: true });

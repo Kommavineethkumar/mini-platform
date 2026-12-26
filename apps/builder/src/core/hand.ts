@@ -450,6 +450,12 @@ export function applyHand(page: string, ops: readonly HandOp[]): HandResult {
   return { html: pageOf(html), live, lost };
 }
 
+/** The place of a tag after `applyHand`, which writes in tags and texts and never adds or takes out one. */
+export function sameTag(from: string, to: string, src: number): number | null {
+  const a = tagsOf(from), b = tagsOf(to), i = tagAt(a, src), t = b[i];
+  return i >= 0 && a.length === b.length && t && t.name === a[i]?.name && !t.close ? t.at : null;
+}
+
 /** What a press on this tag does by hand, as its attributes say. */
 export function readPress(page: string, src: number): Press {
   const tags = tagsOf(page), i = tagAt(tags, src);
@@ -520,6 +526,26 @@ export function handSays(ops: readonly HandOp[], nameOf: (op: HandOp) => string)
   const ask = names.length === 1 ? `Change ${names[0]} by hand` : `Change ${names.length} parts by hand`;
   const lines = [...by].slice(0, 4).map(([name, what]) => `${capital(name.replace(/^the /, ""))}: ${list([...what])}.`);
   return { ask, say: `${lines.join(" ")}${by.size > 4 ? ` And ${by.size - 4} more.` : ""}` };
+}
+
+/** The looks of a part, for its copy: the same rules under the copy's own ids and names. */
+export function copyRules(html: string, ids: ReadonlyMap<string, string>, marks: ReadonlyMap<string, string>): string {
+  const rules = handRules(html), more = rules.flatMap((r) => {
+    const sel = r.sel.replace(/#([A-Za-z][\w-]*)/, (all, id: string) => (ids.has(id) ? `#${ids.get(id)}` : all)).replace(/\[data-hand="([^"]*)"\]/, (all, m: string) => (marks.has(m) ? `[${MARK_ATTR}="${marks.get(m)}"]` : all));
+    return sel === r.sel ? [] : [{ ...r, sel }];
+  });
+  return more.length ? pageOf(putRules(html, [...rules, ...more])) : html;
+}
+
+/** The page after these parts were taken out: no look or press by hand is for a part that is gone. */
+export function dropRules(html: string, ids: ReadonlySet<string>, marks: ReadonlySet<string>): string {
+  const rules = handRules(html), left = rules.filter((r) => { const id = /^html body #([\w-]+)/.exec(r.sel)?.[1], m = /^html body \[data-hand="([^"]*)"\]/.exec(r.sel)?.[1]; return !(id && ids.has(id)) && !(m && marks.has(m)); });
+  let out = left.length < rules.length ? putRules(html, left) : html;
+  for (const t of tagsOf(out).filter((x) => !x.close).reverse()) {
+    const a = attrsAt(out, t), to = a.get(PRESS_ATTR) === "toggle" ? a.get(TO_ATTR) ?? "" : "";
+    if (to && (to.startsWith("#") ? ids.has(to.slice(1)) : marks.has(to))) out = out.slice(0, t.at) + withAttrs(out.slice(t.at, t.end), t.name, new Map([[PRESS_ATTR, null], [TO_ATTR, null], [CLOSED_ATTR, null]])) + out.slice(t.end);
+  }
+  return out === html ? html : pageOf(out);
 }
 
 // ---- after the model's next change ------------------------------------------------------------------------------

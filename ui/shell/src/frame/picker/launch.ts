@@ -13,7 +13,7 @@ import { wordActions, type WordMenu } from "../palette/ownWords";
 import type { Place, PlaceHost } from "./Place";
 import { argumentFields, fillInput, launchOf, ownHasInput, ownSentence, plain, unasked, type LaunchData } from "./rows";
 import { askFields, asksLine, fillOwn, readAnswers, splitAnswers, typedInput, understood } from "./ownFill";
-import type { ReadyStep, StepJob } from "./steps";
+import type { ReadyStep, StepJob, StepLabel } from "./steps";
 
 export interface LaunchDeps {
   host: PlaceHost;
@@ -33,8 +33,8 @@ export interface LaunchDeps {
   notice: (text: string) => void;
   fail: (e: unknown) => void;
   change: (...c: LauncherChange[]) => Promise<string | null>;
-  /** Close the launcher and do these in order (picker/stepsRun.ts). Answers why it cannot, and then nothing was done. */
-  steps: (job: StepJob) => string | null;
+  /** Do these in order (picker/stepsRun.ts), shown step by step here or with the launcher closed. `again`: ask and do it once more. Answers why it cannot, and then nothing was done. */
+  steps: (job: StepJob, show: { icon: string; labels: StepLabel[]; again: () => void }) => string | null;
   /** A screen was opened: counted on this device, as a run action is (state/usage.ts). */
   used: (appId: string, action: string) => void;
   /** What a person's own word for a row is set with (palette/ownWords.ts). */
@@ -133,7 +133,7 @@ export function launcher(d: LaunchDeps) {
 
   /**
    * Several things in order. All that has to be looked up, filled in or agreed to comes before the first one is done, so a no
-   * leaves nothing half done: each action asks where its own row would, in its turn. Then the launcher closes and they run.
+   * leaves nothing half done: each action asks where its own row would, in its turn. Then they run.
    */
   const launchSteps = async (o: Extract<LauncherOwnCommand, { do: "steps" }>): Promise<void> => {
     const of = o.steps.length, found = await Promise.all(o.steps.map((s) => (s.do === "run" ? find(s.action) : null)));
@@ -143,9 +143,11 @@ export function launcher(d: LaunchDeps) {
       const no = s.do === "run" && !found[i] ? NO_ACTION : s.do === "open" && !viewOf(s) ? NO_APP : null;
       if (no) { say(`Step ${i + 1} of ${of} cannot be done. ${no} Nothing was done.`); return; }
     }
+    const appName = (id: string): string => (host.manifest(id) as { name?: string } | undefined)?.name ?? id;
+    const labels = o.steps.map((s, i): StepLabel => (s.do === "run" ? { text: found[i]?.title ?? "", icon: "zap", app: found[i]?.appId } : s.do === "open" ? { text: `Open ${appName(s.app)}`, icon: "box", app: s.app } : s.do === "link" ? { text: "Open an address", icon: "globe" } : { text: "Ask the agent", icon: "agent" }));
     const next = (ready: readonly ReadyStep[]): void => {
       const i = ready.length, s = o.steps[i], a = found[i];
-      if (!s) { const no = d.steps({ title: o.title, steps: ready }); if (no) say(no); return; }
+      if (!s) { const no = d.steps({ title: o.title, steps: ready }, { icon: o.icon ?? "list", labels, again: () => { void launchSteps(o).catch(d.fail); } }); if (no) say(no); return; }
       if (s.do !== "run" || !a) { next([...ready, s.do === "open" ? { ...s, view: viewOf(s) } : s as ReadyStep]); return; }
       const agree = (input: Record<string, unknown>) => {
         const go = (asked: boolean) => next([...ready, { do: "run", action: a.id, appId: a.appId, input, asked }]);

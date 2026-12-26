@@ -410,8 +410,12 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
 
   // ---------------------------------------------------------------------------------------------- which file, which sheet
 
+  /** Asked before another file or sheet comes to the front: what is still being typed belongs to the one that is there. */
+  leaving?: () => void;
+  /** What stands in a field beside the table and is not in it yet (row/Panel.tsx): kept before its file or sheet leaves the front. */
+  finish: (() => void) | null = null;
   show(f: OpenFile | null): void {
-    if (f !== this.front) this.flush(); // the list of recent files is read right after
+    if (f !== this.front) { this.leaving?.(); this.flush(); } // the list of recent files is read right after
     this.front = f;
     if (f) f.usedAt = this.use();
     const idle = this.files.filter((x) => x !== f && x.status !== "opening" && !x.saving && !this.unsaved(x) && !this.aside.has(x)).sort((a, b) => b.usedAt - a.usedAt);
@@ -424,6 +428,8 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   /** Puts a file away. Unsaved changes are kept on this device and come back when it is opened again. */
   close(f = this.front, how: { quiet?: boolean; /** Nothing of it is kept for later. */ drop?: boolean } = {}): void {
     if (!f) return;
+    if (f === this.front) this.leaving?.();
+    this.finish?.();
     const n = this.unsaved(f);
     /** The place for unsaved changes did not take them (this computer is full, say): the file is open again, as the one place they are in. */
     const back = (kept: boolean): void => {
@@ -458,8 +464,10 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
 
   async setSheet(i: number, f = this.front): Promise<void> {
     if (!f?.table?.sheets[i]) return;
+    if (f === this.front && f.sheet !== i) this.leaving?.();
     try {
       await this.sheetView(f, i, this.places.get(f)?.[i]);
+      if (f === this.front && i !== f.sheet) this.finish?.();
       f.sheet = i;
       this.note(f);
     } catch (e) { this.d.toastError(openFailure(f.name, e)); }
@@ -759,18 +767,25 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     this.done(f, `Removed ${count(rows.size, "row")}`);
     return true;
   }
-  /** Puts an empty row beside another. Says which one it is. */
-  async insertRow(place: number, below: boolean): Promise<number | null> {
+  /**
+   * Puts an empty row beside another. Says which one it is. `like`: the columns the rows stand in groups by. The new row starts with what
+   * the row beside it says there, in the same step, so it stands in that group and not among the rows with nothing in them.
+   */
+  async insertRow(place: number, below: boolean, like: readonly number[] = []): Promise<number | null> {
     const f = this.front, v = this.view();
     if (!f || !v) return null;
-    const beside = f.edits.rowAt(f.sheet, place);
+    const { shown } = v, beside = f.edits.rowAt(f.sheet, place), own = like.filter((c) => shown.columns[c] && !shown.columns[c].work && shown.formula(place, c) === null);
+    const says = own.map((col) => ({ col, text: shown.text(place, col) })).filter((x) => x.text !== "");
+    /** What the table or a formula works out can't be put there by hand. */
+    const works = like.find((c) => shown.columns[c] && !own.includes(c) && shown.text(place, c) !== "");
     let row = -1;
-    if (!(await this.reshape((e, sheet) => { const made = e.with(sheet, { row: beside, below }); ({ row } = made); return { shape: { rows: made.rows }, at: { row, col: 0 } }; }))) return null;
+    if (!(await this.reshape((e, sheet) => { const made = e.with(sheet, { row: beside, below }), columns = e.columns(sheet); ({ row } = made); return { shape: { rows: made.rows }, at: { row, col: 0 }, typed: says.map(({ col, text }) => ({ sheet, row: made.row, col: columns[col].col, text })) }; }))) return null;
     const at = f.edits.placeOf(f.sheet, row), old = f.edits.placeOf(f.sheet, beside);
     // In a table that is in another order, or shows only some rows, it still comes right beside the row it was asked at.
     const rows = v.rows.filter((r) => r !== at), i = rows.indexOf(old);
     v.rows = i < 0 ? v.rows : [...rows.slice(0, i + (below ? 1 : 0)), at, ...rows.slice(i + (below ? 1 : 0))];
     this.tell();
+    if (works !== undefined) this.said(`${shown.columns[works].name || "The group"} is worked out, so the new row moves to its group once there is something to work with`);
     return at;
   }
   /** The same rows once more, under the last of them and in the same order, as one step. By their places on screen; says where the first one is. */
@@ -1014,6 +1029,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   }
   /** Everything that waits is written now: the view is about to go. */
   flush(): void {
+    this.finish?.();
     for (const f of this.files) {
       if ((!f.path && !f.made) || f.status !== "ready") continue;
       if (this.waits.has(`draft:${f.id}`)) void this.store(f);
@@ -1097,7 +1113,9 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
       if (!this.files.includes(f) || f.saving || !st.exists || (st.kind === "file" && st.size === f.stamp.size && st.mtime === f.stamp.mtime)) return;
       const bytes = await readAll(this.d.disk, f.path);
       if (!this.files.includes(f) || f.saving) return;
+      if (f === this.front) this.finish?.();
       if (same(bytes, f.bytes)) { f.stamp = { size: bytes.length, mtime: st.mtime }; return; }
+      if (f === this.front) this.leaving?.();
       if (this.unsaved(f)) { f.notice = { kind: "changed" }; this.tell(); return; }
       await this.reload(f);
     } catch { /* a look is not something the person asked for: opening or saving says what is wrong */ }
@@ -1106,7 +1124,6 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   /** Shows the file as it is on disk now. Unsaved changes are set aside, not lost. */
   async reload(f = this.front): Promise<void> {
     if (!f?.path) return;
-    const d = this.draftOf(f), at = this.recentOf(f), wasFront = this.front === f;
     const fresh: OpenFile = { ...f, status: "opening", progress: 0, notice: null, refused: null, checking: false, sheets: new Map(), sheet: 0, edits: new Edits((i) => fresh.sheets.get(i)?.base, (i) => fresh.sheets.get(i)?.shown) };
     await this.load(fresh, async (signal, onProgress) => {
       const st = await this.d.disk.stat(f.path), bytes = await readAll(this.d.disk, f.path, { signal, onProgress });
@@ -1114,9 +1131,14 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     });
     if (!this.files.includes(f)) return;
     if (fresh.status !== "ready") { f.notice = { kind: "failed", failure: { title: `${f.name} could not be opened again.`, body: fresh.problem, ways: ["copy"] } }; this.tell(); return; }
+    // It is put as the person left it before it takes the place of the old one, so nothing jumps; and what was typed while it was read counts too.
+    await this.place(fresh, this.recentOf(f));
+    if (!this.files.includes(f)) return;
+    if (f === this.front) this.finish?.();
+    const d = this.draftOf(f);
+    clearTimeout(this.waits.get(`draft:${f.id}`)); this.waits.delete(`draft:${f.id}`);
     this.files = this.files.map((x) => (x === f ? fresh : x));
-    if (wasFront && this.front === f) this.front = fresh;
-    await this.place(fresh, at);
+    if (this.front === f) this.front = fresh;
     if (d) await this.setAside(fresh, d);
     this.note(fresh);
     this.tell();

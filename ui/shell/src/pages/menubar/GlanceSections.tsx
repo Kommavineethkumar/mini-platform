@@ -223,6 +223,7 @@ export function WorkingNow({ model, withRows }: { model: GlanceModel; withRows?:
         </div>
       ))}
       <Activities list={activities} />
+      <ListRow title="See everything in progress" onClick={() => open("progress")} />
     </section>
   );
 }

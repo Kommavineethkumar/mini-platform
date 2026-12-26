@@ -10,6 +10,7 @@ import {
   type Act, type Applied, applyToKv, bulkOf, count, isCut, keepsData, type Kv, label, makeRecord, nameOf, nothing, num, readRows, readValues, type Rows, sameRecord,
   savedAs, titled, tools, undoMoves, type ValueMove, withIds,
 } from "../core/savedData";
+import { type CopyPlan, planCopy } from "../core/savedCopy";
 import { type Call, MiniData } from "../core/savedMini";
 import { FieldBox, givenOf, type Named, type Typed, typedOf } from "./DataCell";
 import { DataGrid } from "./DataGrid";
@@ -120,6 +121,13 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
     const again = setInterval(look, few ? 20_000 : 60_000);
     return () => { window.removeEventListener("focus", look); clearInterval(again); };
   }, [here, readMini, few]);
+  // Once more soon after it was read: the app may have been saving while Data opened.
+  const opened = here === "mini" && mini.loading === null && mini.problem === "";
+  useEffect(() => {
+    if (!opened) return;
+    const soon = setTimeout(() => { if (document.visibilityState !== "hidden" && !busyRef.current && !loadingRef.current) void readMini(true); }, 2500);
+    return () => clearTimeout(soon);
+  }, [opened, readMini]);
   const rows: Rows = here === "mini" ? mini.rows : own.rows;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -146,6 +154,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
   const [copy, setCopy] = useState<{ missing: Move[]; changed: Move[]; from: string; also: boolean } | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [busy, setBusy] = useState("");
+  const [over, setOver] = useState<{ t: TableSpec; plan?: CopyPlan; wrong?: string } | null>(null);
   const copyInput = useRef<HTMLInputElement>(null);
   busyRef.current = busy !== "";
   const go = (table: string) => { setAt(table); setFind(""); setSort(null); setTicked(new Set()); setOpen(null); };
@@ -164,6 +173,8 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
     const o = tables.find((x) => x.name === table);
     return o ? (rows.get(table) ?? []).map((r) => ({ id: r.id, name: nameOf(o, r) })).sort((a, b) => a.name.localeCompare(b.name)) : [];
   }, [tables, rows]);
+
+  const stays = tried.kept === "kept" ? "It stays until you start over." : tried.kept === "big" ? "The newest changes are too much to keep. They go when you close Builder." : "It goes when you close Builder.";
 
   // ---- acts
 
@@ -335,6 +346,39 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
       setCopy({ missing, changed, from: file.name, also: false });
     } catch (e) { setNote({ words: said(e), bad: true }); }
   };
+  // ---- from the trial into Mini
+
+  const lookOver = async (ids: ReadonlySet<string>) => {
+    const to = t && miniTables.find((x) => x.name === t.name);
+    if (!t || !source) return;
+    if (!to) { setNote({ words: `The app in your Mini has no list of ${t.many} yet. Update it there first.`, bad: true }); return; }
+    setOver({ t: to });
+    try {
+      const there = new Map<string, AppRecord[]>();
+      for (const x of source.tables) there.set(x.name, await source.load(x));
+      if (source.shared) throw new Error(`The ${to.many} in your Mini are shared with your workspace. Add them in the app.`);
+      const plan = planCopy(miniTables, to, ids, rowsRef.current, there);
+      setOver((o) => (o ? { t: to, plan } : null));
+    } catch (e) { setOver((o) => (o ? { t: to, wrong: said(e) } : null)); }
+  };
+  const copyOver = async (to: TableSpec, plan: CopyPlan) => {
+    if (!source) return;
+    setOver(null);
+    setBusy("Copying to your Mini");
+    let done: Applied;
+    try { done = await source.apply(plan.moves, (n, of) => { if (of > 8) setBusy(`Copying to your Mini, ${num(n)} of ${num(of)}`); }); }
+    catch (e) { setNote({ words: said(e), bad: true }); return; } finally { setBusy(""); }
+    const n = done.moves.filter((m) => m.table === to.name).length;
+    const why = done.broke ? ` It stopped before the end: ${done.broke}` : "";
+    if (done.moves.length === 0) { setNote({ words: why.trim() || `Nothing was copied. ${done.left[0] ? `${done.left[0].name} ${done.left[0].message}` : ""}`, bad: true, ...(done.left.length ? { left: done.left } : {}) }); return; }
+    const act: Done = { id: ++turn, words: `Copied ${count(n, to)} to your Mini.`, at: Date.now(), moves: done.moves, values: [] };
+    const at = `${seat}|mini`;
+    memory.set(at, [act, ...withIds(memory.get(at) ?? [], miniTables, done.ids)].slice(0, ACTS_MOST));
+    setFind(""); setSort(null);
+    swap("mini");
+    setAt(to.name);
+    setNote({ words: `${act.words}${why}`, act, ...(done.left.length ? { left: done.left } : {}), ...(why ? { bad: true } : {}) });
+  };
   const startOver = () => {
     setMenu(null);
     const before = tried.get();
@@ -361,11 +405,13 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
   };
   const pick = (f: () => void) => () => { setMenu(null); f(); };
 
+  // Taking something back needs the records it is about.
+  const still = !!busy || (here === "mini" && mini.loading !== null);
   return (
     <section class="bd-dv" aria-label="Saved data" data-place={here} onPointerDown={inData}
       onKeyDown={(e) => {
         const typing = (e.target as HTMLElement).closest("input:not([type=checkbox]), textarea, select");
-        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); e.stopPropagation(); if (acts[0] && !busy) void undo(acts[0]); }
+        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); e.stopPropagation(); if (acts[0] && !still) void undo(acts[0]); }
       }}>
       <header class="bd-dv-from">
         {inMini
@@ -373,7 +419,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
           : <span class="bd-dv-from-name"><Icon name="eye" size={13} />Data from trying it here</span>}
         <p class="muted small" role="status">{here === "mini"
           ? <><span class="bd-dv-live" aria-hidden="true" />Your own data in {name}. A change here is a change in the app.</>
-          : inMini ? `What was put in while trying it here. The app in your Mini does not have it, and it goes when you close Builder.` : "Only for trying the app, until you close Builder. In your Mini it starts with its own."}</p>
+          : inMini ? `What was put in while trying it here. ${stays} The app in your Mini does not have it.` : `Only for trying the app. ${stays} In your Mini it starts with its own.`}</p>
       </header>
       {here === "mini" && mini.shared && <p class="bd-dv-shared"><Icon name="users" size={14} /><span>These records are shared with your workspace. You can look at them here and change them in the app. {mini.shared.replace(/^These .*? are shared with the workspace\. /, "")}</span>{saved?.onOpen && <Button size="sm" onClick={saved.onOpen}>Open {name}</Button>}</p>}
       <div class="bd-dv-body" data-record={open ? "" : undefined}>
@@ -410,6 +456,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
               <b class="num">{num(picked.size)} ticked</b>
               <Button size="sm" icon="edit" disabled={!!busy} onClick={() => setChanging(true)}>Change</Button>
               <Button size="sm" icon="download" disabled={!!busy} onClick={() => { void exportCsv(shown.filter((r) => picked.has(r.id)).concat(mine.filter((r) => picked.has(r.id) && !shown.some((s) => s.id === r.id)))); }}>Export</Button>
+              {here === "try" && source && <Button size="sm" icon="popout" disabled={!!busy} onClick={() => { void lookOver(picked); }}>Copy to your Mini</Button>}
               <Button size="sm" kind="danger" icon="trash" disabled={!!busy} onClick={() => setAsking({ ids: [...picked] })}>Delete</Button>
               <span class="grow" />
               <IconButton icon="x" size={14} label="Untick all" onClick={() => setTicked(new Set())} />
@@ -443,7 +490,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
                 {note.bad && <Icon name="warn" size={13} />}
                 <span role={note.bad ? "alert" : "status"} title={note.words}>{note.words}</span>
                 {note.left && note.left.length > 0 && <LeftOut left={note.left} />}
-                {note.act && acts.some((a) => a.id === note.act?.id) && <Button size="sm" disabled={!!busy} onClick={() => { const a = acts.find((x) => x.id === note.act?.id); if (a) void undo(a); }}>Undo</Button>}
+                {note.act && acts.some((a) => a.id === note.act?.id) && <Button size="sm" disabled={still} onClick={() => { const a = acts.find((x) => x.id === note.act?.id); if (a) void undo(a); }}>Undo</Button>}
                 <IconButton icon="x" size={12} label="Dismiss message" onClick={() => setNote(null)} />
               </span>
             )}
@@ -463,6 +510,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
         <Popover x={menu.x} y={menu.y} width={250} label="More for this data" onClose={() => setMenu(null)}>
           {t && mine.length > 0 && <MenuItem icon="download" onClick={pick(() => { void exportCsv(mine); })}>Export {t.many} as a spreadsheet</MenuItem>}
           {t && find.trim() && shown.length > 0 && shown.length < mine.length && <MenuItem icon="filter" onClick={pick(() => { void exportCsv(shown); })}>Export the {num(shown.length)} shown</MenuItem>}
+          {here === "try" && source && t && mine.length > 0 && <MenuItem icon="popout" onClick={pick(() => { void lookOver(new Set(mine.map((r) => r.id))); })}>Copy {t.many} to your Mini</MenuItem>}
           {total > 0 && <MenuItem icon="copy" onClick={pick(() => { void exportAll(); })}>Save a full copy</MenuItem>}
           {tables.length > 0 && !locked && <MenuItem icon="upload" onClick={pick(() => copyInput.current?.click())}>Bring back from a copy</MenuItem>}
           {here === "mini" && <><MenuSep /><MenuItem icon="refresh" onClick={pick(() => { void readMini(true); })}>Read it again</MenuItem>{saved?.onOpen && <MenuItem icon="popout" onClick={pick(saved.onOpen)}>Open {name}</MenuItem>}</>}
@@ -474,7 +522,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
           <div class="bd-dv-acts">
             <h3>Changes</h3>
             <p class="muted small">Take back any of them. What changed since stays.</p>
-            <ul>{acts.map((a) => <li key={a.id}><span><span>{a.words}</span><span class="muted small num">{new Date(a.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span></span><Button size="sm" disabled={!!busy} label={`Undo: ${a.words}`} onClick={() => { void undo(a); }}>Undo</Button></li>)}</ul>
+            <ul>{acts.map((a) => <li key={a.id}><span><span>{a.words}</span><span class="muted small num">{new Date(a.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span></span><Button size="sm" disabled={still} label={`Undo: ${a.words}`} onClick={() => { void undo(a); }}>Undo</Button></li>)}</ul>
           </div>
         </Popover>
       )}
@@ -510,6 +558,25 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
       {changing && t && <ChangeMany t={t} n={picked.size} named={named} onClose={() => setChanging(false)}
         plan={(f, v) => bulk.change(t, picked, f, givenOf(f, v))}
         onKeep={async (f, v, moves) => { const words = f.type === "yesno" ? (v ? "yes" : "no") : f.type === "link" ? bulk.show(f, v) : String(v); const why = await run((done) => `${words ? `Set the ${tools.say(f)} to ${words}` : `Emptied the ${tools.say(f)}`} in ${count(done.moves.length, t)}.`, moves, "Changing"); if (why) throw new Error(why); }} />}
+      {over && (
+        <Dialog width={460} title={over.plan ? (over.plan.added.length > 0 ? `Copy ${count(over.plan.added.length, over.t)} to your Mini?` : "Nothing to copy") : "Copy to your Mini"} sub={`Into your own data in ${name}`} onClose={() => setOver(null)}
+          footer={<><Button onClick={() => setOver(null)}>{over.plan && over.plan.added.length === 0 ? "Close" : "Cancel"}</Button>{over.plan && over.plan.added.length > 0 && <Button kind="primary" onClick={() => { if (over.plan) void copyOver(over.t, over.plan); }}>Copy {count(over.plan.added.length, over.t)}</Button>}</>}>
+          <div class="bd-dv-gone">
+            {over.wrong ? <p class="bd-dv-bad" role="alert"><Icon name="warn" size={14} /><span>{over.wrong}</span></p> : !over.plan ? <p class="muted" role="status">Looking at what is there. One moment.</p> : (
+              <>
+                <ul class="bd-dv-tiles" aria-label="What will happen">
+                  <li data-tone="ok"><b class="num">{num(over.plan.added.length)}</b><span>to add</span></li>
+                  {over.plan.here.length > 0 && <li><b class="num">{num(over.plan.here.length)}</b><span>there already, skipped</span></li>}
+                </ul>
+                {over.plan.here.length > 0 && <p class="muted">There already by name: {over.plan.here.slice(0, 4).join(", ")}{over.plan.here.length > 4 ? ` and ${num(over.plan.here.length - 4)} more` : ""}.</p>}
+                {over.plan.more.map((m) => <p key={m.table.name}>{count(m.names.length, m.table)} {are(m.names.length, "comes", "come")} too, because these link to {are(m.names.length, "it", "them")}: {m.names.slice(0, 4).join(", ")}{m.names.length > 4 ? ` and ${num(m.names.length - 4)} more` : ""}.</p>)}
+                {over.plan.emptied > 0 && <p>{num(over.plan.emptied)} {are(over.plan.emptied, "link or file is", "links or files are")} left empty, because {are(over.plan.emptied, "it", "they")} cannot be copied.</p>}
+                <p class="muted">Nothing in your Mini is replaced, and what is here stays. You can undo it.</p>
+              </>
+            )}
+          </div>
+        </Dialog>
+      )}
       {copy && (
         <Dialog width={460} title="Bring back from a copy" sub={copy.from} onClose={() => setCopy(null)}
           footer={<><Button onClick={() => setCopy(null)}>Cancel</Button><Button kind="primary" disabled={copy.missing.length === 0 && !copy.also} onClick={() => {

@@ -128,7 +128,7 @@ describe("a replay that starts inside a picture", () => {
 });
 
 it("lets the oldest pictures go when there are too many bytes, and keeps the newest whatever it weighs", () => {
-  const gone: number[] = [], shelf = new Shelf(100), pic = (n: number, size: number) => ({ bytes: size, letGo: () => { gone.push(n); } });
+  const gone: number[] = [], shelf = new Shelf(100), pic = (n: number, size: number) => ({ bytes: size, width: 1, height: 1, letGo: () => { gone.push(n); } });
   const third = pic(3, 40);
   shelf.add(pic(1, 40)); shelf.add(pic(2, 40)); shelf.add(third);
   expect([gone, shelf.bytes]).toEqual([[1], 80]);
@@ -136,4 +136,9 @@ it("lets the oldest pictures go when there are too many bytes, and keeps the new
   expect(shelf.bytes).toBe(40);
   shelf.add(pic(4, 500));
   expect([gone, shelf.bytes]).toEqual([[1, 2], 500]);
+});
+it("lets go of the oldest when small files are large pictures", () => {
+  const gone: number[] = [], shelf = new Shelf(1000, 100), pic = (n: number) => ({ bytes: 1, width: 10, height: 5, letGo: () => { gone.push(n); } });
+  for (const n of [1, 2, 3, 4]) shelf.add(pic(n));
+  expect([gone, shelf.bytes]).toEqual([[1, 2], 2]);
 });

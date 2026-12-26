@@ -74,6 +74,8 @@ export type AppMessage =
   | { type: "shared.show"; item: ShownItem | null }
   /** The item this view shows that can be linked to items of other apps, for this person alone (state/linkedItems.ts). */
   | { type: "shared.linkable"; item: SharedItem | null }
+  /** Open "Linked items" for it, on the search when `add`. */
+  | { type: "shared.linked"; add?: true }
   /** The person changed the item on show, or the one named here (a row of a list). `whole`: that one is the whole workspace's, also in a project. */
   | { type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
   /** The person took back an item of theirs: it is no longer shared with this team (state/takenBack.ts). */
@@ -473,6 +475,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const item = d.item === null ? null : parseSharedItem(d.item);
       return item || d.item === null ? { type: "shared.linkable", item } : null;
     }
+    case "shared.linked": return { type: "shared.linked", ...(d.add === true ? { add: true as const } : {}) };
     case "pages.into": {
       const into = parsePagesInto(d.into), rows = into ? parseRowsInto(d.rows) : null;
       return into || d.into === null ? { type: "pages.into", into, ...(rows ? { rows } : {}) } : null;

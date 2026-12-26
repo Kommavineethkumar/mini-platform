@@ -114,6 +114,30 @@ describe("linking a bill to its note and its event", () => {
   });
 });
 
+describe("a preview", () => {
+  it("has what the item's app says of it, cleaned, and an app that says none is as good", async () => {
+    Object.assign(items[NOTES]?.[0] ?? {}, { state: { label: " Open\n", tone: "loud" }, facts: [{ label: "Where", value: "Home" }, { label: "", value: "x" }, 7, ...Array.from({ length: 9 }, (_, i) => ({ label: `L${i}`, value: "v" }))] });
+    await link({ item: RENT, to: [{ app: NOTES, id: "n1" }] });
+    const r = await linked(RENT);
+    expect(r.linked[0]).toMatchObject({ state: { label: "Open" }, facts: [{ label: "Where", value: "Home" }, { label: "L0", value: "v" }, { label: "L1", value: "v" }, { label: "L2", value: "v" }] });
+    expect(r.linked[0].state).not.toHaveProperty("tone");
+    expect(r.item).not.toHaveProperty("state");
+  });
+  it("tells which side a link was made from, also after its undo", async () => {
+    const made = await link({ item: RENT, to: [{ app: NOTES, id: "n1" }] });
+    expect((await linked(RENT)).linked[0]).not.toHaveProperty("from");
+    expect((await linked({ app: NOTES, id: "n1" })).linked[0]).toMatchObject({ title: "Rent", from: true });
+    const gone = await run(made.undo.action, made.undo.input);
+    await run(gone.undo.action, gone.undo.input);
+    expect((await linked({ app: NOTES, id: "n1" })).linked[0].from).toBe(true);
+  });
+  it("follows a new name", async () => {
+    await link({ item: RENT, to: [{ app: NOTES, id: "n1" }] });
+    const [note] = items[NOTES] ?? []; if (note) note.title = "House notes";
+    expect((await linked(RENT)).linked[0].title).toBe("House notes");
+  });
+});
+
 describe("an item that can't be shown", () => {
   it("says the same of one that is deleted and one this reader may not see, and nothing about it", async () => {
     await link({ item: RENT, to: [{ app: NOTES, id: "n1" }, { app: SCHEDULE, id: "e1" }] });

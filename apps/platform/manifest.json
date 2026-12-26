@@ -3610,6 +3610,55 @@
               "detail": {
                 "type": "string"
               },
+              "state": {
+                "type": "object",
+                "description": "How it stands, in a word or two.",
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "tone": {
+                    "type": "string",
+                    "enum": [
+                      "neutral",
+                      "ok",
+                      "progress",
+                      "warn"
+                    ]
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              },
+              "facts": {
+                "type": "array",
+                "maxItems": 4,
+                "description": "A few plain things about it, for its preview.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ]
+                }
+              },
+              "from": {
+                "type": "boolean",
+                "description": "true when the link was made at that item and leads here."
+              },
+              "late": {
+                "type": "boolean",
+                "description": "true when its app did not answer in time: the item may be fine."
+              },
               "link": {
                 "type": "string",
                 "description": "Opens the item in Mini. Put it on the item's name in an answer: [Rent](link)."
@@ -3655,6 +3704,55 @@
                 },
                 "detail": {
                   "type": "string"
+                },
+                "state": {
+                  "type": "object",
+                  "description": "How it stands, in a word or two.",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "type": "string",
+                      "enum": [
+                        "neutral",
+                        "ok",
+                        "progress",
+                        "warn"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ]
+                },
+                "facts": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "description": "A few plain things about it, for its preview.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ]
+                  }
+                },
+                "from": {
+                  "type": "boolean",
+                  "description": "true when the link was made at that item and leads here."
+                },
+                "late": {
+                  "type": "boolean",
+                  "description": "true when its app did not answer in time: the item may be fine."
                 },
                 "link": {
                   "type": "string",
@@ -3752,6 +3850,51 @@
                 },
                 "detail": {
                   "type": "string"
+                },
+                "state": {
+                  "type": "object",
+                  "description": "How it stands, in a word or two.",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "type": "string",
+                      "enum": [
+                        "neutral",
+                        "ok",
+                        "progress",
+                        "warn"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ]
+                },
+                "facts": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "description": "A few plain things about it, for its preview.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ]
+                  }
+                },
+                "late": {
+                  "type": "boolean",
+                  "description": "true when its app did not answer in time: the item may be fine."
                 },
                 "link": {
                   "type": "string",
@@ -3894,6 +4037,51 @@
               "detail": {
                 "type": "string"
               },
+              "state": {
+                "type": "object",
+                "description": "How it stands, in a word or two.",
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "tone": {
+                    "type": "string",
+                    "enum": [
+                      "neutral",
+                      "ok",
+                      "progress",
+                      "warn"
+                    ]
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              },
+              "facts": {
+                "type": "array",
+                "maxItems": 4,
+                "description": "A few plain things about it, for its preview.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ]
+                }
+              },
+              "late": {
+                "type": "boolean",
+                "description": "true when its app did not answer in time: the item may be fine."
+              },
               "link": {
                 "type": "string",
                 "description": "Opens the item in Mini. Put it on the item's name in an answer: [Rent](link)."
@@ -3939,6 +4127,51 @@
                 },
                 "detail": {
                   "type": "string"
+                },
+                "state": {
+                  "type": "object",
+                  "description": "How it stands, in a word or two.",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "type": "string",
+                      "enum": [
+                        "neutral",
+                        "ok",
+                        "progress",
+                        "warn"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ]
+                },
+                "facts": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "description": "A few plain things about it, for its preview.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ]
+                  }
+                },
+                "late": {
+                  "type": "boolean",
+                  "description": "true when its app did not answer in time: the item may be fine."
                 },
                 "link": {
                   "type": "string",

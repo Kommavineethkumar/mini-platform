@@ -283,7 +283,8 @@
               "shell.settings",
               "web.pdf",
               "net.listen",
-              "web.data"
+              "web.data",
+              "web.api"
             ]
           },
           "reason": {
@@ -957,7 +958,8 @@
           "shell.settings",
           "web.pdf",
           "net.listen",
-          "web.data"
+          "web.data",
+          "web.api"
         ]
       },
       "type": "array",
