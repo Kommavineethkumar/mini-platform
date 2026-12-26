@@ -166,13 +166,13 @@ try {
     await draw("r", 300, 200, 420, 280);
     await waitLabel(/with 1 shape/);
     let said = "";
-    for (let i = 0; i < 14 && !/Moment 1 of 1/.test(said); i++) {
+    for (let i = 0; i < 14 && !/Version 1 of 1/.test(said); i++) {
       await page.waitForTimeout(i ? 3000 : 16000);
       await openHistory();
       said = (await history.textContent()) ?? "";
-      if (!/Moment 1 of 1/.test(said)) await closeHistory();
+      if (!/Version 1 of 1/.test(said)) await closeHistory();
     }
-    assert.match(said, /Moment 1 of 1/, `no moment after a minute of quiet; history says: ${said.slice(0, 200)}`);
+    assert.match(said, /Version 1 of 1/, `no moment after a minute of quiet; history says: ${said.slice(0, 200)}`);
     assert.match(said, /1 shape/);
     await closeHistory();
   });
@@ -192,8 +192,8 @@ try {
 
   await check("history: restoring a moment asks first, puts the board back, and Undo takes the restore back", async () => {
     await openHistory();
-    await history.getByRole("button", { name: "Restore this moment" }).click();
-    const ask = frame.getByRole("alertdialog", { name: "Restore this moment?" });
+    await history.getByRole("button", { name: "Restore this version" }).click();
+    const ask = frame.getByRole("alertdialog", { name: "Restore this version?" });
     await ask.waitFor();
     assert.match(await label(), /with 3 shapes/, "nothing is restored before the person confirms");
     await ask.getByRole("button", { name: "Restore", exact: true }).click();

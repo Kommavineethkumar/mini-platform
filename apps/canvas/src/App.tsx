@@ -2134,6 +2134,7 @@ export function App() {
     client: client.current.id, newId: nextId, setSelection,
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     viewport: () => vpRef.current, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, toast: setToast, say,
+    done: (text, sub) => { setDeleted(null); setLanded({ text, sub, from: "canvas", icon: "history", at: Date.now() }); },
     ...(isChatBoard(copyBoard) ? { foot: (m) => <WayBar host={{ board: copyBoard, running: wayRun.current, call: (action, input) => mini.call(action, input), tell: setToast, go: (board) => { past.close(); setCopyBoard(board); } }} at={m.at} /> } : {}),
   });
   // Command menu, presenting and links (navigation.tsx). Its commands are the toolbar's, so they share these conditions.
