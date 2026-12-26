@@ -3,6 +3,9 @@
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { openCore, topbarRelayChip, topbarSearchEntry, topbarVoiceButton } from "../state/store";
 import { openNow } from "../state/now";
+import { openBarsPicker } from "./bars/barsCommands";
+import { chordLabel } from "../state/shortcuts";
+import { BARS_PICKER } from "../state/shortcutsModel";
 import { voiceAvailable } from "./voice/start";
 
 /** The bar's bare ground: not a button, a title or anything else that answers a right click itself. */
@@ -17,6 +20,7 @@ export function TopbarMenu({ x, y, relay, from, onClose }: { x: number; y: numbe
       {voiceAvailable() && row("mic", "Voice button", topbarVoiceButton)}
       {relay && row("link", "remote access button", topbarRelayChip)}
       <MenuSep />
+      <MenuItem icon="sidebar" shortcut={chordLabel(BARS_PICKER)} onClick={() => { onClose(); openBarsPicker(); }}>Sidebar and top bar…</MenuItem>
       <MenuItem icon="sliders" onClick={() => { onClose(); openNow({ choose: true }); }}>Choose what the bar shows…</MenuItem>
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "appearance", { section: "appearance", row: "topbar-search" }); }}>Top bar settings</MenuItem>
     </Popover>

@@ -15,7 +15,7 @@ export { countRows, cut, put, rowsIn, runsOf, within } from "./runs";
 export { asNumber } from "./typed";
 export { localDayFirst, readWhen } from "./values";
 export { Work } from "./work";
-export { csvBytes, holdsAnything, xlsxBytes } from "./write";
+export { csvBytes, holdsAnything, plainCell, type Written, xlsxBytes } from "./write";
 
 export interface OpenOptions {
   /** Stops the opening, and the reading of a sheet later on, with a TableError "stopped". A save is never stopped half way. */

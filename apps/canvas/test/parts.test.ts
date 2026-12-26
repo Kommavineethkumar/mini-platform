@@ -10,6 +10,7 @@ import { takeShapes, pasteOps } from "../src/boardClipboard";
 import { restoreOps } from "../src/history";
 import { putBackOps } from "../src/putBack";
 import { Layout } from "../src/spatial";
+import { drawingAt } from "./ink/made";
 import { howChanged, versionChanges } from "../src/versionDiff";
 
 const KEY = "part.aaaaaa", id = (n: number) => `s1:${n}` as ShapeId, FRAME = id(1), TITLE = id(2), DOT = id(3), LINE = id(4), COPY = "u1:1" as ShapeId;
@@ -58,6 +59,18 @@ describe("a part of the library", () => {
     const d = partFrom(l).drawing;
     l = run(l, syncOps(l, COPY, d));
     expect(JSON.stringify(s(l, inCopy(l, id(5))).table)).toContain("Asha");
+    expect(syncOps(l, COPY, d)).toEqual([]);
+  });
+  it("takes a drawing, whose copies follow what an eraser leaves of it", () => {
+    const doc = seed(), before = drawingAt([[10, 150], [60, 180], [200, 150]].map(([x = 0, y = 0]) => ({ x, y }))), after = drawingAt([{ x: 10, y: 150 }, { x: 60, y: 180 }]);
+    doc.set(id(5), { ...before, parent: { id: FRAME, pos: "d" } });
+    let l = board(doc);
+    l = run(l, placePartOps(l, partFrom(l), { x: 1000, y: 1000 }, COPY));
+    expect(s(l, inCopy(l, id(5))).ink).toEqual(before.ink);
+    l = run(l, [{ op: "update", id: id(5), patch: { x: after.x, y: after.y, w: after.w, h: after.h, ink: after.ink } }]);
+    const d = partFrom(l).drawing;
+    l = run(l, syncOps(l, COPY, d));
+    expect(s(l, inCopy(l, id(5))).ink).toEqual(after.ink);
     expect(syncOps(l, COPY, d)).toEqual([]);
   });
   it("leaves cards of other apps and lines that leave the frame on the board", () => {

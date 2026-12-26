@@ -238,6 +238,13 @@
     {
       "id": "storage.kv",
       "reason": "Keep your list, on this device"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Set a reminder that opens a title again, only when you press Remind me about it",
+      "actions": [
+        "platform.reminder.set.v1"
+      ]
     }
   ],
   "actions": [
@@ -2708,6 +2715,375 @@
       "preview": {
         "kind": "text",
         "template": "Changes your list “{list}”. Its titles stay"
+      }
+    },
+    {
+      "id": "watchread.thoughts.list.v1",
+      "title": "Find kept thoughts and lines",
+      "description": "Lists the thoughts and lines the person kept from one title, or from all of them, the last first. Use this for “what did I write about Dune” or “find that line about the sea”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Or the title, or a part of it that fits only one",
+            "maxLength": 400
+          },
+          "query": {
+            "type": "string",
+            "description": "Words that must all be in it"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Most to return (150 without it)",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thoughts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "on": {
+                  "type": "string",
+                  "description": "The day it was kept, YYYY-MM-DD"
+                },
+                "at": {
+                  "type": "string",
+                  "description": "Where in it, like “Page 143”"
+                },
+                "quote": {
+                  "type": "boolean",
+                  "description": "The words are the title's own, not the person's"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "The id of the title it is from"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The title"
+                }
+              },
+              "required": [
+                "id",
+                "text",
+                "on",
+                "title",
+                "name"
+              ]
+            }
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many fit"
+          }
+        },
+        "required": [
+          "thoughts",
+          "count"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.thoughts.add.v1",
+      "title": "Keep a thought or a line",
+      "description": "Keeps a thought about a title, or a line from it, with its page or episode. Use this for “note for Dune, page 143: …” or “keep this quote from The Bear”. Give only the person's words, or a line they gave. For one general note about a title, use “Change a title”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Or the title, or a part of it that fits only one",
+            "maxLength": 400
+          },
+          "text": {
+            "type": "string",
+            "description": "The thought or the line",
+            "maxLength": 4000
+          },
+          "at": {
+            "type": "string",
+            "description": "Where in it, like “Page 143” or “Season 2, episode 4”",
+            "maxLength": 120
+          },
+          "quote": {
+            "type": "boolean",
+            "description": "True for a line in its own words"
+          },
+          "again": {
+            "type": "object",
+            "description": "For Undo only: one that was deleted, as it was"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thought": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "on": {
+                "type": "string",
+                "description": "The day it was kept, YYYY-MM-DD"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where in it, like “Page 143”"
+              },
+              "quote": {
+                "type": "boolean",
+                "description": "The words are the title's own, not the person's"
+              },
+              "title": {
+                "type": "string",
+                "description": "The id of the title it is from"
+              },
+              "name": {
+                "type": "string",
+                "description": "The title"
+              }
+            },
+            "required": [
+              "id",
+              "text",
+              "on",
+              "title",
+              "name"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thought",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Keeps “{text}”"
+      }
+    },
+    {
+      "id": "watchread.thoughts.change.v1",
+      "title": "Change a kept thought",
+      "description": "Changes the words of one kept thought or line, where in the title it is, or whether it is a quote. What you leave out stays. Ids come from “Find kept thoughts and lines”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id"
+          },
+          "thought": {
+            "type": "string",
+            "description": "The id of the thought"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "at": {
+            "type": "string",
+            "description": "Where in it, like “Page 143” or “Season 2, episode 4”",
+            "maxLength": 120
+          },
+          "quote": {
+            "type": "boolean",
+            "description": "True for a line in its own words"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+          }
+        },
+        "required": [
+          "id",
+          "thought"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "thought": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "on": {
+                "type": "string",
+                "description": "The day it was kept, YYYY-MM-DD"
+              },
+              "at": {
+                "type": "string",
+                "description": "Where in it, like “Page 143”"
+              },
+              "quote": {
+                "type": "boolean",
+                "description": "The words are the title's own, not the person's"
+              },
+              "title": {
+                "type": "string",
+                "description": "The id of the title it is from"
+              },
+              "name": {
+                "type": "string",
+                "description": "The title"
+              }
+            },
+            "required": [
+              "id",
+              "text",
+              "on",
+              "title",
+              "name"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "thought",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes something you kept"
+      }
+    },
+    {
+      "id": "watchread.thoughts.delete.v1",
+      "title": "Delete a kept thought",
+      "description": "Deletes one kept thought or line. Ids come from “Find kept thoughts and lines”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The title's id"
+          },
+          "thought": {
+            "type": "string",
+            "description": "The id of the thought"
+          }
+        },
+        "required": [
+          "id",
+          "thought"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes something you kept"
       }
     },
     {

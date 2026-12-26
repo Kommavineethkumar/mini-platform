@@ -50,6 +50,7 @@ pub mod knowledge_read;
 pub mod release_decision;
 pub mod rollouts;
 pub mod restore_proof;
+pub mod time_away;
 pub mod skills;
 pub mod snapshots;
 pub mod playbooks;
