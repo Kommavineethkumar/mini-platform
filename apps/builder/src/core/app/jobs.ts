@@ -137,6 +137,7 @@ export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
   [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|show|watch|onOpen|people|comments|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*web(?![\w$])/, 'mini.web, which keeps a page up to date (read it once with await mini.webRead("<id>", {}))'],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   // What the worker's own `Intl` (crates/mini-runtime/src/intl.js) refuses. The preview's browser has all of it, so only this says so.
   [/\b(?:currencyDisplay|notation|compactDisplay|signDisplay|currencySign|unitDisplay|trailingZeroDisplay|(?:minimum|maximum)SignificantDigits|fractionalSecondDigits|dayPeriod)\s*:/, "an Intl option Mini has only in the page: currencyDisplay, notation, signDisplay, unitDisplay or significant digits (leave it out; style, currency and fraction digits work)"],
@@ -271,7 +272,7 @@ export function jobNotes(html: string): string[] {
 export const jobActionId = (ns: string, id: string): string => `${ns}.job-${id}.v1`;
 
 const uses = (body: string, call: string) => new RegExp(`(?<![\\w$.])mini\\s*\\.\\s*${call}(?![\\w$])`).test(body);
-const isSlow = (body: string) => uses(body, "fetch") || uses(body, "ask") || uses(body, "use");
+const isSlow = (body: string) => uses(body, "fetch") || uses(body, "ask") || uses(body, "use") || uses(body, "webRead");
 /** `mini.fetch` with a method of its own may change something on a website. */
 const sends = (body: string) => uses(body, "fetch") && /\bmethod\s*:/.test(body);
 
@@ -304,6 +305,7 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
   const wanted = new Set(["storage.kv"]);
   for (const j of jobs) {
     if (uses(j.body, "use")) wanted.add("actions.invoke");
+    if (uses(j.body, "webRead")) wanted.add("web.data");
     if (uses(j.body, "notify")) wanted.add("notify");
     if (uses(j.body, "fetch")) wanted.add("net.fetch");
     if (uses(j.body, "ask")) wanted.add("model");
@@ -334,8 +336,8 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
       ];
     }),
     budget: { timeMs: Math.max(...jobs.map(timeOf)), cpuMs: JOB_LIMITS.cpuMs, memoryMb: jobs.some((j) => TABLE_USE.test(j.body)) ? JOB_LIMITS.tablesMb : JOB_LIMITS.memoryMb },
-    // `caps` leaves out `actions.invoke`, which the manifest gains from the actions the code names (crossApp.ts).
-    capabilities: ["storage.kv", "notify", "net.fetch", "model", "actions.invoke"].filter((c) => wanted.has(c) && (c === "actions.invoke" || caps.includes(c))),
+    // `caps` leaves out `actions.invoke` and `web.data`, which the manifest gains from the ids the code names (crossApp.ts, webData.ts).
+    capabilities: ["storage.kv", "notify", "net.fetch", "model", "actions.invoke", "web.data"].filter((c) => wanted.has(c) && (c === "actions.invoke" || c === "web.data" || caps.includes(c))),
   };
 }
 
@@ -879,7 +881,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         const rows = new Map<string, AppRecord[]>();
         if (records) for (const t of cfg.tables) rows.set(t.name, pageTable(t.name).all().filter((r) => r.demo !== true));
         const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
-        const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
+        const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use, webRead: mini.webRead });
         const text = kit.clean(await body(over.storage, calls));
         // By time, everyone's Mini runs it: each would add its own copy. When a person asks, it is their change.
         if (how?.due !== undefined && records && tables?.changes().length && (await records.store(host as Parameters<typeof kvRecordStore>[0], "").shared())) throw new Error(kit.sharedText(""));

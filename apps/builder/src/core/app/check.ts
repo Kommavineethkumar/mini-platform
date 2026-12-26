@@ -76,10 +76,10 @@ const REMOTE_URL_RES: readonly RegExp[] = [
  * a problem the model is asked to rewrite as a plain call.
  */
 const SCRIPT_MINI_RES: readonly RegExp[] = [
-  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox|table|open|send|show|watch)\b/g,
-  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|watch|show|inbox|table)\s*\?\.\s*\(/g,
+  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox|table|open|send|show|watch|web|webRead)\b/g,
+  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|watch|web|webRead|show|inbox|table)\s*\?\.\s*\(/g,
   /(?<![\w$.])mini\s*(?:\?\.)?\s*\[/g,
-  /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use|watch|show)\s*(?=[;,)\n}]|\.bind\b)/g,
+  /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use|watch|web|webRead|show)\s*(?=[;,)\n}]|\.bind\b)/g,
 ];
 
 const SCRIPT_NAVIGATE_RES: readonly RegExp[] = [

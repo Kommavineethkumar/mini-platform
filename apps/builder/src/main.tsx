@@ -226,6 +226,7 @@ async function boot() {
       keepInProject,
       installed: installedApps,
       readApp: (action, input) => mini.call(action, input),
+      webData: { list: () => mini.webData.list(), describe: (id) => mini.webData.describe(id) },
       rows: { kv: mini.kv, call: (action: string, input: unknown) => mini.call(action, input) },
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },
