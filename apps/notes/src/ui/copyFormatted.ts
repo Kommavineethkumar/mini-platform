@@ -2,6 +2,7 @@
 // it is written with. Where only plain text goes, the words arrive without the marks.
 import { TASK_LINE } from "../core";
 import { inlineHtml, markdownHtml } from "../portable";
+import { drawingsHere } from "../pictures/shown";
 import type { Mail } from "../rich/html";
 import { diagramPictures, type Pictures } from "../rich/raster";
 import { saidOrWritten } from "../rich/said";
@@ -11,14 +12,17 @@ const FENCE = /^\s*(`{3,}|~{3,})/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 
+/** The note's drawings as `data:` addresses, by path. */
+type Drawn = ReadonlyMap<string, string> | undefined;
+
 interface Item { level: number; number: number | null; html: string }
 
-function itemOf(line: string, mail: Mail): Item | null {
+function itemOf(line: string, mail: Mail, drawn: Drawn): Item | null {
   const m = RULE.test(line) ? null : ITEM.exec(line);
   if (!m) return null;
   const task = TASK_LINE.exec(line);
   // Mail and documents have no box to tick in a list, so a to-do says it with a character.
-  const html = task ? `${task[2] === " " ? "☐" : "☑"} ${inlineHtml((task[3] ?? "").slice(1).trim(), mail)}` : inlineHtml(m[3] ?? "", mail);
+  const html = task ? `${task[2] === " " ? "☐" : "☑"} ${inlineHtml((task[3] ?? "").slice(1).trim(), mail, drawn)}` : inlineHtml(m[3] ?? "", mail, drawn);
   const number = task || !/\d/.test(m[2] ?? "") ? null : Number.parseInt(m[2] ?? "1", 10);
   return { level: Math.floor((m[1] ?? "").replace(/\t/g, "  ").length / 2), number, html };
 }
@@ -45,18 +49,18 @@ function listHtml(items: readonly Item[]): string {
 }
 
 /** The note's text as HTML for the clipboard: only words, their marks and safe links; whatever the note says is escaped. */
-export function clipboardHtml(text: string, pictures?: Pictures): string {
-  const mail: Mail = { pictures, blocks: (t) => clipboardHtml(t, pictures) }, lines = text.split(/\r\n|\r|\n/);
+export function clipboardHtml(text: string, pictures?: Pictures, drawn?: Drawn): string {
+  const mail: Mail = { pictures, blocks: (t) => clipboardHtml(t, pictures, drawn) }, lines = text.split(/\r\n|\r|\n/);
   const out: string[] = [];
   let plain: string[] = [], items: Item[] = [], fence = "";
-  const endPlain = () => { if (plain.some((l) => l.trim())) out.push(markdownHtml(plain.join("\n"), undefined, mail)); plain = []; };
+  const endPlain = () => { if (plain.some((l) => l.trim())) out.push(markdownHtml(plain.join("\n"), drawn, mail)); plain = []; };
   const endItems = () => { if (items.length) out.push(listHtml(items)); items = []; };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "", formula = !fence && startsFormula(line) ? formulaAt((k) => lines[k], i) : null;
     // A row of a formula can start with "-" or "+" like an item.
     if (formula) { endItems(); plain.push(...lines.slice(i, formula.to)); i = formula.to - 1; continue; }
     const mark = FENCE.exec(line)?.[1] ?? "";
-    const item = fence || mark ? null : itemOf(line, mail);
+    const item = fence || mark ? null : itemOf(line, mail, drawn);
     if (item) { endPlain(); items.push(item); continue; }
     endItems();
     plain.push(line);
@@ -103,8 +107,8 @@ export function clipboardText(html: string): string {
 
 /** Put the note on the clipboard with its formatting; false when the browser allows neither way. */
 export const copyFormatted = (note: string): Promise<boolean> => {
-  const html = clipboardHtml(note);
-  return copyBoth(note.includes("mermaid") ? diagramPictures(note).then((p) => clipboardHtml(note, p)) : html, clipboardText(html));
+  const drawn = drawingsHere(), html = clipboardHtml(note, undefined, drawn);
+  return copyBoth(note.includes("mermaid") ? diagramPictures(note).then((p) => clipboardHtml(note, p, drawn)) : html, clipboardText(clipboardHtml(note)));
 };
 
 /** Put words on the clipboard with their formatting and without it, for whichever the place they are pasted in takes. A promise is waited for by the clipboard itself, so that this still starts within the press. */

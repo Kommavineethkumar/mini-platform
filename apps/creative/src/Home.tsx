@@ -43,6 +43,7 @@ import { useTemplatesLab } from "./TemplateGallery";
 import { MadeGallery } from "./MadeGallery";
 import { startTemplate, TEMPLATES, type TemplateChoice } from "./templates";
 import { SessionDaysLine } from "./OverDaysStrip";
+import { Library, LibraryDoor, useLibraryDoor } from "./LibraryDoor";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -451,6 +452,8 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const other = useElsewhere(room?.scope.key ?? null, now);
   const total = other.groups.reduce((n, g) => n + sessionCount(g.list), count);
   const waiting = useWaitingFor(room, all, now);
+  // Decisions and actions (Library.tsx): what every session of this list came to, on a screen of its own over it.
+  const library = useLibraryDoor(room, back, count > 0);
   // Live now (Labs, What's happening): the sessions others are in right now, from their presence on this list.
   const byId = useMemo(() => new Map([...all.now, ...all.next, ...all.earlier].map((r) => [r.session, r] as const)), [all]);
   const known = useMemo(() => new Set(byId.keys()), [byId]);
@@ -741,7 +744,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
     setNotice(null);
     const session = newSessionId(Date.now(), Math.random()), by = room.scope.self ?? ME;
     const collab = (() => { try { return (mini as { collab?: MiniCollab }).collab; } catch { return undefined; } })();
-    void copySettings(collab, row.session, session, by).then(async (copied) => {
+    void copySettings(collab, row.session, session, by, row.kind).then(async (copied) => {
       await room.update(session, { title: copyTitle(row.title), kind: row.kind, by, at: Date.now() });
       reveal.current = session;
       offerUndo(room, { text: "Session duplicated, without its cards", items: [], failed: "The new session could not be removed from the list", restore: async () => {
@@ -886,7 +889,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
 
   return (
     <>
-    <main ref={screen} class="creative-app home" inert={teamOpen || undefined}>
+    <main ref={screen} class="creative-app home" inert={teamOpen || library.open || undefined}>
       <header class="bar">
         <div class="heading">
           <h1>Creative</h1>
@@ -955,6 +958,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       )}
       {rooms.length > 0 && <LiveNow rooms={rooms} rows={byId} now={now} onOpen={(row) => onOpen(row)} />}
       {asks && room && <Asks list={rs.readOnly ? null : room} now={now} onOpen={(o) => onOpen(o)} />}
+      {room && rs.status !== "loading" && count > 0 && <LibraryDoor onOpen={library.show} />}
       {searchable && (
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
@@ -1024,6 +1028,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       )}
       <Elsewhere st={other} now={now} narrow={narrowOther} narrowed={shownBy} all={searching && foundAll <= SEARCH_ALL} offered={lookInEmpty} when={whenOther} />
     </main>
+    {library.open && room && rs.status !== "loading" && <Library room={room} list={all} readOnly={rs.readOnly} now={now} from={library.from} onOpen={(o) => onOpen(o)} onClose={library.hide} />}
     {teamOpen && teamable && room && (
       <TeamSpace room={room} state={rs} now={now} busy={busy} onClose={closeTeam} onOpen={(o) => onOpen(o)}
         onStart={(k) => { closeTeam(); void start(defaultTitle(k, Date.now()), k, false, teamButton.current as HTMLButtonElement | null); }} />
