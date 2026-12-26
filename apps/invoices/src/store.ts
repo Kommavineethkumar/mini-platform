@@ -127,7 +127,7 @@ export class Draft {
     this.rev = this.book.rev + 1;
     this.nextWas = this.book.next;
     this.clients = readClients(wholeClients(before[CLIENTS]));
-    this.clientsWas = new Set(this.clients.map((c) => numberKey(c.name)));
+    this.clientsWas = new Set(this.clients.map((c) => c.id));
     for (const y of years) { this.years.set(y.key, readRows(wholeYear(y))); this.oddRows.set(y.key, oddIn(y.value, "rows", readRows)); }
   }
 
@@ -183,7 +183,7 @@ export class Draft {
   /** Keeps how to take this change back, and answers with the token. Called once the change is made. */
   remember(more: Pick<Undoable, "setup" | "client" | "kept" | "repeats" | "quotes"> = {}): string {
     const token = `${Date.now().toString(36).padStart(9, "0")}${crypto.randomUUID().slice(0, 6)}`;
-    const value: Undoable = { invoices: [...this.now].map(([id, inv]) => ({ id, was: this.was.get(id) ?? null, rev: inv?.rev ?? null })), next: { was: this.nextWas, now: this.book.next }, newClients: this.clients.map((c) => c.name).filter((n) => !this.clientsWas.has(numberKey(n))), ...more };
+    const value: Undoable = { invoices: [...this.now].map(([id, inv]) => ({ id, was: this.was.get(id) ?? null, rev: inv?.rev ?? null })), next: { was: this.nextWas, now: this.book.next }, newClients: this.clients.filter((c) => !this.clientsWas.has(c.id)).map((c) => c.name), ...more };
     this.undo = { token, value };
     return token;
   }

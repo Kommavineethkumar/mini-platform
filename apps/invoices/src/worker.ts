@@ -339,12 +339,12 @@ export default defineWorker<Actions>({
         renumbered ||= await all.takeBack(quotes);
         all.write();
       }
+      if (back.kept) unkeep(d, back.kept);
       // A client who came with that change goes with it, unless an invoice, a quote or a repeating invoice is for them now.
       const inUse = new Set([...d.rows().map((r) => r.client), ...(all?.rows() ?? []).map((r) => r.client), ...repeating].map(numberKey)), gone = new Set(back.newClients.map(numberKey).filter((n) => !inUse.has(n)));
       if (gone.size) d.clients = d.clients.filter((c) => !gone.has(numberKey(c.name)));
       if (back.setup) { const { next, ...setup } = back.setup; Object.assign(d.book, setup); if (free) d.book.next = next; }
       if (back.client && !d.clients.some((c) => c.id === back.client?.id)) d.clients = [...d.clients, back.client];
-      if (back.kept) unkeep(d, back.kept);
       d.settleNext();
       return { message: renumbered || (made ? `Undone. ${made === 1 ? "That date is" : "Those dates are"} not made again.` : "Undone.") };
     });
