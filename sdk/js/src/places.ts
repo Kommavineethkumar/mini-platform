@@ -25,7 +25,7 @@ export interface MiniPlaces {
   look(context: Context, room: string): Promise<LookAnswer>;
   /**
    * Take something of this app to another place, by the person's press: they choose the place in the shell's own dialog, and `view`
-   * opens there with `params`. Nothing is written by this; the view asks before it adds anything. Never throws, and may wait minutes:
+   * opens there with `params` (or `withWords`, for a shape that may keep its names there). Nothing is written by this; the view asks before it adds anything. Never throws, and may wait minutes:
    * an older shell never answers, which reads as `refused` after 15 of them.
    */
   take(ask: TakeAsk): Promise<TakeAnswer>;
@@ -118,8 +118,8 @@ export function makePlaces(ask: (type: string, payload: Record<string, unknown>,
     async look(context, room) {
       try { return readLookAnswer((await ask("places.look", { context, room }, LOOK_TIMEOUT_MS)).answer); } catch { return { ok: false, reason: "failed" }; }
     },
-    async take({ view, params, carries, what }) {
-      try { return readTakeAnswer((await ask("places.take", { view, params, carries, what }, TAKE_TIMEOUT_MS)).answer); } catch { return { ok: false, reason: "refused" }; }
+    async take({ view, params, carries, withWords, what }) {
+      try { return readTakeAnswer((await ask("places.take", { view, params, carries, ...(withWords ? { withWords } : {}), what }, TAKE_TIMEOUT_MS)).answer); } catch { return { ok: false, reason: "refused" }; }
     },
   };
 }

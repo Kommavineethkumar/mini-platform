@@ -69,6 +69,7 @@ import { TITLE_NAME_MAX, centredRoom, pillShift, titleTaken } from "./voice/geom
 import { SeasonChip } from "./SeasonChip";
 import { TabletRoomsButton } from "./TabletRooms";
 import { TipButton } from "./TipButton";
+import { SwitcherButton, TrailButtons } from "./TrailButtons";
 
 /** Controls for what's playing (Labs, the Browser's `labsPlayer`): loads with the switch (docs/design/player.md). */
 const PlayerPill = lazyComponent(() => import("./player/PlayerPill").then((m) => m.PlayerPill));
@@ -431,6 +432,8 @@ export function TopBand() {
         )}
         {/* Rooms on a tablet (labs.tabletrooms): the Rooms sheet's way in, only in the tablet mode. */}
         <TabletRoomsButton />
+        {/* Back and Forward between places in any app. The Browser's own Back and Forward stand here while it has the bar. */}
+        {!bv && !focusMode && <TrailButtons />}
         {bv ? (
           <BandLeft key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} snug />
         ) : solo ? (
@@ -483,6 +486,7 @@ export function TopBand() {
       {/* Presenting, Do Not Disturb, a quiet hour and a focus block show as the Controls dot and name; Glance-safe (Labs) keeps its
           chip, which is its only way in. */}
       <GlanceChip />
+      {!focusMode && <SwitcherButton />}
       {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout" data-mini-region="shell.topband.layouts" data-mini-region-label="Layout buttons">
         {/* Simple first: one button splits or joins the window, and the layout menu holds the rest (1, 2 or 3 panes, arrangements,
             saved layouts). Mod+1, Mod+2 and Mod+3 still work everywhere. */}

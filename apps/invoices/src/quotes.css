@@ -1,0 +1,4 @@
+/* Quotes use the list, page and form of invoices (styles.css). Only what they add stands here. */
+.fact[data-soon] { color: var(--ink); font-weight: var(--fw-medium); }
+.said { overflow-wrap: anywhere; }
+.column > .mini-tabs { align-self: stretch; }
