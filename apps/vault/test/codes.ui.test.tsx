@@ -175,6 +175,7 @@ it("adds several from an export after one press, leaves a login that has 2FA alo
   expect(mock.calls.filter(c => c[0] === "set").map(c => [c[1], c[3]])).toEqual([["f", { replace: false }], ["t", { replace: false }]]);
   const said = must(host.querySelector(".code-many")).textContent ?? "";
   for (const line of ["2 codes added", "3 codes not added", "Mail · ava: Mail has 2FA already.", "Nowhere · ava: no login was chosen.", "Bank · ava: its codes count up"]) expect(said).toContain(line);
-  await press("Show 2FA codes");
+  expect(host.querySelector('.code-form input[type="file"]')).toBeNull();
+  await press("Close adding a code");
   expect(digits().length).toBe(4);
 });

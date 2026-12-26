@@ -50,8 +50,8 @@ export function Codes({ items, logins, waitingOn, onCopy, onSaid, onOpen, onCrea
   onSaid: (text: string) => void;
   onOpen: (item: Item) => void;
   onCreate: (start: NewWithCode) => void;
-  /** A key was saved on this login. */
-  onSaved: (id: string) => Promise<void>;
+  /** A key was saved, so the logins are read again. */
+  onSaved: () => Promise<void>;
   onClose: () => void;
 }) {
   const [codes, setCodes] = useState<Map<string, Live | null> | null>(null);
@@ -142,8 +142,8 @@ export function Codes({ items, logins, waitingOn, onCopy, onSaid, onOpen, onCrea
       <span class="codes-head">{!adding && items.length > 0 && <Button size="sm" icon="plus" class="code-add" onClick={() => { setFresh(""); setAdding(true); }}>Add code</Button>}
         <IconButton icon="x" label={adding ? "Close adding a code" : "Close 2FA codes"} onClick={() => adding ? setAdding(false) : onClose()} /></span>
     </div>
-    {adding ? <AddCode logins={logins} waitingOn={waitingOn} onCreate={onCreate} onSaved={async (id, name) => { await onSaved(id); setQuery(""); setFresh(id); setAdding(false); onSaid(`${name} has 2FA codes now.`); }}
-      onMany={async ids => { if (ids.length) await onSaved(ids[0] ?? ""); setQuery(""); setAdding(false); }} />
+    {adding ? <AddCode logins={logins} waitingOn={waitingOn} onCreate={onCreate} onSaved={async (id, name) => { await onSaved(); setQuery(""); setFresh(id); setAdding(false); onSaid(`${name} has 2FA codes now.`); }}
+      onMany={onSaved} onDone={() => { setQuery(""); setAdding(false); }} />
       : !items.length ? <EmptyPanel size="compact" icon="clock" title="No 2FA codes yet" body="When a site asks you to set up an authenticator app, give Vault the setup key instead. The codes show here." action={{ label: "Add code", icon: "plus", onClick: () => setAdding(true) }} />
       : <>
         {problem && <Banner role="status" action={<Button size="sm" onClick={() => void load()}>Try again</Button>}>{problem}</Banner>}

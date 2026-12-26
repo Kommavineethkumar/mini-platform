@@ -23,13 +23,15 @@ export function firstChoices(codes: readonly Exported[], logins: readonly Item[]
   });
 }
 
-export function AddMany({ codes, missing, logins, waitingOn, onDone }: {
+export function AddMany({ codes, missing, logins, waitingOn, onAdded, onDone }: {
   codes: readonly Exported[];
   /** Pictures of this export that were not read yet. */
   missing: number;
   logins: readonly Item[];
   waitingOn: <T>(work: Promise<T>) => Promise<T>;
-  onDone: (added: string[]) => Promise<void>;
+  /** The press is done: codes were added, or none could be. */
+  onAdded: (some: boolean) => Promise<void>;
+  onDone: () => void;
 }) {
   const start = useMemo(() => firstChoices(codes, logins), [codes]);
   const [changed, setChanged] = useState<Map<string, Choice>>(new Map());
@@ -64,15 +66,17 @@ export function AddMany({ codes, missing, logins, waitingOn, onDone }: {
         skipped.push({ name, why: code === "conflict" ? `${login.name} has 2FA already` : code === "invalid_input" ? "Mini cannot use its key" : refusalMessage(error, "it could not be saved. Check that the vault is unlocked") });
       }
     }
+    // Read again before the end is shown, so closing here in any way leaves a list that is right.
+    await onAdded(added.length > 0);
     if (alive.current) { setBusy(false); setDone({ added, skipped }); }
   }
 
   if (done) return <div ref={end} class="code-many">
     <div class="code-read" role="status"><Icon name={done.added.length ? "check" : "warn"} size={14} /><span><strong>{done.added.length ? `${count(done.added.length)} added` : "No code was added"}</strong>
-      {done.added.length > 0 && <small>Keep them in the authenticator app until one of these has worked on the site.</small>}</span></div>
+      {done.added.length > 0 && <small>Keep the authenticator app until each of them has worked on its site.</small>}</span></div>
     {done.skipped.length > 0 && <><p class="code-skip-title">{count(done.skipped.length)} not added</p>
       <ul class="code-skipped">{done.skipped.map((s, i) => <li key={i}><strong>{s.name}</strong>: {s.why}.</li>)}</ul></>}
-    <div class="form-actions"><Button kind="primary" onClick={() => void onDone(done.added)}>Show 2FA codes</Button></div>
+    <div class="form-actions"><Button kind="primary" onClick={onDone}>Show 2FA codes</Button></div>
   </div>;
 
   return <div class="code-many">
