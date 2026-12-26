@@ -49,6 +49,8 @@ body { color: var(--ink); }
 
 /* ---------------------------------------------------------------- the dishes */
 .finders { display: grid; gap: var(--sp-3); }
+.find-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.find-line > :first-child { flex: 1 1 220px; min-width: 0; }
 :is(.rows, .items):empty { display: none; }
 .rows .mini-lr-actions { gap: var(--sp-1); opacity: 1; }
 .sentinel { height: 1px; }

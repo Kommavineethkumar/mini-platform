@@ -87,8 +87,9 @@ export function FindBar(props: {
           else changeQuery(value);
         }}
         onKeyDown={(e) => {
+          // Enter goes up, to older output: the search begins at the newest match, as in other terminals.
           if (closed.current || composing.current || e.isComposing || e.keyCode === 229) return;
-          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) step(e.shiftKey ? -1 : 1); }
+          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) step(e.shiftKey ? 1 : -1); }
         }}
       />
       {/* A quiet keycap says how to leave (empty) or how to step through matches (typed). */}
@@ -97,8 +98,8 @@ export function FindBar(props: {
       <span class="findn" aria-live="polite" data-empty={f.count === 0 && !!f.query}>{label}</span>
       <button type="button" class="fbtn" aria-pressed={f.caseSensitive} aria-label="Match case" title="Match case" onClick={() => toggle("caseSensitive")}>Aa</button>
       <button type="button" class="fbtn" aria-pressed={f.regex} aria-label="Regular expression" title="Regular expression" onClick={() => toggle("regex")}>.*</button>
-      <IconButton icon="up" label="Previous match" onClick={() => step(-1)} disabled={!f.query || invalid} />
-      <IconButton icon="down" label="Next match" onClick={() => step(1)} disabled={!f.query || invalid} />
+      <IconButton icon="up" label="Previous match" shortcut="Enter" onClick={() => step(-1)} disabled={!f.query || invalid} />
+      <IconButton icon="down" label="Next match" shortcut="Shift+Enter" onClick={() => step(1)} disabled={!f.query || invalid} />
       <IconButton icon="x" label="Close find" onClick={close} />
     </div>
   );
