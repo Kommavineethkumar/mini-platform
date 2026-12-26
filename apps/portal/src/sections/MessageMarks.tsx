@@ -1,6 +1,6 @@
 // Answering a message with one press: "React" on it, with the five marks by name, and under its words the marks it has.
 import { useState } from "preact/hooks";
-import { MenuItem, Popover } from "@mini/kit";
+import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { whoText, type Names } from "@mini/sdk/conversations";
 import type { Address, Message } from "@mini/types";
 import { MARKS, isMine, markLabel, whoMarked, type Mark } from "../marks";
@@ -11,7 +11,7 @@ const mineId = (me: Address): string => bare(me.replace(/^user:/, ""));
 type Press = (m: Message, emoji: string) => void;
 
 /** `stop`: Tab stops at this one; the arrow keys go to the same button on the other messages (`moveBetweenAdds`). */
-export function ReactButton({ m, marks, names, me, stop, onPress }: { m: Message; marks: readonly Mark[]; names: Names; me: Address; stop: boolean; onPress: Press }) {
+export function ReactButton({ m, marks, names, me, stop, onPress, onThank }: { m: Message; marks: readonly Mark[]; names: Names; me: Address; stop: boolean; onPress: Press; /** Thanks whoever wrote it, in words. */ onThank?: (m: Message) => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const open = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -24,6 +24,7 @@ export function ReactButton({ m, marks, names, me, stop, onPress }: { m: Message
       {MARKS.map(({ emoji, label }) => <MenuItem key={emoji} check={isMine(marks, emoji, mineId(me))} onClick={() => { setAt(null); onPress(m, emoji); }}>
         <span aria-hidden="true">{emoji}{"\u00a0\u00a0"}</span>{label}
       </MenuItem>)}
+      {onThank && <><MenuSep /><MenuItem icon="star" onClick={() => { setAt(null); onThank(m); }}>Say thanks…</MenuItem></>}
     </Popover>}
   </>;
 }

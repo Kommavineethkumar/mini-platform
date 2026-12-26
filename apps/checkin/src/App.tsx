@@ -33,6 +33,7 @@ import { dayString } from "./days";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
+import { placeAsked, type Way } from "./places";
 import { goalAsked, type Other } from "./otherGoals";
 import { SharePage } from "./SharePage";
 import { SumUp } from "./SummaryPage";
@@ -78,7 +79,7 @@ import { inOrder, saysSomething, type Question } from "./questions";
 import { useQuestions } from "./useQuestions";
 import { releaseKey, releaseOf, useShownRelease } from "./sharedRelease";
 import { checkinOf } from "./DecideButton";
-import { WorkWith } from "./ShownWork";
+import { WorkWith } from "./ShownWorkParts";
 import { useShownWork } from "./useShownWork";
 import { RoundLine, RoundPage, RoundStart } from "./RoundPage";
 import { useDaysAway } from "./useDaysAway";
@@ -696,6 +697,18 @@ export function App() {
   useEffect(() => {
     try { return mini.onViewParams(p => { const got = goalAsked(p, Date.now()); if (!got || got.at === lastHanded.current) return; lastHanded.current = got.at; setHanded({ ctx: activeContext.current, goal: got.goal }); setGoalAt(null); setMode("goals"); }); } catch { return undefined; }
   }, []);
+  /** A row of the launcher or of a widget names where to go (places.ts). A window that is put back was there once: that is no press. */
+  const [sent, setSent] = useState<{ ctx: Context; way: Way } | null>(null);
+  useEffect(() => { try { return mini.onViewParams((p, handoff) => { const way = placeAsked(p); if (way && !handoff?.resume) setSent({ ctx: activeContext.current, way }); }); } catch { return undefined; } }, []);
+  useEffect(() => {
+    if (!sent) return;
+    setSent(null);
+    const { place, goal } = sent.way;
+    if (place === "goals") { openGoal(goal ?? null); return; }
+    if (place === "page" && !sharedFeed) { goTo("checkins"); setNotice("A page to share is made in a project. Switch to one, then try again."); return; }
+    goTo(place === "write" ? "checkins" : place);
+    if (place === "write") requestAnimationFrame(firstBox);
+  }, [sent]);
   const openGoal = (id: string | null, say?: true) => { setError(null); setNotice(""); setGoalAt({ ctx, id, ...(say ? { say } : {}) }); setMode("goals"); };
   const writingNow = () => !!document.activeElement?.closest(".composer");
   const needs = useNeeds(way, writingNow), sorted = useSorted(way, writingNow);

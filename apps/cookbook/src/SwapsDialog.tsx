@@ -33,11 +33,11 @@ export function SwapsDialog({ dish, onClose }: { dish: DishOut; onClose: () => v
           <li key={n}>
             <h3><Words>{i.text}</Words>{out && <> <Badge>Not at home</Badge></>}</h3>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-            <ul role="list">{swaps.map((s) => <li key={s.text}><span>{s.text}{tells && s.items.every(have) && <> <Badge kind="ok">At home</Badge></>}</span>{s.note && <span class="muted small">{s.note}</span>}</li>)}</ul>
+            <ul role="list">{swaps.map((s) => <li key={s.text}><span>{s.text}{tells && s.items.every(have) && <> <Badge kind="ok">At home</Badge></>}</span>{s.allergy && <span class="small swap-allergy">{`${s.allergy}.`}</span>}{s.note && <span class="muted small">{s.note}</span>}</li>)}</ul>
           </li>
         ))}
       </ul>}
-      {rows.length > 0 && <p class="muted small">Cooking for someone with an allergy? Read the packet first.</p>}
+      {rows.length > 0 && <p class="muted small">Cooking for someone with an allergy? Read the packet too: makes differ.</p>}
     </Dialog>
   );
 }

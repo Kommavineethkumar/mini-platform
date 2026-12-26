@@ -1,0 +1,47 @@
+/* Stacks (autoStack.ts): the bar and the grips on a selected one (StackTools.tsx), and the fields in its panel and in Inspect
+   (StackFields.tsx). Kept apart from styles.css so features can land side by side. */
+
+/* The bar is a sibling of the colour bar (styles.css .colour-bar): the same height, ground and buttons, under the stack instead of over it. Its size is BAR in StackTools.tsx. */
+.canvas-app .stack-bar { position: absolute; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-05); height: 36px; padding: var(--sp-1); border-radius: var(--r-lg); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); animation: canvas-bar-in-below var(--dur-layout, 140ms) var(--ease, ease-out) both; } /* style-ok: beside .colour-bar, above .fb-pins (2) and below .toast-wrap (10) */
+.canvas-app .stack-chip { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); cursor: pointer; }
+.canvas-app .stack-chip:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--ink); }
+.canvas-app .stack-chip[aria-pressed="true"] { background: var(--sel); color: var(--accent); }
+.canvas-app .stack-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.canvas-app .stack-rule { flex: none; width: 1px; height: 16px; margin: 0 var(--sp-05); background: var(--hair); }
+
+/* The spaces that can be pulled. Only the grip takes the pointer, so a press beside it still picks and moves what is on the board. */
+.canvas-app .stack-grips { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; } /* style-ok: under the bars (3), above the canvas */
+.canvas-app .stack-space { position: absolute; display: flex; align-items: center; justify-content: center; }
+.canvas-app .stack-space::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.canvas-app .stack-grips[data-hot="gap"] .stack-space[data-what="gap"]::before, .canvas-app .stack-grips[data-hot="pad"] .stack-space[data-what="pad"]::before { opacity: .14; }
+.canvas-app .stack-grip { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 16px; height: 32px; pointer-events: auto; touch-action: none; cursor: ew-resize; outline: none; }
+.canvas-app .stack-grip[data-along="y"] { width: 32px; height: 16px; cursor: ns-resize; }
+.canvas-app .stack-pill { display: block; width: 4px; height: 20px; border-radius: var(--r-pill); background: var(--accent); box-shadow: 0 0 0 1.5px var(--ground-solid); opacity: .55; transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.canvas-app .stack-grip[data-along="y"] .stack-pill { width: 20px; height: 4px; }
+.canvas-app .stack-grip:is(:hover, :active, :focus-visible) .stack-pill { opacity: 1; transform: scale(1.2); }
+.canvas-app .stack-grip:focus-visible .stack-pill { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.canvas-app .stack-tip { position: absolute; bottom: calc(100% + var(--sp-05)); left: 50%; transform: translateX(-50%); padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The fields. The panel is drawn over the page, so they do not lean on .canvas-app. */
+.stack-fields { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.mini-menu .stack-fields { padding: var(--sp-2); }
+.stack-fields > .mini-seg { width: 100%; }
+.stack-pick { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.stack-line { display: grid; grid-template-columns: 72px 1fr; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.stack-num { display: grid; grid-template-columns: 72px auto 1fr auto; align-items: center; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); }
+.stack-num input { box-sizing: border-box; min-width: 0; width: 100%; height: var(--row); padding: 0 var(--sp-1); border: 0; border-radius: var(--c-field-r, var(--r-sm)); background: var(--field, var(--wash)); color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; text-align: center; }
+.stack-num input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.stack-make { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
+.stack-ends { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+
+@media (pointer: coarse) {
+  :root:not([data-pointer="fine"]) .canvas-app .stack-bar { height: calc(var(--hit) + 8px); }
+  :root:not([data-pointer="fine"]) .canvas-app .stack-chip { width: var(--hit); height: var(--hit); }
+  :root:not([data-pointer="fine"]) .canvas-app .stack-grip::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: var(--hit); height: var(--hit); transform: translate(-50%, -50%); }
+}
+:root[data-motion="reduced"] .canvas-app .stack-bar { animation: none; }
+:root[data-motion="reduced"] .canvas-app :is(.stack-pill, .stack-space::before) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .canvas-app .stack-bar { animation: none; }
+  .canvas-app :is(.stack-pill, .stack-space::before) { transition: none; }
+}
