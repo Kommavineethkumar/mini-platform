@@ -8,6 +8,8 @@ import { titleOf } from "../core";
 import { copyWords } from "../noteLink";
 import { markdownHtml, type ExportFormat, type WrittenAs } from "../portable";
 import { PAPER_CSS, headed, paperOf } from "../print/paper";
+import { opened, richCss } from "../rich/html";
+import { diagramPictures } from "../rich/raster";
 import { printPaper } from "../print/print";
 import { NO_WINDOW } from "../print/usePrint";
 import { clipboardHtml, clipboardText, copyBoth } from "../ui/copyFormatted";
@@ -48,7 +50,7 @@ function Page({ html, plain, label }: { html: string; plain: boolean; label: str
     const at = page.current;
     if (!at) return;
     const root = at.shadowRoot ?? at.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${PAPER_CSS}${NOTES_CSS}${plain ? PLAIN_CSS : ""}</style><article>${html}</article>`;
+    root.innerHTML = `<style>${PAPER_CSS}${richCss(html, "paper")}${NOTES_CSS}${plain ? PLAIN_CSS : ""}</style><article>${html}</article>`;
     // In a long note the first quote may stand far down: it is brought up, so the choice is seen at work.
     const first = root.querySelector<HTMLElement>(".cited"), view = box.current;
     if (first && view) { const by = first.getBoundingClientRect().bottom - view.getBoundingClientRect().bottom; if (by > 0) view.scrollTop += by + view.clientHeight / 2; }
@@ -76,13 +78,13 @@ export function LeaveWindow({ way, kept, text, pictures, saveAs, saveWord, onClo
 
   const turned = useMemo(() => turnSources(text, { ...how, known: facts ?? undefined, wrote: kept.wrote }), [text, how, facts]);
   const page = (linked = false) => htmlOf(turned, (md) => markdownHtml(way === "print" ? headed(md) : md, drawn ?? undefined), linked);
-  const shown = useMemo(() => (plain ? escaped(markdownOf(turned)) : page()), [turned, drawn]);
+  const shown = useMemo(() => (plain ? escaped(markdownOf(turned)) : opened(page())), [turned, drawn]);
 
   // Everything here starts within the press itself: a browser lets a page copy or save only then.
   const leave = async () => {
     const web = (said?: string) => saveAs("html", { html: page(true), css: NOTES_CSS }, said);
     if (way === "copyMarkdown" || way === "copyFormatted") {
-      const put = way === "copyMarkdown" ? copyWords(markdownOf(turned)) : copyBoth(htmlOf(turned, clipboardHtml), clipboardText(wordsHtml(turned, clipboardHtml)));
+      const put = way === "copyMarkdown" ? copyWords(markdownOf(turned)) : copyBoth(text.includes("mermaid") ? diagramPictures(text).then((p) => htmlOf(turned, (md) => clipboardHtml(md, p))) : htmlOf(turned, (md) => clipboardHtml(md)), clipboardText(wordsHtml(turned, (md) => clipboardHtml(md))));
       onClose();
       if (await put) void mini.ui.toast(way === "copyMarkdown" ? "Copied" : "Copied with its formatting"); else mini.ui.toastError("Could not copy");
       return;

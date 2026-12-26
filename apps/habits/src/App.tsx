@@ -10,9 +10,12 @@ import { Button, EmptyPanel, ErrorNote, IconButton, KindTile, type StackToast, T
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AmountDialog } from "./AmountDialog";
 import { putInSchedule, useCalendar } from "./calendar";
-import { type DayView, type HabitView, pressed, tally } from "./core";
+import { type DayView, type HabitView, isLongRun, pressed, tally } from "./core";
 import { dateText, localDay, longDate, mondayOf, parseDate } from "./days";
 import type { OnDay } from "./DayMarks";
+import { DayDialog } from "./DayDialog";
+import { DaysOffDialog, type Planning } from "./DaysOffDialog";
+import { soonText } from "./daysOff";
 import { DeletedDialog } from "./DeletedDialog";
 import type { Details, Undo } from "./edits";
 import { focusStart } from "./FirstHabits";
@@ -20,6 +23,9 @@ import { HabitForm } from "./HabitForm";
 import { habitPicture } from "./habitPicture";
 import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
+import type { Range } from "./insights";
+import { InsightsPage } from "./InsightsPage";
+import { MendCard, type OnMend } from "./MendCard";
 import { PauseDialog } from "./PauseDialog";
 import { ImportHabits } from "./ImportHabits";
 import { useDayDone, useFolding } from "./motion";
@@ -36,9 +42,9 @@ import { AwayDialog, EndDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart 
 import { type Followed, followedText } from "./follow";
 import { useFollow } from "./useFollow";
 import { type Together, useTogether } from "./useTogether";
-import { explain, useHabits } from "./useHabits";
+import { explain, letGo, useHabits } from "./useHabits";
 
-type Page = { at: "today" } | { at: "stopped" } | { at: "habit"; id: string; back: "today" | "stopped" };
+type Page = { at: "today" } | { at: "stopped" } | { at: "insights" } | { at: "habit"; id: string; back: "today" | "stopped" | "insights" };
 /** Where the keyboard goes once the screen has been drawn again. */
 type Focus = "title" | { together: string } | { id: string; on: ".habit-open" | ".tick" | ".mini-ib[aria-haspopup]" };
 
@@ -71,6 +77,8 @@ export function App() {
   const [deleted, setDeleted] = useState(false), [counting, setCounting] = useState<{ habit: HabitView; date: string; was: number } | null>(null);
   /** What is being paused up to a day: one habit, or all that are on. */
   const [pausing, setPausing] = useState<{ habits: HabitView[]; all?: boolean } | null>(null);
+  /** How far back the insights look, the day that is open from them, and the days off: their list, or the form for some. */
+  const [range, setRange] = useState<Range>("quarter"), [dayOpen, setDayOpen] = useState<string | null>(null), [resting, setResting] = useState<{ plan?: Planning } | null>(null);
   const [restOpen, setRestOpen] = useState(false), [starting, setStarting] = useState(false);
   const root = useRef<HTMLDivElement>(null), focus = useRef<Focus | null>(null), nextToast = useRef(0), /** The message of the last import. */ imported = useRef(0);
   useKeepFocus(root);
@@ -85,7 +93,7 @@ export function App() {
 
   // Rows come, go and change place inside the column, which is always there. Another page, and the first habit of all, settles it.
   const inFold = lists?.habits.filter((h) => !h.today.due) ?? [], inDay = lists?.habits.filter((h) => h.today.due) ?? [];
-  const seen = page.at === "habit" ? [] : page.at === "stopped" ? lists?.stopped ?? [] : restShows(restOpen, inDay) ? [...inDay, ...inFold] : inDay;
+  const seen = page.at === "habit" || page.at === "insights" ? [] : page.at === "stopped" ? lists?.stopped ?? [] : restShows(restOpen, inDay) ? [...inDay, ...inFold] : inDay;
   useListMotion(root, seen.map((h) => h.id), { view: page.at === "habit" ? page.id : page.at === "today" && !lists?.habits.length ? "none" : page.at, layout: String(inDay.length), ready: !!lists, still: useFolding(restOpen) });
   useDayDone(root, day.done, day.total);
 
@@ -101,7 +109,7 @@ export function App() {
   // The habit on screen was deleted, here or elsewhere.
   useEffect(() => { if (lists && page.at === "habit" && !open) go({ at: page.back }); if (lists && page.at === "stopped" && !lists.stopped.length) go({ at: "today" }); }, [lists, page]);
   // A widget, the launcher or a link asks for one habit.
-  useEffect(() => mini.on("params", (params) => { if (typeof params.habit === "string") setPage({ at: "habit", id: params.habit, back: "today" }); }), []);
+  useEffect(() => mini.on("params", (params) => { if (typeof params.habit === "string") setPage({ at: "habit", id: params.habit, back: "today" }); else if (params.page === "insights") setPage({ at: "insights" }); }), []);
   // A teammate's link to a habit kept together: the person's own page of it, or its line in the list when they do not keep it.
   useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setLinked(id); else setAsked(key); }), []);
   /** One of the person's own, from what it is linked to in another app. */
@@ -146,7 +154,7 @@ export function App() {
 
   function go(to: Page) {
     clearError();
-    focus.current = to.at === "today" && page.at === "habit" ? { id: page.id, on: ".habit-open" } : "title";
+    focus.current = to.at === "today" && page.at === "habit" && page.back === "today" ? { id: page.id, on: ".habit-open" } : "title";
     setPage(to);
     root.current?.parentElement?.scrollTo?.({ top: 0 });
   }
@@ -172,7 +180,7 @@ export function App() {
   const onTick: OnTick = (h, input, amount) => {
     const now = pressed(h, amount), others = lists?.habits.map((x) => (x.id === h.id ? now : x)) ?? [];
     setSaid(`${h.name}: ${now.today.state === "done" ? "done" : h.amount > 1 ? `${now.today.amount} of ${h.amount}` : "not done"}. ${tally(others).text}.`);
-    void change("habits.tick.v1", { id: h.id, date: lists?.date, ...input }, now);
+    void change("habits.tick.v1", { id: h.id, date: lists?.date, ...input }, now).then((out) => { if (out && out.run.count > h.run.count && isLongRun(out.run)) toast(`${h.name}: ${out.run.text}.`); });
   };
   const onDay: OnDay = async (h, day: DayView, to) => {
     if (to === "enter") { setCounting({ habit: h, date: day.date, was: day.amount }); return; }
@@ -182,6 +190,24 @@ export function App() {
     const amount = to === "more" ? day.amount + 1 : day.amount - 1, what = to === "more" || to === "less" ? `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""}` : to === "notdone" ? "not done" : to;
     if (now) setSaid(`${longDate(parseDate(day.date) ?? today, today)}: ${what}.${now.run.text ? ` ${now.run.text}.` : ""}`);
   };
+
+  /** A day that has been, put right from the insights. */
+  async function mark(id: string, date: string, to: "done" | "notdone" | "skipped") {
+    if (to === "skipped") await send("habits.skip.v1", { id, date }); else await send("habits.tick.v1", { id, date, done: to === "done" });
+    await load();
+  }
+  const onMend: OnMend = async (m, how) => {
+    if (how === "letgo") {
+      try { await letGo(m, true); await load(); toast(`${m.name} starts a new run.`, () => letGo(m, false)); } catch (e) { failed(e); }
+      return;
+    }
+    const at = { id: m.id, date: m.date }, out = how === "done" ? await run("habits.tick.v1", { ...at, done: true }) : await run("habits.skip.v1", at);
+    if (!out) return;
+    await load();
+    const { undo } = out;
+    toast(`${m.name} is back at ${out.habit.run.text}.`, undo ? () => run(undo.action as "habits.tick.v1", undo.input as { id: string }) : undefined);
+  };
+  const takeBack = (undo: Undo | null) => (undo ? () => run(undo.action as "habits.daysoff.set.v1", undo.input) : undefined);
 
   async function count(amount: number) {
     if (!counting) return;
@@ -440,6 +466,7 @@ export function App() {
           {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} together={kept ? "is" : together?.mayKeep ? "can" : undefined} away={together?.mayKeep ? !!together.away : undefined} aims={aims}>
               {together && kept?.group && <TogetherPart together={together} group={kept.group} changed={kept.changed} ownStart={open.status === "later" ? parseDate(open.from) ?? undefined : undefined} onStart={(day) => void startThen(open, day)} onChanged={(g, c, take) => void settleChange(kept.link, g, c, take)} today={today} onCheer={(g, p) => void cheer(g, p)} now={now} onMeet={(g) => setMeeting(g.id)} onJoin={(g, m, on) => void join(g, m, on)} inSchedule={inSchedule} {...(calendar ? { onSchedule: schedule } : {})} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
             </HabitPage>
+            : page.at === "insights" && lists ? <InsightsPage range={range} onRange={setRange} version={version} today={today} daysOff={lists.daysOff} onBack={() => go({ at: "today" })} onHabit={(id) => go({ at: "habit", id, back: "insights" })} onDay={setDayOpen} onDaysOff={(add) => setResting(add ? { plan: {} } : {})} />
             : page.at === "stopped" && lists ? (
               <>
                 <header class="head"><IconButton icon="left" label="Back" onClick={() => go({ at: "today" })} /><div class="head-text"><h1 class="mini-home-figure" tabIndex={-1}>Stopped habits</h1><p class="muted">Their history is kept.</p></div></header>
@@ -454,7 +481,7 @@ export function App() {
                   ))}
                 </ul>
               </>
-            ) : !lists && error ? null : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={(from) => { setFilled(from); setForm("new"); }} onStart={start} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting({})} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
+            ) : !lists && error ? null : <TodayPage lists={lists} soon={soonText(lists?.daysOff ?? [], today)} notice={lists && <MendCard mends={lists.mends} today={today} onMend={onMend} />} onInsights={() => go({ at: "insights" })} onDaysOff={() => setResting({})} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={(from) => { setFilled(from); setForm("new"); }} onStart={start} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting({})} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
               together={together} now={now} onKeep={onKeep} onAway={() => setLeaving(true)} onPauseAll={(on) => setPausing({ habits: on, all: true })} onResumeAll={(paused) => void resumeAll(paused)} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
         </div>
         <p class="sr-only" role="status">{said}</p>
@@ -469,6 +496,9 @@ export function App() {
       }} />}
       {counting && <AmountDialog habit={counting.habit} was={counting.was} day={parseDate(counting.date) ?? today} today={today} onSave={count} onClose={() => setCounting(null)} />}
       {pausing && <PauseDialog habits={pausing.habits} all={pausing.all} today={today} onSave={pauseUntil} onClose={() => setPausing(null)} />}
+      {dayOpen && <DayDialog date={dayOpen} version={version} today={today} onMark={mark} onGo={setDayOpen} onDayOff={(date) => { setDayOpen(null); setResting({ plan: { from: date } }); }} onClose={() => setDayOpen(null)} />}
+      {resting && <DaysOffDialog habits={lists?.habits ?? []} today={today} plan={resting.plan} onClose={() => setResting(null)}
+        onSet={async (d, undo, isNew) => { setResting(null); await load(); toast(`${isNew ? "Planned" : "Changed"}: ${d.text}.`, takeBack(undo)); }} onRemove={async (text, undo) => { await load(); toast(`Removed the days off: ${text}.`, takeBack(undo)); }} />}
       {deleted && <DeletedDialog onRestore={async (id) => { const { habit } = await send("habits.restore.v1", { id }); await load(); setSaid(`${habit.name} is back.`); }} onClose={() => setDeleted(false)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); toast(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />}
       {keeping && together && <KeepDialog today={today} place={together.place} habit={keeping.habit} group={keeping.group} onKeep={keep} onClose={() => { clearError(); setKeeping(null); }} />}
