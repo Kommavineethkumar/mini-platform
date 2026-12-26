@@ -88,6 +88,26 @@ describe("covering", () => {
   });
 });
 
+describe("a key in pieces", () => {
+  const KEY = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+  const shown = async (text: string) => all((await covered(cleaned([[0, "o", text]]), 80, 24)).events);
+  it("is covered on every line it was broken over", async () => {
+    expect(await shown(`key ${KEY.slice(0, 20)}\r\n${KEY.slice(20)}\r\ndone\r\n`)).toBe(`key ${"█".repeat(20)}\r\n${"█".repeat(20)}\r\ndone\r\n`);
+    expect(await shown(`TOKEN=${KEY.slice(0, 26)}\r\n${KEY.slice(26)}\r\n$ ls\r\n`)).toBe(`TOKEN=${"█".repeat(26)}\r\n${"█".repeat(14)}\r\n$ ls\r\n`);
+    expect(await shown(`${KEY.slice(0, 12)}\r\n${KEY.slice(12, 24)}\r\n${KEY.slice(24, 34)}\r\n${KEY.slice(34)}\r\n`)).not.toMatch(/[a-z0-9]{3}/);
+  });
+  it("is covered where a command holds its halves and the key shows elsewhere", async () => {
+    const out = await shown(`$ printf "${KEY.slice(0, 20)}"; echo ${KEY.slice(20)}\r\n${KEY}\r\n`);
+    expect(out).toBe(`$ printf "${"█".repeat(20)}"; echo ${"█".repeat(20)}\r\n${"█".repeat(40)}\r\n`);
+  });
+  it("leaves the plain lines after a secret, and words that only begin like a key", async () => {
+    const text = "password: \r\nnotes\r\nghp_docs\r\nREADME.md\r\nsk-learn-examples\r\npackage.json\r\n";
+    expect(await shown(text)).toBe(text);
+    expect(await shown("SMTP_PASS=mailpw99\r\nPORT_NUMBER=8080\r\n")).toContain("PORT_NUMBER=8080");
+    expect(await shown("PASSWORD=hunter2secret\r\nbuild\r\nnode_modules\r\n")).toContain("build\r\nnode_modules");
+  });
+});
+
 describe("a recording as it is made", () => {
   const bytes = (s: string) => new TextEncoder().encode(s);
   it("has the screen first, output with times, sizes, and letters cut in two", () => {
