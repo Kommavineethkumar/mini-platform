@@ -16,14 +16,16 @@ import type { RealRead, RealReads } from "../core/app/realPreview";
 import { keepFramesHere, LOCKED_SANDBOX } from "../core/app/lockPage";
 import { RealData } from "./RealData";
 import { LOOK_WIDTH, LookPanel } from "./LookPanel";
+import { DataStage, type StageSaved, useKeepsData } from "./DataStage";
 import { FieldsPanel, type StageFields } from "./FieldsPanel";
 import { ScreenPanel, type ScreensAt, type StageScreens } from "./ScreenPanel";
-import { AllSizes } from "./AllSizes";
+import { TestButton, TestView } from "./TestFix";
+import { type TestHost, useTestFix } from "./useTestFix";
 import { useCompareGlide, useStageSize } from "./motion";
 import { drawFrame } from "./repaint";
 
-/** Try it: the app works as it will in Mini. Edit: a press on the app picks what to change. Map: every screen of the app at once. */
-type StageMode = "try" | "edit" | "map";
+/** Try it: the app works as it will in Mini. Edit: a press on the app picks what to change. Map: every screen of the app at once. Data: what it has saved. */
+type StageMode = "try" | "edit" | "map" | "data";
 import { draftToManifest, skillName } from "../core/generate";
 import { buildAppDoc, previewSandbox, previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
@@ -140,11 +142,8 @@ export interface AppStageProps {
   fields?: StageFields;
   /** The app's screens, changed by hand (ui/ScreenPanel.tsx). Absent: no Screens button. */
   screens?: StageScreens;
-  /**
-   * Every size at once (Labs `labsAllSizes`). Absent: the Device size switch has no All. `onFix` puts a change request in the
-   * chat box when a size does not fit.
-   */
-  sizes?: { onFix?: (ask: string) => void };
+  /** Test and fix (ui/TestFix.tsx): the app at every size, what is wrong with it, and one press to put it right. Absent: no Test. */
+  test?: TestHost;
   /**
    * Answers the app's `mini.ask` in the preview with Builder's own model (core/app/reach.ts). Absent: the call fails in the
    * preview with a plain message. Only used when the app's kept permissions include the AI model, which the person allowed.
@@ -170,6 +169,8 @@ export interface AppStageProps {
   views?: StageViews;
   /** The map of all screens, shown in place of the app while it is on. Absent: an app of one screen, or the view is off. */
   map?: { on: boolean; onToggle: (on: boolean) => void; node: ComponentChildren };
+  /** Saved data (ui/DataView.tsx): the app as it is in the person's Mini. Absent: only what was put in while trying it here shows. */
+  saved?: StageSaved;
   /**
    * App first (docs/design/builder-no-code.md): the stage has no bar of its own. How the app is shown (Try it, Edit, Map) goes in
    * the header and the rest in the row under the app, both drawn here since the stage knows their state. Null until on screen.
@@ -241,7 +242,7 @@ export interface StagePoint {
  * builder-no-code.md, Part 4): Edit puts those ways on the bar in place of what only matters while trying. It has no theme switch (the app follows Mini's), no tabs and no call log: an html app
  * talks to no pretend SDK.
  */
-export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sample, dataName = "With sample data", busy, point, compare, words, look, fields, screens, sizes, answer, real, where, watch, pointAt, beside, views, map, slots }: AppStageProps) {
+export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sample, dataName = "With sample data", busy, point, compare, words, look, fields, screens, test, answer, real, where, watch, pointAt, beside, views, map, saved, slots }: AppStageProps) {
   // Fields (FieldsPanel.tsx): the page with the changes so far runs in place of the kept one while the panel is open.
   const [trial, setTrial] = useState<string | null>(null);
   const draft = useMemo(() => (trial !== null && kept.app ? { ...kept, app: { ...kept.app, html: trial } } : kept), [kept, trial]);
@@ -255,7 +256,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
   // Answered only while the app as it stands uses the model (which the person allowed when that was added), not by what its header remembers.
   const answers = answer && draft.app && deriveCaps(draft.app.html, [], []).caps.includes("model") ? answer : undefined;
   const [comparing, setComparing] = useState(false);
-  const [allSizes, setAllSizes] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [styling, setStyling] = useState<{ x: number; y: number } | null>(null);
   const before = compare?.before ?? null;
   const showCompare = comparing && before !== null;
@@ -269,9 +270,13 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
   const [idle, setIdle] = useState(false);
   const inEdit = grouped && (mode !== null || styling !== null || listing !== null || screening !== null || idle);
   const showMap = map?.on === true && !inEdit;
-  // Pointing, editing text and comparing work on the one live app, so starting any of them goes back to one size.
-  const showAll = Boolean(sizes) && allSizes && !mode && !showCompare && !showMap;
-  useEffect(() => { if (mode || showCompare) setAllSizes(false); }, [mode, showCompare]);
+  // Saved data (DataView.tsx) stands in place of the app, which stays loaded behind it.
+  const keeps = useKeepsData(draft.app?.html);
+  const [seeing, setSeeing] = useState(false);
+  const showData = seeing && keeps && !inEdit && !showMap;
+  // Pointing, editing, comparing, the map and the data take the place of the test.
+  const showTest = Boolean(test && draft.app) && testing && !inEdit && !mode && !showCompare && !showMap && !showData;
+  useEffect(() => { if (testing && !showTest) setTesting(false); }, [testing, showTest]);
   /** Takes up one way to change the app by hand, or none; each turns the others off. */
   const take = (way: "point" | "words" | "style" | "fields" | "screens" | null) => {
     if (way !== "fields" && way !== "screens" && unkept.current) { setNudge((n) => n + 1); return; }
@@ -279,6 +284,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     if (way !== "screens") setScreening(null);
     setComparing(false);
     setIdle(false);
+    setSeeing(false);
     if (map?.on) map.onToggle(false);
     if (way !== "style") setStyling(null);
     if (point && point.on !== (way === "point")) point.onToggle(way === "point");
@@ -350,7 +356,8 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
   dataRef.current = data;
   const toured = useRef(where?.tour?.key ?? 0);
   const walking = useRef(0);
-  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || views || answers || real ? {
+  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || views || answers || real || keeps ? {
+    seat: data,
     ...(own ? { real: own } : {}),
     noted: Boolean(real),
     ...(answers ? { answer: answers } : {}),
@@ -407,6 +414,8 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     },
   } : undefined);
   useStageSize(p.frame, width);
+  const tester = useTestFix({ html: kept.app?.html ?? "", kv: data === "sample" ? sample : undefined, open: showTest, host: own || trial !== null ? undefined : test, frame: p.frame });
+  const toggleTest = () => { if (!showTest) take(null); setTesting(!showTest); };
   useLayoutEffect(() => { if (want.current) { openScreen.current = want.current; want.current = ""; } reopening.current = openScreen.current !== ""; }, [p.doc]);
   useEffect(() => { if (views?.open) p.command("view", { name: views.open.name }); }, [views?.open?.key]);
   const on = point?.on === true;
@@ -474,13 +483,14 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
     }
   };
   const modes = (
-    <Segmented<StageMode> label="Try your app or edit it" value={showMap ? "map" : inEdit ? "edit" : "try"}
+    <Segmented<StageMode> label="Try your app or edit it" value={showData ? "data" : showMap ? "map" : inEdit ? "edit" : "try"}
       onChange={(v) => {
         if (v === "map") { if (!showMap) { take(null); map?.onToggle(true); } }
+        else if (v === "data") { if (!showData) { take(null); setPressed(null); setSeeing(!unkept.current); } }
         else if (v === "edit") { if (!inEdit) startEdit(); }
         else take(null);
       }}
-      items={[{ value: "try", label: "Try it" }, { value: "edit", label: "Edit" }, ...(map ? [{ value: "map" as const, label: "Map" }] : [])]} />
+      items={[{ value: "try", label: "Try it" }, ...(grouped ? [{ value: "edit" as const, label: "Edit" }] : []), ...(map ? [{ value: "map" as const, label: "Map" }] : []), ...(keeps ? [{ value: "data" as const, label: "Data" }] : [])]} />
   );
   const editTools = (
     <fieldset class="bd-stage-tools">
@@ -548,23 +558,18 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
         )}
         <span class="grow" />
         {/* The size label and the switch it describes stay on one row; on a narrow pane the label steps aside (styles.css). */}
-        <span class="bd-stage-device">
-          <span class="bd-stage-size muted small num" aria-live="polite">{showAll ? "Three sizes" : width === "wide" ? "" : STAGE_SIZE[width]}</span>
-          <Segmented<StageWidth | "all"> kind="choice" label="Device size" value={showAll ? "all" : width}
-            onChange={(v) => {
-              if (v === "all") { take(null); setAllSizes(true); return; }
-              setAllSizes(false);
-              onWidth(v);
-            }}
-            items={[{ value: "phone", label: "Phone" }, { value: "tablet", label: "Tablet" }, { value: "wide", label: "Wide" },
-              ...(sizes ? [{ value: "all" as const, label: "All" }] : [])]} />
-        </span>
+        {!showTest && <span class="bd-stage-device">
+          <span class="bd-stage-size muted small num" aria-live="polite">{width === "wide" ? "" : STAGE_SIZE[width]}</span>
+          <Segmented<StageWidth> kind="choice" label="Device size" value={width} onChange={onWidth}
+            items={[{ value: "phone", label: "Phone" }, { value: "tablet", label: "Tablet" }, { value: "wide", label: "Wide" }]} />
+        </span>}
+        {test && !inEdit && <TestButton count={tester.count} on={showTest} onToggle={toggleTest} />}
         {!inEdit && <IconButton icon="refresh" label="Reload the app" onClick={p.reload} />}
       </div>}
-      {slots?.mode && createPortal(grouped || map ? modes : null, slots.mode)}
-      {slots?.tools && createPortal(inEdit ? editTools : showMap ? null : (
-        <StageTools dataName={dataName} data={data} onData={onData} width={showAll ? "all" : width} sizes={Boolean(sizes)} toggle={beside?.toggle}
-          onWidth={(v) => { if (v === "all") { take(null); setAllSizes(true); } else { setAllSizes(false); onWidth(v); } }}
+      {slots?.mode && createPortal(grouped || map || keeps ? modes : null, slots.mode)}
+      {slots?.tools && createPortal(inEdit ? editTools : showMap || showData ? null : (
+        <StageTools dataName={dataName} data={data} onData={onData} width={width} toggle={beside?.toggle} onWidth={onWidth}
+          {...(test ? { test: <TestButton count={tester.count} on={showTest} onToggle={toggleTest} /> } : {})} testing={showTest}
           {...(compare && before ? { comparing: showCompare, onCompare: toggleCompare } : {})} onReload={p.reload} narrow={slots.narrow} />
       ), slots.tools)}
       {styling && look && draft.app && (
@@ -573,13 +578,16 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
           onKeep={look.onKeep} onClose={closeStyle} busy={look.busy === true} />
       )}
       {busy}
-      {showAll && draft.app && (
-        <AllSizes html={draft.app.html} theme={theme} kv={data === "sample" ? sample : undefined} sandbox={previewSandbox(draft)}
-          onPick={(w) => { setAllSizes(false); onWidth(w); }} {...(sizes?.onFix ? { onFix: sizes.onFix } : {})} />
+      {showTest && kept.app && (
+        <TestView tester={tester} html={kept.app.html} {...(data === "sample" && sample ? { kv: sample } : {})} theme={theme} name={kept.name || kept.app.header.name} onClose={() => setTesting(false)} />
       )}
       {showMap && map?.node}
-      {/* While every size or the map shows, the live app stays loaded behind it, so going back keeps its state. */}
-      <div class={`bd-stage-view${width === "wide" ? "" : ` ${width}`}`} hidden={showAll || showMap}>
+      {showData && draft.app && (
+        <DataStage html={draft.app.html} name={draft.name.trim() || draft.app.header.name} place={`${draft.projectId ?? draft.id}|${data}`} tried={p.data} onTry={() => setSeeing(false)}
+          {...(saved ? { saved } : {})} {...(data === "empty" ? { sample: { name: dataName === "With sample data" ? "Fill it with sample data" : dataName, run: () => onData("sample") } } : {})} />
+      )}
+      {/* While the test, the map or the data shows, the live app stays loaded behind it, so going back keeps its state. */}
+      <div class={`bd-stage-view${width === "wide" ? "" : ` ${width}`}`} hidden={showTest || showMap || showData}>
         {/* Opaque origin, scripts and the app's dialogs only: the app cannot reach Builder or the real Mini. */}
         <iframe key={p.real ? "own" : "sample"} ref={p.frame} title="Your app" sandbox={p.real ? LOCKED_SANDBOX : previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={loaded} />
         {showCompare && before && (
@@ -598,7 +606,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
             onKeep={(html, ask) => { void screens.onKeep(html, ask).finally(() => setTrial(null)); }} />
         )}
       </div>
-      {real && !inEdit && !showAll && !showMap && !showCompare && (
+      {real && !inEdit && !showTest && !showMap && !showData && !showCompare && (
         <RealData on={own !== undefined} apps={real.apps} onToggle={() => {
           if (own) { setPressed(null); return; }
           keepFramesHere(document);
@@ -608,7 +616,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
       {inEdit
         ? <EditHint way={listing || screening ? "fields" : styling ? "style" : mode} picked={paths.length > 0} waiting={[...(words?.busy ? ["Edit text"] : []), ...(styles && look?.busy ? ["Style"] : [])]} />
         : on && <p class="bd-point-hint" role="status">Click a part of your app to talk about it. Shift adds another; Esc stops.</p>}
-      {p.putIn && !inEdit && !on && !p.real && <p class="bd-point-hint" role="status">What you add here is only for trying the app. It isn't kept.</p>}
+      {p.putIn && !inEdit && !on && !showTest && !p.real && !showData && <p class="bd-point-hint" role="status">What you add here is only for trying the app. It isn't kept.</p>}
       {data === "sample" && sample && Object.keys(sample).length === 0 && (
         <p class="muted small" role="status">The app saved nothing in its test run, so there is no sample data yet.</p>
       )}
@@ -623,23 +631,25 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
 const VIEW_MENU_WIDTH = 230;
 
 /** App first: how the app is tried, in the row under it. The two sizes used most are here; the rest is in the View menu. */
-function StageTools({ dataName, data, onData, width, onWidth, sizes, comparing, onCompare, onReload, toggle, narrow = false }: {
-  dataName: string; data: StageData; onData: (d: StageData) => void; width: StageWidth | "all"; onWidth: (w: StageWidth | "all") => void; sizes: boolean;
+function StageTools({ dataName, data, onData, width, onWidth, test, testing = false, comparing, onCompare, onReload, toggle, narrow = false }: {
+  dataName: string; data: StageData; onData: (d: StageData) => void; width: StageWidth; onWidth: (w: StageWidth) => void; test?: ComponentChildren; testing?: boolean;
   comparing?: boolean; onCompare?: () => void; onReload: () => void; toggle?: ComponentChildren; narrow?: boolean;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const pick = (act: () => void) => () => { setMenu(null); act(); };
   // The window is about a phone's width already, so a size is offered only to leave one picked in a wider window.
-  const widths = narrow && width === "wide" ? [] : (["wide", "tablet", "phone", ...(sizes ? ["all" as const] : [])] as const);
+  const widths = narrow && width === "wide" ? [] : (["wide", "tablet", "phone"] as const);
   return (
     <div class="bd-stage-under">
       {toggle}
+      {test}
       {comparing && <Button size="sm" icon="split" pressed onClick={onCompare} title="Stop comparing (Esc)">Compare</Button>}
-      <Button size="sm" icon="sliders" haspopup="menu" expanded={Boolean(menu)} title={narrow ? "Sample data, compare and reload" : "Size, sample data, compare and reload"}
+      {/* The test has its own sizes, and copies of its own. */}
+      {!testing && <Button size="sm" icon="sliders" haspopup="menu" expanded={Boolean(menu)} title={narrow ? "Sample data, compare and reload" : "Size, sample data, compare and reload"}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           setMenu(menu ? null : { x: Math.max(8, r.right - VIEW_MENU_WIDTH), y: narrow ? r.bottom + 4 : r.top - 6 });
-        }}>View{width !== "wide" ? `: ${WIDTH_WORD[width]}` : data === "sample" ? `: ${dataName.replace(/^With /, "")}` : ""}</Button>
+        }}>View{width !== "wide" ? `: ${WIDTH_WORD[width]}` : data === "sample" ? `: ${dataName.replace(/^With /, "")}` : ""}</Button>}
       {menu && (
         <Popover x={menu.x} y={menu.y} up={!narrow} width={VIEW_MENU_WIDTH} label="View" onClose={() => setMenu(null)}>
           {widths.map((w) => (
@@ -654,8 +664,8 @@ function StageTools({ dataName, data, onData, width, onWidth, sizes, comparing, 
     </div>
   );
 }
-const WIDTH_WORD: Record<StageWidth | "all", string> = { wide: "Full width", tablet: "Tablet", phone: "Phone", all: "All sizes" };
-const WIDTH_ICON: Record<StageWidth | "all", string> = { wide: "laptop", tablet: "tablet", phone: "mobile", all: "columns" };
+const WIDTH_WORD: Record<StageWidth, string> = { wide: "Full width", tablet: "Tablet", phone: "Phone" };
+const WIDTH_ICON: Record<StageWidth, string> = { wide: "laptop", tablet: "tablet", phone: "mobile" };
 
 /** Why a way to edit is not to be had right now. */
 const WAITS = "Wait for the change that is running.";

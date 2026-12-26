@@ -1,0 +1,18 @@
+/* "Page to share" (SharePage.tsx): the bar above it and the desk it lies on. The page itself is sharePaper.ts, as it has to look the same outside Mini. */
+.share { min-width: 0; }
+.share-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.share-out { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-inline-start: auto; }
+.share-said { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); margin: 0; min-height: 1lh; }
+.share-said > span:empty { position: absolute; }
+.share-desk { min-width: 0; }
+.share-desk > .sp { border-radius: var(--r-3xl); box-shadow: var(--card-lift); }
+/* The paper is white in dark mode too, so what stands on it has the paper's own ink. */
+.share-desk [data-only-here] button { color: var(--g); }
+/* A line on the page is pressed to change it, and looks like the words it is. */
+.share-press { display: inline; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; letter-spacing: inherit; line-height: inherit; text-align: start; white-space: inherit; }
+.share-press:hover { background: color-mix(in srgb, currentColor 9%, transparent); outline: 3px solid color-mix(in srgb, currentColor 9%, transparent); }
+.share-press:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.share-add { margin: var(--sp-4) 0 0; }
+.share-leave { margin-inline-end: auto; }
+@media (max-width: 479px) { .share-out { margin-inline-start: 0; } }
+@media (forced-colors: active) { .share-desk > .sp { border: 1px solid CanvasText; } }

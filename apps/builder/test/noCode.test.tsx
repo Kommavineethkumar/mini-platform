@@ -67,7 +67,7 @@ describe("Builder with the no-code view on", () => {
 
   it("has Try it and Edit in the header, Compare in the View menu, and Esc leaves Edit", async () => {
     await open({ labsNoCode: true });
-    expect(names()).toEqual(["Try it", "Edit", "View"]);
+    expect(names()).toEqual(["Try it", "Edit", "Test", "View"]);
     await act(async () => { button("View")?.click(); });
     const items = () => [...document.querySelectorAll("[role^=menuitem]")].map((m) => m.textContent?.trim());
     expect(items()).toEqual(expect.arrayContaining(["Full width", "Tablet", "Phone", "With sample data", "Compare versions", "Reload the app"]));
@@ -106,7 +106,7 @@ describe("Builder with the no-code view on", () => {
       await open({ labsNoCode: true }, ".bd-work-side button");
       const row = () => [...root.querySelectorAll(".bd-work-side button")].map((b) => b.textContent?.trim());
       await until(() => row().includes("View"));
-      expect(row()).toEqual(["App", "Chat", "Try it", "Edit", "View"]);
+      expect(row()).toEqual(["App", "Chat", "Try it", "Edit", "Test", "View"]);
       expect(root.querySelector(".bd-stage-bar")).toBeNull();
       await act(async () => { button("View")?.click(); });
       const items = [...document.querySelectorAll("[role^=menuitem]")].map((m) => m.textContent?.trim());

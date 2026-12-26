@@ -10,7 +10,7 @@ import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { launcher } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { recordingChord, shortcutOs, shortcutPrefs } from "../state/shortcuts";
-import { LAST_APP, SIDEBAR_GO, SWITCH_APPS, TRAIL_BACK, TRAIL_FORWARD, EMPTY_PREFS, WORKSPACE_JUMPS, assign, canonical, platformKeys, workspaceGoCommand } from "../state/shortcutsModel";
+import { LAST_APP, SIDEBAR_GO, BARS_PICKER, CALM_VIEW, SWITCH_APPS, TRAIL_BACK, TRAIL_FORWARD, EMPTY_PREFS, WORKSPACE_JUMPS, assign, canonical, platformKeys, workspaceGoCommand } from "../state/shortcutsModel";
 import { visibleFrames } from "../state/frames";
 import { paletteOpen } from "../state/store";
 import { markReady, registerFrame } from "./bridge";
@@ -36,7 +36,7 @@ const TOAST: RunChord = { key: "Mod+Shift+,", code: "Comma", ctrl: !mac, alt: fa
 /** And the key that brings back a closed pane, save where it is a tab's. */
 const REOPEN: RunChord = { key: "Mod+Shift+T", code: "KeyT", ctrl: !mac, alt: false, shift: true, meta: mac };
 /** "Switch apps", Back and Forward travel as chords as well, to every app but the one whose program they belong to. */
-const TRAVEL: ReadonlySet<string> = new Set([SWITCH_APPS, TRAIL_BACK, TRAIL_FORWARD].map((c) => canonical(platformKeys(shortcutOs)[c] ?? "", shortcutOs) ?? ""));
+const TRAVEL: ReadonlySet<string> = new Set([BARS_PICKER, CALM_VIEW, SWITCH_APPS, TRAIL_BACK, TRAIL_FORWARD].map((c) => canonical(platformKeys(shortcutOs)[c] ?? "", shortcutOs) ?? ""));
 const rest = (list: readonly RunChord[]) => list.filter((c) => !TRAVEL.has(c.key));
 /** The chords beside those. */
 const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => !TRAVEL.has(c.key) && c.key !== REOPEN.key && c.key !== LAST.key && c.key !== SIDE.key && c.key !== TOAST.key);
@@ -176,7 +176,7 @@ describe("which run keys a frame forwards", () => {
   });
 
   it("Switch apps, Back and Forward work from inside an app, and stay the program's in the Terminal", () => {
-    expect(runChordsFor(NOTES).filter((c) => TRAVEL.has(c.key))).toHaveLength(3);
+    expect(runChordsFor(NOTES).filter((c) => TRAVEL.has(c.key))).toHaveLength(5);
     expect(runChordsFor(TERMINAL).some((c) => TRAVEL.has(c.key))).toBe(false);
     recorder(NOTES).press(canonical(platformKeys(shortcutOs)[TRAIL_BACK] ?? "", shortcutOs));
     expect(run.mock.calls.map((c) => c[0])).toEqual([TRAIL_BACK]);
