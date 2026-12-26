@@ -209,6 +209,61 @@ await run(async () => {
     await asha.view.getByRole("button", { name: "Job board", exact: true }).first().click();
     await until("the app to hold only its own job", async () => (await asha.frame(id).locator("#list li").count()) === 1, 10000);
   });
+  await check("some of the trial are copied to Mini: what is there is skipped, linked clients come too, and one Undo takes it back", async () => {
+    await asha.view.getByRole("button", { name: "Builder", exact: true }).first().click();
+    await dv().getByText("Trying it here", { exact: true }).click();
+    await said("Repaint the front room");
+    // One of the same name is in Mini already.
+    await cell(1, 0).dblclick();
+    await b().locator(".bd-dv-box input").fill("real job for sam ");
+    await b().locator(".bd-dv-box input").press("Enter");
+    await said("Changed the name of");
+    await dv().getByRole("checkbox", { name: "Tick all jobs in the list" }).click();
+    await dv().getByRole("button", { name: "Copy to your Mini" }).click();
+    await b().getByRole("button", { name: "Copy 4 jobs" }).waitFor();
+    const says = await words(b().getByRole("dialog"));
+    must(/1\s*there already, skipped/.test(says) && says.includes("3 clients come too"), says);
+    await both("21-copy-check");
+    await b().getByRole("button", { name: "Copy 4 jobs" }).click();
+    await said("Copied 4 jobs to your Mini.", 20000);
+    await said("5 jobs");
+    await said("Harbor Dental");
+    await both("22-copied");
+    await dv().getByRole("button", { name: "Undo", exact: true }).click();
+    await said("Taken back: Copied 4 jobs to your Mini.", 20000);
+    await said("Clients 0");
+  });
+  await check("what was put in is there after Builder is closed and opened again, and gone after Start over", async () => {
+    const back = async () => {
+      await sleep(900);
+      await asha.view.reload();
+      await until("Builder", async () => { if (!b()) await asha.view.getByRole("button", { name: "Builder", exact: true }).first().click(); return b() && (await b().locator("header").count()) > 0; });
+      await sleep(1200);
+      if (!(await b().getByRole("button", { name: "Publish", exact: true }).count())) await b().getByRole("button", { name: /Job board/ }).first().click();
+      await b().getByRole("button", { name: "Publish", exact: true }).waitFor();
+    };
+    await back();
+    // In the app itself first, then in Data.
+    await until("the app to show them", async () => { for (const x of asha.view.frames()) if ((await x.locator("#goal").count().catch(() => 0)) && (await x.locator("#list li").count()) === 5) return true; return false; }, 8000);
+    await both("23-again");
+    await mode("Data");
+    await said("It stays until you start over.");
+    await dv().locator(".bd-dv-list", { hasText: "Jobs" }).click();
+    await said("Repaint the front room");
+    await both("24-again-data");
+    await more("Start over");
+    await said("Started over");
+    await back();
+    await mode("Data");
+    await said("Jobs 0");
+    // The app is as it was for the last check.
+    await dv().locator(".bd-dv-list", { hasText: "Jobs" }).click();
+    await dv().getByRole("button", { name: "Import a spreadsheet" }).click();
+    await importing("jobs.csv", sheet);
+    await b().getByRole("button", { name: "See what will happen" }).click();
+    await b().getByRole("button", { name: "Import 5 jobs" }).click();
+    await said("Imported 5 jobs.");
+  });
   await check("on a phone the lists are a menu and a record covers the table", async () => {
     await asha.view.getByRole("button", { name: "Builder", exact: true }).first().click();
     await asha.view.setViewportSize({ width: 420, height: 860 });
