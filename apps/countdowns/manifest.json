@@ -564,6 +564,10 @@
               "input",
               "title"
             ]
+          },
+          "version": {
+            "type": "string",
+            "description": "This change in the history"
           }
         },
         "required": [
@@ -907,6 +911,10 @@
               "input",
               "title"
             ]
+          },
+          "version": {
+            "type": "string",
+            "description": "This change in the history"
           }
         },
         "required": [
@@ -1134,6 +1142,10 @@
               "input",
               "title"
             ]
+          },
+          "version": {
+            "type": "string",
+            "description": "This change in the history"
           }
         },
         "required": [
@@ -1363,6 +1375,10 @@
               "input",
               "title"
             ]
+          },
+          "version": {
+            "type": "string",
+            "description": "This change in the history"
           }
         },
         "required": [
@@ -1431,6 +1447,10 @@
               "input",
               "title"
             ]
+          },
+          "version": {
+            "type": "string",
+            "description": "This change in the history"
           }
         },
         "required": [
@@ -1649,6 +1669,10 @@
               "input",
               "title"
             ]
+          },
+          "version": {
+            "type": "string",
+            "description": "This change in the history"
           }
         },
         "required": [
@@ -1813,6 +1837,423 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "countdowns.history.v1",
+      "title": "See what changed",
+      "description": "Lists the earlier versions of a countdown: what changed, when and by whom. With a version it shows how it was then and what differs from now. With nothing it lists what was deleted and can still be brought back. Use this when they ask what changed, who changed it, or what was deleted.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "“count:” and the countdown's id"
+          },
+          "version": {
+            "type": "string",
+            "description": "One version, by the id from an earlier answer"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "How many versions to give, the newest first (50 when left out)"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "there": {
+                "type": "boolean",
+                "description": "False when it is deleted"
+              }
+            },
+            "required": [
+              "key",
+              "kind",
+              "name",
+              "there"
+            ]
+          },
+          "versions": {
+            "type": "array",
+            "description": "The newest first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "who": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "assistant",
+                        "outside",
+                        "app",
+                        "mini",
+                        "unknown"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "how": {
+                  "type": "string",
+                  "enum": [
+                    "before",
+                    "outside",
+                    "add",
+                    "change",
+                    "delete",
+                    "restore",
+                    "undo"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "description": "The field"
+                      },
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      },
+                      "added": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "removed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "label"
+                    ]
+                  }
+                },
+                "now": {
+                  "type": "boolean"
+                },
+                "tooLarge": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "at",
+                "who",
+                "how",
+                "name",
+                "changes"
+              ]
+            }
+          },
+          "look": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "at": {
+                "type": "number"
+              },
+              "name": {
+                "type": "string"
+              },
+              "shows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ]
+                }
+              },
+              "differs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "description": "The field"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "added": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "removed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ]
+                },
+                "description": "What bringing it back would change, from now to then"
+              },
+              "lacks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "seen": {
+                "type": "string",
+                "description": "Give it back as “seen” to bring it back only while nothing newer was changed"
+              }
+            },
+            "required": [
+              "version",
+              "at",
+              "name",
+              "shows",
+              "differs",
+              "lacks",
+              "seen"
+            ]
+          },
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The version to bring back"
+                },
+                "item": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "who": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "assistant",
+                        "outside",
+                        "app",
+                        "mini",
+                        "unknown"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "until": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "item",
+                "kind",
+                "name",
+                "at",
+                "who",
+                "until"
+              ]
+            }
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "countdowns.history.restore.v1",
+      "title": "Bring back a version",
+      "description": "Brings a countdown back to an earlier version, brings a deleted one back, or undoes changes. What is there now is kept as a version first, so this can be undone too. Use this when they want something back as it was. Get the version from countdowns.history.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version to bring back"
+          },
+          "undo": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "description": "Changes to take back in one step, by their version ids. What was changed later stays"
+          },
+          "seen": {
+            "type": "string",
+            "description": "From the look at a version: nothing is written when there is a newer change"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item",
+                "name",
+                "version"
+              ]
+            }
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "text",
+          "items",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Brings it back; what is there now is kept as a version"
+      }
+    },
+    {
+      "id": "countdowns.history.forget.v1",
+      "title": "Clear earlier versions",
+      "description": "Deletes the earlier versions of a countdown for good and leaves it as it is now. A deleted one cannot be brought back from here then. Use this only when the person asks for it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "“count:” and the countdown's id"
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes the earlier versions for good; nobody can bring them back"
+      }
     }
   ],
   "launcher": {

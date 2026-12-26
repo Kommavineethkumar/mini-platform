@@ -1,0 +1,66 @@
+/* The history of an item: a line through time on the left, the version chosen on the right. */
+.hist { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-3); }
+.hist-gap { flex: 1; }
+.hist-steps { display: inline-flex; gap: 2px; }
+.hist-two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); min-height: 320px; max-height: min(56vh, 520px); border-radius: var(--r-lg); box-shadow: var(--card-shadow); background: var(--raised); overflow: hidden; }
+.hist-list { overflow-y: auto; padding: var(--sp-2); border-right: 1px solid var(--hair-0); background: var(--wash); overscroll-behavior: contain; }
+.hist-list ol { list-style: none; margin: 0; padding: 0; }
+.hist-day { position: sticky; top: calc(-1 * var(--sp-2)); z-index: 1; margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-1); font-size: 11.5px; font-weight: 600; color: var(--muted); background: var(--wash); }
+.hist-row { position: relative; display: flex; gap: var(--sp-25); width: 100%; padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; text-align: start; cursor: default; }
+.hist-row:hover { background: var(--hover); }
+.hist-row[aria-current] { background: var(--sel-strong); }
+.hist-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* The line from one change to the one before it. */
+.hist-list li:not(:last-child) .hist-row::after { content: ""; position: absolute; left: calc(var(--sp-2) + 12.5px); top: 38px; bottom: -6px; width: 1px; background: var(--hair2); }
+.hist-who { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: var(--muted); background: var(--raised); box-shadow: 0 0 0 1px var(--hair2); }
+.hist-who[data-who="person"] { color: var(--progress-ink); background: linear-gradient(var(--progress-wash), var(--progress-wash)), var(--raised); }
+.hist-who[data-who="assistant"], .hist-who[data-who="outside"] { color: var(--agent-ink); background: linear-gradient(var(--agent-wash), var(--agent-wash)), var(--raised); }
+.hist-what { min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.35; }
+.hist-what b { font-weight: 550; overflow-wrap: anywhere; }
+.hist-line { color: var(--muted); font-size: 12px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.hist-when { display: flex; align-items: center; gap: var(--sp-2); min-height: 18px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.hist-look { overflow-y: auto; padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); overscroll-behavior: contain; }
+.hist-look header { margin-bottom: var(--sp-1); }
+.hist-look h3 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.hist-look h4 { margin: var(--sp-2) 0 0; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.hist-look p { margin: 0; font-size: 12.5px; }
+.hist-back { display: none; }
+.hist-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.hist-changes li { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.hist-label { color: var(--muted); font-size: 12px; }
+.hist-pair { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.hist-many { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.hist-changes del, .hist-changes ins { padding: 1px 6px; border-radius: 5px; text-decoration: none; overflow-wrap: anywhere; min-width: 0; white-space: pre-wrap; }
+.hist-changes del { color: var(--danger-ink); background: var(--danger-wash); text-decoration: line-through; text-decoration-thickness: 1px; }
+.hist-changes ins { color: var(--ok-ink); background: var(--ok-wash); }
+.hist-to { color: var(--faint); }
+.hist-was { margin: 0; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--hair-0); }
+.hist-was > div { display: grid; grid-template-columns: minmax(84px, 2fr) 5fr; gap: var(--sp-3); padding: 7px var(--sp-25); font-size: 13px; }
+.hist-was > div + div { border-top: 1px solid var(--hair-0); }
+.hist-was dt { color: var(--muted); }
+.hist-was dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.hist-was [data-differs] { background: var(--warn-wash); }
+.hist-was [data-differs]:first-child { border-radius: var(--r-md) var(--r-md) 0 0; }
+.hist-was [data-differs]:last-child { border-radius: 0 0 var(--r-md) var(--r-md); }
+.hist-now { display: block; margin-top: 2px; font-size: 12px; color: var(--warn-ink); }
+.hist-done { display: flex; align-items: center; gap: var(--sp-2); padding: 7px var(--sp-3); border-radius: var(--r-lg); background: var(--ok-wash); color: var(--ok-ink); font-size: 12.5px; }
+.hist-done > span:nth-child(2) { flex: 1; min-width: 0; }
+.hist-sure { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: 12.5px; }
+.hist-wait { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-4); }
+.hist-wait > div { display: flex; gap: var(--sp-3); }
+.hist-wait > div > span:last-child { flex: 1; display: flex; flex-direction: column; gap: 7px; }
+.hist-wait-look { display: flex; flex-direction: column; gap: var(--sp-3); }
+.hist-deleted { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 120px; }
+.hist-deleted > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+/* The way back is what this list is for: always in sight. */
+.hist-deleted .mini-lr-actions { opacity: 1; }
+@container (max-width: 560px) {
+  .hist-two { grid-template-columns: minmax(0, 1fr); }
+  .hist-list { border-right: 0; }
+  .hist-two:not([data-open]) .hist-look, .hist-two[data-open] .hist-list, .hist-wait-look:nth-child(2) { display: none; }
+  .hist-back { display: block; margin-left: calc(-1 * var(--sp-2)); }
+}
+@media (forced-colors: active) {
+  .hist-row[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .hist-was [data-differs] { border-left: 3px solid Highlight; }
+}

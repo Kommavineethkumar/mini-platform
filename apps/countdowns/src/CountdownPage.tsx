@@ -1,6 +1,7 @@
 // One countdown, large: its picture, the time to it or since it, how far along it is, and what is on the way.
 import { Button, Checkbox, IconButton, MenuItem, MenuSep, Popover, RollingFigures } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CoverArt } from "./Cover";
 import { CoverDialog, StepDialog, type CoverPick } from "./PageDialogs";
@@ -26,7 +27,7 @@ function Clock({ to }: { to: number }) {
   return <div class="cd-clock" aria-hidden="true">{days > 0 && cell(String(days), days === 1 ? "day" : "days")}{cell(pad(hours), "hours")}{cell(pad(minutes), "minutes")}{cell(pad(seconds), "seconds")}</div>;
 }
 
-export function CountdownPage({ row, onBack, onEdit, onDelete, onSchedule, onCopy, onSave, onAgain }: { row: Row; onBack: () => void; onEdit: () => void; onDelete: () => void; /** Left out for a day that is over. */ onSchedule?: () => void; onCopy: () => void; /** Changes some of it; `told` says what was done, or nothing where the press shows it. */ onSave: (f: Fields, told?: string) => Promise<void>; /** Starts what counts up again from a day. */ onAgain: (on: string, note: string) => Promise<void> }) {
+export function CountdownPage({ row, onBack, onEdit, onDelete, onHistory, steps: undoRedo, onSchedule, onCopy, onSave, onAgain }: { /** What changed in it, and the way back. */ onHistory: () => void; /** Undo and redo, beside Edit. */ steps: ComponentChildren; row: Row; onBack: () => void; onEdit: () => void; onDelete: () => void; /** Left out for a day that is over. */ onSchedule?: () => void; onCopy: () => void; /** Changes some of it; `told` says what was done, or nothing where the press shows it. */ onSave: (f: Fields, told?: string) => Promise<void>; /** Starts what counts up again from a day. */ onAgain: (on: string, note: string) => Promise<void> }) {
   const today = localDay(Date.now()), moment = momentFor(row), along = alongOf(row, today, Date.now()), marks = marksOf(row, today), words = inOtherWords(row, today), here = row.day === today && row.group !== "passed";
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [open, setOpen] = useState<"cover" | "again" | { step?: Step } | null>(null);
   /** Steps that were ticked and are still on their way to the store. */
@@ -55,7 +56,7 @@ export function CountdownPage({ row, onBack, onEdit, onDelete, onSchedule, onCop
   );
   return (
     <article class="cd-page" data-peer-hue={TONES.find((t) => t.id === row.tone)?.hue}>
-      <header class="cd-bar"><IconButton icon="left" label="All countdowns" onClick={onBack} /><span class="cd-gap" /><Button icon="edit" haspopup="dialog" onClick={onEdit}>Edit</Button><IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} /></header>
+      <header class="cd-bar"><IconButton icon="left" label="All countdowns" onClick={onBack} /><span class="cd-gap" />{undoRedo}<Button icon="edit" haspopup="dialog" onClick={onEdit}>Edit</Button><IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} /></header>
       <div class="cd-cover"><CoverArt row={row} today={here} /><Button size="sm" icon="image" haspopup="dialog" onClick={() => setOpen("cover")}>Change cover</Button></div>
       <section class="cd-hero mini-home-card" aria-labelledby="cd-title">
         <h2 ref={title} id="cd-title" class="cd-title" tabIndex={-1}>{row.name}</h2>
@@ -78,6 +79,7 @@ export function CountdownPage({ row, onBack, onEdit, onDelete, onSchedule, onCop
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>
         {onSchedule && <MenuItem icon="cal" onClick={pick(onSchedule)}>Add to Schedule…</MenuItem>}
         <MenuItem icon="copy" onClick={pick(onCopy)}>Copy as text</MenuItem>
+        <MenuItem icon="history" onClick={pick(onHistory)}>History…</MenuItem>
         <MenuSep />
         <MenuItem icon="trash" danger onClick={pick(onDelete)}>Delete</MenuItem>
       </Popover>}

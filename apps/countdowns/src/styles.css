@@ -155,3 +155,4 @@ body { margin: 0; overflow: hidden; }
   .cd-cover, .cd-hero, .cd-cell, .cd-track, .cd-thin, .cd-run-bar { border: 1px solid CanvasText; }
   .cd-track > span, .cd-thin > span, .cd-run-bar > span, .cd-mark[data-past] > .cd-node { background: CanvasText; forced-color-adjust: none; }
 }
+.cd-gone { display: flex; justify-content: center; margin-top: var(--sp-2); }
