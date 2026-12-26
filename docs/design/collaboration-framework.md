@@ -39,13 +39,14 @@ interface WirePresence { session; id; name; role; selection?; cursor?; editing?;
 
 // Canvas document (apps/canvas). One room entry per shape.
 type ShapeId = `${ClientId}:${number}`;            // client id plus counter, created offline-safe
-type ShapeKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "hexagon" | "cylinder" | "sticky" | "table" | "connector";
+type ShapeKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "hexagon" | "cylinder" | "sticky" | "table" | "icon" | "sticker" | MoreKind | "connector";   // MoreKind: the library's shapes, "triangle" to "cloud" (apps/canvas/src/moreShapes.ts)
 interface BoxShape { kind: Exclude<ShapeKind, "connector">; parent: { id: ShapeId | "root"; pos: string }; // parent and fractional index move together
   x; y;                                            // top-left, relative to the parent frame's origin (the canvas origin at the root)
   w; h; rot; fill; stroke; text?;                  // rot turns the shape about its centre
   mind?: { dir?: "both" | "right" | "left" | "down" | "up"; folded?: boolean };   // mind-map mark; only the mark is stored
   skip?: boolean;                                 // on a top-level frame: passed over when the board is presented, for everyone
   clip?: boolean;                                  // on a frame: what it holds shows only inside its box; stored only when true
+  art?: string;                                    // on an icon or a sticker only: which picture, by name (apps/canvas/src/art.ts)
   table?: StoredTable }                            // on a table only: its columns, rows, cells and colours, each under a key of its own (apps/canvas/src/table.ts)
 // Mind-map structure is not stored: it is read from the marked boxes and the connectors between them (a node with
 // several incoming connectors takes the smallest id; a loop is cut at its smallest id). dir counts on the root; folded hides the branch.

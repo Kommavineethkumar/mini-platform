@@ -1,6 +1,7 @@
 // What somebody gives for an invoice (typed in the form, or by the Agent), checked and put on it. Every refusal is a sentence that
 // says what to do. Pure.
 import { currencyOf, isCurrency } from "@mini/types/currencies";
+import { keptAt } from "./client";
 import { isDay } from "./days";
 import { type Client, dueAfter, type Invoice, LINES_MAX, NAME_MAX, paidOf, TAXES_MAX, TEXT_MAX, WHAT_MAX } from "./invoice";
 import { digitsOf, MAX_WHOLE, plainMoney, readAmount, readQuantity, readRate, wholeParts } from "./money";
@@ -87,7 +88,7 @@ export function withContent(was: Invoice, input: Content, around: Around): Invoi
   let currency = input.currency?.trim().toUpperCase();
   if (input.client !== undefined) {
     const name = textOf(input.client, "The client's name", NAME_MAX), same = name.toLowerCase() === was.client.name.toLowerCase();
-    const known = same ? undefined : around.clients.find((c) => c.name.toLowerCase() === name.toLowerCase());
+    const known = same ? undefined : around.clients[keptAt(around.clients, name)];
     inv.client = same ? { ...was.client, name } : { name: known?.name ?? name, address: known?.address ?? "", taxNumber: known?.taxNumber ?? "" };
     if (known && was.rev === 0) {
       currency ??= known.currency || undefined;

@@ -8,6 +8,7 @@
 // All amounts are in the smallest parts of one currency. Another currency is worked out by itself and never added in. Pure.
 import { type Entry, signed } from "./book";
 import { dayCount, monthOf } from "./days";
+import { asWholes } from "./split";
 
 export interface BillPayment { id: string; name: string; date: string; day: string; amount: number; estimated: boolean; state: "paid" | "waiting" | "coming" }
 export interface SharedLine { id: string; group: string; kind: "cost" | "payment"; date: string; what: string; paid: number; part: number; person?: string }
@@ -72,7 +73,9 @@ interface Outlay { entry?: Entry; bill?: BillPayment }
 const nameOf = (o: Outlay): string => o.entry?.what || o.bill?.name || "";
 const textOf = (e: Entry): string => `${e.what} ${e.note ?? ""}`;
 
-export function join({ month, today, entries, bills, shared }: Given): Joined {
+export function join({ month, today, entries: kept, bills, shared }: Given): Joined {
+  // A bill or a shared cost was paid as one amount, however the person split it over categories since.
+  const entries = asWholes(kept);
   const inMonth = (day: string): boolean => monthOf(day) === month;
   const byKey = (app: string) => new Map(entries.flatMap((e) => (e.by?.app === app ? [[e.by.key, e] as const] : [])));
   const fromBills = byKey(BILLS_APP), fromShared = byKey(SHARED_APP);
@@ -163,5 +166,5 @@ export function join({ month, today, entries, bills, shared }: Given): Joined {
   }
 
   const sum = (items: readonly Item[]): number => items.reduce((n, i) => n + i.amount, 0);
-  return { written, count: here.length, bills: billItems, parts: partItems, once, maybe, toCome, spent: written + sum(billItems) + sum(partItems) - taken, coming: sum(toCome) };
+  return { written, count: kept.filter((e) => inMonth(e.date)).length, bills: billItems, parts: partItems, once, maybe, toCome, spent: written + sum(billItems) + sum(partItems) - taken, coming: sum(toCome) };
 }
