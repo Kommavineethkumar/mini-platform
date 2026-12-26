@@ -1,8 +1,8 @@
 /* Choosing several entries, and the split of one (EntryList, SelectBar, SplitDialog). */
 
 /* While entries are chosen, the tile in front of each says whether it is. */
-.pick-mark { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-inline: var(--sp-1); border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--ctl-line); color: transparent; }
-li[data-picked] .pick-mark { background: var(--accent-fill); box-shadow: none; color: var(--on-accent); }
+.pick-mark { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-xs); color: transparent; }
+li[data-picked] .pick-mark { border-color: transparent; background: var(--accent-fill); color: var(--on-accent); }
 .days li[data-picked] .mini-lr { background: var(--c-row-sel-c, var(--sel)); }
 /* Its own button waits, and keeps its place so that no amount moves. */
 .days[data-picking] .mini-lr-actions { visibility: hidden; }
@@ -31,6 +31,5 @@ li[data-picked] .pick-mark { background: var(--accent-fill); box-shadow: none; c
 
 @media (forced-colors: active) {
   .pick-bar { border: 1px solid CanvasText; }
-  .pick-mark { border: 1px solid CanvasText; }
   li[data-picked] .pick-mark { background: Highlight; color: HighlightText; forced-color-adjust: none; }
 }
