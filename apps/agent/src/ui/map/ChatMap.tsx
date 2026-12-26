@@ -235,7 +235,7 @@ export function ChatMap({ c, s, conv, onClose, onGo, onCompare }: {
   // ---- a longer look at a card under the pointer
   const [peek, setPeek] = useState<string>();
   const timer = useRef<ReturnType<typeof setTimeout>>();
-  const hover = (n: MapNode | undefined) => { clearTimeout(timer.current); if (!n || n.kind !== "item") setPeek(undefined); else timer.current = setTimeout(() => setPeek(n.id), HOVER_MS); };
+  const hover = (n: MapNode | undefined) => { clearTimeout(timer.current); if (n?.kind !== "item") setPeek(undefined); else timer.current = setTimeout(() => setPeek(n.id), HOVER_MS); };
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const uid = conv.id.replace(/\W/g, "");
@@ -324,6 +324,8 @@ export function ChatMap({ c, s, conv, onClose, onGo, onCompare }: {
           {map.nodes.map((n) => {
             const tag = tagOf(n);
             return (
+              // biome-ignore lint/a11y/noStaticElementInteractions: a tree item; the tree has the focus and the keys (aria-activedescendant).
+              // biome-ignore lint/a11y/useKeyWithClickEvents: a tree item; the tree has the focus and the keys (aria-activedescendant).
               <div key={n.id} class={`cm-row ${cardClass(n)}`} style={{ "--in": Math.min(n.col, 8) }} {...itemProps(n)} onClick={() => void go(n)}>
                 <span class="cm-body">{body(n, 160)}</span>
                 {tag && <span class="cm-tag" title={tag}>{tag}</span>}
@@ -342,6 +344,8 @@ export function ChatMap({ c, s, conv, onClose, onGo, onCompare }: {
             {cards.map((n) => {
               const tag = tagOf(n);
               return (
+                // biome-ignore lint/a11y/noStaticElementInteractions: a tree item; the tree has the focus and the keys (aria-activedescendant).
+                // biome-ignore lint/a11y/useKeyWithClickEvents: a tree item; the tree has the focus and the keys (aria-activedescendant).
                 <div key={n.id} class={`cm-card ${cardClass(n)}`} style={n.kind === "fold" ? { left: xOf(n) + FOLD_IN.x, top: yOf(n) + FOLD_IN.y, width: CARD_W - 2 * FOLD_IN.x, height: CARD_H - 2 * FOLD_IN.y } : { left: xOf(n), top: yOf(n), width: CARD_W, height: CARD_H }} {...itemProps(n)}
                   onPointerEnter={(e) => { if (e.pointerType === "mouse") hover(n); }} onPointerLeave={() => hover(undefined)}
                   onClick={() => { if (drag.current?.moved) { drag.current = undefined; return; } void go(n); }}>

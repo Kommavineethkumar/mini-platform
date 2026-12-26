@@ -51,7 +51,7 @@ export function threadTree(conv: Chat): ThreadTree {
     for (const item of open ? conv.items : b.items) {
       if (item.kind === "note") continue;
       let kids = next.get(at);
-      if (!kids) next.set(at, (kids = new Map()));
+      if (!kids) { kids = new Map(); next.set(at, kids); }
       let node = kids.get(item.id);
       if (!node) {
         const key = keys.has(item.id) ? `${item.id}~${b.id}` : item.id;
