@@ -93,20 +93,21 @@ export const MOST_TABS = 5;
 export const tabRoom = (name: string, scale = 1): number => Math.min(196, Math.max(64, 50 + name.length * 7.1 * scale));
 
 /**
- * Which tabs stand in the row and which wait behind More. They keep their order; the one in front is always in the row, in the last
- * place when it would not be there by itself. `width` is the room for tabs alone.
+ * Which tabs stand in the row and which wait behind More. They keep their order. The one in front is always in the row and has its room
+ * first; it stands last when it would not be there by itself. `width` is the room for tabs alone.
  */
 export function splitTabs(pages: readonly Page[], front: string, width: number, scale = 1): { row: Page[]; more: Page[] } {
-  let used = 0, n = 0;
-  while (n < pages.length && n < MOST_TABS) {
-    used += tabRoom(pages[n].name, scale);
-    if (n > 0 && used > width) break;
-    n++;
+  const on = pages.find((p) => p.id === front) ?? pages[0], row: Page[] = [];
+  let used = tabRoom(on.name, scale), n = 1;
+  for (const p of pages) {
+    if (p !== on) {
+      used += tabRoom(p.name, scale); n++;
+      if (n > MOST_TABS || used > width) break;
+    }
+    row.push(p);
   }
-  const row = pages.slice(0, n), at = pages.findIndex((p) => p.id === front);
-  if (at >= n && n > 0) row[n - 1] = pages[at];
-  const shown = new Set(row.map((p) => p.id));
-  return { row, more: pages.filter((p) => !shown.has(p.id)) };
+  if (!row.includes(on)) row.push(on);
+  return { row, more: pages.filter((p) => !row.includes(p)) };
 }
 
 /** A bare digit typed outside any field goes to that dashboard. */
