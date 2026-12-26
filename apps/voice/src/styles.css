@@ -59,6 +59,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .talk-head.on-call { min-height: 72px; }
 .voice .rowflex { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25) var(--sp-3); min-width: 0; }
 
+/* A box that stays in the page while what it holds comes and goes: it draws nothing and adds no gap. */
+.voice .vslot { display: contents; }
+
 /* A page kept while another shows: it takes no part in the layout of its own. */
 .voice .vkeep { display: contents; }
 .voice .vkeep[hidden] { display: none; }
