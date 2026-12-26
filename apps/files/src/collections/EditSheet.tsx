@@ -36,26 +36,27 @@ export function EditSheet({ c, items, start, files, looking, fits, folders, mark
   const put = (part: Partial<Look>) => setLook((l) => ({ ...l, ...part })), rule = (part: Partial<Rules>) => setRules((r) => { const next = { ...r, ...part }; for (const key of ["when", "size", "mark"] as const) if (next[key] === undefined) delete next[key]; return next; });
   const found = useMemo(() => itself ? fits(rules) : [], [itself, rules, files, marks]), counts = useMemo(() => { const n = new Map<Kind, number>(); for (const f of files ?? []) { const k = kindOf(f.name); n.set(k, (n.get(k) ?? 0) + 1); } return n; }, [files]);
   const newest = useMemo(() => [...found].sort((a, b) => b.mtime - a.mtime), [found]);
-  const shown = itself ? [...items.map((i) => ({ path: i.path, kind: i.kind, size: i.size ?? 0 })), ...coverOf(newest.map((f) => ({ ...f, kind: "file" })))] : c?.rules ? coverOf(fits(c.rules).map((f) => ({ ...f, kind: "file" }))) : face;
+  const mine = c ? c.items.filter((i) => !i.auto) : [];
+  const shown = itself ? [...[...items, ...mine].map((i) => ({ path: i.path, kind: i.kind, size: i.size ?? 0 })), ...coverOf(newest.map((f) => ({ ...f, kind: "file" })))] : c?.rules ? coverOf(fits(c.rules).map((f) => ({ ...f, kind: "file" }))) : face;
   const name = cleanName(look.name), empty = nothingChosen(rules), when: When = rules.when?.t ?? "";
   const places = useMemo(() => { const all = [...folders].sort((a, b) => a.localeCompare(b)).slice(0, FOLDERS); return rules.root && !all.includes(rules.root) ? [rules.root, ...all] : all; }, [folders, rules.root]);
   const save = async () => {
     if (busy) return;
-    if (!name || (itself && empty)) { setMissing(true); box.current?.querySelector<HTMLElement>(name ? ".coll-rules button" : "input")?.focus(); return; }
+    if (!name || (itself && empty)) { setMissing(true); box.current?.querySelector<HTMLElement>(name ? ".coll-rules button" : ".coll-fields input")?.focus(); return; }
     setBusy(true);
     const { rules: _was, ...plain } = look;
     if (!await onSave({ ...plain, name, ...(itself ? { rules } : {}) })) setBusy(false);
   };
-  return <Dialog title={c ? "Edit collection" : "New collection"} width={720} class="coll-edit" onClose={onClose} typed={[look, itself, rules]} first="input"
+  return <Dialog title={c ? "Edit collection" : "New collection"} width={720} class="coll-edit" onClose={onClose} typed={[look, itself, rules]} first=".coll-fields input"
     footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} onClick={() => void save()}>{c ? "Save" : items.length ? `Make it with ${items.length === 1 ? "this" : `these ${items.length.toLocaleString("en-US")}`}` : "Make collection"}</Button></>}>
     <div class="coll-form" ref={box}>
       <div class="coll-looks"><div class="coll-stage" data-colour={look.colour}><Cover colour={look.colour} icon={look.icon} shown={shown} art={!shown.length} /></div>
-        <strong><bdi>{name || "Name it"}</bdi></strong><span>{itself ? empty ? "Fills itself" : plural(found.length + items.length, "file") : items.length ? countWords(items) : c ? "" : "Empty for now"}</span></div>
+        <strong><bdi>{name || "Name it"}</bdi></strong><span>{itself ? empty ? "Fills itself" : plural(found.length + items.length + mine.length, "item") : items.length ? countWords(items) : c ? count(c.items) : "Empty for now"}</span>
+        <fieldset class="coll-swatches"><legend class="lbl">Colour</legend>{COLOURS.map((x) => <label key={x.id} title={x.name} data-colour={x.id}><input type="radio" name="coll-colour" checked={look.colour === x.id} onChange={() => put({ colour: x.id })} /><span class="sr-only">{x.name}</span><i>{look.colour === x.id && <Icon name="check" size={12} />}</i></label>)}</fieldset>
+        <fieldset class="coll-icons" data-colour={look.colour}><legend class="lbl">Icon</legend>{ICONS.map((x) => <label key={x.id} title={x.name}><input type="radio" name="coll-icon" checked={look.icon === x.id} onChange={() => put({ icon: x.id })} /><span class="sr-only">{x.name}</span><i><Icon name={x.id} size={16} /></i></label>)}</fieldset></div>
       <form class="coll-fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Name" value={look.name} placeholder="Trip to Lisbon" onInput={(v) => put({ name: [...v].slice(0, MAX_NAME).join("") })} error={missing && !name ? "Give it a name." : undefined} hint={name && nameTaken(name) ? "Another collection has this name too." : undefined} />
         <TextArea label="A few words (optional)" rows={2} value={look.words} maxLength={MAX_WORDS} placeholder="What it is for" onInput={(v) => put({ words: v })} />
-        <fieldset class="coll-swatches"><legend class="lbl">Colour</legend>{COLOURS.map((x) => <label key={x.id} title={x.name} data-colour={x.id}><input type="radio" name="coll-colour" checked={look.colour === x.id} onChange={() => put({ colour: x.id })} /><span class="sr-only">{x.name}</span><i>{look.colour === x.id && <Icon name="check" size={12} />}</i></label>)}</fieldset>
-        <fieldset class="coll-icons" data-colour={look.colour}><legend class="lbl">Icon</legend>{ICONS.map((x) => <label key={x.id} title={x.name}><input type="radio" name="coll-icon" checked={look.icon === x.id} onChange={() => put({ icon: x.id })} /><span class="sr-only">{x.name}</span><i><Icon name={x.id} size={16} /></i></label>)}</fieldset>
         <div class="coll-how"><span class="lbl" id="coll-how">What goes in</span><Segmented label="What goes in" kind="choice" value={itself ? "itself" : "hand"} onChange={(v) => { setItself(v === "itself"); setMissing(false); }} items={[{ value: "hand", label: "I add the files" }, { value: "itself", label: "It fills itself" }]} /></div>
         {!itself && c?.rules && <p class="coll-quiet">{files ? `The ${plural(fits(c.rules).length, "file")} in it now will stay.` : "The files in it now will stay."} New ones will no longer come by themselves.</p>}
         {itself && <div class="coll-rules">
@@ -82,6 +83,7 @@ export function EditSheet({ c, items, start, files, looking, fits, folders, mark
     </div>
   </Dialog>;
 }
+const count = (all: Collection["items"]) => countWords(all.filter((i) => !i.auto));
 /** A day as a date field has it, `days` from today. */
 function dayIn(days: number): string {
   const d = new Date(); d.setDate(d.getDate() + days);

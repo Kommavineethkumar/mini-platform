@@ -28,6 +28,14 @@ src/ShareTable.tsx, TeamTable.tsx, told.ts   "Share with …", the open table, a
 src/worker.ts, launcherScreen.ts             "Open a table" in the launcher
 src/widget.ts   the names of recent files in the sidebar and on the Dashboard, the ones with changes to save first; never what is in one
 src/views/calendar/ the rows on their days: months.ts which row is where, index.tsx the view, carry.ts and keys.ts moving a card by pointer and keyboard
+src/views/board/  the rows as cards under the values of a column; views/lanes.ts which values, their order and their rows, for every view that groups
+src/views/cards/  every row as a card of one height, under headings or without; layout.ts counts where each stands, so only those near the screen are drawn
+src/views/cardParts.tsx, useCards.tsx   a row as a card, its menu and choices; moving, adding, duplicating and removing one through the desk
+src/views/saved.ts what a saved view holds, whether it still fits and what is changed since; shelf.ts the lists of the open files and their writing,
+                  SavedMenu.tsx the rows, the page of one and the box for its name, tiles.ts the arrow keys over the tiles
+src/row/          one row as a form beside the table: Panel.tsx the form, Fields.tsx a cell in it, useOpenRow.ts which row it is
+src/ticks.ts      a yes or a no the way its column writes it
+src/cells/        columns drawn as choices, ticks, stars, ...: kinds.ts what fits and how it is written, Marks.tsx the drawings, useCells.tsx the table
 src/hues.ts       the colour of each value of a column, the same in every view; views/Chip.tsx is a value drawn in it
 src/dateText.ts   a new day written into a cell the way its column writes days, for every view that moves a row to another day
 src/parts.ts      the one place the shared package's working parts come in
@@ -95,11 +103,45 @@ A CSV gets the results. A workbook gets a formula with its result in every row, 
 so the two agree to the last figure. When a workbook is opened, a column is taken for one of these only if every row has exactly our formula and result.
 Renaming a column it comes from changes nothing. Taking one out leaves the results as they read, which is said, and it is no formula from then on.
 
+**How the table is laid out is the person's, and never the file's.** Which columns are on screen and in what order, those that stay in sight, widths,
+row height, the figure under a column, groups and colour rules are kept with the sheet's place on this device (`view.look`, id `table`; `src/gridLook.ts`
+goes between the names that are kept and the sheet's columns). Inside the grid a column is its place on screen: `Grid` in `ui/tables/src/view/Grid.tsx`
+hands the sheet over with its columns turned round (`seenAs`) and turns every callback back, so copy, paste, the keys and the screen reader go by what is
+seen while the app and the file hear only of the sheet's own columns. A new prop of the grid that speaks of a column needs its line there.
+Figures and subtotals come from `total()` beside `answer()`, over the rows on screen; in a table of more than 20,000 rows they wait until it is left alone
+for a moment (`gridReckon.ts`), so typing stays quick. The headings of groups are numbers below 0 in the list of rows; like the order, the groups stand while
+someone types. A colour rule (`gridRules.ts`) judges a cell when it is drawn, the first that fits wins, and each also shows without its colour.
+Rows can go by up to three columns: Shift and a press on a heading, or its menu (`RowSort.also`).
+
 **Moving a row to another day changes one cell, and only the day in it.** `writeDate` keeps the order, the separators, the names, the noughts and the
 time of day of the cell; an empty one gets what most of its column has. Which of 03/04 is the month is what the column was read as, never a
 guess, and what is written is read back before it is used. A day of a workbook is typed as 2026-04-03, which the cell shows in its own look.
+
+An open row (`src/row/`) is known by the number it keeps, never by its place, so it stays the same row while others come, go or are put in
+another order; taken out of the table, it closes. What is typed in a field is one step through the desk when the field is left. One thing
+stands beside the table at a time: the answer steps aside for the row, and a new question or "Tidy up" takes its place.
+
+How a column is drawn (`src/cells/`) is a way of looking, kept with the sheet's place under the id "cells" and never in the file: a tick writes
+the "Yes" or "TRUE" its column has, stars write 4 and a bar "60%". A cell that does not read as its column is drawn stays its words. The heading's
+menu says what a column looks like it holds, and nothing is drawn another way until the person chooses it. A colour given to a choice goes through
+`giveHues`, so every view has it. Links, mail and phone are plain links with `target="_blank"`: http, https, mailto and tel, never anything else.
+
 The calendar goes by the fullest column of dates until the person picks one, and keeps to it from the first change on, so that emptying its
 last cell does not take the calendar away. Dates that a formula or a worked-out column gives are not moved, which is said once.
+
+**A board changes a cell and never the order of the rows.** Moving a card types the value of the column it comes to, so Undo and Save know of it; cards
+stand in the order the table is in. The columns are the values of the best text or yes/no column until the person picks one (`bestLanes`), in the order of
+well known words, of numbered steps, or as they come. From the first change on, the order is kept with the view (`per` in its choices), so a value that was
+emptied keeps its column, and a new column is in the table only once a card is in it. With more than 30 values the most common have a column and the rest
+are together under "Everything else". Sums come from `figure()`, the code of every answer. A heading is carried by `carry.ts` as a card with a number below 0.
+The cards (`views/cards/`) are all of one height, which `layout.ts` counts from what stands on them: whoever changes a line height in `gallery.css`
+changes it there too.
+**A saved view is a name for how one sheet is seen**: the view in front with its choices, the order, the conditions and the words in Find. It lies on
+this device under a key for each file (`tables:views:`), never in the file, 30 at most. Columns are named in it, so it follows a new name and Undo
+of that. A column that is gone, or that holds something else by now, is left out when the view opens and said in one line; the saved view
+itself keeps it for when the column is back, and that is no change of the person's. Every change is made on the list as storage has it by then, so two
+windows add to one list. Views go along when a new table becomes a file and when the person goes on in a copy. "Changed since" is worked out from
+what is on screen (`differs`), never noted by whoever changes it, so a new kind of view needs nothing for it but to keep its choices in `look.sets`.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list

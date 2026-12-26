@@ -1,0 +1,1 @@
+patch: Collections of files (Labs) look and feel better: small pictures in the list, a clear empty page, what is lost stands after the tiles, a note is kept with Enter, and a row stays in view after it is put in order
