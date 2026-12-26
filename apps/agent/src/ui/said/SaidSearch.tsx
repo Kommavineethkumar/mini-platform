@@ -163,6 +163,7 @@ export function SaidSearch({ c, s, start, onOpen }: { c: Controller; s: UiState;
   const line = !asked ? "" : found.groups.length ? `${found.messages ? `${count(found.messages, "message")} in ` : ""}${count(found.groups.length, "chat")}` : "";
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys go between the box and the results in it, which are buttons
     <div ref={page} class="sd" data-mini-region="said-search" data-mini-region-label="Search chats" onKeyDown={keys}>
       <h1 class="visually-hidden">Search chats</h1>
       <div class="sd-top">

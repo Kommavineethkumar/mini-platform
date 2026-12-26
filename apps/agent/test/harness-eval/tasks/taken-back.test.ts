@@ -19,7 +19,7 @@ const CHAINS: Record<string, Step[]> = {
   Board: [["teamboard.task.create.v1", { title: "Van" }], ["teamboard.task.update.v1", { id: ID, title: "The van" }], ["teamboard.task.update.v1", { id: ID, column: "Done", due: "2026-04-01" }], ["teamboard.task.update.v1", { id: ID, title: "Our van", labels: ["Trip"] }]],
   Capital: [
     ["capital.hour.plan.v1", { intention: "Read", category: "Learning", workMode: "human", date: "2026-03-13", startTime: "09:00" }], ["capital.backlog.add.v1", { title: "Blog", category: "Learning", energy: "Low", minutes: 30 }],
-    ["capital.hour.update.v1", { id: ID, startTime: "10:00" }], ["capital.hour.update.v1", { id: ID, intention: "Read more" }], ["capital.hour.done.v1", { id: ID }], ["capital.hour.reopen.v1", { id: ID }], ["capital.hour.delete.v1", { id: ID }],
+    ["capital.hour.update.v1", { id: ID, startTime: "10:00" }], ["capital.hour.update.v1", { id: ID, intention: "Read more" }], ["capital.hour.update.v1", { id: ID, steps: [{ text: "Chapter one", done: true }], notes: "Slow start" }], ["capital.hour.done.v1", { id: ID }], ["capital.hour.reopen.v1", { id: ID }], ["capital.hour.delete.v1", { id: ID }],
     ["capital.backlog.update.v1", { id: LAST, title: "Blog post" }], ["capital.backlog.update.v1", { id: LAST, minutes: 60 }], ["capital.backlog.complete.v1", { id: LAST }], ["capital.backlog.delete.v1", { id: LAST }],
     ["capital.review.save.v1", { from: "2026-03-09", well: "Read a lot" }], ["capital.review.save.v1", { from: "2026-03-09", well: "Read every day", change: "Write more" }], ["capital.review.save.v1", { from: "2026-03-09", finished: true }], ["capital.review.delete.v1", { from: "2026-03-09" }],
     ["capital.project.add.v1", { name: "Book" }], ["capital.project.update.v1", { project: "Book", expectedHours: 20 }], ["capital.project.update.v1", { project: "Book", name: "The book", goal: "Printed" }], ["capital.project.update.v1", { project: "The book", finished: true }], ["capital.project.delete.v1", { project: "The book" }],
@@ -48,7 +48,7 @@ const CHAINS: Record<string, Step[]> = {
     ["sharedcosts.group.add.v1", { name: "Flat", people: ["Asha"] }], ["sharedcosts.group.update.v1", { group: ID, name: "The flat" }], ["sharedcosts.cost.add.v1", { group: ID, what: "Milk", amount: 4 }], ["sharedcosts.payment.add.v1", { group: ID, to: "Asha", amount: 2 }],
     ["sharedcosts.person.save.v1", { group: ID, name: "Ben" }], ["sharedcosts.group.update.v1", { group: ID, budget: 100 }], ["sharedcosts.group.delete.v1", { group: ID }],
   ],
-  Spending: [["spending.add.v1", { amount: 12, what: "Tea" }], ["spending.update.v1", { id: ID, amount: 14 }], ["spending.update.v1", { id: ID, what: "Tea and cake" }], ["spending.delete.v1", { id: ID }], ["spending.limit.set.v1", { limit: 100 }], ["spending.limit.set.v1", { limit: 200 }]],
+  Spending: [["spending.add.v1", { amount: 12, what: "Tea" }], ["spending.update.v1", { id: ID, amount: 14 }], ["spending.update.v1", { id: ID, what: "Tea and cake" }], ["spending.delete.v1", { id: ID }], ["spending.limit.set.v1", { limit: 100 }], ["spending.limit.set.v1", { limit: 200 }], ["spending.limit.set.v1", { category: "Food", limit: 90, carryOver: true }]],
   Trips: [
     ["trips.add.v1", { name: "Oslo", from: "2026-05-01", to: "2026-05-04" }], ["trips.update.v1", { trip: ID, name: "Oslo in May" }], ["trips.update.v1", { trip: ID, from: "2026-05-02", to: "2026-05-05" }], ["trips.todo.add.v1", { trip: ID, text: "Visa" }],
     ["trips.packing.add.v1", { trip: ID, items: ["Coat"] }], ["trips.plan.add.v1", { trip: ID, text: "Museum", day: "2026-05-02" }], ["trips.booking.add.v1", { trip: ID, title: "Hotel", type: "stay", from: "2026-05-02", to: "2026-05-05" }], ["trips.delete.v1", { trip: ID }],
@@ -73,6 +73,14 @@ const OTHERS: Record<string, Step[]> = {
   Invoices: [
     ["invoices.create.v1", { client: "Acorn", lines: [{ what: "Design", price: 50 }] }], ["invoices.sent.v1", { number: "Acorn" }], ["invoices.paid.v1", { number: "Acorn", amount: 20 }], ["invoices.payment.remove.v1", { number: "Acorn", payment: "$2.invoice.payments.0.id" }],
     ["invoices.copy.v1", { number: "2026-001", corrected: true }], ["invoices.sent.v1", { number: "2026-002" }], ["invoices.cancel.v1", { number: "2026-002" }],
+  ],
+  "Repeating invoices": [
+    ["invoices.repeat.save.v1", { client: "Acorn", lines: [{ what: "Rent for {month}", price: 50 }], first: "2026-04-01" }], ["invoices.repeat.step.v1", { client: "Acorn", do: "skip" }], ["invoices.repeat.step.v1", { client: "Acorn", do: "pause" }], ["invoices.repeat.step.v1", { client: "Acorn", do: "resume" }],
+    ["invoices.repeat.make.v1", { client: "Acorn", next: true }], ["invoices.repeat.save.v1", { id: "$0.repeat.id", every: 2 }], ["invoices.repeat.delete.v1", { client: "Acorn" }],
+  ],
+  "Invoices, with quotes": [
+    ["invoices.quote.create.v1", { client: "Acorn", lines: [{ what: "Design", price: 50 }] }], ["invoices.quote.update.v1", { id: "$0.quote.id", set: { until: "2026-06-30" } }], ["invoices.quote.status.v1", { number: "Acorn", status: "sent" }], ["invoices.quote.status.v1", { number: "Acorn", status: "accepted", reason: "Fine" }],
+    ["invoices.quote.invoice.v1", { id: "$0.quote.id" }], ["invoices.quote.copy.v1", { id: "$0.quote.id" }],
   ],
   "Keep in touch": [["keepintouch.person.add.v1", { name: "Mia" }], ["keepintouch.promise.add.v1", { name: "Mia", text: "Photo" }], ["keepintouch.promise.update.v1", { id: "$0.person.id", promise: "$1.promise", done: "today" }], ["keepintouch.promise.update.v1", { id: "$0.person.id", promise: "$1.promise", text: "The photo" }], ["keepintouch.entry.remove.v1", { id: "$0.person.id", entry: "$1.promise" }]],
   Notes: [

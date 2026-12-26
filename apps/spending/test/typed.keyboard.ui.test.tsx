@@ -8,7 +8,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return { ...(await orig<typeof import("@mini/sdk")>()), mini: { call, typed: () => ({ call }), cap: async () => ({}), settings: {}, on: () => () => {} } };
 });
 import type { EntryOut } from "../src/answers";
-import { LimitsDialog } from "../src/BookDialogs";
+import { BudgetDialog, FillDialog } from "../src/BudgetDialogs";
 import { EntryForm } from "../src/EntryForm";
 import { ImportDialog } from "../src/ImportDialog";
 import { SoFarDialog } from "../src/SoFarDialog";
@@ -58,7 +58,8 @@ const entry = { id: "e", date: "2026-12-20", amount: 80, currency: "INR", what: 
 const FORMS: [name: string, sets: number, form: Form][] = [
   ["Edit entry", 5, (onClose) => <EntryForm desk={desk} entry={entry} onClose={onClose} />],
   ["The month so far", 2, (onClose) => <SoFarDialog desk={desk} onClose={onClose} />],
-  ["Monthly limit", 3, (onClose) => <LimitsDialog desk={desk} onClose={onClose} />],
+  ["A budget", 2, (onClose) => <BudgetDialog desk={desk} data={{ budgets: [], without: [], usual: null, usualFrom: 0 }} asked={{ category: "Food" }} onClose={onClose} />],
+  ["Budgets from what I spend", 1, (onClose) => <FillDialog desk={desk} data={{ without: [{ category: "Other", spent: 0, count: 0, usual: 40 }], usualFrom: 3 }} onClose={onClose} />],
 ];
 
 describe.each(FORMS)("%s", (_name, sets, form) => {

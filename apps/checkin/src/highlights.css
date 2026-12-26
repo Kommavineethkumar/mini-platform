@@ -106,7 +106,7 @@ button.hl-answer:active { background: var(--press); }
 .hl-act { flex: none; opacity: 0; transition: opacity var(--t-swap, 0ms); }
 .hl-card:is(:hover, :focus-within) .hl-act, .hl-act[data-open] { opacity: 1; }
 @media (hover: none) { .hl-act { opacity: 1; } }
-@media (max-width: 479px) { .hl-tools > .hl-find { flex-basis: 100%; } .hl-card { gap: var(--sp-25); padding: var(--sp-2); } }
+@media (max-width: 479px) { .hl-tools > .hl-find { flex-basis: 100%; } .hl-card { gap: var(--sp-25); padding: var(--sp-2); } .hl-meta { column-gap: var(--sp-25); } .hl-meta > [aria-hidden="true"]:not(svg, .mini-avatar) { display: none; } }
 @media (forced-colors: active) {
   .hl-star, .hl-back, .hl-act { opacity: 1; }
   .hl-line[data-on] .hl-words { text-decoration: underline; }

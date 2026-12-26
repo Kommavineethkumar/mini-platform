@@ -195,7 +195,7 @@ function Block({ b, id, short, list, asks }: { b: Board; id: string; short: stri
     b.keep(id, null);
     b.writing.current = null;
     setDraft(null); setProblem(null);
-    if (had) box.current?.closest<HTMLElement>(".card")?.focus();
+    if (had) box.current?.closest<HTMLElement>(".card, [data-details]")?.focus();
   };
   const latest = useRef(draft);
   latest.current = draft;

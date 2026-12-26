@@ -525,7 +525,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   // Kept answers whose chat is still here, and in the project picked above. Archived chats count: the mark was the person's.
   const chatOf = new Map(s.convs.map((x) => [x.id, x]));
   const kept = (s.keptAnswers ?? []).filter((k) => { const x = chatOf.get(k.chat); return x && (!project || projectKey(x) === project); });
-  if (kept.length) filled.add("kept");
+  const marked = Object.values(s.marks?.all ?? {}).reduce((n, m) => n + (m?.marks.length ?? 0), 0);
+  if (kept.length || marked) filled.add("kept");
   const running = Object.values(s.sessions).filter((x) => x.running).length;
   const listRead = s.convs.length === 0 ? s.chatListRead : undefined;
   const missingProject = s.ready && !s.chatListRead && !!project && !projects.some(([key]) => key === project);
@@ -693,7 +694,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
         ) : missingProject ? (
           <div class="ag-list-say muted" role="status">No chats from the selected project are in this list.</div>
         ) : composing ? null : filter === "kept" ? (
-          <KeptAnswers c={c} kept={kept} chats={chatOf} query={query} onPicked={onPicked} onAll={() => c.setChatFilter("all")} />
+          <KeptAnswers marked={marked} c={c} kept={kept} chats={chatOf} query={query} onPicked={onPicked} onAll={() => c.setChatFilter("all")} />
         ) : query ? (
           search?.failed ? (
             <div class="ag-list-say">

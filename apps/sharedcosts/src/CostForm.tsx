@@ -7,6 +7,7 @@ import { dayInWords } from "./days";
 import { CURRENCIES, currencyOf } from "@mini/types/currencies";
 import { type Cost, effectsOf, NOTE_MAX, type Split, worthOf } from "./group";
 import { ITEMS_MAX } from "./items";
+import { chosenIn, KIND_NAMES, KINDS, usualKind } from "./kinds";
 import { decimalsToShow, digitsOf, example, toDecimal } from "./money";
 import { Reveal, useSaid } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
@@ -71,7 +72,8 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
     if (code !== currency || home !== hadHome) { setRate(""); setFlipped(upsideDown(code)); }
     setProblem(null);
   }, [g.id]);
-  const [note, setNote] = useState(entry?.note ?? ""), [monthly, setMonthly] = useState(!!entry?.monthly);
+  const [note, setNote] = useState(entry?.note ?? ""), [monthly, setMonthly] = useState(!!entry?.monthly), [category, setCategory] = useState(entry?.category ?? "");
+  const chosen = useMemo(() => chosenIn(g.entries), [g]);
   const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), { busy, begin, end } = useSaving();
   const form = useRef<HTMLFormElement>(null);
   // "Everyone" and "Share the rest equally" go once they are pressed.
@@ -79,21 +81,21 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
 
   const listed = (t: Typed): { person: string; value: string }[] => group.people.map((p) => ({ person: p.id, value: t[p.id] ?? "" }));
   const fields: CostFields = {
-    what, amount, date, note, monthly, currency, ...(currency === home ? {} : { rate, rateOtherWay: flipped }),
+    what, amount, date, note, category, monthly, currency, ...(currency === home ? {} : { rate, rateOtherWay: flipped }),
     ...(payer === SEVERAL ? { paid: listed(paid).map((s) => ({ person: s.person, amount: s.value })) } : { paidBy: payer }),
     ...(split === "items" ? { items: items.map((i) => ({ what: i.what, amount: i.amount, for: group.people.flatMap((p) => (i.whose.has(p.id) ? [p.id] : [])) })) } : split === "equally" ? { split, for: [...among] } : { split, shares: listed(shares[split]) }),
   };
   /** The same in the parts that are kept together. A box that is empty is as it was. */
   const parts = {
-    what: [what], date: [date], note: [note], monthly: [monthly], currency: [currency], amount: [amount, currency === home ? "" : rate, currency !== home && flipped], paid: [payer, payer === SEVERAL && filled(paid)],
+    what: [what], date: [date], note: [note], category: [category], monthly: [monthly], currency: [currency], amount: [amount, currency === home ? "" : rate, currency !== home && flipped], paid: [payer, payer === SEVERAL && filled(paid)],
     split: [split, split === "items" ? items.map((i) => [i.what, i.amount, [...i.whose].sort()]) : split === "equally" ? [...among].sort() : filled(shares[split]).sort()],
   };
   const [asOpened] = useState(parts);
   /** Of a cost there is already, only what was changed here: what another window or the Agent changed meanwhile stays. Another currency is for every amount. */
   function changes(): CostFields {
-    const all = JSON.stringify(parts.currency) !== JSON.stringify(asOpened.currency), is = (k: keyof typeof parts): boolean => (all && k !== "note") || JSON.stringify(parts[k]) !== JSON.stringify(asOpened[k]);
+    const all = JSON.stringify(parts.currency) !== JSON.stringify(asOpened.currency), is = (k: keyof typeof parts): boolean => (all && k !== "note" && k !== "category") || JSON.stringify(parts[k]) !== JSON.stringify(asOpened[k]);
     return {
-      ...(is("what") ? { what } : {}), ...(is("date") ? { date } : {}), ...(is("note") ? { note } : {}), ...(is("monthly") ? { monthly } : {}),
+      ...(is("what") ? { what } : {}), ...(is("date") ? { date } : {}), ...(is("note") ? { note } : {}), ...(is("category") ? { category } : {}), ...(is("monthly") ? { monthly } : {}),
       ...(is("amount") ? { amount, ...(currency === home ? {} : { rate, rateOtherWay: flipped }) } : {}), ...(all ? { currency } : {}),
       ...(is("paid") ? { paid: fields.paid, paidBy: fields.paidBy } : {}), ...(is("split") ? { split: fields.split, for: fields.for, shares: fields.shares, items: fields.items } : {}),
     };
@@ -143,7 +145,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
   const said = useSaid(problem ? "" : sentence);
 
   return (
-    <Dialog title={entry ? "Edit cost" : "Add cost"} sub={groups ? undefined : g.name} width={480} first={groups && `[data-at="${start?.what ? "amount" : "what"}"] input`} typed={[what, amount, date, payer, filled(paid), split, [...among].sort(), Object.values(shares).map(filled), items.filter((i) => i.what || i.amount || i.whose.size).map((i) => [i.what, i.amount, [...i.whose].sort()]), currency, rate, flipped, note, monthly]} onClose={onClose} footer={
+    <Dialog title={entry ? "Edit cost" : "Add cost"} sub={groups ? undefined : g.name} width={480} first={groups && `[data-at="${start?.what ? "amount" : "what"}"] input`} typed={[what, amount, date, payer, filled(paid), split, [...among].sort(), Object.values(shares).map(filled), items.filter((i) => i.what || i.amount || i.whose.size).map((i) => [i.what, i.amount, [...i.whose].sort()]), currency, rate, flipped, note, category, monthly]} onClose={onClose} footer={
       <>
         <p id="cost-says" class="sentence" data-problem={problem ? "" : undefined}>{sentence}</p>
         <p class="sr-only" role="status">{said}</p>
@@ -236,6 +238,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
               <div data-at="rate"><Field label={flipped ? `1 ${home} in ${currency}` : `1 ${currency} in ${home}`} value={rate} placeholder="The rate you paid" onInput={(v) => change(() => setRate(v))} {...marks("rate")}
                 hint={<LinkButton size="inline" onClick={() => change(() => { setFlipped(!flipped); setRate(""); })}>{flipped ? `Type it as 1 ${currency} in ${home}` : `Type it as 1 ${home} in ${currency}`}</LinkButton>} /></div>
             )}
+            <Select label="Kind of cost" value={category} options={[{ value: "", label: what.trim() ? `${KIND_NAMES[usualKind(what, chosen)]} (by its name)` : "By its name" }, ...KINDS.map((k) => ({ value: k as string, label: KIND_NAMES[k] }))]} onChange={(v) => change(() => setCategory(v))} />
             <TextArea label="Note" value={note} onInput={setNote} rows={2} maxLength={NOTE_MAX} />
             <Checkbox label="Comes every month" sub="When the day comes again, one press adds the next one. Nothing is added by itself." checked={monthly} onChange={setMonthly} />
           </div>

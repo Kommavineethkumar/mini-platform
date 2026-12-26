@@ -1,0 +1,20 @@
+/* Repeating invoices. The rest of the look is styles.css and the kit. */
+.often { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, 2fr); align-items: end; gap: var(--sp-3); }
+/* With something said under the number, the two boxes still stand in one line. */
+.often:has([aria-invalid="true"]) { align-items: start; }
+.often:has([aria-invalid="true"]) > :last-child { margin-top: calc(var(--fs-sm) * 1.45 + var(--sp-15)); }
+.rhythm > p { min-width: 0; overflow-wrap: anywhere; }
+.rhythm b { color: var(--ink); }
+.moving { display: grid; gap: var(--sp-2); min-width: 0; }
+.repeat-part { display: grid; gap: var(--sp-1); min-width: 0; }
+.repeat-part > .btn { justify-self: start; }
+.page .repeat-part > .group { padding-bottom: var(--sp-05); }
+.repeat-part > p { padding-inline: var(--sp-1); overflow-wrap: anywhere; }
+.repeat-says > li { display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); }
+.repeat-says .grow { overflow-wrap: anywhere; }
+.repeat-says-note { white-space: pre-line; }
+.repeat-dates { font-variant-numeric: tabular-nums; }
+
+@container page (min-width: 560px) {
+  .editor .rhythm { max-width: 420px; }
+}
