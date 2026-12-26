@@ -84,6 +84,7 @@ describe("one day of Activity", () => {
     reads = [];
     act(() => { cell(last - 20).click(); });
     await until(() => lines().length === 3 && !!root.querySelector(".act-story"));
+    expect(document.activeElement).toBe(root.querySelector(".act-day h2"));
     // What lies between the day and today is never read.
     expect(reads.length).toBeGreaterThan(0);
     expect(reads.every((r) => r.since === dayStart(past) && (r.before as number) <= dayStart(past, 24))).toBe(true);

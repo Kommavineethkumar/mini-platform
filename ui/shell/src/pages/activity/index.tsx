@@ -269,7 +269,9 @@ export function ActivityPage(props: PageProps) {
   const dayCell = day ? dates.indexOf(day) : -1;
   const pad = grid.length - dates.length;
   const tab = day ? "day" : week ? "week" : "all";
+  const fromGrid = useRef(false);
   const goTab = (t: "all" | "week" | "day") => {
+    fromGrid.current = false;
     if (t === "day") { goDay(dayKey(Date.now())); return; }
     setWeek(t === "week");
     if (day) setRange(lastRange.current);
@@ -283,14 +285,14 @@ export function ActivityPage(props: PageProps) {
         <PageHead icon="history" title="Activity" sub="Everything people, agents and apps did. Mini keeps 90 days."
           right={tells && all.length > 0 ? <Segmented label="How your time with Mini went" value={tab} onChange={goTab} items={[{ value: "all", label: "Overview" }, { value: "week", label: "Week by week" }, { value: "day", label: "One day" }]} /> : undefined} />
         {/* The summary shows once there is something to sum: an empty or loading log shows the list's own state alone. */}
-        {all.length > 0 && (tells && day ? <DayCard day={day} onDay={goDay} names={names} filter={filter} tick={tick} onNarrow={(n) => { setActor(n.actor); setApp(n.app); setShow(n.show ?? ""); setHours(n.hours); }} />
+        {all.length > 0 && (tells && day ? <DayCard takeFocus={fromGrid.current} day={day} onDay={goDay} names={names} filter={filter} tick={tick} onNarrow={(n) => { setActor(n.actor); setApp(n.app); setShow(n.show ?? ""); setHours(n.hours); }} />
           : tells && week ? <WeekCard names={names} filter={filter} tick={tick} onPick={(n) => { if (n.actor !== undefined) setActor(n.actor); if (n.app !== undefined) setApp(n.app); if (range !== "7d") setRange("7d"); }} />
           : <div class="act-sum"><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-3)" }}>
           <div class="card" style={{ padding: "var(--sp-4)" }}>
             <div class="act-h"><span>Actions</span><span class="muted">Last 20 weeks</span></div>
             <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.actions.toLocaleString()} unit={sum.actions === 1 ? "action" : "actions"} label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
             {/* Newest weeks last: where the card is narrower than the grid, the oldest weeks are the ones cut, never this week. */}
-            <div style={{ marginTop: "var(--sp-3)", overflow: "hidden", ...(grid.length ? { display: "flex", justifyContent: "flex-end" } : {}) }}>{grid.length ? <HeatGrid days={grid} titles={gridTitles} label="Actions per day" picked={dayCell < 0 ? undefined : dayCell + pad} onPick={tells ? (i) => { const d = dates[i - pad]; if (d) goDay(d); } : undefined} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
+            <div style={{ marginTop: "var(--sp-3)", overflow: "hidden", ...(grid.length ? { display: "flex", justifyContent: "flex-end" } : {}) }}>{grid.length ? <HeatGrid days={grid} titles={gridTitles} label="Actions per day" picked={dayCell < 0 ? undefined : dayCell + pad} onPick={tells ? (i) => { const d = dates[i - pad]; if (d) { fromGrid.current = true; goDay(d); } } : undefined} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
           </div>
           {/* Counted from the events loaded below, in the time range picked there; a press narrows the list to that app, another lets go. */}
           <div class="card" style={{ padding: "var(--sp-4)" }}>

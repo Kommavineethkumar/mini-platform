@@ -18,6 +18,7 @@
 .act-day-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
 .act-day-title { display: grid; gap: var(--sp-05); min-width: 0; }
 .act-day-title h2 { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.act-day-title h2:focus { outline: none; }
 .act-day-title .muted { font-size: var(--fs-sm); }
 .act-day-nav { display: flex; align-items: center; gap: var(--sp-1); }
 /* The date field: wide enough for a whole date in any country's order. */

@@ -18,7 +18,7 @@ import { GROUPS, GROUP_NAME, hoursOf, hourWords, isNarrowed, seen, storyOf, type
 const SENTENCES = 6, OVER = 2;
 const ICONS: Record<Sentence["who"], string> = { you: "user", agent: "agent", app: "box", system: "cpu", denied: "shield", failed: "warn" };
 
-export function DayCard({ day, onDay, names, filter, onNarrow, tick }: { day: string; onDay: (day: string) => void; names: AppNames; filter: Filter; onNarrow: (n: Narrow) => void; /** Goes up when the log got new events. */ tick: number }) {
+export function DayCard({ day, onDay, names, filter, onNarrow, tick, takeFocus }: { day: string; onDay: (day: string) => void; names: AppNames; filter: Filter; onNarrow: (n: Narrow) => void; /** Goes up when the log got new events. */ tick: number; /** Pressed in the grid, which this takes the place of: the keyboard goes on from the day's name. */ takeFocus?: boolean }) {
   const start = dayStart(day), end = dayStart(stepDay(day, 1)), today = dayKey(Date.now());
   const stats = useLoad<ActivityStats>(() => api.activityStats(1, { tz: clockParam(start, end), by: "hour", windows: `${start}:${end}` }), [day], { cacheKey: `activity:day:${day}` });
   const seenTick = useRef(tick);
@@ -33,6 +33,8 @@ export function DayCard({ day, onDay, names, filter, onNarrow, tick }: { day: st
   const oldest = stats.data?.oldest, first = typeof oldest === "number" ? dayKey(oldest) : undefined;
   const narrow = (n: Narrow) => onNarrow(isNarrowed(filter, n) ? { actor: "all", app: "", show: "" } : n);
   const pick = (v: string) => { const d = readDay(v); if (d && d <= today && (!first || d >= first)) onDay(d); };
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (takeFocus) title.current?.focus(); }, []);
   const nav = useRef<HTMLDivElement>(null);
   // The button goes with its press, so the keyboard goes to the one beside it.
   const goToday = () => { onDay(today); nav.current?.querySelector("button")?.focus(); };
@@ -41,7 +43,7 @@ export function DayCard({ day, onDay, names, filter, onNarrow, tick }: { day: st
     <section class="card act-day" aria-label={dayTitle(day)}>
       <div class="act-day-head">
         <div class="act-day-title">
-          <h2>{dayTitle(day)}</h2>
+          <h2 ref={title} tabIndex={-1}>{dayTitle(day)}</h2>
           <span class="muted" aria-live="polite">{rows ? `${total ? plural(total, "event") : "No events"}${lookUps ? `, and ${plural(lookUps, "look-up")} made for you` : ""}` : "Reading the day…"}</span>
         </div>
         <div ref={nav} class="act-day-nav">
