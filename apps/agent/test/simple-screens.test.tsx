@@ -10,7 +10,7 @@ import type { Run, Step } from "../src/core/types";
 import type { Controller } from "../src/ui/controller";
 import { RunBody } from "../src/ui/parts";
 import { runFailureWords } from "../src/ui/runFailure";
-import { skillWords } from "../src/ui/SkillsSheet";
+import { skillWords } from "../src/ui/SkillKeep";
 import { threadCardOf } from "../src/ui/threadCard";
 
 const step = (id: string, p: Partial<Step>): Step => ({ id, kind: "tool", title: id, status: "ok", startedAt: 0, ...p }) as Step;

@@ -5,7 +5,7 @@ import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { isStill, leftAs } from "@mini/sdk/undo";
 import { type Also, besideChanged, besideGone, besideNew, follow, type Invoke, putOn, takeOff } from "./alongside";
-import { nextWidget, openScreen, tripChoices, type Glimpse } from "./cards";
+import { nextWidget, findScreen, openScreen, tripChoices, type Glimpse } from "./cards";
 import {
   compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, linkKey, movedAlong, NAME_MAX, parseDay, parsePackLine, parsePlanLine, noteChanged, pickByName, plural, problem, rowOf, setAside, takeOut, TRIPS_MAX, turnBack, withBooking, withPack, withPlan, withTrip, written,
   bringsOf, FOR_MAX, forSelf, type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Teammate, type Trip, type TripFields, type TripRow, type TripTeam, type Todo,
@@ -101,6 +101,7 @@ export type Actions = FileActions & {
   "trips.widget.next.v1": { input: { trip?: string }; output: WidgetData };
   "trips.widget.trips.v1": { input: { trip?: string }; output: { choices: WidgetChoice[]; none?: string } };
   "trips.launcher.open.v1": { input: { query?: string }; output: LauncherAnswer };
+  "trips.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
 const LISTS_MAX = 30;
@@ -597,5 +598,12 @@ export default defineWorker<Actions>({
     const day = today(), all = await readTrips(ctx), teams = teamsOf(all), rows = all.map((t) => rowOf(t, day)).sort(compareTrips).slice(0, RECENT);
     const inside = await readIn(ctx, rows.map((r) => r.id));
     return openScreen(rows.map((r) => glimpse(r, inside.get(r.id) ?? emptyContents(), day, teams.get(r.id))), day, ctx.actor.kind === "user");
+  },
+
+  // Every trip, however long ago, and what is in it.
+  async "trips.launcher.find.v1"(input, ctx) {
+    const day = today(), all = await readTrips(ctx), teams = teamsOf(all), rows = all.map((t) => rowOf(t, day)).sort(compareTrips), inside = await readIn(ctx, rows.map((r) => r.id));
+    const trips = rows.map((r) => { const c = inside.get(r.id) ?? emptyContents(); return { glimpse: glimpse(r, c, day, teams.get(r.id)), plan: c.plan }; });
+    return findScreen(trips, typeof input?.query === "string" ? input.query.slice(0, 200) : "", day, ctx.actor.kind === "user");
   },
 });

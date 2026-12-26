@@ -156,7 +156,7 @@ it("turns an order round when it is chosen again, and keeps that", async () => {
   expect(sdk.kvSet).toHaveBeenLastCalledWith(SORT_KEY, "name:back", "fixture");
   await press(moreRow(root, "Sort by size")); await settle();
   expect(rows()).toEqual(["alpha", "zeta", "a.md", "b.md", "c.md"]);
-  expect(moreRow(root, "Sort by size")?.textContent).toContain("Largest first. Press for smallest first");
+  expect(moreRow(root, "Sort by size")?.textContent).toContain("Largest first. Press again for smallest first");
   await press(menuItem("Sort by size")); await settle();
   expect(rows().slice(2)).toEqual(["c.md", "b.md", "a.md"]);
 });
