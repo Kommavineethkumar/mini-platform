@@ -4,6 +4,10 @@
 .dash[data-tone] { background: radial-gradient(90% 420px at 12% -90px, color-mix(in oklab, var(--home-tone) 15%, transparent), transparent 78%), radial-gradient(60% 55% at 100% 0%, color-mix(in srgb, var(--home-tone) 6%, transparent) 0%, transparent 70%), var(--ground); }
 :root[data-contrast="more"] .dash[data-tone] { background: var(--ground); }
 .dt { position: relative; flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-5) var(--sp-2); animation: mini-fade var(--dur-enter) var(--ease); }
+/* The line that says where the scrolled page goes under stands below the tabs, not between them and the bar. */
+.dash[data-tone][data-scrolled] > .bar::after { opacity: 0; }
+.dt::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--hair); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.dash[data-scrolled] > .dt::after { opacity: 1; }
 .dt-strip { position: relative; isolation: isolate; display: flex; gap: var(--sp-1); min-width: 0; }
 .dt-tab, .dt-more { display: inline-flex; align-items: center; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium); white-space: nowrap; cursor: default; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .dt-tab { position: relative; z-index: 1; /* style-ok: over the mark, inside the row only (isolation above) */ gap: var(--sp-2); min-width: 0; max-width: 200px; min-height: 34px; padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-15); border-radius: var(--r-lg); touch-action: pan-y; }
