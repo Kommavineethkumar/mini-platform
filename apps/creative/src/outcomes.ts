@@ -20,16 +20,15 @@ import { askedOut, calmOf, mayJoin, withoutCalm } from "./calm";
 import { shortLinks } from "./CardWords";
 import { standing, tasksOf, type BoardRead, type Standing, type TaskEntry } from "./cardTasks";
 import type { CardTaskHere } from "./cardTaskItems";
-import { boardOf, dateText, fold, isLabel, isTask, LABEL_TEXT, oneLine, roomOf, rulesOf, validItem, writerOf, type Card, type Entry, type Item, type Label, type Lane, type Listed, type Person, type SessionList } from "./model";
+import { boardOf, dateText, fold, isLabel, LABEL_TEXT, oneLine, roomOf, rulesOf, validItem, writerOf, type Card, type Entry, type Item, type Label, type Lane, type Listed, type Person, type SessionList } from "./model";
 import { ticketsOf, withoutParked } from "./park";
+import { DONE_LANES, OUTCOMES, outcomeOf, WORK_LANES, type Outcome } from "./outcomeKinds";
 import { ME } from "./rooms";
 import { downOf, roundOf, roundOn, withoutDown } from "./round";
 import { roomSettled } from "./trail";
 import { guessOwner } from "./whoWhen";
 
-/** What came of a session, one kind to a card: the first that fits, as the session's own line counts them (result.ts). */
-export const OUTCOMES = ["decision", "action", "question", "change"] as const;
-export type Outcome = (typeof OUTCOMES)[number];
+export { OUTCOMES, type Outcome } from "./outcomeKinds";
 export const OUTCOME_ICON: Record<Outcome, string> = { decision: "check", action: "flag", question: "chat", change: "edit" };
 export const OUTCOME_ONE: Record<Outcome, string> = { decision: "Decision", action: "Action", question: "Question", change: "Change" };
 export const OUTCOME_MANY: Record<Outcome, string> = { decision: "Decisions", action: "Actions", question: "Questions", change: "Changes" };
@@ -65,19 +64,6 @@ export interface FoundIn { session: string; items: readonly Found[]; cards: numb
 export const keyOf = (session: string, card: string): string => `${session}\n${card}`;
 
 // ------------------------------------------------------------------ one session
-
-/** The lanes of a finished piece of work: what is there is done. */
-const DONE_LANES: ReadonlySet<string> = new Set(["done"]);
-/** The lanes whose every card is work, beside a meeting's Actions. */
-const WORK_LANES: ReadonlySet<string> = new Set(["todo", "doing", "done"]);
-
-/** What a card came to, or null for one that only talks: an idea, a note, what works well. */
-function outcomeOf(lane: Lane, card: Card, o: { asks: boolean; agreed: boolean; item: boolean }): Outcome | null {
-  if (lane.id === "decided" || o.agreed) return "decision";
-  if (o.asks) return "question";
-  if (lane.id === "change") return "change";
-  return isTask(lane, card) || o.item || WORK_LANES.has(lane.id) || card.label === "action" ? "action" : null;
-}
 
 export interface SessionIn {
   row: Pick<Listed, "session" | "kind">;
