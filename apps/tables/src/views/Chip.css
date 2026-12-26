@@ -1,0 +1,4 @@
+/* A coloured value: a dot of its hue and its words on a wash of the same. */
+.v-chip { --chip-h: var(--faint); display: inline-block; max-width: 100%; min-width: 0; padding: 1px var(--sp-15); box-sizing: border-box; border-radius: var(--r-sm); background: color-mix(in srgb, var(--chip-h) 15%, var(--raised)); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-tight); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.v-chip > i { display: inline-block; width: 6px; height: 6px; margin-inline-end: var(--sp-1); border-radius: var(--r-round); background: var(--chip-h); vertical-align: middle; }
+@media (forced-colors: active) { .v-chip { border: 1px solid CanvasText; } }

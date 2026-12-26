@@ -5,6 +5,7 @@ import { type Act, type ActAll, categoryName, type Row } from "./core";
 import { focusSoon } from "./focusSoon";
 import { ItemRow } from "./ItemRow";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
+import { nextOfEach } from "./usual/model";
 import { clockWord, closedAsPlanned, comingUp, dayWord, leftOpen } from "./planTimes";
 
 /** Rows shown before "Show all". One more than that is shown too: a button for a single row saves nothing. */
@@ -19,6 +20,8 @@ interface Shared {
   loaded: boolean;
   /** What an hour's menu offers. */
   items: (hour: Row) => MoreItem[];
+  /** How an hour repeats, in a few words; "" for one that does not. */
+  repeats?: (hour: Row) => string;
   /** The hour as a form, while it is being changed. */
   edit: (hour: Row) => ComponentChildren;
 }
@@ -41,11 +44,11 @@ export function OtherDays({ act, actAll, remove, toToday, ...shared }: Shared & 
 const Heading = ({ title, count }: { title: string; count: number }) =>
   <h2>{title}<span class="timeline-count" aria-label={`${count} ${count === 1 ? "hour" : "hours"}`}><RollingNumber value={count}/></span></h2>;
 
-function DayRow({ hour, today, edit, children }: { hour: Row; children: ComponentChildren } & Pick<Shared, "today" | "edit">) {
+function DayRow({ hour, today, edit, note = "", children }: { hour: Row; note?: string; children: ComponentChildren } & Pick<Shared, "today" | "edit">) {
   const form = edit(hour);
   return <ItemRow editing={!!form} data-row={String(hour.id)} data-flip-key={String(hour.id)} class="cap-row">{form || <>
     <div class="row-main"><strong><span class="time">{dayWord(String(hour.date), today)} {clockWord(hour.startTime)}</span> · {String(hour.intention)}</strong>
-      <p>{categoryName(hour.category)}</p></div>
+      <p>{categoryName(hour.category)}{note && ` · ${note}`}</p></div>
     <div class="row-acts">{children}</div>
   </>}</ItemRow>;
 }
@@ -53,14 +56,15 @@ function DayRow({ hour, today, edit, children }: { hour: Row; children: Componen
 const ShowAll = ({ count, all, setAll }: { count: number; all: boolean; setAll: (all: boolean) => void }) => (count <= FIRST + 1 ? null
   : <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${count}`}</button>);
 
-function ComingUp({ hours, today, items, edit, loaded }: Shared) {
+function ComingUp({ hours, today, items, edit, loaded, repeats = () => "" }: Shared) {
   const [all, setAll] = useState(false);
-  const rows = comingUp(hours, today), shown = rows.slice(0, few(rows.length, all));
+  // Of an hour that repeats only the next one: its line says how many follow.
+  const rows = nextOfEach(comingUp(hours, today)), shown = rows.slice(0, few(rows.length, all));
   const box = useRef<HTMLElement>(null);
   useListMotion(box, shown.map(h => String(h.id)), { ready: loaded });
   if (rows.length === 0) return null;
   return <section ref={box} data-flip-key="coming" class="other-days"><Heading title="Coming up" count={rows.length}/>
-    {shown.map(h => <DayRow key={h.id} hour={h} today={today} edit={edit}><MoreMenu label={`More for ${String(h.intention)}`} items={items(h)}/></DayRow>)}
+    {shown.map(h => <DayRow key={h.id} hour={h} today={today} edit={edit} note={repeats(h)}><MoreMenu label={`More for ${String(h.intention)}`} items={items(h)}/></DayRow>)}
     <div class="other-days-foot"><ShowAll count={rows.length} all={all} setAll={setAll}/></div>
   </section>;
 }
