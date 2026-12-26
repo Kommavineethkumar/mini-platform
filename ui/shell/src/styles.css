@@ -823,16 +823,27 @@ body { overscroll-behavior: none; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"] > .pane[data-pos="first"],
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"][data-cols="1"] > .pane:not([data-dock]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"]:not([data-cols="1"]) > .pane[data-dock] { border-bottom-right-radius: 0; }
+/* A pane that leaves the card's plane has its own shape and shadow again: one being carried, and the slide-over of a tablet-sized window,
+   which lay on the pane under it with no edge at all. A drop zone is square where the pane under it is. */
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane.lifting { border-radius: var(--pane-r); }
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-tablet] > .pane[data-slide-over] { border-radius: var(--pane-r) 0 var(--pane-out-r) var(--pane-r); box-shadow: var(--win-shadow); }
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .zone[data-pos] { border-top-left-radius: 0; border-top-right-radius: 0; }
 /* The card's edge and the seams already bound an empty slot: a ring of its own ran beside them as a second line. */
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .slot-empty { border-radius: 0 0 var(--pane-out-r) var(--pane-out-r); box-shadow: none; }
-.pane-ring[data-corner~="left"] { border-bottom-left-radius: var(--pane-out-r); }
-.shell:not(.has-tools) .pane-ring[data-corner~="right"] { border-bottom-right-radius: var(--pane-out-r); }
+.pane-ring[data-edges~="left"][data-edges~="bottom"] { border-bottom-left-radius: var(--pane-out-r); }
+.shell:not(.has-tools) .pane-ring[data-edges~="right"][data-edges~="bottom"] { border-bottom-right-radius: var(--pane-out-r); }
+/* On a 2x screen the card's edge is half a pixel, so on the card's sides the line starts there too instead of standing out past it. */
+@media (min-resolution: 2dppx) {
+  .pane-ring[data-edges~="left"] { margin-left: -.5px; }
+  .shell:not(.has-tools) .pane-ring[data-edges~="right"] { margin-right: -.5px; }
+  .pane-ring[data-edges~="bottom"] { margin-bottom: -.5px; }
+}
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes:not([data-cols="1"]) > .slot-empty[data-slot="0"] { border-radius: 0 0 0 var(--pane-out-r); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-cols="2"] > .slot-empty[data-slot="1"],
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-cols="3"] > .slot-empty[data-slot="2"] { border-radius: 0 0 var(--pane-out-r) 0; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-cols="3"] > .slot-empty[data-slot="1"] { border-radius: 0; }
 @media (forced-colors: none) {
-  :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane:not(.lifting) { box-shadow: none; }
+  :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane:not(.lifting, [data-slide-over]) { box-shadow: none; }
   :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane-ring { display: block; }
   /* Beside the Agent panel on the plane the card ends at the seam with two round corners; the panel itself has no ring. */
   .panes:has(> .pane[data-plane]) > .pane-ring[data-plane-side="edge"] { border-top-right-radius: var(--pane-r); border-bottom-right-radius: var(--pane-r); }

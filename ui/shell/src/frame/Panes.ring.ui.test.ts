@@ -32,12 +32,12 @@ const show = (cols: string, focus: string, dock?: "first" | "all") => {
   act(() => { layout.value = l; focusedId.value = focus; render(h(Panes, {}), root); });
   return root.querySelector<HTMLElement>(".pane-ring");
 };
-/** Its corners, and whether it stands in the same cell as the pane. */
+/** The sides of the card it stands on, and whether it stands in the same cell as the pane. */
 const at = (ring: HTMLElement | null, id: string) => {
   const pane = root.querySelector<HTMLElement>(`#pane-${id}`);
   if (!ring || !pane) throw new Error("no ring or no pane");
   expect([ring.style.gridColumn, ring.style.gridRow]).toEqual([pane.style.gridColumn, pane.style.gridRow]);
-  return ring.dataset.corner;
+  return ring.dataset.edges;
 };
 
 describe("the line round the pane in use", () => {
@@ -46,19 +46,19 @@ describe("the line round the pane in use", () => {
   });
 
   it("follows the pane in use and is round only in the card's own corners", () => {
-    expect(at(show("abc", "a"), "a")).toBe("left");
-    expect(at(show("abc", "b"), "b")).toBe("");
-    expect(at(show("abc", "c"), "c")).toBe("right");
+    expect(at(show("abc", "a"), "a")).toBe("left bottom");
+    expect(at(show("abc", "b"), "b")).toBe("bottom");
+    expect(at(show("abc", "c"), "c")).toBe("right bottom");
     expect(root.querySelectorAll(".pane-ring")).toHaveLength(1);
   });
 
   it("is square above a dock, and the dock has the corners it covers", () => {
-    expect(at(show("ab", "a", "first"), "a")).toBe("");
-    expect(at(show("ab", "b", "first"), "b")).toBe("right");
-    expect(at(show("ab", "d", "first"), "d")).toBe("left");
-    expect(at(show("ab", "b", "all"), "b")).toBe("");
-    expect(at(show("ab", "d", "all"), "d")).toBe("left right");
-    expect(at(show("a", "d", "first"), "d")).toBe("left right");
+    expect(at(show("ab", "a", "first"), "a")).toBe("left");
+    expect(at(show("ab", "b", "first"), "b")).toBe("right bottom");
+    expect(at(show("ab", "d", "first"), "d")).toBe("left bottom");
+    expect(at(show("ab", "b", "all"), "b")).toBe("right");
+    expect(at(show("ab", "d", "all"), "d")).toBe("left right bottom");
+    expect(at(show("a", "d", "first"), "d")).toBe("left right bottom");
   });
 
   it("comes after every divider, so a divider in use can draw over it", () => {

@@ -974,13 +974,14 @@ export function Panes() {
     }
     return -1;
   })();
-  const ringOn = ((): { id: string; corner: string; plane?: string; style: Record<string, string | number> } | null => {
+  const ringOn = ((): { id: string; edges: string; plane?: string; style: Record<string, string | number> } | null => {
     if (!focusId || cols.length + (dock ? 1 : 0) < 2 || focusId === slideItem?.id) return null;
-    if (dock && focusId === dock.id) return { id: focusId, corner: spanAll || vis === 1 ? "left right" : "left", style: dockStyle };
+    if (dock && focusId === dock.id) return { id: focusId, edges: spanAll || vis === 1 ? "left right bottom" : "left bottom", style: dockStyle };
     const at = slotIndex.get(focusId);
     if (at === undefined || at >= vis) return null;
-    const corner = [!dock && at === 0 && "left", at === vis - 1 && !(dock && (spanAll || vis === 1)) && "right"].filter(Boolean).join(" ");
-    return { id: focusId, corner, plane: at === planeAt ? "panel" : at === planeAt - 1 ? "edge" : undefined, style: place(at) };
+    // The sides of the page card it stands on: there the line is the card's own edge, and two of them meeting are its round corner.
+    const edges = [at === 0 && "left", at === vis - 1 && "right", !(dock && (spanAll || at === 0)) && "bottom"].filter(Boolean).join(" ");
+    return { id: focusId, edges, plane: at === planeAt ? "panel" : at === planeAt - 1 ? "edge" : undefined, style: place(at) };
   })();
   // Living seams (labs): the dividers something crossed this session. Not while a pane, tab or sidebar row is being dragged.
   const seamsOn = labSeams.value && dragId === null && !tabDrag.value && !extOn;
@@ -1046,7 +1047,7 @@ export function Panes() {
       )}
 
       {/* The line round the pane in use (styles.css .pane-ring): after the grips, which it covers at rest. */}
-      {ringOn && <i key={`ring:${ringOn.id}`} class="pane-ring" aria-hidden="true" data-corner={ringOn.corner} data-plane-side={ringOn.plane} style={ringOn.style} />}
+      {ringOn && <i key={`ring:${ringOn.id}`} class="pane-ring" aria-hidden="true" data-edges={ringOn.edges} data-plane-side={ringOn.plane} style={ringOn.style} />}
 
       {/* Not under the slots of a row out of the sidebar, which say the same places in their own words. */}
       {tabDrag.value && !extOn && Array.from({ length: vis }, (_, i) => {
