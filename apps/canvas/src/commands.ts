@@ -25,6 +25,8 @@ export interface Command<C = CommandContext> {
   keywords?: readonly string[];
   /** Left out of the menu when this says no. Absent means always. */
   enabled?: (ctx: C) => boolean;
+  /** One of many alike: it is found by what is typed (or used last), and does not fill the list that shows before that. */
+  searched?: boolean;
   run: (ctx: C) => void | Promise<void>;
 }
 
@@ -140,7 +142,7 @@ export function menuRows<C>(available: readonly Command<C>[], query: string, rec
   const age = (c: Command<C>): number => { const i = recents.indexOf(c.id); return i < 0 || i >= RECENT_MAX ? -1 : i; };
   if (!query.trim()) {
     const recent = available.filter((c) => age(c) >= 0).sort((a, b) => age(a) - age(b));
-    const rest = available.filter((c) => age(c) < 0);
+    const rest = available.filter((c) => age(c) < 0 && !c.searched);
     const parts: MenuRow<C>[][] = [
       recent.map((command) => ({ command, recent: true })),
       rest.filter((c) => about.has(c.id)).map((command) => ({ command, recent: false, about: true })),
