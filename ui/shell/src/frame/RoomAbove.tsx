@@ -11,16 +11,19 @@ import { resumeShown } from "./ResumeStrip";
 
 /** Counts the changes this window saw, so the panes move once each is drawn. */
 const changed = signal(0);
-let top: number | null = null;
+let top: { stage: number; main: number } | null = null;
 
-const stageTop = () => document.querySelector(".main > .panes")?.getBoundingClientRect().top ?? null;
+function tops(): typeof top {
+  const stage = document.querySelector(".main > .panes");
+  return stage && { stage: stage.getBoundingClientRect().top, main: stage.parentElement!.getBoundingClientRect().top };
+}
 
 function fade(el: HTMLElement | null): void {
-  const shell = el?.closest<HTMLElement>(".shell");
-  if (!el || !shell || !mayLeave()) return;
+  const under = document.querySelector<HTMLElement>(".main > .room-above");
+  if (!el || !under || !mayLeave()) return;
   const r = el.getBoundingClientRect();
-  // Beside the stage and not in it: the stage moves up under it.
-  if (r.height > 0) leaveRow(el, shell, { x: r.left, y: r.top, w: r.width, h: r.height });
+  const copy = r.height > 0 && leaveRow(el, under, { x: r.left, y: r.top, w: r.width, h: r.height });
+  if (copy) copy.style.zIndex = "auto";
 }
 
 export function RoomAbove() {
@@ -31,7 +34,7 @@ export function RoomAbove() {
       const now = { strip: resumeShown.value, dock: bandDock.value };
       const same = was.strip === now.strip && !!was.dock === !!now.dock && !!was.dock?.folded === !!now.dock?.folded;
       if (!same) {
-        top = stageTop();
+        top = tops();
         if (was.strip && !now.strip) fade(document.querySelector<HTMLElement>(".main > .resume-strip"));
         if (was.dock && !now.dock) fade(document.querySelector<HTMLElement>(".main > .band-dock"));
         if (was.dock && !was.dock.folded && (!now.dock || now.dock.folded)) leaveFrame(bandDockItem(was.dock).id);
@@ -42,9 +45,13 @@ export function RoomAbove() {
   }, []);
   const n = changed.value;
   useLayoutEffect(() => {
-    const before = top, now = stageTop();
+    const before = top, now = tops();
     top = null;
-    if (before !== null && now !== null) pushPanes(document.querySelector<HTMLElement>(".main > .panes"), before - now);
+    if (!before || !now) return;
+    // What the copies are placed against has moved as well; they stay where the eye left them.
+    for (const c of document.querySelectorAll<HTMLElement>(".main > .room-above > *")) c.style.top = `${(parseFloat(c.style.top) || 0) + before.main - now.main}px`;
+    pushPanes(document.querySelector<HTMLElement>(".main > .panes"), before.stage - now.stage);
   }, [n]);
-  return null;
+  // Holds the copies that fade. It stands before the panes, so they move up over the fading words and the two are never read through each other.
+  return <div class="room-above" style={{ display: "contents" }} aria-hidden="true" />;
 }
