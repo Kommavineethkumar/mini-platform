@@ -57,6 +57,7 @@ export function PhotoView({ trip, name, photos, start, cover, book, desk, onClos
   return (
     <Dialog title={dayTitle(photo.day)} sub={photos.length > 1 ? `Photo ${index + 1} of ${photos.length}` : undefined} width={900} class="tr-view-dialog" onClose={close}
       footer={<><IconButton icon="more" label="More for this photo" haspopup="menu" onClick={(e) => setMenu(under(e, MENU))} /><span class="tr-foot-start" /><Button kind="primary" onClick={close}>Done</Button></>}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys do what the two buttons do */}
       <div class="tr-view" onKeyDown={keys}>
         <span class="sr-only" role="status">{said}</span>
         <figure class="tr-view-pic">
