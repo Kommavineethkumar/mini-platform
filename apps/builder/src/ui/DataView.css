@@ -72,8 +72,7 @@
 .bd-dv-many > .bd-dv-chip { flex: none; max-width: 140px; }
 .bd-dv-tick { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); }
 .bd-dv-grid .bd-dv-tick { width: 18px; height: 18px; border-radius: var(--r-xs, 5px); box-shadow: inset 0 0 0 1px var(--ctl-line); }
-.bd-dv-grid .bd-dv-tick[data-on] { background: var(--ok); box-shadow: none; color: var(--on-accent); }
-.dark .bd-dv-grid .bd-dv-tick[data-on] { color: var(--ground); }
+.bd-dv-grid .bd-dv-tick[data-on] { background: var(--ok-fill); box-shadow: none; color: var(--on-accent); }
 
 /* A value changed in place. */
 .bd-dv-box { position: absolute; inset: 0; z-index: 4; /* style-ok: over its own cell while it is typed in */ display: flex; }
