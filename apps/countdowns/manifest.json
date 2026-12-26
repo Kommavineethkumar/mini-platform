@@ -1868,6 +1868,47 @@
                 },
                 "detail": {
                   "type": "string"
+                },
+                "state": {
+                  "type": "object",
+                  "description": "How it stands, in a word or two.",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "type": "string",
+                      "enum": [
+                        "neutral",
+                        "ok",
+                        "progress",
+                        "warn"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ]
+                },
+                "facts": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "description": "A few plain things about it, for its preview.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ]
+                  }
                 }
               },
               "required": [

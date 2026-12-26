@@ -128,7 +128,8 @@ export default defineWorker<Actions>({
   async "countdowns.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
     const now = Date.now(), today = localDay(now);
-    return linkedItems(input, rowsOf(await readAll(ctx), now).map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Countdown", detail: dateText(r.day, today) })));
+    return linkedItems(input, rowsOf(await readAll(ctx), now).map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Countdown", detail: dateText(r.day, today),
+      state: { label: r.unit ? `${r.count} ${r.unit}` : r.count, tone: r.group === "coming" ? "progress" as const : "neutral" as const } })));
   },
   "countdowns.widget.next.v1": async (_input, ctx) => nextWidget(rowsOf(await readAll(ctx), Date.now())),
   async "countdowns.widget.one.v1"(input, ctx) {
