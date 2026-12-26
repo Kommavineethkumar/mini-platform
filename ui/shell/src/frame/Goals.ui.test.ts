@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { goalId, goalValue } from "../state/goals";
 import { goalsChanged, goalsSheet, openGoals, resetGoalsForTests } from "../state/goalsStore";
+import { resetGoalWordsForTests } from "../state/goalWords";
 import { apps, contexts, layout, status, toasts } from "../state/store";
 import { resetShelfForTests } from "../state/teamShelf";
 import { shelfValue } from "../state/teamShelfLogic";
@@ -17,7 +18,7 @@ import { HomeGoals } from "./HomeGoals";
 const NOTES = "dev.mini.notes", BOARD = "dev.mini.teamboard";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
 type Entry = { value: unknown; seq: number; by: string; at: number };
-const portal = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, rooms: {} as Record<string, Record<string, Entry>>, seq: 0, writes: 0, down: false }));
+const portal = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, rooms: {} as Record<string, Record<string, Entry>>, seq: 0, writes: 0, down: false, said: null as unknown }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   // A room, by its name, that takes ops as the Portal does.
@@ -38,7 +39,7 @@ vi.mock("../api/client", async (orig) => {
     });
     return { applied, rejected };
   };
-  return { ...m, req, api: { ...m.api, portal: async (_a: string, _m: string, path: string) => { await Promise.resolve(); return structuredClone(portal.answers[path.split("?")[0]] ?? {}); } } };
+  return { ...m, req, api: { ...m.api, invoke: async () => { await Promise.resolve(); return { status: "ok", output: portal.said }; }, portal: async (_a: string, _m: string, path: string) => { await Promise.resolve(); return structuredClone(portal.answers[path.split("?")[0]] ?? {}); } } };
 });
 
 let root: HTMLElement;
@@ -64,8 +65,8 @@ const task = (id: string, title: string, column = "todo") => ({ id, title, colum
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  localStorage.clear(); resetGoalsForTests(); resetShelfForTests();
-  Object.assign(portal, { rooms: {}, seq: 0, writes: 0, down: false });
+  localStorage.clear(); resetGoalsForTests(); resetGoalWordsForTests(); resetShelfForTests();
+  Object.assign(portal, { rooms: {}, seq: 0, writes: 0, down: false, said: null });
   portal.answers = {
     "workspaces/ws/board": { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [task("t1", "Write the copy", "done"), task("t2", "Take the pictures"), task("t3", "Check it on phones")] },
     "workspaces/ws/milestones": { milestones: [] },
@@ -94,6 +95,17 @@ describe("on Home", () => {
     (portal.answers["workspaces/ws/board"] as { tasks: { column: string }[] }).tasks[1].column = "done";
     await heard({ type: "portal.event", action: "task.update" }, 1600);
     expect(rows()[0]).toEqual(["Goal a", "All 2 done"]);
+  });
+  it("shows beside the work what was said of a goal in check-ins, and leaves the goal as it is", async () => {
+    goal("a", "Open the beta", ["t1", "t2"]); goal("b", "Win back Harbor");
+    portal.said = { known: true, goals: [{ linkedTo: { app: "home", goal: "a" }, now: "55% of 100%", sure: "Likely", lastSaid: "Last talked about today" }, { linkedTo: { app: "home", goal: "b" }, now: "0% of 100%", lastSaid: "Added today, nothing said yet" }, { linkedTo: { app: "dashboard", goal: "b" }, now: "9", sure: "Likely", lastSaid: "x" }] };
+    await show();
+    expect(root.querySelector(".goal-words")).toBeNull();
+    apps.value = [...apps.value, { id: "dev.mini.checkin", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.checkin", name: "Check-ins", views: [], actions: [{ id: "checkin.goals.list.v1" }] } }] as never;
+    await open();
+    expect([...root.querySelectorAll(".goal-words")].map((x) => x.textContent)).toEqual(["In check-ins: 55% of 100%, likely. Last talked about today"]);
+    expect(dialog()?.querySelector("[data-goal=a]")?.textContent).toContain("1 of 2 doneIn check-ins: 55% of 100%, likely.");
+    expect(portal.writes).toBe(0);
   });
   it("opens the goal that was pressed, with its work", async () => {
     goal("a", "Open the beta", ["t1", "t2"]); goal("b", "Win back Harbor", ["t3"]);
