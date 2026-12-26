@@ -11,12 +11,13 @@ beforeEach(() => { vi.useFakeTimers(); siteIcons.value = {}; forgetMovingIcons()
 afterEach(async () => { await vi.runAllTimersAsync(); vi.useRealTimers(); });
 
 /** The native page bridge returns JSON immediately, even when the page starts async work. */
-function page() {
+function page(title = "Docs") {
   const location = { origin };
   const window = {};
   const drawImage = vi.fn();
   const canvas = { width: 0, height: 0, getContext: () => ({ drawImage }), toDataURL: () => png };
   const document = {
+    title,
     querySelectorAll: () => [{ href: "javascript:alert(1)" }, { href: `${origin}/logo.png` }],
     createElement: () => canvas,
   };
@@ -45,6 +46,18 @@ it("shares one nonblocking lookup per host and resizes a large image without str
   expect(siteIcons.value).toEqual({ "docs.example": png });
   await fetchIcon(origin, p.evaluate);
   expect(p.evaluate).toHaveBeenCalledTimes(2);
+});
+
+it("takes the file the site keeps for its icon, not the count a page opened with", async () => {
+  const p = page("Inbox (3)");
+  await asked(origin, p);
+  expect(p.fetch).toHaveBeenCalledExactlyOnceWith(`${origin}/favicon.ico`, expect.anything());
+  const none = page("Inbox (3)");
+  none.location.origin = "https://chat.example";
+  none.fetch.mockResolvedValue(new Response("", { status: 404 }));
+  await asked("https://chat.example", none);
+  expect(none.fetch).toHaveBeenCalledTimes(1);
+  expect(siteIcons.value).toEqual({ "docs.example": png });
 });
 
 it("falls back to the site's icon when a declared response is too large", async () => {
