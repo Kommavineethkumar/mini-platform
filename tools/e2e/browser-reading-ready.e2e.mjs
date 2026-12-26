@@ -66,7 +66,7 @@ try {
 
   browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
   const open = async () => {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.on("pageerror", (e) => check(false, "no error in the page", String(e).slice(0, 200)));
     await page.goto(`${h.H}/`);
     await page.waitForSelector("aside.sidebar", { timeout: 20_000 });

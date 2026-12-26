@@ -26,7 +26,7 @@ const WORDS: &[(&str, &str, &[&str], &str)] = &[
 ];
 const THEMES: &[&str] = &["system", "light", "dark"];
 const START: &str = "general.startPage";
-const BROWSER: &str = "dev.mini.browser";
+const BROWSER: &str = mini_contract::app_ids::BROWSER;
 
 /// The app whose code asks must have come with Mini, whoever runs it.
 fn check_caller(app: &InstalledApp, actor: &Actor) -> MiniResult<()> {
