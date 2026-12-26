@@ -89,10 +89,10 @@ export function useCells(desk: Desk, file: OpenFile | null, view: SheetView | un
 
 /** Room to write in, over the cell. It is kept when it is left; Escape leaves the cell as it was. */
 function LongText({ name, at, text, onKeep, onClose }: { name: string; at: { x: number; y: number }; text: string; onKeep: (text: string) => void; onClose: () => void }) {
-  const [draft, setDraft] = useState(text.replace(/\r\n/g, "\n")), drop = useRef(false), done = () => { const now = /\r\n/.test(text) ? draft.replace(/\n/g, "\r\n") : draft; if (!drop.current) onKeep(now); onClose(); };
+  const [draft, setDraft] = useState(text.replace(/\r\n/g, "\n")), drop = useRef(false), keep = () => { if (!drop.current) onKeep(/\r\n/.test(text) ? draft.replace(/\n/g, "\r\n") : draft); }, done = () => { keep(); onClose(); };
   return (
     <Popover x={at.x} y={at.y} width={Math.min(400, window.innerWidth - 16)} role="dialog" label={name} onClose={done}>
-      <div class="over-in"><textarea class="inp over-long" aria-label={name} value={draft} rows={8} ref={(el) => { if (el && !el.dataset.met) { el.dataset.met = ""; requestAnimationFrame(() => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }); } }} onInput={(e) => setDraft(e.currentTarget.value)}
+      <div class="over-in"><textarea class="inp over-long" aria-label={name} value={draft} rows={8} ref={(el) => { if (el && !el.dataset.met) { el.dataset.met = ""; requestAnimationFrame(() => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }); } }} onInput={(e) => setDraft(e.currentTarget.value)} onBlur={keep}
         onKeyDown={(e) => { if (e.key === "Escape") drop.current = true; else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); done(); } }} /></div>
     </Popover>
   );

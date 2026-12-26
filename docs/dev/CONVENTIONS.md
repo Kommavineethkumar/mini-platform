@@ -25,6 +25,7 @@ The rules we hold ourselves to. Most of them exist because breaking them once co
 * **Workers** are one file with no `import` at run time (the Vite preset bundles them) and no browser or Node globals.
 * **Keep dependencies small.** Add to your own `package.json` only (`pnpm --filter <pkg> add <dep>`) and say why.
 * **An app's widgets move with the app.** A change that alters what an app shows (its data, its views, its storage, what is private) updates its `widgets[]`, the previews and the widget data action, and their tests, in the same change; the tests check every preview and every widget output with `checkWidgetData` from `@mini/sdk` (what each app offers today: `docs/design/widget-audit.md`).
+* **A day is asked for with `DateField`, `Field type="date"` or `DateInput`** from the kit, never with a raw `<input type="date">`: the browser writes that one in the order of the computer's language, so 3/4 typed in India on an American computer was kept as the 4th of March. The kit's box follows "Where you are"; its value is `YYYY-MM-DD` either way.
 
 ### Hover, selection and drop states (kit `tokens.css`)
 

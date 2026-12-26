@@ -3,12 +3,20 @@
 // Also the plainer HTML that goes on the clipboard. Pure.
 import type { ChatDoc, DocTurn } from "./document";
 import { messagesWord, timeWords } from "./document";
-import { type Look, PAPER, SHEET, styleSheet } from "./styles";
-import { type DrawMath, escapeHtml, HIDDEN_MARK, typedHtml, wordsHtml } from "./words";
+import { type Look, PAPER, SHEET, styleSheet, SANS } from "./styles";
+import { readChart } from "../pieces/chart";
+import { chartSvg, type Paints, SERIES_DARK, SERIES_LIGHT } from "../pieces/draw";
+import { type DrawChart, type DrawMath, escapeHtml, HIDDEN_MARK, typedHtml, wordsHtml } from "./words";
 
 export interface PageHow { look: Look; times?: boolean; math?: DrawMath; /** What the agent did is unfolded: paper has nothing to press. */ open?: boolean }
 
-const words = (t: Pick<DocTurn, "who" | "text">, math?: DrawMath): string => (t.who === "you" ? typedHtml(t.text) : wordsHtml(t.text, math));
+/** The colours of a chart on a page of this look. */
+export const chartPaints = (look: Look): Paints => ({ paper: look.card || look.page[0], ink: look.ink, soft: look.soft, grid: look.hair, accent: look.accent, rest: look.soft, series: look.id === "night" ? SERIES_DARK : SERIES_LIGHT, font: SANS });
+const chartIn = (look: Look): DrawChart => (code) => {
+  const { chart } = readChart(code, true);
+  return chart ? `<figure class="chart">${chartSvg(chart, chart.type, { width: look.id === "bubbles" ? 420 : 560, height: 240 }, chartPaints(look), { heading: true }).svg}</figure>` : undefined;
+};
+const words = (t: Pick<DocTurn, "who" | "text">, math?: DrawMath, look?: Look): string => (t.who === "you" ? typedHtml(t.text) : wordsHtml(t.text, math, look && chartIn(look)));
 const says = (s: string): string => escapeHtml(s).replaceAll(HIDDEN_MARK, '<span class="hid">hidden</span>');
 /** One source as the person reads it, without the paragraph around it. */
 const source = (md: string): string => wordsHtml(md).replace(/^<p>|<\/p>$/g, "");
@@ -18,7 +26,7 @@ function turnHtml(t: DocTurn, how: PageHow): string {
   return [
     `<section class="turn ${t.who}"><h2 class="who">${says(t.name)}${at}</h2>`,
     t.steps.length ? `<details class="did"${how.open ? " open" : ""}><summary>${t.steps.length === 1 ? "1 step" : `${t.steps.length} steps`}</summary><ol>${t.steps.map((s) => `<li>${says(s.text)}</li>`).join("")}</ol></details>` : "",
-    t.text ? `<div class="words">${words(t, how.math)}</div>` : "",
+    t.text ? `<div class="words">${words(t, how.math, how.look)}</div>` : "",
     t.attached.length ? `<p class="kept">Attached: ${says(t.attached.join(", "))}</p>` : "",
     t.sources.length ? `<div class="from"><b>Sources</b><ol>${t.sources.map((s) => `<li>${source(s)}</li>`).join("")}</ol></div>` : "",
     "</section>",

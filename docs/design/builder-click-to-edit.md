@@ -41,9 +41,23 @@ checked again when it is written (`cleanLook`, `webAddress`), and the page goes 
 When the model changes the app it is told to leave these alone (`HAND_TEXT`). If it writes the page again without them they are put back on the same
 parts (`carryHand`); what it kept and changed on purpose stays as the model has it.
 
+## Arrange
+
+Under the tabs a part of the page itself can be moved up or down, copied, removed, or followed by a new heading, text, button, divider or note
+(`core/arrange.ts`). Alt with an arrow moves it and Delete removes it, in the panel and on the part, never while typing.
+
+- The change makes a new page, which the stage runs in place of the kept one. Every step in `useHand` holds the page it is on, so what is changed
+  next goes by the places in that page, and Undo runs the one before. Done keeps all of it as one version.
+- `whyFixed` says when a part must stay: the code looks up its id, class, name or data, or that of something inside it; a tag is not closed; or it
+  stands in a line of words. When it cannot be known, it stays. The panel says so, and Hide it in Look does what Remove would.
+- A copy gets ids and names of its own, what pointed inside the first one points inside the copy, and looks by hand come along. Looks of a
+  removed part go with it.
+- A new part goes after the nearest place the code does not fill.
+
 ## Not done
 
-- Moving, adding or copying a part by hand. Ask for it, or use Screens and Fields.
+- Dragging a part, or moving one into another part. Move up and Move down go among the parts beside it.
+- Moving, copying or removing a part that the app's code goes by, and anything the code draws. Ask for it, or hide it in Look.
 - Words that the script puts together, or that stand in it more than once, are not changed by hand: the app may go by them.
 - A look for the phone alone, or for dark alone. The app's own colors follow light and dark; a color of your own does not.
 - A press on a drawn row, and more than one thing on a press.

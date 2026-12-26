@@ -8,7 +8,7 @@
 import { isSourceLine } from "./fromLine";
 import { flat, WIDE, type BoxShape as SlideShape, type Deck, type Item, type LineEnd, type Paragraph, type TextBody, type Rect, type Slide } from "@mini/deck";
 import { descendants, isBox, isConnector, textOf, type BoxKind, type BoxShape, type Doc, type ShapeId } from "./model";
-import { edgeDashOf, edgePx, hasShadow, lineDashOf, linePx, markOf, radiusOf, sheerAlpha, type EndMark } from "./drawStyle";
+import { edgeDashOf, edgePx, hasShadow, isSheer, lineDashOf, linePx, markOf, radiusOf, sheerAlpha, type EndMark } from "./drawStyle";
 import { markParts, markSize } from "./marks";
 import { pictureOf } from "./pictures";
 import type { Palette } from "./render";
@@ -89,6 +89,7 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
   const k = Math.min(size.w / f.w, size.h / f.h), dx = (size.w - f.w * k) / 2, dy = (size.h - f.h * k) / 2, back = invert(m);
   const at = (p: Pt): Pt => { const q = apply(back, p); return { x: q.x * k + dx, y: q.y * k + dy }; };
   const items: Item[] = [], held = new Set(descendants(layout.tree, frame));
+  const ground = flat(f.fill === "none" ? undefined : pal.fills[f.fill]?.fill, pal.ground) ?? pal.ground;
   const centred = (words: string, r: Rect, turn: number, size: number, fill?: string): Item => ({ kind: "box", shape: "rect", ...r, turn, ...(fill ? { fill } : {}), text: { paragraphs: words, size: size * k, color: pal.ink, align: "center", anchor: "middle" } });
 
   // A timeline's ruler is on its frame, so on the slide it is behind everything (timelineDraw.ts).
@@ -124,7 +125,8 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     }
     const mid = at(apply(world, { x: s.w / 2, y: s.h / 2 })), w = s.w * k, h = s.h * k, turn = (turnOf(multiply(back, world)) * 180) / Math.PI;
     const r = { x: mid.x - w / 2, y: mid.y - h / 2, w, h };
-    const solid = s.fill === "none" ? undefined : pal.fills[s.fill]?.fill, fill = solid && sheerAlpha(s) < 1 && /^#[0-9a-f]{6}$/i.test(solid) ? `${solid}80` : solid, line = s.stroke === "none" ? undefined : pal.fills[s.stroke]?.stroke;
+    // Slides show a shadow through a fill that is a wash, so over a shadow it is the colour it makes on the slide, unless it is see-through by choice.
+    const wash = s.fill === "none" ? undefined : pal.fills[s.fill]?.fill, solid = hasShadow(s) && !isSheer(s) ? flat(wash, ground) : wash, fill = solid && sheerAlpha(s) < 1 && /^#[0-9a-f]{6}$/i.test(solid) ? `${solid}80` : solid, line = s.stroke === "none" ? undefined : pal.fills[s.stroke]?.stroke;
     const edge = edgeDashOf(s), round = pictureOf(s) ? 0 : radiusOf(s);
     // An icon and a sticker are their layers, each a shape in one colour that can be changed on the slide.
     if (isArtKind(s.kind)) {
@@ -160,6 +162,6 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
       items.push({ kind: "box", shape: "rect", x: r.x, y: r.y - (FRAME_LABEL.gap * k + label * LINE), w, h: label * LINE, text: { paragraphs: s.text || FRAME_LABEL.fallback, size: label, color: pal.muted, anchor: "bottom" } });
     }
   }
-  const ground = flat(f.fill === "none" ? undefined : pal.fills[f.fill]?.fill, pal.ground) ?? pal.ground, notes = notesOf(layout.doc, frame);
+  const notes = notesOf(layout.doc, frame);
   return { title: textOf(f) || FRAME_LABEL.fallback, background: ground, items, ...(notes ? { notes } : {}) };
 }

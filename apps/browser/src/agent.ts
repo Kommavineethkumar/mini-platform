@@ -57,6 +57,7 @@ export const AGENT_ACTION_NAMES = [
   "browser.wait_for.v1",
   "browser.console.v1",
   "browser.network.v1",
+  "browser.siteapi.learn.v1",
   "browser.prompt.answer.v1",
   "browser.prompt.dismiss.v1",
   "browser.agent_storage.get.v1",

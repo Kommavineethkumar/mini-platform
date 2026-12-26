@@ -80,6 +80,8 @@ export const APP_KEYS: Readonly<Record<string, readonly AppKey[]>> = {
     { id: "reader", title: "Reader mode", key: "Mod+Shift+R" },
     { id: "devtools", title: "Developer tools", key: "Mod+Shift+I", mac: "Mod+Alt+I", words: "inspect" },
     { id: "inspect", title: "Inspect element", key: "Mod+Shift+C" },
+    { id: "saveLater", title: "Read page later", key: "Mod+Shift+B", words: "save" },
+    { id: "sendPage", title: "Send the page to an app", key: "Mod+Alt+Shift+S", words: "share" },
   ]),
   [MINI.canvas]: [
     { id: "select", title: "Select tool", key: "V", words: "pointer move" },
@@ -165,6 +167,12 @@ export const APP_KEYS: Readonly<Record<string, readonly AppKey[]>> = {
     { id: "nextError", title: "Next conflict or error", key: "F8", words: "problem" },
     { id: "previousError", title: "Previous conflict or error", key: "Shift+F8", words: "problem" },
     ...fixed([{ id: "undo", title: "Undo", key: "Mod+Z" }, { id: "redo", title: "Redo", key: "Mod+Y", mac: "Mod+Shift+Z" }]),
+    ...fixed([
+      { id: "sayEdit", title: "Say what to change", key: "Mod+Shift+I", words: "ask rewrite" },
+      { id: "bookmark", title: "Bookmark this line", key: "Alt+Shift+B", words: "mark" },
+      { id: "bookmarks", title: "Bookmarks", key: "Shift+F2", words: "list" },
+      { id: "nextBookmark", title: "Next bookmark", key: "Alt+F2" },
+    ]),
   ],
   [MINI.files]: [
     { id: "new", title: "New file", key: "Mod+N", words: "create add" },
@@ -188,6 +196,17 @@ export const APP_KEYS: Readonly<Record<string, readonly AppKey[]>> = {
     { id: "search", title: "Search notes", key: "/", words: "find" },
     { id: "lineUp", title: "Move the line up", key: "Alt+Shift+ArrowUp", words: "reorder" },
     { id: "lineDown", title: "Move the line down", key: "Alt+Shift+ArrowDown", words: "reorder" },
+    ...fixed([
+      { id: "reword", title: "Reword what is selected", key: "Mod+J", words: "rewrite improve" },
+      { id: "numbers", title: "Numbered list", key: "Mod+Shift+7", words: "format" },
+      { id: "bullets", title: "Bulleted list", key: "Mod+Shift+8", words: "format" },
+      { id: "sources", title: "Your sources, or a to-do list", key: "Mod+Shift+9", words: "gather quotes bookmarks checkbox" },
+      { id: "support", title: "Find support for this", key: "Mod+Shift+6", words: "source evidence" },
+      { id: "aloud", title: "Read aloud", key: "Mod+Shift+O", words: "listen voice" },
+      { id: "moveWords", title: "Move the words to another note", key: "Mod+Shift+Y" },
+      { id: "calm", title: "Writing mode", key: "Mod+Shift+.", words: "focus calm" },
+      { id: "present", title: "Present as slides", key: "Mod+Shift+,", words: "show" },
+    ]),
     ...UNDO,
   ],
   [MINI.reader]: [

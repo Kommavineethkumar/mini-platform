@@ -267,6 +267,7 @@ function Card() {
         ); })}
         {settled.map((l) => <SettledRow key={l.id} l={l} short={shields(glanceAudience.value)} page={settledPage} />)}
         {more > 0 && <button type="button" class="btn ghost sm" onClick={openRequests} style={{ alignSelf: "flex-start", color: "var(--muted)" }}>{more} more waiting. Open requests</button>}
+        <button type="button" class="btn ghost sm isl-all" onClick={() => { islandOpen.value = false; navigate("progress"); }}>See everything in progress</button>
         {labIslandControls.value && (
           // One island as a controller (labs.islandcc): the visible way in, beside the hint that a press and hold opens it too.
           <div class="isl-cc-foot" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>

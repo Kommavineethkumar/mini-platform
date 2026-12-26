@@ -2,7 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { vi } from "vitest";
-import type { Change, Contact, Draft, Mine } from "../src/types";
+import type { Change, Contact, Draft, GroupDraft, Mine, SavedGroup } from "../src/types";
 
 export const TODAY = new Date(2026, 11, 24, 10);
 let seq = 0;
@@ -10,7 +10,7 @@ export const person = (name: string, more: Partial<Contact> = {}): Contact =>
   ({ id: `c_${String(++seq).padStart(16, "0")}`, name, emails: [], phones: [], links: [], addresses: [], tags: [], dates: [], createdAt: seq, updatedAt: seq, ...more });
 
 const state = {
-  people: [] as Contact[], me: null as Mine | null, apart: [] as string[], log: [] as (Change & { before: Contact[] })[], kv: new Map<string, unknown>(), listeners: new Map<string, Set<(v: unknown) => void>>(),
+  people: [] as Contact[], groups: [] as SavedGroup[], me: null as Mine | null, apart: [] as string[], log: [] as (Change & { before: Contact[] })[], kv: new Map<string, unknown>(), listeners: new Map<string, Set<(v: unknown) => void>>(),
   params: {} as Record<string, unknown>, slot: "full-page", fail: new Map<string, { code?: string; message: string }>(), clock: 1000,
   /** People's real worker, in place of the short one below. */
   worker: null as null | ((action: string, input: unknown) => Promise<unknown>),
@@ -28,6 +28,13 @@ const actions: Record<string, (input: never) => unknown> = {
   "people.list.v1": () => ({ people: state.people }),
   "people.notsame.list.v1": () => ({ pairs: state.apart }),
   "people.links.v1": () => ({ links: [] }),
+  "people.groups.v1": () => ({ groups: state.groups }),
+  "people.groups.save.v1": ({ group }: { group: GroupDraft & { id?: string } }) => {
+    const { name, rules, any, id = `g_${String(++seq).padStart(16, "0")}` } = group, kept: SavedGroup = { name, rules, ...(any ? { any } : {}), id, createdAt: 1, updatedAt: ++state.clock };
+    state.groups = [...state.groups.filter((g) => g.id !== id), kept];
+    return { group: kept };
+  },
+  "people.groups.remove.v1": ({ id }: { id: string }) => { state.groups = state.groups.filter((g) => g.id !== id); return { ok: true }; },
   "people.me.v1": () => ({ me: state.people.some((c) => c.id === state.me?.id) ? state.me : null }),
   "people.me.set.v1": ({ me }: { me: Mine | null }) => { state.me = me; return { me }; },
   "people.changes.v1": () => ({ changes: state.log.map(({ before: _b, ...c }) => c) }),
@@ -92,7 +99,7 @@ export async function mount(App: () => preact.JSX.Element, people: Contact[], o:
 export async function reset(): Promise<void> {
   await act(async () => { render(null, root); });
   root.remove();
-  Object.assign(state, { people: [], me: null, apart: [], log: [], kv: new Map(), listeners: new Map(), params: {}, slot: "full-page", fail: new Map(), clock: 1000, other: null, worker: null });
+  Object.assign(state, { people: [], groups: [], me: null, apart: [], log: [], kv: new Map(), listeners: new Map(), params: {}, slot: "full-page", fail: new Map(), clock: 1000, other: null, worker: null });
   call.mockClear(); openView.mockClear();
 }
 export const tell = async (name: string, v: unknown) => { await act(async () => { for (const cb of [...(state.listeners.get(name) ?? [])]) cb(v); }); await flush(); };

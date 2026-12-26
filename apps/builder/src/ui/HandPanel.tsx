@@ -3,13 +3,14 @@
 // together; Done, a press outside the app or leaving Edit keeps them as one version. What cannot be changed safely by hand is asked
 // for in words, about just that part. What a change is and where it goes in the page is core/hand.ts.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, formatShortcut, Icon, IconButton, Popover, Segmented, Select } from "@mini/kit";
+import { Button, Checkbox, formatShortcut, Icon, IconButton, MenuItem, Popover, Segmented, Select } from "@mini/kit";
 import { type Pointed, pinLabel, pointedName, tweaksFor } from "../core/point";
 import { type Part, type PartText, readPart } from "../core/handFrame";
 import {
-  applyHand, type AttrName, type HandLook, type HandOp, handMade, handSays, lookAt, MAX_HAND_WORDS, moveOps, opKey, pageOf, paletteOf, type PaletteName, type Press, putBack, putOp, readPress, startsWith, webAddress, writerOf,
+  applyHand, type AttrName, type HandLook, type HandOp, handMade, sameTag, handSays, lookAt, MAX_HAND_WORDS, moveOps, opKey, pageOf, paletteOf, type PaletteName, type Press, putBack, putOp, readPress, startsWith, webAddress, writerOf,
 } from "../core/hand";
 import { isHex } from "../core/app/look";
+import { arrange, NEW_PARTS, type NewPart, whyFixed } from "../core/arrange";
 import "./HandPanel.css";
 
 /** What App lends the stage for changing a part by hand. */
@@ -26,7 +27,11 @@ export interface StageHand {
 export interface HandHeld { keep: () => Promise<void>; undo: () => boolean }
 
 type Command = (type: string, body?: Record<string, unknown>) => void;
-interface Step { ops: readonly HandOp[]; tag: string; at: number }
+/** `base`: the page the changes are on, another one from the first part that was arranged. `did`: what was done before that page, in words.
+ *  `on`: the part that was in hand when this one was arranged, by its tag in the page before. */
+interface Step { ops: readonly HandOp[]; tag: string; at: number; base: string; did: readonly string[]; on?: number }
+/** How long the panel waits for the part after the page was arranged, before it lets go of it. */
+const PICK_AGAIN_MS = 8000;
 /** Typing and small steps of the same control within this long are one change to undo. */
 const ONE_CHANGE_MS = 1200;
 const NONE: readonly HandOp[] = [];
@@ -35,16 +40,20 @@ const NONE: readonly HandOp[] = [];
 const partKey = (op: HandOp) => (op.k === "look" ? `${op.at.src ?? ""}${op.at.rel}` : op.k === "code" ? opKey(op) : String(op.src));
 
 /** The changes made since the last version, the part in hand, and what the frame is told of them. */
-export function useHand({ html, hand, screens, screen, command }: { html: string | undefined; hand: StageHand | undefined; screens: readonly string[]; /** The one that is open. */ screen: string; command: Command }) {
-  const page = useMemo(() => (html !== undefined && hand ? pageOf(html) : ""), [html, Boolean(hand)]);
+export function useHand({ html, hand, screens, screen, command, onPage }: { html: string | undefined; hand: StageHand | undefined; screens: readonly string[]; /** The one that is open. */ screen: string; command: Command; /** The page to run in place of the kept one, or none. */ onPage: (html: string | null) => void }) {
+  const keptPage = useMemo(() => (html !== undefined && hand ? pageOf(html) : ""), [html, Boolean(hand)]);
   const [part, setPart] = useState<{ part: Part; about: Pointed } | null>(null);
   const [steps, setSteps] = useState<readonly Step[]>([]);
   const [aim, setAim] = useState(false);
   const [note, setNote] = useState("");
   const names = useRef(new Map<string, string>());
-  const ops = steps[steps.length - 1]?.ops ?? NONE;
-  const now = useRef({ page, html, ops, hand, part, aim, steps });
-  now.current = { page, html, ops, hand, part, aim, steps };
+  const top = steps[steps.length - 1], ops = top?.ops ?? NONE, page = top?.base ?? keptPage;
+  // While an arranged page loads, every place in it is new: nothing is changed until the part has been picked in it.
+  const [waiting, setWaiting] = useState<{ part: { part: Part; about: Pointed } | null; page: string; ops: readonly HandOp[] } | null>(null);
+  const again = useRef<{ src: number; key: boolean; typing: boolean } | null>(null);
+  const called = (op: HandOp) => `${now.current.page.length} ${partKey(op)}`;
+  const now = useRef({ page, keptPage, html, ops, hand, part, aim, steps, waiting: waiting !== null });
+  now.current = { page, keptPage, html, ops, hand, part, aim, steps, waiting: waiting !== null };
 
   /** What the running page is shown. A part that is hidden stays faintly in sight, so it can still be pressed and brought back. */
   const show = useCallback((list: readonly HandOp[], always = false) => {
@@ -56,37 +65,81 @@ export function useHand({ html, hand, screens, screen, command }: { html: string
   const set = (next: readonly HandOp[], tag: string) => {
     const old = now.current.steps, last = old[old.length - 1], t = Date.now();
     const same = last && last.tag === tag && t - last.at < ONE_CHANGE_MS;
-    const list = [...(same ? old.slice(0, -1) : old), { ops: next, tag, at: t }].slice(-200);
+    const list = [...(same ? old.slice(0, -1) : old), { ops: next, tag, at: t, base: now.current.page, did: last?.did ?? [] }].slice(-200);
     now.current = { ...now.current, steps: list, ops: next };
     setSteps(list);
     setNote("");
     show(next, true);
   };
-  const change = (op: HandOp, name: string, control = "") => { if (now.current.hand?.busy) return; if (!names.current.has(partKey(op))) names.current.set(partKey(op), name); set(putOp(now.current.ops, op), `${opKey(op)} ${control}`); };
+  const change = (op: HandOp, name: string, control = "") => { if (now.current.hand?.busy || now.current.waiting) return; if (!names.current.has(called(op))) names.current.set(called(op), name); set(putOp(now.current.ops, op), `${opKey(op)} ${control}`); };
   const undo = (): boolean => {
-    const old = now.current.steps;
-    if (!old.length) return false;
-    const list = old.slice(0, -1), next = list[list.length - 1]?.ops ?? [];
-    now.current = { ...now.current, steps: list, ops: next };
-    setSteps(list);
-    show(next, true);
+    const old = now.current.steps, last = old[old.length - 1];
+    if (!last) return false;
+    if (now.current.waiting) return true;
+    back(old.slice(0, -1), last.on);
     return true;
   };
-  const undoAll = () => { now.current = { ...now.current, steps: [], ops: [] }; setSteps([]); show([], true); };
+  const undoAll = () => { if (!now.current.waiting) back([], now.current.steps.find((s) => s.on !== undefined)?.on); };
+  /** Goes back to these changes: on the page as it runs, or, when that is another page, by running the one they are on. */
+  const back = (list: readonly Step[], on: number | undefined) => {
+    const to = list[list.length - 1], base = to?.base ?? now.current.keptPage;
+    if (base === now.current.page) {
+      now.current = { ...now.current, steps: list, ops: to?.ops ?? [] };
+      setSteps(list);
+      show(to?.ops ?? [], true);
+    } else turn(list, base, on ?? null);
+  };
+  /** Runs another page on the stage and picks the part at this tag in it. */
+  const turn = (list: readonly Step[], base: string, src: number | null, how: { key?: boolean; typing?: boolean } = {}) => {
+    const was = now.current, held = src === null ? null : was.part;
+    again.current = src === null || !held ? null : { src, key: how.key === true, typing: how.typing === true };
+    setWaiting(again.current ? { part: held, page: was.page, ops: was.ops } : null);
+    setPart(held);
+    now.current = { ...was, steps: list, ops: list[list.length - 1]?.ops ?? [], page: base, waiting: again.current !== null };
+    setSteps(list);
+    setNote("");
+    onPage(base === was.keptPage ? null : base);
+    // Two parts that are alike traded places: the page is the same text, so nothing loads and the part is asked for now.
+    if (base === was.page) { show(now.current.ops); if (again.current) command("pick", { ...again.current }); }
+  };
+  useEffect(() => {
+    if (!waiting) return;
+    const late = setTimeout(() => { again.current = null; setWaiting(null); setPart(null); }, PICK_AGAIN_MS);
+    return () => clearTimeout(late);
+  }, [waiting]);
+  /** Moves, copies, takes out or adds: one change to undo, on a page that is written anew with all that was changed before it. */
+  const place = (what: { do: "move"; by: "up" | "down" } | { do: "copy" | "remove" } | { do: "add"; part: NewPart }, key = false): void => {
+    const { page: from, ops: list, steps: old, part: held, hand: h, waiting: busy } = now.current;
+    const p = held?.part;
+    if (!p || p.at.src === null || p.at.rel || h?.busy || busy || now.current.aim) return;
+    const past = what.do === "move" ? (what.by === "up" ? p.prev : p.next) : null;
+    if (what.do === "move" && past === null) return;
+    const { html: made } = applyHand(from, list);
+    const src = sameTag(from, made, p.at.src), to = past === null ? null : sameTag(from, made, past);
+    if (src === null || (past !== null && to === null)) return;
+    const got = arrange(made, what.do === "move" ? { do: "move", src, by: what.by, past: to as number } : what.do === "add" ? { do: "add", src, part: what.part } : { do: what.do, src });
+    if (!got) { setNote(what.do === "add" ? "A new part has no safe place here. Press another part, or ask below." : whyFixed(made, src) ?? "That could not be done here. Ask for it below."); return; }
+    const before = list.length ? handSays(list, (op) => names.current.get(called(op)) ?? "a part").say : "", way = p.row ? { up: "left", down: "right" } : { up: "up", down: "down" };
+    const said = what.do === "move" ? `Moved ${nameOf(p)} ${way[what.by]}.` : what.do === "copy" ? `Made a copy of ${nameOf(p)}.` : what.do === "add" ? `Added a ${what.part} after ${nameOf(p)}.` : `Removed ${nameOf(p)}.`;
+    const did = [...new Set([...(old[old.length - 1]?.did ?? []), before, said].filter(Boolean))];
+    turn([...old, { ops: [], tag: "arrange", at: 0, base: got.html, did, on: p.at.src }].slice(-200), got.html, got.src, { key, typing: what.do === "add" && what.part !== "divider" });
+  };
 
   const keeping = useRef<Promise<void> | null>(null);
   const keep = useCallback((): Promise<void> => {
     if (keeping.current) return keeping.current;
     const { page: from, html: was, ops: list, hand: h, steps: undone } = now.current;
-    if (!h || !list.length || was === undefined) return Promise.resolve();
+    if (!h || !undone.length || was === undefined) return Promise.resolve();
     const { html: made } = applyHand(from, list);
     // Handed over: the page shows them until the version that holds them is there.
+    const did = undone[undone.length - 1]?.did ?? [], kept0 = now.current.keptPage;
     now.current = { ...now.current, steps: [], ops: [] };
     setSteps([]);
-    if (made === from) { show([], true); return Promise.resolve(); }
-    const { ask, say } = handSays(list, (op) => names.current.get(partKey(op)) ?? "a part");
+    if (made === kept0) { onPage(null); show([], true); return Promise.resolve(); }
+    const last = list.length ? handSays(list, (op) => names.current.get(called(op)) ?? "a part") : null;
+    const all = [...did, ...(last ? [last.say] : [])], ask = did.length ? "Arrange parts by hand" : last?.ask ?? "", say = `${all.slice(0, 5).join(" ")}${all.length > 5 ? ` And ${all.length - 5} more.` : ""}`;
     const run = h.onKeep(was, made, ask, say).then((ok) => {
-      if (ok) { names.current.clear(); return; }
+      if (ok) { names.current.clear(); onPage(null); return; }
       // Not kept (a change is running, or it is too large): it stays in hand and on the page, with why.
       now.current = { ...now.current, steps: undone, ops: list };
       setSteps(undone);
@@ -97,17 +150,21 @@ export function useHand({ html, hand, screens, screen, command }: { html: string
   }, []);
 
   // Another version is on show (a change landed, or Undo): what is in hand goes to the same parts of it.
-  const before = useRef(page);
+  const before = useRef(keptPage);
   useEffect(() => {
     const was = before.current;
-    before.current = page;
-    if (was === page || !was) return;
-    if (!page) { setSteps([]); setPart(null); return; }
+    before.current = keptPage;
+    if (was === keptPage || !was) return;
+    if (!keptPage) { setSteps([]); setPart(null); onPage(null); return; }
     if (!now.current.steps.length) return;
-    const moved = moveOps(now.current.ops, was, page);
-    setSteps(moved.ops.length ? [{ ops: moved.ops, tag: "moved", at: 0 }] : []);
+    const top = now.current.steps[now.current.steps.length - 1] as Step;
+    onPage(null);
+    // Parts that were arranged stand in a page of their own, which the new version is not: it stays as the version has it.
+    if (top.base !== was) { setSteps([]); setNote("The app has changed, so the parts you arranged were not kept. Arrange them again."); return; }
+    const moved = moveOps(now.current.ops, was, keptPage);
+    setSteps(moved.ops.length ? [{ ops: moved.ops, tag: "moved", at: 0, base: keptPage, did: [] }] : []);
     if (moved.lost) setNote("The app has changed, and some of the parts you were editing are gone.");
-  }, [page]);
+  }, [keptPage]);
   // The stage goes (another app, or Start): what is in hand is kept first.
   useEffect(() => () => { void keep(); }, []);
   const held = hand?.held;
@@ -129,6 +186,15 @@ export function useHand({ html, hand, screens, screen, command }: { html: string
     const got = hand ? readPart(data) : null;
     if (!got) return false;
     const { part: was, aim: aiming } = now.current;
+    if (now.current.waiting) {
+      // Only the part that was asked for in the new page: a press that was on its way was on the old one.
+      if (!again.current || got.at.src !== again.current.src || got.at.rel) return true;
+      again.current = null;
+      now.current = { ...now.current, waiting: false };
+      setWaiting(null);
+      setPart({ part: got, about });
+      return true;
+    }
     if (aiming && was) {
       if (got.path === was.part.path && (got.box.w !== was.part.box.w || got.box.x !== was.part.box.x)) { setPart({ part: got, about }); return true; }
       if (got.at.rel || got.at.src === null) { setNote("That part is drawn by the app as it runs. Press another, or the box around it."); return true; }
@@ -147,12 +213,16 @@ export function useHand({ html, hand, screens, screen, command }: { html: string
   const close = (byKey = false) => { setAim(false); setPart(null); void keep(); if (byKey) command("held"); };
 
   return {
-    page, part: part?.part ?? null, about: part?.about ?? null, ops, steps, aim, note, screens, screen, busy: hand?.busy === true,
+    page: waiting?.page ?? page, part: part?.part ?? null, about: part?.about ?? null, ops: waiting?.ops ?? ops, steps, aim, waiting: waiting !== null, place,
+    /** A key pressed on the picked part, in the app itself. */
+    key: (way: "up" | "down" | "remove") => place(way === "remove" ? { do: "remove" } : { do: "move", by: way }, true),
+    /** The part, asked for again: it may stand elsewhere now, or have another size. */
+    repick: () => { const p = now.current.part?.part; if (p && !now.current.waiting) command("pick", { path: p.path }); }, note, screens, screen, busy: hand?.busy === true,
     pick, change, undo, undoAll, close, setAim: (on: boolean) => { setAim(on); setNote(""); }, step: (way: string) => command("step", { way }), command,
     ask: (words: string) => { const a = part?.about; if (!a || !hand) return; setPart(null); void keep().then(() => hand.onAsk(words, a)); },
     /** The frame loaded again and forgot everything: what is in hand is shown again, and the part is picked anew, for its place may be another. */
-    sync: () => { show(now.current.ops); if (now.current.part) command("pick", { path: now.current.part.part.path }); },
-    paths: part ? [part.part.path] : [],
+    sync: () => { show(now.current.ops); if (again.current) command("pick", { ...again.current }); else if (now.current.part && !now.current.waiting) command("pick", { path: now.current.part.part.path }); },
+    paths: part && !waiting ? [part.part.path] : [],
   };
 }
 export type HandState = ReturnType<typeof useHand>;
@@ -214,7 +284,7 @@ export function HandPanel({ hand, frame, onFields, onStyle }: { hand: HandState;
     const view = el.current?.parentElement;
     if (!view || typeof ResizeObserver === "undefined") return;
     let first = true, wait: ReturnType<typeof setTimeout> | undefined;
-    const seen = new ResizeObserver(() => { if (first) { first = false; return; } clearTimeout(wait); wait = setTimeout(() => { moved.current = false; hand.command("pick", { path: part.path }); }, 120); });
+    const seen = new ResizeObserver(() => { if (first) { first = false; return; } clearTimeout(wait); wait = setTimeout(() => { moved.current = false; hand.repick(); }, 120); });
     seen.observe(view);
     return () => { seen.disconnect(); clearTimeout(wait); };
   }, [key]);
@@ -224,7 +294,7 @@ export function HandPanel({ hand, frame, onFields, onStyle }: { hand: HandState;
   // A part that grew by a change must not go under the panel.
   useEffect(() => {
     if (!hand.steps.length || hand.aim) return;
-    const wait = setTimeout(() => hand.command("pick", { path: part.path }), 350);
+    const wait = setTimeout(() => hand.repick(), 350);
     return () => clearTimeout(wait);
   }, [hand.ops]);
   useEffect(() => () => hand.command("lift", { room: 0 }), []);
@@ -253,6 +323,12 @@ export function HandPanel({ hand, frame, onFields, onStyle }: { hand: HandState;
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (hand.aim) hand.setAim(false); else leave(); return; }
     const typing = (e.target as Element).matches("input:not([type=checkbox]):not([type=color]), textarea");
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && hand.steps.length && !typing) { e.preventDefault(); e.stopPropagation(); hand.undo(); return; }
+    // Arranged from the keyboard, but never from a box that is typed in or a control that has these keys itself.
+    if (!typing && !(e.target as Element).matches("select, input") && !hand.aim) {
+      const way = e.altKey && !e.ctrlKey && !e.metaKey ? ({ ArrowUp: "up", ArrowLeft: "up", ArrowDown: "down", ArrowRight: "down" } as const)[e.key as "ArrowUp"] : undefined;
+      if (way) { e.preventDefault(); e.stopPropagation(); hand.place({ do: "move", by: way }, true); return; }
+      if ((e.key === "Delete" || e.key === "Backspace") && e.target === el.current) { e.preventDefault(); e.stopPropagation(); hand.place({ do: "remove" }, true); return; }
+    }
     if (e.target === el.current && e.key === "ArrowUp" && part.up) { e.preventDefault(); hand.step("up"); }
     if (e.target === el.current && e.key === "ArrowDown" && part.down) { e.preventDefault(); hand.step("down"); }
   };
@@ -267,11 +343,12 @@ export function HandPanel({ hand, frame, onFields, onStyle }: { hand: HandState;
         <span class="bd-hand-kind" aria-hidden="true"><Icon name={(KIND_ICON[part.kind] ?? "layers") as "text"} size={16} /></span>
         <span class="bd-hand-name"><b class="ell">{title}</b>
           <span class="muted ell">{drawn ? (part.count > 1 ? `A change here is for all ${part.count}` : "A change here is for every one of them") : part.name ? capital(part.kind) : "Part of your app"}</span></span>
-        {part.down && <IconButton icon="down" size={16} label="Pick the first part inside it" onClick={() => hand.step("down")} />}
-        {part.up && <IconButton icon="up" size={16} label={`Pick what it is in (${part.up})`} onClick={() => hand.step("up")} />}
+        {part.down && <IconButton icon="pip" size={16} label="Pick the first part inside it" onClick={() => hand.step("down")} />}
+        {part.up && <IconButton icon="fit" size={16} label={`Pick what it is in (${part.up})`} onClick={() => hand.step("up")} />}
       </div>
       {tabs.length > 1 && !hand.aim && <div class="bd-hand-tabs"><Segmented<TabName> label="What to change" value={on} onChange={setTab} items={tabs.map((t) => ({ value: t, label: TAB_NAME[t] }))} /></div>}
-      <div class="bd-hand-body" key={`${key} ${on}`} inert={hand.busy}>
+      {!hand.aim && !drawn && <ArrangeRow hand={hand} part={part} />}
+      <div class="bd-hand-body" key={`${key} ${on}`} inert={hand.busy || hand.waiting}>
         {on === "words" && <Words items={words} part={part} />}
         {on === "look" && <Look hand={hand} part={part} {...(onStyle ? { onStyle: () => { hand.close(); onStyle(); } } : {})} />}
         {on === "behavior" && (FIELDS.includes(part.kind) ? <FieldBehavior hand={hand} part={part} {...(onFields ? { onFields: () => { hand.close(); onFields(); } } : {})} /> : <PressBehavior hand={hand} part={part} />)}
@@ -290,6 +367,38 @@ export function HandPanel({ hand, frame, onFields, onStyle }: { hand: HandState;
     </aside>
   );
 }
+
+// ---- arranging ------------------------------------------------------------------------------------------
+
+/** Where the part stands: moved among those beside it, copied, taken out, or followed by a new one. */
+function ArrangeRow({ hand, part }: { hand: HandState; part: Part }) {
+  const src = part.at.src as number;
+  const why = useMemo(() => whyFixed(hand.page, src), [hand.page, src]);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const off = hand.busy, [up, down] = part.row ? ["left", "right"] : ["up", "down"], alt = (k: string) => formatShortcut(`Alt+${k}`);
+  return (
+    <div class="bd-hand-arrange">
+      <div class="bd-hand-arrange-row" role="toolbar" aria-label="Arrange">
+        {why === null && <>
+          <IconButton icon={part.row ? "left" : "up"} size={16} label={`Move ${up}`} title={`Move ${up} (${alt("Up")})`} disabled={off || part.prev === null} onClick={() => hand.place({ do: "move", by: "up" })} />
+          <IconButton icon={part.row ? "right" : "down"} size={16} label={`Move ${down}`} title={`Move ${down} (${alt("Down")})`} disabled={off || part.next === null} onClick={() => hand.place({ do: "move", by: "down" })} />
+          <IconButton icon="copy" size={16} label="Make a copy" disabled={off} onClick={() => hand.place({ do: "copy" })} />
+          <IconButton icon="trash" size={16} label="Remove" title="Remove (Delete)" disabled={off} onClick={() => hand.place({ do: "remove" })} />
+        </>}
+        {why !== null && <p class="bd-hand-tip">{why} You can hide it in Look, or ask below.</p>}
+        <span class="grow" />
+        <Button size="sm" kind="ghost" icon="plus" haspopup="menu" expanded={menu !== null} disabled={off} title="Add a new part after this one"
+          onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu ? null : { x: Math.max(8, r.right - 180), y: r.bottom + 4 }); }}>Add</Button>
+      </div>
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={180} label="Add after this part" role="menu" onClose={() => setMenu(null)}>
+          {NEW_PARTS.map((n) => <MenuItem key={n.kind} icon={n.icon as "text"} onClick={() => { setMenu(null); hand.place({ do: "add", part: n.kind }); }}>{n.label}</MenuItem>)}
+        </Popover>
+      )}
+    </div>
+  );
+}
+
 const TAB_NAME: Record<TabName, string> = { words: "Words", look: "Look", behavior: "Behavior" };
 
 function tabsOf(part: Part, words: boolean): TabName[] {
