@@ -4,7 +4,8 @@
 import type { CanvasOp } from "./collab";
 import { boardOf, copyOps } from "./duplicate";
 import { withoutMadeIn } from "./madeIn";
-import { isBox, type Shape, type ShapeId } from "./model";
+import { buildTree, isBox, type Shape, type ShapeId } from "./model";
+import { marked } from "./parts";
 import { sourceOf } from "./shapeSource";
 import { isTeamBoard } from "./teamBoards";
 
@@ -20,4 +21,7 @@ function forTeam(s: Shape): Shape {
   return rest as Shape;
 }
 
-export const teamCopyOps = (doc: ReadonlyMap<ShapeId, Shape>): CanvasOp[] => copyOps(new Map([...doc].map(([id, s]) => [id, forTeam(withoutMadeIn(s))])));
+export const teamCopyOps = (doc: ReadonlyMap<ShapeId, Shape>): CanvasOp[] => {
+  const w = { doc, tree: buildTree(doc) }, all = new Set(doc.keys());
+  return copyOps(new Map([...doc].map(([id, s]) => [id, forTeam(marked(w, id, withoutMadeIn(s), all))])));
+};
