@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sectionEntries } from "./nav";
 import { hitName, ROW_NAMES } from "./rowNames";
-import { noSettingFor, ROW_IDS, searchSettings } from "./search";
+import { listSettings, noSettingFor, ROW_IDS, searchSettings } from "./search";
 
 const all = sectionEntries({ cairn: false }).map((e) => ({ value: e.section as string, label: e.path, icon: e.icon }));
 
@@ -34,9 +34,28 @@ describe("the names rows are shown by", () => {
   });
 });
 
+describe("a setting is found by the name on its row", () => {
+  // Names that are also a page's own, or stand on two pages: the page, or the other row, may come first.
+  const SHARED = new Set(["Look", "Menu bar", "Shortcuts", "Voice", "Host", "Engine", "Device access"]);
+  it("opens that row, for every row of every page", () => {
+    const lost = Object.entries(ROW_IDS).flatMap(([section, rows]) => (section === "labs" ? [] : [...new Set(Object.values(rows))].flatMap((row) => {
+      const name = ROW_NAMES[row];
+      if (!name || SHARED.has(name) || row === "backup-kept") return []; // that row is there only while something is kept
+      const same = (h: { row?: string }) => !!h.row && ROW_NAMES[h.row] === name;
+      return all.some((e) => e.value === section) && !listSettings(all, name).slice(0, 3).some(same) ? [`${section} › ${name}`] : [];
+    })));
+    expect(lost).toEqual([]);
+  });
+  it.each(["Make a backup", "Restore from a backup", "restore backup", "Lock when the computer sleeps", "Sleep idle tabs after", "What it may do on its own"])("%s", (q) => {
+    const words = q.toLowerCase().split(" ");
+    const name = hitName(listSettings(all, q)[0] ?? {})?.toLowerCase() ?? "";
+    expect(words.every((w) => name.includes(w)), name).toBe(true);
+  });
+});
+
 describe("words a person would try first", () => {
   it.each([
-    ["dark", "appearance", "Theme"], ["font", "appearance", "Font"], ["font size", "appearance", "Text size"], ["wallpaper", "appearance", "Look"],
+    ["dark", "appearance", "Theme"], ["font", "appearance", "Font"], ["font size", "appearance", "Text size"], ["wallpaper", "appearance", "Theme pack"],
     ["password", "accounts", "Password"], ["sound", "notifications", "Play a sound when an agent finishes"], ["phone", "relay", "Remote access"],
     ["api key", "models", "Connect an AI service"], ["delete history", "privacy", "Delete browsing data"], ["startup", "general", "Start Mini at login"], ["homepage", "general", "Start page"],
     ["backup", "privacy", "Make a backup"], ["notifications off", "notifications", "Show notifications on this computer"], ["update", "about", "Updates"], ["mouse", "shortcuts", "Gestures"],

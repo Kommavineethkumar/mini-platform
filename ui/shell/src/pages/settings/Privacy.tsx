@@ -1,6 +1,7 @@
 // Settings, Privacy and data (D7, D13): what protects your data and how well, the recovery key, passphrase,
 // lock and auto-lock, backup and restore, who may receive private content, how long things are kept, what is sealed,
 // export and Delete Browsing Data, and today's data receipt (PrivacyReceipt.tsx).
+import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, Select, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
@@ -43,6 +44,8 @@ const SOURCE: Record<string, string> = { org_max: "Your organisation limits this
 export function Privacy(props: PageProps) {
   const st = useLoad(() => api.dpStatus(), []);
   const s = st.data;
+  // The passphrase was chosen here just now: its recovery key is the next step, as the words over the field promise.
+  const [justSet, setJustSet] = useState(false);
   // Locked or opened somewhere else (the lock screen over this page, the command bar): read again, or this page would go on
   // saying that Mini is locked, with a way to erase the data beside it.
   const elsewhere = protection.value?.state;
@@ -50,13 +53,13 @@ export function Privacy(props: PageProps) {
   return (
     <>
       <SectionHead title="Privacy and data" sub="Encrypted on this computer. Only Mini can open it." />
-      {s?.state !== "ready" && <DataLocationLink navigate={props.navigate} />}
       {st.error && !s ? <ErrorState error={st.error} cause={st.cause} onRetry={st.reload} title="Mini cannot read its protection status" safe="Nothing about how your data is protected was changed." />
         : !s ? <Loading rows={4} />
-        : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
+        : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => { setJustSet(true); void st.reload(); }} /></div></SettingGroup>
         : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
-        : <Ready s={s} reload={() => void st.reload()} navigate={props.navigate} />}
-      {s && (s.state === "needs_setup" || s.state === "locked" ? <DataLocationLink navigate={props.navigate} /> : null)}
+        : <Ready s={s} reload={() => void st.reload()} navigate={props.navigate} keyNext={justSet} />}
+      {/* Said once, under whatever has to be done first; once Mini is open it is among the rest (Ready). */}
+      {s?.state !== "ready" && <DataLocationLink navigate={props.navigate} />}
     </>
   );
 }
@@ -72,8 +75,8 @@ export function DataLocationLink({ navigate }: { navigate?: PageProps["navigate"
   );
 }
 
-function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () => void; navigate?: PageProps["navigate"] }) {
-  const protection = [<Status key="status" s={s} />, <RecoverySection key="recovery" s={s} reload={reload} />];
+function Ready({ s, reload, navigate, keyNext }: { s: DataProtectionStatus; reload: () => void; navigate?: PageProps["navigate"]; /** Show the recovery key at once. */ keyNext?: boolean }) {
+  const protection = [<Status key="status" s={s} />, <RecoverySection key="recovery" s={s} reload={reload} showNow={keyNext} />];
   const usual = [
     <LockSection key="lock" s={s} reload={reload} />,
     <BackupSection key="backup" />,
@@ -134,26 +137,39 @@ function Status({ s }: { s: DataProtectionStatus }) {
   );
 }
 
-function RecoverySection({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
+function RecoverySection({ s, reload, showNow }: { s: DataProtectionStatus; reload: () => void; showNow?: boolean }) {
+  // The first key was made and nobody has said that it is saved: until Mini closes it can still be shown, so saving that one is the
+  // step, not making another. The first-run setup shows it too; this is for whoever skipped that, or chose the passphrase here.
+  const waiting = !!s.recoveryPending && !s.recovery?.acknowledged;
   const [confirm, setConfirm] = useState(false);
+  const [first, setFirst] = useState(false);
   const [doc, setDoc] = useState<RecoveryDoc | undefined>();
   const [saved, setSaved] = useState(false);
   const act = useAction();
-  const regen = async () => { const r = await act.run(() => api.dpRegenerate(true)); if (r) { setDoc(r.recovery); setConfirm(false); setSaved(false); } };
+  const show = async () => {
+    const r = await act.run(() => api.dpRecoveryKey());
+    if (r?.recovery) { setDoc(r.recovery); setFirst(true); setSaved(false); }
+    else if (r) reload(); // it was saved or replaced in another window
+  };
+  useEffect(() => { if (showNow && waiting) void show(); }, []);
+  const regen = async () => { const r = await act.run(() => api.dpRegenerate(true)); if (r) { setDoc(r.recovery); setFirst(false); setConfirm(false); setSaved(false); } };
   const done = async () => { await act.run(() => api.dpAcknowledge()); setDoc(undefined); reload(); };
   return (
     <SettingGroup id="recovery">
-      <Setting id="recovery-key" title="Recovery key" sub={s.recovery?.acknowledged ? "Saved. It opens your data if this computer can't." : "Not confirmed as saved yet."}
+      <Setting id="recovery-key" title="Recovery key" sub={s.recovery?.acknowledged ? "Saved. It opens your data if this computer can't." : waiting ? "Not saved yet. It opens your data if this computer can't." : "Not confirmed as saved yet."}
         help={`Make a new key if you think the old one leaked: the old key stops working.${s.recovery?.fingerprint ? ` Your key now has the key check ${s.recovery.fingerprint}, which is also on its sheet.` : ""}`}
-        control={<Button onClick={() => setConfirm(true)}>Make a new recovery key</Button>} />
+        control={waiting ? <Button kind="primary" disabled={act.busy} onClick={() => void show()}>Save recovery key</Button> : <Button onClick={() => setConfirm(true)}>Make a new recovery key</Button>} />
+      {waiting && !doc && <ErrorNote error={act.error} />}
       {confirm && <ConfirmDialog title="Make a new recovery key?" sub="The old key stops working at once." confirm="Make new key" busy={act.busy} error={act.error} onConfirm={() => void regen()} onClose={() => setConfirm(false)}>
         <div style={{ fontSize: "var(--fs-body)", lineHeight: "var(--lh)" }}>Mini will show the new key once. Save it before you close the window. Encrypting everything again runs in the background and can take a minute.</div>
       </ConfirmDialog>}
       {doc && (
-        // No onClose on purpose: Done (after "I saved my recovery key") is the only way out, so there is no Close button, the
-        // scrim does nothing and Escape is not taken. A Close that did nothing would be a control that lies.
-        <Dialog title="Your new recovery key" sub="Save it now. Mini cannot show it again." width={560}
-          footer={<Button kind="primary" disabled={!saved || act.busy} onClick={() => void done()}>Done</Button>}>
+        // A new key has no onClose on purpose: Done (after "I saved my recovery key") is the only way out, so there is no Close button,
+        // the scrim does nothing and Escape is not taken. A Close that did nothing would be a control that lies. The first key can be
+        // shown again until Mini closes, so that one can wait.
+        <Dialog title={first ? "Your recovery key" : "Your new recovery key"} sub={first ? "Keep it somewhere safe, like a password manager or a printed sheet." : "Save it now. Mini cannot show it again."} width={560}
+          onClose={first ? () => setDoc(undefined) : undefined}
+          footer={<>{first && <Button onClick={() => setDoc(undefined)}>Later</Button>}<Button kind="primary" disabled={!saved || act.busy} onClick={() => void done()}>Done</Button></>}>
           <RecoveryKeyBox doc={doc} />
           <Checkbox checked={saved} onChange={setSaved} label={<b>I saved my recovery key</b>} />
           <ErrorNote error={act.error} />
@@ -207,9 +223,12 @@ function ReleaseSection() {
   );
 }
 
+/** Times picked and not saved. They wait here while the person looks at another page of Settings, so a look elsewhere loses nothing. */
+const retentionPicks = signal<Partial<Record<RetentionClass, number>>>({});
+
 function RetentionSection() {
   const r = useLoad(() => api.dpRetention(), []);
-  const [draft, setDraft] = useState<Partial<Record<RetentionClass, number>>>({});
+  const draft = retentionPicks.value, setDraft = (d: Partial<Record<RetentionClass, number>>) => { retentionPicks.value = d; };
   const act = useAction();
   const d = r.data;
   if (!d) return <SettingGroup id="retention" title="How long Mini keeps things">{r.error ? <ErrorNote error={r.error} /> : <Loading rows={2} />}</SettingGroup>;
@@ -237,14 +256,18 @@ function RetentionSection() {
         const info = d.classes[c.id];
         return (
           <Setting id={`retention-${c.id}`} title={c.title}
-            sub={SOURCE[info.source] || info.days !== info.personDays ? `Now: ${keepLabel(info.days)}.${SOURCE[info.source] ? ` ${SOURCE[info.source]}` : ""}` : c.sub}
+            sub={SOURCE[info.source] || info.days !== info.personDays || changed.includes(c) ? `Now: ${keepLabel(info.days)}.${SOURCE[info.source] ? ` ${SOURCE[info.source]}` : ""}` : c.sub}
             control={<Select<string> ariaLabel={`Keep ${c.title.charAt(0).toLowerCase()}${c.title.slice(1)}`} width={220} value={String(shown(c.id))}
               options={keepOptions(info.personDays).map((n) => ({ value: String(n), label: keepLabel(n) }))} onChange={(v) => setDraft({ ...draft, [c.id]: Number(v) })} />} />
         );
       })}
       <ErrorNote error={act.error} />
       <div role="status" class="muted" data-testid="retention-shorter" style={{ fontSize: "var(--fs-sm)" }}>{shorter && <div style={{ padding: "0 0 var(--sp-2)" }}>{shorter}</div>}</div>
-      <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}><Button kind="primary" disabled={!changed.length || act.busy} onClick={() => void save()}>{act.busy ? "Saving…" : "Save"}</Button></div>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-1) 0 var(--sp-3)" }}>
+        <Button kind="primary" disabled={!changed.length || act.busy} onClick={() => void save()}>{act.busy ? "Saving…" : "Save"}</Button>
+        {changed.length > 0 && <Button disabled={act.busy} onClick={() => setDraft({})}>Cancel</Button>}
+        <span role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{changed.length > 0 ? "Not saved yet." : ""}</span>
+      </div>
     </SettingGroup>
   );
 }
