@@ -1,0 +1,27 @@
+/* TagField (parts/tagField.tsx): the kit's field, around chips. */
+.mini-tagf { min-width: 0; }
+.mini-tagf-box {
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); box-sizing: border-box; min-height: var(--field-h); padding: 3px var(--sp-15);
+  border-radius: min(var(--c-field-r, 7px), 16px); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); color: var(--ink);
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+.mini-tagf-box:focus-within { box-shadow: 0 0 0 2px var(--focus-ring); }
+.mini-tagf-box[data-invalid]:not(:focus-within) { box-shadow: 0 0 0 1px var(--danger); }
+.mini-tagf-box[data-disabled] { padding-inline: 0; background: transparent; box-shadow: none; }
+.mini-tagf-box[data-mono] :is(.chip.mini-chip, .mini-tagf-in) { font-family: var(--mono); }
+.mini-tagf-in { flex: 1 1 80px; min-width: 80px; min-height: var(--hit-sm); margin: 0; padding: 0 var(--sp-1); border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--field-fs); }
+/* The ring is the box's: it goes around the chips as well. */
+.mini-tagf-in:focus, .mini-tagf-in:focus-visible { outline: none; }
+.mini-tagf-in::placeholder { color: var(--muted); opacity: 1; }
+.mini-tagf-list {
+  position: absolute; z-index: 40; inset-inline: 0; top: calc(100% + var(--sp-1)); box-sizing: border-box; max-height: 220px; overflow-y: auto; padding: var(--sp-1);
+  border-radius: var(--r-lg); background: var(--menu-bg); box-shadow: var(--menu-shadow);
+}
+.mini-tagf-opt { display: flex; align-items: center; min-height: var(--hit); padding: 0 var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-body); overflow-wrap: anywhere; cursor: default; }
+.mini-tagf-opt:hover { background: var(--hover); }
+.mini-tagf-opt[aria-selected="true"] { background: var(--sel); }
+.mini-tagf-error { color: var(--danger-ink); }
+@media (forced-colors: active) {
+  .mini-tagf-box, .mini-tagf-list { border: 1px solid CanvasText; }
+  .mini-tagf-opt[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

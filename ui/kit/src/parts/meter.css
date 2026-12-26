@@ -1,0 +1,26 @@
+/* Meter (parts/meter.tsx). The fill is scaled, never resized, so a change costs no layout. */
+.mini-meter { --meter-fill: var(--accent); display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.mini-meter[data-level="warn"] { --meter-fill: var(--warn-ink); }
+.mini-meter[data-level="danger"] { --meter-fill: var(--danger); }
+.mini-meter-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-05) var(--sp-2); font-size: var(--fs-sm); }
+.mini-meter-label { min-width: 0; color: var(--ink); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.mini-meter-words { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-variant-numeric: tabular-nums; }
+.mini-meter[data-level="warn"] .mini-meter-words { color: var(--warn-ink); }
+.mini-meter[data-level="danger"] .mini-meter-words { color: var(--danger-ink); }
+.mini-meter-track { position: relative; height: 6px; border-radius: var(--r-pill); background: var(--hair2); overflow: hidden; }
+.mini-meter[data-size="sm"] .mini-meter-track { height: 4px; }
+.mini-meter-track > i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--meter-fill); transform-origin: left center; transition: transform var(--dur-layout) var(--ease), background-color var(--dur-fast) var(--ease); }
+:dir(rtl) > .mini-meter-track > i { transform-origin: right center; }
+.mini-meter-track[data-run] > i { width: 40%; transform: translateX(-100%); animation: mini-meter-run 1.3s var(--ease) infinite; }
+@keyframes mini-meter-run { to { transform: translateX(250%); } }
+/* Standing still, a half-tone fill says that it runs, so the bar never reads as empty. */
+:root[data-motion="reduced"] .mini-meter-track > i { transition: none; }
+:root[data-motion="reduced"] .mini-meter-track[data-run] > i { width: 100%; transform: none; animation: none; opacity: var(--op-dim); }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .mini-meter-track > i { transition: none; }
+  :root:not([data-motion="full"]) .mini-meter-track[data-run] > i { width: 100%; transform: none; animation: none; opacity: var(--op-dim); }
+}
+@media (forced-colors: active) {
+  .mini-meter-track { border: 1px solid CanvasText; }
+  .mini-meter-track > i { background: Highlight; forced-color-adjust: none; }
+}

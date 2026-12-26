@@ -1,0 +1,28 @@
+/* StatTiles (parts/statTiles.tsx). Three to a line at most, so six fill two lines; four stand in one, or two and two. */
+.mini-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(var(--stat-min, 30%), 120px), 1fr)); gap: var(--sp-25); margin: 0; }
+.mini-stats[data-count="4"] { --stat-min: 22%; }
+/* A fifth takes the place the sixth would have had. */
+.mini-stats > :nth-child(5):last-child { grid-column: span 2; }
+.mini-stat {
+  display: flex; flex-direction: column; gap: var(--sp-15); box-sizing: border-box; min-width: 0;
+  padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-card-sh, var(--cap-edge));
+}
+.mini-stat dd { margin: 0; }
+.mini-stat-l { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.mini-stat-l > span { min-width: 0; overflow-wrap: anywhere; }
+.mini-stat-l > svg { flex: none; }
+.mini-stat-v { min-width: 0; color: var(--ink); font-size: calc(var(--fs-head) * 1.1); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mini-stat-v[data-words] { letter-spacing: 0; text-wrap: balance; }
+.mini-stat-of { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); letter-spacing: 0; }
+.mini-stat-n { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.mini-stat-n > svg { flex: none; }
+.mini-stat-n > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.mini-stat-n[data-good="true"] { color: var(--ok-ink); }
+.mini-stat-n[data-good="false"] { color: var(--danger-ink); }
+.mini-stat-line { margin-top: auto; }
+.mini-stat-line svg { display: block; width: 100%; max-width: 160px; height: 24px; overflow: visible; }
+.mini-stat-line path { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.mini-stat-line circle { fill: var(--accent); }
+@media (forced-colors: active) {
+  .mini-stat { border: 1px solid CanvasText; }
+}
