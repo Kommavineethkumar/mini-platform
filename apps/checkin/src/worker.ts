@@ -18,11 +18,13 @@ import { LIST_EVENTS, meetProblem, whereOf } from "./meet";
 import { openBlockers, type RoomEntry, type RoomValue, ROOM as WAY_ROOM, wayKey, wayProblem } from "./openBlockers";
 import { blockersOf } from "./replies";
 import { isGoing, KEY as ROUND_KEY, ROOM as ROUND_ROOM, type RoundEntry, roundProblem, type RoundValue, written } from "./round";
-import { dueNow, OWN_WORDS, readOwn, setOwn } from "./remindMe";
+import { dueNow, ME, OWN_WORDS, readOwn, setOwn } from "./remindMe";
 import { deleteCheckin, listCheckins, type ListIn, type ListOut, restoreCheckin, type Undo, updateOwn, type UpdateIn } from "./ownActions";
 import { board, guardedInvoke, key as keyOf, makeDraft, milestones, post, projectPeople, signs, updates, type Client } from "./service";
 import { approveRun, checkKv, listCheckIds, listChecks, previewCheck, removeCheck, runCheck, runsKv, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
 import type { CheckFilters, CheckRun, ProjectCheck } from "./projectcheck";
+import { answerReminder, removeReminder, runReminder, setReminder as keepReminder, type AnswerOutput, type RemindEnv, type RunOutput, type SetOutput } from "./remindRun";
+import { offsetFor, placeId, readWhen, whenWords, type Answer, type Reminder } from "./remind";
 import type { SinceDraft } from "./sinceLast";
 import { asSignoffs, checklistOf, linePrefix, ROOM, signProblem, type SignEntry, type SignValue } from "./signoffs";
 import { isTimeZone } from "./zone";
@@ -77,6 +79,12 @@ export function checkEnvFor(ctx: WorkerCtx): CheckEnv {
     schedule: { set: async e => { await ctx.cap("schedule", "set", e); }, remove: async id => { await ctx.cap("schedule", "remove", { id }); } },
   };
 }
+/** What a reminder to check in needs from the host: its own times, and a card at the top of Mini. */
+const remindEnvFor = (ctx: WorkerCtx): RemindEnv => ({ client: clientFor(ctx), now: () => Date.now(), schedule: (op, args) => ctx.cap("schedule", op, args), notify: (op, args) => ctx.cap("notify", op, args),
+  away: async (c, me) => {
+    const entries = await roomCopy<DaysValue>(ctx, c, DAYS_ROOM, id => id === KEY || (id.startsWith("a:") && id.endsWith(`~${me}`)), daysProblem), plan = entries?.find(e => e.id === KEY)?.value;
+    return plan?.kind === "days" && !!entries?.some(e => e.id === awayId(dayNow(plan, Date.now()).day, me) && e.by === me);
+  } });
 /** Entries read from one room; with more than this nothing is said of what it holds. */
 const READ_CAP = 200;
 /** One entry of a room as this device keeps it. `pending`: written here and not sent yet. */
@@ -177,6 +185,23 @@ async function remindOwn(c: Context, client: Client, cap: Cap, now: number): Pro
   await client.invoke(SHOW, { text: OWN_WORDS });
   return { shown: true };
 }
+// In a workspace of one's own there is one reminder to check in: the line under Recent check-ins (OwnReminder.tsx, remindMe.ts).
+// Asked for by an action, it is that one which is set or stopped, so that two never ring.
+const capOf = (ctx: WorkerCtx): Cap => (name, op, args) => ctx.cap<unknown>(name, op, args);
+const zoneNow = (): string => { try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone; return isTimeZone(z) ? z : "UTC"; } catch { return "UTC"; } };
+const ownAsReminder = (c: Context, when: { days: number[]; time: string }, now: number): Reminder => ({ id: placeId(c), place: { workspace: c.workspace, name: "" }, ...when, offset: offsetFor(when, now) });
+async function setOwnAsked(ctx: WorkerCtx, c: Context, input: { days?: unknown; time?: unknown }): Promise<SetOutput> {
+  const when = readWhen(input.days, input.time), now = Date.now();
+  if (typeof when === "string") throw Object.assign(new Error(when), { code: "invalid_input" });
+  await setOwn(capOf(ctx), c, { ...when, zone: zoneNow() }, now);
+  return { reminder: ownAsReminder(c, when, now), words: whenWords(when) };
+}
+async function dropOwnAsked(ctx: WorkerCtx, c: Context): Promise<{ removed: Reminder | null }> {
+  const cap = capOf(ctx), had = await readOwn(cap, c);
+  if (!had) return { removed: null };
+  await dropReminder(cap, c, ME);
+  return { removed: ownAsReminder(c, had.plan, Date.now()) };
+}
 type ScheduleIn = { weekday: number; time: string; timeZone: string; filters?: Partial<CheckFilters>; title?: string };
 const scheduleOf = (i: ScheduleIn) => ({ schedule: { weekday: i.weekday, time: i.time, timeZone: i.timeZone }, filters: i.filters, title: i.title });
 type Actions = {
@@ -187,6 +212,10 @@ type Actions = {
   "checkin.check.approve.v1": { input: { checkId: string; period: string; reviewedScopeHash?: string }; output: unknown };
   "checkin.check.list.v1": { input: Record<string, never>; output: unknown };
   "checkin.check.remove.v1": { input: { checkId: string }; output: unknown };
+  "checkin.remind.set.v1": { input: { days: number[]; time: string }; output: SetOutput };
+  "checkin.remind.off.v1": { input: Record<string, never>; output: { removed: unknown } };
+  "checkin.remind.run.v1": { input: { id: string; again?: boolean; scheduledFor?: number; tries?: number }; output: RunOutput };
+  "checkin.remind.answer.v1": { input: { answer: Answer }; output: AnswerOutput };
   "checkin.days.remind.v1": { input: RemindInput; output: { shown: boolean } };
   "checkin.draft.v1": { input: Record<string, never>; output: SinceDraft };
   "checkin.handovers.list.v1": { input: Record<string, never>; output: HandList };
@@ -331,11 +360,22 @@ export default defineWorker<Actions>({
   async "checkin.goal.say.v1"(input, ctx) { return sayOwnGoal(clientFor(ctx), ctx.context as Context, input, Date.now(), crypto.randomUUID()); },
   async "checkin.highlights.list.v1"(input, ctx) { return highlightsHere(ctx, input); },
   async "checkin.highlight.set.v1"(input, ctx) { return setOwnHighlight(clientFor(ctx), ctx.context as Context, input); },
-  async "checkin.post.v1"(input, ctx) { return { update: await post(clientFor(ctx), ctx.context as Context, { done: input.done ?? "", next: input.next ?? "", blockers: input.blockers ?? "", health: input.health }) }; },
   async "checkin.list.v1"(input, ctx) { return listCheckins(clientFor(ctx), ctx.context as Context, input); },
   async "checkin.update.v1"(input, ctx) { return updateOwn(clientFor(ctx), ctx.context as Context, input); },
   async "checkin.delete.v1"(input, ctx) { return deleteCheckin(clientFor(ctx), ctx.context as Context, input); },
   async "checkin.restore.v1"(input, ctx) { return restoreCheckin(clientFor(ctx), ctx.context as Context, input); },
+  async "checkin.post.v1"(input, ctx) {
+    const update = await post(clientFor(ctx), ctx.context as Context, { done: input.done ?? "", next: input.next ?? "", blockers: input.blockers ?? "", health: input.health });
+    await answerReminder(remindEnvFor(ctx), ctx.context as Context, "posted").catch(() => { /* the check-in is posted; a card that stays only asks once more */ });
+    return { update };
+  },
+  async "checkin.remind.set.v1"(input, ctx) { const c = ctx.context as Context; return personal(c) ? setOwnAsked(ctx, c, input) : keepReminder(remindEnvFor(ctx), c, input); },
+  async "checkin.remind.off.v1"(_input, ctx) { const c = ctx.context as Context; return personal(c) ? dropOwnAsked(ctx, c) : removeReminder(remindEnvFor(ctx), c); },
+  async "checkin.remind.run.v1"(input, ctx) { return runReminder(remindEnvFor(ctx), ctx.context as Context, input); },
+  async "checkin.remind.answer.v1"(input, ctx) {
+    if (!["write", "later", "posted", "dismissed"].includes(input?.answer)) throw Object.assign(new Error("Answer with write, later, posted or dismissed."), { code: "invalid_input" });
+    return answerReminder(remindEnvFor(ctx), ctx.context as Context, input.answer);
+  },
   async "checkin.widget.latest.v1"(_input, ctx) {
     // Asked for directly: `guardedInvoke` first reads every action installed, which alone takes most of a widget run's 50 ms.
     const c = ctx.context as Context, client: Client = { ...clientFor(ctx), invoke: <T>(action: string, input: unknown) => ctx.invoke<T>(action, input) }, shared = !personal(c) && !!c.project;

@@ -18,7 +18,9 @@
 //    - Tier 2 (`mocked`): `vi.mock`/`vi.doMock`/`vi.resetModules` files in `--isolate --pool=threads`
 //    - Tier 3 (`tz`): `process.env.TZ` files in `--isolate --pool=forks`
 // 4. Exactness guarantee: any file failing under `--no-isolate` or threaded isolation is automatically retried
-//    isolated in `--pool=forks`. Real failures still fail; state-sensitive files pass without slowing down the rest.
+//    isolated in `--pool=forks` from the packages' own sources, as plain `vitest run` does. Real failures still fail;
+//    state-sensitive files pass without slowing down the rest. The pre-bundles stay out of the retry: a file that also imports
+//    a part of the kit by its path (`@mini/kit/src/foldedRows`) has that part twice with them, and `===` between the two is false.
 // 5. Parallel LPT scheduling runs multiple small packages concurrently while capping total RAM/CPU slots, and
 //    cleans up all child process groups immediately on timeout or SIGINT/SIGTERM.
 import { spawn } from "node:child_process";
@@ -189,7 +191,7 @@ export function partitionTestTiers(records) {
 
 /**
  * Run a batch of files (or the whole package if `files` is null) in one Vitest invocation,
- * retrying any failing files in `--isolate --pool=forks` for exactness.
+ * retrying any failing files in `--isolate --pool=forks`, without the pre-bundles, for exactness.
  */
 async function runBatchWithForkFallback(
   vitestBin,
@@ -229,8 +231,9 @@ async function runBatchWithForkFallback(
       for (const p of parsed.passed) onPassedAbs(p);
     }
 
-    // If this batch ALREADY ran isolated in forks, failures are real — don't retry again.
-    if (isolate && pool === "forks") {
+    // If this batch ALREADY ran isolated in forks from the sources, failures are real: don't retry again.
+    const { MINI_TEST_PREBUNDLE_DIR: prebundled, ...plainEnv } = extraEnv;
+    if (isolate && pool === "forks" && !prebundled) {
       return { ...fast, retriedIsolated: 0 };
     }
 
@@ -252,7 +255,7 @@ async function runBatchWithForkFallback(
           ...(onPassedAbs ? ["--reporter=json", `--outputFile.json=${retryReport}`] : []),
           ...retryTargets,
         ],
-        { timeoutMs: packageTimeoutMs(retryCount), extraEnv },
+        { timeoutMs: packageTimeoutMs(retryCount), extraEnv: plainEnv },
       );
       if (onPassedAbs) {
         if (retry.ok) {
@@ -296,7 +299,7 @@ export async function runPackageTests(
       vitestBin,
       pkg.dir,
       ["--pool=forks", `--maxWorkers=${Math.max(1, Math.min(maxWorkers, total || 1))}`, ...covArgs, ...fileArgs],
-      { timeoutMs: packageTimeoutMs(total), extraEnv: preEnv },
+      { timeoutMs: packageTimeoutMs(total) }, // the exact way: no pre-bundles
     );
     if (res.ok && onPassedAbs && testRecords) {
       for (const r of testRecords) onPassedAbs(r.abs);
