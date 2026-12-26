@@ -142,7 +142,7 @@ async function req<T = unknown>(method: string, path: string, body?: unknown, ta
   }
 }
 
-/** The same request for a feature that keeps its endpoints in a file of its own (announcementsApi.ts), with the same cache, offline copy and words. */
+/** The same request for a feature that keeps its endpoints in a file of its own (announcementsApi.ts, timeAwayApi.ts), with the same cache, offline copy and words. */
 export const portalRequest = req;
 
 /** An explicit review check must start its own GET, not join a background read that began before the click. */

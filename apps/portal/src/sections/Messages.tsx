@@ -8,7 +8,7 @@ import { AutoChunkSentinel, Button, Dialog, Empty, ErrorNote, Field, Icon, IconB
 import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, ItemLinks, Words, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
-import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
+import { addressParts, noticeText, userAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import type { ItemLink } from "@mini/types/itemLink";
 import * as api from "../portal";
 import { mini, plainText, toPortalError } from "../host";
@@ -34,6 +34,7 @@ import { SlashHint, usePageSearch } from "../pageSearch";
 import { messageDesk } from "./messageBots";
 import { asRead, GOT_IT } from "../sendTo";
 import { tellRead } from "../waiting";
+import { AwayInTalk } from "./AwayNote";
 import { SentCard } from "./SendTo";
 import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem } from "./MessageItems";
 import { AddFromMessage, moveBetweenAdds, type AddTools, type PlaceOption } from "./FromMessage";
@@ -1429,6 +1430,8 @@ function Thread({ brief, own, onOwn, keep, botLines, turn, land, aside, box, id,
     ...(own.saved ? { saved: { of: (m: string) => own.saved?.find((x) => x.id === m), set: (m: string, to: { on: boolean; remindAt?: number }) => own.save(conv.id, m, to), see: () => onOwn("saved") } } : {}),
     ...(writes && pins.set ? { pinned: { has: (m: string) => pins.list.some((p) => p.id === m), set: pins.set } } : {}) } : undefined), [s, conv, me, names, writes, pins.list, !!pins.set, own.saved]);
   const newest = useMemo(() => newestOf(items), [items]);
+  // The other person of a direct conversation between two, by their id. A bot and somebody on another portal say no time away here.
+  const talksTo = conv?.kind === "dm" && !about && conv.members.length === 2 ? /^user:([^@]+)$/.exec(conv.members.find((a) => a !== me) ?? "")?.[1] : undefined;
   const bots = conv ? conv.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) : [];
 
   return (
@@ -1451,6 +1454,7 @@ function Thread({ brief, own, onOwn, keep, botLines, turn, land, aside, box, id,
           : <Button size="sm" icon="users" onClick={() => setMembersOpen(true)} haspopup="dialog">Members</Button>)}
       </header>
       {about?.closed && <p class="msg-note" role="note">{about.closed}</p>}
+      {talksTo && <AwayInTalk s={s} id={talksTo} name={title} onDm={onDm && ((id) => { const a = userAddress(id); if (a) onDm(a); })} />}
       {brief && conv && status === "ready" && <Facts b={b} turn={turn} conv={conv} names={names} me={me} />}
       {!brief && status === "ready" && <PinnedMessages pins={pins} names={names} me={me} onFind={onFind} onNone={() => log.current?.focus({ preventScroll: true })} />}
       {status === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}

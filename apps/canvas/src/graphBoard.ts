@@ -18,7 +18,8 @@ import {
   type Arrowhead, type Box, type Direction, type Graph, type GraphColor, type GraphEdge, type GraphGroup, type GraphNode,
   type NodeShape, type Size, type TreeNode,
 } from "./graph/types";
-import { defaultFillOf } from "./kinds";
+import { artName, isArtKind } from "./art";
+import { defaultFillOf, kindName } from "./kinds";
 import {
   CONNECTOR_STROKE, DEFAULT_FILL, MAX_TEXT, attached, edgePos, isBox, isConnector, withContents,
   type BoxKind, type BoxShape, type Connector, type Doc, type DocOp, type Fill, type Head, type Mark, type ParentId, type Rect, type Shape,
@@ -389,6 +390,8 @@ export function boardToGraph(doc: Doc, tree: Tree, ids: Iterable<ShapeId>): Boar
     for (let p = tree.parents.get(id); p && p !== "root" && !seen.has(p); p = tree.parents.get(p)) { seen.add(p); const name = names.get(p); if (name) return name; }
     return undefined;
   };
+  const joined = new Set<ShapeId>();
+  for (const id of order) { const c = doc.get(id); if (isConnector(c)) for (const e of [c.from, c.to]) if (attached(e)) joined.add(e.shape); }
   for (const id of order) {
     const s = doc.get(id) as Shape;
     if (!isBox(s)) continue;
@@ -398,12 +401,13 @@ export function boardToGraph(doc: Doc, tree: Tree, ids: Iterable<ShapeId>): Boar
       if (group) groups.push({ id: group, label: s.text?.trim() || FRAME_LABEL.fallback, ...(parent ? { parent } : {}) });
       continue;
     }
-    const shape = nodeOfKind(s.kind);
+    // An icon or a sticker is part of a diagram only where a line joins it, and is a box with its name there.
+    const art = isArtKind(s.kind) && joined.has(id) ? artName(s) ?? kindName(s.kind) : null, shape = art ? "rect" : nodeOfKind(s.kind);
     if (!shape) { skipped.text++; continue; }
     const name = `n${++n}`, color = colorOfBox(s);
     names.set(id, name);
     nodeIds.add(id);
-    nodes.push({ id: name, label: s.text ?? "", shape, ...(color ? { color } : {}), size: { w: s.w, h: s.h }, ...(parent ? { group: parent } : {}) });
+    nodes.push({ id: name, label: art ?? s.text ?? "", shape, ...(color ? { color } : {}), size: { w: s.w, h: s.h }, ...(parent ? { group: parent } : {}) });
   }
   const runs: Pt[] = [];
   const centre = (id: ShapeId): Pt => {

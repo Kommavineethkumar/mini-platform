@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Person } from "./types";
 
-const fx = vi.hoisted(() => ({ tasks: [] as unknown[], request: vi.fn(), openView: vi.fn(), role: "member", me: "me" }));
+const fx = vi.hoisted(() => ({ tasks: [] as unknown[], request: vi.fn(), openView: vi.fn(), role: "member", me: "me", failing: undefined as RegExp | undefined }));
 vi.mock("./host", async (orig) => ({ ...(await orig<typeof import("./host")>()), mini: { portal: { request: fx.request }, ui: { openView: fx.openView } } }));
 vi.mock("./session", async (orig) => ({ ...(await orig<typeof import("./session")>()), useSession: () => ({
   account: "acct", role: fx.role, isAdmin: fx.role === "admin", isOperator: false, me: { user: { id: fx.me, name: "Asha" } }, nameOf: (id: string) => id, go: () => {},
@@ -28,7 +28,8 @@ const headings = () => [...document.querySelectorAll("h3")].map((e) => e.textCon
 
 beforeEach(() => {
   setAccount("acct"); clearPortalGetCache(); fx.role = "member"; fx.me = "me"; fx.tasks = [];
-  fx.request.mockImplementation(async () => ({ tasks: fx.tasks }));
+  fx.failing = undefined;
+  fx.request.mockImplementation(async (_a: string, _m: string, path: string) => { if (fx.failing?.test(path)) throw new Error("offline"); return { tasks: fx.tasks }; });
 });
 afterEach(() => { act(() => render(null, root)); vi.clearAllMocks(); });
 
@@ -47,8 +48,8 @@ it("shows five rows above Teams, who gave each, and opens one on its board", asy
   expect(list()).toHaveLength(6);
   await press(/^b\. Launch\. They gave you this\. Open on the board$/);
   expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ workspace: "ws_1", project: "p1", task: "b" }) }));
-  // One read of the tasks, one of what teammates say of themselves, their profile and what they were thanked for, and nothing on the board opens once the sheet was closed.
-  expect(fx.request.mock.calls.map((c) => String(c[2]).split("?")[0]).sort()).toEqual(["/orgs/org_1/collab/workspace/ws_1/core/status", "/orgs/org_1/profiles/ben", "/orgs/org_1/tasks", "/orgs/org_1/thanks"]);
+  // One read of the tasks, one of what teammates say of themselves, one of their profile, one of who is away and one of what they were thanked for, and nothing on the board opens once the sheet was closed.
+  expect(fx.request.mock.calls.map((c) => String(c[2]).split("?")[0]).sort()).toEqual(["/orgs/org_1/collab/workspace/ws_1/core/status", "/orgs/org_1/profiles/ben", "/orgs/org_1/tasks", "/orgs/org_1/thanks", "/orgs/org_1/time-away"]);
   const row = button(/^b\. /);
   await act(async () => { button("Close")?.click(); row?.click(); });
   expect(fx.openView).toHaveBeenCalledTimes(1);
@@ -61,13 +62,13 @@ it("says that there is nothing the reader can see, never that the teammate has n
 });
 
 it("says a read failed, keeps the rest of the sheet, and reads again when asked", async () => {
-  fx.request.mockRejectedValueOnce(new Error("offline"));
+  fx.failing = /\/tasks/;
   await show();
   expect(document.querySelector('[role="alert"]')?.textContent).toBe("Could not read tasks");
   expect(document.body.textContent).not.toContain("No open tasks");
   expect(button("Message")).toBeDefined();
   expect(document.querySelector(`ul[aria-label="Ben's teams"]`)).not.toBeNull();
-  fx.tasks = [task("a")];
+  fx.failing = undefined; fx.tasks = [task("a")];
   await press("Try again");
   expect(document.querySelector('[role="alert"]')).toBeNull();
   expect(list()).toHaveLength(1);
@@ -87,7 +88,8 @@ it("is not on your own sheet, nor for a guest, and reads no tasks there", async 
   fx.role = "guest";
   await show();
   expect(headings()).not.toContain("Between you two");
-  expect(fx.request.mock.calls.map((c) => String(c[2])).filter((p) => p.includes("/tasks"))).toEqual([]);
+  // Their own sheet reads their own time away, profile and thanks, and nothing else.
+  expect(fx.request.mock.calls.map((c) => String(c[2]).split("?")[0]).sort()).toEqual(["/orgs/org_1/profiles/me", "/orgs/org_1/thanks", "/orgs/org_1/time-away"]);
 });
 
 it("follows a change to tasks without touching a title being written, and opening a task keeps it", async () => {

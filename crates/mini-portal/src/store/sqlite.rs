@@ -16,6 +16,7 @@ mod p59_escalation;
 mod workspace_access;
 mod profiles;
 mod project_access_request;
+mod time_away;
 mod vibe;
 mod webhook_inbox;
 pub mod deleted_tasks;
@@ -1607,6 +1608,8 @@ WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NO
     Migration { name: "announcements", hooks: &[], sql: announcement::SCHEMA },
     // Whether a shared app keeps to the style and rules of its place, and who looked (service/vibe.rs).
     Migration { name: "vibe_checks", hooks: &[], sql: vibe::SCHEMA },
+    // Who is away on which days, and who covers (service/time_away.rs).
+    Migration { name: "time_away", hooks: &[], sql: time_away::SCHEMA },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {

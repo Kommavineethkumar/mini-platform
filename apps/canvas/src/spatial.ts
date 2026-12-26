@@ -7,8 +7,10 @@ import { linePx, radiusOf } from "./drawStyle";
 import { NO_CLIP, clipOf, cornersOf, inClips, sharedClips, shownBounds, type Clip } from "./clip";
 import { boxesOf, connectorPath, distanceTo, labelAim, pointAlong, type BoxAt, type ConnectorPath } from "./connector";
 import { buildTree, isBox, isConnector, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
+import { fitInk, inkDistance } from "./ink/ink";
 import { isLocked, offBoard } from "./layerFlags";
 import { mindForest } from "./mindTree";
+import { holds as onShape, isMoreKind, wordBox } from "./moreShapes";
 import { LINE, TEXT_SIZE, textPx } from "./textLayout";
 import type { Handle } from "./tools";
 import { IDENTITY, apply, boxBounds, invert, isTranslation, localMatrix, multiply, placementOf, sameMat, type Box, type Mat, type Pt } from "./transform";
@@ -355,7 +357,10 @@ export class Layout implements World {
   /** Where a shape's text is typed: its box, or for a connector a field centred on its label. */
   textRect(id: ShapeId): Rect | undefined {
     const line = this.lines.get(id);
-    if (!line) return this.rectOf(id);
+    if (!line) {
+      const s = this.doc.get(id), r = this.rectOf(id);
+      return s && r ? wordBox(s.kind, r) : r;
+    }
     // A label being put somewhere along its line is typed there.
     const aim = labelAim(id), at = aim === undefined ? line.mid : pointAlong(line.points, aim);
     return { x: at.x - LABEL.w / 2, y: at.y - LABEL.h / 2, ...LABEL };
@@ -540,9 +545,12 @@ export class Layout implements World {
 export function contains(s: BoxShape, m: Mat, px: number, py: number, slop = 0): boolean {
   const { x, y }: Pt = isTranslation(m) ? { x: px - m[4], y: py - m[5] } : apply(invert(m), { x: px, y: py });
   if (x < -slop || x > s.w + slop || y < -slop || y > s.h + slop) return false;
+  // A drawing is its ink, not its box. Thin, so it is hit within a few pixels more than what has a body.
+  if (s.kind === "drawing") { const fit = fitInk(s); return !fit || inkDistance(fit, { x, y }) <= slop * 2; }
   // Each outline as drawn (render.ts `outlineOf`), in the box's own space, with the centre as origin: u, v run from -1 to 1 across the box grown by `slop`.
   const rx = s.w / 2 + slop, ry = s.h / 2 + slop;
   if (rx <= 0 || ry <= 0) return s.kind !== "ellipse";
+  if (isMoreKind(s.kind) && s.w > 0 && s.h > 0) return onShape(s.kind, s.w, s.h, x, y, slop);
   const u = Math.abs(x - s.w / 2) / rx, v = Math.abs(y - s.h / 2) / ry;
   if (s.kind === "ellipse") return u * u + v * v <= 1;
   if (s.kind === "diamond") return u + v <= 1;

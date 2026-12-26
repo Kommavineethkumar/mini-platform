@@ -13,11 +13,11 @@ export type Stroke = readonly Dot[];
 const MAX_DOTS = 20_000, THICK = 4.8, THINNEST = 2;
 const mid = (a: Dot, b: Dot): Dot => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, t: (a.t + b.t) / 2 });
 
-/** Where the pen went, evened out: jitter under a point is dropped, and each place is drawn towards its neighbours. */
-export function smoothed(s: Stroke): Dot[] {
+/** Where the pen went, evened out: jitter under `gap` is dropped, and each place is drawn towards its neighbours. */
+export function smoothed(s: Stroke, gap = 1.2): Dot[] {
   const dots = s.slice(0, MAX_DOTS).filter((d) => Number.isFinite(d.x) && Number.isFinite(d.y));
   const out: Dot[] = [];
-  for (const d of dots) { const last = out.at(-1); if (!last || Math.hypot(d.x - last.x, d.y - last.y) >= 1.2) out.push(d); }
+  for (const d of dots) { const last = out.at(-1); if (!last || Math.hypot(d.x - last.x, d.y - last.y) >= gap) out.push(d); }
   const end = dots.at(-1);
   if (end && out.length > 1 && out.at(-1) !== end) out.push(end);
   return out.map((d, i) => { const a = out[i - 1], b = out[i + 1]; return a && b ? { ...d, x: a.x * 0.25 + d.x * 0.5 + b.x * 0.25, y: a.y * 0.25 + d.y * 0.5 + b.y * 0.25 } : d; });
@@ -42,7 +42,12 @@ export function outline(s: Stroke, scale = 1): Path {
   const dots = smoothed(s), first = dots[0];
   if (!first) return [];
   if (dots.length < 3 && dots.every((d) => Math.hypot(d.x - first.x, d.y - first.y) < 3)) return blot(first.x, first.y, THICK * 0.62 * scale);
-  const w = widths(dots, scale), path: Path = [];
+  return inked(dots, widths(dots, scale));
+}
+/** The outline of ink that went through these dots, so wide at each. Also what the pen of draw/ leaves. */
+export function inked(dots: readonly Dot[], w: readonly number[]): Path {
+  const first = dots[0], path: Path = [];
+  if (!first) return path;
   // Where the pen turns back on itself a ribbon would cross itself and leave a hole, so it ends there and another begins.
   let from = 0;
   for (let i = 1; i < dots.length; i++) {
@@ -76,7 +81,7 @@ function ribbon(dots: readonly Dot[], w: readonly number[]): Path {
   return path;
 }
 /** A round dot of ink. */
-function blot(x: number, y: number, r: number): Path {
+export function blot(x: number, y: number, r: number): Path {
   // Drawn the same way round as a ribbon is, so that ink over ink stays ink.
   const k = r * (Math.SQRT2 - 1), d = r * Math.SQRT1_2, at = (a: number, b: number) => [x + a, y + b] as const;
   return [["M", ...at(r, 0)], ["Q", ...at(r, -k), ...at(d, -d)], ["Q", ...at(k, -r), ...at(0, -r)], ["Q", ...at(-k, -r), ...at(-d, -d)], ["Q", ...at(-r, -k), ...at(-r, 0)], ["Q", ...at(-r, k), ...at(-d, d)], ["Q", ...at(-k, r), ...at(0, r)], ["Q", ...at(k, r), ...at(d, d)], ["Q", ...at(r, k), ...at(r, 0)], ["Z"]];

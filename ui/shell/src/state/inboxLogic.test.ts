@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { askHowBody, canHelpBody, handoverBody, movedBody, remindBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
-import type { AnnouncementNotification, AppListingNotification, ContextsTree, OrgNotification } from "@mini/types";
+import type { AnnouncementNotification, AppListingNotification, AwayNotification, ContextsTree, OrgNotification } from "@mini/types";
 import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, PORTAL_APP, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
@@ -327,5 +327,15 @@ describe("announcements", () => {
     expect([g.id, g.items.length, g.items[0].count]).toEqual(["yours", 1, 2]);
     expect(g.items[0].label).toContain("Asha asks you to confirm you read Office closed on Friday.");
     expect(g.items[0].openLabel).toBe("Read and confirm");
+  });
+});
+
+describe("time away", () => {
+  it("asks who covers, in days a person reads, and opens where it is answered", () => {
+    const note = (asks: boolean): AwayNotification => ({ id: `away_${asks}`, kind: "time_away", asks, from: "2027-01-05", until: "2027-01-09", title: null, body: "", sender: "Mia", workspaceId: null, projectId: null, createdAt: 1, readAt: null });
+    const [g] = group(tree, toItems("acc", "org_1", "Acme", [note(true), note(false)]), 0);
+    expect(g.id).toBe("yours");
+    expect(g.items.map((v) => `${v.who} ${v.what} ${v.title}: ${v.openLabel}`).sort()).toEqual(["Mia asks you to cover Jan 5 to Jan 9: Answer", "Mia cannot cover for you Jan 5 to Jan 9: Choose someone else"]);
+    expect(targetOf(g.items[0].item)).toEqual({ appId: PORTAL_APP, viewId: "main", params: { section: "people", view: "away" } });
   });
 });

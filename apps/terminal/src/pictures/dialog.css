@@ -1,0 +1,10 @@
+/* One picture of a session, larger (PictureDialog.tsx). */
+.pic-gap { flex: 1; }
+.pic-body { display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; }
+.pic-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.pic-steps { display: inline-flex; align-items: center; gap: var(--sp-1); margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); }
+.pic-stage { display: flex; overflow: auto; height: min(62vh, calc(var(--sp-12) * 13)); border-radius: var(--r-md); background: var(--fill2); overscroll-behavior: contain; }
+.pic-stage:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: calc(-1 * var(--bw-strong)); }
+.pic-stage > * { margin: auto; flex: none; }
+/* A small one is drawn up to three times as large, so that opening it shows more. */
+.pic-stage[data-size="fit"] > :is(img, canvas) { width: min(100%, var(--pic-w) * 3); height: min(100%, var(--pic-h) * 3); object-fit: contain; }

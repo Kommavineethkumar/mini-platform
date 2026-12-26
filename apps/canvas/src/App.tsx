@@ -28,12 +28,16 @@ import { askShell } from "./askShell";
 import { useFilm } from "./useFilm";
 import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
-import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
+import { CANVAS_ROOM, capacity, coordsOf, fullMessage, heard, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
-import { DEFAULT_SIZE, KIND_NAME, TOOL_ENTRIES, } from "./kinds";
+import { DEFAULT_SIZE, isInkTool, KIND_NAME, TOOL_ENTRIES, type PlacedKind } from "./kinds";
+import { NIBS, useInkChoices } from "./ink/choices";
+import { ERASER_R, inkHands, type HandsHost, type InkHands } from "./ink/hands";
+import { inkCursor } from "./ink/InkTray";
+import { inkColour } from "./ink/paint";
 import { STARTERS, clearMiddle, starterOps, starterRoom, starterSize, type StarterId } from "./starters";
 import { useStartWith } from "./startWith";
 import { commands, needsEditable, type CommandContext } from "./commands";
@@ -148,6 +152,9 @@ import { broughtKey } from "./bring/place";
 import { useDiagram } from "./diagram";
 import { alike, moreAlike, type Alike } from "./alike";
 import { frameAroundOps, removeUnlockedOps, unframeOps } from "./framing";
+import { isArtKind } from "./art";
+import { pictureOps } from "./library";
+import { useLibrary, type Library } from "./LibraryPanel";
 import { canReshape, RESHAPE_KINDS, reshapable, reshapeOps, type ReshapeKind } from "./reshape";
 import { useBoardClipboard } from "./useBoardClipboard";
 import { pasteOps, pastePoint, type CopiedShapes } from "./boardClipboard";
@@ -584,6 +591,13 @@ export function App() {
   /** Conversion writes in flight: a teammate converting at the same time is expected, not a conflict to report. */
   const mode = useRef<Mode>({ kind: "idle" });
   const toolRef = useRef<Tool>("select");
+  // Drawing by hand (ink/): what the person draws with, and the pen or eraser while it is on the board.
+  const [inkChoices, changeInk] = useInkChoices(), inkNow = useRef(inkChoices);
+  inkNow.current = inkChoices;
+  const inkHost = useRef<HandsHost | null>(null), hands = useRef<InkHands | null>(null);
+  hands.current ??= inkHands(() => inkHost.current!);
+  const ink = hands.current;
+  useEffect(() => () => ink.stop(), []);
   const selRef = useRef<ShapeId[]>([]);
   // Snapping (snap.ts): one gesture's targets and guides, and the keys held that change it.
   const snapper = useRef(createSnapper(undefined, () => gapsRef.current)).current;
@@ -800,7 +814,7 @@ export function App() {
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, copyPinsRef, meetingPinsRef, statePinsRef, markedRef, thingsRef: thingsNow, pagesRef: pagesNow, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => { overview.paint(); pagesPainted.current(); }, plain: () => nav.presenting, deps: [pins, vp, rs.entries],
-    inTable: () => tablesHere.current?.inside ?? null, flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
+    inTable: () => tablesHere.current?.inside ?? null, flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook, inkLook: ink.look,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = lanternLab(s); if (on !== lanternRef.current) { lanternRef.current = on; invalidate(); } }), []);
@@ -837,7 +851,12 @@ export function App() {
     roomRef.current?.setPresence({ selection: ids });
     invalidate();
   };
-  const setTool = (t: Tool) => { toolRef.current = t; setToolState(t); };
+  const setTool = (t: Tool) => {
+    // What was selected would hold its handles and its colours under the pen.
+    if (isInkTool(t) && selRef.current.length) setSelection([]);
+    if ((t === "pen" || t === "highlighter") && inkChoices.tool !== t) changeInk({ tool: t });
+    toolRef.current = t; setToolState(t);
+  };
 
   // Every change goes through `commit` (useEditHistory.ts), so it is undoable and is written as the room ops of its diff.
   const [incomplete, setIncomplete] = useState<import("./edits").IncompleteEdit | null>(null);
@@ -903,14 +922,14 @@ export function App() {
   /** What is put on a timeline settles on its days (timeline.ts), unless the key that turns snapping off is held. */
   const settled = (ops: DocOp[]): DocOp[] => { const { doc, tree } = store.current; return anyTimeline(doc) && !snapKeys.current.off ? settleOps(doc, tree, ops) : ops; };
   /** `words`, when given, are the new shape's text from the start (a kept Cursor chat bubble); it is not opened for typing. */
-  const create = (kind: BoxKind, rect: Rect, words?: string): ShapeId | null => {
+  const create = (kind: PlacedKind, rect: Rect, words?: string, art?: string): ShapeId | null => {
     const layout = store.current, { doc, tree } = layout, cap = capacity(doc.size);
     if (cap.state === "full") { setToast(fullMessage(cap.max)); return null; }
     const id = `${client.current.id}:${++client.current.n}` as ShapeId;
     const r = round(rect);
     const parent = frameAt(layout, center(r));
     const at = toLocal(layout, parent, r);
-    const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, x: Math.round(at.x), y: Math.round(at.y), rot: 0, ...DEFAULT_FILL[kind], ...(kind === "text" ? { text: words ?? "" } : words ? { text: words } : {}), ...(kind === "table" ? { table: drawnTable(r.w, r.h) } : {}) };
+    const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, x: Math.round(at.x), y: Math.round(at.y), rot: 0, ...DEFAULT_FILL[kind], ...(art ? { art } : {}), ...(kind === "text" ? { text: words ?? "" } : words ? { text: words } : {}), ...(kind === "table" ? { table: drawnTable(r.w, r.h) } : {}) };
     if (!commit(settled([{ op: "create", id, shape }]))) return null;
     arrive(id);
     setSelection([id]);
@@ -922,6 +941,7 @@ export function App() {
   };
   /** The controls of the table a person is in (useTables, below), for what is above it. */
   const tablesHere = useRef<Tables | null>(null);
+  const libraryHere = useRef<Library | null>(null);
   /** That table: the board leaves its resize handles away while someone types in it. */
   const inTable = useRef<ShapeId | null>(null);
   /** The canvas point in the middle of what the stage shows now. */
@@ -1551,11 +1571,11 @@ export function App() {
       .then(result => { if (result !== "confirmed") keep(); }, keep)
       .finally(() => setInlineTextWrites(writes => writes.filter(write => write !== attempt)));
   };
-  const { dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, cell: sendCell, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
+  const { dispatch, finishText, rename, keepRemovedText, sendInk, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, cell: sendCell, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
     invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create: (kind, rect) => { create(kind, clickedOn(store.current, kind, rect)); }, moveBy, copyBy, resizeTo, connect, mind, portsRef,
     inTable, sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom, measureRef, measureHot, sayMeasure: (text) => say(text), voteRef: voteTaking, votePick: (id) => votePickRef.current(id),
-    laserRef, laserEcho: (l) => laserHandle.current?.mine(l),
+    ink, laserRef, laserEcho: (l) => laserHandle.current?.mine(l),
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),
     resizeInterrupted: () => {
       gesture.current = false;
@@ -1568,6 +1588,7 @@ export function App() {
     openThing: (id) => pages.open(id) || things.open(id) || (readOnly && !!tablesHere.current?.open(id, takeAim(id))),
     editCard: (id) => {
       if (pages.open(id) || things.open(id)) return true;
+      if (isArtKind(store.current.doc.get(id)?.kind ?? "")) { if (!isLocked(store.current.doc.get(id))) { setSelection([id]); libraryHere.current?.open("picture", store.current.doc.get(id)?.kind === "icon" ? "icons" : "stickers"); } return true; }
       if (store.current.doc.get(id)?.kind === "table") { const at = takeAim(id), m = store.current.transform(id); return !!tablesHere.current?.open(id, at && m ? at : null, !!at); }
       const card = cardOf(store.current.doc.get(id)), on = roomRef.current;
       if (!card) return false;
@@ -1956,10 +1977,21 @@ export function App() {
     const more = running ? dotsOn(running, marks?.find((m) => m.id === to.id)) : "";
     sayEdit(walkedWords(layerRowName(s, (id) => layout.doc.get(id)), layerWhere(to.id, layout), { holds, more }, to.at, order.length, was.at(-1) === to.id));
   };
+  inkHost.current = {
+    layout: () => store.current, zoom: () => vpRef.current.zoom, choices: () => inkNow.current, commit: (ops) => commit(ops), nextId, fits,
+    pending: (id) => !!roomRef.current?.get(id)?.pending, live: sendInk, invalidate, say: (text) => sayEdit(text),
+  };
+  const inkPointer = (() => {
+    const pal = isInkTool(tool) ? palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null) : null;
+    if (!pal || !isInkTool(tool)) return null;
+    const own = tool === "eraser" ? null : inkChoices[tool];
+    return inkCursor(tool, own && tool !== "eraser" ? NIBS[tool][own.nib] * vp.zoom : ERASER_R * 2, (own && inkColour(own.colour, pal)) ?? pal.ink, pal.ground, pal.ink);
+  })();
   const resize = (dir: Dir) => { const [, more] = selRef.current; if (more) return; const [id] = freeNow(); if (id) commit(resizeStepOps(store.current.doc, id, dir)); };
   const place = (): boolean => {
     const t = toolRef.current;
     if (t === "select") return false;
+    if (isInkTool(t)) { setToast(t === "eraser" ? "Drag over a drawing to erase it." : "Drag on the board to draw."); return true; }
     if (t !== "connector") { create(t, placedRect(viewMiddle(), DEFAULT_SIZE[t], [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? []))); return true; }
     const [a, b, more] = selRef.current;
     if (a && b && !more) connect({ type: "connect", id: null, end: "to", fixed: { shape: a }, tip: { shape: b } });
@@ -1991,11 +2023,7 @@ export function App() {
         // An entry can come back in canvas coordinates too: a refused conversion puts back what the room holds.
         const coords = coordsOf(room.arrangement());
         if (legacy.current || e.entries.some((x) => isAbsolute(x, coords))) doc = reread(room);
-        else {
-          doc = new Map(store.current.doc);
-          for (const x of e.entries) doc.set(x.id as ShapeId, x.value);
-          for (const id of e.removed) doc.delete(id as ShapeId);
-        }
+        else doc = heard(store.current.doc, e);
         // What an undo or a redo put somewhere else glides there: a whole step at once, though its shapes may be heard one by one.
         if (travelled.current) {
           const moved = movedOnly(was, doc, e.entries.map((x) => x.id as ShapeId));
@@ -2265,6 +2293,24 @@ export function App() {
     keepText: (text, reason) => { const original = roomRef.current; if (original) rememberLabel(original, boardEpoch.current, text, reason); },
     setSelection, travel, show: showBox, copyTarget: readableCopyTarget, tell: sayEdit, say: sayDone, here: sendCell,
   });
+  // The shape and sticker library: what it adds goes on as from any tool, and stays selected.
+  const library = useLibrary({
+    ready: !!room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !past.open && !nav.presenting, zoom: vp.zoom, stageRef,
+    can: (use) => selection.length > 0 && selection.some((id) => { const s = store.current.doc.get(id); return use === "shape" ? reshapable(s) : !!s && isArtKind(s.kind) && !isLocked(s); }),
+    add: (item, at) => {
+      if (mode.current.kind !== "idle") dispatch({ type: "cancel" });
+      const size = DEFAULT_SIZE[item.kind], r = stageRef.current?.getBoundingClientRect(), v = vpRef.current;
+      const rect = at && r ? { x: v.x + (at.x - r.left) / v.zoom - size.w / 2, y: v.y + (at.y - r.top) / v.zoom - size.h / 2, ...size } : placedRect(viewMiddle(), size, [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? []));
+      return create(item.kind, rect, undefined, item.art) !== null;
+    },
+    change: (item) => {
+      if (!item.art) { reshape(item.kind as ReshapeKind); return; }
+      const { doc } = store.current, ids = selRef.current.filter((id) => !isLocked(doc.get(id)));
+      if (commit(pictureOps(doc, ids, item))) sayEdit(`Changed to ${item.name.toLowerCase()}.`);
+    },
+    leave: () => canvasRef.current?.focus({ preventScroll: true }), tell: sayEdit,
+  });
+  libraryHere.current = library;
   tablesHere.current = tables;
   inTable.current = tables.inside;
   const pressBoard = (e: PointerEvent) => { const { at, shape } = under(e); tables.press(e, at, shape); onPointerDown(e); };
@@ -3511,7 +3557,7 @@ export function App() {
   });
   partsRef.current = parts;
   return (<>
-    <BoardView parts={{ ...parts, open: partsOpen, setOpen: openParts }} tables={tables} pages={pages} layPages={layPages} boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView parts={{ ...parts, open: partsOpen, setOpen: openParts }} tables={tables} library={library} pages={pages} layPages={layPages} boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
@@ -3553,6 +3599,7 @@ export function App() {
           stop: () => setMySpot(null),
         };
       })() : null}
+      ink={{ choices: inkChoices, change: changeInk, cursor: inkPointer }}
       laser={laserLabOn ? { handle: laserHandle, selfHue: hueOfId(room?.scope.self?.id ?? "me"), on: laserOn, stop: () => setLaserOn(false) } : null}
       peerSays={sayOn} cursorSay={sayOn && room ? <SayComposer handle={sayHandle} canvasRef={canvasRef} hue={hueOfId(room.scope.self?.id ?? "me")} send={sayAtPointer} keep={keepSay} /> : null}
       cheer={cheerOn && room && room.scope.kind !== "personal" ? <><CheerBursts peers={rs.peers} vp={vp} handle={burstHandle} /><CheerPicker handle={cheerHandle} canvasRef={canvasRef} send={cheerSend} /></> : null}

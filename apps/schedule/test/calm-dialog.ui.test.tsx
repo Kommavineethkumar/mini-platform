@@ -23,7 +23,7 @@ const folds = () => [...document.querySelectorAll(".known-fold > .mini-disc-head
 const menu = async () => { await press("More", dialog()); const items = buttons().filter((b) => b.getAttribute("role") === "menuitem"); return items; };
 const item = (items: Element[], name: string) => items.find((i) => i.textContent?.startsWith(name)) as HTMLElement | undefined;
 const names = (items: Element[]) => items.map((i) => need(i.querySelector(".t"), "its name").firstChild?.textContent);
-const moreOptions = () => need(document.querySelector<HTMLButtonElement>(".event-form > .mini-disc:last-of-type > .mini-disc-head, .event-form .mini-disc-head"), "More options");
+const moreOptions = () => need([...document.querySelectorAll<HTMLButtonElement>(".event-form .mini-disc-head")].at(-1), "More options");
 let notes: () => Promise<unknown>;
 
 beforeEach(() => {
@@ -62,7 +62,7 @@ it("has every other button in the More menu, once, and each does what it did", a
   await start();
   await openEvent("Review");
   let items = await menu();
-  expect(names(items)).toEqual(["Duplicate", "Send to…", "Add to a task…", "Open 1 link in a new group", "Open its board", "Run a recipe on this…"]);
+  expect(names(items)).toEqual(["Duplicate", "Keep as a template", "Send to…", "Add to a task…", "Open 1 link in a new group", "Open its board", "Run a recipe on this…"]);
   await click(item(items, "Open its board"), "Open its board");
   expect(lab.openView).toHaveBeenLastCalledWith(expect.objectContaining({ app: "dev.mini.canvas" }));
   items = await menu();

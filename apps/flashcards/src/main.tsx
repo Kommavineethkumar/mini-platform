@@ -4,6 +4,7 @@ import { render } from "preact";
 import { App } from "./App";
 import { words } from "./api";
 import "./styles.css";
+import "./practise.css";
 
 const root = document.getElementById("app");
 if (root) {
