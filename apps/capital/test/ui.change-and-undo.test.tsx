@@ -248,6 +248,8 @@ it("asks for the first hour at first, with a few to begin from", async () => {
   expect(host.querySelector("h2")?.textContent).toBe("Plan your first hour");
   expect([...host.querySelectorAll("button.primary")].map(b => b.textContent)).toEqual(["Plan hour"]);
   expect(named("Usual days")).toBeUndefined();
+  // Projects wait until there is something to put together.
+  await press("Backlog"); expect(document.body.textContent).not.toContain("New project"); await press("Today");
   await press("Learn something new"); await submit("Plan hour");
   expect(rows()).toEqual(["11:00 AM · Learn something new"]);
   // It is in the list below, so it is not offered above it as well.
