@@ -78,21 +78,34 @@ export async function workForApp(store: Chats, app: string): Promise<{ work: App
 }
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
-/** `agent.work.set.v1`: what can be written is what the panel lets a person write, and nothing else of the chat. */
-export async function setForApp(store: Chats, app: string, input: unknown, now: number): Promise<{ ok: boolean; reason?: string }> {
-  const at = await chatOfApp(store, app), i = isRecord(input) ? input : {};
-  if (!at) return { ok: false, reason: "Nothing works by this setup yet. Start the Agent first." };
-  const spec = specOf(at.setup.work!), name = at.setup.work!.app!.name;
-  await changeWork(store.kv, at.conv.id, at.setup.id, now, (was) => {
+/** What can be written to a chat's work is what its panel lets a person write, and nothing else of the chat. `by`: the app that does it, when it is not the person. */
+export async function setWork(kv: KvStore, chat: string, setup: Setup, input: unknown, now: number, by?: string): Promise<void> {
+  const i = isRecord(input) ? input : {}, spec = specOf(setup.work!);
+  await changeWork(kv, chat, setup.id, now, (was) => {
     let w = was;
-    if (isRecord(i.fill)) for (const [id, text] of Object.entries(i.fill).slice(0, 12)) if (typeof text === "string" && text !== (w.fill[id] ?? "")) w = fillIn(w, spec, id, text, name);
+    if (isRecord(i.fill)) for (const [id, text] of Object.entries(i.fill).slice(0, 12)) if (typeof text === "string" && text !== (w.fill[id] ?? "")) w = fillIn(w, spec, id, text, by);
     if (i.minutes === null || (typeof i.minutes === "number" && Number.isFinite(i.minutes))) w = setMinutes(w, i.minutes as number | null);
     for (const [key, kind] of [["choose", "choice"], ["correct", "guess"]] as const) {
       const c = i[key], n = isRecord(c) ? w.notes.find((x) => x.id === c.id && x.kind === kind) : undefined, to = isRecord(c) ? line(c.to) : "";
-      // Another way is one the Agent named: an app cannot write the Agent a new order as if the person had picked it.
-      if (n && to && (kind === "guess" || n.options?.some((o) => o.label === to))) w = changeNote(w, n.id, to, now, name);
+      // Another way is one the Agent named, or the one it had picked: an app cannot write the Agent a new order as if the person had picked it.
+      if (n && to && (kind === "guess" || to === n.text || n.options?.some((o) => o.label === to))) w = changeNote(w, n.id, to, now, by);
     }
     return w;
   });
+}
+
+/** `agent.work.set.v1` from the app that brought the setup. */
+export async function setForApp(store: Chats, app: string, input: unknown, now: number): Promise<{ ok: boolean; reason?: string }> {
+  const at = await chatOfApp(store, app);
+  if (!at) return { ok: false, reason: "Nothing works by this setup yet. Start the Agent first." };
+  await setWork(store.kv, at.conv.id, at.setup, input, now, at.setup.work!.app!.name);
+  return { ok: true };
+}
+
+/** The same from the person's own Tasks page or board, for one chat of theirs. */
+export async function setForPerson(store: Chats, chat: string, input: unknown, now: number): Promise<{ ok: boolean; reason?: string }> {
+  const conv = await store.getConversation(chat).catch(() => undefined), setup = conv && !conv.archived ? workingSetupOf(conv, {}) : undefined;
+  if (!setup) return { ok: false, reason: conv && !conv.archived ? "This chat has no setup that can be changed here." : "That chat is archived or gone." };
+  await setWork(store.kv, chat, setup, input, now);
   return { ok: true };
 }

@@ -227,7 +227,7 @@ describe("run health stage 4 gates", () => {
       "agent.bot.import.v1", "agent.delegate.parallel.v1", "agent.chat.fork.v1", "agent.chat.export.v1", "agent.run.steer.v1", "agent.run.tune.v1", "agent.run.moments.v1", "agent.run.board.v1", "agent.run.get.v1", "agent.ready.v1", "agent.runs.list.v1",
       "agent.health.printout.v1",
       // the work panel, for the page of an app that brought the setup: answers that app alone, and no agent
-      "agent.work.get.v1", "agent.work.set.v1", "agent.conversations.list.v1", "agent.conversations.search.v1", "agent.conversations.read.v1", "agent.bots.list.v1", "agent.bot.picture.v1", "agent.stain.notes.v1",
+      "agent.setups.overview.v1", "agent.work.get.v1", "agent.work.set.v1", "agent.conversations.list.v1", "agent.conversations.search.v1", "agent.conversations.read.v1", "agent.bots.list.v1", "agent.bot.picture.v1", "agent.stain.notes.v1",
       "agent.stain.carried.forget.v1", "agent.stain.carried.restore.v1", "agent.stain.copies.v1", "agent.stain.places.v1",
       "agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1",
       // the days ahead, joined from every app: read-only, offered only when there are apps to join

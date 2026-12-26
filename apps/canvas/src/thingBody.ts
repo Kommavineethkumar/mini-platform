@@ -4,8 +4,9 @@
 import type { Palette } from "./render";
 import { wrapLines } from "./textLayout";
 import { THING_CARD, type ThingFace } from "./things";
-import type { Inside, InsideTable, InsideWords } from "./thingInside";
+import type { Inside, InsideLine, InsideTable, InsideWords } from "./thingInside";
 import { box, cutLines, fitted, icon, ink, textAt, type Measure } from "./thingPen";
+import { toneFill } from "./workCards";
 
 /** The measures of a whole card: its padding, its title, the muted line under it, and its foot. */
 export const PAD = 14, TITLE = { px: 15, line: 20, weight: 600, most: 2 }, LINE = { px: 12.5, line: 18, most: 2 }, FOOT = 20;
@@ -20,6 +21,8 @@ export interface Body { svg: string; /** How much of the room it took. */ h: num
 
 // ------------------------------------------------------------------ words
 
+/** A bar under a line, with the space round it. */
+const WAY = 9;
 const HEAD = { px: 13, line: 20, weight: 600 }, TODO = 12, INDENT = 19, BULLET = 12, LABEL = { h: 20, apart: 6 };
 function wordsBody(inside: InsideWords, room: Room, pal: Palette, measure: Measure): Body {
   const out: string[] = [], bottom = room.y + room.h, wide = (t: string) => measure(t, LINE.px, 400);
@@ -36,17 +39,23 @@ function wordsBody(inside: InsideWords, room: Room, pal: Palette, measure: Measu
     if (left && x + measure(rest, SMALL, 400) <= room.x + room.w) out.push(textAt(pal, rest, x, y + 14, SMALL, pal.muted));
     y += LABEL.h + (inside.lines.length ? OVER : 0);
   }
-  interface Row { text: string; x: number; y: number; w: number; as: string; done: boolean; first: boolean }
+  interface Row { text: string; x: number; y: number; w: number; as: string; done: boolean; first: boolean; quiet: boolean; l: InsideLine; right?: string }
   const rows: Row[] = [];
-  let full = false;
+  let full = false, under = 0;
   for (const l of inside.lines) {
-    const head = l.as === "head", inset = l.as === "todo" || l.as === "people" ? INDENT : l.as === "item" ? BULLET : 0, w = room.w - inset, high = head ? HEAD.line : LINE.line;
+    const head = l.as === "head", inset = l.as === "todo" || l.as === "people" ? INDENT : l.as === "item" ? BULLET : 0, high = head ? HEAD.line : LINE.line;
+    // The word at the right end keeps its room; the line wraps beside it.
+    const right = l.right ? fitted(l.right, room.w * 0.6, (t) => measure(t, SMALL, 500)) : "", w = room.w - inset - (right ? measure(right, SMALL, 500) + 16 + 8 : 0);
     const of = head ? (t: string) => measure(t, HEAD.px, HEAD.weight) : wide, parts = l.as === "code" ? [l.text] : wrapLines(l.text, w, of, w);
     if (rows.length && (l.gap || head)) y += head ? 8 : 6;
     for (const [i, text] of parts.entries()) {
       if (y + high > bottom) { full = true; break; }
-      rows.push({ text, x: room.x + inset, y, w, as: l.as, done: l.done === true, first: i === 0 });
+      rows.push({ text, x: room.x + inset, y, w, as: l.as, done: l.done === true, first: i === 0, quiet: l.quiet === true, l, ...(right && i === 0 ? { right } : {}) });
       y += high;
+    }
+    if (!full && l.way !== undefined && y + WAY <= bottom) {
+      out.push(box(room.x, y + 2, room.w, 4, 2, ink("fill", pal.ink, 0.1)), ...(l.way > 0 ? [box(room.x, y + 2, Math.max(4, room.w * l.way), 4, 2, ink("fill", pal.fills.ok.stroke))] : []));
+      y += WAY; under = y;
     }
     if (full) break;
   }
@@ -63,13 +72,17 @@ function wordsBody(inside: InsideWords, room: Room, pal: Palette, measure: Measu
       else out.push(box(r.x - INDENT + 0.5, top + 0.5, TODO - 1, TODO - 1, 3, `fill="none" ${ink("stroke", pal.muted, 0.8)} stroke-width="1.2"`));
     } else if (r.first && r.as === "item") out.push(box(r.x - BULLET + 1, r.y + 7.5, 3.5, 3.5, 2, ink("fill", pal.muted)));
     else if (r.first && r.as === "people") out.push(icon("users", r.x - INDENT, r.y + 2.5, 13, pal.muted));
+    if (r.right) {
+      const wide = measure(r.right, SMALL, 500) + 16, x = room.x + room.w - wide, tone = toneFill(pal, r.l.tone);
+      out.push(box(x, r.y, wide, LINE.line, LINE.line / 2, tone ? ink("fill", tone) : ink("fill", pal.ink, 0.07)), textAt(pal, r.right, x + 8, r.y + 13, SMALL, pal.ink, 500));
+    }
     const code = r.as === "code", px = head ? HEAD.px : code ? SMALL : LINE.px, weight = head ? HEAD.weight : 400;
     // A canvas cannot say beforehand how wide the letters of code are drawn, but they are all as wide: three fifths of their size.
     const said = fitted(r.text, r.w, code ? (t) => [...t].length * px * 0.62 : (t) => measure(t, px, weight), more);
-    if (said) out.push(textAt(pal, said, r.x, base, px, r.done ? pal.muted : pal.ink, weight, code ? MONO : pal.font));
+    if (said) out.push(textAt(pal, said, r.x, base, px, r.done || r.quiet ? pal.muted : pal.ink, weight, code ? MONO : pal.font));
   }
   const last = rows[rows.length - 1];
-  return { svg: out.join(""), h: (last ? last.y + (last.as === "head" ? HEAD.line : LINE.line) : y) - room.y };
+  return { svg: out.join(""), h: Math.max(under, last ? last.y + (last.as === "head" ? HEAD.line : LINE.line) : y) - room.y };
 }
 
 // ------------------------------------------------------------------ a table
