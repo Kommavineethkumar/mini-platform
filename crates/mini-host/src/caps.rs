@@ -168,7 +168,7 @@ async fn call_as(
     // under an explicit allow rule or an "always allow" the person gave on an earlier request of the same kind; a deny rule
     // blocks it. Who started the action changes nothing: this code is only ever reached by an app's (the person's own pages
     // use `/vault/items`), and a person who presses a button in an app has not said that it may read their saved logins.
-    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode" | "create" | "saveLogin" | "delete");
+    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "health" | "totpCode" | "create" | "saveLogin" | "delete");
     let constraints = match dispatch::grant_constraints(state, &app, cap) {
         Ok(c) => c,
         // Opening its own views needs no declaration (shell_views checks the target).
@@ -426,7 +426,7 @@ const FIRST_PARTY_VAULT_ID: &str = "dev.mini.vault";
 ///   hash is one baked into this binary ([`crate::apps::is_bundled_package`]), so a developer-linked folder, a sideloaded
 ///   file or any other package that names itself `dev.mini.vault` is still asked;
 /// - the app declares `vault` in its manifest;
-/// - the op is Vault's own management of items: `list`, `create`, `delete`, `totpCode`. `fill` (a secret handed to a
+/// - the op is Vault's own management of items: `list`, `health`, `create`, `delete`, `totpCode`. `fill` (a secret handed to a
 ///   web page) and `use` are not management and keep the question.
 ///
 /// The vault being locked is not decided here; the provider still refuses.
@@ -436,7 +436,7 @@ fn vault_manages_own_items(actor: &Actor, app: &mini_contract::InstalledApp, op:
         && crate::apps::is_first_party(app)
         && crate::apps::is_bundled_package(&app.sha256)
         && app.manifest.declares("vault").is_some()
-        && matches!(op, "list" | "create" | "delete" | "totpCode")
+        && matches!(op, "list" | "health" | "create" | "delete" | "totpCode")
 }
 
 /// The one kind of vault use an "always allow" from a card is a yes to. A card no longer gives one (a saved login is high risk, so a
@@ -668,6 +668,7 @@ async fn ask_for_capability(
             }
         }
         ("vault", "list") => format!("{who} wants to see the names of your saved logins and keys"),
+        ("vault", "health") => format!("{who} wants to see which of your saved passwords are weak or used more than once"),
         ("vault", "delete") => format!("{who} wants to permanently delete a saved item from your vault"),
         ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
         _ => format!("{who} wants to use {cap} ({op})"),
@@ -1675,7 +1676,7 @@ mod tests {
     #[test]
     fn vault_exemption_is_only_for_the_bundled_vault_managing_items() {
         let vault = bundled_vault();
-        for op in ["list", "create", "delete", "totpCode"] {
+        for op in ["list", "health", "create", "delete", "totpCode"] {
             assert!(vault_manages_own_items(&as_app(&vault), &vault, op), "{op}");
         }
         // Not management of items: a secret handed to a web page, and `use`.
@@ -1710,7 +1711,7 @@ mod tests {
     async fn bundled_vault_calls_raise_no_approval_request() {
         let (_d, h) = host();
         let vault = bundled_vault();
-        for op in ["list", "create", "delete", "totpCode"] {
+        for op in ["list", "health", "create", "delete", "totpCode"] {
             let done = tokio::time::timeout(Duration::from_secs(2), vault_check(&h.state, &as_app(&vault), &vault, op, &json!({}), &here())).await;
             assert!(matches!(done, Ok(Ok(()))), "{op}: {done:?}");
         }
