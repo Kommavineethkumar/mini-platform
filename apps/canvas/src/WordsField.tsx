@@ -2,7 +2,7 @@
 // (wordLayout.ts), with a list's dots and numbers standing for the characters that make them. The browser moves the caret and picks
 // letters; every edit it asks for is made on the plain words here, and the field is drawn from them again. While an input method
 // is composing, the browser edits by itself and the words are read back from the field.
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { JSX } from "preact";
 import { INK_TOKENS } from "./render";
 import type { ShapeId } from "./model";
@@ -59,7 +59,7 @@ export const wordsIn = (el: HTMLElement): string => [...el.childNodes].map((l) =
 
 /** Where the list mark of the line that holds `at` ends, when `at` is before that: a caret does not stand among the characters a dot is drawn for. */
 export function pastSign(kind: string, text: string, at: number): { line: number; start: number; end: number } | null {
-  const list = listIn(kind, text);
+  const list = listIn(kind, text, true);
   if (!list) return null;
   const line = text.slice(0, at).split("\n").length - 1, start = text.lastIndexOf("\n", at - 1) + 1, it = list[line];
   return it ? { line, start: start + it.indent, end: start + it.cut } : null;
@@ -84,7 +84,7 @@ export function WordsField(p: WordsFieldProps) {
   const drawn = useRef("");
   /** The field from the words: a block a line, a span a look. Left alone while it already shows them. */
   const draw = (el: HTMLDivElement) => {
-    const { text, words: { chars }, laid, zoom, kind, font } = live.current, list = listIn(kind, text), doc = el.ownerDocument;
+    const { text, words: { chars }, laid, zoom, kind, font } = live.current, list = listIn(kind, text, true), doc = el.ownerDocument;
     const key = JSON.stringify([text, chars && [...chars], font, laid.lines.map((l) => [l.para, l.x, l.sign?.x, l.sign?.text]), laid.left, laid.side, laid.wrap, zoom]);
     if (key === drawn.current && wordsIn(el) === text) return false;
     drawn.current = key;
@@ -125,18 +125,8 @@ export function WordsField(p: WordsFieldProps) {
     el.replaceChildren(...lines);
     return true;
   };
+  // Before the field is focused below, so that not one key goes to the browser alone.
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || composing.current) return;
-    const doc = el.ownerDocument, opening = doc.activeElement !== el, was = opening ? null : pickedIn(el), again = draw(el), aim = p.words.aim();
-    if (opening) {
-      el.focus({ preventScroll: true });
-      const at = aim ?? { from: p.first(p.text) ?? p.text.length, to: p.first(p.text) ?? p.text.length };
-      pickIn(el, at.from, at.to);
-    } else if (aim) pickIn(el, aim.from, aim.to);
-    else if (again && was) pickIn(el, was.from, was.to);
-  });
-  useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const doc = el.ownerDocument;
@@ -192,6 +182,17 @@ export function WordsField(p: WordsFieldProps) {
       doc.removeEventListener("selectionchange", moved);
     };
   }, []);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || composing.current) return;
+    const doc = el.ownerDocument, opening = doc.activeElement !== el, was = opening ? null : pickedIn(el), again = draw(el), aim = p.words.aim();
+    if (opening) {
+      el.focus({ preventScroll: true });
+      const at = aim ?? { from: p.first(p.text) ?? p.text.length, to: p.first(p.text) ?? p.text.length };
+      pickIn(el, at.from, at.to);
+    } else if (aim) pickIn(el, aim.from, aim.to);
+    else if (again && was) pickIn(el, was.from, was.to);
+  });
   return (
     // biome-ignore lint/a11y/useSemanticElements: a textarea shows all its words in one look
     <div class="text-edit words-field" role="textbox" tabIndex={0} aria-multiline="true" aria-label="Text" contentEditable spellcheck data-shape={p.id} data-empty={p.text ? undefined : p.placeholder}

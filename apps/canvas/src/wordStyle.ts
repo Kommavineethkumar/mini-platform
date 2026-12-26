@@ -72,6 +72,14 @@ function changes(was: string, now: string): { a0: number; a1: number; b0: number
       else if ((t[(i + 1) * w + j] ?? 0) >= (t[i * w + j + 1] ?? 0)) i++; else j++;
     }
   }
+  // Not one word is left of what there was: only letters at the two ends can still be the same, and spaces say nothing.
+  const word = (p: string | undefined) => !!p?.trim();
+  if (!a.slice(0, head).some(word) && !a.slice(a.length - tail).some(word) && !same.some(([i]) => word(a[i]))) {
+    let x = 0, y = 0;
+    while (x < was.length && x < now.length && was[x] === now[x]) x++;
+    while (y < was.length - x && y < now.length - x && was[was.length - 1 - y] === now[now.length - 1 - y]) y++;
+    return [{ a0: x, a1: was.length - y, b0: x, b1: now.length - y }];
+  }
   const starts = (list: readonly string[]) => { const at = [0]; for (const p of list) at.push((at[at.length - 1] ?? 0) + p.length); return at; };
   const sa = starts(a), sb = starts(b), out: { a0: number; a1: number; b0: number; b1: number }[] = [];
   let i = head, j = head;
@@ -94,13 +102,24 @@ function lookAt(text: string, chars: readonly Look[], at: number, end: number): 
   return at > 0 && text[at - 1] !== "\n" ? chars[at - 1] ?? "" : chars[at] ?? chars[at - 1] ?? "";
 }
 
-/** The looks of `was` on the words `now`: each letter that is still there keeps its own. */
-export function carryLooks(was: string, now: string, chars: readonly Look[]): Look[] {
+/** The look of words put between others by something that knows nothing of looks: that of a word they are part of, or of both sides. */
+function lookBetween(was: string, chars: readonly Look[], at: number, end: number, put: string): Look {
+  if (end > at || !/^\s/.test(put)) return lookAt(was, chars, at, end);
+  const before = chars[at - 1] ?? "";
+  return before === (chars[at] ?? "") ? before : "";
+}
+
+/** The looks of `was` on the words `now`: each letter that is still there keeps its own. `typing`: the change is a person's, letter by letter, who goes on in the look they were in. */
+export function carryLooks(was: string, now: string, chars: readonly Look[], typing = false): Look[] {
   if (was === now) return [...chars];
-  const out: Look[] = [];
+  // Words that all look alike go on alike.
+  if (chars.length && chars.every((c) => c === chars[0])) return new Array<Look>(now.length).fill(chars[0] ?? "");
+  const out: Look[] = [], list = changes(was, now), [all] = list;
+  // Other words altogether are plain ones.
+  if (all && !typing && all.a0 === 0 && all.a1 === was.length) return new Array<Look>(now.length).fill("");
   let at = 0;
-  for (const c of changes(was, now)) {
-    out.push(...chars.slice(at, c.a0), ...new Array<Look>(c.b1 - c.b0).fill(lookAt(was, chars, c.a0, c.a1)));
+  for (const c of list) {
+    out.push(...chars.slice(at, c.a0), ...new Array<Look>(c.b1 - c.b0).fill(typing ? lookAt(was, chars, c.a0, c.a1) : lookBetween(was, chars, c.a0, c.a1, now.slice(c.b0, c.b1))));
     at = c.a1;
   }
   out.push(...chars.slice(at));

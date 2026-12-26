@@ -39,6 +39,8 @@ export interface WordDraft {
   aim(): { from: number; to: number } | null;
   /** The picked letters moved. */
   picked(from: number, to: number): void;
+  /** The same, told while the words change: nothing is shown anew for it. */
+  at(from: number, to: number): void;
   /** `from` to `to` becomes `put`, with the caret after it, or at `caret`. */
   edit(from: number, to: number, put: string, caret?: number): void;
   /** The words as the browser left them, where it edited them itself (an input method). */
@@ -51,16 +53,19 @@ export interface WordDraft {
 /** `editing`: the shape typed in, when its words can have a look. `draft`, `setDraft`: its words so far. */
 export function useWordDraft(id: ShapeId | null, shape: BoxShape | undefined, draft: string, setDraft: (text: string) => void): WordDraft {
   const [, paint] = useState(0);
-  const own = useRef<{ id: ShapeId | null; text: string; chars: readonly Look[] | null; next: Look | null; base: Look; from: number; to: number; aim: { from: number; to: number } | null; rich: boolean; past: Step[]; ahead: Step[]; at: number }>();
+  const own = useRef<{ id: ShapeId | null; text: string; chars: readonly Look[] | null; next: Look | null; base: Look; from: number; to: number; aim: { from: number; to: number } | null; rich: boolean; past: Step[]; ahead: Step[]; at: number; /** The words the app last showed: an older showing of them is not a change. */ shown: string }>();
   if (!own.current || own.current.id !== id) {
     const text = shape?.text ?? "", chars = shape ? looksOf(shape) : null;
-    own.current = { id, text, chars, next: null, base: "", from: text.length, to: text.length, aim: null, rich: false, past: [], ahead: [], at: 0 };
+    own.current = { id, text, chars, next: null, base: "", from: text.length, to: text.length, aim: null, rich: false, past: [], ahead: [], at: 0, shown: text };
   }
   const o = own.current, kind = shape?.kind ?? "rect";
-  if (id && o.text !== draft) {
-    // Typed in the plain field, or put there by the app: the letters that stay keep their look.
-    o.chars = o.chars ? carryLooks(o.text, draft, o.chars) : o.base || o.next ? new Array<Look>(draft.length).fill(o.next ?? o.base) : null;
-    o.text = draft;
+  if (id && draft !== o.shown) {
+    o.shown = draft;
+    if (draft !== o.text) {
+      // Typed in the plain field, or put there by the app: the letters that stay keep their look.
+      o.chars = o.chars ? carryLooks(o.text, draft, o.chars, true) : o.base || o.next ? new Array<Look>(draft.length).fill(o.next ?? o.base) : null;
+      o.text = draft;
+    }
   }
   if (o.chars?.length) o.base = o.chars[o.chars.length - 1] ?? "";
   else if (o.chars && !o.text) o.chars = null;
@@ -110,11 +115,12 @@ export function useWordDraft(id: ShapeId | null, shape: BoxShape | undefined, dr
       o.from = from; o.to = to; o.next = null; o.at = 0;
       paint((n) => n + 1);
     },
+    at: (from, to) => { o.from = from; o.to = to; o.next = null; },
     edit,
     took: (text, caret) => {
       if (text === o.text) return;
       step(true);
-      const chars = o.chars ? carryLooks(o.text, text, o.chars) : o.next ? carryLooks(o.text, text, new Array<Look>(o.text.length).fill("")) : null;
+      const chars = o.chars ? carryLooks(o.text, text, o.chars, true) : null;
       o.next = null;
       put(text, chars, caret);
     },

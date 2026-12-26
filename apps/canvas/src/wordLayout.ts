@@ -46,12 +46,12 @@ export function itemOf(line: string, sticky = false): Item | null {
   return n ? { kind: "number", cut: n[0].length, indent: n[1]?.length ?? 0, deep: deepOf(n[1] ?? ""), sign: `${n[2]}${n[3]}`, n: Number(n[2]) } : null;
 }
 const MAYBE = /(^|\n)[ \t]*([-*•]|\d{1,3}[.)])[ \t]/;
-/** For each line of `text`, the item it is drawn as; null for the whole when it holds no list with dots or numbers. */
-export function listIn(kind: string, text: string): (Item | null)[] | null {
-  if (!MAYBE.test(text)) return null;
+/** For each line of `text`, the item it is drawn as; null for the whole when it holds no list with dots or numbers, or, with `boxes`, no checklist either. */
+export function listIn(kind: string, text: string, boxes = false): (Item | null)[] | null {
+  if (!MAYBE.test(text) && !(boxes && kind === "sticky" && text.includes("["))) return null;
   const lines = text.split("\n"), found = lines.map((l) => itemOf(l, kind === "sticky")), worded = lines.filter((l) => l.trim()).length;
   const out = found.map((it, i) => (it && (it.kind === "check" || worded === 1 || found[i - 1] || found[i + 1]) ? it : null));
-  return out.some((it) => it && it.kind !== "check") ? out : null;
+  return out.some((it) => it && (boxes || it.kind !== "check")) ? out : null;
 }
 
 // ------------------------------------------------------------------ the layout
@@ -111,7 +111,7 @@ export function layWords(kind: string, text: string, w: number, h: number, look:
   };
   const wide = (a: number, b: number): number => { let n = 0; for (const r of runs(a, b)) n += by(r.look)(r.text); return n; };
 
-  const listed = listIn(kind, text), paras = text.split("\n");
+  const listed = listIn(kind, text, true), paras = text.split("\n");
   // The words of a list stand under each other, whatever its dots and numbers take.
   const signWide = Math.max(0, ...(listed ?? []).flatMap((it) => (it ? [by("")(it.sign)] : []))), gap = px * 0.45;
   const column = Math.max(px * 0.5, signWide) + gap;

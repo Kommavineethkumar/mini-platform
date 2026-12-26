@@ -47,6 +47,8 @@ const Row = ({ label, children }: { label: string; children: ComponentChildren }
 const MarkButtons = ({ marks, act }: { marks: Record<Mark, boolean>; act: (c: { mark: Mark }) => void }) => <>{MARKS.map((m) => <Choice key={m} on={marks[m]} label={MARK_NAME[m]} keys={MARK_KEYS[m]} press={() => act({ mark: m })}>{MARK_ICON[m]}</Choice>)}</>;
 const ListButtons = ({ list, act }: { list: ListKind | null | undefined; act: (c: { list: ListKind }) => void }) => <>{(["bullet", "number"] as const).map((l) => <Choice key={l} on={list === l} label={LIST_NAME[l]} keys={LIST_KEYS[l]} press={() => act({ list: l })}>{LIST_ICON[l]}</Choice>)}</>;
 
+/** How wide the panel is: its four fonts stand in one row. */
+const WIDE = 344;
 /** Everything about how words look. While they are typed, the marks and the lists are on the bar and left out here. */
 export function WordsPanel({ now, size, act, setSize, typing }: { now: WordsNow; size: SizeChoice | null; act: (c: WordChange) => void; setSize?: ((s: SizeChoice) => void) | undefined; typing?: boolean }) {
   return (
@@ -85,7 +87,7 @@ export function WordsButton({ now, size, act, setSize }: { now: WordsNow; size: 
     <>
       <button type="button" class="size-chip" title="Text style" aria-label={`Text style, size ${name}`} aria-haspopup="dialog" aria-expanded={at !== null} style={style}
         onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Aa</button>
-      {at && <Popover x={at.x} y={at.y} width={292} role="dialog" ownPlace onClose={() => setAt(null)} label="Text style"><WordsPanel now={now} size={size} act={act} setSize={setSize} /></Popover>}
+      {at && <Popover x={at.x} y={at.y} width={WIDE} role="dialog" ownPlace onClose={() => setAt(null)} label="Text style"><WordsPanel now={now} size={size} act={act} setSize={setSize} /></Popover>}
     </>
   );
 }
@@ -108,8 +110,14 @@ export function TypingBar({ box, vp, stageRef, words, now, size, act, setSize }:
   const stage = stageRef.current, sel = screenBounds([box], vp);
   if (moving || !stage || !sel || !inSight(sel, { w: stage.clientWidth, h: stage.clientHeight })) return null;
   const finger = fingerSized(), size0 = barSize(MARKS.length + 3, finger), room = { w: stage.clientWidth, h: stage.clientHeight - dockRoom(stage) }, at = placeBar(sel, size0, room);
-  // The panel hangs from the bar, or stands on it where there is no room under it, and never leaves the board.
-  const wide = 292, left = Math.max(BAR_MARGIN, Math.min(at.x, room.w - wide - BAR_MARGIN)) - at.x, over = at.y + size0.h + BAR_GAP / 2 + tall > room.h && at.y - tall - BAR_GAP / 2 >= BAR_MARGIN;
+  // The panel keeps off the words: past the bar where there is room, else beside the shape or on its far side.
+  const within = (v: number, most: number) => Math.max(BAR_MARGIN, Math.min(v, most - BAR_MARGIN)), wide = Math.min(WIDE, room.w - 2 * BAR_MARGIN), gap = BAR_GAP / 2;
+  const right = sel.x + sel.w + BAR_GAP, before = sel.x - BAR_GAP - wide, under = sel.y + sel.h + BAR_GAP, across = within(at.x, room.w - wide), level = within(sel.y, room.h - tall);
+  const spots = [
+    { x: across, y: at.below ? at.y + size0.h + gap : at.y - gap - tall }, { x: right, y: level }, { x: before, y: level },
+    { x: across, y: at.below ? sel.y - BAR_GAP - tall : under },
+  ];
+  const spot = spots.find((s) => s.x >= BAR_MARGIN && s.x + wide <= room.w - BAR_MARGIN && s.y >= BAR_MARGIN && s.y + tall <= room.h - BAR_MARGIN) ?? { x: across, y: at.y + size0.h + gap };
   const looks: WordsNow = { ...now, marks: words.now.marks, ink: "ink" in words.now ? words.now.ink : undefined, list: words.now.list };
   const pick = (c: WordChange) => { if ("mark" in c || "ink" in c || "list" in c) words.change(c); else act(c); };
   return (
@@ -117,7 +125,7 @@ export function TypingBar({ box, vp, stageRef, words, now, size, act, setSize }:
       <MarkButtons marks={looks.marks} act={pick} />
       <ListButtons list={looks.list} act={pick} />
       <button type="button" class="size-chip" title="Size, place, font and colour" aria-label="Size, place, font and colour" aria-expanded={open} onClick={() => setOpen(!open)} style={looks.ink ? { color: `var(${INK_TOKENS[looks.ink]})` } : undefined}>Aa</button>
-      {open && <div ref={panel} class="typing-more" style={{ left, width: wide, ...(over ? { bottom: size0.h + BAR_GAP / 2 } : { top: size0.h + BAR_GAP / 2 }) }}><WordsPanel now={looks} size={size} act={pick} setSize={setSize} typing /></div>}
+      {open && <div ref={panel} class="typing-more" style={{ left: spot.x - at.x, top: spot.y - at.y, width: wide }}><WordsPanel now={looks} size={size} act={pick} setSize={setSize} typing /></div>}
     </div>
   );
 }
