@@ -57,8 +57,9 @@ export function keepDisk(host: KeepHost) {
     await ctx.cap("host.fs", "create", { path: host.hostPath(to), content: size ? await piece(ctx, from, 0) : "", encoding: "base64", createDirs: true });
     for (let at = PIECE; at < size; at += PIECE) await ctx.cap("host.fs", "write", { path: host.hostPath(to), content: await piece(ctx, from, at), encoding: "base64", append: true });
   };
-  const sameBytes = async (ctx: WorkerCtx, a: string, b: string, size: number): Promise<boolean> => {
-    for (let at = 0; at < size; at += PIECE) if (await piece(ctx, a, at) !== await piece(ctx, b, at)) return false;
+  /** `go`: false once there is no more time for it, and nothing is answered then. */
+  const sameBytes = async (ctx: WorkerCtx, a: string, b: string, size: number, go: () => boolean = () => true): Promise<boolean | undefined> => {
+    for (let at = 0; at < size; at += PIECE) { if (!go()) return undefined; if (await piece(ctx, a, at) !== await piece(ctx, b, at)) return false; }
     return true;
   };
 
@@ -128,6 +129,6 @@ export function keepDisk(host: KeepHost) {
     }
     return { index, items: inOrder(found.items), same };
   };
-  return { copy, remove, rename, scan, scanNow, rows, get, compare };
+  return { copy, remove, rename, sameBytes, scan, scanNow, rows, get, compare };
 }
 export type KeepDisk = ReturnType<typeof keepDisk>;

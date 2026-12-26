@@ -74,6 +74,8 @@ const READERS: Record<string, Reader> = {
   "files.create.v1": (_input, out) => ({ kind: "made", items: [file(str(out.path), out.undo)] }),
   "files.folder.create.v1": (_input, out) => ({ kind: "made", items: [{ to: str(out.path), kind: "dir", ...withUndo(out.undo) }] }),
   "files.copy.v1": (_input, out) => ({ kind: "copied", items: [{ ...file(str(out.path), out.undo), from: str(out.from) }] }),
+  // Between two folders side by side (twofolders/). What a copy replaced is in Trash.
+  "files.folders.put.v1": (_input, out) => out.trashId ? { kind: "changed", items: [file(str(out.path))] } : { kind: "copied", items: [{ ...file(str(out.path), { action: "files.trash.v1", input: { path: str(out.path), expectedState: str(out.state) } }), from: str(out.from) }] },
   "files.picture.keep.v1": (_input, out) => ({ kind: "made", items: [file(str(out.path), away(str(out.path)))] }),
   "files.recording.keep.v1": (_input, out) => ({ kind: "made", items: [file(str(out.path), away(str(out.path)))] }),
   "files.pdf.keep.v1": (_input, out) => ({ kind: "made", items: [file(str(out.path), away(str(out.path)))] }),
