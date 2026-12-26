@@ -174,6 +174,7 @@ const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   retro: () => import("./pages/retro"), score: () => import("./pages/score"), wheel: () => import("./pages/wheel"), workout: () => import("./pages/workout"),
   till: () => import("./pages/till"), register: () => import("./pages/register"), sums: () => import("./pages/sums"),
   room: () => import("./pages/room"), kitchen: () => import("./pages/kitchen"), palette: () => import("./pages/palette"),
+  invoice: () => import("./pages/invoice"), split: () => import("./pages/split"), habits: () => import("./pages/habits"),
 };
 const pageOf = async (id: string): Promise<ReadyPage> => {
   const page = PAGES[id];

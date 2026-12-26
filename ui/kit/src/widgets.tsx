@@ -25,6 +25,7 @@ import { textWidth, useFit } from "./widgetFit";
 import { crowds, planRows, SIDE_WIDTH, type RowForm, type RowPlan, type RowWords } from "./widgetRoom";
 import { useRowMenu } from "./widgetRowMenu";
 import { Said, useSaid } from "./widgetSaid";
+import { monthFirst } from "./widgetTyped";
 
 export type WgSize = "s" | "m" | "l" | "xl";
 export type WgMode = "auto" | "light" | "dark";
@@ -525,10 +526,11 @@ function Footer({ d, act, more = 0 }: { d: WgData; act?: WgActions; more?: numbe
 
 function DateLine({ now }: { now: number }) {
   const d = new Date(now);
+  const weekday = d.toLocaleDateString(undefined, { weekday: "short" }), month = d.toLocaleDateString(undefined, { month: "short" }), day = <b class="wv-accent num">{d.getDate()}</b>;
   return (
     <span class="wv-meta wv-date">
       <Icon name="cal" size={12} />
-      <span>{d.toLocaleDateString(undefined, { weekday: "short" })} <b class="wv-accent num">{d.getDate()}</b> {d.toLocaleDateString(undefined, { month: "short" })}</span>
+      <span>{monthFirst() ? <>{weekday}, {month} {day}</> : <>{weekday} {day} {month}</>}</span>
     </span>
   );
 }

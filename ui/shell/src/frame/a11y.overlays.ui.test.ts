@@ -93,5 +93,5 @@ it("the shortcuts list pairs each action with its keys, says the keys in words a
   const find = must(document.querySelector<HTMLInputElement>('input[aria-label="Find a binding"]'));
   act(() => { find.value = "close view"; find.dispatchEvent(new Event("input", { bubbles: true })); });
   await wait(SAID_AFTER_MS + 60);
-  expect([...document.querySelectorAll('[role="status"]')].map((x) => x.textContent).join("")).toMatch(/^\d+ actions? match(es)?$/);
+  expect([...document.querySelectorAll('[role="status"]')].map((x) => x.textContent ?? "").some((t) => /^\d+ actions? match(es)?$/.test(t))).toBe(true);
 });

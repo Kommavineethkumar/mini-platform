@@ -6,7 +6,10 @@
 import type { ChatDoc, DocTurn } from "../../core/takeout/document";
 import { messagesWord, timeWords } from "../../core/takeout/document";
 import { type Look, MONO, SANS, SERIF } from "../../core/takeout/styles";
-import { type DrawMath, typedHtml, wordsHtml } from "../../core/takeout/words";
+import { chartPaints } from "../../core/takeout/page";
+import { type DrawMath, escapeHtml, typedHtml, wordsHtml } from "../../core/takeout/words";
+import { readChart } from "../../core/pieces/chart";
+import { drawChart, paintOf, shownSeries } from "../../core/pieces/draw";
 
 export type Pen = CanvasRenderingContext2D;
 /** As wide as a post on most sites shows whole, in CSS pixels, and drawn at twice that. */
@@ -161,6 +164,40 @@ class Painter {
     return this.on(out, { x: 0, y: 0, w: width, h: out.h, draw: (g, x) => { g.fillStyle = ink.turned ? "rgb(255 255 255 / .12)" : look.code; round(g, x, 0, width, out.h, 11); g.fill(); g.strokeStyle = look.hair; g.lineWidth = 1; g.stroke(); } }); // style-ok: the picture's own colours
   }
 
+  /** A chart, from the same shapes as in the chat. */
+  private chart(code: string, ink: Ink, width: number): Flow {
+    const out = none(), { chart } = readChart(code, true);
+    if (!chart) return out;
+    const p = chartPaints(this.look), d = drawChart(chart, chart.type, { width, height: 260 }), names = chart.type === "shares" || chart.series.length < 2 ? [] : shownSeries(chart, new Set());
+    if (chart.title) add(out, this.textRows([...chart.title.matchAll(PIECES)].map(([t]): Bit => { const font = this.font(ink, { bold: true }); return { text: t, font, color: ink.color, w: this.wide(t, font), size: ink.size, ...(/^\s+$/.test(t) ? { space: true } : {}) }; }), ink, width), 0, 0);
+    if (names.length) out.rows.push({ y: out.h + 4, h: 24, draw: (g, x) => {
+      let at = x + 5;
+      g.font = `400 12px ${SANS}`; g.textAlign = "left"; g.textBaseline = "alphabetic";
+      for (const k of names) { const said = chart.series[k]?.name ?? ""; g.fillStyle = paintOf(`s${k}`, p); g.beginPath(); g.arc(at, 10, 4.5, 0, Math.PI * 2); g.fill(); g.fillStyle = p.soft; g.fillText(said, at + 10, 14); at += g.measureText(said).width + 32; }
+    } });
+    if (names.length) out.h += 28;
+    out.rows.push({ y: out.h + 6, h: d.height, draw(g, x) {
+      g.save();
+      g.translate(x, 0);
+      for (const s of d.shapes) {
+        const n = (k: string) => Number(s.at[k] ?? 0), color = paintOf(s.role, p);
+        g.globalAlpha = s.wash ? 0.18 : s.role === "base" ? 0.6 : 1;
+        g.fillStyle = g.strokeStyle = color;
+        g.lineWidth = s.role === "grid" || s.role === "base" ? 1 : 2;
+        g.lineJoin = g.lineCap = "round";
+        if (s.tag === "text") { g.font = `${s.at["font-weight"] ?? 400} ${n("font-size")}px ${SANS}`; g.textBaseline = "alphabetic"; g.textAlign = s.at["text-anchor"] === "end" ? "right" : s.at["text-anchor"] === "middle" ? "center" : "left"; g.fillText(s.text ?? "", n("x"), n("y")); }
+        else if (s.tag === "line") { g.beginPath(); g.moveTo(n("x1"), n("y1")); g.lineTo(n("x2"), n("y2")); g.stroke(); }
+        else if (s.tag === "circle") { g.beginPath(); g.arc(n("cx"), n("cy"), n("r"), 0, Math.PI * 2); g.fill(); g.strokeStyle = p.paper; g.stroke(); }
+        else { const path = new Path2D(String(s.at.d)); if (s.line) g.stroke(path); else g.fill(path); }
+      }
+      g.restore();
+    } });
+    out.h += d.height + 6;
+    out.w = width;
+    if (chart.note) add(out, this.textRows([...chart.note.matchAll(PIECES)].map(([t]): Bit => { const font = this.font(ink, { size: 12 }); return { text: t, font, color: p.soft, w: this.wide(t, font), size: 12, ...(/^\s+$/.test(t) ? { space: true } : {}) }; }), { ...ink, size: 12 }, width), 0, 4);
+    return out;
+  }
+
   private table(el: Element, ink: Ink, width: number): Flow {
     const { look } = this, own: Ink = { ...ink, size: ink.size * 0.92, line: 1.4 }, padX = 11, padY = 8;
     const rows = [...el.querySelectorAll("tr")].map((tr) => ({ head: tr.parentElement?.tagName === "THEAD", cells: [...tr.children].map((c) => ({ bits: this.bits(c, tr.parentElement?.tagName === "THEAD" ? { ...own, weight: 650 } : own), side: (c as HTMLElement).style.textAlign })) }));
@@ -238,7 +275,8 @@ class Painter {
         const inner = this.blocks(block, { ...ink, color: ink.turned ? ink.color : look.soft }, width - 18), held = none();
         add(held, inner, 18);
         add(out, this.on(held, { x: 0, y: 0, w: 3, h: inner.h, draw(g, x) { g.fillStyle = look.hair; round(g, x, 2, 3, Math.max(4, inner.h - 4), 1.5); g.fill(); } }), 0, first ? 0 : gap);
-      } else if (block.querySelector("table")) add(out, this.table(block, ink, width), 0, first ? 0 : gap);
+      } else if (block.hasAttribute("data-chart")) add(out, this.chart(block.getAttribute("data-chart") ?? "", ink, width), 0, first ? 0 : gap);
+      else if (block.querySelector("table")) add(out, this.table(block, ink, width), 0, first ? 0 : gap);
       else if (block.classList.contains("md-math-block")) add(out, this.textRows(this.bits(block, { ...ink, size: ink.size * 1.12 }), { ...ink, size: ink.size * 1.12, center: true }, width), 0, first ? 0 : gap);
       else add(out, this.blocks(block, ink, width), 0, first ? 0 : gap);
     }
@@ -263,7 +301,7 @@ class Painter {
     const ink: Ink = { size: letter ? (you ? 23 : 18.5) : 17, color: you ? look.youInk : look.ink, family: look.serif ? SERIF : SANS, weight: you && look.id === "clean" ? 500 : 400, line: letter ? (you ? 1.4 : 1.66) : 1.58, ...(letter && you ? { italic: true } : {}), ...(bubbles && you ? { turned: true } : {}) };
     const inset = bubbles ? 0 : letter ? 0 : 22, room = width - inset * 2, most = bubbles ? Math.round(width * 0.86) - 40 : room;
     const holder = document.createElement("div");
-    holder.innerHTML = you ? typedHtml(t.text) : wordsHtml(t.text, o.math);
+    holder.innerHTML = you ? typedHtml(t.text) : wordsHtml(t.text, o.math, (code) => (readChart(code, true).chart ? `<div class="chart" data-chart="${escapeHtml(code)}"></div>` : undefined));
     const name: Ink = { size: 13.5, color: letter ? (you ? look.accent : look.soft) : bubbles ? look.soft : look.id === "night" && !you ? look.accent : look.ink, family: SANS, weight: 650, line: 1.4 };
     const head = this.words(t.name, name, room), said = this.blocks(holder, ink, most), out = none();
     if (o.times && t.at) { const at = this.words(timeWords(t.at), { ...name, weight: 400, color: look.soft }, room), w = head.w; for (const r of at.rows) head.rows.push({ ...r, draw: (g, x) => r.draw(g, x + w + 10) }); head.w = w + 10 + at.w; }
