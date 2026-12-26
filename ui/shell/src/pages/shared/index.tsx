@@ -35,10 +35,10 @@ export function SharedPage(props: PageProps) {
   };
   const tile = (id: string, name: string, size: number) => <AppIcon appId={id} name={name} size={size} />;
   const { read, offered } = inOrder(list.data?.sets ?? []);
-  const what = (s: SharedSetRow) => (
+  const what = (s: SharedSetRow, fields = false) => (
     <div class="shd-what">
       {tile(s.app, s.appName, 32)}
-      <div><h3>{s.title}</h3><p>{s.appName}. {s.description}</p></div>
+      <div><h3>{s.title}</h3><p>{s.appName}. {s.description}</p>{fields && <div class="shd-fields">{s.fields.map((f) => <Chip key={f.id}>{f.name}</Chip>)}</div>}</div>
     </div>
   );
   return (
@@ -47,10 +47,12 @@ export function SharedPage(props: PageProps) {
       {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} /> : !list.data ? <Loading rows={3} /> : (
         <>
           {read.length > 0 ? (
+            // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
             <ul class="shd-list" role="list" aria-label="Shared now">
               {read.map((s) => (
                 <li key={`${s.app} ${s.set}`} class="shd-card">
                   {what(s)}
+                  {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
                   <ul role="list" class="shd-readers" aria-label={`Apps that read ${s.title}`}>
                     {s.readers.map((r) => (
                       <li key={r.app}>
@@ -68,8 +70,9 @@ export function SharedPage(props: PageProps) {
           {offered.length > 0 && (
             <section class="shd-offered" aria-labelledby="shd-offered-h">
               <h2 id="shd-offered-h">Not shared</h2>
+              {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
               <ul role="list">
-                {offered.map((s) => <li key={`${s.app} ${s.set}`}>{what(s)}<div class="shd-fields">{s.fields.map((f) => <Chip key={f.id}>{f.name}</Chip>)}</div></li>)}
+                {offered.map((s) => <li key={`${s.app} ${s.set}`}>{what(s, true)}</li>)}
               </ul>
             </section>
           )}
