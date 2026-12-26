@@ -84,7 +84,7 @@ describe("the order, the rules", () => {
     expect(requestToastOrder([at("x", 5), at("y", 5)], true).map((r) => r.id)).toEqual(["y", "x"]);
     expect(requestToastOrder([], true)).toEqual([]);
   });
-  it("counts every other request still waiting that Quiet hour or Focus does not hold", () => {
+  it("counts every other request still waiting that Quiet time or Focus does not hold", () => {
     const p = [{ id: "a", status: "pending" }, { id: "b", status: "pending" }, { id: "c", status: "allowed" }, { id: "d", status: "pending" }] as const;
     expect(moreWaiting(p, new Set(), "a")).toBe(2);
     expect(moreWaiting(p, new Set(["d"]), "a")).toBe(1);
@@ -162,7 +162,7 @@ describe("request toasts under Tide", () => {
     expect(front().sub).toMatch(/ · 2 more waiting$/);
   });
 
-  it("counts a snoozed request as still waiting, but not one Quiet hour holds", () => {
+  it("counts a snoozed request as still waiting, but not one Quiet time holds", () => {
     labTide.value = true; labTideSnooze.value = true;
     pendingRequests.value = [ask("r1", 5 * MIN), ask("r2", 3 * MIN), ask("r3", MIN)];
     snoozeRequest("r1", ["r1", "r2", "r3"], Date.now(), pendingRequests.value[0]?.expiresAt);

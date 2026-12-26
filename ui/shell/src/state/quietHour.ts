@@ -1,19 +1,21 @@
-// Quiet hour (labs.quiet): the running hour and its account. The decisions and words are in quietHourModel.ts; this module
+// Quiet time (labs.quiet): the running hour and its account. The decisions and words are in quietHourModel.ts; this module
 // wires them to Mini's one Do Not Disturb (state/proactive.ts, which the host enforces for app alerts), the toast store's gate
 // (notices and the missed-notices line) and the pending requests (held ones stay pending, unanswered, and only leave the island
-// and the toast stack until the hour ends). Session only: nothing is persisted and nothing leaves the device.
+// and the toast stack until the hour ends). What was held is written down on this device while it runs and until the next one starts, so
+// closing Mini loses nothing (`entryKept` says what is not written). The apps the person lets through are `dnd.through`, which the host obeys too.
 import { effect, signal } from "@preact/signals";
 import type { ApprovalRequest } from "@mini/types";
 import { api } from "../api/client";
 import { labQuiet } from "./labSignals";
 import { islands, pendingRequests, setToastGate, tideActionLeft, type TideItem, type ToastGate, type ToastItem } from "./store";
-import { dnd, dndEnds, setDnd } from "./proactive";
+import { applyProactiveSettings, dnd, dndEnds, dndThrough, setDnd, setDndUntil } from "./proactive";
+import { PREVIEW } from "./packPreview";
 import { overviewOf } from "./proactiveModel";
 import { appName } from "./sidebar";
 import { quietActive, quietHeldRequests } from "./quietSignals";
 import { visibleInterval } from "./visibleInterval";
 import {
-  addEntry, dndCounts, dndDiff, dndForEarlyEnd, dndForStart, noticeVerdict, QUIET_DEFAULT_MINUTES, requestFrom, requestStateOf, requestVerdict,
+  addEntry, dndCounts, dndDiff, dndForEarlyEnd, dndForStart, entryKept, keptFrom, noticeVerdict, QUIET_DEFAULT_MINUTES, requestApp, requestFrom, requestStateOf, requestVerdict,
   type DndBefore, type QuietAccount, type QuietEnd, type QuietEntry, type QuietRun, type RequestState,
 } from "./quietHourModel";
 import { summaryShown } from "./summaryShown";
@@ -38,6 +40,21 @@ let endTimer: ReturnType<typeof setTimeout> | null = null;
 /** A start is saving Do Not Disturb and has not begun its hour yet. */
 let starting = false;
 
+const KEPT_KEY = "mini.quiet.v1";
+/** Nothing is written before what a closed Mini left was read (`takeUp`). */
+let takenUp = false;
+function writeDown(): void {
+  if (PREVIEW || !takenUp || typeof localStorage === "undefined") return;
+  const run = quietRun.peek(), a = quietAccount.peek();
+  try {
+    if (!run && !a) { localStorage.removeItem(KEPT_KEY); return; }
+    localStorage.setItem(KEPT_KEY, JSON.stringify({
+      ...(run ? { run, ours: weSetDnd, ...(dndAtStart ? { counts: dndAtStart } : {}), log: quietLog.peek().map(entryKept), dropped } : {}),
+      ...(!run && a ? { account: { ...a, entries: a.entries.map(entryKept) } } : {}),
+    }));
+  } catch { /* private mode, or full: this window still has it */ }
+}
+
 /** Your own click or key press in the shell, so a notice that answers it can come through. */
 export function noteInput(at = Date.now()): void { lastInputAt = at; }
 
@@ -45,17 +62,20 @@ function push(e: QuietEntry): void {
   const r = addEntry(quietLog.peek(), e, dropped);
   dropped = r.dropped;
   quietLog.value = r.list;
+  writeDown();
 }
 
 const gate: ToastGate = {
   notice(item: ToastItem): boolean {
     if (!quietRun.peek()) return false;
     const now = Date.now();
-    const v = noticeVerdict(lastInputAt, now);
-    const e: QuietEntry = { id: `n${item.id}`, kind: "notice", outcome: v.outcome, from: item.from ?? "Mini", text: item.text, at: now };
+    const app = item.source?.app, letIn = app && dndThrough.peek().has(app) ? item.from ?? appName(app) : undefined;
+    const v = noticeVerdict(lastInputAt, now, letIn);
+    const e: QuietEntry = { id: `n${item.id}`, kind: "notice", outcome: v.outcome, from: item.from ?? (app ? appName(app) : "Mini"), text: item.text, at: now };
     if (v.why) e.why = v.why;
+    if (app) e.appId = app;
     if (item.icon) e.icon = item.icon;
-    if (item.private || item.from) e.private = true;
+    if (item.private || item.from || app) e.private = true;
     if (item.action) {
       e.action = item.action;
       if (item.onAction) e.onAction = item.onAction;
@@ -70,7 +90,7 @@ const gate: ToastGate = {
     // A notice that came through during the hour is already in the account; one raised before the hour began goes in now,
     // rather than raising the missed-notices line while you are quiet.
     if (!quietLog.peek().some((x) => x.id === `n${item.id}`)) {
-      const e: QuietEntry = { id: `m${item.id}`, kind: "missed", outcome: "held", from: item.from ?? "Mini", text: item.text, at: item.missedAt };
+      const e: QuietEntry = { id: `m${item.id}`, kind: "missed", outcome: "held", from: item.from ?? (item.source?.app ? appName(item.source.app) : "Mini"), ...(item.source?.app ? { appId: item.source.app } : {}), text: item.text, at: item.missedAt };
       if (item.from) e.private = true;
       if (item.icon) e.icon = item.icon;
       if (item.action) { e.action = item.action; if (item.onAction) e.onAction = item.onAction; if (item.onAction) { const left = tideActionLeft(item); if (left > 0) e.actionUntil = Date.now() + left; } }
@@ -96,8 +116,8 @@ export function sortRequests(list: readonly ApprovalRequest[]): void {
   for (const r of list) {
     if (seen.has(r.id)) continue;
     seen.add(r.id);
-    const v = requestVerdict(r, working, appName);
-    const e: QuietEntry = { id: `r${r.id}`, kind: "request", outcome: v.outcome, from: requestFrom(r, appName), text: summaryShown(r), at: Date.now(), requestId: r.id, private: true, icon: "agent" };
+    const v = requestVerdict(r, working, appName, dndThrough.peek());
+    const e: QuietEntry = { id: `r${r.id}`, kind: "request", outcome: v.outcome, from: requestFrom(r, appName), text: summaryShown(r), at: Date.now(), requestId: r.id, private: true, icon: "agent", ...(requestApp(r) ? { appId: requestApp(r) as string } : {}) };
     if (v.why) e.why = v.why;
     push(e);
     if (v.outcome === "held") { held.add(r.id); changed = true; }
@@ -110,13 +130,14 @@ function armEnd(endsAt: number): void {
   endTimer = setTimeout(() => { void endQuiet("time"); }, Math.max(0, endsAt - Date.now()));
 }
 
-/** Start a quiet hour of `minutes`. Turns Do Not Disturb on for the same time unless it is already on for at least as long.
+/** Start quiet time of `minutes`. Turns Do Not Disturb on for the same time unless it is already on for at least as long.
  *  False when the lab is off, an hour is already running, or Do Not Disturb could not be turned on. */
-export async function startQuiet(minutes = QUIET_DEFAULT_MINUTES): Promise<boolean> {
+export const startQuiet = (minutes = QUIET_DEFAULT_MINUTES): Promise<boolean> => startQuietUntil(Date.now() + minutes * 60_000);
+export async function startQuietUntil(endsAt: number): Promise<boolean> {
   // `starting`: a second start asked for while the first is still saving Do Not Disturb would begin a second hour over the first.
   if (!labQuiet.peek() || quietRun.peek() || starting) return false;
-  const now = Date.now();
-  const endsAt = now + minutes * 60_000;
+  const now = Date.now(), minutes = Math.max(1, Math.round((endsAt - now) / 60_000));
+  if (endsAt <= now) return false;
   const until = dndEnds.peek();
   const before: DndBefore = !dnd.peek() ? { kind: "off" } : until ? { kind: "timed", until } : { kind: "on" };
   const w = dndForStart(before, now, endsAt);
@@ -142,15 +163,56 @@ export async function startQuiet(minutes = QUIET_DEFAULT_MINUTES): Promise<boole
   quietRun.value = run;
   quietActive.value = true;
   quietNow.value = now;
+  quietAccount.value = null;
+  takenUp = true;
   setToastGate(gate);
   armEnd(endsAt);
+  writeDown();
   dndAtStart = null;
   try {
     const counts = dndCounts(overviewOf(await api.proactive()).apps);
     // Only for the hour that asked: a slow answer must not become the starting count of a later hour.
-    if (quietRun.peek() === run) dndAtStart = counts;
+    if (quietRun.peek() === run) { dndAtStart = counts; writeDown(); }
   } catch { /* an older host: the account says the counts could not be read */ }
   return true;
+}
+
+/** Quiet for longer: `ms` after the end it has. */
+export async function moreQuiet(ms: number): Promise<void> {
+  const run = quietRun.peek();
+  if (!run) return;
+  const endsAt = run.endsAt + ms, until = dndEnds.peek();
+  // One turned on by hand with no end, or a later one, covers it already.
+  if (until !== undefined && until < endsAt) { weSetDnd = true; await setDndUntil(endsAt); }
+  const now = quietRun.peek();
+  if (!now || now.startedAt !== run.startedAt) return;
+  quietRun.value = { ...now, endsAt, minutes: Math.round((endsAt - now.startedAt) / 60_000) };
+  armEnd(endsAt);
+  writeDown();
+}
+
+/** Go on where a closed Mini left off: quiet time that still runs, or the account of one that ended meanwhile. Once. */
+async function takeUp(): Promise<void> {
+  if (takenUp || PREVIEW || quietRun.peek()) return;
+  let kept: ReturnType<typeof keptFrom> = {};
+  try { kept = keptFrom(JSON.parse(localStorage.getItem(KEPT_KEY) ?? "null")); } catch { /* nothing that reads */ }
+  if (!kept.run) { takenUp = true; if (kept.account && !quietAccount.peek()) quietAccount.value = kept.account; return; }
+  const cs = await api.coreSettings().catch(() => null);
+  if (takenUp || quietRun.peek()) return;
+  if (cs) applyProactiveSettings(cs);
+  takenUp = true;
+  const run = kept.run;
+  dropped = kept.dropped ?? 0;
+  weSetDnd = kept.ours === true;
+  dndAtStart = kept.counts ?? null;
+  seen = new Set([...run.before, ...(kept.log ?? []).flatMap((e) => (e.requestId ? [e.requestId] : []))]);
+  quietLog.value = kept.log ?? [];
+  quietHeldRequests.value = new Set((kept.log ?? []).filter((e) => e.outcome === "held" && e.requestId).map((e) => e.requestId as string));
+  quietNow.value = Date.now();
+  quietRun.value = run;
+  quietActive.value = true;
+  setToastGate(gate);
+  if (run.endsAt <= Date.now()) await endQuiet("time"); else armEnd(run.endsAt);
 }
 
 /** End the running hour and open its account. Held requests are released: still pending, they show again where they did. */
@@ -158,8 +220,10 @@ export async function endQuiet(by: QuietEnd): Promise<QuietAccount | null> {
   const run = quietRun.peek();
   if (!run) return null;
   if (endTimer) { clearTimeout(endTimer); endTimer = null; }
-  const now = Date.now();
-  const entries = quietLog.peek();
+  // One that ran out while Mini was closed ended then, not now.
+  const now = by === "time" ? Math.min(Date.now(), run.endsAt) : Date.now();
+  // A request held before Mini was closed has its words again from the host's own list.
+  const entries = quietLog.peek().map((e) => { const r = e.requestId ? pendingRequests.peek().find((x) => x.id === e.requestId) : undefined; return r ? { ...e, text: summaryShown(r) } : e; });
   const lost = dropped;
   // Taken now, before anything is awaited below: an hour started while this one's account is still being put together keeps
   // its own log and its own starting count.
@@ -191,6 +255,7 @@ export async function endQuiet(by: QuietEnd): Promise<QuietAccount | null> {
   const account: QuietAccount = { startedAt: run.startedAt, endedAt: now, plannedEnd: run.endsAt, endedBy: by, entries, dropped: lost, dndHeld, requestState };
   quietAccount.value = account;
   quietAccountOpen.value = true;
+  writeDown();
   return account;
 }
 
@@ -218,7 +283,7 @@ export function wireQuiet(): void {
     if (!run || dnd.value) return;
     void endQuiet(Date.now() >= run.endsAt - 2000 ? "time" : "dnd-off");
   }));
-  unwire.push(effect(() => { if (!labQuiet.value && quietRun.peek()) void endQuiet("lab-off"); }));
+  unwire.push(effect(() => { if (!labQuiet.value) { if (quietRun.peek()) void endQuiet("lab-off"); } else void takeUp(); }));
   // A hidden window can delay the end timer; the visible clock catches it up.
   unwire.push(visibleInterval(() => {
     quietNow.value = Date.now();
@@ -241,5 +306,6 @@ export function resetQuietForTest(): void {
   quietLog.value = [];
   quietAccount.value = null;
   quietAccountOpen.value = false;
-  dropped = 0; lastInputAt = null; seen = new Set(); dndAtStart = null; weSetDnd = false; starting = false;
+  dropped = 0; lastInputAt = null; seen = new Set(); dndAtStart = null; weSetDnd = false; starting = false; takenUp = false;
+  try { localStorage.removeItem(KEPT_KEY); } catch { /* none here */ }
 }

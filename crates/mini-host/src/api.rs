@@ -3114,7 +3114,7 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
                 }
             }
             // Top-bar alerts (AK18): Do Not Disturb and the per-app choices.
-            if k == crate::proactive::SETTING_DND || k == crate::proactive::SETTING_DND_UNTIL || k == crate::proactive::SETTING_ALERTS {
+            if k == crate::proactive::SETTING_DND || k == crate::proactive::SETTING_DND_UNTIL || k == crate::delivery::MINI_DND_THROUGH || k == crate::proactive::SETTING_ALERTS {
                 crate::proactive::validate_setting(k, v)?;
             }
             if k == "theme" && !v.is_null() && !matches!(v.as_str(), Some("system" | "light" | "dark")) {

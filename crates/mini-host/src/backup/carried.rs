@@ -48,6 +48,7 @@ const CORE: &[&str] = &[
     "sidebar.widgetsOneAtATime",
     "topbar.widgets",
     "topbar.now",
+    crate::delivery::MINI_DND_THROUGH,
     crate::proactive::SETTING_ALERTS,
     "notifications.enabled",
     "notifications.details",
@@ -130,7 +131,7 @@ fn core_setting(key: &str, value: &Value) -> Option<Value> {
         "general.startPage" => value.is_string(),
         crate::REOPEN_SETTING | "notifications.enabled" | "notifications.details" | "notifications.dndMirror" => value.is_boolean(),
         crate::quicklinks::SETTING => crate::quicklinks::validate(value).is_ok(),
-        crate::proactive::SETTING_ALERTS => crate::proactive::validate_setting(key, value).is_ok(),
+        crate::proactive::SETTING_ALERTS | crate::delivery::MINI_DND_THROUGH => crate::proactive::validate_setting(key, value).is_ok(),
         _ if key.starts_with("labs.") => value.is_boolean(),
         _ => true,
     };

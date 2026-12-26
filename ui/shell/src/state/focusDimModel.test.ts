@@ -54,7 +54,7 @@ describe("the lit pane", () => {
 });
 
 describe("what passes a block", () => {
-  it("holds a notice unless it answers your own click (Quiet hour's rule)", () => {
+  it("holds a notice unless it answers your own click (Quiet time's rule)", () => {
     expect(focusNoticeVerdict(null, 1000)).toEqual({ outcome: "held" });
     expect(focusNoticeVerdict(1000, 1000 + ANSWER_WINDOW_MS - 1)).toMatchObject({ outcome: "through" });
     expect(focusNoticeVerdict(1000, 1000 + ANSWER_WINDOW_MS + 1)).toEqual({ outcome: "held" });

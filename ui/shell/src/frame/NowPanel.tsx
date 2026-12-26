@@ -17,6 +17,7 @@ import { BAR_MOST, GROUP_INFO, SOON_CHOICES, isDefault, summaryWords, type NowEn
 import { canStartTimers, startTimer } from "../state/reminderTimers";
 import { startStopwatch, stopwatch } from "../state/stopwatch";
 import { NowRing } from "./NowRing";
+import { QuietCard, QuietLine, QuietSide } from "./NowQuiet";
 import "./now.css";
 
 export const NOW_WIDTH = 400;
@@ -145,7 +146,7 @@ function StartTimer() {
   );
 }
 
-function Everything({ onChoose, onClose }: { onChoose: () => void; onClose: () => void }) {
+function Everything({ onChoose, onQuiet, onClose }: { onChoose: () => void; onQuiet: () => void; onClose: () => void }) {
   const body = useRef<HTMLDivElement>(null), sections = nowList.value, old = nowEnded.value, at = nowOpen.value?.at;
   const keys = [...sections.flatMap((s) => [`g:${s.group}`, ...s.items.map((x) => x.key)]), ...old.map((e) => `old:${e.key}`)];
   useScrollEdges(body, keys.length);
@@ -178,6 +179,7 @@ function Everything({ onChoose, onClose }: { onChoose: () => void; onClose: () =
         <IconButton icon="sliders" label="Choose what the bar shows" onClick={onChoose} />
         <IconButton icon="x" label="Close" onClick={onClose} />
       </div>
+      <QuietCard onMore={onQuiet} />
       <div ref={body} class="now-scroll mini-scroll-fade">
         {sections.length === 0 && old.length === 0 && (
           <div class="now-calm"><span class="now-calm-i"><Icon name="check" size={20} /></span><b>All quiet</b><p>Timers, downloads, calls, agents at work and your next event show up here.</p></div>
@@ -196,6 +198,7 @@ function Everything({ onChoose, onClose }: { onChoose: () => void; onClose: () =
         )}
       </div>
       <StartTimer />
+      <QuietLine onMore={onQuiet} />
     </div>
   );
 }
@@ -280,12 +283,20 @@ function Choose({ onBack, onClose }: { onBack: () => void; onClose: () => void }
   );
 }
 
+type Side = "all" | "choose" | "quiet";
+const sideOf = (how: { choose?: boolean; quiet?: boolean } | null): Side => (how?.choose ? "choose" : how?.quiet ? "quiet" : "all");
 export function NowPanel({ onClose = closeNow }: { onClose?: () => void }) {
-  const [choose, setChoose] = useState(!!nowOpen.peek()?.choose);
+  const [side, setSide] = useState<Side>(sideOf(nowOpen.peek()));
   const asked = nowOpen.value;
-  useEffect(() => { if (asked?.choose) setChoose(true); }, [asked]);
+  useEffect(() => { if (sideOf(asked) !== "all") setSide(sideOf(asked)); }, [asked]);
   const box = useRef<HTMLDivElement>(null), first = useRef(true);
   // The other side of the panel takes the keyboard to its first control, so it is never left on a button that went.
-  useEffect(() => { if (first.current) { first.current = false; return; } box.current?.querySelector<HTMLElement>("button")?.focus(); }, [choose]);
-  return <div ref={box} class="now-box" key={choose ? "choose" : "all"}>{choose ? <Choose onBack={() => setChoose(false)} onClose={onClose} /> : <Everything onChoose={() => setChoose(true)} onClose={onClose} />}</div>;
+  useEffect(() => { if (first.current) { first.current = false; return; } box.current?.querySelector<HTMLElement>("button")?.focus(); }, [side]);
+  const back = () => setSide("all");
+  return (
+    <div ref={box} class="now-box" key={side}>
+      {side === "choose" ? <Choose onBack={back} onClose={onClose} /> : side === "quiet" ? <QuietSide onBack={back} onClose={onClose} />
+        : <Everything onChoose={() => setSide("choose")} onQuiet={() => setSide("quiet")} onClose={onClose} />}
+    </div>
+  );
 }

@@ -145,9 +145,14 @@ export const nowQuiet = computed(() => nowList.value.length === 0 && nowEnded.va
 
 // ---------------------------------------------------------------- the panel
 
-/** `at`: the entry to land on. `choose`: opens on what the bar shows. */
-export const nowOpen = signal<{ at?: string; choose?: boolean } | null>(null);
-export function openNow(how: { at?: string; choose?: boolean } = {}): void {
+/** What is left of quiet time, short: "42 min", "1 h 20 min". */
+export function quietLeft(ms: number): string {
+  const m = Math.max(1, Math.ceil(ms / 60_000)), h = Math.floor(m / 60), r = m % 60;
+  return h ? `${h} h${r ? ` ${r} min` : ""}` : `${m} min`;
+}
+/** `at`: the entry to land on. `choose`: opens on what the bar shows. `quiet`: on quiet time. */
+export const nowOpen = signal<{ at?: string; choose?: boolean; quiet?: boolean } | null>(null);
+export function openNow(how: { at?: string; choose?: boolean; quiet?: boolean } = {}): void {
   if (lockedNow.peek()) return;
   minute.value = Date.now();
   nowOpen.value = how;

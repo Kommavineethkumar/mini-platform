@@ -9,7 +9,7 @@
 //
 // Round sixty-two, when several wait (round sixty's "Not built: answering when several wait"; the hub's top card with "2 more
 // under it"): the entry answers the request that has waited longest of those it counts (not set aside with Not now, not held by
-// Quiet hour or Focus), the same order as the tide's tray. Its title is that request's own summary, and a row says how many more
+// Quiet time or Focus), the same order as the tide's tray. Its title is that request's own summary, and a row says how many more
 // wait ("Also waiting: 2 more, in Requests"). If that request can't be answered in place the entry stays the count that opens
 // the Requests page; a newer one is never offered past it. After an answer the next request comes up as a new offer, so its
 // Approve waits out the guard again, and so does any change to how many wait.
@@ -46,7 +46,7 @@ const same = (a: Offer | null, b: Offer | null) => !!a && !!b && a.id === b.id &
 
 type Readable<T> = { readonly value: T; peek(): T };
 /**
- * The requests the Needs you entry counts (`islandEntries` in state/store.ts: not set aside with Not now, not held by Quiet hour
+ * The requests the Needs you entry counts (`islandEntries` in state/store.ts: not set aside with Not now, not held by Quiet time
  * or Focus), longest waiting first, then by id so the order never wavers. `track` reads signals (for an effect), else peeks.
  */
 export function waitingAsks(track = true): ApprovalRequest[] {

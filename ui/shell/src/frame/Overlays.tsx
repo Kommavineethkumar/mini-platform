@@ -124,7 +124,7 @@ const wordsFit = (words: string) => words.split("\n").reduce((n, l) => n + Math.
 export function requestToasts(tide = false, now = Date.now(), cells = false): StackToast[] {
   const open = reviewRequestId.value;
   const gone = dismissedRequests.value;
-  // Quiet hour (labs.quiet) holds requests that can wait: still pending and unanswered, raised again when the hour ends.
+  // Quiet time (labs.quiet) holds requests that can wait: still pending and unanswered, raised again when the hour ends.
   // Focus dims the world (labs.focusdim) keeps a block's requests to the band chip's soft dot: never a toast.
   const held = unionHeld(quietHeldRequests.value, focusHeldRequests.value);
   // The Requests page already lists them: no toasts on top of it.
@@ -335,7 +335,7 @@ export function Toasts() {
         else if (reason === "timeout") toastTimedOut(id as number);
         else dismissToast(id as number);
       }} />
-      {/* While a quiet hour runs the line stays down; what would have collected goes into the hour's account. */}
+      {/* While quiet time runs the line stays down; what would have collected goes into the hour's account. */}
       {tide && labTideLine.value && !quietActive.value && !focusDimActive.value && <TideLine />}
     </div>
   );

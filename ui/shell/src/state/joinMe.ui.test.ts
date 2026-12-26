@@ -228,7 +228,7 @@ describe("being asked", () => {
     expect([texts(), asksToMe.value.size]).toEqual([[], 2]);
     expect(acceptAsk(must(asksToMe.value.get("bo")))).toBe(true);
   });
-  it("a quiet hour or focus block takes the card like any notice", async () => {
+  it("quiet time or focus block takes the card like any notice", async () => {
     await start();
     const took: string[] = [];
     setToastGate({ notice: (t) => { took.push(t.text); return true; }, missed: () => false }, "test");

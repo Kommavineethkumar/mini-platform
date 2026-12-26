@@ -72,6 +72,8 @@ pub const POLICY_KEY: &str = "notifications.details";
 /// `dnd.enabled` (bool) and `dnd.until` (unix ms, optional end). Either one on means Do Not Disturb.
 pub const MINI_DND_ENABLED: &str = "dnd.enabled";
 pub const MINI_DND_UNTIL: &str = "dnd.until";
+/// The apps whose notices still come through Mini's own Do Not Disturb, by the person's choice: a list of app ids.
+pub const MINI_DND_THROUGH: &str = "dnd.through";
 /// The Presenting switch (screen sharing), a core setting the shell owns.
 pub const PRESENTING_SETTING: &str = "privacy.presenting";
 /// The event a host emits for each notification its delivery decided to show (see [`Delivery::show`]).
@@ -234,6 +236,8 @@ pub struct Prefs {
     /// `notifications.details` allows details at all.
     pub org_details: bool,
     pub apps: HashMap<String, AppPref>,
+    /// Apps that come through Mini's own Do Not Disturb ([`MINI_DND_THROUGH`]); the operating system's still holds them.
+    pub through: HashSet<String>,
     /// Installed apps whose id is in Mini's namespace (`dev.mini.*`) but whose install did not come from Mini (a developer-mode link):
     /// the `dev.mini.` prefix alone does not make them first party (apps::is_first_party decides from the recorded source).
     pub not_first_party: HashSet<String>,
@@ -241,7 +245,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { enabled: false, details: false, dnd_mirror: true, org_details: true, apps: HashMap::new(), not_first_party: HashSet::new() }
+        Prefs { enabled: false, details: false, dnd_mirror: true, org_details: true, apps: HashMap::new(), through: HashSet::new(), not_first_party: HashSet::new() }
     }
 }
 
@@ -461,7 +465,8 @@ impl Engine {
         if Self::looking(env) {
             return Some(Skip::Focused);
         }
-        if dnd(p, env) && c.priority < Priority::Urgent {
+        let let_through = env.os_dnd != Some(true) && c.app_id.as_ref().is_some_and(|a| p.through.contains(a));
+        if dnd(p, env) && c.priority < Priority::Urgent && !let_through {
             return Some(Skip::Dnd);
         }
         None
@@ -922,6 +927,7 @@ fn prefs_with(state: &HostState, org_details: bool) -> Prefs {
         dnd_mirror: flag(DND_MIRROR_SETTING, true),
         org_details,
         apps: Prefs::apps_from_json(setting(state, APPS_SETTING).as_ref()),
+        through: dnd_through(state),
         not_first_party: state
             .cached_apps()
             .ok()
@@ -940,6 +946,12 @@ fn prefs_with(state: &HostState, org_details: bool) -> Prefs {
 pub fn shows_outside(state: &HostState, app: &str) -> Option<bool> {
     let p = prefs(state);
     (state.role == "desktop").then(|| p.enabled && p.app_enabled(Some(app), Source::Toast))
+}
+
+/// The apps the person lets through Mini's own Do Not Disturb.
+pub fn dnd_through(state: &HostState) -> HashSet<String> {
+    let list = setting(state, MINI_DND_THROUGH);
+    list.as_ref().and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
 }
 
 /// Mini's own Do Not Disturb (lane P3b), read from its settings: on, or on until a time still ahead.

@@ -359,7 +359,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   pulledaway: ["What pulled you away", "Interruptions", "Why I paused", "Distractions in a week", "How often am I interrupted"],
   quickinsert: ["Type / to add", "Slash menu", "Insert a table in a note", "Link to a note", "Paste a spreadsheet as a table", "Paste a link over words"],
   quicklook: ["Quick look and details", "Quick look", "Preview a file with Space", "Peek at a file", "File details", "File info", "Get info", "Folder size and count", "Checksum of a file"],
-  quiet: ["Quiet hour", "What did I miss"],
+  quiet: ["Quiet time", "What did I miss"],
   quietcards: ["Cards gone quiet", "Stale cards", "Stuck tasks", "No change in days", "Forgotten tasks", "Inactive tasks"],
   quietdial: ["A calmer timer", "Hide the seconds", "Timer without numbers", "Stop watching the clock", "Minutes only timer", "Less distracting focus timer"],
   rapid: ["Several takes at once", "Rapid"],

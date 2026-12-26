@@ -2,7 +2,7 @@
 // bar with Open and Not now, until the person opens it, reads its discussion anywhere, or puts it away. The rules and the words are in
 // handedLogic.ts; what was handed is in the discussions' index (state/itemDiscussions.ts), so nothing is fetched here.
 //
-// One entry at most. It waits while Mini is locked, presenting or shared on screen, and while Do Not Disturb, a quiet hour or a focus
+// One entry at most. It waits while Mini is locked, presenting or shared on screen, and while Do Not Disturb, quiet time or a focus
 // block is on; the home page and the discussions have it all the same. It is the shell's own (`shellActivities`), so it never reaches
 // a paired device or the menu bar.
 import { computed, effect, signal, untracked } from "@preact/signals";

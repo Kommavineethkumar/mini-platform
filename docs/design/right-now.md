@@ -27,6 +27,16 @@ Ways in besides the bar: the command bar ("Right now", "Choose what the top bar 
 6. **An app's button is an app's button.** A press goes the same way as on the island or the status item; the panel adds no rights.
 7. **Calm.** A closed panel reads no calendar beyond what the glance already has; clocks tick only while something with a clock is shown; reduced motion stills the ring.
 
+## Quiet time
+
+Built on Quiet hour (`state/quietHour.ts`), which holds notices and requests and ends with an account. Its Labs switch is on by default since 2026-12-26.
+
+- **Starting it:** one press at the foot of the panel (an hour, or until tomorrow at 8:00), or "More…": 30 minutes, until the event that is on now ends, or a time that is typed ("45 min", "until 6pm").
+- **While it runs:** the top bar says how long is left, beside whatever else it shows, and the panel has a card with the count held back, 30 minutes more and End now.
+- **Who comes through:** apps the person lets through (`dnd.through`). The host obeys it for its own alerts and native notifications, so it holds for Do Not Disturb too. Answers to the person's own press, urgent alerts and a request that a running task waits on come through as before.
+- **Afterwards:** one account lists each thing with Open, Review or its own button. It is written down on this device (`mini.quiet.v1`) from the start and until the next one, so closing Mini loses nothing: quiet time goes on, or its account opens. What a request asks for is not written; the host still has the request.
+- **Left out:** letting a person through, as notices carry the app and not who wrote. Alerts the host itself held are counted, not listed, because it keeps no words of them.
+
 ## Left out
 
 - Two Minis on two computers keep their own bar: Mini has no sync of settings between computers, only a backup that carries them.

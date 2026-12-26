@@ -1,7 +1,7 @@
 // The settled line on the island (Tide, command.html#tide; LABS-BUILT rounds thirty-nine and forty-eight, "Not built: the
 // answered-elsewhere line on the island"). A request this window was showing as waiting can be answered on the paired
 // phone, its lock screen or by an admin of the organization (state/requestAnswered.ts), or lapse with no answer
-// (state/requestLapsed.ts). Each leaves one notice, but only in one window (state/tideOneWindow.ts), and Quiet hour or
+// (state/requestLapsed.ts). Each leaves one notice, but only in one window (state/tideOneWindow.ts), and Quiet time or
 // Focus can hold it; until now its row in the island's card simply went. With Tide on, the row's place keeps one quiet
 // line for a while instead ("You allowed a request from Release bot on your phone: git push to harbour/api."), in every
 // window that was showing it, so opening the island says what became of it.

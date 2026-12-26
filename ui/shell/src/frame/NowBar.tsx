@@ -11,8 +11,9 @@ import { BAND_ICON } from "./PaneCount";
 import { TipButton } from "./TipButton";
 import { NowPanel, NOW_WIDTH } from "./NowPanel";
 import { NowRing } from "./NowRing";
-import { closeNow, nowBar, nowCounts, nowMore, nowOpen, nowPrefs, nowQuiet, openItem, openNow, pressItem, setAppHidden, setKept, wireNow } from "../state/now";
+import { closeNow, nowBar, nowCounts, nowMore, nowOpen, nowPrefs, nowQuiet, openItem, openNow, pressItem, quietLeft, setAppHidden, setKept, wireNow } from "../state/now";
 import { barFaces, buttonWords, itemWords, type NowItem } from "../state/nowModel";
+import { quietLog, quietNow, quietRun } from "../state/quietHour";
 import "./intents.css";
 import "./now.css";
 
@@ -63,6 +64,19 @@ function useRoom(group: RefObject<HTMLDivElement>): number {
   return room;
 }
 
+/** Quiet time is on, and for how long yet: it stands in the bar for as long as it runs, whatever the person chose for the rest. */
+function QuietMark() {
+  const run = quietRun.value;
+  if (!run) return null;
+  const held = quietLog.value.filter((e) => e.outcome === "held").length, left = quietLeft(run.endsAt - quietNow.value);
+  const words = `Quiet time, ${left} left${held ? `, ${held} held back` : ""}`;
+  return (
+    <TipButton class="tb-st tb-quiet nodrag" data-testid="quiet-mark" aria-label={words} tip={words} aria-haspopup="dialog" aria-expanded={!!nowOpen.value} onClick={() => openNow()}>
+      <Icon name="moon" size={BAND_ICON} /><span class="tb-st-t">{left}</span>
+    </TipButton>
+  );
+}
+
 export function NowBar({ taken }: { /** How many places something more pressing in the bar has (offline, an update). */ taken: number }) {
   useEffect(() => { wireNow(); buttons += 1; return () => { buttons -= 1; }; }, []);
   const btn = useRef<HTMLButtonElement | null>(null), count = useRef<HTMLSpanElement>(null), group = useRef<HTMLDivElement>(null);
@@ -93,6 +107,7 @@ export function NowBar({ taken }: { /** How many places something more pressing 
   const showMenu = (x: NowItem, el: HTMLElement) => { const r = el.getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 250), y: r.bottom + 6, key: x.key }); };
   return (
     <>
+      <QuietMark />
       <div ref={group} class="tb-status nodrag" role="group" aria-label="Status" data-mini-region="shell.topband.status" data-mini-region-label="Status">
         {shown.map((x, i) => {
           const own = x.from.of === "status", said = itemWords(x);

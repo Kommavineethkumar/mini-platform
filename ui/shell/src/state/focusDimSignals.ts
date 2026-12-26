@@ -11,7 +11,7 @@ export const focusHeldRequests = signal<ReadonlySet<string>>(new Set());
 export const focusLit = signal<string | null>(null);
 export const focusDimmed = signal<ReadonlySet<string>>(new Set());
 
-/** Two held sets as one (Quiet hour's and the block's), without copying when either is empty. */
+/** Two held sets as one (Quiet time's and the block's), without copying when either is empty. */
 export function unionHeld(a: ReadonlySet<string>, b: ReadonlySet<string>): ReadonlySet<string> {
   if (!b.size) return a;
   if (!a.size) return b;

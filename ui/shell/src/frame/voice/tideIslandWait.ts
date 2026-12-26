@@ -8,7 +8,7 @@
 // within five minutes of its expiry, when it expires ("6 min · expires in 3 min"); for several, how long the oldest has waited
 // and when the soonest expires ("6 min for the oldest · one expires in 3 min"). Once an expiry is near the pill at rest says
 // how long is left too ("3 min left"). While someone else may be looking, or Mini is locked or presenting, only the wait shows,
-// as in the tray. It counts the same requests the entry counts (not set aside with Not now, not held by Quiet hour or Focus).
+// as in the tray. It counts the same requests the entry counts (not set aside with Not now, not held by Quiet time or Focus).
 //
 // It only shows. Nothing here answers, hides, snoozes or times a request, adds an action, or changes Approve's guard: the
 // row is added after round sixty's cells and never takes the place of one (an entry already holding four rows is left as it
