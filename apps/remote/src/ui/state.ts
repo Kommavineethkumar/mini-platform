@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Mini } from "@mini/sdk";
 import { displayedActionContext, type ConnState, type RemoteSource } from "../client";
-import type { PairingStatus, RemoteActionSchema, RemoteCommand, RemoteCommandResult, RemoteSnapshot } from "../protocol";
+import type { PairingStatus, RemoteActionSchema, RemoteCommand, RemoteCommandResult, RemoteRequestDecision, RemoteSnapshot } from "../protocol";
 import { REMOTE_APP_ID } from "../protocol";
 import {
   actionProvided, PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, pinsOver, notHere, resolveTarget,
@@ -12,6 +12,7 @@ import {
   type FormValues,
 } from "../model";
 import { livePhones, phonesEnd } from "../phones";
+import { pagesStore, type PagesStore } from "../pages/store";
 import { presenceCheck, type PresenceCheck } from "../presence";
 
 // ---------------------------------------------------------------- stores
@@ -24,6 +25,8 @@ export interface PrefStore {
   /** Change the pins on top of what is stored now, and answer them. Rejects, with nothing changed, when that cannot be read. */
   changePins?(fn: (now: Pins) => Pins): Promise<Pins>;
   saveSummary?(s: RemoteSummary): Promise<void>;
+  /** The person's own pages of buttons. Only inside Mini: a phone reads them from the computer and changes none. */
+  pages?: PagesStore;
 }
 
 function local(): Storage | null {
@@ -60,6 +63,7 @@ export function miniStore(mini: MiniKv): PrefStore {
       pinTurn = run.catch(() => {});
       return run;
     },
+    pages: pagesStore(mini),
     saveSummary: async (s) => { try { await mini.kv.set(SUMMARY_KEY, s); } catch { /* best effort */ } },
   };
 }
@@ -102,6 +106,10 @@ export interface SheetRequest {
   again?: { values: FormValues; say: string };
   /** Called once the action ran and it went well, with what it gave back; never while it waits for a yes. */
   onDone?: (output?: unknown) => void;
+  /** Ask for these fields only (by form key), whatever `preset` holds. */
+  only?: string[];
+  /** A step of a person's own button: it is told that the form was sent, and then what came of it, so it says so itself. */
+  step?: { sent(): void; ended(result: RemoteCommandResult, input: Record<string, unknown>, values: FormValues): void };
 }
 
 export interface Notice { text: string; kind: "ok" | "err" | "info" }
@@ -133,9 +141,11 @@ export interface RemoteCtl {
   sheetAgain(s: SheetRequest): void;
   say(text: string, kind?: Notice["kind"]): void;
   /** Send a command; `key` drives the spinner / check on the control that sent it. */
-  send(cmd: RemoteCommand, key?: string): Promise<RemoteCommandResult>;
-  /** Run an action of an app with feedback, as a person pressing it. */
-  run(appId: string, actionId: string, input?: unknown, key?: string): Promise<RemoteCommandResult>;
+  send(cmd: RemoteCommand, key?: string, quiet?: boolean): Promise<RemoteCommandResult>;
+  /** Run an action of an app with feedback, as a person pressing it. `quiet`: whoever asked says what came of it. */
+  run(appId: string, actionId: string, input?: unknown, key?: string, quiet?: boolean): Promise<RemoteCommandResult>;
+  /** What was answered to a request from this Remote, if it was answered here. */
+  decided(requestId: string): RemoteRequestDecision | undefined;
   setPref(p: FocusPref): void;
   /** Lock onto an app (`null` follows the active app again). */
   focusOn(appId: string | null): FocusPref;
@@ -272,7 +282,8 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     try { (globalThis.navigator as Navigator & { vibrate?: (n: number) => boolean })?.vibrate?.(10); } catch { /* unsupported */ }
   }, [settings.hapticFeedback]);
 
-  const send = useCallback(async (cmd: RemoteCommand, key?: string) => {
+  const answers = useRef(new Map<string, RemoteRequestDecision>());
+  const send = useCallback(async (cmd: RemoteCommand, key?: string, quiet = false) => {
     setCommandLifecycle("sending");
     mark(key, "run");
     const r: RemoteCommandResult = cmd.op === "invoke_action" && !actionProvided(snapshot, cmd.action)
@@ -280,19 +291,20 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
       : await source.send(cmd, actionContext);
     setCommandLifecycle(r.ok ? "completed" : "failed");
     if (r.ok) {
+      if (cmd.op === "decide_request") answers.current.set(cmd.requestId, cmd.decision);
       mark(key, "ok");
-      if (r.status === "pending") say("Waiting for approval. It is in Needs you.", "info");
+      if (r.status === "pending" && !quiet) say("Waiting for approval. It is in Needs you.", "info");
     } else {
       mark(key, "err");
-      say(r.error?.message ?? "That did not work.", "err");
+      if (!quiet) say(r.error?.message ?? "That did not work.", "err");
       if (cmd.op === "invoke_action" && r.error?.code === "conflict") void source.refresh();
     }
     return r;
   }, [source, mark, say, actionContext, snapshot]);
 
-  const run = useCallback((_appId: string, actionId: string, input?: unknown, key?: string) => {
+  const run = useCallback((_appId: string, actionId: string, input?: unknown, key?: string, quiet?: boolean) => {
     haptic();
-    return send({ op: "invoke_action", action: actionId, input: input ?? {} }, key ?? `act:${actionId}`);
+    return send({ op: "invoke_action", action: actionId, input: input ?? {} }, key ?? `act:${actionId}`, quiet);
   }, [send, haptic]);
 
   const setPref = useCallback((p: FocusPref) => {
@@ -363,6 +375,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   return {
     via: source.via, source, snapshot, loaded, commandLifecycle, conn, connError, pairing, pref, target, pins, layout, settings, slot, visible, feedback, notice,
     sheet, setSheet, sheetAgain, say, send, run, setPref, focusOn, setFollowSource, setRelayFollowHostApps, applyFocus, togglePin,
+    decided: (id) => answers.current.get(id),
     isPinned: (appId, actionId) => (pins[appId] ?? []).includes(actionId),
     patchSnapshot: (fn) => setSnapshot((s) => fn(s)),
     haptic,
