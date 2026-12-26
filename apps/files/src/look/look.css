@@ -89,7 +89,7 @@ p.look-line:has(+ .text-preview) { border-bottom: 1px solid var(--hair); }
 .look-pack button > svg { flex: none; color: var(--muted); transition: transform var(--dur-base) var(--ease); }
 .look-pack button[aria-expanded="true"] > svg { transform: rotate(90deg); }
 .look-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.look-size { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.look-size { flex: none; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .look-inside { padding: var(--sp-5); }
 .look-inside > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--sp-3) var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .look-inside li > button { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: 100%; padding: var(--sp-3) var(--sp-2); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }

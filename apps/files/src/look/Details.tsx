@@ -91,7 +91,7 @@ function OneFile({ item, workspace, about, plain }: { item: LookItem; workspace:
     {facts.reading && <div class="look-counting" role="status"><Spinner label="" /><span>Reading the rest…</span></div>}
     {facts.failed && <p class="look-note warn" role="alert"><Icon name="warn" size={13} />{facts.failed}</p>}
     {!facts.reading && <CopyAll name={nameOf(item.path)} groups={facts.groups} />}
-    {item.kind === "file" && !item.blocked && <Checksum key={idOf(facts.item)} item={facts.item} workspace={workspace} />}
+    {item.kind === "file" && !item.blocked && <Checksum key={idOf(item)} item={facts.item} workspace={workspace} />}
     {about && <section class="look-about"><Button size="sm" icon="info" onClick={about}>About this file</Button><span>Where it came from and what uses it</span></section>}
   </>;
 }
