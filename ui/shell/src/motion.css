@@ -115,6 +115,15 @@
   :root:not([data-motion="full"]) .lab-set-t::before { transition: none; }
 }
 
+/* ---------------------------------------------------------------- the stage (frame/paneLeave.ts)
+   A closed pane fades where it stood, in the time a pane takes to move: a whole pane gone in the time of a menu reads as a cut. */
+.pane[data-exit], .slot-empty[data-exit], .band-dock[data-exit] { --dur-exit: var(--dur-layout); --ease: var(--ease-in-out); }
+/* The marks along a divider come in as it is taken hold of; the one it rests on says its share a beat later. */
+.snap-ticks { animation: mini-fade var(--dur-base) var(--ease); }
+.snap-tick .lbl { transition: opacity var(--dur-base) var(--ease); }
+/* The words beside a pointer that carries something. */
+.sb-drag-ghost { animation: mini-fade var(--dur-fast) var(--ease); }
+
 /* ---------------------------------------------------------------- overlays arrive on the kit's soft landing
    The command palette, the launcher, the Look panel and the activity card take the kit's overlay time and settle curve
    (ui/kit/src/motion.css): most of the way in the first frames, then a landing with no overshoot. They take keys from
