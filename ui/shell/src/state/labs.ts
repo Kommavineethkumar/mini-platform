@@ -7,6 +7,7 @@
 import * as MINI from "@mini/types/appIds";
 import {
   // sorted:begin
+  SPOKEN_COMMANDS_KEY,
   labA11yPreview,
   labAcrossDay,
   labAddonPerf,
@@ -82,7 +83,6 @@ import {
   labRemoteHand,
   labRim,
   labRunCard,
-  SPOKEN_COMMANDS_KEY,
   labSayIt,
   labSayLand,
   labSeams,
@@ -452,6 +452,7 @@ export type LabId =
   | "planactual"
   | "plandayhours"
   | "plannednext"
+  | "plansmove"
   | "plansteps"
   | "plantoday"
   | "play"
@@ -2873,6 +2874,13 @@ export const LABS: readonly Lab[] = [
     sentence: "When a block takes longer than planned, see where the rest of today would go, then move it in one press. Only time you set aside moves; meetings stay.",
     where: "Schedule, More menu: Running late…",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRestOfDay" },
+  },
+  {
+    id: "plansmove",
+    name: "Plans that move with the day",
+    sentence: "When the working day is ending and time you set aside did not happen, one line offers to move it to the next working day, with one Undo. Only your own blocks move, never a meeting.",
+    where: "Schedule, above Week and Day, in your last working hour",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsPlansMove" },
   },
   {
     id: "during",
