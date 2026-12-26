@@ -1279,6 +1279,7 @@ export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; k
   if (l.action === "cap:web.api.change") {
     const named = /^(\S+) \((“.+”)\)$/u.exec(at);
     return `${lead} ${l.who} ${can}${named ? `do ${named[2]} on ${named[1]}` : `change something on ${at || "websites"}`} as you`;
+  }
   if (l.action === "cap:shared.data.set") {
     const named = /^(.+) \((“.+”)\)$/u.exec(at);
     return `${lead} ${l.who} ${can}read ${named ? `${named[2]} from ${named[1]}` : "data other apps share"}`;

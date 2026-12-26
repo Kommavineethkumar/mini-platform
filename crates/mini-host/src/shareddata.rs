@@ -150,6 +150,8 @@ async fn allowed(state: &S, call: &CapCall, reader: &InstalledApp, o: &Offered) 
         summary: format!("{} wants to read “{}” from {from}", reader.manifest.name, o.set.title),
         what: format!("Read “{}”", o.set.title),
         where_sub: names.join(", "),
+        what_sub: None,
+        sends: Vec::new(),
         undo_sub: "You can stop this at any time",
         title: format!("Read “{}” from {from}", o.set.title),
     };
