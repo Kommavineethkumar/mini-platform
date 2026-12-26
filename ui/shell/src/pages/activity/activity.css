@@ -53,3 +53,9 @@
   .act-list .tbl tbody tr.sel { background: var(--sel); }
 }
 @media (forced-colors: active) { .act-top button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+/* Quick filters and saved views, under the filters. */
+.act-quick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); }
+.act-quick .mini-chips { align-items: center; }
+.act-quick-sep { flex: none; width: 1px; height: 16px; margin-inline: var(--sp-1); background: var(--hair2); }
+.act-save { display: grid; gap: var(--sp-3); padding: var(--sp-2); }
+.act-save-end { display: flex; justify-content: flex-end; gap: var(--sp-2); }
