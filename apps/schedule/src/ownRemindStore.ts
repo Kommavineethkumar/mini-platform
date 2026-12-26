@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { localeHour12 } from "./locale";
-import { MINDS_KEY, NO_MINDS, readMinds, storeMinds, withOwn, type Minds, type Own, type Usual } from "./ownRemind";
+import { LAST_KEY, MINDS_KEY, NO_MINDS, choseAny, readMinds, storeMinds, withOwn, type Minds, type Own, type Usual } from "./ownRemind";
 
 const listeners = new Set<(m: Minds) => void>();
 let line: Promise<unknown> = Promise.resolve();
@@ -14,7 +14,9 @@ export const NOT_KEPT = "This device could not keep the reminder just now. Try a
 function change(fn: (m: Minds) => Minds): Promise<Minds> {
   const work = line.catch(() => {}).then(async () => {
     try {
-      const next = { ...fn(await read()), hour12: localeHour12() };
+      const was = await read(), next = { ...fn(was), hour12: localeHour12() };
+      // The first choice counts from now on: an old mark would have the check tell what was long past.
+      if (!choseAny(was)) await mini.cap("storage.kv", "set", { key: LAST_KEY, value: Date.now() });
       await mini.cap("storage.kv", "set", { key: MINDS_KEY, value: storeMinds(next) });
       for (const hear of listeners) hear(next);
       return next;

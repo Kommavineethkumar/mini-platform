@@ -112,6 +112,8 @@ async function arm(ctx: WorkerCtx): Promise<void> {
 }
 async function disarm(ctx: WorkerCtx): Promise<void> {
   try { await ctx.cap("schedule", "remove", { id: ALARM_ID }); } catch { /* nothing was armed, or no schedule capability */ }
+  // What comes up while they are off is not told all at once when they are on again.
+  try { await ctx.cap("storage.kv", "delete", { key: LAST_KEY }); } catch { /* it is told late then */ }
 }
 async function readKv(ctx: WorkerCtx, key: string): Promise<unknown> {
   return (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value;
