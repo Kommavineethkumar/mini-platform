@@ -94,7 +94,10 @@
       "output": {
         "type": "object",
         "properties": {
-          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added. undo is null then."
+          },
           "id": {
             "type": "string"
           },
@@ -107,7 +110,10 @@
             "description": "What is written down now, in words"
           },
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of this app's own actions and its input",
             "properties": {
               "action": {
@@ -125,6 +131,10 @@
               "input",
               "title"
             ]
+          },
+          "version": {
+            "type": "string",
+            "description": "This change in the history"
           }
         },
         "required": [
@@ -198,7 +208,10 @@
       "output": {
         "type": "object",
         "properties": {
-          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added. undo is null then."
+          },
           "id": {
             "type": "string"
           },
@@ -211,7 +224,10 @@
             "description": "What is written down now, in words"
           },
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of this app's own actions and its input",
             "properties": {
               "action": {
@@ -229,6 +245,10 @@
               "input",
               "title"
             ]
+          },
+          "version": {
+            "type": "string",
+            "description": "This change in the history"
           }
         },
         "required": [
@@ -291,7 +311,10 @@
       "output": {
         "type": "object",
         "properties": {
-          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added. undo is null then."
+          },
           "id": {
             "type": "string"
           },
@@ -304,7 +327,10 @@
             "description": "What is written down now, in words"
           },
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of this app's own actions and its input",
             "properties": {
               "action": {
@@ -322,6 +348,10 @@
               "input",
               "title"
             ]
+          },
+          "version": {
+            "type": "string",
+            "description": "This change in the history"
           }
         },
         "required": [
@@ -813,6 +843,10 @@
               "input",
               "title"
             ]
+          },
+          "version": {
+            "type": "string",
+            "description": "This change in the history"
           }
         },
         "required": [
@@ -878,6 +912,10 @@
               "input",
               "title"
             ]
+          },
+          "version": {
+            "type": "string",
+            "description": "This change in the history"
           }
         },
         "required": [
@@ -928,17 +966,353 @@
         "template": "Takes the change back"
       }
     },
-    {"id": "vehicles.export.v1", "title": "Export a vehicle's entries as a table", "description": "Everything written down about one vehicle as a CSV table: fill-ups, work done and what runs out. Use this when the person wants their entries in a spreadsheet or another app.", "input": {"type": "object", "properties": {"vehicle": {"type": "string", "description": "The vehicle, by its name or id. Not needed when there is only one."}}}, "output": {"type": "object", "properties": {"name": {"type": "string"}, "csv": {"type": "string"}, "rows": {"type": "integer"}}, "required": ["name", "csv", "rows"]}, "sideEffect": "none", "handler": "worker"},
-    {"id": "vehicles.import.preview.v1", "title": "Check a file of fill-ups before importing", "description": "Says what importing a file would add to a vehicle, which rows are already here and which are left out and why. Use this when the person has such a file, before vehicles.import.v1. Changes nothing.", "input": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 2000000, "description": "The content of the CSV file."}, "vehicle": {"type": "string", "description": "The id of the vehicle it is for, from vehicles.list.v1, or new for a new one. Left out, a new one."}, "dayFirst": {"type": "boolean", "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."}}, "required": ["text"]}, "output": {"type": "object", "properties": {"adds": {"type": "integer"}, "message": {"type": "string"}, "sample": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}, "description": "The first of what would be added"}, "notes": {"type": "array", "items": {"type": "string"}, "description": "What is already here and what does not come along"}, "leftOut": {"type": "integer"}, "leftReasons": {"type": "array", "items": {"type": "string"}}, "leftRows": {"type": "array", "items": {"type": "object", "properties": {"line": {"type": "integer"}, "text": {"type": "string"}, "reason": {"type": "string"}}, "required": ["text", "reason"]}}, "from": {"type": "string", "description": "The app it came from, like Fuelio, when that is known"}, "newName": {"type": "string", "description": "What a new vehicle would be called"}, "dayFirst": {"type": "boolean"}, "dayExample": {"type": "object", "properties": {"text": {"type": "string"}, "date": {"type": "string"}}, "required": ["text", "date"], "description": "A date that fits both ways, and how it was read"}}, "required": ["adds", "message", "sample", "notes", "leftOut", "leftReasons", "leftRows", "newName", "dayFirst"]}, "sideEffect": "none", "handler": "worker"},
-    {"id": "vehicles.import.v1", "title": "Import fill-ups and work", "description": "Adds the fill-ups and work of a CSV file from Fuelio, Drivvo or Fuelly, one that Car and bike saved, or a table with a date, an odometer and an amount. Entries that are already here are not added again. Use this when the person comes from another app, after vehicles.import.preview.v1. For one fill-up, use vehicles.fill.v1.", "input": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 2000000, "description": "The content of the CSV file."}, "vehicle": {"type": "string", "description": "The id of the vehicle it is for, from vehicles.list.v1, or new for a new one. Left out, a new one."}, "dayFirst": {"type": "boolean", "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."}, "name": {"type": "string", "maxLength": 500, "description": "The file's name, to show the person."}}, "required": ["text"]}, "output": {"type": "object", "properties": {"id": {"type": "string"}, "vehicle": {"type": "string"}, "added": {"type": "integer"}, "alreadyHere": {"type": "integer"}, "leftOut": {"type": "integer"}, "message": {"type": "string"}, "undo": {"type": "object", "properties": {"action": {"type": "string"}, "input": {"type": "object"}, "title": {"type": "string"}}, "required": ["action", "input", "title"]}}, "required": ["id", "vehicle", "added", "alreadyHere", "leftOut", "message"]}, "sideEffect": "local", "handler": "worker", "preview": {"kind": "text", "template": "Adds the fill-ups and work in {name} that are not here yet; Undo takes them back"}},
-    {"id": "vehicles.import.undo.v1", "title": "Take back imported fill-ups", "description": "Removes the entries one import added, and the vehicle it brought when nothing else is written down about it. Entries the person changed since then stay. Use this when an import was a mistake.", "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The import's id, from vehicles.import.v1 or vehicles.import.last.v1."}}, "required": ["id"]}, "output": {"type": "object", "properties": {"removed": {"type": "integer"}, "message": {"type": "string"}}, "required": ["removed", "message"]}, "sideEffect": "local", "handler": "worker", "preview": {"kind": "text", "template": "Removes the entries that import added, except the ones changed since"}},
-    {"id": "vehicles.import.last.v1", "title": "See the last import of fill-ups", "description": "The last file that was imported and can still be taken back, when there is one. Use this when the person asks to undo an import, for its id.", "input": {"type": "object", "properties": {}}, "output": {"type": "object", "properties": {"last": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "count": {"type": "integer"}, "at": {"type": "integer"}}, "required": ["id", "name", "count", "at"]}}}, "sideEffect": "none", "handler": "worker"},
+    {
+      "id": "vehicles.export.v1",
+      "title": "Export a vehicle's entries as a table",
+      "description": "Everything written down about one vehicle as a CSV table: fill-ups, work done and what runs out. Use this when the person wants their entries in a spreadsheet or another app.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "vehicle": {
+            "type": "string",
+            "description": "The vehicle, by its name or id. Not needed when there is only one."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "csv": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "csv",
+          "rows"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "vehicles.import.preview.v1",
+      "title": "Check a file of fill-ups before importing",
+      "description": "Says what importing a file would add to a vehicle, which rows are already here and which are left out and why. Use this when the person has such a file, before vehicles.import.v1. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 2000000,
+            "description": "The content of the CSV file."
+          },
+          "vehicle": {
+            "type": "string",
+            "description": "The id of the vehicle it is for, from vehicles.list.v1, or new for a new one. Left out, a new one."
+          },
+          "dayFirst": {
+            "type": "boolean",
+            "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "adds": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "sample": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "The first of what would be added"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What is already here and what does not come along"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "leftReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leftRows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "reason"
+              ]
+            }
+          },
+          "from": {
+            "type": "string",
+            "description": "The app it came from, like Fuelio, when that is known"
+          },
+          "newName": {
+            "type": "string",
+            "description": "What a new vehicle would be called"
+          },
+          "dayFirst": {
+            "type": "boolean"
+          },
+          "dayExample": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "date"
+            ],
+            "description": "A date that fits both ways, and how it was read"
+          }
+        },
+        "required": [
+          "adds",
+          "message",
+          "sample",
+          "notes",
+          "leftOut",
+          "leftReasons",
+          "leftRows",
+          "newName",
+          "dayFirst"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "vehicles.import.v1",
+      "title": "Import fill-ups and work",
+      "description": "Adds the fill-ups and work of a CSV file from Fuelio, Drivvo or Fuelly, one that Car and bike saved, or a table with a date, an odometer and an amount. Entries that are already here are not added again. Use this when the person comes from another app, after vehicles.import.preview.v1. For one fill-up, use vehicles.fill.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 2000000,
+            "description": "The content of the CSV file."
+          },
+          "vehicle": {
+            "type": "string",
+            "description": "The id of the vehicle it is for, from vehicles.list.v1, or new for a new one. Left out, a new one."
+          },
+          "dayFirst": {
+            "type": "boolean",
+            "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "The file's name, to show the person."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "vehicle": {
+            "type": "string"
+          },
+          "added": {
+            "type": "integer"
+          },
+          "alreadyHere": {
+            "type": "integer"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "vehicle",
+          "added",
+          "alreadyHere",
+          "leftOut",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the fill-ups and work in {name} that are not here yet; Undo takes them back"
+      }
+    },
+    {
+      "id": "vehicles.import.undo.v1",
+      "title": "Take back imported fill-ups",
+      "description": "Removes the entries one import added, and the vehicle it brought when nothing else is written down about it. Entries the person changed since then stay. Use this when an import was a mistake.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The import's id, from vehicles.import.v1 or vehicles.import.last.v1."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Removes the entries that import added, except the ones changed since"
+      }
+    },
+    {
+      "id": "vehicles.import.last.v1",
+      "title": "See the last import of fill-ups",
+      "description": "The last file that was imported and can still be taken back, when there is one. Use this when the person asks to undo an import, for its id.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "at": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "count",
+              "at"
+            ]
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
     {
       "id": "vehicles.launcher.find.v1",
       "title": "Find a vehicle in the command bar",
       "description": "The vehicles and what runs out, as rows of Mini's command bar. To read them, use vehicles.list.v1.",
-      "input": {"type": "object", "properties": {"query": {"type": "string", "description": "What the person typed."}}},
-      "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]},
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -1033,10 +1407,429 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "vehicles.history.v1",
+      "title": "See what changed",
+      "description": "Lists the earlier versions of a vehicle, a fill-up, work or a paper: what changed, when and by whom. With a version it shows how it was then and what differs from now. With nothing it lists what was deleted and can still be brought back. Use this when they ask what changed, who changed it, or what was deleted.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "The id from another answer, like “car:…” or “fill:…”"
+          },
+          "version": {
+            "type": "string",
+            "description": "One version, by the id from an earlier answer"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "How many versions to give, the newest first (50 when left out)"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "there": {
+                "type": "boolean",
+                "description": "False when it is deleted"
+              }
+            },
+            "required": [
+              "key",
+              "kind",
+              "name",
+              "there"
+            ]
+          },
+          "versions": {
+            "type": "array",
+            "description": "The newest first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "who": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "assistant",
+                        "outside",
+                        "app",
+                        "mini",
+                        "unknown"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "how": {
+                  "type": "string",
+                  "enum": [
+                    "before",
+                    "outside",
+                    "add",
+                    "change",
+                    "delete",
+                    "restore",
+                    "undo"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "description": "The field"
+                      },
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      },
+                      "added": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "removed": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "label"
+                    ]
+                  }
+                },
+                "now": {
+                  "type": "boolean"
+                },
+                "tooLarge": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "at",
+                "who",
+                "how",
+                "name",
+                "changes"
+              ]
+            }
+          },
+          "look": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "at": {
+                "type": "number"
+              },
+              "name": {
+                "type": "string"
+              },
+              "shows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ]
+                }
+              },
+              "differs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "description": "The field"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "added": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "removed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ]
+                },
+                "description": "What bringing it back would change, from now to then"
+              },
+              "lacks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "seen": {
+                "type": "string",
+                "description": "Give it back as “seen” to bring it back only while nothing newer was changed"
+              }
+            },
+            "required": [
+              "version",
+              "at",
+              "name",
+              "shows",
+              "differs",
+              "lacks",
+              "seen"
+            ]
+          },
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The version to bring back"
+                },
+                "item": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "who": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "assistant",
+                        "outside",
+                        "app",
+                        "mini",
+                        "unknown"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "until": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "item",
+                "kind",
+                "name",
+                "at",
+                "who",
+                "until"
+              ]
+            }
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "vehicles.history.restore.v1",
+      "title": "Bring back a version",
+      "description": "Brings a vehicle, a fill-up, work or a paper back to an earlier version, brings a deleted one back, or undoes changes. What is there now is kept as a version first, so this can be undone too. Use this when they want something back as it was. Get the version from vehicles.history.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version to bring back"
+          },
+          "undo": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "description": "Changes to take back in one step, by their version ids. What was changed later stays"
+          },
+          "seen": {
+            "type": "string",
+            "description": "From the look at a version: nothing is written when there is a newer change"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item",
+                "name",
+                "version"
+              ]
+            }
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "text",
+          "items",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Brings it back; what is there now is kept as a version"
+      }
+    },
+    {
+      "id": "vehicles.history.forget.v1",
+      "title": "Clear earlier versions",
+      "description": "Deletes the earlier versions of a vehicle, a fill-up, work or a paper for good and leaves it as it is now. A deleted one cannot be brought back from here then. Use this only when the person asks for it.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "The id from another answer, like “car:…” or “fill:…”"
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes the earlier versions for good; nobody can bring them back"
+      }
     }
   ],
   "launcher": {
-    "search": { "action": "vehicles.launcher.find.v1" },
+    "search": {
+      "action": "vehicles.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "fill",
