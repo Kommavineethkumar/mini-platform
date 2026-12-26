@@ -1199,8 +1199,7 @@ impl Capability for ModelCap {
                     let (agent, hangup) = Hangup::for_call(&plan.url);
                     let res = blocking(move || transcribe::run(&agent, plan)).await;
                     hangup.complete();
-                    let text = res?;
-                    json(json!({ "text": text }))
+                    json(res?.to_json())
                 }
                 "speak" => {
                     let req = speak::SpeakRequest::parse(&call.args)?;

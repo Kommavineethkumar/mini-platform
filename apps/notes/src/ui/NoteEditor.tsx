@@ -76,6 +76,8 @@ import { askAbout, fromGathered, fromListed } from "../askset/ask";
 import { useSourcesPanel } from "../sources/useSourcesPanel";
 import { useOpenTogether } from "../openTogether";
 import { useAloud } from "../aloud/useAloud";
+import type { Shown } from "../show/model";
+import { useShow } from "../show/useShow";
 import { useCalm } from "../calm/useCalm";
 import { usePresent } from "../present/usePresent";
 import { useGatherPanel } from "../gather/useGatherPanel";
@@ -123,6 +125,8 @@ export interface NoteEditorProps {
   trashed: NoteView | undefined; purging: boolean; restoreNote: (id: string) => Promise<void>; setConfirmPurge: (choice: PurgeChoice | null) => void;
   /** Who sees the notes of this library, for an empty one. */
   whereKept: string;
+  /** The way the note was asked to be shown (show/). */
+  showAs?: Shown | null;
   back: () => Promise<boolean>; startNew: () => Promise<boolean>; startFrom: (text: string, caret?: number) => Promise<boolean>;
   /** "New recipe" / "New notebook": a new note of that kind holding a starter (App.tsx `startKind`). Absent: not offered. */
   startKind?: (kind: NoteKind, text: string) => Promise<void>;
@@ -236,7 +240,7 @@ const openApp = ({ app, item }: Place) => {
 export function NoteEditor({
   refs,
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashError, loadTrash, trashed, purging, restoreNote, setConfirmPurge,
-  whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, look, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, onCopyNote, files,
+  showAs, whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, look, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, onCopyNote, files,
   surface, baton, history, actionItems, handOff, changeWithUndo, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, start, onBringBack, going, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, openFile, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, liveParts, backlinks, openNote, openLinked, leftBy, goBack, refresh, upsert, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
@@ -354,6 +358,7 @@ export function NoteEditor({
   const aloud = useAloud({ can: writable && !previewing && !!draft.trim(), note: sel.kind === "note" ? sel.id : key, text: draft, drawn: previewDraft, title: draftTitle, mode, taRef, previewRef });
   const calm = useCalm({ can: writable && !readOnly && !locked && !conflict && !previewing, note: sel.kind === "note" ? sel.id : key, mode, setMode, words: wordsCount, failed: save === "error", editor, taRef, announce });
   const present = usePresent({ can: writable && !previewing && !calm.on && !!previewDraft.trim(), note: sel.kind === "note" ? sel.id : key, text: previewDraft.includes("![[") ? files.written() : previewDraft, pictures: !!pictures.draw, hasNote, onLink: openWebLink });
+  useShow({ asked: showAs ?? null, noteId: sel.kind === "note" ? sel.id : null, calm, present, aloud });
   const again = useAgainWeekly({ noteId: sel.kind === "note" && current && writable && !conflict && !previewing ? sel.id : null, draft, shared: !!room || (team && !personalCopy), taRef });
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   const workThrough = useStepsThis(current, !!room || (team && !personalCopy));
