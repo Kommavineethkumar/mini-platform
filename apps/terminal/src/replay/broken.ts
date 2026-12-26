@@ -41,7 +41,8 @@ const WORDS = /[A-Za-z0-9_+/=-]{10,}/g;
 /** The places in a line that show a part of one of these values: long, or with letters and digits, so no plain word is taken for one. */
 export function partsOf(line: string, values: readonly string[]): Range[] {
   const out: Range[] = [];
-  for (const m of line.matchAll(WORDS)) {
+  // The letter of a line break written as \n is not the piece's own.
+  for (const m of line.replace(/\\[nrt]/g, "  ").matchAll(WORDS)) {
     const w = m[0];
     if ((w.length >= 16 || (/\d/.test(w) && /[A-Za-z]/.test(w))) && values.some((v) => v.length > w.length && v.includes(w))) out.push([m.index, m.index + w.length]);
   }

@@ -98,6 +98,7 @@ describe("a key in pieces", () => {
   });
   it("is covered where a command holds its halves and the key shows elsewhere", async () => {
     const out = await shown(`$ printf "${KEY.slice(0, 20)}"; echo ${KEY.slice(20)}\r\n${KEY}\r\n`);
+    expect(await shown(`$ printf '${KEY.slice(0, 20)}\\n${KEY.slice(20)}'\r\n${KEY}\r\n`)).not.toMatch(/ghp_|qrst/);
     expect(out).toBe(`$ printf "${"█".repeat(20)}"; echo ${"█".repeat(20)}\r\n${"█".repeat(40)}\r\n`);
   });
   it("leaves the plain lines after a secret, and words that only begin like a key", async () => {
