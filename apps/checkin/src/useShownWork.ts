@@ -18,7 +18,7 @@ const FULL_HERE = "There is no more room for pictures here. Take one off an olde
 const NONE: ShownEntry[] = [], NOTHING: Shown[] = [];
 
 export interface ShownWork {
-  shared: boolean; ctx: Context;
+  shared: boolean; ctx: Context; /** Whose things these are; empty until it is known. */ me: string; canWrite: boolean;
   ready: boolean; offline: boolean; problem: string | null; retry(): void;
   /** Whether this is the person's own check-in, which they can put things with. */
   mayAdd(u: Update): boolean;
@@ -85,7 +85,7 @@ export function useShownWork({ on, ctx, client, feed }: { /** A project is shown
   }, [scope, ready, canWrite, feed, entries, me, on, state.status]);
 
   return {
-    shared: on, ctx, ready, offline: on && state.status === "offline", problem: on ? problem : own.problem, retry: on ? retry : own.read, entries,
+    shared: on, ctx, me, canWrite, ready, offline: on && state.status === "offline", problem: on ? problem : own.problem, retry: on ? retry : own.read, entries,
     mayAdd: u => ready && canWrite && !!me && writerOf(u).id === me,
     of: u => { const list = withIt.get(u.id); return list ? shownWith(list, u) : NOTHING; },
     line: l => { const list = withIt.get(l.on); return list ? shownFor(list, l) : NOTHING; },

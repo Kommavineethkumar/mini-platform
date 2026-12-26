@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Showing one's work with a check-in: a link, something in Mini and a picture, for the team and on one's own.
+import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { wordsIn } from "../src/highlights";
@@ -109,4 +110,50 @@ it("keeps it on this device in one's own workspace", async () => {
   await click("Add");
   expect(cards("1")).toEqual([`Open “Spec” on example.com, for ${LINE}`]);
   expect(state.store.get(key(LOCAL, "shown"))).toMatchObject([{ kind: "link", href: "https://example.com/spec" }]);
+});
+
+const area = (label: string) => must([...root.querySelectorAll("label, .field")].find(l => l.textContent?.startsWith(label))?.querySelector("textarea") ?? root.querySelector<HTMLTextAreaElement>(".composer textarea"), label);
+const type = async (label: string, text: string) => { await act(async () => { const a = area(label); a.value = text; a.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+const waiting = () => [...root.querySelectorAll('[aria-label="What goes with your check-in"] .wk-card')].map(c => c.getAttribute("aria-label"));
+
+it("goes with the check-in that is being written, and stays with the draft until it is posted", async () => {
+  await mount(App);
+  await type("Completed", "- Drew the icons");
+  await click("Add a link or picture"); await write("Link", "https://example.com/icons");
+  await click("Add");
+  expect(waiting()).toEqual(["Open “Icons” on example.com, for Drew the icons"]);
+  expect(room.entries()).toEqual([]);
+  // Closed and opened again: it is still there, and can be taken off.
+  await act(async () => { render(null, root); }); open();
+  await mount(App);
+  expect(waiting()).toHaveLength(1);
+  await click("Take off “Icons”");
+  expect(waiting()).toEqual([]);
+});
+
+it("comes back with the words when a check-in on one's own is taken back", async () => {
+  delete mini.collab; state.context = LOCAL; saveLocal([]);
+  await mount(App);
+  await type("Completed", "- Fixed the tap");
+  await click("Add a link or picture"); await write("Link", "https://example.com/tap"); await click("Add");
+  await click("Post check-in"); await settle();
+  expect(root.querySelectorAll("article .wk-card")).toHaveLength(1);
+  await click("Undo"); await settle();
+  expect(waiting()).toEqual(["Open “Tap” on example.com, for Fixed the tap"]);
+  expect(state.store.get(key(LOCAL, "shown"))).toEqual([]);
+});
+
+it("is posted with the words, and what could not go is tried again without posting twice", async () => {
+  await mount(App);
+  await type("Completed", "- Drew the icons");
+  await click("Add a link or picture"); await write("Link", "https://example.com/icons"); await click("Add");
+  room.fail = Object.assign(new Error("x"), { collabCode: "collab_too_large" });
+  await click("Post check-in"); await settle();
+  expect(root.textContent).toContain("Check-in posted");
+  expect(waiting()).toEqual([]);
+  expect(entry("posted").textContent).toContain("did not go with this check-in");
+  room.fail = null;
+  await click("Try again with “Icons”");
+  expect(cards("posted")).toEqual(["Open “Icons” on example.com, for Drew the icons"]);
+  expect(entry("posted").textContent).not.toContain("did not go");
 });

@@ -8,8 +8,9 @@ import { Button, Dialog, ErrorNote, Field, Icon, IconButton, KindTile, LinkButto
 import { bare, type Update } from "./core";
 import { useFocusNext } from "./keepFocus";
 import { sharedApi } from "./sharedRelease";
-import { cardWords, isHere, linesOf, MOST, thingFrom, TITLE_MAX, titleOf, type Shown, type Thing } from "./shownWork";
+import { cardWords, isHere, linesOf, MOST, thingFrom, TITLE_MAX, titleOf, type LineOf, type Shown, type Thing } from "./shownWork";
 import type { ShownWork } from "./useShownWork";
+import { heldId, type Held, type WorkDraft } from "./useWorkDraft";
 import "./shownWork.css";
 
 const ALL = "", PICTURES = "image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif", FILE_MOST = 30 * 1024 * 1024;
@@ -67,20 +68,38 @@ function broughtIn(d: DataTransfer | null): Brought | null {
   return thing ? { thing } : files.length ? { why: "Only pictures can be added as a file. For another file, share it in Mini and choose it here." } : null;
 }
 
-/**
- * Everything shown with one check-in, and its writer's way to add more. `offer`: the way to add stands there also when nothing is
- * shown yet.
- */
-export function WorkWith({ u, work, offer, onNotice }: { u: Update; work: ShownWork; offer: boolean; onNotice(text: string): void }) {
-  const list = work.of(u), mine = work.mayAdd(u), root = useRef<HTMLDivElement>(null), cards = useRef<HTMLUListElement>(null), { focus, focusOn } = useFocusNext(root);
+interface Undo { back(): Promise<string | null> }
+/** `offer`: the way to add stands there also when nothing is shown yet. */
+interface StripProps {
+  list: readonly Shown[]; mine: boolean; offer: boolean; work: ShownWork; lines: readonly LineOf[]; label: string; /** The words that open the box. */ ask: string; onNotice(text: string): void;
+  add(line: LineOf | null, thing: Thing): Promise<string | null>; remove(id: string): Promise<Undo | { why: string }>; /** What to say once it is there. */ said(title: string): string;
+}
+/** Everything shown with one check-in, and its writer's way to add more. What could not go with it when it was posted can be tried again. */
+export function WorkWith({ u, work, draft, offer, onNotice }: { u: Update; work: ShownWork; draft: WorkDraft; offer: boolean; onNotice(text: string): void }) {
+  const mine = work.mayAdd(u), failed = mine ? draft.failed(u.id) : [], [busy, setBusy] = useState(""), nameOf = (h: Held) => cardWords(h.thing, work.ctx, work.shared).title;
+  const again = async (h: Held) => { if (busy) return; setBusy(heldId(h)); const why = await draft.again(u, h); setBusy(""); if (!why) onNotice(`“${nameOf(h)}” shows with your check-in.`); };
+  return <><Strip list={work.of(u)} mine={mine} offer={offer} work={work} lines={linesOf(u)} label="What is shown with this check-in" ask="Show your work" onNotice={onNotice} add={(line, thing) => work.add(u, line, thing)} remove={work.remove}
+    said={title => work.offline ? `“${title}” goes out when you are back online.` : work.shared ? `“${title}” shows with your check-in.` : `“${title}” is kept with your check-in.`} />
+    {failed.length > 0 && <ul class="wk-failed" aria-label="Not with this check-in yet">{failed.map(h => <li key={heldId(h)}><span role="alert"><strong dir="auto">{nameOf(h)}</strong> did not go with this check-in. {h.why}</span>
+      <span class="wk-ways"><Button size="sm" busy={busy === heldId(h)} label={`Try again with “${nameOf(h)}”`} onClick={() => void again(h)}>Try again</Button><Button size="sm" kind="ghost" label={`Leave out “${nameOf(h)}”`} onClick={() => draft.drop(h)}>Leave it out</Button></span></li>)}</ul>}</>;
+}
+/** What waits to go with the check-in that is being written. */
+export function WorkToGo({ lines, work, draft, onNotice }: { lines: readonly LineOf[]; work: ShownWork; draft: WorkDraft; onNotice(text: string): void }) {
+  if (!draft.may) return null;
+  return <Strip list={draft.list(lines)} mine offer work={work} lines={lines} label="What goes with your check-in" ask="Add a link or picture" onNotice={onNotice} add={async (line, thing) => draft.add(line, thing)}
+    remove={async id => { const undo = draft.remove(id); return undo ? { back: async () => { undo.back(); return null; } } : { why: "This is no longer here." }; }} said={title => `“${title}” goes with your check-in when you post it.`} />;
+}
+
+function Strip({ list, mine, offer, work, lines, label, ask, onNotice, add, remove, said }: StripProps) {
+  const root = useRef<HTMLDivElement>(null), cards = useRef<HTMLUListElement>(null), { focus, focusOn } = useFocusNext(root);
   const [box, setBox] = useState<{ brought: Brought | null } | null>(null), [large, setLarge] = useState<Shown | null>(null), [over, setOver] = useState(false);
-  const [undo, setUndo] = useState<{ back(): Promise<string | null> } | null>(null), [problem, setProblem] = useState<string | null>(null);
+  const [undo, setUndo] = useState<Undo | null>(null), [problem, setProblem] = useState<string | null>(null);
   useListMotion(cards, list.map(s => s.id));
   const may = mine && list.length < MOST, adds = may && (offer || list.length > 0 || !!box);
   if (!list.length && !adds && !undo) return null;
   const off = async (s: Shown) => {
     setProblem(null); setUndo(null); focusOn(".wk-undo button", true);
-    const out = await work.remove(s.id);
+    const out = await remove(s.id);
     if ("why" in out) { focus.current = null; setProblem(out.why); } else setUndo(out);
   };
   const back = async () => { const what = undo; if (!what) return; setUndo(null); focusOn(".wk-add", true); const why = await what.back(); if (why) { setProblem(why); setUndo(what); } };
@@ -89,17 +108,17 @@ export function WorkWith({ u, work, offer, onNotice }: { u: Update; work: ShownW
     onDragOver={e => { if (!may || !carries(e.dataTransfer)) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; setOver(true); }}
     onDragLeave={e => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setOver(false); }}
     onDrop={e => { setOver(false); if (!may || !carries(e.dataTransfer)) return; e.preventDefault(); setBox({ brought: broughtIn(e.dataTransfer) }); }}>
-    {list.length > 0 && <ul ref={cards} class="wk-list" aria-label="What is shown with this check-in">{list.map(s => <Card key={s.id} s={s} work={work} onLook={setLarge} onNotice={onNotice} onOff={mine ? () => void off(s) : undefined} />)}</ul>}
+    {list.length > 0 && <ul ref={cards} class="wk-list" aria-label={label}>{list.map(s => <Card key={s.id} s={s} work={work} onLook={setLarge} onNotice={onNotice} onOff={mine ? () => void off(s) : undefined} />)}</ul>}
     {undo && <p class="wk-undo muted lab-small" role="status">Taken off. <LinkButton onClick={() => void back()}>Undo</LinkButton></p>}
     <ErrorNote error={problem} />
-    {adds && !box && <LinkButton tone="muted" class="wk-add" onClick={() => { setUndo(null); setProblem(null); onNotice(""); setBox({ brought: null }); }}><Icon name="plus" size={14} /> {over ? "Drop it here" : list.length ? "Show more" : "Show your work"}</LinkButton>}
-    {box && may && <AddBox u={u} work={work} brought={box.brought} onClose={() => { setBox(null); focusOn(".wk-add", true); }} onAdded={title => { setBox(null); focusOn(".wk-add, .wk-card", true); onNotice(work.offline ? `“${title}” goes out when you are back online.` : work.shared ? `“${title}” shows with your check-in.` : `“${title}” is kept with your check-in.`); }} />}
+    {adds && !box && <LinkButton tone="muted" class="wk-add" onClick={() => { setUndo(null); setProblem(null); onNotice(""); setBox({ brought: null }); }}><Icon name="plus" size={14} /> {over ? "Drop it here" : list.length ? "Show more" : ask}</LinkButton>}
+    {box && may && <AddBox lines={lines} add={add} work={work} brought={box.brought} onClose={() => { setBox(null); focusOn(".wk-add", true); }} onAdded={title => { setBox(null); focusOn(".wk-add, .wk-card", true); onNotice(said(title)); }} />}
     {large && <PictureLarge s={large} of={list.filter(x => x.thing.kind === "picture")} onLook={setLarge} onClose={() => setLarge(null)} />}
   </div>;
 }
 
-function AddBox({ u, work, brought, onClose, onAdded }: { u: Update; work: ShownWork; brought: Brought | null; onClose(): void; onAdded(title: string): void }) {
-  const lines = linesOf(u), [forLine, setFor] = useState(lines[0]?.words ?? ALL), [address, setAddress] = useState(""), [thing, setThing] = useState<Thing | null>(null), [title, setTitle] = useState("");
+function AddBox({ lines, add, work, brought, onClose, onAdded }: { lines: readonly LineOf[]; add: StripProps["add"]; work: ShownWork; brought: Brought | null; onClose(): void; onAdded(title: string): void }) {
+  const [forLine, setFor] = useState(lines[0]?.words ?? ALL), [address, setAddress] = useState(""), [thing, setThing] = useState<Thing | null>(null), [title, setTitle] = useState("");
   const [busy, setBusy] = useState(""), [problem, setProblem] = useState<string | null>(null), box = useRef<HTMLDivElement>(null), file = useRef<HTMLInputElement>(null), live = useRef(true), id = useId();
   useEffect(() => () => { live.current = false; }, []);
   const take = (t: Thing) => { setProblem(null); setThing(t); setTitle(t.title); };
@@ -130,7 +149,7 @@ function AddBox({ u, work, brought, onClose, onAdded }: { u: Update; work: Shown
     if (!thing) { setProblem(address.trim() ? "This is not the address of a page, or a link from Mini. Copy it once more and paste it here." : "Paste a link, or choose something first."); return; }
     if (!named && !nameless) { setProblem("Give it a name, so others know what it is."); return; }
     setBusy("send"); setProblem(null);
-    const why = await work.add(u, lines.find(l => l.words === forLine) ?? null, { ...thing, title: named });
+    const why = await add(lines.find(l => l.words === forLine) ?? null, { ...thing, title: named });
     if (!live.current) return;
     setBusy(""); setProblem(why);
     if (!why) onAdded(named || "It");

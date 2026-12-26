@@ -50,3 +50,39 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a link put with a line reaches the othe
     expect(pa.root.textContent).not.toContain("Not hers");
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);
+
+/** The largest picture this app keeps: the address is as long as it may be. */
+const LARGE = { src: `data:image/webp;base64,${"A".repeat(24_000 - "data:image/webp;base64,".length)}`, w: 720, h: 480, tone: "#336699" };
+it.skipIf(!process.env.MINI_E2E_BINARY)("pictures reach whoever can read the project, also as many as fit, and nobody else", async () => {
+  vi.doMock("@mini/sdk/picture", async o => ({ ...await o<object>(), smallPicture: async () => LARGE }));
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }, { name: "Olga", elsewhere: true }], apps: [APP], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), [a, b, v, o] = await Promise.all([asha.mini(APP), t.of("Ben").mini(APP), t.of("Vic").mini(APP), t.of("Olga").mini(APP)]);
+    await a.portal.request(asha.account, "POST", `projects/${t.project}/updates`, { health: "on_track", body: `## Completed\n- ${LINE}\n\n## Up next\nNone\n\n## Blockers\nNone`, syncProjectHealth: false });
+    const pa = await pageOf(a), pb = await pageOf(b), pv = await pageOf(v);
+    const add = async (name: string) => {
+      await pa.press(/^Show (your work|more)$/);
+      const pick = await until("file box", () => pa.root.querySelector<HTMLInputElement>(".wk-box input[type=file]"));
+      Object.defineProperty(pick, "files", { configurable: true, value: [new File([name], `${name}.png`, { type: "image/png" })] });
+      pick.dispatchEvent(new Event("change", { bubbles: true }));
+      await until("its name", () => pa.root.querySelector<HTMLInputElement>(".wk-name input")?.value === name);
+      await pa.press(/^Add$/);
+    };
+    await add("Import screen");
+    for (const p of [pa, pb, pv]) await p.card(/^Look at the picture “Import screen”/);
+    const card = await pv.card(/^Look at the picture/); (card as HTMLElement).click();
+    const seen = await until("large picture", () => document.querySelector<HTMLImageElement>('[role="dialog"] .wk-large img'));
+    expect(seen.src).toBe(LARGE.src);
+
+    // Olga is in the organisation but not in this project: neither the check-ins nor what is shown with them can be read.
+    await expect(o.portal.request(t.of("Olga").account, "GET", `projects/${t.project}/updates`)).rejects.toBeTruthy();
+    const scope = (await a.collab.room<ShownValue>(ROOM, { scope: "team" })).scope, path = `orgs/${scope.orgId}/collab/project/${scope.projectId}/${APP}/${ROOM}`;
+    expect(JSON.stringify(await a.portal.request(asha.account, "GET", path))).toContain("Import screen");
+    await expect(o.portal.request(t.of("Olga").account, "GET", path)).rejects.toBeTruthy();
+
+    await pa.press(/^Take off “Import screen”/);
+    await until("gone for Ben and Vic", () => ![pb, pv].some(p => p.root.querySelector(".wk-card")));
+    await pa.press(/^Undo$/);
+    for (const p of [pb, pv]) await p.card(/^Look at the picture “Import screen”/);
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); vi.doUnmock("@mini/sdk/picture"); }
+}, 90_000);
