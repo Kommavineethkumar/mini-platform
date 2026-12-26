@@ -1,6 +1,7 @@
 // Storage: `book` (the person's details, the next number, the usual tax), `clients`, one key per invoice (`inv:<id>`), one key per
 // year with a short row of each of its invoices (`year:2026`) that the list, the totals and the widget read instead of opening
-// them, `logo:<id>`, and `undo:<token>` for what can be taken back. Every write raises `book.rev` and is made in one step only if
+// them, `logo:<id>`, `repeat:<id>` for each repeating invoice
+// (repeatStore.ts), and `undo:<token>` for what can be taken back. Every write raises `book.rev` and is made in one step only if
 // `book` is still what was read, so two changes at the same moment can neither take the same number nor lose each other.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { guessCurrency, isCurrency } from "@mini/types/currencies";
@@ -34,7 +35,7 @@ export interface Book {
 }
 
 /** A change that can be taken back: each invoice as it was (null: not there), and the rev it has now. */
-export interface Undoable { invoices: { id: string; was: Invoice | null; rev: number | null }[]; next: { was: string; now: string }; setup?: Pick<Book, "details" | "dueDays" | "currency" | "next">; client?: Client; /** Quotes that changed with it, as quoteStore.ts writes and reads them. */ quotes?: unknown }
+export interface Undoable { invoices: { id: string; was: Invoice | null; rev: number | null }[]; next: { was: string; now: string }; setup?: Pick<Book, "details" | "dueDays" | "currency" | "next">; client?: Client; /** Repeating invoices, as repeatStore.ts keeps them. */ repeats?: { id: string; was: unknown; rev: number | null }[]; /** Quotes that changed with it, as quoteStore.ts writes and reads them. */ quotes?: unknown }
 
 /** The worker's `Intl` speaks English only, so without a kept currency its time zone is the best hint it has. */
 function firstGuess(): string {
@@ -116,7 +117,7 @@ export class Draft {
   private readonly bookWas: Book;
   private undo: { token: string; value: unknown } | null = null;
   spent: string | null = null;
-  /** What else is written in the same step: quotes have keys of their own (quoteStore.ts). */
+  /** What else is written in the same step: records with keys of their own, as quotes and repeating invoices have. */
   readonly beside: { entries: Record<string, unknown>; deleteKeys: string[] } = { entries: {}, deleteKeys: [] };
 
   constructor(private readonly ctx: WorkerCtx, private readonly before: Record<string, unknown>, years: readonly Pair[], today: string) {
@@ -127,6 +128,9 @@ export class Draft {
     this.clients = readClients(wholeClients(before[CLIENTS]));
     for (const y of years) { this.years.set(y.key, readRows(wholeYear(y))); this.oddRows.set(y.key, oddIn(y.value, "rows", readRows)); }
   }
+
+  /** Records of another kind as they are stored. A change in between is seen, since every write also changes the book. */
+  under(prefix: string): Promise<Pair[]> { return under(this.ctx, prefix); }
 
   rows(): Row[] { return [...this.years.values()].flat(); }
 
@@ -175,7 +179,7 @@ export class Draft {
   settleNext(): void { this.book.next = freeFrom(this.book.next, this.used()); }
 
   /** Keeps how to take this change back, and answers with the token. Called once the change is made. */
-  remember(more: Pick<Undoable, "setup" | "client" | "quotes"> = {}): string {
+  remember(more: Pick<Undoable, "setup" | "client" | "repeats" | "quotes"> = {}): string {
     const token = `${Date.now().toString(36).padStart(9, "0")}${crypto.randomUUID().slice(0, 6)}`;
     const value: Undoable = { invoices: [...this.now].map(([id, inv]) => ({ id, was: this.was.get(id) ?? null, rev: inv?.rev ?? null })), next: { was: this.nextWas, now: this.book.next }, ...more };
     this.undo = { token, value };
@@ -207,6 +211,7 @@ export class Draft {
       invoices: listOf(v.invoices).map((i) => ({ id: String(i.id), was: readInvoice(i.was), rev: typeof i.rev === "number" ? i.rev : null })),
       next: { was: String(v.next.was), now: String(v.next.now) },
       ...(keptBook ? { setup: { details: keptBook.details, dueDays: keptBook.dueDays, currency: keptBook.currency, next: keptBook.next } } : {}), ...(client ? { client } : {}), ...(v.quotes === undefined ? {} : { quotes: v.quotes }),
+      ...(Array.isArray(v.repeats) ? { repeats: listOf(v.repeats).map((r) => ({ id: String(r.id), was: r.was ?? null, rev: typeof r.rev === "number" ? r.rev : null })) } : {}),
     };
   }
 }

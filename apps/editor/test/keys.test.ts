@@ -8,10 +8,16 @@ import { shellKeyOf } from "@mini/types/shellKeys";
 import { baseExtensions, langCompartment } from "../src/cm";
 import { indentExtension } from "../src/indent/indentField";
 import { CODING_KEYS } from "../src/keys/coding";
-import { EDIT_KEYS, type KeyRow } from "../src/keys/list";
+import { EDIT_KEYS, type KeyRow, MARKDOWN_KEYS } from "../src/keys/list";
+import { writing } from "../src/writing/field";
+import { writingSlot } from "../src/writing/slot";
 import { bindings, canonical, type Os } from "../../../ui/shell/src/state/shortcutsModel";
 import { loadColours } from "../src/langs/load";
 import type { Lang } from "../src/paths";
+
+// happy-dom fires "selectionchange" synchronously while CodeMirror writes the DOM selection (see reopen.test.tsx).
+const dispatchEvent = document.dispatchEvent.bind(document);
+document.dispatchEvent = (e: Event) => (e.type === "selectionchange" ? true : dispatchEvent(e));
 
 const views: EditorView[] = [];
 const calls = { onChange: vi.fn(), onSelection: vi.fn(), onSave: vi.fn(), onQuickOpen: vi.fn(), onNoComment: vi.fn(), onTabOut: vi.fn(), onFilled: vi.fn(), onTurned: vi.fn() };
@@ -23,7 +29,7 @@ const make = async (doc: string, lang: Lang = "javascript", at = 0, tabs = false
   views.push(v);
   return v;
 };
-const CODES: Record<string, [key: string, code: number]> = { Up: ["ArrowUp", 38], Down: ["ArrowDown", 40], Tab: ["Tab", 9], Enter: ["Enter", 13], Esc: ["Escape", 27], F2: ["F2", 113], "/": ["/", 191], "\\": ["|", 220], "[": ["{", 219], "]": ["}", 221] };
+const CODES: Record<string, [key: string, code: number]> = { Up: ["ArrowUp", 38], Down: ["ArrowDown", 40], Tab: ["Tab", 9], Enter: ["Enter", 13], Esc: ["Escape", 27], F2: ["F2", 113], F10: ["F10", 121], "/": ["/", 191], "\\": ["|", 220], "[": ["{", 219], "]": ["}", 221] };
 /** A chord as a keyboard sends it here (not a Mac: `Mod` is Ctrl). */
 const press = (v: EditorView, chord: string): { taken: boolean; event: KeyboardEvent } => {
   const parts = chord.split("+"), k = parts[parts.length - 1] ?? "", shift = parts.includes("Shift"), [key, keyCode] = CODES[k] ?? [shift ? k : k.toLowerCase(), k.charCodeAt(0)];
@@ -78,6 +84,34 @@ it("goes to the matching bracket", async () => {
   press(v, "Mod+Shift+\\"); expect(v.state.selection.main.head).toBe(7);
 });
 
+it("every key listed for a Markdown file does its work there, and leaves code alone", async () => {
+  const host = { path: () => "a.md", files: async () => [], read: async () => "", keepPicture: async () => ({ path: "", link: "" }), state: () => undefined, change: () => {}, say: () => {}, look: () => {}, toBar: vi.fn(() => true) };
+  const page = async (doc: string, at: number) => { const v = await make(doc, "markdown", at); v.dispatch({ effects: writingSlot.reconfigure(writing(host)) }); return v; };
+  const now = (v: EditorView) => v.state.doc.toString();
+  const said: [chord: string, from: string, at: number, to: string][] = [
+    ["Mod+Alt+1", "a", 1, "# a"], ["Mod+Alt+2", "a", 1, "## a"], ["Mod+Alt+3", "a", 1, "### a"], ["Mod+Alt+4", "a", 1, "#### a"], ["Mod+Alt+0", "## a", 4, "a"],
+    ["Mod+Shift+8", "a", 1, "- a"], ["Mod+Shift+7", "a", 1, "1. a"], ["Mod+Shift+9", "a", 1, "- [ ] a"], ["Shift+Alt+X", "- [ ] a", 7, "- [x] a"], ["Shift+Alt+Q", "a", 1, "> a"], ["Shift+Alt+K", "a", 1, "```\na\n```"],
+    ["Shift+Alt+L", "", 0, "[[]]"], ["Tab", "- a\n- b", 7, "- a\n  - b"], ["Shift+Tab", "- a\n  - b", 9, "- a\n- b"], ["Enter", "1. a\n2. b", 4, "1. a\n2. \n3. b"], ["Alt+Up", "1. a\n2. b", 9, "1. b\n2. a"], ["Alt+Down", "1. a\n2. b", 4, "1. b\n2. a"],
+    ["Mod+Shift+K", "1. a\n2. b\n3. c", 9, "1. a\n2. c"],
+    ["Tab", "|a|b|\n|-|-|\n|1|2|", 1, "| a   | b   |\n| --- | --- |\n| 1   | 2   |"], ["Tab", "|a|\n|-|\n|1|", 9, "| a   |\n| --- |\n| 1   |\n|     |"], ["Enter", "|a|\n|-|\n|1|", 9, "| a   |\n| --- |\n| 1   |\n|     |"],
+    ["Enter", "| a   |\n| --- |\n|     |", 18, "| a   |\n| --- |\n\n"], ["Alt+Up", "| a |\n| - |\n| 1 |\n| 2 |", 20, "| a   |\n| --- |\n| 2   |\n| 1   |"],
+  ];
+  for (const [chord, from, at, to] of said) {
+    const v = await page(from, at);
+    expect(press(v, chord).taken, chord).toBe(true);
+    expect(now(v), `${chord} on ${from}`).toBe(to);
+    undo(v);
+    expect(now(v), `${chord} undone`).toBe(from);
+  }
+  const v = await page("a", 1);
+  press(v, "Alt+F10"); expect(host.toBar).toHaveBeenCalledOnce();
+  const tried = new Set([...said.map(([chord]) => chord), "Alt+F10", "Mod+B", "Mod+I"]); // the last two: textMarks.ui.test.tsx
+  expect(MARKDOWN_KEYS.flatMap((r) => r.keys.split(" ")).filter((k) => !tried.has(k))).toEqual([]);
+  // In a block of code they are the keys of any code.
+  const code = await page("```\n- a\n```", 7);
+  press(code, "Enter"); expect(now(code)).toBe("```\n- a\n\n```");
+});
+
 it("no key in the list is one that only Mini's window would get", async () => {
   const text = "x\nf({\n  a\n})\nx\nx\n", v = await make(text, "javascript", 4), own = new Set(["Mod+Shift+F", "Mod+Alt+Up", "Mod+Alt+Down", "Alt+Left", "Alt+Right", "Alt+F8", "Shift+Alt+F8", "F8", "Shift+F8", "Ctrl+PageDown", "Ctrl+PageUp", "Ctrl+Shift+PageDown", "Ctrl+Shift+PageUp", "Shift+Alt+B", "Shift+F2", "Alt+F2", "Shift+Alt+F2"]);
   for (const [, rows] of EDIT_KEYS) for (const r of rows) for (const chord of r.keys.split(" ")) if (!own.has(chord) && chord !== "Esc") {
@@ -90,6 +124,8 @@ it.each<Os>(["mac", "windows", "linux"])("no coding key is one that Mini's windo
   const keysOf = (rows: readonly KeyRow[]) => rows.flatMap((r) => ((os === "mac" && r.mac) || r.keys).split(" ").map((k) => canonical(k.replace(/(?<!Page)(Down|Up)/, "Arrow$1"), os)));
   const minis = new Set(bindings({}, { os, hyper: false }).map((b) => b.chord)), text = new Set(keysOf(EDIT_KEYS.flatMap(([, rows]) => rows.filter((r) => !r.does.startsWith("Next merge conflict"))))) // F8 is shared on purpose;
   // These work anywhere in the Editor. The others are for the list, which stands over the text.
+  const coding = new Set(keysOf(CODING_KEYS)), typed = new Set(keysOf(MARKDOWN_KEYS.filter((r) => /^(?:Item|Next item|Move|Bold)/.test(r.does)))); // these stand in for the text's own
+  for (const chord of keysOf(MARKDOWN_KEYS)) if (!typed.has(chord)) expect(minis.has(chord ?? "") || coding.has(chord) || text.has(chord), `${chord} is taken`).toBe(false);
   for (const chord of keysOf(CODING_KEYS)) {
     expect(minis.has(chord ?? ""), `${chord} is Mini's`).toBe(false);
     if (chord !== canonical("Alt+ArrowDown", os) && chord !== canonical("Alt+ArrowUp", os) && chord !== canonical("Mod+Enter", os)) expect(text.has(chord), `${chord} is the text's`).toBe(false);
