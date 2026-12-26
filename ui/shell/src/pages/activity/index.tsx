@@ -49,7 +49,7 @@ import { EventAround, EventLately, EventSteps } from "./EventMore";
 import { QuickFilters } from "./QuickFilters";
 import { EVERYTHING, QUICK, WITHOUT_MAX, loadSaved, readResult, type Picked, type ResultFilter } from "./views";
 import { keepView, readView, type ActivityView } from "./view";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, boundsOf, busiestWeekday, callLineShown, eventDetailShown, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, boundsOf, busiestWeekday, callLineShown, eventDetailShown, eventWhatShown, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 /** Rows that fill the list on a tall window, and how many older chunks are read to get there past folded look-ups. */
@@ -484,14 +484,15 @@ export function ActivityPage(props: PageProps) {
           )}
           <EventAround e={selected} held={all} names={names} line={lineOf} onStep={(e) => { setBeside(e); setSel(e.id); }} />
           <EventLately e={selected} onAll={(() => {
-            // The search takes the words of the line, never the action's id; where the log says it otherwise, there is no such button.
-            const words = lineOf(selected);
-            return selected.summary.toLowerCase().includes(words.toLowerCase()) ? () => { setSel(undefined); setView("list"); setOnlyNew(false); pick({ ...EVERYTHING, app: selected.appId ?? "", q: words, range: "90d" }); } : undefined;
+            // The search takes the words of the line as the log has them; where neither wording is in it, there is no such button.
+            const words = [lineOf(selected), eventWhatShown(selected)].find((w) => selected.summary.toLowerCase().includes(w.toLowerCase()));
+            return words ? () => { setSel(undefined); setView("list"); setOnlyNew(false); pick({ ...EVERYTHING, app: selected.appId ?? "", q: words, range: "90d" }); } : undefined;
           })()} />
           {/* The exact record: ids and the event's own fields, one press away (SIMPLE_FIRST rule 4). */}
           <details class="act-tech tech-disc">
             <summary style={{ marginBottom: "var(--sp-2)" }}>Technical details</summary>
             <KV keyWidth={110} rows={[
+              ...(selected.kind === "capability.call" ? [["As logged", <span style={{ overflowWrap: "anywhere" }}>{eventWhatShown(selected)}</span>] as [string, any]] : []),
               ...(selected.action ? [["Action", <span class="mono" style={{ overflowWrap: "anywhere" }}>{selected.action}</span>] as [string, any]] : []),
               ...(selected.actor.kind === "app" ? [["App id", <span class="mono" style={{ overflowWrap: "anywhere" }}>{selected.actor.appId}</span>] as [string, any]] : []),
               ...(selected.task ? [["Run", <span class="mono" style={{ overflowWrap: "anywhere" }}>{selected.task}</span>] as [string, any]] : []),

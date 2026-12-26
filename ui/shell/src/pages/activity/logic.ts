@@ -10,6 +10,7 @@ import { REMINDER_FIRE } from "../../state/reminderTimersModel";
 import { numbersMasked } from "../../state/stainNumber";
 import { detailMasked, linesMasked } from "../../state/trustModel";
 import { dayOf, dayStart, stepDay } from "./day";
+import { plainCall } from "./plainCalls";
 import { resultMatches, type ResultFilter } from "./views";
 
 export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number>; /** The days are this computer's own (a host that can also tell of one day). */ local?: boolean }
@@ -352,7 +353,7 @@ export const callLineShown = (line: string): string => numbersMasked(line);
  * ("dev.mini.browser: Read Dashboard widgets" by Browser reads "Read Dashboard widgets"); where an app was installed is said by
  * the workspace's name. Only for what is shown: the search and Export JSON keep the log's own line.
  */
-export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor"> & { action?: string | null }, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
+export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor"> & { action?: string | null; appId?: string | null; result?: string }, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
   if (e.kind === "retention.sweep") return "Cleared old records";
   // "Scheduled run of Tea (Every 6 minutes) finished": the host keeps a reminder as a schedule, and how long it waits is not how often it comes.
   const reminded = e.kind === "schedule.run" && e.action === REMINDER_FIRE ? /^(?:Scheduled run|Run now|Run) of (.+) \([^()]*\) finished$/.exec(e.summary)?.[1] : undefined;
@@ -360,6 +361,12 @@ export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor"> &
   // "Check-ins sent create.task to Board (Add to the team board)": the Who column names the sender, and the intent's name is for apps.
   const sent = e.kind === "intent.delivered" ? / sent ([a-z0-9][a-z0-9._-]*) to (.+?)(?: \([^()]*\))?$/i.exec(e.summary) : null;
   if (sent?.[1] && sent[2]) return `Sent ${intentOne(sent[1])} to ${summaryShown(sent[2])}`;
+  // "Tester used storage.kv.getMany": said in words, and as an attempt when it did not work.
+  const call = e.kind === "capability.call" && / used [a-z.]+\.[A-Za-z]+$/.test(e.summary) ? plainCall(e.action, e.appId ? apps[e.appId] ?? appWords(e.appId) : undefined, e.result !== "error" && e.result !== "denied") : undefined;
+  if (call) return call;
+  // "Notes worker logged 2 lines": the lines themselves are in the sheet's Technical details.
+  const logged = e.kind === "worker.log" ? /^(.+) worker logged (\d+ lines?)$/.exec(e.summary) : null;
+  if (logged) return `${summaryShown(logged[1] ?? "")} wrote ${logged[2]} to its log`;
   let s = eventWhatShown(e);
   s = s.replace(/ \((user|workspace:([^\s)]+))\)$/, (_m, scope: string, ws: string | undefined) => (scope === "user" ? "" : ` for ${(ws && workspaceName(ws)) || "one workspace"}`));
   return s.replace(/\b(?:[a-z][a-z0-9-]*\.){2,}[a-z][a-z0-9-]*\b/g, (id) => apps[id] ?? (isMiniAppId(id) || (e.actor.kind === "app" && e.actor.appId === id) ? appWords(id) : id));
