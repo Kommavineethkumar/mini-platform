@@ -38,6 +38,10 @@ export interface Part {
   /** The part it is in, by its plain name; "" at the top. */
   up: string;
   down: boolean;
+  /** The parts of the page beside it that show, by their tags, and whether they stand side by side. */
+  prev: number | null;
+  next: number | null;
+  row: boolean;
   /** Where it is in the frame. */
   box: { x: number; y: number; w: number; h: number };
   /** The app's own colours as drawn now, in the order Builder asked for them. */
@@ -73,7 +77,7 @@ export function readPart(v: unknown): Part | null {
       color: colour(now.color), background: colour(now.background), size: Math.round(num(now.size, 1, 300)), weight: Math.round(num(now.weight, 100, 900)), pad: Math.round(num(now.pad, 0, 400)),
       around: Math.round(num(now.around, 0, 400)), corners: Math.round(num(now.corners, 0, 999)), align: now.align === "center" || now.align === "end" ? now.align : "start",
     },
-    flex: o.flex === true, inline: o.inline === true, up: str(o.up, 60), down: o.down === true,
+    flex: o.flex === true, inline: o.inline === true, up: str(o.up, 60), down: o.down === true, prev: src(o.prev), next: src(o.next), row: o.row === true,
     ...(f && typeof f === "object" ? { field: {
       type: str(f.type, 20), hint: str(f.hint, MAX_HAND_WORDS), value: str(f.value, MAX_HAND_WORDS), required: f.required === true, checked: f.checked === true, numeric: str(f.numeric, 20), checks: f.checks === true,
       ...(label ? { label } : {}),
@@ -88,6 +92,8 @@ export function readPart(v: unknown): Part | null {
 export interface HandHere {
   part: (el: Element, name: (el: Element) => { kind: string; text: string }, how: { key: boolean; typing: boolean }, can: (el: Element) => boolean) => Record<string, unknown> | undefined;
   step: (el: Element, way: string, can: (el: Element) => boolean) => Element | null;
+  /** The element of a tag of the page. */
+  at: (src: number) => Element | undefined;
 }
 
 /** Serialised into the preview document. It must not close over anything. */
@@ -187,10 +193,15 @@ export function bootHand(win: Window, cfg: { channel: string; attr: string; bloc
       };
     }
     const align = cs.textAlign;
+    // The ones beside it that show and are the page's own: what the script drew, and what is hidden now, is passed over.
+    const line = el.parentElement ? Array.from(el.parentElement.children).filter((c) => c === el || (tags.has(c) && !ours(c) && c.getBoundingClientRect().height > 0)) : [];
+    const mine = line.indexOf(el), before = line[mine - 1], after = line[mine + 1], near = (after ?? before)?.getBoundingClientRect();
+    const row = near !== undefined && (after ? near.left >= r.right - 1 : near.right <= r.left + 1) && near.top < r.bottom && near.bottom > r.top;
     return {
       kind: said.kind, name: said.text, at, count: alike(el, at), texts, more, label: el.getAttribute("aria-label") || el.getAttribute("alt") || "",
       now: { color: cs.color, background: cs.backgroundColor, size: px(cs.fontSize), weight: Number(cs.fontWeight) || 400, pad: px(cs.paddingLeft), around: px(cs.marginTop), corners: Math.min(999, px(cs.borderTopLeftRadius)), align: align === "center" ? "center" : align === "right" || align === "end" ? "end" : "start" },
       flex: /flex/.test(cs.display) && !/column/.test(cs.flexDirection), inline: cs.display === "inline", up: up && upName ? `${upName.kind}${upName.text && upName.kind !== "area" ? `: ${upName.text}` : ""}`.slice(0, 60) : "", down: step(el, "down", can) !== null,
+      prev: before ? tags.get(before) ?? null : null, next: after ? tags.get(after) ?? null : null, row,
       ...(field ? { field } : {}), box: { x: r.left, y: r.top, w: r.width, h: r.height }, palette: cfg.palette.map((p) => drawn(`var(${p})`)), key: how.key, typing: how.typing,
     };
   };
@@ -243,5 +254,5 @@ export function bootHand(win: Window, cfg: { channel: string; attr: string; bloc
     const d = e.data as Record<string, unknown> | null;
     if (e.source === win.parent && d && d.mini_preview_cmd === 1 && d.channel === cfg.channel && d.type === "hand") put(d);
   });
-  return { part, step };
+  return { part, step, at: (n) => els.get(n) };
 }

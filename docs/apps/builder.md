@@ -130,7 +130,8 @@ folds.
 will in Mini. In `Edit` a press on any part of the app opens a panel beside it with `Words`, `Look` and `Behavior`: change what it says, its colors, size
 and corners, hide it, or say what a press on it does. The app changes as you go; `Undo` takes back one change and `Done` keeps them as one
 version. No model is needed. What cannot be changed there can be asked for in words, in the same panel. Shift and a press selects up to
-three parts to talk about in the chat box. `Style` is the accent color and typeface of the whole app. Esc goes back to `Try it`. Changes by hand
+three parts to talk about in the chat box. `Style` is the accent color and typeface of the whole app. Esc goes back to `Try it`. A part can also be moved, copied, removed or
+followed by a new one there. Changes by hand
 wait while a change runs. The reasons are in [Click to edit](../design/builder-click-to-edit.md).
 
 With the no-code view off, the chat is always beside the app, and the bar over the app has its width, sample data, `Test` and Reload.

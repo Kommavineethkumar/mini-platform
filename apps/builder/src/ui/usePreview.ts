@@ -385,7 +385,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
         setDataAt((n) => n + 1);
       }
       else if (type === "toast" && typeof text === "string") setToast(text);
-      else if (type === "pointed" || type === "point-off" || type === "retext" || type === "words-off" || type === "marks" || type === "toured" || type === "spot" || type === "try-open" || type === "try-put" || type === "try-drop" || type === "watch-leave" || type === "views") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
+      else if (type === "pointed" || type === "point-off" || type === "hand-key" || type === "retext" || type === "words-off" || type === "marks" || type === "toured" || type === "spot" || type === "try-open" || type === "try-put" || type === "try-drop" || type === "watch-leave" || type === "views") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
     });
     connection.current = client;
     return () => { connection.current = null; client.dispose(); asker.dispose(); };
