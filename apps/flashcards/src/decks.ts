@@ -51,6 +51,8 @@ export interface Deck {
   begun: { day: number; count: number; extra: number };
   /** How many answers were given on each of the last days, by the day. */
   answers?: Record<string, number>;
+  /** What was answered on each day of the last year, in a few characters a day (progress.ts). Only the Progress page takes it apart. */
+  history?: string;
   /** The workspace's deck this one is a copy of, when it is shared. */
   team?: TeamLink;
   /** The day by which the person wants to have begun every card of a deck of their own. A shared deck has its own (`team.by`). */
@@ -150,7 +152,7 @@ export function cleanDeck(v: unknown): Deck | null {
     chunks: (Array.isArray(v.chunks) ? v.chunks : []).filter((c): c is [number, number] => Array.isArray(c) && Number.isInteger(c[0]) && whole(c[1]) > 0).map(([n, c]) => [n, c]),
     total: whole(v.total), paused: whole(v.paused), fresh: whole(v.fresh),
     learn: (Array.isArray(v.learn) ? v.learn : []).filter((t): t is number => typeof t === "number" && Number.isFinite(t)),
-    days, begun: { day: whole(begun.day), count: whole(begun.count), extra: whole(begun.extra) }, ...(Object.keys(answers).length ? { answers } : {}), ...(team ? { team } : {}), ...(isDay(v.by) ? { by: v.by } : {}), ...(v.how === "type" || v.how === "pick" ? { how: v.how } : {}),
+    days, begun: { day: whole(begun.day), count: whole(begun.count), extra: whole(begun.extra) }, ...(Object.keys(answers).length ? { answers } : {}), ...(typeof v.history === "string" && v.history ? { history: v.history } : {}), ...(team ? { team } : {}), ...(isDay(v.by) ? { by: v.by } : {}), ...(v.how === "type" || v.how === "pick" ? { how: v.how } : {}),
   };
 }
 
@@ -315,9 +317,9 @@ export function begin(deck: Deck, now: At, by: 1 | -1): void {
 }
 /** How many days back a deck still knows how much was answered. */
 export const ANSWER_DAYS = 7;
-/** A card was answered (1), or its last answer was taken back (-1). */
-export function countAnswer(deck: Deck, day: number, by: 1 | -1): void {
-  const kept = Object.fromEntries(Object.entries(deck.answers ?? {}).filter(([d]) => +d > day - ANSWER_DAYS && +d <= day)), n = Math.max(0, (kept[day] ?? 0) + by);
+/** A card was answered on `day` (1), or its last answer was taken back (-1). */
+export function countAnswer(deck: Deck, day: number, by: 1 | -1, today = day): void {
+  const kept = Object.fromEntries(Object.entries(deck.answers ?? {}).filter(([d]) => +d > today - ANSWER_DAYS && +d <= today)), n = Math.max(0, (kept[day] ?? 0) + by);
   delete kept[day];
   if (n) kept[day] = n;
   if (Object.keys(kept).length) deck.answers = kept; else delete deck.answers;
