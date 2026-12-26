@@ -115,3 +115,21 @@ describe("taking a table out", () => {
     expect(host.names().filter((n) => n.endsWith("summary.xlsx"))).toHaveLength(1);
   });
 });
+describe("an answer as a file", () => {
+  it("has a name that fits, in letters that take two bytes each", async () => {
+    const long = "Продажи ".repeat(8).trim();
+    host.put(`${long}.csv`, A.replace("Amount", "Сумма за каждый отдельный заказ, как в отчёте склада"));
+    await run(() => desk().open(`${long}.csv`));
+    await run(() => desk().start({ measure: { of: "sum", column: 2 }, by: { column: 0 }, only: [], order: "most" }));
+    await run(() => desk().saveAnswer());
+    expect(host.names().filter((n) => n.startsWith("Продажи") && n !== `${long}.csv`)).toHaveLength(1);
+  });
+});
+describe("a summary with one very long name", () => {
+  it("gives the name its share of the width, and the table a width of its own", async () => {
+    await run(() => desk().type(0, 0, "Food and everything that goes with it ".repeat(10)));
+    await run(() => desk().setLook("summary"));
+    const table = document.querySelector<HTMLElement>(".sum-table");
+    expect(table?.style.width).toMatch(/^calc\(min\(var\(--name\) \+ var\(--sp-6\), var\(--name-most\)\) \+ [\d.]+ch \+ \d+ \* var\(--sp-6\)\)$/);
+  });
+});

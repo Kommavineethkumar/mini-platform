@@ -20,7 +20,7 @@
 .sum-link:hover { background: var(--hover); }
 
 /* ---- the table ---- */
-.sum-scroll { flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--hair); }
+.sum-scroll { position: relative; /* the words for screen readers in its cells scroll with them, and do not make the page behind it longer */ flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--hair); }
 /* Its width is given with it (Lines.tsx): at "max-content" browsers leave the fixed layout, and one long name pushes every figure out of sight. */
 .sum-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .sum-c0 { width: min(calc(var(--name) + var(--sp-6)), var(--name-most)); }

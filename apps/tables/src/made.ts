@@ -2,6 +2,7 @@
 // sends for a table on a web page). What comes from outside is only ever text: it is checked and cut here, no cell is a formula, and
 // the address it came from is shown and never followed. Pasting is in paste.ts. Pure.
 import type { Making } from "@mini/tables/file";
+import { inBytes } from "./policy";
 import { readWork, usesOf } from "@mini/tables/work";
 
 /** Where a table was read, for the line over it. */
@@ -51,7 +52,5 @@ export function readMade(raw: unknown): Made | null {
 /** An empty table to type into: three columns that wait for a name, and a few rows. */
 export const EMPTY: Making = { columns: ["", "", ""], rows: Array.from({ length: 5 }, () => ["", "", ""]) };
 
-/** As many letters from the front as fit in so many bytes: a name of 80 Chinese ones is longer on disk than a file's name may be. */
-const inBytes = (s: string, most: number): string => { const letters = [...s]; let n = 0; const end = letters.findIndex((c) => (n += new TextEncoder().encode(c).length) > most); return end < 0 ? s : letters.slice(0, end).join(""); };
 /** A name for the file, from the table's own. There is room behind it for " summary" and the ending (`copyName`, policy.ts). */
 export const fileNameOf = (name: string): string => inBytes([...name.replace(/[\p{Cc}<>:"|?*\\/]+/gu, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "")].slice(0, MAX.name).join(""), 180).trim() || "Table";
