@@ -3,7 +3,7 @@
 
 import { sayDate } from "@mini/sdk/days";
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAY_MS = 86_400_000;
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 

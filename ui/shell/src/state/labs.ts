@@ -256,6 +256,7 @@ export type LabId =
   | "fanoutcreative"
   | "fifteen"
   | "filechanges"
+  | "filecollections"
   | "filedrag"
   | "filefinder"
   | "filecollections"

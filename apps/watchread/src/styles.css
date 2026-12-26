@@ -47,6 +47,99 @@ body { margin: 0; overflow: hidden; }
 .wr-tile[data-kind="game"] { --tile: var(--peer-2); }
 .wr-tile[data-large] { width: 60px; height: 80px; border-radius: var(--c-tile-r, var(--r-2xl)); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
 
+/* The colour of a kind, wherever something is drawn in it. */
+.watchread, .wr-page { --tile: var(--home-tone); }
+:is(.watchread, .mini-sheet) [data-kind="film"] { --tile: var(--peer-1); }
+:is(.watchread, .mini-sheet) [data-kind="series"] { --tile: var(--peer-6); }
+:is(.watchread, .mini-sheet) [data-kind="book"] { --tile: var(--peer-4); }
+:is(.watchread, .mini-sheet) [data-kind="podcast"] { --tile: var(--peer-5); }
+:is(.watchread, .mini-sheet) [data-kind="game"] { --tile: var(--peer-2); }
+
+/* ---------------------------------------------------------------- under way: covers to go on with */
+.wr-nows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: var(--sp-3); }
+.wr-now { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15); }
+.wr-now[data-selected] { outline: 2px solid color-mix(in oklab, var(--home-tone) 55%, transparent); outline-offset: -2px; }
+.wr-now-open { display: flex; flex: 1; align-items: flex-start; gap: var(--sp-3); min-width: 0; padding: var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-lg)); background: none; color: inherit; font: inherit; text-align: start; cursor: default; }
+.wr-now-open:hover { background: var(--hover); }
+.wr-now-words { display: flex; flex: 1; flex-direction: column; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; }
+.wr-now-name { display: -webkit-box; overflow: hidden; font-weight: var(--fw-semibold); -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.wr-now-rest, .wr-far > .muted { font-size: var(--fs-sm); }
+.wr-now-act { display: flex; justify-content: flex-end; padding: 0 var(--sp-2) var(--sp-2); }
+.wr-more { margin: var(--sp-2) 0 0 var(--sp-1); }
+.wr-far { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-1); }
+.wr-bar { display: block; overflow: hidden; height: 6px; border-radius: var(--r-pill); background: color-mix(in oklab, var(--tile) 16%, var(--raised)); }
+.wr-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--tile); transition: inline-size var(--dur-layout) var(--ease); }
+
+/* ---------------------------------------------------------------- the year */
+.wr-year, .wr-year-parts { display: flex; flex-direction: column; gap: var(--sp-4); }
+.wr-year-nav { display: flex; align-items: center; gap: var(--sp-1); }
+.wr-year-nav > .btn { margin-inline-start: auto; }
+.wr-year-name { min-width: 3em; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); text-align: center; }
+.wr-year-name:first-child { text-align: start; }
+.wr-part { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); }
+.mini-home .wr-part .mini-home-label { padding: 0; }
+.wr-part > .btn { align-self: start; }
+.wr-part-head { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); }
+.wr-part-head > h3 { flex: 1; }
+.wr-share { display: flex; gap: var(--sp-05); height: 10px; }
+.wr-share > i { flex: 1 1 0; min-width: 6px; border-radius: var(--r-pill); background: var(--tile); }
+.wr-goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--sp-4); }
+.wr-goal { display: flex; align-items: center; gap: var(--sp-3); }
+.wr-goal > div { flex: 1; min-width: 0; }
+.wr-goal .mk-ring-track { stroke: color-mix(in oklab, var(--tile) 16%, var(--raised)); }
+.wr-goal:not([data-reached]) .mk-ring-arc { stroke: var(--tile); }
+.wr-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.wr-ask > svg { flex: none; color: var(--home-tone); }
+.wr-ask > p { flex: 1 1 200px; }
+.wr-none { padding: 0 var(--sp-3); }
+
+/* Every kind a line and every month a button over all of them. The number stands in the colour. */
+.wr-heat { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-2); --cell: 30px; }
+.wr-heat-kinds, .wr-month { display: grid; grid-auto-rows: var(--cell); gap: var(--sp-05); }
+.wr-heat-kinds { padding: var(--sp-05) 0; color: var(--muted); font-size: var(--fs-sm); }
+.wr-heat-kinds > span { display: flex; align-items: center; gap: var(--sp-15); }
+.wr-heat-kinds > [data-kind]::before { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--tile); content: ""; }
+.wr-heat-months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.wr-month { min-width: 0; padding: var(--sp-05); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; cursor: default; }
+.wr-month:not(:disabled):hover { background: var(--hover); }
+.wr-month[aria-pressed="true"] { background: var(--fill2); }
+.wr-cell { display: grid; place-items: center; min-width: 0; border-radius: var(--r-sm); background: var(--fill2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.wr-month[data-ahead] .wr-cell { background: none; outline: 1px dashed var(--hair2); outline-offset: -1px; }
+.wr-cell[data-depth="1"] { background: color-mix(in oklab, var(--tile) 18%, var(--raised)); }
+.wr-cell[data-depth="2"] { background: color-mix(in oklab, var(--tile) 28%, var(--raised)); }
+.wr-cell[data-depth="3"] { background: color-mix(in oklab, var(--tile) 38%, var(--raised)); }
+.wr-cell[data-depth="4"] { background: color-mix(in oklab, var(--tile) 50%, var(--raised)); }
+.wr-month-name { align-self: center; overflow: hidden; color: var(--muted); font-size: var(--fs-micro); text-align: center; }
+.wr-month[aria-pressed="true"] .wr-month-name { color: var(--ink); font-weight: var(--fw-semibold); }
+.wr-month-list { padding-top: var(--sp-1); }
+.wr-month-list > ul { margin-inline: calc(-1 * var(--sp-2)); }
+@media (max-width: 440px) { .wr-heat { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); --cell: 26px; } .wr-heat-kinds { display: flex; flex-wrap: wrap; gap: var(--sp-2); } .wr-part { padding: var(--sp-3); } }
+
+.wr-covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: var(--sp-2); margin-inline: calc(-1 * var(--sp-2)); }
+.wr-cover { display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); box-sizing: border-box; width: 100%; height: 100%; padding: var(--sp-2); border: 0; border-radius: var(--r-lg); background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: center; cursor: default; }
+.wr-cover:hover, .wr-cover[aria-current] { background: var(--hover); }
+.wr-cover > .wr-tile { margin-bottom: var(--sp-1); }
+.wr-cover-name { display: -webkit-box; overflow: hidden; max-width: 100%; font-weight: var(--fw-medium); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+
+.wr-told { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: var(--sp-3); margin: 0; }
+.wr-told > div { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-3) var(--sp-4); }
+.wr-told dt { font-size: var(--fs-sm); }
+.wr-told dd { display: flex; flex-direction: column; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.wr-told b { font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+
+.wr-goal-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.wr-goal-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
+.wr-goal-line { display: grid; grid-template-columns: auto minmax(0, 1fr) 148px; align-items: center; gap: var(--sp-3); }
+.wr-goal-all { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--c-tile-r, var(--r-lg)); background: var(--fill2); font-weight: var(--fw-semibold); }
+
+@media (prefers-reduced-motion: reduce) { .wr-bar > i { transition: none; } }
+:root[data-motion="off"] .wr-bar > i { transition: none; }
+@media (forced-colors: active) {
+  .wr-bar, .wr-cell[data-depth] { border: 1px solid CanvasText; }
+  .wr-bar > i, .wr-share > i { background: Highlight; forced-color-adjust: none; }
+  .wr-month[aria-pressed="true"], .wr-now[data-selected] { outline: 2px solid Highlight; }
+}
+
 /* ---------------------------------------------------------------- one for tonight */
 .wr-picked { display: flex; flex-direction: column; gap: var(--sp-3); margin-bottom: var(--sp-3); padding: var(--sp-4); }
 .wr-excerpt { display: -webkit-box; overflow: hidden; margin-top: var(--sp-1); -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }

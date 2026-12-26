@@ -1184,16 +1184,688 @@
       "handler": "worker"
     },
     {
+      "id": "spending.insights.v1",
+      "title": "See how spending changes over months",
+      "description": "Returns what several months say together: the total and how it compares with the same length of time before, each month, each category with its change, the shops where most went, the largest entries, and what stands out, like a charge made twice or a monthly price that rose. With compare, two months side by side by category instead. Use this when the person asks how their spending changes, where it goes over a longer time, or whether anything is unusual. For one month use spending.month.v1; for the entries behind a figure use spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "How far back. The months include the one it is. Without it, 6 months, or what there is.",
+            "enum": [
+              "3-months",
+              "6-months",
+              "12-months",
+              "this-year",
+              "last-year"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "description": "Only this category, by its name."
+          },
+          "compare": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "string"
+            },
+            "description": "Two months to put side by side, like [\"2026-11\", \"2026-12\"]. Nothing else is answered then."
+          },
+          "settled": {
+            "type": "boolean",
+            "description": "Also what the person marked as not unusual."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "symbol": {
+                "type": "string"
+              },
+              "decimals": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "code",
+              "name",
+              "symbol",
+              "decimals"
+            ]
+          },
+          "periods": {
+            "type": "array",
+            "description": "The periods that have entries.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "3-months",
+                    "6-months",
+                    "12-months",
+                    "this-year",
+                    "last-year"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            }
+          },
+          "period": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Null with compare, and when nothing was written down in the last two years.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "3-months",
+                  "6-months",
+                  "12-months",
+                  "this-year",
+                  "last-year"
+                ]
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "total": {
+                "type": "number"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "average": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "A month's, of the months that are over."
+              },
+              "compared": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "This period and the one before it. A month that is not over counts up to the same day in both. Null when there is not enough from before.",
+                "properties": {
+                  "now": {
+                    "type": "number"
+                  },
+                  "before": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "now",
+                  "before"
+                ]
+              },
+              "comparison": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "months": {
+                "type": "array",
+                "description": "The oldest first.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "month": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "running": {
+                      "type": "boolean",
+                      "description": "It is not over."
+                    }
+                  },
+                  "required": [
+                    "month",
+                    "total",
+                    "count",
+                    "running"
+                  ]
+                }
+              },
+              "byCategory": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "share": {
+                      "type": "integer",
+                      "description": "Of all, in percent."
+                    },
+                    "months": {
+                      "type": "array",
+                      "description": "The total in each of the months above.",
+                      "items": {
+                        "type": "number"
+                      }
+                    },
+                    "compared": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "As above, for this category.",
+                      "properties": {
+                        "now": {
+                          "type": "number"
+                        },
+                        "before": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "now",
+                        "before"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "total",
+                    "count",
+                    "share",
+                    "months",
+                    "compared"
+                  ]
+                }
+              },
+              "shops": {
+                "type": "array",
+                "description": "Entries with the same name together, whatever its case, spacing or branch number.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "average": {
+                      "type": "number",
+                      "description": "What one entry comes to."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "category",
+                    "total",
+                    "count",
+                    "average"
+                  ]
+                }
+              },
+              "moreShops": {
+                "type": "integer",
+                "description": "Shops left out."
+              },
+              "biggest": {
+                "type": "array",
+                "description": "The largest entries.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "The day, like 2026-12-03."
+                    },
+                    "amount": {
+                      "type": "number",
+                      "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+                    },
+                    "currency": {
+                      "type": "string",
+                      "description": "ISO 4217 code."
+                    },
+                    "what": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "moneyBack": {
+                      "type": "boolean"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "addedBy": {
+                      "type": "string",
+                      "description": "The app that wrote it for the person, like Bills."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "date",
+                    "amount",
+                    "currency",
+                    "what",
+                    "category",
+                    "moneyBack"
+                  ]
+                }
+              },
+              "unusual": {
+                "type": "array",
+                "description": "What stands out, at most five. Empty with too little to go by.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "description": "For spending.insights.settle.v1."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "twice",
+                        "price",
+                        "far",
+                        "new",
+                        "month"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string",
+                      "description": "Why it is said."
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "usual": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "times": {
+                      "type": "integer"
+                    },
+                    "find": {
+                      "type": "object",
+                      "description": "Its entries: give this to spending.search.v1.",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        },
+                        "category": {
+                          "type": "string"
+                        },
+                        "shop": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ]
+                    },
+                    "settled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "kind",
+                    "title",
+                    "why",
+                    "name",
+                    "category",
+                    "date",
+                    "amount",
+                    "usual",
+                    "times",
+                    "find"
+                  ]
+                }
+              },
+              "settled": {
+                "type": "integer",
+                "description": "How many the person marked as not unusual."
+              }
+            },
+            "required": [
+              "id",
+              "from",
+              "to",
+              "total",
+              "count",
+              "average",
+              "compared",
+              "comparison",
+              "months",
+              "byCategory",
+              "shops",
+              "moreShops",
+              "biggest",
+              "unusual",
+              "settled"
+            ]
+          },
+          "compared": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "With compare: the two months, the earlier one as a.",
+            "properties": {
+              "until": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The day both count up to, when one is not over."
+              },
+              "a": {
+                "type": "object",
+                "properties": {
+                  "month": {
+                    "type": "string",
+                    "description": "Like 2026-12."
+                  },
+                  "total": {
+                    "type": "number"
+                  },
+                  "count": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "month",
+                  "total",
+                  "count"
+                ]
+              },
+              "b": {
+                "type": "object",
+                "properties": {
+                  "month": {
+                    "type": "string",
+                    "description": "Like 2026-12."
+                  },
+                  "total": {
+                    "type": "number"
+                  },
+                  "count": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "month",
+                  "total",
+                  "count"
+                ]
+              },
+              "byCategory": {
+                "type": "array",
+                "description": "The largest difference first.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "a": {
+                      "type": "number"
+                    },
+                    "b": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "a",
+                    "b"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "until",
+              "a",
+              "b",
+              "byCategory"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "All of it in words."
+          }
+        },
+        "required": [
+          "currency",
+          "periods",
+          "period",
+          "compared",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.days.v1",
+      "title": "See each day of a year",
+      "description": "Returns what was spent on each day of a year that has entries. Use this when the person asks which days cost the most. For whole months use spending.insights.v1; for a day's entries use spending.search.v1 with from and to.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "minimum": 1970,
+            "maximum": 2199,
+            "description": "Like 2026. Without it, this year."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer"
+          },
+          "years": {
+            "type": "array",
+            "description": "The years with entries, and this one.",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "total": {
+                  "type": "number",
+                  "description": "Less money back."
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "date",
+                "total",
+                "count"
+              ]
+            }
+          }
+        },
+        "required": [
+          "year",
+          "years",
+          "currency",
+          "days"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.insights.settle.v1",
+      "title": "Mark what stands out as not unusual",
+      "description": "Remembers that one thing spending.insights.v1 found is not unusual, so it is not shown again. It changes no entry. Use this when the person says that one is fine. To delete an entry that was charged twice use spending.delete.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The key of the finding, from spending.insights.v1."
+          },
+          "settled": {
+            "type": "boolean",
+            "description": "false shows it again."
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Marks something as not unusual in Spending"
+      }
+    },
+    {
       "id": "spending.search.v1",
       "title": "Search spending",
-      "description": "Finds entries in all months by their words, note, category or amount, newest first, with how many there are and what they add up to. Use this to find an entry's id, or when the person asks what they spent on something.",
+      "description": "Finds entries in all months by their words, note, category or amount, newest first, with how many there are and what they add up to. It can keep to some days, one category or one shop. Use this to find an entry's id, or when the person asks what they spent on something.",
       "input": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "description": "Words of the entry, its note or category, or an amount. Not needed with one of the fields below."
+          },
+          "from": {
+            "type": "string",
+            "description": "The first day, like 2026-12-01."
+          },
+          "to": {
+            "type": "string",
+            "description": "The last day, like 2026-12-31."
+          },
+          "category": {
+            "type": "string",
+            "description": "Only this category, by its name."
+          },
+          "shop": {
+            "type": "string",
+            "description": "Only entries with this name, whatever its case, spacing or branch number."
           },
           "limit": {
             "type": "integer",
@@ -1201,10 +1873,7 @@
             "maximum": 2500,
             "description": "Most entries to return (50 without it)."
           }
-        },
-        "required": [
-          "query"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -2994,6 +3663,24 @@
         ],
         "mode": "screen",
         "action": "spending.launcher.month.v1"
+      },
+      {
+        "id": "insights",
+        "title": "Spending insights",
+        "subtitle": "How it changes over months, and what is worth a look",
+        "icon": "chart",
+        "keywords": [
+          "trends",
+          "compare",
+          "unusual",
+          "categories",
+          "year"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "place": "insights"
+        }
       }
     ]
   },

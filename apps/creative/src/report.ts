@@ -8,7 +8,7 @@
 import type { ActionView } from "./actionItems";
 import type { Sealed } from "./agree";
 import { readCardSource, sourceWords } from "./cardSource";
-import { NO_DETAILS, type CardDetail, type Cover, type Details } from "./cardDetails";
+import { NO_DETAILS, type CardDetail, type Cover, type Details } from "./cardDetailRules";
 import { decisionsOf, viewOf } from "./decide";
 import { kindText, linkAddress, linkLine, sizeText, type PictureMedia } from "./media";
 import { cardCount, cardOrigin, isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, mostVotesFirst, oneLine, writerOf, type AnswersFor, type Board, type CardView, type Entry, type Item, type Kind, type Label } from "./model";
