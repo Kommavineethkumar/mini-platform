@@ -98,8 +98,8 @@ export function ProfileRows({ onChanged }: { /** Settings were set, so what is s
                   {isOn ? off > 0 && <Button label={`See what changed since ${p.name}`} disabled={!!busy} onClick={() => setAsked({ kind: "look", p })}>See changes</Button>
                     : <Button label={`Switch to ${p.name}`} busy={busy === p.id} disabled={!!busy || !look} onClick={() => void go(p)}>Switch</Button>}
                   <RowMenu label={`More for ${p.name}`} disabled={!!busy} items={[
-                    ...(!isOn && off > 0 ? [{ text: "See what would change", icon: "eye", run: () => setAsked({ kind: "look", p }) }] : []),
-                    ...(off > 0 ? [{ text: "Update to my settings now", icon: "refresh", run: () => void update(p) }] : []),
+                    ...(!isOn && off > 0 ? [{ text: "See changes", icon: "eye", run: () => setAsked({ kind: "look", p }) }] : []),
+                    ...(off > 0 ? [{ text: "Update profile", icon: "refresh", run: () => void update(p) }] : []),
                     { text: "Rename", icon: "edit", run: () => setAsked({ kind: "name", p }) },
                     ...(full ? [] : [{ text: "Copy", icon: "copy", run: () => copy(p) }]),
                     { text: "Remove", icon: "trash", danger: true, run: () => remove(p) },

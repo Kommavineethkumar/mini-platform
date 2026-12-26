@@ -80,7 +80,7 @@ it("keeps what changed in the profile, or puts back what is ticked", async () =>
   await tick(must([...document.querySelectorAll('[role="dialog"] label')].find((x) => x.textContent?.startsWith("Home page"))).textContent ?? "");
   await press("Put back 1 setting");
   expect(perApp[MINI.browser]).toMatchObject({ homePage: "https://home.example/", searchEngine: "bing" });
-  await menu("Work", "Update to my settings now");
+  await menu("Work", "Update profile");
   expect(kept().list[0]?.settings[0]?.value).toBe("https://home.example/");
   await undoToast();
   expect(kept().list[0]?.settings[0]?.value).toBe("https://a.example/");
