@@ -120,3 +120,31 @@ it("reads the longest line well within a frame", () => {
   for (let i = 0; i < 20; i++) readTaskLine(text, ctx());
   expect((performance.now() - from) / 20).toBeLessThan(16);
 });
+
+describe("labels and the priority at the end of a line", () => {
+  const PRIORITY = { id: "prio", name: "Priority", options: [{ id: "lo", label: "Low" }, { id: "hi", label: "High" }] };
+  const tags = (text: string, o: Partial<LineContext> = {}) => {
+    const l = readTaskLine(text, ctx({ labels: ["launch", "Getting started"], priority: PRIORITY, ...o }));
+    return [l.title, (l.labels ?? []).map((x) => `${x.label}${x.fresh ? "+" : ""}`).join(","), l.priority?.option ?? "", l.due?.day ?? "", l.who?.id ?? ""];
+  };
+  it.each([
+    ["Send the slides @Asha #launch !high", "Send the slides", "launch", "hi", "", "asha"],
+    ["Send the slides #launch #getting-started", "Send the slides", "launch,Getting started", "", "", ""],
+    ["Send the slides #Launch #launch", "Send the slides", "launch", "", "", ""],
+    ["Send the slides #press", "Send the slides", "press+", "", "", ""],
+    ["Fix the login #launch !low tomorrow", "Fix the login", "launch", "lo", "2026-12-30", ""],
+    ["Fix the login !high, due Friday", "Fix the login", "", "hi", "2027-01-01", ""],
+    // A place, a number, a word that is no option, and a sign with nothing before it stay in the title.
+    ["Post in #general", "Post in #general", "", "", "", ""],
+    ["Close issue #12", "Close issue #12", "", "", "", ""],
+    ["Ship it !now", "Ship it !now", "", "", "", ""],
+    ["#launch", "#launch", "", "", "", ""],
+  ])("%s", (text, ...want) => expect(tags(text)).toEqual(want));
+  it("reads neither on a board that was not asked for them, nor a priority without the field", () => {
+    expect(readTaskLine("Send the slides #launch !high", ctx()).title).toBe("Send the slides #launch !high");
+    expect(tags("Send the slides !high", { priority: null })).toEqual(["Send the slides !high", "", "", "", ""]);
+  });
+  it("leaves in the title what was taken off again", () => {
+    expect(tags("Send the slides #launch !high", { left: [{ part: "label", words: " #launch" }] })).toEqual(["Send the slides #launch", "", "hi", "", ""]);
+  });
+});
