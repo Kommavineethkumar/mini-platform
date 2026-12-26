@@ -18,7 +18,7 @@
 .proto-handle::before { content: ""; position: absolute; inset: -11px; border-radius: inherit; }
 .proto-handle[data-dragging] { cursor: grabbing; }
 /* The panel. */
-.canvas-app .proto-pane { width: 280px; }
+.canvas-app .layers-pane.proto-pane { width: 280px; }
 .proto-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: var(--sp-3); }
 .proto-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--sp-2); padding: var(--sp-3); border-bottom: 1px solid var(--hair); }
 .proto-hint { padding: var(--sp-3); }
@@ -47,7 +47,7 @@
 .proto-spot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .canvas-app .proto-play-bar { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); }
 .proto-play-end { position: absolute; bottom: calc(var(--sp-6) + 36px + var(--bottom-inset, 0px)); left: 0; right: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); text-align: center; pointer-events: none; }
-@media (max-width: 560px) { .canvas-app .proto-pane { width: auto; } }
+@media (max-width: 560px) { .canvas-app .layers-pane.proto-pane { width: auto; } }
 @media (pointer: coarse) { :root:not([data-pointer="fine"]) .proto-issue .part-change { min-height: var(--hit); } }
 :root[data-motion="reduced"] .canvas-app .proto-layer { animation: none; }
 :root[data-motion="reduced"] :is(.proto-line, .proto-spot::after) { transition: none; }

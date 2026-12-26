@@ -164,6 +164,11 @@ export interface BoxShape {
    */
   table?: unknown;
   /**
+   * The line a drawing follows (ink/ink.ts), on that kind only: its points in a short string, how wide the nib was, and whether it is a
+   * highlighter's. Its colour is the shape's `stroke`. Read strictly (`readInk`): one that does not read is drawn as an empty box.
+   */
+  ink?: unknown;
+  /**
    * Set from Layers (layerFlags.ts): `locked`, a press or a box drawn round it does not pick the shape; `hidden`, neither it nor what it
    * holds is drawn or exported. Absent means not. On any kind of shape, a connector too. A build that does not know them keeps
    * them and draws the shape plainly.
@@ -324,8 +329,10 @@ const BOX_KIND_SET: ReadonlySet<string> = new Set(BOX_KINDS);
 export const isKnown = (s: Kinded): s is KnownShape => !!s && isKnownKind(s.kind);
 /** One of this build's box kinds: not a connector, and not a kind it does not know, whatever fields that carries. */
 export const isBox = (s: Kinded): s is BoxShape => !!s && BOX_KIND_SET.has(s.kind);
-/** A box with an outline that "Change shape" can make another one: neither text nor a frame. */
-export const isOutlined = (s: Kinded): s is BoxShape => isBox(s) && s.kind !== "text" && s.kind !== "frame";
+/** A box with an outline that "Change shape" can make another one: neither text, a frame nor a drawing. */
+export const isOutlined = (s: Kinded): s is BoxShape => isBox(s) && s.kind !== "text" && s.kind !== "frame" && s.kind !== "drawing";
+/** Whether words can be typed into it: any shape this build knows but a drawing. */
+export const holdsWords = (s: Kinded): s is KnownShape => isKnown(s) && s.kind !== "drawing";
 export const isOpaque = (s: Kinded): s is OpaqueShape => !!s && !isKnownKind(s.kind);
 /** An opaque shape with a usable box: x, y, w, h finite, no negative size, and a finite `rot` if it has one. */
 export const isPlaceholderBox = (s: Kinded): s is OpaqueShape => {
@@ -357,7 +364,7 @@ const finite = (n: unknown): n is number => typeof n === "number" && Number.isFi
 
 const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden", "curve", "fromMark", "toMark", "weight", "dash", "piece"]);
 /** A shape inside a linked copy of a part, or the copy's own frame: nothing is dropped into it, as its original says what it holds (parts.ts). */
-const inCopy = (s: BoxShape): boolean => typeof s.piece === "object" && s.piece !== null && typeof s.piece.b === "object";
+export const inCopy = (s: BoxShape): boolean => typeof s.piece === "object" && s.piece !== null && typeof s.piece.b === "object";
 const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable", "via", "curve", "fromMark", "toMark"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
@@ -371,7 +378,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table", "part", "proto", "starts"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table", "part", "ink", "proto", "starts"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let

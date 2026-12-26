@@ -2,6 +2,7 @@
 import { sayDate } from "@mini/sdk/days";
 import { addDays, addMonths, dateText, daysBetween, isDay, isTime, localDay, momentOf, nextEvery, nextYearly, parts, plural, spanText, timeText, workingDays } from "./days";
 import { readLine } from "./read";
+import { type Run, runsOf } from "./runs";
 
 export const TONES = [{ id: "pink", hue: 7 }, { id: "violet", hue: 6 }, { id: "blue", hue: 1 }, { id: "green", hue: 2 }, { id: "orange", hue: 0 }] as const;
 export type Tone = (typeof TONES)[number]["id"];
@@ -17,8 +18,9 @@ export interface Countdown {
   /** It comes round every week or month. Every year is `yearly`. */ every?: Every;
   /** The day that how far along it is counts from. Left out: the day it was added. */ start?: string;
   steps?: Step[]; cover?: Cover; /** The person's own picture instead, by the end of its key in the store (photo.ts). */ photo?: string;
+  /** The times it ran before it was started again (runs.ts). */ runs?: Run[];
 }
-export type Fields = { name?: string; date?: string; time?: string; yearly?: boolean; weekdays?: boolean; up?: boolean; note?: string; tone?: Tone | ""; every?: Every | ""; start?: string; steps?: { id?: string; text?: string; date?: string; done?: boolean }[]; cover?: Cover | ""; photo?: string };
+export type Fields = { name?: string; date?: string; time?: string; yearly?: boolean; weekdays?: boolean; up?: boolean; note?: string; tone?: Tone | ""; every?: Every | ""; start?: string; steps?: { id?: string; text?: string; date?: string; done?: boolean }[]; cover?: Cover | ""; photo?: string; runs?: { from?: string; to?: string; note?: string }[] };
 export type Group = "coming" | "since" | "passed";
 /** A countdown and what it says now. */
 export interface Row extends Omit<Countdown, "v"> { group: Group; /** The day counted to: the next one of a yearly date. */ day: string; days: number; /** "80", or "Today" with no unit. */ count: string; unit: string; /** The date in words, after it how long by the calendar. */ when: string; /** All of it in a line. */ text: string }
@@ -60,11 +62,12 @@ export function withFields(c: Countdown, f: Fields): Countdown {
   if (all.start && !isDay(all.start)) throw problem("The day to count from does not exist. Write it as 2027-03-14.");
   if (f.start && !round && !all.up && all.start && all.start >= all.date) throw problem("The day to count from has to be before the day itself.");
   if (all.cover && !COVERS.includes(all.cover)) throw problem(`The cover is one of ${COVERS.join(", ")}, or empty for the usual one.`);
+  const runs = runsOf(all.runs);
   return {
     v: 1, id: c.id, name, date: all.date, ...(all.time ? { time: all.time } : {}), ...(all.yearly === true ? { yearly: true } : {}), ...(all.weekdays === true ? { weekdays: true } : {}),
     ...(all.up === true && !round ? { up: true } : {}), ...(note ? { note } : {}), ...(all.tone ? { tone: all.tone } : {}),
     ...(all.every ? { every: all.every } : {}), ...(all.start && !round && all.start < all.date ? { start: all.start } : {}), ...(steps.length ? { steps } : {}), ...(all.cover ? { cover: all.cover } : {}),
-    ...(typeof all.photo === "string" && /^[a-z0-9]{8,30}$/.test(all.photo) ? { photo: all.photo } : {}),
+    ...(typeof all.photo === "string" && /^[a-z0-9]{8,30}$/.test(all.photo) ? { photo: all.photo } : {}), ...(runs.length ? { runs } : {}),
   };
 }
 /** A new one from fields, or from a line in plain words where a field given counts more. */
@@ -82,8 +85,28 @@ export function fromStore(v: unknown): Countdown | null {
   if (typeof c !== "object" || c === null || typeof c.id !== "string") return null;
   try { return withFields(c, {}); } catch { return null; }
 }
+/** Starts it again on `on`: the time until then is kept beside the ones before. */
+export function restarted(c: Countdown, on: string | undefined, note: string | undefined, now: number): Countdown {
+  const today = localDay(now), day = on || today;
+  if (!isDay(day)) throw problem("That day does not exist. Write it as 2027-03-14.");
+  if (rowOf(c, now).group !== "since") throw problem(`“${c.name}” does not count up, so there is nothing to start again.`, "conflict");
+  if (day > today) throw problem("That day has not come yet. Give today or a day before it.");
+  if (day <= c.date) throw problem(day === c.date ? "It counts from that day already." : `It counts from ${dateText(c.date, today)}. Give a day after that.`, "conflict");
+  return withFields(c, { date: day, time: "", up: true, runs: [...(c.runs ?? []), { from: c.date, to: day, ...(note ? { note } : {}) }] });
+}
+/** With one of its steps ticked or open again. The step is meant by its id, or by words of it. */
+export function stepTicked(c: Countdown, step: unknown, done: boolean): Countdown {
+  const all = c.steps ?? [], words = typeof step === "string" ? fold(step.trim()) : "";
+  if (!words) throw problem("Say which step, by its words.");
+  const exact = all.filter((s) => s.id === step || fold(s.text) === words), hits = exact.length ? exact : all.filter((s) => words.split(/\s+/).every((w) => fold(s.text).includes(w)));
+  // Of two that fit, the one that this changes is meant.
+  const open = hits.filter((s) => !!s.done !== done), fits = open.length ? open : hits, [hit] = fits;
+  if (!hit) throw problem(all.length ? `“${c.name}” has no step like “${oneLine(step, 60)}”. It has: ${all.slice(0, 5).map((s) => s.text).join(", ")}.` : `“${c.name}” has no steps yet.`, "not_found");
+  if (fits.length > 1) throw problem(`Several steps fit: ${fits.slice(0, 5).map((s) => s.text).join(", ")}. Say which one.`, "conflict");
+  return withFields(c, { steps: all.map((s) => (s.id === hit.id ? { ...s, done } : s)) });
+}
 /** Every field, so that writing it brings `c` back exactly. */
-export const allFields = (c: Countdown): Required<Fields> => ({ name: c.name, date: c.date, time: c.time ?? "", yearly: !!c.yearly, weekdays: !!c.weekdays, up: !!c.up, note: c.note ?? "", tone: c.tone ?? "", every: c.every ?? "", start: c.start ?? "", steps: c.steps ?? [], cover: c.cover ?? "", photo: c.photo ?? "" });
+export const allFields = (c: Countdown): Required<Fields> => ({ name: c.name, date: c.date, time: c.time ?? "", yearly: !!c.yearly, weekdays: !!c.weekdays, up: !!c.up, note: c.note ?? "", tone: c.tone ?? "", every: c.every ?? "", start: c.start ?? "", steps: c.steps ?? [], cover: c.cover ?? "", photo: c.photo ?? "", runs: c.runs ?? [] });
 
 /** The day it was added, which its id begins with (`newId` in worker.ts); today for one that is not kept yet. */
 export function madeOn(c: Pick<Countdown, "id">, today: string): string {
