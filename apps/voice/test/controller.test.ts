@@ -277,9 +277,9 @@ describe("writing down for a box in Voice's own view", () => {
     expect(r.ctl.s.phase).toBe("listening");
     r.ctl.done(); await flush(40);
     expect(r.ctl.s.phase).toBe("off");
-    expect(r.ctl.takeWritten(999)).toBe("");
+    expect(r.ctl.takeWritten(999).text).toBe("");
     const { n } = asked as { n: number };
-    expect(r.ctl.takeWritten(n)).toBe("The room moved to four."); expect(r.ctl.takeWritten(n)).toBe("");
+    expect(r.ctl.takeWritten(n).text).toBe("The room moved to four."); expect(r.ctl.takeWritten(n).text).toBe("");
     expect(r.log.handOffs).toBe(0); expect(r.log.spoken).toEqual([]); expect(heard).toEqual([]);
   });
 

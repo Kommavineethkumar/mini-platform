@@ -42,4 +42,8 @@ export const MORE_WORDS: Readonly<Record<string, string>> = {
   "Next place from a pasted error, or the one before": "stack trace traceback line",
   "Find in files": "search project grep",
   "Open a file": "quick open go to",
+  "Heading 1 to 4, or plain text": "markdown title style paragraph",
+  "List, numbered list or tasks": "markdown bullets checklist to-do",
+  "Link to a file by its name": "markdown wiki link page",
+  "Item in a list further in or out; next cell of a table, or the one before": "markdown indent outdent nest",
 };

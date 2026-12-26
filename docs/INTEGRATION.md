@@ -547,6 +547,16 @@ session never goes into another session's app; a session it does not know gets a
 give, `doing` says "Waiting for a yes in Builder". A turn that was going when Builder closed or loaded again is published once as
 `stopped`, 15 seconds after it was last seen going, so the session does not wait on it.
 
+## `voice.words`: a frame link for the words a person taught Voice
+
+Status: v1, 2026-12. The shapes, the parser and the engine that uses them are `@mini/sdk/dictation`.
+
+A person keeps their names, snippets and writing styles in one place: Voice, under "Words and snippets". Voice uses them on everything it hears. The Agent's message box takes dictation from the device instead, so it asks for them when somebody starts to dictate.
+
+* The state is only `{ v, n }`: `n` goes up when something changed. No word is in it.
+* The call `get` answers `{ fixes, team, terms, snippets, style }`, with the style picked for the app that asks. Voice answers `dev.mini.agent` and refuses every other app; another app that listens by itself is added in `apps/voice/src/words/share.ts`.
+* Without Voice the words stay as they were heard.
+
 ## Taking files dropped on your app
 
 A person can drag files out of Files and drop them on another app that is open beside it (Labs, "Drag a file into another app"). To

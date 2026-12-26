@@ -44,12 +44,14 @@ impl Capability for VaultCap {
             "earlier",
             "putBack",
             "forgetEarlier",
+            "organise",
+            "renameTag",
         ]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
             "status" | "list" | "health" | "deleted" | "earlier" | "generatePassword" | "checkPassword" => SideEffect::None,
-            "create" | "saveLogin" | "restore" | "putBack" => SideEffect::Local,
+            "create" | "saveLogin" | "restore" | "putBack" | "organise" | "renameTag" => SideEffect::Local,
             "delete" | "purge" | "forgetEarlier" => SideEffect::Destructive,
             "fill" | "use" | "totpCode" => SideEffect::External,
             _ => SideEffect::External,
@@ -162,26 +164,38 @@ impl Capability for VaultCap {
                     if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
                         return Err(MiniError::forbidden("agents may not delete vault items"));
                     }
-                    let id = vault_item_id(&call.args)?;
+                    // One item, or several at once: all of them or none.
+                    let ids = match call.args.get("ids") {
+                        Some(_) => crate::vault_order::ids(&call.args)?,
+                        None => vec![vault_item_id(&call.args)?],
+                    };
                     // Asked for in so many words, or else it goes to Recently deleted.
                     let forever = option_bool(&call.args, "forever", false)?;
                     let dir = call.env.profile_dir();
                     blocking(move || {
                         let vault = open_unlocked_vault(&dir)?;
-                        let item = vault.list(None).into_iter().find(|item| item.id == id)
-                            .ok_or_else(|| MiniError::not_found("no such vault item"))?;
-                        if item.kind == "portal_token" {
-                            return Err(MiniError::forbidden("portal tokens are managed by the portal login flow"));
+                        let all = vault.list(None);
+                        for id in &ids {
+                            let item = all.iter().find(|item| item.id == *id).ok_or_else(|| MiniError::not_found("no such vault item"))?;
+                            if item.kind == "portal_token" {
+                                return Err(MiniError::forbidden("portal tokens are managed by the portal login flow"));
+                            }
                         }
                         if forever {
-                            vault.delete(&id)?;
+                            for id in &ids {
+                                vault.delete(id)?;
+                            }
                         } else {
-                            vault.trash(std::slice::from_ref(&id))?;
+                            vault.trash(&ids)?;
                         }
-                        Ok(json!({ "ok": true, "id": id }))
+                        Ok(match &ids[..] {
+                            [id] => json!({ "ok": true, "id": id }),
+                            _ => json!({ "ok": true, "ids": ids }),
+                        })
                     }).await.map(json)?
                 }
                 "deleted" | "restore" | "purge" | "earlier" | "putBack" | "forgetEarlier" => crate::vault_kept::call(call).await,
+                "organise" | "renameTag" => crate::vault_order::call(call).await,
                 "fill" => {
                     let webview = arg_str(&call.args, "webviewId")?.to_string();
                     let item_id = arg_str(&call.args, "itemId")?.to_string();
