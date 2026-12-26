@@ -2,6 +2,8 @@
 import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Draft, draftOf, enterSaves, fieldsOf, TitleFieldsBox, type Usual } from "./AddTitles";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import { copyText } from "@mini/kit/src/copyText";
 import { explain, saveFile, watchread } from "./api";
 import { listCsv } from "./listFile";
@@ -11,6 +13,7 @@ import type { Dates, Deleted, Details } from "./worker";
 export function EditDialog({ row, usual, today, onSave, onClose }: { row: Row; usual: Usual; today: string; onSave: (fields: Details & Dates) => Promise<void>; onClose: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(row)), [began, setBegan] = useState(row.began ?? ""), [ended, setEnded] = useState(row.ended ?? "");
   const [busy, setBusy] = useState(false), [missing, setMissing] = useState(0), [error, setError] = useState("");
+  const kept = useKeptForm(mini, `edit:${row.id}`, row.name, { draft, began, ended }, (v) => { setDraft(v.draft); setBegan(v.began); setEnded(v.ended); });
   const change = (part: Partial<Draft>) => { setDraft((d) => ({ ...d, ...part })); setMissing(0); setError(""); };
   async function save() {
     if (busy) return;
@@ -24,6 +27,7 @@ export function EditDialog({ row, usual, today, onSave, onClose }: { row: Row; u
     <Dialog title="Edit title" width={500} typed={[draft, began, ended]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save changes</BusyButton></>}>
       <form class="wr-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={enterSaves(() => void save())}>
+        <TypedBack kept={kept} />
         <TitleFieldsBox draft={draft} usual={usual} missing={missing} autoFocus onChange={change} onEnter={() => void save()} />
         <Field label="Who made it" value={draft.by} onInput={(by) => change({ by })} placeholder="Author or director" onEnter={() => void save()} />
         {row.state !== "waiting" && <div class="wr-pair">

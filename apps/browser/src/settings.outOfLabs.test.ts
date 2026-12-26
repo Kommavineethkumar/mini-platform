@@ -5,7 +5,7 @@ import { readSettings } from "./state";
 
 // Tools that came out of Labs (docs/design/default-surface.md): on for everyone, under the key they always had, so whoever had turned
 // one off keeps it off.
-const TOOLS = ["labsMarkup", "labsCollect", "labsDownloads", "labsGathered"] as const;
+const TOOLS = ["labsMarkup", "labsCollect", "labsDownloads", "labsGathered", "labsFrameRefused"] as const;
 const fields = (manifest as { settings: { key: string; type?: string; title?: string; description?: string; default?: unknown }[] }).settings;
 
 describe.each(TOOLS)("%s", (key) => {

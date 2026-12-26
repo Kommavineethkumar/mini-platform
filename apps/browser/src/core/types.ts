@@ -207,7 +207,7 @@ export interface Settings {
   labsGuide: boolean;
   /** Labs, Save what's on this page (collect/): pick the files and pictures a page holds and keep them in one folder. Off by default. */
   labsCollect: boolean;
-  /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
+  /** Say when a site can't be shown (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be shown inside another page gets a note and a way to open it instead of a blank frame. On since it came out of Labs. */
   labsFrameRefused: boolean;
   /** Labs, Page checks (pagecheck/): record what you do on a page and run it again later as a check that passes or fails. Off by default. */
   labsPageChecks: boolean;
@@ -279,7 +279,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsMarkup: true,
   labsGuide: false,
   labsCollect: true,
-  labsFrameRefused: false,
+  labsFrameRefused: true,
   labsPageChecks: false,
   labsPageCalls: false,
   labsPlayer: false,

@@ -1,5 +1,6 @@
 // One trip: its head, its tabs, and the menu for the trip as a whole.
 import { AsideTime, askTheAgent, Button, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
+import { copyText } from "@mini/kit/src/copyText";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingsTab } from "./BookingsTab";
@@ -13,6 +14,7 @@ import { CopyPlan, DuplicateForm, SaveList, TripForm } from "./dialogs";
 import { PackingTab, untickAll } from "./PackingTab";
 import { usePages } from "./PagePart";
 import { dots } from "./parts";
+import { packText } from "./packs";
 import { PlanTab } from "./PlanTab";
 import { type Seat, stillTheirs } from "./leaving";
 import { names } from "./people";
@@ -53,6 +55,13 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
     await desk.reload();
     desk.tell("Emptied the packing list", r.undo);
   });
+  const copyList = async () => { if (await copyText(packText(packing.groups))) desk.tell("Copied the packing list", undefined, "As plain text, to send to someone."); else desk.fail(new Error("This window cannot copy.")); };
+  // Escape goes back to the trips, as the arrow does. A menu, a window and a line that is open take it first.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing && !e.repeat && !(e.target as HTMLElement | null)?.closest?.("input, textarea, select, [role=dialog]")) { e.preventDefault(); onBack(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onBack]);
   const toSchedule = () => attempt(desk, async () => { const done = await calendar.press(); if (done) desk.tell(done.text, undefined, undefined, done.see); });
   /** After the person said that they do not go: what they left to the others, and the seats that are free again. */
   const left = (r: { left: number; key: string } | null, seats: readonly Seat[]) => {
@@ -87,6 +96,7 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
       {tab === "packing" && packing.total > 0 && <>
         <MenuItem icon="list" onClick={pick(() => setStarting(true))}>Add from a list…</MenuItem>
         <MenuItem icon="bookmark" onClick={pick(() => setOpen("save"))}>Save as my list…</MenuItem>
+        <MenuItem icon="copy" onClick={pick(() => void copyList())}>Copy the packing list</MenuItem>
         {packing.packed > 0 && <MenuItem icon="refresh" onClick={pick(() => void untickAll(data, desk))}>Untick all</MenuItem>}
         <MenuItem icon="x" onClick={pick(() => void clear())}>Empty the packing list</MenuItem>
         <MenuSep />

@@ -1649,7 +1649,7 @@
     {
       "id": "flashcards.cards.move.v1",
       "title": "Move flashcards to another deck",
-      "description": "Moves cards to another deck that exists. What the person has learned moves along. Returns the ids the cards have there. In a deck shared with a workspace the cards change for everyone there.",
+      "description": "Moves cards to another deck, or to a new one with create. What the person has learned moves along. Returns the ids the cards have there. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -1669,6 +1669,14 @@
           "to": {
             "type": "string",
             "description": "The deck they go to, by its name or its id."
+          },
+          "create": {
+            "type": "boolean",
+            "description": "Make the deck when there is none with that name."
+          },
+          "emptyDeckToo": {
+            "type": "boolean",
+            "description": "Also delete the deck they were in when no card is left in it."
           }
         },
         "required": [

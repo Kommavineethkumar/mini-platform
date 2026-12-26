@@ -20,7 +20,7 @@ const show = (convs: Partial<UiState["convs"][number]>[]) => {
 };
 /** Each heading with the titles under it, as read down the list. */
 const read = () => [...root.querySelectorAll(".list-head, .conv-open .t")].map((n) => (n.classList.contains("list-head") ? `# ${n.querySelector(".mini-sh-t")?.textContent}` : n.textContent));
-const status = (title: string) => root.querySelector(`.conv-open:has([title="${title}"]) .status`);
+const status = (title: string) => [...root.querySelectorAll(".conv-open")].find((b) => b.querySelector(".t")?.textContent === title)?.querySelector(".status");
 
 it("puts chats under days in words, counted by the calendar", () => {
   const now = noon();

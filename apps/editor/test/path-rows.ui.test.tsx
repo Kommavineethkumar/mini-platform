@@ -82,7 +82,7 @@ it("a right-click on a file, a folder and a tab offers the same", async () => {
   expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/src` } });
 
   await rightClick('.trow[title="src"]');
-  expect(names()).toEqual(["New file here", "Rename", "Show in Files", "Open a terminal here", "Copy path", "Move to Trash"]);
+  expect(names()).toEqual(["New file here", "Find in this folder", "Rename", "Show in Files", "Open a terminal here", "Copy path", "Move to Trash"]);
   await pressRow("Open a terminal here");
   expect(mocks.send).toHaveBeenLastCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/src` } });
 

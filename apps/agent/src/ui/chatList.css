@@ -4,34 +4,41 @@
 .ag-list { width: 256px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--side); }
 .ag-list-top { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-2) var(--sp-1); }
 
-/* New chat: the one raised button of the column, with the agent's colour in its plus and nowhere else. */
-.ag-start { display: flex; align-items: center; gap: var(--sp-05); }
+/* New chat, and the arrow to the other ways inside the same raised piece: the one raised thing of the column, with the agent's
+   colour in its plus and nowhere else. Its plus, the places' icons, the search's and the bots' faces
+   stand in one column (--ag-lead wide), and their words in another. */
+.ag-list { --ag-lead: 28px; } /* style-ok: a bot's face is this wide */
+.ag-start { display: flex; align-items: center; min-height: var(--hit-lg); border-radius: var(--c-btn-r, var(--r-lg)); background: var(--btn-sheen), var(--pill); box-shadow: var(--pill-shadow); transition: box-shadow var(--dur-fast) var(--ease); }
+.ag-start:hover { box-shadow: var(--hover-shadow); }
 .ag-new {
-  flex: 1; min-width: 0; min-height: var(--hit-lg); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2);
-  border: 0; border-radius: var(--c-btn-r, var(--r-lg)); background: var(--btn-sheen), var(--pill); box-shadow: var(--pill-shadow); color: var(--ink);
-  font: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); text-align: start; transition: box-shadow var(--dur-fast) var(--ease);
+  flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3);
+  border: 0; border-radius: inherit; background: transparent; color: var(--ink);
+  font: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); text-align: start;
 }
-.ag-new:hover { box-shadow: var(--hover-shadow); }
-.ag-new:active { background: var(--press), var(--pill); }
-.ag-new-plus { flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-round); background: color-mix(in srgb, var(--agent) 78%, black); /* style-ok: deepens the agent colour under its white plus, as .ag-attn does */ color: var(--on-accent); }
+.ag-new:active { background: var(--press); }
+.ag-start-more { flex: none; display: flex; align-items: center; padding-inline: var(--sp-05); border-inline-start: 1px solid var(--hair); }
+.ag-new-plus { flex: none; width: 20px; height: 20px; margin-inline: calc((var(--ag-lead) - 20px) / 2); display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-round); background: color-mix(in srgb, var(--agent) 78%, black); /* style-ok: deepens the agent colour under its white plus, as .ag-attn does */ color: var(--on-accent); }
 
 /* Search, with the button that narrows the list inside its end. */
 .ag-seek { position: relative; display: flex; align-items: center; }
-.ag-seek-icon { position: absolute; inset-inline-start: var(--sp-25); display: flex; color: var(--muted); pointer-events: none; }
+.ag-seek-icon { position: absolute; inset-inline-start: var(--sp-3); width: var(--ag-lead); display: flex; justify-content: center; color: var(--muted); pointer-events: none; }
 .ag-list .inp { width: 100%; height: var(--field-h); border: 0; border-radius: var(--c-field-r, var(--r-lg)); background: var(--fill2); box-shadow: none; padding: 0 var(--sp-2); font: inherit; font-size: var(--field-fs); color: var(--ink); outline: none; }
 .ag-list .inp::placeholder { color: var(--muted); }
-.ag-seek > .inp { padding-inline: calc(var(--sp-25) + 14px + var(--sp-2)) calc(var(--icon-hit) + var(--sp-1)); } /* style-ok: 14px is the search icon's own size */
+.ag-seek > .inp { padding-inline: calc(var(--sp-3) + var(--ag-lead) + var(--sp-2)) calc(var(--icon-hit) + var(--sp-1)); }
 .ag-seek > .ib { position: absolute; inset-inline-end: var(--sp-05); }
 .ag-list .inp:hover { background: var(--fill2); }
 .ag-list .inp:focus { background: var(--field); box-shadow: 0 0 0 2px var(--progress); } /* style-ok: the ring every field of the list has had */
 .ag-narrow { display: flex; flex-direction: column; gap: var(--sp-15); }
 .ag-narrow[hidden] { display: none; }
+.ag-narrow > .inp { padding-inline-start: var(--sp-3); }
 .ag-list .ag-filter-bar { gap: var(--sp-05); padding: 0; }
 .ag-list .ag-filter-bar button[aria-pressed="true"] { background: var(--pill); box-shadow: var(--pill-shadow); font-weight: var(--fw-medium); }
 
 /* The places: ordinary rows with a word each, so none of them is a riddle. */
 .ag-places { display: flex; flex-direction: column; gap: 1px; padding-block: 0 var(--sp-05); }
 .ag-places .mini-lr { border-radius: var(--c-row-r, var(--r-md)); }
+.ag-places :is(.mini-lr:not([data-actions]), .mini-lr-main) { padding-inline-start: var(--sp-3); }
+.ag-places .mini-lr-lead { width: var(--ag-lead); justify-content: center; }
 .ag-places .mini-lr-title { font-weight: var(--fw-medium); }
 /* The way to make a bot stays in sight, at the end of the row, where the other rows say how much is running. */
 .ag-places .mini-lr[data-actions] { padding-inline-end: var(--sp-05); }
@@ -40,7 +47,7 @@
 .ag-places .mini-lr-meta { color: var(--agent-ink); font-size: var(--fs-meta); }
 
 /* Search hits and kept answers: words over words. */
-.ag-list .hit { display: flex; flex-direction: column; gap: var(--sp-05); border: 0; background: transparent; text-align: start; padding: var(--sp-15) var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); color: var(--ink); }
+.ag-list .hit { display: flex; flex-direction: column; gap: var(--sp-05); border: 0; background: transparent; text-align: start; padding: var(--sp-15) var(--sp-3); border-radius: var(--c-row-r, var(--r-md)); color: var(--ink); }
 .ag-list .hit:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ag-list .hit-top { display: flex; align-items: baseline; gap: var(--sp-2); }
 .ag-list .hit .t { font-size: var(--fs-body); font-weight: var(--fw-medium); }
@@ -49,29 +56,37 @@
 .ag-list .hit .s { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 
 /* ---- the chats */
+/* Left of every name is a margin with the row's one mark in it: blue for new, red for failed, the agent's for one that waits. The marks
+   stand in a line of their own, and the names keep their room. */
+.ag-list .list-head { padding-inline-start: var(--sp-3); }
 .ag-list-rows { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 1px; padding: var(--sp-15) var(--sp-2) var(--sp-3); }
 .ag-list .row { position: relative; flex: none; padding: 0; border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; text-align: start; }
 /* The kit's row hover loses to the transparent rule above, so it is said again, before the open row's own fill. */
 .ag-list .row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ag-list .row[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)); }
 .conv-open {
-  flex: 1; min-width: 0; min-height: var(--row); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-2);
+  flex: 1; min-width: 0; min-height: var(--row); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-3);
   border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; text-align: start;
 }
-.conv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ag-list .conv-open > :is(.ubadge, .ag-status-dot) { position: absolute; inset-inline-start: 2px; top: calc(50% - 3px); width: 6px; height: 6px; } /* style-ok: in the middle of the row's margin */
+.ag-list .ubadge { background: var(--accent); }
+.ag-list .ag-status-dot.waiting { background: var(--agent); }
+/* The ring of a chat at work is the agent's all round, so it is seen as well when it stands still (reduced motion). */
+.ag-list .conv-spin { display: flex; --hair2: color-mix(in srgb, var(--agent) 45%, transparent); }
+.conv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; } /* style-ok: air between a name and the line under it */
 /* A chat that is read is quieter than one that is new, open or under the pointer: the eye goes down the new ones first. */
 .ag-list .row .t { flex: none; line-height: var(--lh-tight); color: var(--ink2); transition: color var(--dur-fast) var(--ease); }
 .ag-list .row:is(:hover, :focus-within, .unread, .is-bot, [aria-current="page"]) .t { color: var(--ink); }
 .ag-list .row:is(.unread, [aria-current="page"]) .t { font-weight: var(--fw-semibold); }
 .conv-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-tight); }
 /* A bot is somebody: a face that shows its state, its name with when it was last heard, and under both what it is on or last said. */
-.ag-list .is-bot .conv-open { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(4, auto); align-content: center; gap: 2px 0; min-height: 46px; padding-inline-start: var(--sp-15); } /* style-ok: the face with air above and below, its two lines close together */
-.ag-list .is-bot .conv-open > .ag-orb { grid-area: 1 / 1 / span 2; margin-inline-end: var(--sp-25); align-self: center; }
+.ag-list .is-bot .conv-open { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(4, auto); align-content: center; gap: 2px 0; min-height: 46px; padding-inline-start: var(--sp-3); } /* style-ok: the face with air above and below, its two lines close together */
+.ag-list .is-bot .conv-open > .ag-orb { grid-area: 1 / 1 / span 2; margin-inline-end: var(--sp-2); align-self: center; }
 .ag-list .is-bot .conv-open:not(:has(.conv-line)) > .ag-orb { grid-row-end: auto; }
 .ag-list .is-bot .conv-body { display: contents; }
 .ag-list .is-bot .conv-open .t { grid-area: 1 / 2; }
 .ag-list .is-bot .conv-line { grid-area: 2 / 2 / auto / -1; }
-.ag-list .is-bot .conv-open > :is(.status, .ubadge, .ag-status-dot, .ag-fork-badge, .conv-spin) { grid-row: 1; margin-inline-start: var(--sp-15); }
+.ag-list .is-bot .conv-open > :is(.status, .ag-fork-badge, .conv-spin) { grid-row: 1; margin-inline-start: var(--sp-15); }
 .ag-list .is-bot.trouble .conv-line { color: var(--danger-ink); }
 .ag-list .is-bot.unread .conv-line { color: var(--ink2); }
 .ag-list .row:has(.conv-line) .conv-open { padding-block: var(--sp-1); }
@@ -90,7 +105,7 @@
 .ag-list .row.wants .conv-line { color: var(--agent-ink); }
 
 /* A project's chats hang on a line under its name; the line ends at the last of them, and is the agent's at the open one. */
-.ag-list .row.in-project { width: auto; margin-inline-start: 22px; } /* style-ok: past the folder icon the line hangs from */
+.ag-list .row.in-project { width: auto; margin-inline-start: 26px; } /* style-ok: past the folder icon the line hangs from */
 .ag-list .row.in-project::before { content: ""; position: absolute; inset-inline-start: -7px; inset-block: -1px 0; border-inline-start: 1px solid var(--hair2); pointer-events: none; } /* style-ok: under the middle of the folder icon */
 .ag-list .row.in-project.last::before { inset-block-end: 50%; width: 5px; border-block-end: 1px solid var(--hair2); border-end-start-radius: var(--r-xs); } /* style-ok: the turn at the end of the line */
 .ag-list .row.in-project[aria-current="page"]::before { border-color: var(--agent); }
@@ -108,17 +123,21 @@
   .ag-list .row:not(:hover, :has(:focus-visible, [aria-expanded="true"])) .del { opacity: 0; }
   .ag-list .put-away { margin-inline-end: var(--icon-hit); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
   .ag-list .row:is(:hover, :has(:focus-visible, [aria-expanded="true"])) .put-away { opacity: 1; }
-  .ag-list .conv-open > :not(.conv-body, .ag-orb) { transition: opacity var(--dur-fast) var(--ease); }
-  .ag-list .row:is(:hover, :has(:focus-visible, [aria-expanded="true"])) .conv-open > :not(.conv-body, .ag-orb) { opacity: 0; }
+  .ag-list .conv-open > :not(.conv-body, .ag-orb, .ubadge, .ag-status-dot) { transition: opacity var(--dur-fast) var(--ease); }
+  .ag-list .row:is(:hover, :has(:focus-visible, [aria-expanded="true"])) .conv-open > :not(.conv-body, .ag-orb, .ubadge, .ag-status-dot) { opacity: 0; }
   .ag-list .row:is(:hover, :has(:focus-visible, [aria-expanded="true"])) :is(.conv-body, .conv-line) { -webkit-mask-image: linear-gradient(to left, transparent 14px, black 30px); mask-image: linear-gradient(to left, transparent 14px, black 30px); } /* style-ok: the button's own width */
   .ag-list .row:has(.put-away):is(:hover, :has(:focus-visible, [aria-expanded="true"])) .conv-body { -webkit-mask-image: linear-gradient(to left, transparent 42px, black 58px); mask-image: linear-gradient(to left, transparent 42px, black 58px); } /* style-ok: the two buttons' own width */
 }
 
+/* The card beside a row (RowCard). */
+.ag-card-line { overflow-wrap: anywhere; }
+.ag-card-dim { color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+
 /* A word from the list itself, where its rows would be. */
-.ag-list-say { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-15) var(--sp-2); font-size: var(--fs-sm); }
+.ag-list-say { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-15) var(--sp-3); font-size: var(--fs-sm); }
 .ag-list-waiting { width: 100%; display: flex; flex-direction: column; gap: var(--sp-35); padding-top: var(--sp-1); }
-.ag-list .ag-search-none { padding-inline: var(--sp-2); }
+.ag-list .ag-search-none { padding-inline: var(--sp-3); }
 
 @media (forced-colors: active) {
-  .ag-new, .ag-list .row.wants { border: 1px solid ButtonText; }
+  .ag-start, .ag-list .row.wants { border: 1px solid ButtonText; }
 }

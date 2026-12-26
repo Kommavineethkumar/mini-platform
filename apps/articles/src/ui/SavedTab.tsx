@@ -5,8 +5,9 @@ import { keptPicture } from "../api";
 import type { SavedPage } from "../core/types";
 import { Sun } from "./marks";
 import { keyOf, type Reading } from "./params";
-import { Heading, Row } from "./Row";
+import { Heading, HeadButton, Row } from "./Row";
 import { Rows } from "./Rows";
+import { SavedMenu } from "./SavedMenu";
 import type { State, Store } from "./store";
 import { mine, savedGroup, savedTime, savedWhere, type SavedGroup } from "./words";
 
@@ -41,14 +42,14 @@ export function SavedTab({ store, state, reading, onOpen }: { store: Store; stat
           const pages = saved.filter((p) => savedGroup(p) === id);
           return pages.length > 0 && (
             <section key={id} class="group" aria-labelledby={`saved-${id}`}>
-              <Heading id={`saved-${id}`} title={title} />
+              <Heading id={`saved-${id}`} title={title} end={id === "done" && pages.length > 1 && <HeadButton label={`Remove all ${pages.length} finished pages`} onClick={() => void store.removeAll(pages)}>Remove all</HeadButton>} />
               {/* biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari */}
               <ul role="list">
                 {pages.map((p) => {
                   const key = keyOf({ kind: "page", id: p.id });
                   return (
                     <Row key={p.id} id={key} title={p.title} current={now === key} dim={id === "done"} side={<Cover page={p} />} onOpen={() => onOpen(p)}
-                      end={<div class="row-end"><IconButton icon="trash" label={`Remove ${p.title}`} title="Remove" size={14} onClick={() => void store.remove(p)} /></div>}>
+                      end={<div class="row-end"><IconButton icon="trash" label={`Remove ${p.title}`} title="Remove" size={14} onClick={() => void store.remove(p)} /><SavedMenu store={store} page={p} /></div>}>
                       <p class="row-facts"><span>{p.site}</span><span>{savedTime(p)}</span></p>
                       <p class="row-where">{savedWhere(p)}</p>
                       {id === "left" && <span class="reached" aria-hidden="true"><i style={{ transform: `scaleX(${p.progress ?? 0})` }} /></span>}

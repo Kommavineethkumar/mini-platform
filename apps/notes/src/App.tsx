@@ -10,13 +10,16 @@ import { useBesideNote } from "./besideNote";
 import { usePageDrop } from "./sources/usePageDrop";
 import { useFileDrop } from "./files/useFileDrop";
 import { withoutFilePlaces } from "./files/model";
-import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine, wordCount } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine, wordCount, words } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, resolve, type Choice } from "./conflict";
 import { createNoteSync, type NoteSync } from "./noteSync";
 import { createOwnNote } from "./ownNote";
 import { keepInView, swapText } from "./placeView";
 import { forgetPlaces } from "./ui/whereYouWere";
+import { useRowMenu } from "./ui/useRowMenu";
+import { findKey } from "./find/useFind";
+import { labSwitchOn } from "./labSwitch";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
 import { placeToWrite } from "./meeting/model";
@@ -32,7 +35,7 @@ import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
 import { copyText } from "./duplicate";
 import { useDuplicate } from "./labs/useDuplicate";
 import { noteBlocks } from "./ink";
-import { noteLinkAt, titleSpan } from "./noteLink";
+import { copyWords, noteLinkAt, titleSpan } from "./noteLink";
 import { useGravity } from "./labs/useGravity";
 import { useKin } from "./labs/useKin";
 import { doneOnce, onceOnly } from "./dealtWith";
@@ -123,6 +126,8 @@ const NO_ROWS: readonly string[] = [];
 
 /** A note longer than this is drawn beside the text once the typing rests, not between two letters. */
 const LONG_DRAFT = 20_000;
+/** The most notes a search answers with (api.ts). */
+const SEARCHED = 100;
 
 const sortSetting = (): "recent" | "title" => (mini.settings.sort === "title" ? "title" : "recent");
 export const APP_NAME = "Notes";
@@ -254,7 +259,8 @@ export function App() {
   const pageDropRef = useRef<ReturnType<typeof usePageDrop>>({ undo: () => false, forget: () => {} });
   const putAnswerRef = useRef<PutAnswer>({ put: async () => {}, undo: () => false, forget: () => {} });
   /** The note the "Undo" in the last delete toast brings back. */
-  const lastTrashed = useRef<{ id: string; ws: string | undefined } | null>(null);
+  /** What the Undo of each delete's message brings back, the last one first. */
+  const lastTrashed = useRef<{ id: string; ws: string | undefined }[]>([]);
 
   // ---- collaboration: in a team workspace or project the notes live in the room "notes"; a personal workspace keeps the worker actions
   const [scope, setScope] = useState<CollabScope | null>(null);
@@ -422,7 +428,7 @@ export function App() {
     navigation.current++; listVersion.current++;
     window.clearTimeout(timer.current); pending.current = null;
     setNotes(null); setListError(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); sync.forget();
-    setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setKind(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+    setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setKind(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = [];
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null);
   };
 
@@ -736,7 +742,7 @@ export function App() {
       window.clearTimeout(timer.current);
       if (pending.current !== null || saving.current) { setSave("error"); setSaveErr(WS_CHANGED); return; }
       workspace.current = mini.context?.workspace;
-      setNotes(null); setListError(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setKind(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+      setNotes(null); setListError(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setKind(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = [];
       selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null); void load(); void loadTrash();
     });
     // region visibility
@@ -1067,7 +1073,7 @@ export function App() {
     } catch (e) { if (currentView()) setError(explain(e)); }
     finally { starters.delete(request); }
   };
-  const focusSearch = () => { const f = rootRef.current?.querySelector<HTMLInputElement>(".list-head input"); f?.focus(); f?.select(); };
+  const focusSearch = () => { const f = rootRef.current?.querySelector<HTMLInputElement>(".list-head input, .trash-find input"); f?.focus(); f?.select(); return !!f; };
   const backIf = async (stillRequested?: () => boolean) => { const ws = workspace.current; const nav = ++navigation.current; if (!await flush() || stillRequested?.() === false || nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false; setSel({ kind: "none" }); selRef.current = { kind: "none" }; return true; };
 
   // Top-bar actions (AK17): "New note" and "Search" in the strip run these through the UI-handled actions below.
@@ -1168,8 +1174,28 @@ export function App() {
     deleteReview.current === review && selRef.current.kind === "note" && selRef.current.id === review.id &&
     workspace.current === review.workspace && mini.context?.workspace === review.workspace &&
     roomRef.current === review.room && navigation.current === review.navigation;
-  const remove = async () => {
-    if (sel.kind !== "note" || deletingRef.current || !confirmDelete || !isDeleteReviewCurrent(confirmDelete)) return;
+  /** Note `id` has gone from the list, to Trash or out of the room: what the list, Trash and the message say then. */
+  const wentAway = (id: string, ws: string | undefined, inRoom: boolean, gone: NoteView | undefined) => {
+    listVersion.current++;
+    setNotes((c) => (c ?? []).filter((n) => n.id !== id));
+    setHits((c) => (c?.list.some((n) => n.id === id) ? { ...c, list: c.list.filter((n) => n.id !== id) } : c));
+    if (!inRoom) {
+      trashRequest.current++;
+      // It is in Trash now, not gone: show it there and let the toast take the delete back.
+      if (gone) setTrash((c) => [{ ...gone, trashedAt: Date.now() }, ...(c ?? []).filter((n) => n.id !== id)]);
+      lastTrashed.current = [...lastTrashed.current.filter((x) => x.id !== id), { id, ws }];
+    }
+    if (selRef.current.kind === "note" && selRef.current.id === id) {
+      pending.current = null;
+      setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
+    }
+    // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
+    listAgainRef.current.forget(); pageDropRef.current.forget(); cardsRef.current.forget(); putAnswerRef.current.forget();
+    mini.ui.toast(surface.stillOn(surface.unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom && !keepsPast.current?.canUndo(id) ? undefined : UNDO);
+  };
+  const NOT_CONFIRMED = "Notes could not confirm the move to Trash. Check Notes and Trash before trying again.";
+  const remove = async (review = confirmDelete) => {
+    if (sel.kind !== "note" || deletingRef.current || !review || !isDeleteReviewCurrent(review)) return;
     if (readOnlyRef.current) { setConfirmDelete(null); denied(); return; }
     if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return; }
     const ws = workspace.current;
@@ -1189,31 +1215,54 @@ export function App() {
       if (!inScope()) return;
       if (originalStore === api && deleted !== true) {
         if (navigation.current === nav && selRef.current.kind === "note" && selRef.current.id === id) {
-          setError("Notes could not confirm the move to Trash. Check Notes and Trash before trying again.");
+          setError(NOT_CONFIRMED);
         }
         return;
       }
-      listVersion.current++;
-      setNotes((c) => (c ?? []).filter((n) => n.id !== id));
-      if (!inRoom) {
-        trashRequest.current++;
-        // It is in Trash now, not gone: show it there and let the toast take the delete back.
-        if (gone) setTrash((c) => [{ ...gone, trashedAt: Date.now() }, ...(c ?? []).filter((n) => n.id !== id)]);
-        lastTrashed.current = { id, ws };
-      }
-      if (selRef.current.kind === "note" && selRef.current.id === id) {
-        pending.current = null;
-        setSel({ kind: "none" }); selRef.current = { kind: "none" }; setDraft("");
-      }
-      // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
-      listAgainRef.current.forget(); pageDropRef.current.forget(); cardsRef.current.forget(); putAnswerRef.current.forget();
-      mini.ui.toast(surface.stillOn(surface.unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom && !keepsPast.current?.canUndo(id) ? undefined : UNDO);
+      wentAway(id, ws, inRoom, gone);
     } catch (e) {
       if (!inScope() || navigation.current !== nav) return;
       setError(explain(e));
       if (selRef.current.kind === "note" && selRef.current.id === id && pending.current !== null) { setSave("error"); setSaveErr(explain(e)); }
     }
     finally { deletingRef.current = null; setDeleting(null); }
+  };
+
+  /** Delete the open note. One of the person's own goes to Trash at once, with Undo: it asks first only where that is not all it does. */
+  const askDelete = () => {
+    if (!current) return;
+    const review: DeleteReview = { id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current };
+    if (roomRef.current || openLink?.elsewhere.length) { setConfirmDelete(review); return; }
+    deleteReview.current = review;
+    void remove(review);
+  };
+  // A shared note is deleted from its row by opening it first: what is asked is about the note in view.
+  const deleteOnceOpen = useRef<string | null>(null);
+  useEffect(() => { if (sel.kind === "note" && deleteOnceOpen.current === sel.id) askDelete(); deleteOnceOpen.current = null; }, [sel]);
+  const trashingRows = useRef(new Set<string>());
+  const removeRow = async (n: NoteView) => {
+    if (readOnlyRef.current) { denied(); return; }
+    if (sel.kind === "note" && sel.id === n.id) { askDelete(); return; }
+    if (roomRef.current) { deleteOnceOpen.current = n.id; if (!await openNote(n.id)) deleteOnceOpen.current = null; return; }
+    const ws = workspace.current;
+    if (trashingRows.current.has(n.id) || ws !== mini.context?.workspace) return;
+    trashingRows.current.add(n.id);
+    const here = () => ws === workspace.current && ws === mini.context?.workspace && store.current === api && !roomRef.current;
+    try {
+      const deleted = await api.remove(n.id, ws);
+      if (!here()) return;
+      if (deleted !== true) { setError(NOT_CONFIRMED); return; }
+      wentAway(n.id, ws, false, notesRef.current?.find((x) => x.id === n.id) ?? n);
+    } catch (e) { if (here()) setError(explain(e)); }
+    finally { trashingRows.current.delete(n.id); }
+  };
+  const pinRow = async (n: NoteView) => {
+    if (sel.kind === "note" && sel.id === n.id) { await togglePin(); return; }
+    if (readOnlyRef.current) { denied(); return; }
+    const ws = workspace.current, source = store.current;
+    const here = () => ws === workspace.current && ws === mini.context?.workspace && source === store.current;
+    try { const note = await source.update(n.id, { pinned: !n.pinned }, ws); if (here()) upsert(note, true); }
+    catch (e) { if (here()) setError(explain(e)); }
   };
 
   const { purging, openTrash, closeTrash, openTrashed, restoreNote, undoDelete, purge } = useTrashActions(refs, { roomRef, connectGen, connecting, trashRequest, lastTrashed, purgeReview, trash, trashError, loadTrash, flush, upsert, setViewScope, setTag, setSel, setDraft, setSave, setSaveErr, setError, setTrash, setTrashError, setConfirmPurge });
@@ -1335,9 +1384,10 @@ export function App() {
     followLink(title);
   }, [clickSource, followLink]);
   /** "Make a copy": a new note with the same words and kind, its title chosen so typing gives it another. */
-  const copyNote = async () => {
+  const copyNote = async (row?: NoteView) => {
     if (composingNote()) { announce("Finish typing before copying the note."); return; }
-    const text = copyText(draftRef.current), as = current ? kindOf(current) : "note";
+    const from = row && !(sel.kind === "note" && sel.id === row.id) ? row : undefined;
+    const text = copyText(from ? from.text : draftRef.current), of = from ?? current, as = of ? kindOf(of) : "note";
     if (as === "note") { if (!await startFrom(text)) return; } else await startKind(as, text);
     setTimeout(() => {
       const ta = taRef.current;
@@ -1438,7 +1488,9 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void keyActs.current.flush(); }
       // "/" jumps to search, unless the person is typing somewhere.
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.defaultPrevented && !isTyping(e.target)) { e.preventDefault(); acts.current.focusSearch(); }
+      // The platform's own find keys look through the notes, unless the open note has a find bar of its own (labs, find/useFind.ts).
       const k = selRef.current.kind;
+      if (findKey(e, "f") && !e.defaultPrevented && !((k === "note" || k === "new") && labSwitchOn("labsFindInNote")) && acts.current.focusSearch()) e.preventDefault();
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && (k === "note" || k === "new")) { e.preventDefault(); keyActs.current.setMode((m) => (m === "write" ? "preview" : "write")); }
     };
     window.addEventListener("keydown", h);
@@ -1446,6 +1498,9 @@ export function App() {
   }, []);
 
   const inTrash = !room && viewScope === "trash";
+  // Looking through Trash has words of its own, over once the person leaves it.
+  const [trashQuery, setTrashQuery] = useState("");
+  useEffect(() => { if (!inTrash) setTrashQuery(""); }, [inTrash]);
   const lists = useLists(refs, { notes, every: moreNotes.every, roomRef, inTrash, query, tagsOn, kind, quick, alone: !!shelf.key, beginNew, announce, setError,
     setLook: (l) => { shelf.leave(); setViewScope("notes"); setQuery(l.query); setTagsOn(l.tags); setKind(l.kind); setQuick(l.quick); } });
   // The button and its shortcut: in a list for a tag, the new note has that tag.
@@ -1457,9 +1512,10 @@ export function App() {
   const shown: (NoteView & { snippet?: string })[] | null = useMemo(() => {
     const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query && hits.kind === kind ? hits.list : null) : notes && (lists.notes ?? notes);
     // Trash is not filtered. In the notes, the #tag and the kind apply together, to the search's answer as to the list.
-    if (!base || inTrash || (!tag && !kind && !quick)) return base;
+    if (inTrash) { const ws = words(trashQuery); return base && ws.length ? base.filter((n) => { const text = n.text.toLowerCase(); return ws.every((w) => text.includes(w)); }) : base; }
+    if (!base || (!tag && !kind && !quick)) return base;
     return base.filter((n) => tagsOn.every((t) => hasTag(n, t)) && (!kind || kindOf(n) === kind) && matchesQuick(n, quick));
-  }, [inTrash, trash, query, hits, notes, lists.notes, tagsOn, kind, quick]);
+  }, [inTrash, trash, trashQuery, query, hits, notes, lists.notes, tagsOn, kind, quick]);
   // How the search went, said once the results have held still: someone still typing hears one answer, not one per letter.
   const enterAsks = useRef(false);
   const found = hits && hits.query === query && !hits.error && shown ? shown.length : null;
@@ -1478,7 +1534,8 @@ export function App() {
   const project = useProjectHere();
   const listed = useMemo(() => {
     const list = shown ?? [];
-    if (query.trim() || inTrash) return [{ label: "", items: list }];
+    if (inTrash) return [{ label: "", items: list }];
+    if (query.trim()) return [{ label: list.length >= SEARCHED ? `The best ${SEARCHED} matches` : list.length === 1 ? "1 match" : `${list.length} matches`, items: list }];
     // In a project (labs): its notes first, under its name, and not again below.
     const { inside, rest: others } = inProjectFirst(list, project, (n) => n.id);
     const pinned = others.filter((n) => n.pinned);
@@ -1685,12 +1742,20 @@ export function App() {
     if (ta && ta.selectionStart === 0 && ta.selectionEnd === 0) { ta.setSelectionRange(ta.value.length, ta.value.length); keepInView(ta, ta.value.length); }
     return true;
   };
+  // What a note's own row offers: a right-click, the menu key, Delete (ui/useRowMenu.tsx).
+  const rowMenu = useRowMenu({
+    inTrash, readOnly, picking: !!pick.list?.listen["data-picking"] || pick.list?.listen["data-picking"] === "",
+    noteOf: (id) => (inTrash ? trash : [...(shown ?? []), ...(notes ?? [])])?.find((n) => n.id === id),
+    open: (n) => void acts.current.select(n), pin: (n) => void pinRow(n), copy: (n) => void copyNote(n), remove: (n) => void removeRow(n), restore: (n) => void restoreNote(n.id),
+    copyLink: (link) => void copyWords(link).then((ok) => { if (ok) void mini.ui.toast("Copied. Paste it in another note to link to this one."); else void mini.ui.toastError("Could not copy"); }),
+    purge: (n) => setConfirmPurge({ kind: "one", id: n.id, title: n.title, trashedAt: n.trashedAt }),
+  });
   const list: NoteListProps = {
     firstNote: <FirstNote where={whereKept} startNew={startNew} startFrom={startFrom} startKind={startKind} onImport={files.pick} />,
     moreNotes, through: lists.through,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, tagsOn, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, showDeleted: notePast.showDeleted, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, toNote, railOn: railOn || offersApps, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
+    sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, toNote, trashQuery, setTrashQuery, railOn: railOn || offersApps, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
     listName: lists.head(shown?.length, !railOn), looks: lists.looks(shown, noneShown.current), nothing: lists.nothing, newLabel: lists.newLabel,
   };
 
@@ -1740,8 +1805,9 @@ export function App() {
           {!keptEntry && !inTrash && tidy.row}
           {!keptEntry && <NoteListNotices {...list} />}
           </>)}
-          <div ref={rowsRef} class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes" {...pick.list?.listen}>{keptEntry ? <ShelfItems shelf={shelf} entry={keptEntry} /> : bringBack.rows(cards.body(<NoteListItems {...list} />, { pick: pick.list, onPick: pickRow, peers: peerByNote, changed: since.changed }), pick.list, pickRow)}</div>
+          <div ref={rowsRef} class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes" {...pick.list?.listen} {...(keptEntry ? {} : { onContextMenu: rowMenu.onContextMenu, onKeyDown: rowMenu.onKeyDown })}>{keptEntry ? <ShelfItems shelf={shelf} entry={keptEntry} /> : bringBack.rows(cards.body(<NoteListItems {...list} />, { pick: pick.list, onPick: pickRow, peers: peerByNote, changed: since.changed }), pick.list, pickRow)}</div>
           {!keptEntry && pick.foot(<NoteListFoot {...list} />)}
+          {!keptEntry && rowMenu.layer}
         </section>
       )}
 
@@ -1759,7 +1825,7 @@ export function App() {
           startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
           togglePin={togglePin} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} onCopyNote={() => void copyNote()} files={files}
-          onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
+          onDelete={askDelete}
           onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: withoutFilePlaces(draft), org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
           onAddToTask={canAddWork({ at: ctx, saved: !!current && sel.kind === "note", teamNote: team && !personalCopy && !!room }) ? () => void addToTask() : undefined}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: withoutFilePlaces(draft) }); setBriefOwner(briefIdentity); }}
@@ -1780,7 +1846,7 @@ export function App() {
       {lists.notice || connections.notice}
       {connections.peek}
 
-      <NoteDialogs deleteShown={!!confirmDelete && isDeleteReviewCurrent(confirmDelete) && !readOnly} current={current} setConfirmDelete={setConfirmDelete} remove={remove}
+      <NoteDialogs deleteShown={!!confirmDelete && isDeleteReviewCurrent(confirmDelete) && !readOnly} current={current} setConfirmDelete={setConfirmDelete} remove={() => remove()}
         room={room} team={team} personalCopy={personalCopy} scope={scope} openLink={openLink} keeps={notePast.keeps}
         confirmPurge={confirmPurge} setConfirmPurge={setConfirmPurge} purge={purge} createLink={createLink} cancelLinked={cancelLinked} createLinked={createLinked} />
       {bringBack.sheet}
