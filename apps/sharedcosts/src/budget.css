@@ -1,0 +1,15 @@
+/* The budget of a group (BudgetPart.tsx, BudgetDialog.tsx). The bar itself is in styles.css, beside the balances. */
+.budget-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.budget-part > .part-head { padding-bottom: 0; }
+.budget-part > p { min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; text-wrap: pretty; }
+.budget-part > .budget-says { font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.budget-part > .by { padding-top: 0; }
+.budget-line { display: block; position: relative; margin-block: var(--sp-2); }
+.budget-line > .budget { height: 8px; margin-top: 0; }
+.budget > [data-none] { display: none; }
+/* Today: a thin line through the bar and a little beyond it, kept inside at both ends. */
+.budget-today { position: absolute; inset-block: -4px; inset-inline-start: clamp(0px, calc(100% * var(--at) - 1px), calc(100% - 2px)); width: 2px; border-radius: var(--r-pill); background: var(--ink); }
+.budget-days { display: grid; gap: var(--sp-2); }
+
+@media (prefers-reduced-motion: reduce) { .budget > span { transition: none; } }
+@media (forced-colors: active) { .budget-today { background: CanvasText; forced-color-adjust: none; } }

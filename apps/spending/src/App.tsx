@@ -86,6 +86,8 @@ export function App() {
   const setFilter = (name: string | null): void => { setFilterTo(name); setStepped(false); };
   const [newest, setNewest] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  /** How often entries were asked to be chosen from the menu (EntryList). */
+  const [pick, setPick] = useState(0);
   const [place, setPlace] = useState<Place>("month"), [askWhole, setAskWhole] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [brought, setBrought] = useState<BroughtFile[] | undefined>();
@@ -251,7 +253,7 @@ export function App() {
   const closeSearch = (): void => { setSearching(false); setTimeout(() => searchButton.current?.querySelector("button")?.focus(), 0); };
   /** The Agent reads the photo and shows one card to check; nothing is written here until the person saves it there. */
   const fromReceipt = (): void => pickReceipt((ask) => mini.intents.send(ask), (m) => fail(new Error(m)));
-  const pick = (run: () => void) => (): void => { setMenu(null); run(); };
+  const after = (run: () => void) => (): void => { setMenu(null); run(); };
 
   const oldest = setup.months[setup.months.length - 1] ?? thisMonth, last = setup.months[0] && setup.months[0] > thisMonth ? setup.months[0] : thisMonth,
     // Budgets can be looked at for the month to come.
@@ -298,7 +300,7 @@ export function App() {
             <div ref={entriesBox} class="list">
               {only && <p class="filter-line"><Chip pressed onRemove={() => setFilter(null)} removeLabel="Show all categories">{only}</Chip> <span class="muted num"><RollingFigures key={`${data.month} ${only}`} text={`${entriesWord(entries.length)}, ${onlySum}`} /></span></p>}
               {data.count > 0
-                ? only && !entries.length ? <EmptyPanel size="compact" icon="note" title={`Nothing under ${only} in ${monthName(data.month, today)}`} /> : <EntryList key={`${data.month} ${only ?? ""}`} desk={desk} entries={entries} newest={newest} plainCategory={only !== null} />
+                ? only && !entries.length ? <EmptyPanel size="compact" icon="note" title={`Nothing under ${only} in ${monthName(data.month, today)}`} /> : <EntryList key={`${data.month} ${only ?? ""}`} desk={desk} entries={entries} newest={newest} plainCategory={only !== null} pick={pick} />
                 : <EmptyPanel size="compact" icon="note" title={`Nothing written down in ${monthName(month, today)}`} body={month === thisMonth ? "Type an amount and what it was for in the line at the top." : undefined} />}
             </div>
           </div>}
@@ -313,16 +315,17 @@ export function App() {
       )}
       {menu && (
         <Popover label="More" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
-          {place === "month" && <MenuItem icon="chart" onClick={pick(() => { if (month < thisMonth) goTo(thisMonth); setPlace("budgets"); setAskWhole(true); })}>Monthly budget</MenuItem>}
-          <MenuItem icon="tag" onClick={pick(() => setPanel("categories"))}>Categories</MenuItem>
-          <MenuItem icon="globe" sub={currencyOf(setup.currency.code).code} onClick={pick(() => setPanel("currency"))}>Currency</MenuItem>
+          {place === "month" && <MenuItem icon="chart" onClick={after(() => { if (month < thisMonth) goTo(thisMonth); setPlace("budgets"); setAskWhole(true); })}>Monthly budget</MenuItem>}
+          <MenuItem icon="tag" onClick={after(() => setPanel("categories"))}>Categories</MenuItem>
+          <MenuItem icon="globe" sub={currencyOf(setup.currency.code).code} onClick={after(() => setPanel("currency"))}>Currency</MenuItem>
           <MenuSep />
-          {data.count > 0 && <MenuItem icon="agent" onClick={pick(() => void askTheAgent((ask) => mini.intents.send(ask), "left-to-spend", (m) => fail(new Error(m))))}>Ask the Agent what is left</MenuItem>}
-          <MenuItem icon="image" onClick={pick(fromReceipt)}>Add from a receipt</MenuItem>
-          <MenuItem icon="upload" onClick={pick(() => setPanel("import"))}>Import a file</MenuItem>
-          {data.count > 0 && <MenuItem icon="download" onClick={pick(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}
-          <MenuItem icon="download" onClick={pick(() => void download())}>Export everything</MenuItem>
-          {copies && <MenuItem icon="history" onClick={pick(() => setPanel("copies"))}>Kept copies</MenuItem>}
+          {place === "month" && entries.length > 0 && <MenuItem icon="check" onClick={after(() => setPick(pick + 1))}>Select entries</MenuItem>}
+          {data.count > 0 && <MenuItem icon="agent" onClick={after(() => void askTheAgent((ask) => mini.intents.send(ask), "left-to-spend", (m) => fail(new Error(m))))}>Ask the Agent what is left</MenuItem>}
+          <MenuItem icon="image" onClick={after(fromReceipt)}>Add from a receipt</MenuItem>
+          <MenuItem icon="upload" onClick={after(() => setPanel("import"))}>Import a file</MenuItem>
+          {data.count > 0 && <MenuItem icon="download" onClick={after(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}
+          <MenuItem icon="download" onClick={after(() => void download())}>Export everything</MenuItem>
+          {copies && <MenuItem icon="history" onClick={after(() => setPanel("copies"))}>Kept copies</MenuItem>}
         </Popover>
       )}
       {panel === "so-far" && <SoFarDialog desk={desk} onClose={() => setPanel(null)} />}

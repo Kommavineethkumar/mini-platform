@@ -3915,7 +3915,7 @@ export function App() {
         </>
       )}
 
-      <QuickLook page={page} on={view !== "agenda" && onShortcut.current !== null && !eventMenu.at && !moreAt} me={me} find={(id) => occurrences.find((o) => o.id === id)} now={now} hour12={hour12} turnout={whoOf} clash={clash} />
+      <QuickLook page={page} on={view !== "agenda" && onShortcut.current !== null && !eventMenu.at && !moreAt} me={me} find={(id) => occurrences.find((o) => o.id === id)} now={now} hour12={hour12} turnout={whoOf} clash={clash} labelOf={labelOf} travelOf={travelOf} remindSaid={bellOf} />
       {eventMenu.at && menuOn && (
         <EventMenu at={eventMenu.at} occ={menuOn} now={now} onOpen={() => openOccurrence(menuOn)} onClose={eventMenu.close}
           onDuplicate={canCreate && storedOf(menuOn) ? () => { const s = storedOf(menuOn); if (s) { setNotice(null); duplicate(s, menuOn.value)(withTravelOf(s, menuOn.day, draftOf(withFrom(s), s.private ? "me" : "everyone"))); } } : undefined}
@@ -3997,7 +3997,7 @@ export function App() {
       )}
       <CalendarImport open={moving === "import"} files={brought} onClose={() => { setMoving(null); setBrought(null); }} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack} show={(day) => { portfolio.close(); setAnchor(startOfDay(day)); }}
         held={(isPrivate) => (isPrivate ? ps : rs).entries.length} explain={explain} say={(text, wrong) => { setNotice(wrong ? text : null); setInfo(wrong ? null : text); }} />
-      {printing && <PrintDialog view={view === "river" ? "day" : view} at={showsToday ? now : anchor} stored={stored} shared={scope.kind !== "personal"} away={teamAway.all}
+      {printing && <PrintDialog labels={labels.kept} view={view === "river" ? "day" : view} at={showsToday ? now : anchor} stored={stored} shared={scope.kind !== "personal"} away={teamAway.all}
         keep={printKeep} filtered={q ? `Only events that match “${query.trim()}”` : only ? "Only this project’s events" : undefined} place={scope.label.project ?? scope.label.workspace} now={now} hour12={hour12} weekStart={weekStart} onClose={() => setPrinting(false)} />}
       {picked.items.length > 0 && <PickBar items={picked.items} canCopy={canCreate} onAct={actPicked} onClear={picked.clear} />}
       {pickAct && picked.items.length > 0 && <PickDialog key={pickAct} act={pickAct} items={picked.items} now={now} hour12={hour12}

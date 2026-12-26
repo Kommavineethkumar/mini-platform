@@ -12,12 +12,13 @@ type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve({}), listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
+  asked: [] as Record<string, unknown>[], invoke: async (_a: string, _i: unknown): Promise<unknown> => ({}),
   linkable: [] as unknown[], sent: [] as unknown[], reply: { ok: true, status: "opened" } as unknown, open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.countdowns" }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args), context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, typed: () => ({ call }), call,
+    app: { id: "dev.mini.countdowns" }, invoke: (a: string, i: unknown) => shell.invoke(a, i), cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args), context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, typed: () => ({ call }), call,
     shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
     intents: { send: async (o: unknown) => { shell.sent.push(o); return shell.reply; } },
     onViewParams: (fn: Listener) => { fn(shell.view.params); const set = shell.listeners.get("params") ?? new Set(); shell.listeners.set("params", set.add(fn)); return () => set.delete(fn); },
@@ -53,7 +54,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input); shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
-  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {}; shell.linkable.length = 0; shell.sent.length = 0; shell.reply = { ok: true, status: "opened" };
+  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {}; shell.linkable.length = 0; shell.sent.length = 0; shell.asked.length = 0; shell.invoke = async (_a, i) => { shell.asked.push(i as Record<string, unknown>); return { status: "ok", output: { id: "x" } }; }; shell.reply = { ok: true, status: "opened" };
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
@@ -149,4 +150,19 @@ it("goes through the year with the arrow keys, one stop for Tab", async () => {
   expect(root.querySelectorAll(".cd-day[tabindex='0']")).toHaveLength(1); await act(async () => { day("2026-12-24")?.focus(); });
   expect([await go("ArrowRight"), await go("ArrowDown"), await go("PageDown"), await go("ArrowUp"), await go("End"), await go("ArrowRight"), await go("Home"), await go("ArrowLeft")]).toEqual(["2026-12-25", "2027-01-01", "2027-02-01", "2027-01-25", "2027-11-30", "2027-11-30", "2026-12-01", "2026-12-01"]);
   expect(root.querySelectorAll(".cd-day[tabindex='0']")).toHaveLength(1);
+});
+
+const box = (label: string) => [...(dialog()?.querySelectorAll<HTMLElement>("label") ?? [])].find((l) => l.textContent?.startsWith(label))?.querySelector<HTMLInputElement>("input");
+it("sets several reminders at once, keeps what was set when one fails, and says when the first one comes", async () => {
+  const { countdown: { id } } = await add("Mom's birthday 9 March every year"); shell.view.params = { countdown: id }; await mount(); await press("Remind me");
+  expect(box("The day before")?.checked).toBe(true); expect(dialog()?.textContent).toContain("8 March"); expect(box("Again every year")?.checked).toBe(true);
+  await act(async () => { box("A week before")?.click(); }); await settle(); expect(button("Set 2 reminders")).toBeTruthy();
+  let n = 0; const good = shell.invoke; shell.invoke = async (a, i) => (++n === 2 ? { status: "error", error: { message: "Too many reminders." } } : good(a, i));
+  await press("Set 2 reminders"); expect(dialog()?.textContent).toContain("Too many reminders."); expect(box("A week before")?.checked).toBe(false); expect(box("The day before")?.checked).toBe(true);
+  await press("Set reminder"); expect(dialog()).toBeNull(); expect(text()).toContain("Reminder set for Monday 8 March 2027 at 9 am"); expect(shell.asked.map((a) => [a.text, a.repeats])).toEqual([["Mom's birthday is in a week", "year"], ["Mom's birthday is tomorrow", "year"]]);
+});
+it("asks for a moment when none is ticked, and offers no reminder for a day that is over", async () => {
+  const { countdown: { id } } = await add("Exam 14 March"); shell.view.params = { countdown: id }; await mount(); await press("Remind me"); await act(async () => { box("The day before")?.click(); }); await settle(); await primary();
+  expect(dialog()?.textContent).toContain("Choose when to be reminded."); expect(shell.asked).toEqual([]); await act(async () => { render(null, root); });
+  const gone = await add("Party", { date: "2026-12-01", up: false }); shell.view.params = { countdown: gone.countdown.id }; await mount(); expect(buttons().map(nameOf)).not.toContain("Remind me");
 });

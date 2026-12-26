@@ -1,5 +1,6 @@
 // dashboard.widgets.read.v1: the first widgets the Dashboard last drew, handed back to another app's page. Read-only, and it
 // only ever hands back what the open Dashboard wrote down: a worker cannot resolve an app's widget itself.
+import { PAGES_KEY } from "../src/core/pages";
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
@@ -40,7 +41,7 @@ describe("dashboard.widgets.read.v1 (the action)", () => {
     expect(out.widgets.map((w) => w.id)).toEqual(["a", "b"]);
     expect(out.widgets[0]).toMatchObject({ id: "a", title: "Widget a", data: { kind: "metric", value: 1 } });
     expect(out.widgets[1].privacy).toBe("public");
-    expect(calls).toEqual([["storage.kv", "get", { key: START_KEY }], ["storage.kv", "get", { key: DOC_KEY }]]); // the note, then the layout; nothing else, and writes nothing
+    expect(calls).toEqual([["storage.kv", "get", { key: START_KEY }], ["storage.kv", "get", { key: PAGES_KEY }], ["storage.kv", "get", { key: DOC_KEY }]]); // the note, then the layout; nothing else, and writes nothing
   });
 
   it("gives at most four, and fewer when asked", async () => {

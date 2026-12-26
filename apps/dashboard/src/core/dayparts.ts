@@ -34,10 +34,10 @@ export function withPart<V = Part>(r: Readonly<Record<string, V>>, id: string, p
   return part ? { ...rest, [id]: part } : rest;
 }
 
-/** Only the tiles still on the dashboard: a removed one is forgotten. */
-export function partsOf<V>(r: Readonly<Record<string, V>>, items: readonly Instance[]): Readonly<Record<string, V>> {
+/** Only the tiles still on the dashboard, or on another one (`others`): a removed one is forgotten. */
+export function partsOf<V>(r: Readonly<Record<string, V>>, items: readonly Instance[], others?: ReadonlySet<string>): Readonly<Record<string, V>> {
   const ids = new Set(items.map((i) => i.id));
-  return Object.fromEntries(Object.entries(r).filter(([id]) => ids.has(id)));
+  return Object.fromEntries(Object.entries(r).filter(([id]) => ids.has(id) || others?.has(id)));
 }
 
 /** Needs you is where people are waited for, so it never waits itself. */

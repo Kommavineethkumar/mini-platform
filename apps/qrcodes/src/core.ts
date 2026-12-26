@@ -1,5 +1,9 @@
 // What a QR code can be for, and the exact text each kind puts in it, escaped the way phones read it. Pure.
 import type { HomeTone } from "@mini/kit";
+import { type Design, designOf, styledQr } from "./design";
+import { problem } from "./problem";
+
+export { type Problem, problem } from "./problem";
 
 export const KINDS = ["text", "wifi", "contact", "phone", "email", "sms", "upi"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -29,9 +33,6 @@ const USED: Record<Kind, readonly TextField[]> = {
 export const MAX_BYTES = 271;
 export const NAME_MAX = 80;
 export const CODES_MAX = 500;
-
-export interface Problem { code: string; message: string }
-export const problem = (message: string, code = "invalid_input"): Problem => ({ code, message });
 
 const line = (v: string | undefined) => (v ?? "").replace(/[\r\n]+/g, " ").trim();
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -200,14 +201,15 @@ export function nameFor(kind: Kind, f: Fields): string {
 
 // ---------------------------------------------------------------- saved codes
 
-export interface Code { v: 1; id: string; name: string; kind: Kind; fields: Fields; made: number }
+export interface Code { v: 1; id: string; name: string; kind: Kind; fields: Fields; made: number; /** How it looks; a plain black and white one has none. */ design?: Design }
 export interface CodeRow { id: string; name: string; kind: Kind; detail: string }
 
-export function newCode(id: string, name: unknown, kind: Kind, given: Fields, made: number): Code {
-  contentOf(kind, given);
+export function newCode(id: string, name: unknown, kind: Kind, given: Fields, made: number, look?: unknown): Code {
+  const design = designOf(look);
+  styledQr(contentOf(kind, given), design);
   const fields = fieldsFor(kind, given), chosen = typeof name === "string" ? line(name) : "";
   if ([...chosen].length > NAME_MAX) throw problem(`Use a name of at most ${NAME_MAX} characters.`);
-  return { v: 1, id, name: chosen || nameFor(kind, fields), kind, fields, made };
+  return { v: 1, id, name: chosen || nameFor(kind, fields), kind, fields, made, ...(design ? { design } : {}) };
 }
 
 /** A stored value as a code, or null when it is none, or one that can not be drawn any more. */
@@ -217,7 +219,11 @@ export function readCode(value: unknown): Code | null {
   const kind = kindOf(v.kind);
   if (!kind || !v.fields || typeof v.fields !== "object") return null;
   try { contentOf(kind, v.fields); } catch { return null; }
-  return { v: 1, id: v.id, name: v.name, kind, fields: fieldsFor(kind, v.fields), made: Number(v.made) || 0 };
+  return { v: 1, id: v.id, name: v.name, kind, fields: fieldsFor(kind, v.fields), made: Number(v.made) || 0, ...lookOf(v.design, contentOf(kind, v.fields)) };
+}
+/** A look that cannot be drawn any more is let go of; what the code says is worth more. */
+function lookOf(stored: unknown, text: string): { design?: Design } {
+  try { const design = designOf(stored); styledQr(text, design); return design ? { design } : {}; } catch { return {}; }
 }
 export const kindOf = (v: unknown): Kind | null => KINDS.find((k) => k === v) ?? null;
 export const rowOf = (c: Code): CodeRow => ({ id: c.id, name: c.name, kind: c.kind, detail: detailOf(c.kind, c.fields) });
