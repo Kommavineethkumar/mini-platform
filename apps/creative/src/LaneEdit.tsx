@@ -17,16 +17,14 @@ const GONE_SHOWN = 5;
 
 /** The colours as a row of dots, each said by its name; the one in use has a tick. `menu`: they are rows of a menu, which the arrow keys walk. */
 export function ColorDots({ value, onPick, none = SESSION_COLOR, label = "Colour", menu = false }: { value: Color | ""; onPick: (c: Color | "") => void; none?: string; label?: string; menu?: boolean }) {
-  return (
-    <div class="creative-dots" role={menu ? "group" : "radiogroup"} aria-label={label} onKeyDown={menu ? undefined : dotKeys}>
-      {(["", ...COLORS] as const).map((c) => (
-        <button
-          key={c || "none"} type="button" class="creative-dot" data-color={c || undefined} title={c ? COLOR_NAME[c] : none} aria-label={c ? COLOR_NAME[c] : none}
-          role={menu ? "menuitemradio" : "radio"} aria-checked={value === c} tabIndex={menu ? undefined : value === c ? 0 : -1} onClick={() => onPick(c)}
-        >{value === c ? <Icon name="check" size={12} /> : null}</button>
-      ))}
-    </div>
-  );
+  const dots = (["", ...COLORS] as const).map((c) => {
+    const on = value === c, name = c ? COLOR_NAME[c] : none, tick = on ? <Icon name="check" size={12} /> : null;
+    const same = { type: "button" as const, class: "creative-dot", "data-color": c || undefined, title: name, "aria-label": name, onClick: () => onPick(c) };
+    return menu
+      ? <button key={c || "none"} {...same} role="menuitemradio" aria-checked={on}>{tick}</button>
+      : <button key={c || "none"} {...same} role="radio" aria-checked={on} tabIndex={on ? 0 : -1}>{tick}</button>;
+  });
+  return menu ? <div class="creative-dots" role="group" aria-label={label}>{dots}</div> : <div class="creative-dots" role="radiogroup" aria-label={label} onKeyDown={dotKeys}>{dots}</div>;
 }
 function dotKeys(e: KeyboardEvent) {
   const by = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;

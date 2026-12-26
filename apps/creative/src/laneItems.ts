@@ -202,7 +202,7 @@ export function takerOf(layout: Layout, id: string, free: (lane: string) => bool
 /** Takes a lane off the board; its cards show in `to`. Null for the last lane. */
 export function removeLane(layout: Layout, id: string, to: string, by: Person, at: number): LaneWrite | null {
   const was = itemNow(layout, id, by, at);
-  if (!was || was.gone !== "" || to === id || !layout.lanes.some((l) => l.id === to)) return null;
+  if (was?.gone !== "" || to === id || !layout.lanes.some((l) => l.id === to)) return null;
   return { id: laneEntryId(id), value: { ...was, gone: to } };
 }
 /** Brings a lane back where it stood, with the cards that are still its own. */
