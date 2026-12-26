@@ -5,6 +5,7 @@ import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Discl
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut } from "./answers";
+import { keptAt } from "./client";
 import type { Content } from "./content";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayOf, daysBetween, isDay, shortDay } from "./days";
@@ -97,7 +98,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
   }, [typed]);
 
   // ---------------------------------------------------------------- the client
-  const words = client.trim().toLowerCase(), known = setup.clients.find((c) => c.name.toLowerCase() === words);
+  const words = client.trim().toLowerCase(), known = setup.clients[keptAt(setup.clients, client)];
   const offered = known ? [] : setup.clients.filter((c) => c.name.toLowerCase().includes(words)).slice(0, OFFERED);
   function fill(c: ClientOut): void {
     put(setClient)(c.name);
@@ -122,8 +123,8 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
     if (!whose) { setLatest(null); return; }
     let on = true;
     // Only a help: when it cannot be read, the form works as it does without.
-    api.call("invoices.list.v1", { query: whose, limit: LOOK_MOST }).then((r) => {
-      if (on) setLatest(r.invoices.filter((x) => x.client === whose && x.total > 0 && !x.cancelledOn).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))[0] ?? null);
+    api.call("invoices.client.get.v1", { client: whose, limit: LOOK_MOST }).then((r) => {
+      if (on) setLatest(r.invoices.filter((x) => x.total > 0 && !x.cancelledOn).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))[0] ?? null);
     }, () => { if (on) setLatest(null); });
     return () => { on = false; };
   }, [whose]);

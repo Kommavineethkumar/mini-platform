@@ -7667,6 +7667,13 @@
         },
         "pricesIncludeTax": {
          "type": "boolean"
+        },
+        "before": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Names they had before, on earlier invoices"
         }
        },
        "required": [
@@ -7940,6 +7947,13 @@
           },
           "pricesIncludeTax": {
            "type": "boolean"
+          },
+          "before": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "description": "Names they had before, on earlier invoices"
           }
          },
          "required": [
@@ -8751,6 +8765,13 @@
        },
        "pricesIncludeTax": {
         "type": "boolean"
+       },
+       "before": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "Names they had before, on earlier invoices"
        }
       },
       "required": [

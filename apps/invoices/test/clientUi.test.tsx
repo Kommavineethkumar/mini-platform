@@ -112,6 +112,14 @@ describe("the page of a client", () => {
     await undo();
     expect(document.querySelector("h2")?.textContent).toBe("Tern");
   });
+  it("fills in the new details when the earlier name is typed", async () => {
+    await sent("Tern", "2026-12-18", 50); await run("invoices.client.save.v1", { client: "Tern", name: "Tern Films", address: "2 Quay" });
+    await open(); await press("New invoice"); await type("Client", "tern");
+    await act(async () => { document.activeElement?.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); (control("Line 1, description")).focus(); }); await settle();
+    await type("Line 1, description", "Map"); await type(/^Line 1, price/, "20"); await press("Save invoice");
+    expect(paper()).toContain("Tern Films2 Quay");
+    expect((await run<{ address: string; count: number }>("invoices.client.get.v1", { client: "Tern" }))).toMatchObject({ address: "2 Quay", count: 2 });
+  });
   it("shows how they pay, their quotes and what repeats, and leads to them and back", async () => {
     for (const d of ["2026-09-01", "2026-09-02", "2026-09-03"]) { const id = await sent("Tern", d, 10); await run("invoices.paid.v1", { id, date: "2026-09-20" }); }
     await run("invoices.quote.create.v1", { client: "Tern", lines: [{ what: "Work", price: 7 }] });

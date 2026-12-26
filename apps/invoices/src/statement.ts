@@ -83,7 +83,7 @@ export function statementText(s: StatementSheet, w: Writer): string {
     [`To: ${s.client.name}`],
     [`Balance before ${longDay(s.from)}: ${money(s.before)}`],
     s.rows.length ? s.rows.map((e) => `${longDay(e.date)}: ${entryText(e)}: ${money(e.amount)}, balance ${money(e.balance)}`) : [nothingText(s)],
-    [`Invoiced: ${money(s.invoiced)}`, `Paid: ${money(s.paid)}`, `Balance on ${longDay(s.to)}: ${money(s.balance)}`, ...(s.overdue ? [`Of it overdue: ${money(s.overdue)}`] : [])],
+    [`Invoiced: ${money(s.invoiced)}`, `Paid: ${money(s.paid)}`, `Balance on ${longDay(s.to)}: ${money(s.balance)}`, ...(s.overdue ? [`Overdue: ${money(s.overdue)}`] : [])],
     s.me.howToPay && s.balance > 0 ? ["How to pay:", s.me.howToPay] : [],
   ].filter((p) => p.length).map((p) => p.join("\n")).join("\n\n");
 }

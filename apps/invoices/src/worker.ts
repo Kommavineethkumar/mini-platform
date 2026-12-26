@@ -31,7 +31,7 @@ export type Added = Omit<Changed, "undo"> & { undo: Undo | null; already?: true 
 /** An invoice by its id or its number. */
 export interface Which { id?: string; number?: string }
 
-export interface ClientOut { id: string; name: string; address: string; taxNumber: string; currency: string; taxes: { name: string; rate: number }[]; pricesIncludeTax: boolean }
+export interface ClientOut { id: string; name: string; address: string; taxNumber: string; currency: string; taxes: { name: string; rate: number }[]; pricesIncludeTax: boolean; /** Names they had before, on earlier invoices. */ before?: string[] }
 export interface SetupOut {
   details: Details; dueDays: number; nextNumber: string;
   currency: { code: string; name: string; symbol: string; decimals: number; decided: boolean };
@@ -158,7 +158,7 @@ function replace(d: Draft, old: Invoice, by: Invoice, on: string): string {
   return `${old.number} no longer counts.${old.payments.length ? " Its payments moved here." : ""}`;
 }
 
-const clientOut = (c: Client): ClientOut => ({ id: c.id, name: c.name, address: c.address, taxNumber: c.taxNumber, currency: c.currency, taxes: ratesOut(c.taxes), pricesIncludeTax: c.inclusive });
+const clientOut = (c: Client): ClientOut => ({ id: c.id, name: c.name, address: c.address, taxNumber: c.taxNumber, currency: c.currency, taxes: ratesOut(c.taxes), pricesIncludeTax: c.inclusive, ...(c.before ? { before: c.before } : {}) });
 const ratesOut = (taxes: readonly Tax[]): { name: string; rate: number }[] => taxes.map((t) => ({ name: t.name, rate: t.rate / 1000 }));
 function setupOut(d: Pick<Draft, "book" | "clients">, invoices: number, quotes: QuoteSetup, now: string): SetupOut {
   const { book } = d, { code, name, symbol, digits } = currencyOf(book.currency);

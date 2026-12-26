@@ -20,7 +20,7 @@ export function statementHtml(s: StatementSheet, w: Writer, logo: string | null,
 ${some.join("\n")}
 </tbody></table>`;
   const nothing = nothingText(s), aside = `${nothing ? `<section><p>${nothing}</p></section>` : ""}${s.me.howToPay && s.balance > 0 ? `<section class="pay"><h2>How to pay</h2><p>${lines(s.me.howToPay)}</p></section>` : ""}`;
-  const end = `<div class="end"><table class="sums"><tbody>${sum("Invoiced", money(s.invoiced))}${sum("Paid", money(-s.paid || 0))}${sum(`Balance on ${esc(longDay(s.to))}`, money(s.balance), "total")}${s.overdue ? sum("Of it overdue", money(s.overdue), "quiet") : ""}</tbody></table><div class="aside">${aside}</div></div>`;
+  const end = `<div class="end"><table class="sums"><tbody>${sum("Invoiced", money(s.invoiced))}${sum("Paid", money(-s.paid || 0))}${sum(`Balance on ${esc(longDay(s.to))}`, money(s.balance), "total")}${s.overdue ? sum("Overdue", money(s.overdue), "quiet") : ""}</tbody></table><div class="aside">${aside}</div></div>`;
   return pages.map((n, i) => {
     const from = pages.slice(0, i).reduce((k, x) => k + x, 0), some = all.slice(from, from + n);
     return `<article>${i ? `<p class="again"><span>Statement ${esc(s.client.name)}</span><span>Page ${i + 1} of ${pages.length}</span></p>` : top}

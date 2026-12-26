@@ -98,7 +98,7 @@ describe("a client's kept details", () => {
     expect(added.invoice).toMatchObject({ client: "Lindgren Studio", clientAddress: "2 New Road" });
     await undo(added);
     expect((await get("Lindgren Studio")).kept).toBe(true);
-    expect((await run("invoices.setup.v1", {})).clients).toHaveLength(1);
+    expect((await run("invoices.setup.v1", {})).clients).toEqual([expect.objectContaining({ name: "Lindgren Studio", before: ["Lindgren"] })]);
   });
   it("stay when an older draft is changed that still says what was before", async () => {
     const draft = await create("Lindgren", { clientAddress: "1 Old Road" });
