@@ -101,5 +101,6 @@ try {
     await gone.frame.getByRole("button", { name: "Bring back Swift" }).click();
     await gone.frame.getByRole("button", { name: /35 L/ }).waitFor();
   });
-  done(t.errors);
+  // The form for a fill-up puts the keyboard in its first field, which Chrome refuses in the fake shell's frame.
+  done(t.errors.filter((e) => !/Blocked autofocusing on a <input> element in a cross-origin subframe/.test(e)));
 } finally { await t.close(); }
