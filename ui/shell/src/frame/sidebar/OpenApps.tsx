@@ -8,7 +8,7 @@
 import "./openApps.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, gridStep, Icon, MenuItem, MenuSep, Popover, RollingTally, useListMotion, useScrollEdges } from "@mini/kit";
+import { AppIcon, gridStep, Icon, MenuItem, MenuSep, Popover, RollingTally, shortcutTitle, useListMotion, useScrollEdges } from "@mini/kit";
 import { api, type ShellApp } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { AGENT_APP } from "../../state/labs";
@@ -17,7 +17,10 @@ import { rowsAbove, splitOpen } from "../../state/openAppsModel";
 import { appRuns, folded, setFolds, toggleFold } from "../../state/sidebar";
 import { shellStageMode } from "../../state/stageMode";
 import type { RunPhase } from "../../state/agentRow";
-import { appById, winH } from "../../state/store";
+import { appById, isRuntimeWindow, winH } from "../../state/store";
+import { SWITCH_APPS } from "../../state/shortcutsModel";
+import { keyShown } from "../../state/shortcuts";
+import { openSwitcher } from "../../state/switcher";
 import { useAppButton } from "./appButton";
 import { sidebarCreate } from "./commands";
 import { newLabel } from "../../state/teamWrites";
@@ -209,10 +212,12 @@ export function OpenAppsHead({ count, names }: { count?: number; /** Above a lis
   const open = useOpen(OPEN_SECTION);
   const way = names ? (names.on ? "Show icons only" : "Show names") : "";
   const run = (act: () => unknown) => () => { setAt(null); act(); };
+  const switchKey = keyShown(SWITCH_APPS);
   return (
     <div class="sb-openhead" data-rest-scope="" onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setAt({ x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => { if (!isRowMenuKey(e)) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setAt({ x: r.left + 8, y: r.bottom }); }}>
       <SectionHead id={OPEN_SECTION} title="Open apps" count={count}>
+        {canSwitch.value && !isRuntimeWindow && <button type="button" class="sb-ib sb-openswitch" data-rest="hover" aria-label="Switch apps" title={switchKey ? shortcutTitle("Switch apps", switchKey) : "Switch apps"} aria-haspopup="dialog" onClick={() => openSwitcher()}><Icon name="layers" size={13} /></button>}
         {idle.length > 1 && <button type="button" class="sb-ib sb-openmore" data-rest="hover" aria-label="More for open apps" title="More" aria-haspopup="menu" aria-expanded={!!at}
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }); }}><Icon name="more" size={13} /></button>}
         {names && <button type="button" class="sb-ib sb-openways" data-rest="hover" aria-label={way} title={way} onClick={names.flip}><Icon name={names.on ? "grid" : "list"} size={13} /></button>}

@@ -11,7 +11,7 @@
 .ed .way-step.section .t { max-width: 30ch; }
 .ed .way-step.section { animation: way-in var(--dur-enter) var(--ease); }
 @keyframes way-in { from { opacity: 0; transform: translateX(-4px); } }
-.ed .way-sep { flex: none; display: flex; color: var(--faint); opacity: .7; }
+.ed .way-sep { flex: none; display: flex; color: var(--faint); }
 .ed .way-crumb { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; height: calc(24px * var(--text-scale)); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast); }
 .ed .way-crumb svg { flex: none; color: var(--faint); }
 .ed .way-crumb .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

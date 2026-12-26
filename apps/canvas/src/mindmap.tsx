@@ -16,18 +16,17 @@ import { formatShortcut } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import type { EditReceipt } from "./edits";
-import { canvasTextMeasure } from "./exportImage";
 import { insideFrame, lossWords } from "./graphBoard";
 import { mermaidKind } from "./graph/mermaid";
-import { TEXT_SIZE, type Measure } from "./graph/measure";
 import {
   addChildOps, addSiblingOps, arrowTarget, carried, detachOps, directionOps, dropTarget, foldOps, newMapOps, outlineOf, outlineOps,
-  nodeTextSizeOps, removeNodeOps, reorderOps, reparentOps, textOps, type Arrow, type MindCtx, type MindEdit,
+  nodeLookOps, nodeTextSizeOps, removeNodeOps, reorderOps, reparentOps, textOps, type Arrow, type MindCtx, type MindEdit,
 } from "./mindOps";
 import { stayedWords } from "./layerFlags";
 import { isMindNode, mindForest } from "./mindTree";
-import { frameAt, toLocal, type DocOp, type MindDir, type ParentId, type Rect, type ShapeId, type World } from "./model";
+import { frameAt, toLocal, type BoxShape, type DocOp, type MindDir, type ParentId, type Rect, type ShapeId, type World } from "./model";
 import { copyText, isTyping } from "./navigation";
+import { measureFor } from "./textFit";
 import type { TextSize } from "./textLayout";
 import type { Pt, Viewport } from "./tools";
 
@@ -114,9 +113,11 @@ export interface MindMap {
   /** A key pressed while typing into `id`, whose field holds `text`. True when spent; `done` is the app's own "typing is over". */
   editKey: (e: KeyboardEvent, id: ShapeId, text: string, done: (id: ShapeId, text: string) => void) => boolean;
   /** The ops that put `text` in node `id` and make room for it; null when `id` is no node, so the app writes the text its own way. */
-  text: (id: ShapeId, text: string) => DocOp[] | null;
+  text: (id: ShapeId, text: string, marks?: Pick<BoxShape, "textMarks">) => DocOp[] | null;
   /** The ops that draw the words of the nodes among `ids` at `size` (none: the usual one) and make room for them. */
   textSize: (ids: readonly ShapeId[], size: TextSize | undefined) => DocOp[];
+  /** The ops that change how the words of the nodes among `ids` look (wordOps.ts) and make room for them. */
+  textLook: (ids: readonly ShapeId[], change: (s: BoxShape) => Partial<BoxShape> | null) => DocOp[];
   /** What a drag of these shapes carries: a node takes its branch along. */
   carried: (ids: readonly ShapeId[]) => ShapeId[];
   /** The node the dragged shapes would hang from if let go at `at` (canvas coordinates). */
@@ -139,8 +140,7 @@ export function useMindMap(host: MindMapHost): MindMap {
 
   const ctx = (): MindCtx => {
     const h = live.current, world = h.layout(), font = h.font();
-    let measure: Measure | undefined;
-    if (font) { const m = canvasTextMeasure(font); measure = (text) => m.width(text, TEXT_SIZE); }
+    const measure = font ? measureFor(font) : undefined;
     return { doc: world.doc, tree: world.tree, nextId: h.nextId, ...(measure ? { measure } : {}) };
   };
   /** The one selected shape when it is a mind map node. A board that is only read still walks its maps with the arrows. */
@@ -319,12 +319,13 @@ export function useMindMap(host: MindMapHost): MindMap {
       if (e.key === "Tab" && isMindNode(h.layout().doc.get(id))) run(addChildOps(ctx(), id));
       return true;
     },
-    text: (id, text) => {
-      const ops = textOps(ctx(), id, text)?.ops ?? null;
+    text: (id, text, marks) => {
+      const ops = textOps(ctx(), id, text, marks)?.ops ?? null;
       if (ops) live.current.makeRoom?.(ops);
       return ops;
     },
     textSize: (ids, size) => nodeTextSizeOps(ctx(), ids, size),
+    textLook: (ids, change) => nodeLookOps(ctx(), ids, change),
     carried: (ids) => carried(live.current.layout().doc, ids),
     over: (ids, at) => { const id = dragged(ids), h = live.current.layout(); return id ? dropTarget(h.doc, id, at, (i) => h.rectOf(i)) : null; },
     drop: (ids, at) => {

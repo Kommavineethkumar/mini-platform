@@ -1,0 +1,91 @@
+/* The calendar (CalendarView.tsx). What it looks like goes by the room it has itself, not by the pane: a bill beside it takes some. */
+.bi-cal { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; container: bi-cal / inline-size; }
+/* A month needs more room than a list. */
+.bi-main:has(.bi-cal) { max-width: 1040px; }
+.bills[data-beside]:has(.bi-cal) { grid-template-columns: minmax(0, 1040px) minmax(320px, 380px); }
+
+/* ---------------------------------------------------------------- head */
+.bi-cal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+.bi-cal-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; margin-inline-start: calc(-1 * var(--sp-1)); }
+.bills .bi-cal-nav h2 { min-width: 5.5em; font-size: var(--fs-title); font-weight: var(--fw-semibold); text-align: center; }
+.bi-cal-nav > .btn { margin-inline-start: var(--sp-2); }
+.bi-cal-sum { min-height: 1.5em; font-variant-numeric: tabular-nums; }
+.bi-cal-sum b { font-weight: var(--fw-semibold); }
+.bi-cal-sum .muted { margin-inline-start: var(--sp-1); font-size: var(--fs-sm); }
+.bi-cal-earlier { color: var(--warn-ink); font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- the grid */
+.bi-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); min-width: 0; }
+.bi-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, .8fr); gap: var(--sp-1); }
+.bi-week > * { min-width: 0; }
+.bi-week > :has(> .bi-day) { display: grid; }
+.bi-week-names { padding-bottom: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.bi-week-names > * { padding-inline-start: var(--sp-15); }
+.bi-week > .bi-week-sum { padding: var(--sp-15) var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.bi-week-names > .bi-week-sum { padding-block: 0; color: inherit; font-size: inherit; }
+.bi-week-word, .bi-day-short { display: none; }
+.bi-day { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); box-sizing: border-box; width: 100%; min-height: 112px; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: var(--c-card-c, var(--raised)); color: var(--ink); font: inherit; font-size: var(--fs-meta); text-align: start; cursor: default; }
+.bi-day::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--bw) var(--hair); pointer-events: none; }
+.bi-day:hover::after { background: var(--hover); }
+.bi-day[data-on]::after { box-shadow: inset 0 0 0 var(--bw-strong) var(--accent); }
+.bi-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.bi-day-n { align-self: flex-start; min-width: 1.7em; box-sizing: border-box; padding: 0 var(--sp-1); border-radius: var(--r-pill); font-size: var(--fs-sm); line-height: 1.7; text-align: center; }
+/* Today is a filled number: a shape, not a colour alone. */
+.bi-day[data-today] .bi-day-n { background: var(--accent); color: var(--on-accent); font-weight: var(--fw-semibold); }
+.bi-day-names { display: grid; gap: var(--sp-05); min-width: 0; }
+.bi-day-more { padding-inline: var(--sp-1); color: var(--muted); }
+
+/* A payment: its picture, its name, and under that what it comes to and how it stands. */
+.bi-chip { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--sp-1); min-width: 0; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); background: var(--fill); line-height: 1.35; }
+.bi-chip .mini-kind { width: 18px; height: 18px; border-radius: var(--r-sm); }
+.bi-chip .mini-kind svg { width: 12px; height: 12px; }
+.bi-chip-name, .bi-chip-amount, .bi-chip-says { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bi-chip-name { font-weight: var(--fw-medium); }
+.bi-chip-cost { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1); min-width: 0; }
+.bi-chip-state { display: inline-flex; flex: none; align-items: center; gap: var(--sp-05); }
+.bi-chip[data-look="paid"] { color: var(--muted); }
+.bi-chip[data-look="paid"] .bi-chip-state { color: var(--ok-ink); }
+.bi-chip[data-look="late"] { background: var(--warn-wash); }
+.bi-chip[data-look="late"] .bi-chip-state { color: var(--warn-ink); font-weight: var(--fw-semibold); }
+.bi-chip[data-mark] { background: transparent; box-shadow: inset 0 0 0 var(--bw) var(--hair3); color: var(--warn-ink); }
+/* Two lines are enough for "Last day to cancel" and a name. */
+.bi-chip-says { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+
+/* ---------------------------------------------------------------- a day, and the month as a list */
+.bi-agenda { display: none; }
+.bi-under:focus { outline: none; }
+.bi-under:focus-visible { border-radius: var(--r-md); outline: 2px solid var(--focus-ring); outline-offset: var(--sp-1); }
+.bi-day-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.bi-day-head { display: flex; align-items: center; gap: var(--sp-2); }
+.bills .bi-day-head h2 { flex: 1; min-width: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.bi-day-sum b { font-weight: var(--fw-semibold); }
+.bi-beside-card .bi-day-panel .bi-card { padding: 0; background: transparent; box-shadow: none; }
+li[data-look="late"] .bi-state { color: var(--warn-ink); font-weight: var(--fw-semibold); }
+li[data-look="paid"] .bi-state { color: var(--ok-ink); }
+/* The button stands under the amount where both beside the name would leave it no room. */
+:is(.bi-day-panel, .bi-agenda) .mini-lr-actions { flex-direction: column-reverse; align-items: flex-end; gap: var(--sp-1); padding-block: var(--sp-15); }
+
+/* Too little room for names and pictures side by side: the names alone. */
+@container bi-cal (max-width: 819.98px) { .bi-chip .mini-kind, .bi-chip-word { display: none; } .bi-chip-name { grid-column: 1 / -1; } }
+/* A phone, or a narrow pane: number, short total and a sign. The week's total goes under its week, and the month stands below as a list. */
+@container bi-cal (max-width: 619.98px) {
+  .bi-week { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-05); }
+  .bi-week-names > * { padding: 0; text-align: center; }
+  .bi-week-names > .bi-week-sum, .bi-week-sum[data-none], .bi-day-names { display: none; }
+  .bi-week > .bi-week-sum { grid-column: 1 / -1; padding: 0 var(--sp-1) var(--sp-1); font-size: var(--fs-meta); }
+  .bi-week-word { display: inline; color: var(--muted); }
+  .bi-day { align-items: center; gap: 0; min-height: 52px; padding: var(--sp-05); }
+  .bi-day-n { align-self: center; }
+  .bi-day-short { display: grid; justify-items: center; gap: var(--sp-05); max-width: 100%; }
+  .bi-day-short > span:first-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bi-agenda { display: block; }
+}
+.bi-day-signs { display: flex; align-items: center; justify-content: center; gap: var(--sp-05); min-height: 10px; color: var(--ink2); }
+.bi-day-signs > i { width: 5px; height: 5px; border-radius: var(--r-round); background: var(--accent); }
+.bi-day[data-late] .bi-day-signs { color: var(--warn-ink); }
+@media (forced-colors: active) {
+  .bi-day { border: 1px solid CanvasText; }
+  .bi-day[data-on] { outline: 2px solid Highlight; }
+  .bi-day[data-today] .bi-day-n { outline: 1px solid CanvasText; }
+  .bi-day-signs > i { background: CanvasText; forced-color-adjust: none; }
+}
