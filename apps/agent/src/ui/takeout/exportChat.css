@@ -5,8 +5,8 @@
 .tk-wait { display: grid; place-content: center; justify-items: center; gap: var(--sp-3); flex: 1; min-height: 240px; color: var(--muted); }
 .tk-wait p { margin: 0; }
 .tk-two { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 384px) minmax(0, 1fr); gap: var(--sp-5); }
-.tk-two > .tk-options { overflow-y: auto; padding: var(--sp-05) var(--sp-2) var(--sp-5) var(--sp-05); margin-inline-start: calc(-1 * var(--sp-05)); scrollbar-gutter: stable; }
 .tk-options { display: flex; flex-direction: column; gap: var(--sp-5); padding-block-end: var(--sp-4); }
+.tk-two > .tk-options { overflow-y: auto; padding: var(--sp-05) var(--sp-2) var(--sp-5) var(--sp-05); margin-inline-start: calc(-1 * var(--sp-05)); scrollbar-gutter: stable; }
 .tk-part { display: flex; flex-direction: column; gap: var(--sp-2); }
 .tk-part h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
 .tk-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
