@@ -2538,7 +2538,7 @@ export function App() {
     if (roomFor(past.length, all, run.length > 0)) return { groups: [...all.slice(0, 1), past, ...all.slice(1)], extra: run };
     return sendable ? { groups: groups([], []), extra: [...project, ...past, copyName, duplicate, copyTo, ...run] } : { groups: groups([], [copyTo]), extra: [...project, ...past, copyName, duplicate, ...run] };
   };
-  const crumbs = start.open ? <>{start.buttons}<span class="start-title">{start.title}</span></> : <>{start.buttons}{path && !(start.on && narrow) && <IconButton icon={start.on ? "up" : "left"} label="Go to parent folder" onClick={(e) => {
+  const crumbs = start.open ? <>{start.buttons}<span class="start-title">{start.title}</span></> : <>{start.buttons}{path && !(start.on && (narrow || views.on)) && <IconButton icon={start.on ? "up" : "left"} label="Go to parent folder" onClick={(e) => {
     // The button goes away at the workspace root; keep focus on the bar instead of dropping it to the page.
     const button = e.currentTarget as HTMLElement;
     if (!parent(path) && button.ownerDocument.activeElement === button) workspaceCrumb.current?.focus({ preventScroll: true });
