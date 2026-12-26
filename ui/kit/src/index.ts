@@ -93,6 +93,7 @@ export * from "./workingDays";
 export * from "./connection";
 export * from "./codeInput";
 export * from "./statePanel";
+export { VibeLines, type VibeLinesProps } from "./vibeLines";
 export * from "./pending";
 export * from "./laterPart";
 export * from "./scrollEdge";

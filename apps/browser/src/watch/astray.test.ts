@@ -77,6 +77,14 @@ describe("a page opened out of sight", () => {
       expect(m.opened[0].stayOut).toEqual({ ownNetwork: true, ...held });
     }
   });
+  it("of an agent's watch is held to a whole address on that list, and to no site at all when nothing on it is understood", () => {
+    const of = (...domains: string[]) => blockedFor({ policy: { agent: { domains } } }, { kind: "agent" });
+    expect(of("https://shop.example/", "docs.example.", "bad.example:8443").held).toEqual({ only: ["https://shop.example", "docs.example"] });
+    expect([of("https://shop.example/")("https://shop.example/a"), of("https://shop.example/")("http://shop.example/a")]).toEqual([false, true]);
+    expect(of("bad.example:8443").held).toEqual({ only: ["none.invalid"] });
+    expect(of("bad.example:8443")("https://bad.example:8443/")).toBe(true);
+    expect(blockedFor({ policy: { agent: { domains: ["bad.example:8443"] } } }, { kind: "person" }).held).toEqual({});
+  });
   it.each([["site", "blocked"], ["ownNetwork", "not_public"], [undefined, "empty"]])("that was kept from an address (%s) and shows nothing says why: %s", async (why, problem) => {
     fast(20);
     expect(await loadPage(heldBack(why), PAGE)).toMatchObject({ ok: false, problem });

@@ -333,7 +333,7 @@ describe("the list", () => {
     await mount();
     await press("Costs");
     expect([...root.querySelectorAll('[aria-labelledby="bi-each"] .bi-bar-name')].map((n) => n.textContent)).toEqual(["Rent", "Electricity", "Newspaper", "Music"]);
-    expect(root.querySelector('[aria-labelledby="bi-kinds"]')?.textContent).toContain("Homeabout ₹3,21,600");
+    expect(root.querySelector('[aria-labelledby="bi-kinds"]')?.textContent).toContain("Home 2 billsabout ₹3,21,600");
   });
   it("copies the list, and changes the currency with a way back", async () => {
     const copied = vi.fn(() => Promise.resolve());
@@ -631,5 +631,55 @@ describe("a bill that counts as paid by itself", () => {
     await press("Rent");
     expect(text()).toContain("Counts as paidBy itself, on its day.");
     expect(has("I pay it myself")).toBe(false);
+  });
+});
+
+describe("sums and names that spare a question", () => {
+  it("opens a kind to show its bills, each the way to its page", async () => {
+    for (const [name, amount] of [["Music", 11.5], ["Films", 20.25], ["Rent", 900]] as const) await add(name, amount, { kind: name === "Rent" ? "Home" : "Subscription" });
+    await mount();
+    await press("Costs");
+    const kind = button("Subscription");
+    expect([kind.getAttribute("aria-expanded"), kind.textContent]).toEqual(["false", "Subscription 2 bills₹381"]);
+    await press("Subscription");
+    expect([...root.querySelectorAll(".bi-inside li")].map((li) => li.textContent)).toEqual(["Films₹243", "Music₹138"]);
+    await act(async () => { root.querySelector<HTMLElement>(".bi-inside button")?.click(); }); await settle();
+    expect(dialog()?.textContent).toContain("Films");
+  });
+  it("adds up what waits to be paid, once more than one does, and leaves out the one just marked", async () => {
+    await add("Rent", 900.1, { payMyself: true, next: "2026-12-20" }); await add("Water", 0.2, { payMyself: true, next: "2026-12-21" }); await add("Gas", 50, { payMyself: true, next: "2026-12-22" });
+    await mount();
+    expect(root.querySelector(".bi-group-sum")?.textContent).toBe("₹950.30 together");
+    await press("Mark Gas as paid");
+    expect(root.querySelector(".bi-group-sum")?.textContent).toContain("₹900.30 together");
+    await press("Mark Water as paid");
+    expect(root.querySelector(".bi-group-sum")).toBeNull();
+  });
+  it("says what the found bills come to in a year", async () => {
+    for (let i = 0; i < 12; i++) await add(`Bill ${i + 1}`, 10.1);
+    const gone = await add("Bill old", 5); await run("bills.cancel.v1", { id: gone.bill.id });
+    await mount();
+    const says = () => root.querySelector(".bi-found")?.textContent;
+    expect(says()).toBe("");
+    await type("Search your bills", "bill 1");
+    expect(says()).toBe("4 bills, ₹484.80 a year");
+    await type("Search your bills", "old");
+    expect(says()).toBe("1 cancelled");
+  });
+  it("says that a bill is there already while it is typed, and opens it", async () => {
+    await add("Rent", 900);
+    await mount();
+    await press("Add bill");
+    await type("Name", "ren"); expect(dialog()?.textContent).not.toContain("You already have");
+    await type("Name", " rent"); expect(dialog()?.textContent).toContain("You already have Rent: ₹900 every month.");
+    await press("Open it");
+    expect(dialog()?.textContent).toContain("Next payment");
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  });
+  it("says so under the line for the first bills too", async () => {
+    await mount();
+    await type("A bill in one line", "Rent 900"); await press("Add");
+    await type("A bill in one line", "Rent 950");
+    expect(root.querySelector("#bi-line-says")?.textContent).toMatch(/You already have Rent\.$/);
   });
 });
