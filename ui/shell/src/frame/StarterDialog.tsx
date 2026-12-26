@@ -2,8 +2,9 @@
 // when, and see every item it would add before any is made. One press adds them; the notice after it, and the command bar for a
 // day, take them out again. The team's own sets (state/savedSets.ts) are in the list too.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Radio, Select } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Radio, RollingTally, Select } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { useSettlePicked } from "../pages/common/hooks";
 import { AppIcon } from "../pages/common/ui";
 import { announce } from "../state/announce";
 import { readSteps } from "../state/firstStepsStore";
@@ -40,7 +41,8 @@ function Starter({ scope }: { scope: CollabScope }) {
   const [has, setHas] = useState({ steps: false, topics: false }), [people, setPeople] = useState<Member[]>([]), [who, setWho] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
-  const live = useRef(true), radios = useRef<HTMLFieldSetElement>(null);
+  const live = useRef(true), radios = useRef<HTMLFieldSetElement>(null), items = useRef<HTMLDivElement>(null);
+  useSettlePicked(items, set.id);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => { readStarted(scope).then((s) => { if (live.current) setStarted(s); }, () => { /* the press asks again */ }); }, []);
   useEffect(() => { savedSets(scope).then((l) => { if (live.current) setOurs(l); }, () => { /* Mini's own sets are there */ }); }, []);
@@ -93,7 +95,7 @@ function Starter({ scope }: { scope: CollabScope }) {
   return (
     <Dialog class="starter" title={`Start ${place} with a set`} sub={`First items for everyone in this ${placeWord(scope)}. Nothing is added until you say so.`} width={600} onClose={busy ? undefined : closeStarters} footer={<>
       <Button onClick={closeStarters} disabled={busy}>Cancel</Button>
-      <Button kind="primary" onClick={() => void make()} disabled={busy || !total || !!dateError}>{busy ? "Adding…" : total ? `Add ${count(total)}` : "Add items"}</Button>
+      <Button kind="primary" onClick={() => void make()} disabled={busy || !total || !!dateError}>{busy ? "Adding…" : total ? <span>Add <RollingTally value={total} /> {total === 1 ? "item" : "items"}</span> : "Add items"}</Button>
     </>}>
       {started && <p class="starter-was">{started.by.id === scope.self?.id ? "You" : started.by.name} started this {placeWord(scope)} with “{started.name}” {since(started.at)}. Another set is added beside what is there.</p>}
       <fieldset ref={radios} class="starter-sets" disabled={busy}>
@@ -111,7 +113,7 @@ function Starter({ scope }: { scope: CollabScope }) {
         <Field label={set.nameLabel} value={name} placeholder={place} onInput={(v) => setName([...v].slice(0, NAME_MAX).join(""))} disabled={busy} />
         <Field label={set.dateLabel} type="date" value={date} onInput={setTyped} error={dateError} disabled={busy} />
       </div>
-      <div class="starter-plan">
+      <div ref={items} class="starter-plan">
         {here.map((kind) => {
           const mine = offered.filter((p) => p.kind === kind), app = STARTER_APPS[kind];
           if (!mine.length) return null;

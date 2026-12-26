@@ -15,6 +15,7 @@ import { decide, lookFor, noteTask, undecide, type Thread } from "../state/itemT
 import { NO_WORDS, dayAt, lineOf, shownDecisions, taskNotes, viaWords, type Looked } from "../state/itemThreadLogic";
 import { appById, toast } from "../state/store";
 import { useFirstNew } from "../pages/common/firstNew";
+import { useMoreRows } from "../pages/common/hooks";
 
 export type NameOf = (address: string) => string;
 export const placeOf = (t: Thread): string => (t.item.scope.kind === "project" ? t.item.scope.label.project : undefined) ?? t.item.scope.label.workspace;
@@ -97,7 +98,8 @@ const markedBy = (d: Decision, me: string | undefined, now: number, you = "You")
 const everyUnread = (list: readonly Decision[]): Looked => Object.fromEntries(list.map((d) => [d.id, "unread"]));
 
 export function Decisions({ t, decided, nameOf, onGo }: { t: Thread; decided: readonly Decision[]; nameOf: NameOf; onGo: (d: Decision) => void }) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(false), list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, all, SHOWN);
   const readable = t.status === "ready" && !!t.conversation;
   const { shown, look } = shownDecisions(decided, readable ? t.messages : [], readable ? t.looked : everyUnread(decided), nameOf);
   const want = look.map((d) => d.id).join(" ");
@@ -106,7 +108,7 @@ export function Decisions({ t, decided, nameOf, onGo }: { t: Thread; decided: re
   const now = Date.now(), rows = all ? shown : shown.slice(0, SHOWN);
   return (
     <div class="idisc-decs">
-      <ul aria-label="Decisions">
+      <ul ref={list} aria-label="Decisions">
         {rows.map(({ d, line, from, before }) => {
           const by = markedBy(d, t.item.scope.self?.id, now), was = d.was && before && <span class="sheet-line idisc-quiet">{`Before: ${before} (${markedBy(d.was, t.item.scope.self?.id, now)})`}</span>;
           return (
@@ -208,15 +210,17 @@ export function DecidedList({ entries, place, me, now, appName, max, box, onOpen
       </div>
       {canFind && <span class="sr-only" role="status">{some ? `${words} found` : ""}</span>}
       {!found.length ? <Empty icon="search" title="No decision has those words" sub="Try another word, a teammate's name or the name of the item." />
-        : <DecidedRows rows={all ? found : found.slice(0, max)} me={me} now={now} appName={appName} onOpen={onOpen} />}
+        : <DecidedRows more={all} first={max} rows={all ? found : found.slice(0, max)} me={me} now={now} appName={appName} onOpen={onOpen} />}
       {!all && found.length > max && <Button size="sm" kind="ghost" onClick={() => { toNew(); setAll(true); }}>{`Show all ${found.length}`}</Button>}
     </>
   );
 }
 
-function DecidedRows({ rows, me, now, appName, onOpen }: { rows: readonly DecidedRow[]; me: string | undefined; now: number; appName: (id: string) => string; onOpen: (e: DiscussionEntry) => void }) {
+function DecidedRows({ rows, more, first, me, now, appName, onOpen }: { rows: readonly DecidedRow[]; /** All of them are shown, where `first` were. */ more: boolean; first: number; me: string | undefined; now: number; appName: (id: string) => string; onOpen: (e: DiscussionEntry) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, more, first);
   return (
-    <ul class="team-list">
+    <ul ref={list} class="team-list">
       {rows.map((e) => (
         <li key={e.id}>
           <ListRow size="lg" wrap lead={<AppIcon src={appById.value.has(e.app) ? api.iconUrl(e.app) : ""} size={18} fallback="chat" />} title={e.title} onClick={() => onOpen(e)}
