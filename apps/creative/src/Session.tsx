@@ -100,6 +100,8 @@ import { toNotes } from "./recapNote";
 import { outlineText, partText, recapGroups, recapParts, recapText, type RecapGroup, type Says } from "./recapOrder";
 import { useLaneFlight } from "./laneFlight";
 import { useCardLeave } from "./cardLeave";
+import { useFoundFromTop } from "./foundFromTop";
+import { SHOW_SAME, sameIdea, sameIdeaText } from "./sameIdea";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 import { markWhen, onNow, rememberCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
@@ -3037,6 +3039,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const showPeople = people ?? (!alone && (running || peers.length > 0));
   // The order only matters once a vote could change it; copying needs a card; the people list needs the live layer.
   const sortable = !veiled && (board.votes > 0 || order === "votes");
+  const changeOrder = (to: Order) => { setOrder(to); keepOrder(opening.session, to); };
   const canCopy = () => room !== null && (room.status === "live" || room.status === "offline") && room.capabilities.canRead;
   const copyable = board.cards > 0 && canCopy();
   // The keyboard shortcuts are always there to open, so the session always has its More.
@@ -4057,10 +4060,26 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return { id, card, done };
   }, [track, rememberAnon]);
   // A card written while another is being looked for always shows: if it does not match, the search lets go.
+  // While a round is written face down, or the day's cards wait, nothing is told of them.
+  const sameHere = useRef<(text: string, lane: string) => { id: string; lane: string } | null>(() => null);
+  sameHere.current = (text, lane) => (roundLive || daysGate?.veil === true ? null : sameIdea(board, text, lane, kind === "brainstorm"));
+  const showSame = useRef<(id: string) => void>(() => {});
   const addHere = useCallback((lane: string, text: string, about?: CardAbout, from?: CardSource) => {
     setFind((f) => (finding(f) && !cardMatches({ text, by: ctxRef.current.me }, f) ? NO_FIND : f));
-    add(lane, text, about, false, undefined, from);
-  }, [add]);
+    const { room: r } = ctxRef.current, same = r && !r.readOnly ? sameHere.current(text, lane) : null, made = add(lane, text, about, false, undefined, from);
+    if (!r || !made || !same) return;
+    // The same words are on the board: said, never stopped (sameIdea.ts).
+    const offered = offerUndo(r, {
+      text: sameIdeaText(text, same.lane), items: [], failed: LIST_UNDO_FAILED, open: { label: SHOW_SAME, word: "Show it", run: () => showSame.current(same.id) },
+      restore: async () => {
+        const { ops, kept } = untouched(r, [made], ctxRef.current.me.id);
+        if (ops.length > 0) { await r.batch(ops); setSaid("The card was taken off the board"); }
+        else if (kept > 0) setNotice({ text: listKept(kept), tone: "ok" });
+        return ops.length > 0;
+      },
+    });
+    void made.done.then((ok) => { if (!ok && offered()) dropUndo(); });
+  }, [add, offerUndo, dropUndo]);
   // A pasted list is one step to take back. A card of it that was changed since, or that someone else voted on or answered, stays.
   // `says`: the notice of cards that came from another app (cardsSent.ts). Gives the ids of the new cards.
   const addList = useCallback((lane: string, list: readonly (string | NewCard)[], about: CardAbout | undefined, undone: () => void, says?: string): string[] => {
@@ -4434,6 +4453,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
   const lanesRef = useRef<HTMLDivElement>(null);
+  useFoundFromTop(lanesRef, finding(find) ? JSON.stringify(find) : null, byVotes);
   useLaneFlight(lanesRef, board.lanes, `${opening.session}/${kind}`);
   // Sort together (Labs): while I drag a card, the room sees where it goes.
   useMyHold(sortOn && !rs.readOnly, live, lanesRef, dragging?.id ?? null);
@@ -4858,6 +4878,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       el?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
     }, 0);
   }, [board, narrow, showLane]);
+  showSame.current = (id) => { uncover(id); showCard(id); };
   // From the recap (RecapGo.tsx): the same, found again behind a search or in a closed stack. One function for as long as the
   // session is open, so the recap is not drawn again for a change on the board it does not tell of.
   const recapCard = useRef<GoToCard>(() => {});
@@ -5596,7 +5617,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       // The order of the cards as one checked pair, at the foot.
       ...(sortable ? ORDERS.map((o, i) => ({
         key: `order-${o.value}`, rank: 1 as const, foot: true, sep: i === 0,
-        row: <MenuItem check={order === o.value} onClick={menuDo(() => { setOrder(o.value); keepOrder(opening.session, o.value); })}>{o.label}</MenuItem>,
+        row: <MenuItem check={order === o.value} onClick={menuDo(() => changeOrder(o.value))}>{o.label}</MenuItem>,
       })) : []),
       dimmable && { key: "dim", rank: 3, foot: true, sep: true, row: <MenuItem check={dim} onClick={menuDo(() => { setDim(!dim); setSaid(dim ? DIM_OFF_SAID : DIM_ON_SAID); })}>{DIM_LABEL}</MenuItem> },
     ]);
@@ -5842,7 +5863,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           ended={ended} me={me} readOnly={rs.readOnly} here={here} stacks={stacks} spot={spot} track={track} failed={failed} said={setSaid} />
       )}
       {room && !loading && findable && (
-        <FindCards find={find} onFind={setFind} counts={counts} open={openQuestions} writers={boardWriters} me={me.id} found={found?.size ?? board.cards} total={board.cards} onGo={goToFound} />
+        <FindCards find={find} onFind={setFind} counts={counts} open={openQuestions} writers={boardWriters} me={me.id} found={found?.size ?? board.cards} total={board.cards} onGo={goToFound} byVotes={sortable ? { on: byVotes, set: (on) => changeOrder(on ? "votes" : "written") } : undefined} />
       )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
