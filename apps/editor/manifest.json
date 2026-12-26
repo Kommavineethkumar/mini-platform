@@ -1304,6 +1304,13 @@
       "default": true
     },
     {
+      "key": "codeColours",
+      "type": "boolean",
+      "title": "Colours in code",
+      "description": "A small square of the colour stands before each colour in style sheets, pages and scripts. Press one to pick another colour.",
+      "default": true
+    },
+    {
       "key": "autosave",
       "type": "boolean",
       "title": "Save automatically",

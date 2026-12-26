@@ -34,6 +34,7 @@ body { margin: 0; overflow: hidden; }
 .cd-two > * { flex: 1 1 130px; min-width: 0; }
 .cd-reads { display: flex; flex-direction: column; gap: var(--sp-05); margin-top: calc(-1 * var(--sp-2)); color: var(--muted); overflow-wrap: anywhere; }
 .cd-reads .cd-name { color: var(--ink); font-size: inherit; }
+.cd-when { display: grid; gap: var(--sp-15); }
 .cd-remind { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 .cd-checks { display: flex; flex-direction: column; gap: var(--sp-25); }
 .cd-field { display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -47,6 +48,26 @@ body { margin: 0; overflow: hidden; }
 /* How far along it is, as a hair under the words. */
 .cd-thin { display: block; height: 3px; margin-top: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .cd-thin > span { display: block; height: 100%; border-radius: inherit; background: var(--peer, var(--home-tone)); }
+
+.cd-main > .mini-seg { align-self: start; }
+
+/* ---------------------------------------------------------------- the year ahead */
+.cd-year { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr)); align-items: start; gap: var(--sp-3); }
+.cd-month { padding: var(--sp-3); }
+.cd-month-name { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-1) var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.cd-month-count { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.cd-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-05); }
+.cd-weekday { color: var(--muted); font-size: var(--fs-micro); text-align: center; }
+.cd-day { position: relative; display: grid; place-items: center; box-sizing: border-box; min-width: 0; height: 28px; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); cursor: default; }
+.cd-day:not([aria-disabled]):hover { background: var(--hover); }
+.cd-day[data-past] { color: var(--muted); }
+.cd-day[data-on] { background: color-mix(in oklab, var(--peer, var(--home-tone)) 24%, var(--raised)); color: var(--ink); font-weight: var(--fw-semibold); }
+.cd-day[data-on]:hover { background: color-mix(in oklab, var(--peer, var(--home-tone)) 34%, var(--raised)); }
+.cd-day[data-step] { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--peer, var(--home-tone)) 55%, var(--raised)); color: var(--ink); }
+.cd-day[data-many]::after { position: absolute; bottom: var(--sp-05); width: 12px; height: 2px; border-radius: var(--r-pill); background: var(--peer, var(--home-tone)); content: ""; }
+.cd-day[aria-current]:not([data-on]) { background: var(--fill2); color: var(--ink); font-weight: var(--fw-semibold); }
+.cd-day[aria-current] { text-decoration: underline; text-underline-offset: 2px; }
+.cd-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* ---------------------------------------------------------------- one countdown, large */
 .cd-page { display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -130,6 +151,8 @@ body { margin: 0; overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { .cd-track > span { transition: none; } }
 @media (forced-colors: active) {
+  .cd-day[data-on] { border: 2px solid Highlight; }
+  .cd-day[data-step] { border: 1px dashed CanvasText; }
   .cd-cover, .cd-hero, .cd-cell, .cd-track, .cd-thin, .cd-run-bar { border: 1px solid CanvasText; }
   .cd-track > span, .cd-thin > span, .cd-run-bar > span, .cd-mark[data-past] > .cd-node { background: CanvasText; forced-color-adjust: none; }
 }

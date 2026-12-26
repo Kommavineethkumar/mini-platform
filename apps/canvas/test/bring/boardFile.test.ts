@@ -36,7 +36,7 @@ describe("a board file", () => {
   });
 
   it("keeps a shape of a newer Canvas whole, and says so", () => {
-    const doc = new Map<ShapeId, Shape>([["a:1", { kind: "star", parent: { id: "root", pos: "V" }, x: 1, y: 2, w: 3, h: 4, points: [1, 2] } as unknown as Shape]]);
+    const doc = new Map<ShapeId, Shape>([["a:1", { kind: "blob", parent: { id: "root", pos: "V" }, x: 1, y: 2, w: 3, h: 4, points: [1, 2] } as unknown as Shape]]);
     const back = readBoardFile(JSON.parse(writeBoard(doc, "")));
     expect([...back.doc]).toEqual([...doc]);
     expect(back.notes.join(" ")).toContain("1 shape was made by a newer Canvas and shows as a plain box here.");

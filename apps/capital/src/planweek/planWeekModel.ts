@@ -101,7 +101,7 @@ export function clashes(day: WeekDay, events: readonly Busy[]): Map<string, stri
     if (at === null) continue;
     const other = day.hours.find(o => { const t = toMinutes(o.startTime); return o.id !== h.id && t !== null && Math.abs(t - at) < HOUR; });
     const event = events.find(e => e.start < at + HOUR && e.end > at);
-    if (other) out.set(h.id, `“${text(other.intention)}”`); else if (event) out.set(h.id, eventName(event));
+    if (other) out.set(h.id, `“${text(other.intention)}”`); else if (event) out.set(h.id, event.title ? `“${event.title}”` : eventName(event));
   }
   return out;
 }

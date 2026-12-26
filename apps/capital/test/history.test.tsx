@@ -73,7 +73,7 @@ describe("HistoryList", () => {
   it("focuses search with /, clears with Escape, and filters with chips", async () => {
     await act(() => render(<HistoryList hours={hours} today={today} />, host));
     expect([...host.querySelectorAll("h3")].map(h => h.firstChild?.textContent)).toEqual(["Today", "Yesterday", "Mon, Dec 14"]);
-    expect(host.textContent).toContain("3 hours logged this week");
+    expect(host.textContent).toContain("3 hours closed this week");
     const input = host.querySelector<HTMLInputElement>('input[aria-label="Search hours"]');
     if (!input) throw new Error("no search");
     await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); });
@@ -91,6 +91,24 @@ describe("HistoryList", () => {
     await act(() => { learning?.click(); });
     expect(learning?.getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelectorAll("article")).toHaveLength(2);
+  });
+
+  it("keeps the hours after today behind one press, and a search finds them", async () => {
+    const ahead: Row[] = [...hours, { id: "n1", date: "2026-12-18", startTime: "09:00", intention: "Swim", category: "Learning", status: "planned" }, { id: "n2", date: "2027-01-08", startTime: "09:00", intention: "Swim", category: "Learning", status: "planned" }];
+    const days = () => [...host.querySelectorAll("h3")].map(h => h.firstChild?.textContent), link = (words: string) => [...host.querySelectorAll<HTMLElement>(".ch-hist-all button")].find(b => b.textContent === words);
+    await act(() => render(<HistoryList hours={ahead} today={today} />, host));
+    expect(days()).toEqual(["Today", "Yesterday", "Mon, Dec 14"]);
+    await act(() => { link("Show 2 planned after today")?.click(); });
+    expect(days()).toEqual(["Fri, Jan 8, 2027", "Tomorrow", "Today", "Yesterday", "Mon, Dec 14"]);
+    await act(() => { link("Hide the hours after today")?.click(); });
+    expect(days()).toHaveLength(3);
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Search hours"]');
+    if (!input) throw new Error("no search");
+    await act(() => { input.value = "swim"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(days()).toEqual(["Fri, Jan 8, 2027", "Tomorrow"]);
+    // With nothing but plans there is nothing to keep them behind.
+    await act(() => render(<HistoryList key="new" hours={ahead.slice(-2)} today={today} />, host));
+    expect(days()).toEqual(["Fri, Jan 8, 2027", "Tomorrow"]);
   });
 
   it("offers all hours again when nothing matches", async () => {

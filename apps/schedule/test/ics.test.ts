@@ -162,7 +162,7 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     expect(sync).toEqual({
       title: "Team sync, weekly", kind: "meeting", start: on(2024, 2, 5, 9), end: on(2024, 2, 5, 10), host: me,
       attendees: [{ id: "name:lee, ana", name: "Lee, Ana" }, { id: "name:sam@example.com", name: "sam@example.com" }],
-      notes: "Where: Room 4\nBring the numbers\nand the slides", link: "https://example.com/sync", repeat: "weekly", until: "2024-03-04", skipped: ["2024-02-19"],
+      where: "Room 4", notes: "Bring the numbers\nand the slides", link: "https://example.com/sync", repeat: "weekly", until: "2024-03-04", skipped: ["2024-02-19"],
     });
     expect(holiday).toMatchObject({ start: on(2024, 2, 14), end: on(2024, 2, 15) });
     expect(call).toMatchObject({ start: Date.UTC(2024, 1, 15, 10), end: Date.UTC(2024, 1, 15, 11, 30) });
