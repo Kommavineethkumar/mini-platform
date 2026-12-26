@@ -50,12 +50,13 @@ export function clashPairs(mine: readonly Occurrence[], now: number, holds: (o: 
 }
 
 /** Whether this person can move an event without speaking for somebody else: it can be changed, and is theirs or has nobody else on it. */
-const canMove = (o: Occurrence, me: Person): boolean => !o.readOnly && (o.private || samePerson(o.value.host, me));
+const canMove = (o: Occurrence, me: Person, allMine: boolean): boolean => !o.readOnly && (allMine || o.private || samePerson(o.value.host, me));
 const others = (o: Occurrence, me: Person): number => (o.private ? 0 : [o.value.host, ...o.value.attendees].filter((p) => !samePerson(p, me)).length);
 
-/** Which of the two is the easier one to move: fewer people hear of it, then one that does not repeat, then the later one. Null when neither is theirs to move. */
-export function movesOf(p: ClashPair, me: Person): Occurrence | null {
-  return [p.a, p.b].filter((o) => canMove(o, me)).sort((x, y) => others(x, me) - others(y, me) || Number(x.repeating) - Number(y.repeating) || y.value.start - x.value.start)[0] ?? null;
+/** Which of the two is the easier one to move: fewer people hear of it, then one that does not repeat, then the later one. Null when neither is theirs to move.
+ *  `allMine`: a schedule nobody else sees, where every event is the person's, whatever name its host has. */
+export function movesOf(p: ClashPair, me: Person, allMine = false): Occurrence | null {
+  return [p.a, p.b].filter((o) => canMove(o, me, allMine)).sort((x, y) => (allMine ? 0 : others(x, me) - others(y, me)) || Number(x.repeating) - Number(y.repeating) || y.value.start - x.value.start)[0] ?? null;
 }
 
 /**

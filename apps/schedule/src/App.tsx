@@ -2752,9 +2752,9 @@ export function App() {
   const clashRows = (): ClashRow[] => {
     const range = { start: todayStart, end: addDays(todayStart, CLASH_DAYS + MOVE_DAYS + 1) }, all = expandEvents(stored, range), mine = new Set(goesTo(range).map((o) => o.id));
     return clashing.map((pair) => {
-      const o = movesOf(pair, me);
+      const o = movesOf(pair, me, scope.kind === "personal");
       if (!o) return { pair, move: null };
-      const own = travelOf(o), people = o.private ? [] : peopleOn(o.value).filter((p) => !samePerson(p, me));
+      const own = travelOf(o), people = o.private || scope.kind === "personal" ? [] : peopleOn(o.value).filter((p) => !samePerson(p, me));
       const taken = [...takenAround(o, all, me, (x) => (mine.has(x.id) ? keptClear(x.value, travelOf(x), own) : null)), ...others.shown,
         ...busyOf(busy.shared, people).flatMap((b) => b.spans), ...awaySpans(teamAway.all, [me, ...people]), ...(o.private ? [] : keptSpans(kept.times, range))];
       return { pair, move: { o, to: freeTimeFor(o, taken, now, hours ?? undefined), told: people.length > 0 } };

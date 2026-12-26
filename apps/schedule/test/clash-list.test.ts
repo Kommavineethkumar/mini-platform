@@ -24,6 +24,8 @@ it("moves the one that fewer people hear of, never one that is somebody else's",
   const pair = (a: ReturnType<typeof s>, b: ReturnType<typeof s>) => { const [p] = clashPairs(occ(a, b), on(5, 9)); if (!p) throw new Error("no clash"); return movesOf(p, me)?.eventId; };
   expect(pair(s("team", on(6, 10), on(6, 11), { attendees: [asha] }), s("own", on(6, 10), on(6, 11)))).toBe("own");
   expect(pair(s("hers", on(6, 10), on(6, 11), { host: asha, attendees: [me] }), s("mine", on(6, 10), on(6, 11), { attendees: [asha] }))).toBe("mine");
+  const [own] = clashPairs(occ(s("imported", on(6, 10), on(6, 11), { host: asha }), s("other", on(6, 10), on(6, 12), { host: asha })), on(5, 9));
+  expect(own && [movesOf(own, me), movesOf(own, me, true)?.eventId]).toEqual([null, "imported"]);
   expect(pair(s("hers", on(6, 10), on(6, 11), { host: asha, attendees: [me] }), s("locked", on(6, 10), on(6, 11), {}, false, true))).toBeUndefined();
 });
 
