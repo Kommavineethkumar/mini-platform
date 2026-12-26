@@ -1,7 +1,8 @@
 // Laser (Labs, `labsLaser`, off by default): press K on the board and drag, and a bright trail in your colour follows
 // the pointer for everyone on the board, fading behind it within a second. It changes nothing, so it works on a board
 // you can only read and while a teammate presents. Draw a loop round some shapes and they glow for everyone for a
-// moment: "these ones". Nothing is stored: the trail travels in presence (`live.laser`) and is gone when it fades.
+// moment: "these ones". While K is held the pointer draws by itself, and all of it stays until K is let go (`hold`).
+// Nothing is stored: the trail travels in presence (`live.laser`) and is gone when it fades.
 import type { CollabPeer } from "@mini/types";
 
 /** The Canvas app's own Labs switch (manifest setting `labsLaser`): only an explicit `true` turns it on. */
@@ -24,8 +25,9 @@ type Rect = { x: number; y: number; w: number; h: number };
 
 /** What travels in presence: the stroke's number, the index of the first point carried, the latest points (board
  * units, rounded), and, once a stroke closes round shapes, the shapes it ringed. Readers number points themselves by
- * when they arrive, so they need no clock of the writer's: clocks differ between machines. */
-export interface LiveLaser { s: number; from: number; pts: [number, number][]; ring?: string[] }
+ * when they arrive, so they need no clock of the writer's: clocks differ between machines. `hold` while K is held: what is
+ * drawn stays until an update comes without it. */
+export interface LiveLaser { s: number; from: number; pts: [number, number][]; ring?: string[]; hold?: true }
 
 /** A peer's laser, when their presence carries a well-formed one. Points that are not finite numbers end the list. */
 export function liveLaser(peer: Pick<CollabPeer, "live">): LiveLaser | null {
@@ -37,15 +39,21 @@ export function liveLaser(peer: Pick<CollabPeer, "live">): LiveLaser | null {
     pts.push([p[0] as number, p[1] as number]);
   }
   const ring = Array.isArray(l.ring) ? l.ring.filter((id): id is string => typeof id === "string").slice(0, RING_MAX) : undefined;
-  return { s: l.s as number, from: l.from as number, pts, ...(ring ? { ring } : {}) };
+  return { s: l.s as number, from: l.from as number, pts, ...(ring ? { ring } : {}), ...(l.hold === true ? { hold: true as const } : {}) };
 }
 
 /** One point of a trail as this machine saw it: where, in which stroke, and when it arrived here. */
 export interface TrailPt { x: number; y: number; s: number; t: number }
+/** A stroke drawn while K is held: `t` is when it was let go, null until then. */
+export interface KeptStroke { s: number; pts: Pt[]; t: number | null }
+/** Most points a kept stroke has: past this its oldest half is thinned out. */
+export const KEPT_MAX = 2000;
+/** Most strokes kept at once, the latest ones. */
+const KEPT_STROKES = 60;
 /** A trail and its rings, per person, kept on this machine only. */
-export interface Trail { pts: TrailPt[]; last: { s: number; n: number }; lastRingStroke: number; rings: { s: number; ids: string[]; t: number }[] }
+export interface Trail { pts: TrailPt[]; kept: KeptStroke[]; last: { s: number; n: number }; lastRingStroke: number; rings: { s: number; ids: string[]; t: number }[] }
 
-export const emptyTrail = (): Trail => ({ pts: [], last: { s: -1, n: -1 }, lastRingStroke: -1, rings: [] });
+export const emptyTrail = (): Trail => ({ pts: [], kept: [], last: { s: -1, n: -1 }, lastRingStroke: -1, rings: [] });
 
 /** Takes in what a person's presence says now: new points are stamped `now`, points already seen are skipped, and a
  * ring is taken once per stroke. Returns whether anything new arrived. */
@@ -56,7 +64,16 @@ export function ingest(trail: Trail, l: LiveLaser, now: number): boolean {
     const n = l.from + i;
     if (sameStroke && n <= trail.last.n) return;
     if (l.s < trail.last.s) return;
-    trail.pts.push({ x, y, s: l.s, t: now });
+    let k = trail.kept.find((v) => v.s === l.s);
+    if (!k && l.hold) {
+      k = { s: l.s, pts: [], t: null };
+      trail.kept.push(k);
+      if (trail.kept.length > KEPT_STROKES) trail.kept.shift();
+    }
+    if (k) {
+      k.pts.push({ x, y });
+      if (k.pts.length > KEPT_MAX) k.pts = k.pts.filter((_, j) => j % 2 === 0 || j >= KEPT_MAX / 2);
+    } else trail.pts.push({ x, y, s: l.s, t: now });
     trail.last = { s: l.s, n };
     fresh = true;
   });
@@ -66,14 +83,23 @@ export function ingest(trail: Trail, l: LiveLaser, now: number): boolean {
     trail.rings.push({ s: l.s, ids: l.ring, t: now });
     fresh = true;
   }
+  if (!l.hold && release(trail, now)) fresh = true;
   return fresh;
 }
 
-/** Drops what has faded; returns whether anything is still showing. */
+/** K was let go, or its person's laser is gone: what was kept starts to fade. Returns whether anything was. */
+export function release(trail: Trail, now: number): boolean {
+  let any = false;
+  for (const k of trail.kept) if (k.t === null) { k.t = now; any = true; }
+  return any;
+}
+
+/** Drops what has faded; returns whether anything is still fading. What is held does not change, so it needs no frames. */
 export function prune(trail: Trail, now: number): boolean {
   while (trail.pts.length && now - (trail.pts[0] as TrailPt).t >= LASER_FADE_MS) trail.pts.shift();
   trail.rings = trail.rings.filter((r) => now - r.t < RING_MS);
-  return trail.pts.length > 0 || trail.rings.length > 0;
+  trail.kept = trail.kept.filter((k) => k.t === null || now - k.t < LASER_FADE_MS);
+  return trail.pts.length > 0 || trail.rings.length > 0 || trail.kept.some((k) => k.t !== null);
 }
 
 /** How strongly a point shows, from 1 as it arrives to 0 once faded: eased so the tip stays bright. */
