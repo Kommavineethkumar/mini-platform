@@ -11,6 +11,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); }
 .head h1 { flex: 1; min-width: max-content; }
+/* The menu stays beside the choice, also when both go under the title. */
+.head-do { display: flex; align-items: center; gap: var(--sp-2); }
 .tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
 /* The text at the left and the result at the right; one under the other where that is too narrow. */
@@ -22,6 +24,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .box-head h2 { flex: 1; font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
 .box textarea { flex: 1; width: 100%; min-height: 240px; padding: var(--sp-3); font: inherit; line-height: var(--lh); overflow-wrap: anywhere; }
 .box textarea:read-only { background: var(--fill); }
+/* In the dark that wash is the colour of a field to type in: the result is as dark as the page instead. */
+.dark .box textarea:read-only { background: transparent; }
 .count { min-height: var(--sp-10); }
 .count > .btn.ghost { margin-inline-start: calc(-1 * var(--sp-2)); }
 .count .mini-disc { margin-inline-start: calc(-1 * var(--sp-2)); }

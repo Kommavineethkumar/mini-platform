@@ -237,3 +237,9 @@ describe("what moves", () => {
     applyMotion("off"); await press("Change"); await press("Take off Remove repeated lines"); expect(seen).toEqual([]);
   });
 });
+
+it("keeps the menu beside Change and Compare when larger text puts them under the title", async () => {
+  await open();
+  const both = find("More").parentElement;
+  expect(both?.className).toBe("head-do"); expect(both?.contains(find("Compare"))).toBe(true);
+});

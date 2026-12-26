@@ -499,6 +499,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .sel-actions.mini-toolbar { padding-left: var(--sp-2); }
 /* Solid: the lines behind it showed through its words. */
 .ed .sel-actions[data-surface] { background: linear-gradient(var(--raised), var(--raised)), var(--ground-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* While the find bar is typed in, each match is selected in turn: the bar about a selection would only cover the lines around it.
+   Go to line stands where that bar does. */
+.ed .cm-host:has(:is(.cm-search, .cm-goto-line) :focus) ~ .sel-actions { display: none; }
 .ed .sel-actions .what { color: var(--muted); margin: 0 var(--sp-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ed .there { margin-top: var(--sp-2); }
 .ed .asking { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); }
