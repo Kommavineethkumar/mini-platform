@@ -6,7 +6,8 @@ import { Avatar, Button, Icon, IconButton } from "@mini/kit";
 import { StripFold } from "./StripFold";
 import { mini, type LiveSession } from "@mini/sdk";
 import { clockText, leftText } from "./round";
-import { LANES, type Kind } from "./model";
+import { useLanes } from "./lanesHere";
+import type { Kind } from "./model";
 import {
   answeredText, cloudOf, deal, endOf, foldWord, dealProblem, GAME_HINT, GAME_ICON, GAME_NAME, GAME_OPTIONS, GAME_SECONDS, leanOf, namesText,
   penOf, RESULT_LANE, resultBody, resultCardId, sprintOf, tallyOf, TURN_MS, WARM_LIMITS, warmOn, warmupLab, withMe, withMeText, type Game, type WarmAnswer, type Warmup,
@@ -145,6 +146,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
   onAgain?: () => void;
 }) {
   const live = useWarmLive(warm, answers);
+  const lanes = useLanes(kind);
   const now = useNow(live);
   // Pass the pen's clock is the turn's: each turn has its own 20 seconds.
   const pen = warm.game === "pen" ? penOf(warm, answers, now) : null;
@@ -155,7 +157,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
   const mine = answers.find((a) => a.by.id === me);
   const others = withMe(answers, me);
   const can = live && !readonly;
-  const lane = LANES[kind].find((l) => l.id === RESULT_LANE[kind])?.title ?? "the first lane";
+  const lane = (lanes.find((l) => l.id === RESULT_LANE[kind]) ?? lanes[0])?.title ?? "the first lane";
   // The result lands on the board while this panel is showing: a copy of it drops towards the board.
   const [flying, setFlying] = useState(false);
   const wasLanded = useRef(warm.landed === true);

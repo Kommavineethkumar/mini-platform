@@ -33,6 +33,14 @@ WATCHES=30 OUT=/tmp/browser-watches.json node tools/performance/browser-watches.
 ENGINE=built-in WEBKIT_DISABLE_COMPOSITING_MODE=1 xvfb-run -a -s "-screen 0 1440x900x24" node tools/performance/browser-watches.mjs
 ```
 
+What the Browser costs with hundreds of tabs, in about a minute: opening it, switching, a title that changes in the background, closing
+and opening a tab, search, idle work and memory, each with the time to the screen, the CPU time and what is sent. `TABS`, `ROUNDS` and
+`CPU_RATE` (4 for a slower computer) change it. Measure the old and the new build in turn, a few times each.
+
+```sh
+TABS=500 OUT=/tmp/browser-many-tabs.json node tools/performance/browser-many-tabs.mjs
+```
+
 App open times (first open and second instance of five apps, with p95 budgets; `BUDGET_SCALE=2` on a slower machine):
 
 ```sh
