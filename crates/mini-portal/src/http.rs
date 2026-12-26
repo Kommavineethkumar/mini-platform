@@ -1061,6 +1061,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(p39_external_review::routes())
         .merge(p34_check_digests::routes())
         .merge(workspace_access::routes())
+        .merge(profiles::routes())
         .merge(project_access_request::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
@@ -3959,6 +3960,7 @@ mod p32_document_review;
 mod p34_check_digests;
 mod webhook_inbox;
 mod workspace_access;
+mod profiles;
 mod project_access_request;
 mod p59_blocked_escalation;
 
