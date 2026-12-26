@@ -6,9 +6,11 @@ import { mini } from "@mini/sdk";
 import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, isApplePlatform, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, listStep, measureRows, rowRuns, useRowWindow, useScrollEdges, personActed, useListMotion, useMakeApp, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
-import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, nameOnlyWords, sortFound, relativeTime, rowTime, SORT_CHOICES, SORT_KEY, sortListing, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
+import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, keptOrder, orderWords, previewOf, readOrder, folderSummary, matchSummary, nameOnlyWords, sortFound, relativeTime, rowTime, SORT_CHOICES, SORT_KEY, sortListing, unifiedDiff, type Checkpoint, type FileEntry, type Order, type Preview, type RestoreReview, type SortBy } from "./core";
 import { copyText } from "./copyText";
 import { useFindInFile } from "./find/useFindInFile";
+import { KeysDialog } from "./KeysDialog";
+import { useToName } from "./toName";
 import { useKeepPlace } from "./keepPlace";
 import { useKinds } from "./kinds/useKinds";
 import { useAddFiles } from "./add/useAddFiles";
@@ -258,13 +260,15 @@ export function App() {
   const labGitMarks = useLabSwitch(GIT_KEY); // What changed since your last commit (Labs: changed/)
   const filter = (chosenFilter === "pictures" && !labGrid) || (chosenFilter === "changed" && !labGitMarks) ? "all" : chosenFilter;
   // The order of the list. The choice is kept for this workspace on this device (storage may be missing: then it lasts the visit).
-  const [sortBy, paintSortBy] = useState<SortBy>("name");
+  const [order, paintOrder] = useState<Order>({ by: "name", back: false });
   const sortChosen = useRef(false);
+  /** The order that is on already turns round. */
   const chooseSort = (by: SortBy) => {
     sortChosen.current = true;
-    paintSortBy(by);
+    const next: Order = { by, back: order.by === by && !order.back };
+    paintOrder(next);
     const workspace = mini.context?.workspace;
-    void quietly(() => mini.kv?.set(SORT_KEY, by, workspace));
+    void quietly(() => mini.kv?.set(SORT_KEY, keptOrder(next), workspace));
   };
   const loadSort = async () => {
     const workspace = mini.context?.workspace;
@@ -272,9 +276,10 @@ export function App() {
     const saved = await quietly(() => mini.kv?.get<string>(SORT_KEY, workspace));
     // A choice made while the saved one was being read wins.
     if (!mounted.current || sortChosen.current || workspace !== mini.context?.workspace) return;
-    paintSortBy(isSortBy(saved) ? saved : "name");
+    paintOrder(readOrder(saved));
   };
   const [trashOpen, setTrashOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [picker, setPicker] = useState<{ verb: "Move" | "Copy"; target: string; workspace?: string } | null>(null);
   const [pickerError, setPickerError] = useState("");
   const itemFlight = useRef(false);
@@ -385,6 +390,8 @@ export function App() {
   const workspaceVisit = useRef(0);
   const undoPressed = useRef<() => void>(() => {});
   const pointWhenListed = useRef<string>();
+  const startFile = useRef<() => boolean>(() => false);
+  const cameFrom = useRef<{ path: string; keys: boolean }>();
   /** Renamed with F2 in the list: the keys go on from its new name. */
   const renamedFromList = useRef<string>();
   const uncertainCopies = useRef(new Map<string, { text: string; bytes: number; opening: typeof editOpening.current }>());
@@ -846,6 +853,7 @@ export function App() {
     });
     if (rootRef.current) ro.observe(rootRef.current);
     const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { if (setUpFolder()) return { started: false }; await checkpointAction.current(); return { started: true }; });
+    const offNewFile = mini.handle("files.create.open.v1", async () => { if (setUpFolder()) return { started: false }; return { started: startFile.current() }; });
     const goTo = (next: { path?: unknown; folder?: unknown; checkpoints?: boolean; show?: boolean } | undefined) => {
       const tidying = tidyAsked(next);
       if (tidying) {
@@ -895,7 +903,7 @@ export function App() {
     });
     const offShow = onShowFile(showTarget, (intent) => shelfHears.current(intent));
     byHandle(initial);
-    return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offNewCheckpoint(); offParams(); offShow(); };
+    return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offNewCheckpoint(); offNewFile(); offParams(); offShow(); };
   }, []);
   useEffect(() => { try { mini.ui?.setTitle?.(...filesTitle(path, selection)); } catch { /* not hosted */ } }, [path, selection]);
   // A content search reads up to 2000 files in the worker and cannot be stopped once it started, so one runs at a time:
@@ -978,11 +986,11 @@ export function App() {
       if (target !== selectionRef.current || dirtyRef.current) void openFile(target, true);
     }),
   });
-  const tree = useTree({ workspace: mini.context?.workspace, folder: path, entries, whole: !searching && filter === "all", selection, sort: (rows) => sortListing(rows, sortBy), list: listRef });
+  const tree = useTree({ workspace: mini.context?.workspace, folder: path, entries, whole: !searching && filter === "all", selection, sort: (rows) => sortListing(rows, order.by, order.back), list: listRef });
   const shown = useMemo(() => {
-    if (searching) return sortFound((result?.rows ?? []).filter((row) => filter === "files" ? row.kind !== "dir" : filter === "folders" ? row.kind === "dir" : true), sortBy);
+    if (searching) return sortFound((result?.rows ?? []).filter((row) => filter === "files" ? row.kind !== "dir" : filter === "folders" ? row.kind === "dir" : true), order.by, order.back);
     const source = entries.filter((e) => !e.hidden || e.blocked);
-    const sorted = (rows: FileEntry[]) => sortListing(rows, sortBy);
+    const sorted = (rows: FileEntry[]) => sortListing(rows, order.by, order.back);
     switch (filter) {
       case "files": return sorted(entries.filter((e) => e.kind === "file" && (!e.hidden || e.blocked)));
       case "folders": return sorted(entries.filter((e) => e.kind === "dir" && (!e.hidden || e.blocked)));
@@ -992,7 +1000,7 @@ export function App() {
       case "recent": return sorted(entries.filter((e) => recentSet.has(e.path)));
       default: return tree.on ? tree.rows(sorted(source)) : sorted(source);
     }
-  }, [entries, filter, recentSet, searching, result, sortBy, tree.on, tree.state, git.rows]);
+  }, [entries, filter, recentSet, searching, result, order, tree.on, tree.state, git.rows]);
   // Recent and Blocked only show up when there is something to show (or when they are the filter in use).
   const recentCount = useMemo(() => entries.filter((e) => recentSet.has(e.path)).length, [entries, recentSet]);
   const hasPictures = useMemo(() => labGrid && entries.some((e) => e.kind === "file" && !e.hidden && !e.blocked && isImage(e.path)), [entries, labGrid]);
@@ -1002,7 +1010,7 @@ export function App() {
   // A file made, renamed, moved or trashed here arrives, leaves or slides to its new place; another folder or filter is another list.
   const shownPaths = useMemo(() => shown.map((e) => e.path), [shown]);
   useListMotion(listRef, shownPaths, { view: [mini.context?.workspace, path, filter, query].join("\u0003") });
-  const keepPlace = useKeepPlace(listRef, [mini.context?.workspace, path, filter, query, sortBy].join("\u0003"), !narrow || !showPreview, selection);
+  const keepPlace = useKeepPlace(listRef, [mini.context?.workspace, path, filter, query, keptOrder(order)].join("\u0003"), !narrow || !showPreview, selection);
   type ReturnFocus = { target: "list" | "filter"; workspace?: string; finish?: (focused: boolean) => void };
   const focusFilesOnReturn = useRef<ReturnFocus>();
   const canFind = useCallback(() => !!filterRef.current && !composingSearch.current && !fileTextComposing() &&
@@ -1119,7 +1127,15 @@ export function App() {
     setAutoFile(null);
     void openFile(target, false, narrow ? "preview" : undefined);
   };
-  const goBack = () => { void loadFolder(parent(path)); };
+  /** Out of this folder to `to`, one that it is in: its own row is marked there, so the person sees where they came from. `keys`: the list has the keyboard, and keeps it. */
+  const goOut = (to: string, keys = false) => {
+    const inner = path.slice(to ? to.length + 1 : 0).split("/")[0] ?? "", from = joinPath(to, inner);
+    guard(() => {
+      cameFrom.current = { path: from, keys };
+      void loadFolder(to, true).then((listed) => { if (cameFrom.current?.path === from && !listed.some((row) => row.path === from && !row.hidden)) cameFrom.current = undefined; });
+    });
+  };
+  const goBack = () => goOut(parent(path));
   const checkpointView = previewRequest.current;
   const reviewedCheckpointList = checkpointListRequest.current;
   const createCheckpoint = async () => {
@@ -1217,6 +1233,8 @@ export function App() {
     const open = () => { if (current()) openNameDialog(mode, path); };
     if (mode === "create") guard(open); else open();
   };
+  // "+" in Mini's bar and Mod+N, wherever the keyboard is.
+  startFile.current = () => { if (noFolderRef.current) return false; openFolderName("create"); return true; };
   const renameView = previewRequest.current;
   const renameFile = () => {
     if (!selection || !mounted.current || renameView !== previewRequest.current) return;
@@ -2047,6 +2065,14 @@ export function App() {
     listRef.current?.focus({ preventScroll: true });
     showRow(shownPaths.indexOf(made));
   }, [shownPaths]);
+  useLayoutEffect(() => {
+    const from = cameFrom.current;
+    if (!from || !shownPaths.includes(from.path)) return;
+    cameFrom.current = undefined;
+    rowCursor(from.path);
+    if (from.keys) listRef.current?.focus({ preventScroll: true });
+    showRow(shownPaths.indexOf(from.path));
+  }, [shownPaths]);
   const pickRows = useMemo(() => shown.map(asPick), [shown]);
   const runOnHost = { send: (req: Parameters<typeof mini.intents.send>[0]) => mini.intents.send(req), failed: (text: string) => mini.ui.toastError(text) };
   const picking = usePicking({
@@ -2093,6 +2119,7 @@ export function App() {
   const belongs = useBelongs({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard });
   const photos = usePhotos({ folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable, show: (target) => guard(() => showItem(target, "dir")) }); // Go through photos (Labs: photos/)
   const names = useNames({ folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable }); // Names from what is inside (Labs: inside/)
+  const toName = useToName();
   const onListKey = (event: KeyboardEvent) => {
     if (picking.key(event, listKeyRow(event))) return;
     // The row menu's own Rename and Move to Trash, on the row the keys are on. Not from the filter, and not while several are picked.
@@ -2109,6 +2136,13 @@ export function App() {
       trashItem(entry.path);
       return;
     }
+    // Out to the folder this one is in: Backspace, and the keys the file windows of Windows, Linux and the Mac have.
+    if (event.target !== filterRef.current && path && !searching && !picking.active && !event.shiftKey && !event.isComposing &&
+        ((event.key === "Backspace" && !event.altKey && !event.ctrlKey && !event.metaKey) || (event.key === "ArrowUp" && (isApplePlatform() ? event.metaKey && !event.altKey : event.altKey && !event.metaKey) && !event.ctrlKey))) {
+      event.preventDefault();
+      if (!event.repeat) goOut(parent(path), true);
+      return;
+    }
     // Modified keys belong to the browser, system or assistive technology, not to Files navigation.
     if (event.ctrlKey || event.altKey || event.metaKey || composingSearch.current || event.isComposing || event.keyCode === 229) return;
     const focused = focusedRow(event);
@@ -2118,6 +2152,18 @@ export function App() {
     const typing = event.target === filterRef.current;
     const hop = tree.key(event, current);
     if (hop === true) return;
+    // Letters go to the next name that begins with them.
+    const named = !typing && !hop && !event.defaultPrevented ? toName(event, shown.map((row) => basename(row.path)), shown.findIndex((item) => item.path === current)) : null;
+    if (named !== null) {
+      event.preventDefault();
+      const row = shown[named];
+      if (!row) return;
+      rowCursor(row.path);
+      if (!narrow && row.kind !== "dir" && !("blocked" in row && row.blocked)) selectEntry(row);
+      if (focused) (listRef.current?.ownerDocument.getElementById(rowId(named)) ?? listRef.current)?.focus({ preventScroll: true });
+      showRow(named);
+      return;
+    }
     if (hop || event.key === "ArrowDown" || event.key === "ArrowUp" || (!typing && (!event.shiftKey || picking.on) && (event.key === "Home" || event.key === "End"))) {
       event.preventDefault();
       const at = shown.findIndex(item => item.path === current);
@@ -2144,6 +2190,11 @@ export function App() {
           !(event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) && canFind()) {
         event.preventDefault();
         void findFile();
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "n" && !event.defaultPrevented && !rootRef.current?.querySelector('[aria-modal="true"]')) {
+        event.preventDefault();
+        if (!event.repeat) startFile.current();
         return;
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "p") {
@@ -2331,7 +2382,7 @@ export function App() {
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   // The Changed view has its own order, the last to change first, and is no tree.
   const inChanged = filter === "changed" && !searching;
-  const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
+  const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
   const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
   const trashRows: MoreRow[] = [...flags.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
@@ -2353,9 +2404,10 @@ export function App() {
   const folderGroups = [changedRows, folderRows, treeRows, sortRows, trashRows, bookmarkRows.slice(0, bookmarksShown)];
   // Tidying is for every folder, so it waits behind "More…" and takes no room from what is used every day.
   const folderExtra = [...(inChanged ? [] : changed.rows), ...tidy.rows, ...belongs.rows, ...tools.slice(2), ...folderNote.rows, ...runOnRows("folder", path, runOnHost), ...make.rows(path, "dir", toTaskRows("folder", path, runOnHost)), ...folderItemRows, ...bookmarkRows.slice(bookmarksShown)];
+  folderExtra.push({ key: "keys", label: "Keyboard shortcuts", icon: "keyboard", onSelect: () => setKeysOpen(true) });
   // The terminal is for few people: it comes last.
   if (folderConfirmed) folderExtra.push(terminalRow(path, "dir"));
-  const folderActions = <>{layouts.plus ?? <IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} />}<MoreMenu label="More" menuLabel="Folder actions" groups={folderGroups} extra={folderExtra} news={shelf.news} /></>;
+  const folderActions = <>{layouts.plus ?? <IconButton icon="plus" label="New file" shortcut={formatShortcut("Mod+N")} onClick={() => openFolderName("create")} />}<MoreMenu label="More" menuLabel="Folder actions" groups={folderGroups} extra={folderExtra} news={shelf.news} /></>;
   const fileMenu = (file: string): { groups: MoreRow[][]; extra: MoreRow[] } => {
     const past = changed.history(file); // History of this file (Labs: changed/)
     if (changed.gone) return { groups: [past], extra: [] };
@@ -2399,7 +2451,7 @@ export function App() {
     const button = e.currentTarget as HTMLElement;
     if (!parent(path) && button.ownerDocument.activeElement === button) workspaceCrumb.current?.focus({ preventScroll: true });
     goBack();
-  }} />}<nav aria-label="Breadcrumbs"> <button type="button" ref={workspaceCrumb} {...dragging.crumb("")} onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button type="button" {...dragging.crumb(to)} onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
+  }} />}<nav aria-label="Breadcrumbs"> <button type="button" ref={workspaceCrumb} {...dragging.crumb("")} onClick={() => path ? goOut("") : void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button type="button" {...dragging.crumb(to)} onClick={() => to === path ? void loadFolder(to) : goOut(to)}>{part}</button></span>; })}</nav></>;
   const countUnconfirmed = searching ? result?.rows === undefined : !folderConfirmed || (showingRecent && !recentReady) || (inChanged && !git.rows);
   const count = countUnconfirmed ? null : <span class="location-count">{itemCount(shown.length)}</span>;
   // For a screen reader (ListSaid): the folder that opened, or how many files a search found.
@@ -2612,6 +2664,7 @@ export function App() {
         <pre tabIndex={0}><DiffLines text={diffShown} /></pre>
       </section>}
     </Sheet>}
+    {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
     {trashOpen && <TrashSheet onClose={() => setTrashOpen(false)} onRestored={refreshShownFolder} />}
     {picker && <FolderPicker verb={picker.verb} target={picker.target} start={parent(picker.target)} pending={itemPending} error={pickerError} onPick={pickFolder} onClose={() => setPicker(null)} />}
     {dryRun && <BarDryRunView run={dryRun} />}

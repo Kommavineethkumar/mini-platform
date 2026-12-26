@@ -58,6 +58,26 @@ describe("key table", () => {
     expect(matchKey(k("m"), { ...ctx, view: "reflow" })).toBe("selectText");
     expect(matchKey(k("m"), ctx)).toBe("selectText");
   });
+  it("Ctrl or ⌘ with plus, minus and 0 zooms, however the keyboard types plus, and also from a field", () => {
+    for (const m of [{ ctrlKey: true }, { metaKey: true }]) for (const c of [ctx, { ...ctx, typing: true }]) {
+      expect(matchKey(k("=", m), c)).toBe("sizeUp");
+      expect(matchKey(k("+", { ...m, shiftKey: true }), c)).toBe("sizeUp");
+      expect(matchKey(k("+", m), c)).toBe("sizeUp");
+      expect(matchKey(k("-", m), c)).toBe("sizeDown");
+      expect(matchKey(k("0", m), c)).toBe("zoomReset");
+    }
+    expect(matchKey(k("=", { ctrlKey: true, altKey: true }), ctx)).toBeNull();
+    expect(matchKey(k("0", { ctrlKey: true }), { ...ctx, view: "reflow" })).toBeNull();
+  });
+  it("F3 and Ctrl+G go to the next match, Shift+F3 to the one before, also from the find field", () => {
+    for (const c of [ctx, { ...ctx, typing: true }]) {
+      expect(matchKey(k("F3"), c)).toBe("findNext");
+      expect(matchKey(k("F3", { shiftKey: true }), c)).toBe("findPrev");
+      expect(matchKey(k("g", { ctrlKey: true }), c)).toBe("findNext");
+    }
+    // Ctrl+Shift+G is Mini's own.
+    expect(matchKey(k("G", { ctrlKey: true, shiftKey: true }), ctx)).toBeNull();
+  });
   it("only Escape works while presenting", () => {
     const p = { ...ctx, presenting: true };
     expect(matchKey(k("r"), p)).toBeNull(); expect(matchKey(k("s"), p)).toBeNull(); expect(matchKey(k("Escape"), p)).toBe("escape");
@@ -87,7 +107,7 @@ describe("key table", () => {
   it("ariaKeys expands Mod", () => {
     expect(ariaKeys("find")).toBe("Control+F Meta+F /");
     expect(ariaKeys("toggleSidebar")).toBe("S");
-    expect(ariaKeys("sizeUp")).toBe("+ =");
+    expect(ariaKeys("sizeUp")).toBe("+ = Control++ Meta++");
   });
 });
 
@@ -95,7 +115,7 @@ describe("key table", () => {
 const EVERY_COMMAND: Record<CommandId, true> = {
   next: true, prev: true, first: true, last: true, gotoPage: true, goBack: true, toggleView: true, cycleMode: true, toggleHdr: true,
   sizeUp: true, sizeDown: true, bookmark: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, present: true, lineHeight: true,
-  toggleSidebar: true, find: true, selectText: true, escape: true, properties: true, print: true, saveCopy: true, shortcuts: true,
+  toggleSidebar: true, find: true, findNext: true, findPrev: true, selectText: true, escape: true, properties: true, print: true, saveCopy: true, shortcuts: true,
 };
 
 describe("presenting key (Task 18)", () => {
@@ -197,9 +217,9 @@ describe("spokenKeys (17c-k)", () => {
       expect(spokenKeys("prev", p)).toEqual(["P", "left bracket", "Left arrow"]);
       expect(spokenKeys("first", p)).toEqual(["Home"]);
       expect(spokenKeys("last", p)).toEqual(["End"]);
-      expect(spokenKeys("sizeUp", p)).toEqual(["plus", "equals"]);
-      expect(spokenKeys("sizeDown", p)).toEqual(["minus", "underscore"]);
-      expect(spokenKeys("zoomReset", p)).toEqual(["0"]);
+      expect(spokenKeys("sizeUp", p)).toEqual(["plus", "equals", p === "mac" ? "Command plus" : "Control plus"]);
+      expect(spokenKeys("sizeDown", p)).toEqual(["minus", "underscore", p === "mac" ? "Command minus" : "Control minus"]);
+      expect(spokenKeys("zoomReset", p)).toEqual(["0", p === "mac" ? "Command 0" : "Control 0"]);
       expect(spokenKeys("rotateRight", p)).toEqual(["Shift R"]);
       expect(spokenKeys("shortcuts", p)).toEqual(["question mark"]);
       expect(spokenKeys("escape", p)).toEqual(["Escape"]);
@@ -300,7 +320,7 @@ describe("findBindings: the sheet's Find a shortcut field (APP-READER-12)", () =
     expect(ids("0")).toEqual(["zoomReset"]);
     expect(ids("+")).toEqual(["sizeUp"]);
     expect(ids("f", "windows")).toEqual(["find"]);
-    expect(ids("pr")).toEqual(["prev", "present", "properties", "print"]);
+    expect(ids("pr")).toEqual(["prev", "present", "findPrev", "properties", "print"]);
   });
 });
 

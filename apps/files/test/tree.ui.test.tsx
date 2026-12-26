@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
-import { menuItem, openMore, press } from "./menus";
+import { closeMore, menuItem, openMore, press } from "./menus";
 
 const disk = vi.hoisted(() => ({ fake: undefined as unknown as ReturnType<typeof import("./fake-ctx").fakeCtx> }));
 const calls = vi.hoisted(() => ({ gate: undefined as Promise<void> | undefined, fail: new Set<string>(), lists: [] as string[] }));
@@ -114,7 +114,7 @@ it("changes nothing while the switch is off, and follows it while Files is open 
   expect(rows()).toEqual(FLAT);
   await openMore(root);
   expect(menuItem("Show as a tree")).toBeNull();
-  await press(menuItem("Sort by name"));
+  await closeMore(root);
   await flip(true);
   expect(list().getAttribute("role")).toBe("tree");
   await arrow("Plans");

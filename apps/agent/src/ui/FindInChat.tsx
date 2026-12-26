@@ -78,7 +78,37 @@ export function earlierHits(texts: readonly EarlierText[], query: string, who: F
 
 type HighlightApi = { highlights?: { set: (name: string, h: unknown) => void; delete: (name: string) => void } };
 
-const idOf = (h: HTMLElement | string) => (typeof h === "string" ? h : h.dataset.item);
+/** One place that holds the query: in an item on screen (`el`, with the words themselves in `range`), or the `n`th in an earlier one that is not mounted. */
+export interface Hit { id: string; n: number; el?: HTMLElement; range?: Range }
+
+/** Every match on screen, in order. An item whose words are found only across its marks ("**de**ploy") counts once. */
+export function hitsIn(items: readonly HTMLElement[], query: string): Hit[] {
+  return items.flatMap((el): Hit[] => {
+    const id = el.dataset.item ?? "", ranges = matchRanges([el], query);
+    return ranges.length ? ranges.map((range, n) => ({ id, n, el, range })) : [{ id, n: 0, el }];
+  });
+}
+
+/** How many matches an earlier item holds. The thread draws it without its marks, so this can be off by a few until it is mounted. */
+const EARLIER_MOST = 200;
+function countIn(text: string, query: string): number {
+  const q = query.trim().toLowerCase(), t = text.toLowerCase();
+  let n = 0;
+  for (let i = t.indexOf(q); q && i >= 0 && n < EARLIER_MOST; i = t.indexOf(q, i + q.length)) n++;
+  return n;
+}
+
+/** Brings the words themselves to the middle of the thread, and into the part of a wide code block or table that shows. */
+function showWords(thread: HTMLElement | null, hit: Hit): void {
+  const at = hit.range?.getBoundingClientRect?.();
+  if (!thread || !at?.height) { hit.el?.scrollIntoView?.({ block: "center", behavior: glide() }); return; }
+  const view = thread.getBoundingClientRect();
+  thread.scrollTo?.({ top: thread.scrollTop + at.top - view.top - (view.height - at.height) / 2, behavior: glide() });
+  const wide = hit.range?.startContainer.parentElement?.closest<HTMLElement>(".md-pre, .md-table-wrap");
+  if (!wide) return;
+  const box = wide.getBoundingClientRect();
+  if (at.left < box.left || at.right > box.right) wide.scrollLeft += at.left - box.left - box.width / 3;
+}
 
 /** "2 of 5", "No matches", or nothing before a query is typed. */
 export function hitLine(query: string, at: number, total: number): string {
@@ -89,30 +119,36 @@ export function hitLine(query: string, at: number, total: number): string {
 /** Drawn in the bar, so the picture that fades is left when the bar goes, not when the chat does. */
 function Leaves({ bar }: { bar: RefObject<HTMLElement> }) { useExit(bar); return null; }
 
-/** Find in this chat: a pill search over the thread, opened with "/" (outside the message box). Enter and Shift+Enter step through matches; Escape closes. */
+/** Find in this chat: a pill search over the thread, opened with Mod+F, or with "/" outside the message box. Enter and Shift+Enter step through matches; Escape closes. */
 export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement | null; chatId: string;
   /** A long chat's items in order, and the words of those not mounted (`key` changes with them). A match there is mounted when the person goes to it. */
   rest?: { key: string; ids: () => string[]; texts: () => EarlierText[] } | undefined }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
-  // What holds the query, oldest first: the item on screen, or the id of an earlier one that is not mounted.
-  const [hits, setHits] = useState<readonly (HTMLElement | string)[]>([]);
+  // Each place that holds the query, oldest first.
+  const [hits, setHits] = useState<readonly Hit[]>([]);
   const unmounted = useRef(rest);
   unmounted.current = rest;
   const [who, setWho] = useState<FindWho>("all");
   const [total, setTotal] = useState(0);
   /** The earlier match the thread was asked to mount. */
-  const asked = useRef<string | null>(null);
+  const asked = useRef<Hit | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const bar = useRef<HTMLDivElement>(null);
 
+  /** Counts how often it was asked for: again while it is open, the field takes the keyboard with its words selected. */
+  const [shown, setShown] = useState(0);
+  useEffect(() => { if (shown) { input.current?.focus(); input.current?.select(); } }, [shown]);
+
   useEffect(() => { setOpen(false); setQuery(""); }, [chatId]);
   useEffect(() => {
-    const show = () => { setOpen(true); requestAnimationFrame?.(() => { input.current?.focus(); input.current?.select(); }); };
+    const show = () => { setOpen(true); setShown((n) => n + 1); };
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || e.isComposing) return;
-      if (typingIn(document.activeElement)) return;
+      if (e.defaultPrevented || e.isComposing || e.altKey) return;
+      // Find's own keys on every computer work from the message box too; "/" is typed there, so it is a shortcut only outside it.
+      const mod = (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "f";
+      if (!mod && (e.key !== "/" || e.metaKey || e.ctrlKey || typingIn(document.activeElement))) return;
       if (document.querySelector("[aria-modal='true']")) return;
       e.preventDefault();
       show();
@@ -127,27 +163,34 @@ export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement
     const near = open && root ? findHits(root, query, who) : [];
     const texts = open && root ? unmounted.current?.texts() ?? [] : [];
     const far = new Set(earlierHits(texts, query, who));
-    const at = new Map(near.map((el) => [idOf(el), el]));
-    const found = far.size ? (unmounted.current?.ids() ?? []).flatMap((id) => at.get(id) ?? (far.has(id) ? id : [])) : near;
+    const here = hitsIn(near, query);
+    let found = here;
+    if (far.size) {
+      const on = new Map<string, Hit[]>();
+      for (const h of here) on.set(h.id, [...(on.get(h.id) ?? []), h]);
+      for (const t of texts) if (far.has(t.id)) on.set(t.id, Array.from({ length: countIn(t.text, query) }, (_, n) => ({ id: t.id, n })));
+      found = (unmounted.current?.ids() ?? []).flatMap((id) => on.get(id) ?? []);
+    }
     // More of the chat was mounted for a match: the same match stays the one shown.
     const was = asked.current;
     asked.current = null;
-    const same = was ? found.findIndex((h) => idOf(h) === was) : -1;
+    const same = was ? Math.max(found.findIndex((h) => h.id === was.id && h.n === was.n), found.findIndex((h) => h.id === was.id)) : -1;
     setHits(found);
     // The first match on screen; with none there, the nearest earlier one.
-    const first = found.findIndex((h) => typeof h !== "string");
+    const first = found.findIndex((h) => h.el);
     setAt(same >= 0 ? same : first >= 0 ? first : Math.max(0, found.length - 1));
     setTotal(open && root ? texts.length + root.querySelectorAll("[data-item]").length : 0);
   }, [open, query, who, target, rest?.key]);
 
   useEffect(() => {
-    const shown = hits.filter((h) => typeof h !== "string");
     const cur = hits[at];
-    for (const el of shown) el.setAttribute("data-find-hit", el === cur ? "current" : "");
-    if (typeof cur === "string") {
+    const shown = new Set(hits.flatMap((h) => h.el ?? []));
+    for (const el of shown) el.setAttribute("data-find-hit", el === cur?.el ? "current" : "");
+    if (cur?.el) showWords(target(), cur);
+    else if (cur) {
       asked.current = cur;
-      document.dispatchEvent(new CustomEvent(REVEAL_ITEM, { detail: cur, cancelable: true }));
-    } else if (cur && typeof cur.scrollIntoView === "function") cur.scrollIntoView({ block: "center", behavior: glide() });
+      document.dispatchEvent(new CustomEvent(REVEAL_ITEM, { detail: cur.id, cancelable: true }));
+    }
     return () => { for (const el of shown) el.removeAttribute("data-find-hit"); };
   }, [hits, at]);
 
@@ -156,10 +199,11 @@ export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement
     const api = (globalThis as { CSS?: HighlightApi }).CSS?.highlights;
     const Make = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
     if (!api || !Make) return;
-    const ranges = matchRanges(hits.filter((h) => typeof h !== "string"), query);
+    const ranges = hits.flatMap((h) => h.range ?? []), now = hits[at]?.range;
     if (ranges.length) api.set("ag-find", new Make(...ranges)); else api.delete("ag-find");
-    return () => api.delete("ag-find");
-  }, [hits, query]);
+    if (now) api.set("ag-find-now", new Make(now)); else api.delete("ag-find-now");
+    return () => { api.delete("ag-find"); api.delete("ag-find-now"); };
+  }, [hits, at]);
 
   if (!open) return null;
   const step = (by: number) => { if (hits.length) setAt((i) => (i + by + hits.length) % hits.length); };

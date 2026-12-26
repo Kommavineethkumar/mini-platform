@@ -1,0 +1,8 @@
+/* A picture of a message in its own window (LargePicture.tsx): it gets the window, less the title and the row of buttons. */
+.mini-dialog.ag-large-picture { --dlg-top: max(var(--sp-6), var(--traffic-clear)); max-height: calc(var(--vvh) - var(--dlg-top) - var(--sp-6)); }
+.ag-large-picture > .db { padding: var(--sp-3) var(--sp-4) var(--sp-4); }
+.ag-picture-stage { flex: 1; min-height: 160px; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--r-md); }
+.ag-picture-stage img { display: block; max-width: 100%; max-height: calc(var(--vvh) - 220px); border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--hair); }
+.ag-picture-stage.larger img { cursor: zoom-in; }
+.ag-picture-stage.full { display: block; overflow: auto; max-height: calc(var(--vvh) - 220px); }
+.ag-picture-stage.full img { max-width: none; max-height: none; cursor: zoom-out; }

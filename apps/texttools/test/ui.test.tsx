@@ -111,6 +111,39 @@ describe("changing a text", () => {
     await press("Keep these lines");
     expect(result()).toBe("red pen\nred cup");
   });
+  it("changes the words of a step in its place, and gives the keyboard back to it", async () => {
+    await open({ text: "red pen\nblue pen\nred cup" });
+    await press("Find and replace"); await write("Find", "red"); await write("Replace with", "green"); await press("Replace all");
+    await pick("Letters", "UPPER CASE");
+    await press("Change Replace “red” with “green”");
+    expect([find<HTMLInputElement>("Find").value, find<HTMLInputElement>("Replace with").value]).toEqual(["red", "green"]);
+    // It looks in the text as the steps before this one left it.
+    expect(page()).toContain("Found in 2 places");
+    await write("Replace with", "pink"); await press("Replace all"); await settle(30);
+    expect(result()).toBe("PINK PEN\nBLUE PEN\nPINK CUP");
+    expect([...document.querySelectorAll(".steps > *")].map((e) => e.textContent)).toEqual(["Replace “red” with “pink”", "UPPER CASE"]);
+    expect(nameOf(document.activeElement as Element)).toBe("Change Replace “red” with “pink”");
+  });
+  it("says how many lines a step took out", async () => {
+    await open({ text: "b\na\nb" });
+    await pick("Lines", "Sort A to Z"); expect(page()).toContain("3 lines"); expect(page()).not.toContain("fewer");
+    await pick("Lines", "Remove repeated lines"); expect(page()).toContain("2 lines, 1 fewer");
+  });
+  it("counts the part that is selected, and the whole again after", async () => {
+    await open({ text: "one two three" });
+    const box = find<HTMLTextAreaElement>("Your text"), pickPart = async (from: number, to: number) => { await act(async () => { box.focus(); box.setSelectionRange(from, to); document.dispatchEvent(new Event("selectionchange")); }); await settle(100); };
+    await pickPart(0, 7); expect(page()).toContain("Selected: 2 words, 7 characters");
+    await pickPart(3, 3); expect(page()).not.toContain("Selected"); expect(page()).toContain("3 words, under a minute to read");
+  });
+  it("shows what the steps changed, and gives back the later text that stood there", async () => {
+    await open({ text: "tea  and milk" });
+    await press("Compare"); await write("After", "something else"); await press("Change");
+    await press("Find and replace"); await write("Find", "milk"); await write("Replace with", "cake"); await press("Replace all");
+    await press("See what changed"); await settle(30);
+    expect(find<HTMLTextAreaElement>("After").value).toBe("tea  and cake"); expect(page()).toContain("1 word added, 1 taken away");
+    expect(document.activeElement?.textContent).toBe("Compare");
+    await press("Undo"); expect(find<HTMLTextAreaElement>("After").value).toBe("something else");
+  });
   it("says when a step changes nothing", async () => {
     await open({ text: "fine" });
     await pick("Tidy", "Tidy spaces");
@@ -132,6 +165,9 @@ it("compares two texts with a sign and a word for each change", async () => {
   expect(page()).toContain("1 word added, 1 taken away");
   expect(document.querySelector("ins")?.textContent).toBe("+added: cake");
   expect(document.querySelector("del")?.textContent).toBe("−taken away: milk");
+  await press("Swap the texts");
+  expect([find<HTMLTextAreaElement>("Before").value, find<HTMLTextAreaElement>("After").value]).toEqual(["tea and cake", "tea and milk"]);
+  expect(document.querySelector("ins")?.textContent).toBe("+added: milk");
 });
 
 describe("keeping the text", () => {

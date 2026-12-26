@@ -4,8 +4,8 @@ import { useMemo, useState } from "preact/hooks";
 import { applyStep, howMany, type Step, stepProblem } from "./core";
 import { counted } from "./count";
 
-export function StepDialog({ kind, text, onAdd, onClose }: { kind: "replace" | "keep"; /** The text as the steps so far left it. */ text: string; onAdd: (s: Step) => void; onClose: () => void }) {
-  const [find, setFind] = useState(""), [put, setPut] = useState(""), [whole, setWhole] = useState(false);
+export function StepDialog({ kind, start, text, onAdd, onClose }: { kind: "replace" | "keep"; /** The step whose words are being changed. */ start?: Step; /** The text as the steps so far left it. */ text: string; onAdd: (s: Step) => void; onClose: () => void }) {
+  const [find, setFind] = useState(start?.find ?? ""), [put, setPut] = useState(start?.with ?? ""), [whole, setWhole] = useState(!!start?.wholeWords);
   const step: Step = { do: kind, find, ...(kind === "replace" ? { with: put } : {}), ...(whole ? { wholeWords: true } : {}) };
   const problem = find ? stepProblem(step) : null, ready = !!find && !problem;
   const found = useMemo(() => {
