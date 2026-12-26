@@ -149,6 +149,34 @@ body { margin: 0; color: var(--ink); }
 .answers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .answer-word { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .answers .muted { font-size: var(--fs-sm); }
+/* An answer that is typed or picked before the card says its own. */
+.due-now > .how { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding-top: var(--sp-3); border-top: var(--bw) solid var(--hair-0); }
+.type-box { width: 100%; max-width: 460px; display: grid; gap: var(--sp-2); }
+.type-box[data-many] { max-width: 60ch; }
+.type-box .inp { width: 100%; font-size: var(--fs-lg); text-align: center; }
+.type-box[data-many] .inp { text-align: start; }
+.type-box .hint-keys { font-size: var(--fs-sm); }
+.hinted { min-height: 1lh; font-size: var(--fs-lg); letter-spacing: .12em; color: var(--muted); }
+.reveal { gap: var(--sp-2); }
+.reveal .btn + .btn { flex: 0 1 auto; }
+.typed { display: grid; justify-items: center; gap: var(--sp-1); max-width: 100%; min-width: min(280px, 100%); padding: var(--sp-3) var(--sp-5); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
+.typed[data-verdict="wrong"] { background: var(--fill2); }
+.typed[data-verdict="right"] { background: var(--ok-wash); }
+.typed[data-verdict="part"] { background: var(--warn-wash); }
+.typed-word { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.typed[data-verdict="right"] .typed-word { color: var(--ok-ink); }
+.typed-text { max-width: 60ch; font-size: var(--fs-lg); }
+.typed-text .lines { white-space: pre-wrap; }
+.typed-text u { text-decoration: underline dotted; text-underline-offset: .2em; }
+.typed-text s { color: var(--muted); text-decoration-thickness: 1px; }
+.typed-note { font-size: var(--fs-sm); }
+/* Under the word as well as behind it: a colour alone says it to some people only. */
+.answer mark { padding-inline: var(--sp-05); border-radius: var(--r-2xs); background: color-mix(in srgb, var(--warn), transparent 72%); color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .18em; }
+/* The one that Space and Enter press. */
+.answers button[data-suggested] { border: 2px solid var(--accent); }
+.review > .choices { margin-block: var(--sp-3) var(--sp-05); }
+.review > .stage:is(:focus, :focus-visible) { outline: none; }
+
 /* A live round: the choices are the page's own, the line under them says how it stands. */
 :is(.live-rounds, .own-rounds) { display: contents; }
 /* In the list of decks two at most: the next one shows when one of them is answered. */
@@ -209,6 +237,9 @@ body { margin: 0; color: var(--ink); }
   .choices { grid-template-columns: 1fr; }
   .choices button { min-height: var(--hit-lg); }
   .round-stage { min-height: 120px; }
+  .how > .muted { flex: 1 1 100%; }
+  /* With the right one lit and the person's own, the others have had their say: the card and the buttons stay on one screen. */
+  .review > .choices button[data-out] { display: none; }
   .due-now:not(.live) .btn { flex: 1 1 100%; }
   .list-head > div { flex: 1 1 100%; max-width: none; }
   .several > p { flex: 1 1 100%; }
@@ -241,6 +272,8 @@ body { margin: 0; color: var(--ink); }
   .due-now, .stage, .try, .answers button { border: 1px solid CanvasText; }
   .choices button { border-color: CanvasText; }
   .choices button[data-own] { border-color: Highlight; }
+  .answers button[data-suggested] { border: 2px solid Highlight; }
+  .typed { border: 1px solid CanvasText; }
   .meter { outline: 1px solid CanvasText; }
   .meter span { background: CanvasText; forced-color-adjust: none; }
 }

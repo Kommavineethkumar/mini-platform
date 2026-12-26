@@ -54,7 +54,7 @@ function MoreButton({ x, folded, onFold }: { x: NowItem; folded: boolean | null;
           {folded !== null && <MenuItem icon="info" onClick={go(onFold)}>{folded ? "Show details" : "Hide details"}</MenuItem>}
           <MenuItem icon="pin" check={kept} onClick={go(() => setKept(x.key, !kept))}>Keep in the top bar</MenuItem>
           {!x.own && !kept && <MenuItem icon={hidden ? "eye" : "eyeoff"} onClick={go(() => setAppHidden(x.appId, !hidden))}>{hidden ? `Show ${x.appName} in the top bar` : `Hide ${x.appName} from the top bar`}</MenuItem>}
-          {canPutAway(x) && <MenuItem icon="x" sub="It goes on running" onClick={go(() => putAway(x))}>Take off this list</MenuItem>}
+          {canPutAway(x) && <MenuItem icon="x" onClick={go(() => putAway(x))}>Take off, keep it running</MenuItem>}
         </Popover>
       )}
     </>
@@ -209,8 +209,18 @@ function Choose({ onBack, onClose }: { onBack: () => void; onClose: () => void }
   const [drag, setDrag] = useState<NowGroup | null>(null);
   useScrollEdges(body, p.order.length + p.hide.length);
   useListMotion(list, p.order);
+  // A row that changes places is put elsewhere in the page, and what is put elsewhere loses the keyboard: its handle gets it back.
+  const moved = useRef<NowGroup | null>(null);
+  useLayoutEffect(() => {
+    const grip = moved.current && list.current?.querySelector<HTMLElement>(`[data-flip-key="${moved.current}"] > .now-grip`);
+    moved.current = null;
+    if (!grip) return;
+    grip.focus({ preventScroll: true });
+    if (!drag) grip.scrollIntoView({ block: "nearest" });
+  }, [p.order]);
   const move = (g: NowGroup, to: number) => {
     if (to < 0 || to >= p.order.length || p.order[to] === g) return;
+    moved.current = g;
     setGroupPlace(g, to);
     announce(`${GROUP_INFO[g].label}, place ${to + 1} of ${p.order.length}`, { key: "now-place", coalesceMs: 200 });
   };
@@ -235,15 +245,15 @@ function Choose({ onBack, onClose }: { onBack: () => void; onClose: () => void }
         <IconButton icon="x" label="Close" onClick={onClose} />
       </div>
       <div ref={body} class="now-scroll mini-scroll-fade">
-        <ul ref={list} class="now-pick" aria-label="What the bar shows, in order">
+        {/* The list holds the pointer, not the handle: a handle that changes places with its row would let go of it. */}
+        <ul ref={list} class="now-pick" aria-label="What the bar shows, in order" onPointerMove={over} onPointerUp={() => setDrag(null)} onPointerCancel={() => setDrag(null)} onLostPointerCapture={() => setDrag(null)}>
           {p.order.map((g, i) => {
             const info = GROUP_INFO[g], on = !p.off.includes(g);
             return (
               <li key={g} class="now-pick-row" data-flip-key={g} data-drag={drag === g ? "" : undefined} data-off={on ? undefined : ""}>
                 <button type="button" class="now-grip" aria-label={`Move ${info.label}. Place ${i + 1} of ${p.order.length}. Use the up and down arrow keys`}
                   onKeyDown={(e) => { const to = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : e.key === "Home" ? 0 : e.key === "End" ? p.order.length - 1 : null; if (to !== null) { e.preventDefault(); e.stopPropagation(); move(g, to); } }}
-                  onPointerDown={(e) => { if (e.button !== 0) return; try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* a made-up pointer */ } setDrag(g); }}
-                  onPointerMove={over} onPointerUp={() => setDrag(null)} onPointerCancel={() => setDrag(null)} onLostPointerCapture={() => setDrag(null)}>
+                  onPointerDown={(e) => { if (e.button !== 0) return; try { list.current?.setPointerCapture(e.pointerId); } catch { /* a made-up pointer */ } setDrag(g); }}>
                   <Icon name="grip" size={16} />
                 </button>
                 <span class="now-lead is-small" data-tone={info.tone} aria-hidden="true"><Icon name={info.icon} size={16} /></span>

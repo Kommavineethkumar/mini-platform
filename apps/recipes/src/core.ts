@@ -37,6 +37,8 @@ import type { Asked } from "./asking";
 import { didWithout, plainWhy } from "./whyFailed";
 import { QUESTION, answerParams, isQuestion, questionStep, waitingIn } from "./question";
 import type { RunAnswerInput } from "./waitingRuns";
+import type { Retry, RunRetryInput } from "./retryRun";
+import type { RunHistoryInput, RunHistoryOutput } from "./runHistory";
 import { calendarProblem, calendarWords, daysBack, daysFrom, isCalendarKind, readMonthOn, writeMonthOn } from "./calendar";
 
 /**
@@ -255,6 +257,8 @@ export interface StepResult {
   missed?: number;
   /** Left out because there was nothing to do (`when`, or an empty list): "skipped", and the run is none the worse. */
   quiet?: true;
+  /** Not done in this run: it went on from an earlier one that had done it, and used what that gave (retryRun.ts). */
+  reused?: true;
   ms: number;
 }
 
@@ -301,6 +305,14 @@ export interface RunRecord {
   missed?: Missed;
   /** The list it was one of ("Run for a list", listRuns.ts), and which of its things it ran on. */
   list?: ListPart;
+  /** It did not finish and can go on from the step it stopped at (retryRun.ts). */
+  retry?: Retry;
+  /** The run it went on from, and the first step (from 0) it did itself. */
+  retryOf?: { id: string; step: number };
+  /** The run that went on from this one. */
+  retriedBy?: string;
+  /** Kept so long ago that what its steps gave was let go (runLog.ts). */
+  short?: true;
 }
 /** The last run, past the lines that say one was not started. */
 export const lastRan = <T extends Pick<RunRecord, "missed">>(history: readonly T[] | undefined): T | undefined => history?.find((h) => !h.missed);
@@ -336,7 +348,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", day: "event-day:", next: "event-turn:", appTold: "event-told:", appMisses: "event-misses:", recordLook: "record-look:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", runLog: "run-log:", runHealth: "run-health", retryRun: "retry-run:", retryRuns: "retry-runs", day: "event-day:", next: "event-turn:", appTold: "event-told:", appMisses: "event-misses:", recordLook: "record-look:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -1498,6 +1510,8 @@ export type RecipesActions = {
   "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[]; started?: number; busy?: number; later?: number } };
   "recipes.run.undo.v1": { input: RunUndoInput; output: RunUndoOutput & { message?: string } };
   "recipes.run.undo.delete.v1": { input: Pick<RunUndoInput, "runId" | "recipeId" | "routineId">; output: RunUndoOutput & { message?: string } };
+  "recipes.run.retry.v1": { input: RunRetryInput; output: RunOutput };
+  "recipes.run.history.v1": { input: RunHistoryInput; output: RunHistoryOutput };
   "recipes.run.answer.v1": { input: RunAnswerInput; output: RunOutput };
   /** The names of the events some routine that is on waits for: an app asks before it tells Recipes anything. */
   "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[]; /** For the Browser: the watched pages whose words a routine uses, "*" for any the person set up. */ pageWords?: string[] } };

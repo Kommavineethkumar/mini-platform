@@ -75,7 +75,7 @@ export function togglePick(picks: readonly ShapeId[], id: ShapeId, dots: number)
 }
 
 /** Whether a shape of this kind takes a dot: anything on the board but a frame or a connector. */
-export const votable = (kind: string | undefined): boolean => !!kind && kind !== "frame" && kind !== "connector";
+export const votable = (kind: string | undefined): boolean => !!kind && kind !== "frame" && kind !== "connector" && kind !== "drawing";
 
 /** Everyone's dots in a vote, as one list of voters: mine first, then each peer's ballot for that vote. */
 export function voters(run: Running, mine: { hue: number; picks: readonly ShapeId[] }, peers: readonly Peer[]): { hue: number; picks: readonly ShapeId[] }[] {

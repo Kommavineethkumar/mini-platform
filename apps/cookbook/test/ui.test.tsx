@@ -379,6 +379,29 @@ describe("cooking", () => {
     // Stopped in Mini meanwhile: it goes from here too.
     h.gone = true; await press("Pause the timer for Step 1"); expect(document.querySelector(".timer-bar")).toBeNull();
   });
+  it("shows a dish in other measures, on its page and while cooking, and as written again", async () => {
+    const id = await add("Bread", ["2 cups flour", "8 oz butter", "1 tsp salt"], { serves: 2, steps: ["Heat the oven to 350°F.", "Rub the butter into the flour in a 9 inch tin.", "Bake."] });
+    await open({ dish: id }); expect(text()).toContain("2 cups flour"); expect(text()).not.toContain("Show as written");
+    await press("More"); await press(/^Measures/); await press(/^Metric/);
+    expect(text()).toContain("about 240 g flour"); expect(text()).toContain("225 g butter"); expect(text()).toContain("Heat the oven to 180 °C."); expect(text()).toContain("in a 23 cm tin"); expect(text()).toContain("Turned into metric measures. “About” means the weight of a cup");
+    await press("More"); await press("Copy as text"); expect(h.copied).toContain("- 225 g butter");
+    // More people, still metric; the dish itself stays as it was written.
+    await write("Serves", "4"); expect(text()).toContain("450 g butter"); expect((await run<{ dish: { ingredients: { text: string }[] } }>("cookbook.dish.get.v1", { id })).dish.ingredients[1]?.text).toBe("8 oz butter");
+    await press("Cook"); expect(text()).toContain("Heat the oven to 180 °C."); await press("Next step"); expect(needs()).toEqual(["450 g butter", "480 g flour"]);
+    await press("Show as written"); expect(needs()).toEqual(["1 lb butter", "4 cups flour"]); expect(text()).not.toContain("Turned into"); await press("Next step"); await press("Finish");
+  });
+  it("says what to use instead, what is missing first, from the dish and while cooking", async () => {
+    await run("cookbook.pantry.add.v1", { text: "Milk, Lemon juice, Eggs" });
+    const id = await add("Pancakes", ["2 eggs", "250 ml buttermilk", "200 g flour"], { serves: 2, steps: ["Mix.", "Fry."] });
+    await open({ dish: id }); await press("More"); await press("Use something else");
+    const swaps = (): string[] => [...document.querySelectorAll(".swaps > li")].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim());
+    expect(swaps()).toHaveLength(2); expect(swaps()[0]).toMatch(/^250 ml buttermilk Not at home250 ml milk and 16 ml lemon juice At homeStir/); expect(swaps()[1]).toMatch(/^2 eggs2 tbsp ground flaxseed/);
+    await press("Done"); expect(document.querySelector(".swaps")).toBeNull();
+    // For more people while cooking, and without what they leave out.
+    await run("cookbook.avoid.change.v1", { add: ["dairy"] });
+    await press("Cook"); await write("People", "4"); await press("Run out of something?"); expect(swaps()).toHaveLength(1); expect(swaps()[0]).toContain("4 tbsp ground flaxseed"); await press("Done");
+    await press("Next step"); await press("Finish");
+  });
   describe("read aloud", () => {
     let said: string[] = [], voices: { lang: string; localService: boolean; default: boolean }[] = [];
     beforeEach(() => {

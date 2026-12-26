@@ -1,12 +1,13 @@
 // "My buttons": the person's own pages on the deck and on a connected phone. A phone shows and presses them; they are made and changed
 // where Remote runs inside Mini. The page of the app in front comes up by itself, until another one is picked.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, useRovingGrid } from "@mini/kit";
-import { AppGlyph } from "../ui/bits";
+import { Button, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, MenuSep, Popover, useRovingGrid } from "@mini/kit";
+import { AppGlyph, focusFree } from "../ui/bits";
 import { lazyComponent } from "../ui/lazy";
 import type { RemoteCtl } from "../ui/state";
+import { useFilePick, type PickedFile } from "./share/pick";
 import { ButtonGrid, type GridEdit } from "./ButtonGrid";
-import { RunCard, UndoLine, hasMore, headline } from "./RunCard";
+import { RunCard, UndoLine, answerWords, hasMore, headline } from "./RunCard";
 import { MAX_BUTTONS, MAX_PAGES, addButton, addPage, copyButton, copyPage, moveButton, movePage, pageOf, removeButton, removePage, sendButton, type ButtonPage, type PageButton } from "./model";
 import { starters, type Starter } from "./starters";
 import type { Pages } from "./usePages";
@@ -15,13 +16,21 @@ const ButtonEditor = lazyComponent(() => import("./ButtonEditor").then((m) => m.
 const PageDialog = lazyComponent(() => import("./PageDialog").then((m) => m.PageDialog));
 const NewPageDialog = lazyComponent(() => import("./PageDialog").then((m) => m.NewPageDialog));
 
+const SaveDialog = lazyComponent(() => import("./share/SaveDialog").then((m) => m.SaveDialog));
+const OpenDialog = lazyComponent(() => import("./share/OpenDialog").then((m) => m.OpenDialog));
+
 const LATER_KEY = "mini.remote.pagesLater";
 const readLater = () => { try { return globalThis.localStorage?.getItem(LATER_KEY) === "1"; } catch { return false; } };
 const TABS_MAX = 5;
 const MENU_WIDTH = 230;
 
 type Menu = { at: { x: number; y: number }; button?: PageButton; what: "page" | "button" | "tabs" | "send" };
-type Asking = { kind: "button"; button: PageButton | null } | { kind: "page" } | { kind: "new" } | null;
+type Asking = { kind: "button"; button: PageButton | null } | { kind: "page" } | { kind: "new" } | { kind: "save" } | { kind: "open"; file: PickedFile } | null;
+
+/** Where the keyboard goes once what was pressed has gone, and what is said then. */
+type GoTo = (selector: string, said?: string) => void;
+const FIRST_BUTTON = ".pg-grid [data-grid-focus]";
+const buttonOn = (id: string) => `[data-flip-key="${id}"] [data-grid-focus]`;
 
 /** A ready page as a card: its name, what it is for, and the first buttons on it. */
 export function StarterCard({ s, onPick }: { s: Starter; onPick: () => void }) {
@@ -42,25 +51,29 @@ function useStarters(ctl: RemoteCtl, pages: Pages): Starter[] {
   return kept.current.list;
 }
 
-function FirstPage({ ctl, pages, onEmpty }: { ctl: RemoteCtl; pages: Pages; onEmpty: () => void }) {
+function FirstPage({ ctl, pages, onEmpty, onFile, goTo }: { ctl: RemoteCtl; pages: Pages; onEmpty: () => void; onFile: () => void; goTo: GoTo }) {
   const [later, setLater] = useState(readLater);
   const list = useStarters(ctl, pages);
-  const put = (on: boolean) => { setLater(on); try { globalThis.localStorage?.setItem(LATER_KEY, on ? "1" : "0"); } catch { /* blocked */ } };
+  const put = (on: boolean) => { goTo(on ? ".pg-later" : ".pg-starter"); setLater(on); try { globalThis.localStorage?.setItem(LATER_KEY, on ? "1" : "0"); } catch { /* blocked */ } };
   if (later) return <button type="button" class="tb-btn sm pg-later" onClick={() => put(false)}><Icon name="plus" size={12} />Make a page of buttons</button>;
   return (
     <section class="deck-sec pg" aria-labelledby="pages-h">
       <header class="sec-head"><Icon name="dock" size={14} /><h2 id="pages-h">My buttons</h2><span class="sec-right"><button type="button" class="tb-btn sm" onClick={() => put(true)}>Not now</button></span></header>
       <p class="pg-lead">Put what you do most on a page of your own. One button can do several things, in any app.</p>
       <div class="pg-starters">
-        {list.map((s) => <StarterCard key={s.id} s={s} onPick={() => void pages.change(addPage(s.page)).then((ok) => { if (ok) pages.pick(s.page.id); })} />)}
+        {list.map((s) => <StarterCard key={s.id} s={s} onPick={() => void pages.change(addPage(s.page)).then((ok) => { if (!ok) return; goTo(FIRST_BUTTON, `The page “${s.page.name}” is ready.`); pages.pick(s.page.id); })} />)}
         <button type="button" class="pg-starter pg-blank" onClick={onEmpty}>
           <span class="pg-starter-tiles" aria-hidden="true"><span class="pg-mini"><Icon name="plus" size={14} /></span></span>
           <strong>Empty page</strong><span class="muted">Choose every button yourself.</span>
         </button>
       </div>
+      <FromFile onPick={onFile} />
     </section>
   );
 }
+
+/** The quiet way in under the ready pages. */
+export const FromFile = ({ onPick }: { onPick: () => void }) => <LinkButton tone="muted" icon="folder" class="pg-from-file" onClick={onPick}>Open from a file…</LinkButton>;
 
 export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: RemoteCtl; pages: Pages; phone?: boolean; onNeeds?: () => void }) {
   const { doc, page, editing, canEdit, runs } = pages;
@@ -69,7 +82,15 @@ export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: Remo
   const [over, setOver] = useState<string | null>(null);
   const box = useRef<HTMLElement>(null);
   useEffect(() => { pages.watch(true); return () => { pages.watch(false); pages.setEditing(false); }; }, []);
-  // The menu's opener may go with what the menu does: the keyboard goes to the page's own controls then.
+  const [said, setSaid] = useState(""), [, draw] = useState(0);
+  // What was pressed may go with its press (a menu's opener, Undo, Edit, a ready page): the keyboard goes on from what came of it.
+  const goes = useRef<{ to: string; until: number } | null>(null);
+  const goTo: GoTo = (to, words = "") => { goes.current = { to, until: Date.now() + 2000 }; setSaid(words); draw((n) => n + 1); };
+  useLayoutEffect(() => {
+    const g = goes.current, el = g && document.querySelector<HTMLElement>(g.to);
+    if (g && (el || Date.now() > g.until)) goes.current = null;
+    if (g && el && Date.now() <= g.until) el.focus({ preventScroll: true });
+  });
   const list = doc.pages;
 
   /** An empty page of its own, open to be filled. */
@@ -81,10 +102,22 @@ export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: Remo
     void pages.change(addPage(p)).then((ok) => { if (!ok) return; pages.pick(p.id); pages.setEditing(true); pages.pick(p.id); setAsking({ kind: "button", button: null }); });
   };
 
+  const takeBack = () => { const u = pages.undo; if (u) goTo(u.id ? buttonOn(u.id) : FIRST_BUTTON, u.backSaid); pages.takeBack(); };
+  // Always there, first page or not, so what is put in it is read.
+  const told = <p key="told" class="sr-only" role="status">{pages.undo ? `${pages.undo.said} Undo is below the buttons.` : said}</p>;
+
+  const chooser = useFilePick((file) => setAsking({ kind: "open", file }));
+  const shutFile = () => {
+    setAsking(null);
+    // The menu row or the card that led here is gone: the keyboard goes on from the page that is on show.
+    setTimeout(() => { if (focusFree()) document.querySelector<HTMLElement>('.pg-tab[aria-selected="true"], .pg-tools .mini-ib, .pg-from-file')?.focus(); }, 0);
+  };
+  const files = canEdit && <>{chooser.input}{asking?.kind === "open" && <OpenDialog key={asking.file.n} ctl={ctl} pages={pages} file={asking.file} onAnother={chooser.pick} onClose={shutFile} />}</>;
+
   if (!pages.ready) return null;
   if (!page) {
     if (!canEdit) return phone ? <EmptyPanel size="compact" icon="dock" title="No pages of buttons yet" body="Make one in Remote on your computer, and it shows here." /> : null;
-    return <><FirstPage ctl={ctl} pages={pages} onEmpty={blank} />{pages.undo && <UndoLine said={pages.undo.said} onUndo={pages.takeBack} />}</>;
+    return <><FirstPage ctl={ctl} pages={pages} onEmpty={blank} onFile={chooser.pick} goTo={goTo} />{files}{told}{pages.undo && <UndoLine said={pages.undo.said} onUndo={takeBack} />}</>;
   }
 
   const online = !phone || (ctl.conn === "live" && ctl.snapshot.hostOnline !== false);
@@ -93,12 +126,15 @@ export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: Remo
   const shut = () => setMenu(null);
   const drop = (b: PageButton) => {
     const i = page.buttons.findIndex((x) => x.id === b.id);
+    const beside = page.buttons[i + 1] ?? page.buttons[i - 1];
     runs.close(b.id);
-    void pages.change(removeButton(page.id, b.id), { said: `“${b.label}” was deleted.`, back: addButton(page.id, b, i), page: page.id });
+    goTo(beside ? buttonOn(beside.id) : ".pg-body button");
+    void pages.change(removeButton(page.id, b.id), { said: `“${b.label}” was deleted.`, back: addButton(page.id, b, i), page: page.id, id: b.id, backSaid: `“${b.label}” is back.` });
   };
   const send = (b: PageButton, to: string) => {
-    const i = page.buttons.findIndex((x) => x.id === b.id), name = list.find((p) => p.id === to)?.name ?? "";
-    void pages.change(sendButton(page.id, b.id, to), { said: `“${b.label}” is now on ${name}.`, back: (d) => addButton(page.id, b, i)(removeButton(to, b.id)(d)), page: page.id });
+    const i = page.buttons.findIndex((x) => x.id === b.id), name = list.find((p) => p.id === to)?.name ?? "", beside = page.buttons[i + 1] ?? page.buttons[i - 1];
+    goTo(beside ? buttonOn(beside.id) : ".pg-body button");
+    void pages.change(sendButton(page.id, b.id, to), { said: `“${b.label}” is now on ${name}.`, back: (d) => addButton(page.id, b, i)(removeButton(to, b.id)(d)), page: page.id, id: b.id, backSaid: `“${b.label}” is back on ${page.name}.` });
   };
   const edit: GridEdit | undefined = editing ? {
     open: (b) => setAsking({ kind: "button", button: b }),
@@ -108,49 +144,54 @@ export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: Remo
   } : undefined;
   const dropPage = () => {
     pages.setEditing(false);
-    void pages.change(removePage(page.id), { said: `The page “${page.name}” was deleted.`, back: addPage(page, at), page: page.id });
+    if (one) goTo(".pg-starter, .pg-later");
+    void pages.change(removePage(page.id), { said: `The page “${page.name}” was deleted.`, back: addPage(page, at), page: page.id, backSaid: `The page “${page.name}” is back.` });
   };
   const listed = runs.all.filter(hasMore);
   const speaking = runs.all[0];
   const one = list.length === 1;
+  const arrange = (on: boolean) => { goTo(".pg-arrange"); pages.setEditing(on); };
 
-  return (
+  return (<>
     <section ref={box} class={`deck-sec pg${phone ? " on-phone" : ""}`} aria-labelledby="pages-h" data-mini-region="pages" data-mini-region-label="My buttons">
       <header class="sec-head">
         <Icon name={one ? page.icon : "dock"} size={14} /><h2 id="pages-h">{one ? page.name : "My buttons"}</h2>
         {canEdit && (
           <span class="sec-right pg-tools">
-            {editing && <button type="button" class="tb-btn sm" disabled={page.buttons.length >= MAX_BUTTONS} onClick={() => setAsking({ kind: "button", button: null })}><Icon name="plus" size={12} />Add a button</button>}
-            {editing ? <Button kind="primary" size="sm" onClick={() => pages.setEditing(false)}>Done</Button>
-              : <button type="button" class="tb-btn sm" onClick={() => pages.setEditing(true)}><Icon name="edit" size={12} />Edit</button>}
+            {editing && <button type="button" class="tb-btn sm" aria-label="Add a button" disabled={page.buttons.length >= MAX_BUTTONS} onClick={() => setAsking({ kind: "button", button: null })}><Icon name="plus" size={12} />Add<span class="pg-wide"> a button</span></button>}
+            {editing ? <Button kind="primary" size="sm" class="pg-arrange" describedBy="pages-how" onClick={() => arrange(false)}>Done</Button>
+              : <button type="button" class="tb-btn sm pg-arrange" onClick={() => arrange(true)}><Icon name="edit" size={12} />Edit</button>}
             <IconButton icon="more" label="More for my buttons" haspopup="menu" expanded={menu?.what === "page"} onClick={(e) => openMenu("page", e.currentTarget as HTMLElement)} />
           </span>
         )}
       </header>
       {!one && <PageTabs ctl={ctl} pages={pages} page={page} over={over} onMore={(el) => openMenu("tabs", el)} />}
       <div class="pg-body" role={one ? undefined : "tabpanel"} id="pages-panel" aria-label={one ? undefined : page.name}>
-        {editing && page.buttons.length > 0 && <p class="pg-lead">Press a button to change it. Drag to arrange, or hold Alt and press an arrow key{one ? "" : ". Drop one on a page's name to move it there"}.</p>}
+        {editing && page.buttons.length > 0 && <p class="pg-lead" id="pages-how">Press a button to change it. Drag to arrange, or hold Alt and press an arrow key{one ? "" : ". Drop one on a page's name to move it there"}.</p>}
         {!online && <p class="pg-lead" role="status">Your buttons work again when this phone reaches your computer.</p>}
         {page.buttons.length > 0
           ? <ButtonGrid ctl={ctl} page={page} of={runs.of} onPress={(b) => runs.press(b)} edit={edit} disabled={!online} />
           : <EmptyPanel size="compact" icon={null} title="No buttons on this page yet." body={canEdit ? undefined : "Add some in Remote on your computer."} action={canEdit ? { label: "Add a button", onClick: () => { pages.setEditing(true); setAsking({ kind: "button", button: null }); } } : undefined} />}
       </div>
       {listed.map((r) => <RunCard key={r.button.id} run={r} runs={runs} onNeeds={onNeeds} />)}
-      <p class="sr-only" role="status">{speaking ? `${speaking.button.label}: ${headline(speaking)}. ${speaking.say ?? ""}` : ""}</p>
-      {pages.undo && <UndoLine said={pages.undo.said} onUndo={pages.takeBack} />}
+      <p class="sr-only" role="status">{speaking ? `${speaking.button.label}: ${headline(speaking)}. ${speaking.say ?? answerWords(speaking)}` : ""}</p>
+      {pages.undo && <UndoLine said={pages.undo.said} onUndo={takeBack} />}
 
       {menu && (
         <Popover role="menu" width={MENU_WIDTH} x={menu.at.x} y={menu.at.y} onClose={shut} label={menu.what === "button" ? `More for ${menu.button!.label}` : menu.what === "tabs" ? "More pages" : menu.what === "send" ? "Move to a page" : "More for my buttons"}>
           {menu.what === "tabs" && list.filter((p) => !shownTabs(list, page).includes(p)).map((p) => <MenuItem key={p.id} icon={p.icon} onClick={() => { shut(); pages.pick(p.id); }}>{p.name}</MenuItem>)}
           {menu.what === "send" && list.filter((p) => p.id !== page.id).map((p) => <MenuItem key={p.id} icon={p.icon} disabled={p.buttons.length >= MAX_BUTTONS} onClick={() => { shut(); send(menu.button!, p.id); }}>{p.name}</MenuItem>)}
-          {menu.what === "button" && <ButtonRows b={menu.button!} page={page} pages={pages} shut={shut} onEdit={(b) => setAsking({ kind: "button", button: b })} onSend={() => setMenu({ ...menu, what: "send" })} onDelete={drop} />}
+          {menu.what === "button" && <ButtonRows b={menu.button!} page={page} pages={pages} shut={shut} onEdit={(b) => setAsking({ kind: "button", button: b })} onSend={() => setMenu({ ...menu, what: "send" })} onDelete={drop} onSay={setSaid} />}
           {menu.what === "page" && (
             <>
               <MenuItem icon="plus" disabled={list.length >= MAX_PAGES} onClick={() => { shut(); setAsking({ kind: "new" }); }}>New page…</MenuItem>
               <MenuItem icon="sliders" onClick={() => { shut(); setAsking({ kind: "page" }); }}>Name, look and app…</MenuItem>
               <MenuItem icon="copy" disabled={list.length >= MAX_PAGES} onClick={() => { shut(); const p = copyPage(page, list.map((x) => x.name)); void pages.change(addPage(p, at + 1)).then((ok) => { if (ok) pages.pick(p.id); }); }}>Duplicate page</MenuItem>
-              {at > 0 && <MenuItem icon="left" onClick={() => { shut(); void pages.change(movePage(page.id, at - 1)); }}>Move page to the left</MenuItem>}
-              {at < list.length - 1 && <MenuItem icon="right" onClick={() => { shut(); void pages.change(movePage(page.id, at + 1)); }}>Move page to the right</MenuItem>}
+              {at > 0 && <MenuItem icon="left" onClick={() => { shut(); setSaid(`${page.name} is now page ${at} of ${list.length}.`); void pages.change(movePage(page.id, at - 1)); }}>Move page to the left</MenuItem>}
+              {at < list.length - 1 && <MenuItem icon="right" onClick={() => { shut(); setSaid(`${page.name} is now page ${at + 2} of ${list.length}.`); void pages.change(movePage(page.id, at + 1)); }}>Move page to the right</MenuItem>}
+              <MenuSep />
+              <MenuItem icon="download" onClick={() => { shut(); setAsking({ kind: "save" }); }}>Save to a file…</MenuItem>
+              <MenuItem icon="folder" onClick={() => { shut(); chooser.pick(); }}>Open from a file…</MenuItem>
               <MenuSep />
               <MenuItem icon="trash" danger onClick={() => { shut(); dropPage(); }}>Delete page</MenuItem>
             </>
@@ -159,19 +200,22 @@ export function PagesSection({ ctl, pages, phone = false, onNeeds }: { ctl: Remo
       )}
       {asking?.kind === "button" && <ButtonEditor ctl={ctl} pages={pages} page={page} button={asking.button} onClose={() => setAsking(null)} onDelete={drop} />}
       {asking?.kind === "page" && <PageDialog ctl={ctl} pages={pages} page={page} onClose={() => setAsking(null)} />}
-      {asking?.kind === "new" && <NewPageDialog ctl={ctl} pages={pages} onBlank={() => { setAsking(null); blank(); }} onClose={() => setAsking(null)} />}
+      {asking?.kind === "new" && <NewPageDialog ctl={ctl} pages={pages} onBlank={() => { setAsking(null); blank(); }} onFile={chooser.pick} onClose={() => setAsking(null)} />}
+      {asking?.kind === "save" && <SaveDialog ctl={ctl} page={page} all={list} onClose={shutFile} />}
+      {files}
     </section>
-  );
+    {told}
+  </>);
 }
 
-function ButtonRows({ b, page, pages, shut, onEdit, onSend, onDelete }: { b: PageButton; page: ButtonPage; pages: Pages; shut: () => void; onEdit: (b: PageButton) => void; onSend: () => void; onDelete: (b: PageButton) => void }) {
+function ButtonRows({ b, page, pages, shut, onEdit, onSend, onDelete, onSay }: { b: PageButton; page: ButtonPage; pages: Pages; shut: () => void; onEdit: (b: PageButton) => void; onSend: () => void; onDelete: (b: PageButton) => void; onSay: (said: string) => void }) {
   const i = page.buttons.findIndex((x) => x.id === b.id), last = page.buttons.length - 1;
   return (
     <>
       <MenuItem icon="edit" onClick={() => { shut(); onEdit(b); }}>Change…</MenuItem>
-      <MenuItem icon="copy" disabled={page.buttons.length >= MAX_BUTTONS} onClick={() => { shut(); void pages.change(addButton(page.id, copyButton(b), i + 1)); }}>Duplicate</MenuItem>
-      {i > 0 && <MenuItem icon="left" shortcut="⌥←" onClick={() => { shut(); void pages.change(moveButton(page.id, b.id, i - 1)); }}>Move earlier</MenuItem>}
-      {i < last && <MenuItem icon="right" shortcut="⌥→" onClick={() => { shut(); void pages.change(moveButton(page.id, b.id, i + 1)); }}>Move later</MenuItem>}
+      <MenuItem icon="copy" disabled={page.buttons.length >= MAX_BUTTONS} onClick={() => { shut(); onSay(`“${b.label}” was duplicated.`); void pages.change(addButton(page.id, copyButton(b), i + 1)); }}>Duplicate</MenuItem>
+      {i > 0 && <MenuItem icon="left" shortcut="⌥←" onClick={() => { shut(); onSay(`${b.label} is now ${i} of ${last + 1}.`); void pages.change(moveButton(page.id, b.id, i - 1)); }}>Move earlier</MenuItem>}
+      {i < last && <MenuItem icon="right" shortcut="⌥→" onClick={() => { shut(); onSay(`${b.label} is now ${i + 2} of ${last + 1}.`); void pages.change(moveButton(page.id, b.id, i + 1)); }}>Move later</MenuItem>}
       {pages.doc.pages.length > 1 && <MenuItem icon="move" onClick={onSend}>Move to another page…</MenuItem>}
       <MenuSep />
       <MenuItem icon="trash" danger onClick={() => { shut(); onDelete(b); }}>Delete</MenuItem>

@@ -11,7 +11,7 @@ export function dayWords(stamp: string): string {
   return sayDate(d, SHORT_MONTHS[m - 1] ?? "", undefined, WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]);
 }
 const time = (stamp: string) => stamp.slice(11, 16);
-const line = (e: AgentEvent) => `- ${time(e.start)}–${e.end.slice(0, 10) === e.start.slice(0, 10) ? "" : `${dayWords(e.end)} `}${time(e.end)} ${e.title}`;
+const line = (e: AgentEvent) => `- ${time(e.start)}–${e.end.slice(0, 10) === e.start.slice(0, 10) ? "" : `${dayWords(e.end)} `}${time(e.end)} ${e.title}${e.where ? ` (${e.where})` : ""}`;
 
 /** Said when this computer has no copy of the team's schedule, so that an empty list is not read as a free week. */
 const NOT_OPENED = "This team's schedule has not been opened on this computer yet, so what the team shares is not in this list. Open Schedule once to get it.";

@@ -4,6 +4,7 @@
 // site is asked every hour and mostly has nothing new: `parseFeed` is cheap and names every post, `describePost` reads one post's text
 // and is only called for a new or edited one.
 import { countWords } from "./cadence";
+import { faceOf } from "./face";
 import { hash, sampleHash } from "./hash";
 import { countOf, decide, fileOf, secondsOf, type PlaysHint } from "./playsIn";
 import { cutAtWord, escapeHtml, fold, plainText, tagEnd, titleText } from "./text";
@@ -33,6 +34,8 @@ export interface ParsedPost {
   whole: boolean;
   /** Something to watch or to hear: `html` is then its description, and its picture is here and not in it. */
   plays?: Plays;
+  /** The address of the picture that stands for it in a list (core/face.ts). */
+  picture?: string;
 }
 
 export interface ParsedFeed { title: string; home: string; posts: ParsedPost[] }
@@ -154,7 +157,7 @@ function topicsOf(raw: readonly string[]): { topics?: string[] } {
 }
 
 /** Before it is decided what the post is: with its picture and what it says there is to play. */
-type Raw = Omit<ParsedPost, "id" | "stamp" | "plays"> & { guid: string; picture?: string | undefined; hint?: PlaysHint | undefined };
+type Raw = Omit<ParsedPost, "id" | "stamp" | "plays" | "picture"> & { guid: string; picture?: string | undefined; hint?: PlaysHint | undefined };
 
 function rssItem(item: XmlNode, base: string, now: number): Raw {
   const text = (name: string, ...ns: string[]) => textOf(kid(item, name, ...ns)).trim();
@@ -260,7 +263,7 @@ export function parseFeed(text: string, feedUrl: string, now = Date.now()): Pars
   if (!read) return null;
   const home = withoutHash(read.home ?? `${originOf(feedUrl)}/`);
   const seen = new Map<string, string>();
-  const posts: (Omit<ParsedPost, "stamp"> & Pick<Raw, "picture" | "hint">)[] = [];
+  const posts: (Omit<ParsedPost, "stamp" | "picture"> & Pick<Raw, "picture" | "hint">)[] = [];
   /** How many posts have this address: a show may give every episode its own page's. */
   const at = new Map<string, number>([[addressKey(home), 2]]);
   for (const { guid, ...r } of read.raw) {
@@ -290,7 +293,8 @@ export function parseFeed(text: string, feedUrl: string, now = Date.now()): Pars
     const html = plays ? p.html : withPicture(p.html, picture);
     // Two episodes at one address would be one page to save and to mark.
     const url = plays && (at.get(addressKey(p.url)) ?? 0) > 1 ? plays.url : p.url;
-    return { ...p, url, html, ...(plays ? { plays } : {}), stamp: sampleHash(`${p.title}\n${html}`) };
+    const shows = plays ? undefined : faceOf(html, p.url, picture);
+    return { ...p, url, html, ...(plays ? { plays } : {}), ...(shows ? { picture: shows } : {}), stamp: sampleHash(`${p.title}\n${html}`) };
   };
   return { title: line(read.title, 120) || siteOf(home) || siteOf(feedUrl), home, posts: posts.slice(0, LIMITS.postsPerSite).map(whatItIs) };
 }

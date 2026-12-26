@@ -8,6 +8,7 @@ import { emptyContents, problem, readContents, readTrip, type Contents, type Tri
 import { isOwn, LIST_ROOM, ownAfter, readListed, same, type Whole } from "./team";
 import { daysBetween, isDay, localDay } from "./days";
 import type { Packable } from "./packs";
+import { forgetJournal } from "./journalStore";
 import { contentsOver, tripOver, unread } from "./stored";
 
 const TRIP = "trip:", IN = "in:", GONE = "gone:", LIST = "list:";
@@ -178,6 +179,8 @@ export async function deleteTrip(ctx: WorkerCtx, id: string): Promise<Trip> {
   // One that cannot be read says neither when it went nor what it was: it stays.
   const old = goneIn(stored, Number.POSITIVE_INFINITY).map((g) => g.trip.id).filter((x) => !kept.has(x) && x !== id);
   await write(ctx, { [GONE + id]: { on: localDay(Date.now()), trip: values[TRIP + id], contents: values[IN + id] ?? emptyContents() } }, [TRIP + id, IN + id, ...old.map((x) => GONE + x)]);
+  // The journal of a deleted trip waits under its own keys, and goes when the trip can not come back any more.
+  for (const x of old) await forgetJournal(ctx, x).catch(() => {});
   return trip;
 }
 /** Remembers of a deleted trip that its days were on the person's Schedule, for when it comes back. */
