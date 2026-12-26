@@ -1,6 +1,6 @@
 // The week beside the backlog. What waits stands on one side with how much of it has no day yet, the seven days on the other with how
 // full each is; one goes to the other by dragging, by keyboard, or with "Put on…". TodayView opens it and holds the plan and the week.
-import { Button, Empty, ErrorNote, Icon } from "@mini/kit";
+import { Button, Empty, Icon } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { matchesQuery } from "../backlogFind";
 import type { Act, Row } from "../core";
@@ -54,6 +54,8 @@ export function PlanWeek({ loaded, days, today, now, ahead, turn, onBack, events
   const [order, setOrder] = useState<Order>("Date"), [by, setBy] = useState<Grouping>("Nothing"), [query, setQuery] = useState(""), [most, setMost] = useState(FIRST), [allClock, setAllClock] = useState(false);
   const known = useWorkingDay(days[0]?.date ?? today, lookedAt, days[6]?.date ?? today);
 
+  // The keyboard goes with the person to this page: what opened it is gone, or stands in another section.
+  useEffect(() => { if (!box.current?.contains(document.activeElement)) box.current?.querySelector<HTMLElement>("button")?.focus(); }, []);
   const around: Around = { hours, events, now }, weekEnd = days[6]?.date ?? today, over = weekEnd < today;
   const drawn = days.map(d => { const busy = eventsOn(events, d.date), work = workOn(known, d.date); return { day: d, busy, work, full: fullness(d.date, hours, busy, work, now), clash: clashes(d, busy) }; });
   const span = clockSpan(days, drawn.map(d => d.work), allClock), rows = (span.to - span.from) / HOUR;
@@ -147,7 +149,7 @@ export function PlanWeek({ loaded, days, today, now, ahead, turn, onBack, events
         {!narrow && <MoreMenu label="More for this week" items={[{ label: allClock ? "Show working hours only" : "Show early and late hours", onSelect: () => setAllClock(!allClock) }]}/>}</span></div>
     <p class="pw-says" role="status">{loaded ? weekSays(left, free, over, clashing) : "Reading your week…"} {loaded && !over && free === 0 && <Button size="sm" onClick={() => turned(1)}>Look at the week after</Button>}</p>
     <p class="sr-only" role="status" aria-live="assertive">{carried}</p>
-    {trouble && <div class="pw-trouble"><ErrorNote error="This could not be saved, so nothing moved."/><Button size="sm" onClick={trouble.again}>Try again</Button></div>}
+    {trouble && <div class="pw-trouble"><p>This could not be saved, so nothing moved.</p><Button size="sm" onClick={trouble.again}>Try again</Button></div>}
     <div class="pw-cols">
       <section class={`pw-side${goesBack ? " can-land" : ""}`} aria-label="Backlog"
         onDragOver={e => { if (goesBack) { e.preventDefault(); if (at) setAt(null); } }} onDrop={e => { if (!goesBack) return; e.preventDefault(); void takeOff(goesBack); drop(); }}>

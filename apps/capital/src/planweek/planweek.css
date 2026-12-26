@@ -9,6 +9,7 @@
 .pw-acts { display: flex; align-items: center; gap: var(--sp-2); }
 .pw-says { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-1) 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .pw-trouble { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); }
+.pw-trouble > p { margin: 0; font-size: var(--fs-sm); color: var(--ink); }
 .pw-cols { display: grid; grid-template-columns: minmax(230px, 290px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; } /* style-ok: a title in two lines beside its button */
 
 /* The backlog */
@@ -118,4 +119,4 @@ button.pw-nhour, div.pw-nhour { box-sizing: border-box; width: 100%; margin: 0; 
 /* A length with what it is counted in (LengthField.tsx). */
 .length-field { display: flex; align-items: flex-end; gap: var(--sp-1); }
 .length-field > :first-child { flex: 1 1 64px; min-width: 0; } /* style-ok: three digits */
-.length-field > select { flex: none; width: 68px; } /* style-ok: "min" beside its arrow */
+.length-field > select:not(.inp) { flex: none; width: 68px; } /* style-ok: "min" beside its arrow */
