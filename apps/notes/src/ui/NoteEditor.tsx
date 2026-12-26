@@ -405,12 +405,12 @@ export function NoteEditor({
           {failed}
           <div class="bar" data-mini-region="editor/toolbar" data-mini-region-label="Editor toolbar">
             {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
-            <span class={`grow${leftBy ? " with-way" : ""}`}>
+            <div class="bar-start">
               {leftBy && !previewing && <button type="button" class="btn sm ghost way-back" title={`Back to “${leftBy.title}” (${formatShortcut(BACK_KEY())})`} aria-label={`Back to ${leftBy.title}`} onClick={goBack}>
                 <Icon name="left" size={12} /><span class="way-back-title">{leftBy.title}</span>
               </button>}
-              {!shell && draftTitle}
-            </span>
+              <span class="grow">{!shell && draftTitle}</span>
+            </div>
             {peerEditing && <span class="peer-editing">Editing: {peerEditing.name}</span>}
             <Segmented items={MODES} value={mode} onChange={setMode} label="Editor mode" />
             <div class="editor-actions">
