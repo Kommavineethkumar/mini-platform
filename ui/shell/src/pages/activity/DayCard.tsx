@@ -31,7 +31,7 @@ export function DayCard({ day, onDay, names, filter, onNarrow, tick, takeFocus }
   useEffect(() => setAll(false), [day]);
   const total = (rows ?? []).reduce((n, r) => n + seen(r), 0), lookUps = (rows ?? []).reduce((n, r) => n + r.lookUps, 0);
   const oldest = stats.data?.oldest, first = typeof oldest === "number" ? dayKey(oldest) : undefined;
-  const narrow = (n: Narrow) => onNarrow(isNarrowed(filter, n) ? { actor: "all", app: "", show: "" } : n);
+  const narrow = (n: Narrow) => onNarrow(isNarrowed(filter, n) ? { actor: "all", app: "", result: "all" } : n);
   const pick = (v: string) => { const d = readDay(v); if (d && d <= today && (!first || d >= first)) onDay(d); };
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (takeFocus) title.current?.focus(); }, []);
@@ -56,8 +56,8 @@ export function DayCard({ day, onDay, names, filter, onNarrow, tick, takeFocus }
       {!rows && stats.error ? <ErrorState error={stats.error} cause={stats.cause} onRetry={stats.reload} title="Mini cannot read this day" safe="Nothing was changed. The list below still works." />
         : rows && !total ? <p class="act-one-none muted">{first && day < first ? `Mini's log here starts on ${dayPlain(oldest as number)}, so there is nothing to tell of this day.` : lookUps ? "Nothing but look-ups, such as a search asking each app. They changed nothing." : day === today ? "Nothing has happened in Mini yet today." : "Nothing happened in Mini on this day."}</p>
         : <div class="act-one-body" data-reading={rows ? undefined : ""}>
-            <Strip hours={hours} picked={filter.hours} onHour={(h) => narrow({ actor: "all", app: "", show: "", hours: [h, h + 1] })} />
-            {filter.hours && <div><Chip icon="clock" removeLabel="Show the whole day again" onRemove={() => onNarrow({ actor: filter.actor, app: filter.app, show: filter.show })}>{`${hourName(filter.hours[0])} to ${hourName(filter.hours[1])}`}</Chip></div>}
+            <Strip hours={hours} picked={filter.hours} onHour={(h) => narrow({ actor: "all", app: "", result: "all", hours: [h, h + 1] })} />
+            {filter.hours && <div><Chip icon="clock" removeLabel="Show the whole day again" onRemove={() => onNarrow({ actor: filter.actor, app: filter.app, result: filter.result })}>{`${hourName(filter.hours[0])} to ${hourName(filter.hours[1])}`}</Chip></div>}
             {story.length > 0 && <ul class="act-story" aria-label="The day in short">
               {(all || story.length <= SENTENCES + OVER ? story : story.slice(0, SENTENCES)).map((s) => <li key={s.id}>
                 <button type="button" aria-pressed={isNarrowed(filter, s.narrow)} title={isNarrowed(filter, s.narrow) ? "Show the whole day again" : "Show only these below"} onClick={() => narrow(s.narrow)}>

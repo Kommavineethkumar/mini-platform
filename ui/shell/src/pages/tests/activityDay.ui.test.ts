@@ -8,7 +8,7 @@ import type { ActivityEvent, ActivityTally } from "@mini/types";
 import { api } from "../../api/client";
 import { ActivityPage } from "../activity";
 import { dayKey, dayStart, hourName, stepDay } from "../activity/day";
-import { refreshViews } from "../activity/savedViews";
+import { loadSaved } from "../activity/views";
 import { clock } from "../common/format";
 import { invalidateLoadCache } from "../common/hooks";
 import type { PageProps } from "../common/shell";
@@ -32,7 +32,7 @@ function tally(since: number, until: number, byHour: boolean): ActivityTally[] {
 }
 
 beforeEach(() => {
-  invalidateLoadCache(); localStorage.clear(); refreshViews(); reads = []; toast = vi.fn();
+  invalidateLoadCache(); localStorage.clear(); reads = []; toast = vi.fn();
   vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
   const nine = dayStart(past, 9);
   pool = [
@@ -150,32 +150,24 @@ describe("one week beside the last", () => {
   });
 });
 
-describe("saved views and export", () => {
-  it("keeps the filters under a name, uses it from a link, and takes it away with Undo", async () => {
-    await open({ who: "mini-agent" });
-    press("Save view");
-    const name = must(root.querySelector<HTMLInputElement>('input[aria-label="Name of the view"]'));
-    expect(name.value).toBe("Everything by Mini's agent");
-    act(() => { name.value = "What the agent did"; name.dispatchEvent(new Event("input", { bubbles: true })); });
-    act(() => { must(name.form).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
-    await until(() => button("What the agent did").getAttribute("aria-pressed") === "true");
-    press("Not allowed");
+describe("links and export", () => {
+  it("opens on a saved view that holds one day, and starts afresh for a row of the command bar", async () => {
+    localStorage.setItem("mini.activity.saved", JSON.stringify([{ id: "v1", name: "That day", actor: "mini-agent", app: "", q: "", range: `day:${past}`, result: "changes" }]));
+    expect(loadSaved()).toHaveLength(1);
+    await open({ saved: "v1" });
     await until(() => lines().length === 1);
+    expect(lines()).toEqual(["Did b2"]);
+    expect(button("That day").getAttribute("aria-pressed")).toBe("true");
+    act(() => { render(h(ActivityPage, { navigate() {}, openApp() {}, toast, params: { result: "denied", ask: 1 } } as unknown as PageProps), root); });
+    await until(() => lines()[0] === "Did b3");
     expect(reads.at(-1)).toMatchObject({ result: "denied" });
-    press("What the agent did");
-    press("More for What the agent did");
-    await flush();
-    act(() => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Remove")).click(); });
-    await flush();
-    expect(root.textContent).not.toContain("What the agent did");
-    act(() => { must(toast.mock.calls.at(-1))[1].run(); });
-    expect(button("What the agent did")).toBeTruthy();
+    expect(root.querySelector(".act-one")).toBeNull();
   });
   it("saves the list as a spreadsheet or as JSON from one menu", async () => {
     const blobs: Blob[] = [];
     vi.spyOn(URL, "createObjectURL").mockImplementation((b) => { blobs.push(b as Blob); return "blob:x"; });
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    await open({ saved: "not-allowed" });
+    await open({ result: "denied" });
     await until(() => lines().length === 1);
     for (const row of ["Spreadsheet (CSV)", "JSON file"]) {
       press("Export list");

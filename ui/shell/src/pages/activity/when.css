@@ -1,4 +1,4 @@
-/* "How your time with Mini went" on the Activity page: one day (DayCard.tsx), one week beside the last (WeekCard.tsx), saved views. */
+/* "How your time with Mini went" on the Activity page: one day (DayCard.tsx), one week beside the last (WeekCard.tsx). */
 
 /* Who acted, by colour and by pattern: You plain, Agents in the agent colour with stripes, Apps with dots, Mini grey. The words are in the legend and in each label. */
 .act-one, .act-week { --who-you: var(--peer-1); --who-agent: var(--agent); --who-app: var(--peer-3); --who-system: var(--faint); --cut: color-mix(in srgb, var(--raised) 42%, transparent); }
@@ -68,6 +68,7 @@ button.act-hour[data-dim] .act-stack { opacity: .4; }
 .act-lines button[aria-pressed="true"] { background: var(--sel); font-weight: var(--fw-medium); }
 .act-lines .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-lines .count { font-weight: var(--fw-semibold); }
+.act-lines button:not(:has(.change)) .count { grid-column: 3 / -1; }
 .act-lines .change { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); text-align: end; }
 .act-pairbar { grid-column: 2 / -1; display: grid; gap: var(--sp-05); margin-top: var(--sp-1); }
 .act-pairbar > i { width: var(--share); min-width: 2px; height: 6px; border-radius: 0 var(--r-2xs) var(--r-2xs) 0; transform-origin: left; animation: act-widen var(--dur-slow) var(--ease) backwards; }
@@ -75,12 +76,6 @@ button.act-hour[data-dim] .act-stack { opacity: .4; }
 [dir="rtl"] .act-pairbar > i { transform-origin: right; }
 @keyframes act-widen { from { transform: scaleX(0); } }
 @container (min-width: 620px) { .act-week-cols { grid-template-columns: 1fr 1fr; } }
-
-/* ---- saved views */
-.act-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
-.act-views { flex: 0 1 auto; min-width: 0; }
-.act-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
-.act-name > :first-child { width: 220px; }
 
 :root[data-motion="reduced"] :is(.act-stack, .act-pairbar > i) { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.act-stack, .act-pairbar > i) { animation: none; } }

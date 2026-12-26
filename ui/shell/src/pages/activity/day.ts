@@ -2,6 +2,7 @@
 // ends, and the clock itself as the host reads it. A day is written `2026-12-24`; days are stepped on the calendar, never by 24
 // hours, since the day the clocks change has 23 or 25.
 import { dateWords } from "../../state/dateWords";
+import type { RangeKey } from "./logic";
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const two = (n: number) => String(n).padStart(2, "0");
@@ -28,6 +29,13 @@ export function stepDay(day: string, by: number): string {
 }
 /** The day in `day:2026-12-24`, or nothing for the other ranges. */
 export const dayOf = (range: string): string | undefined => (range.startsWith("day:") ? readDay(range.slice(4)) : undefined);
+
+/** A time range as a link or a saved view writes it. */
+export function readRange(v: unknown): RangeKey | undefined {
+  if (v === "today" || v === "7d" || v === "30d" || v === "90d") return v;
+  const day = typeof v === "string" ? dayOf(v) : undefined;
+  return day ? `day:${day}` : undefined;
+}
 
 const long = dateWords({ weekday: "long", day: "numeric", month: "long" });
 const longYear = dateWords({ weekday: "long", day: "numeric", month: "long", year: "numeric" });

@@ -11,7 +11,7 @@ import { REMINDER_FIRE } from "../../state/reminderTimersModel";
 import { numbersMasked } from "../../state/stainNumber";
 import { detailMasked, linesMasked } from "../../state/trustModel";
 import { dayOf, dayStart, stepDay } from "./day";
-export { readWho } from "./savedViews";
+import { resultMatches, type ResultFilter } from "./views";
 
 export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number>; /** The days are this computer's own (a host that can also tell of one day). */ local?: boolean }
 
@@ -139,6 +139,13 @@ export function whoOptions(agents: readonly { id: string; name: string }[]): { v
 }
 
 
+/** A route's `who` param, when it is one this filter knows. */
+export function readWho(v: unknown): ActorFilter | undefined {
+  if (typeof v !== "string") return undefined;
+  if (v === "all" || v === "you" || v === "agent" || v === "app" || v === "system" || v === "mini-agent") return v;
+  return v.startsWith("ext:") && v.length > 4 ? (v as ActorFilter) : undefined;
+}
+
 export function actorMatches(actor: ActivityEvent["actor"], f: ActorFilter): boolean {
   if (f === "all") return true;
   if (f === "mini-agent") return actor.kind === "agent";
@@ -147,8 +154,6 @@ export function actorMatches(actor: ActivityEvent["actor"], f: ActorFilter): boo
 }
 /** `day:2026-12-24` is that one day, midnight to midnight on this computer's clock. */
 export type RangeKey = "today" | "7d" | "30d" | "90d" | `day:${string}`;
-/** What kind of row: every row, what went through and changed something, the answers given to requests, or how it ended. */
-export type ShowKey = "" | "changes" | "decisions" | "denied" | "failed";
 
 export function sinceFor(range: RangeKey, now = Date.now()): number {
   const day = dayOf(range);
@@ -158,28 +163,13 @@ export function sinceFor(range: RangeKey, now = Date.now()): number {
 }
 
 /** `hours`: with one day picked, only from the first hour until the second (`[9, 11]`: 9:00 until 11:00). */
-export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; show?: ShowKey; hours?: readonly [number, number] }
+export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter; hours?: readonly [number, number] }
 
 /** From when until when (left out) a filter looks; `until` is not set where the present is the end. */
 export function boundsOf(f: Pick<Filter, "range" | "hours">, now = Date.now()): { since: number; until?: number } {
   const day = dayOf(f.range);
   if (!day) return { since: sinceFor(f.range, now) };
   return f.hours ? { since: dayStart(day, f.hours[0]), until: dayStart(day, f.hours[1]) } : { since: dayStart(day), until: dayStart(stepDay(day, 1)) };
-}
-
-/** An action that went through and is declared to change something, as the host counts `changes`. */
-const isChange = (e: ActivityEvent): boolean => {
-  const effect = (e.detail as { sideEffect?: unknown } | undefined)?.sideEffect;
-  return e.kind === "action.invoke" && e.result === "ok" && typeof effect === "string" && effect !== "none";
-};
-export function showMatches(e: ActivityEvent, show: ShowKey | undefined): boolean {
-  switch (show) {
-    case "changes": return isChange(e);
-    case "decisions": return e.kind === "request.decided";
-    case "denied": return e.result === "denied";
-    case "failed": return e.result === "error";
-    default: return true;
-  }
 }
 
 /**
@@ -205,9 +195,9 @@ export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = D
   const q = f.q.trim().toLowerCase();
   return events.filter((e) => {
     if (e.at < since || (until !== undefined && e.at >= until)) return false;
-    if (!showMatches(e, f.show)) return false;
     if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
+    if (f.result && !resultMatches(e, f.result)) return false;
     if (q && !wordsOf(e).includes(q)) return false;
     return true;
   });

@@ -30,11 +30,12 @@ draw a summary. The list of one day is read with `since` and `before`, so what l
 
 `tz` is this computer's distance from UTC and each change of the clock (`clockParam` in `day.ts`), since the host has no table of time zones.
 
-## Saved views
+## Quick filters and saved views
 
-A search and its filters under a name, as chips under the filters. Three come with Mini: Not allowed, Failed, Changes by agents.
-Your own are in `localStorage["mini.activityViews.v1"]`, on this device only. A file from a newer Mini, or a damaged one, is never
-written over. Removing one has Undo.
+Under the filters stand quick filters, each only while there is something in it (Did not work, Not allowed, Your answers, Went
+outside Mini, Changes by agents), and your own saved views: a search and its filters under a name, one day included. They are in
+`localStorage["mini.activity.saved"]`, on this device only. What is stored and cannot be read, damaged or from a newer Mini, is never
+written over. Removing one has Undo (`views.ts`, `QuickFilters.tsx`).
 
 ## Export
 
@@ -44,6 +45,7 @@ file, and with words that would run as a formula kept as words) or JSON (each ev
 ## Links
 
 `navigate("activity", …)` and `POST /views/open {appId: "core", viewId: "activity", params}` take `id` (one event), `day`
-(`2026-12-24`, `today` or `yesterday`), `week: true`, `who`, `app`, `show` (`changes`, `decisions`, `denied`, `failed`), `range`
-(`today`, `7d`, `30d`, `90d`) and `saved` (a saved view's id: `not-allowed`, `failed`, `agent-changes`, or one of your own). The command
-bar has "Your day in Mini", "This week against last week" and every saved view (`frame/activityPageCommands.ts`).
+(`2026-12-24`, `today` or `yesterday`), `week: true`, `who`, `app`, `result` (`failed`, `denied`, `answered`, `outside`, `changes`),
+`range` (`today`, `7d`, `30d`, `90d`), `view` (`list` or `tasks`) and `saved` (the id of a saved view). The command bar has "Your day
+in Mini", "This week against last week", "What was not allowed", "What did not work", "Changes by agents" and every saved view
+(`frame/activityPageCommands.ts`).

@@ -18,7 +18,7 @@ export interface Older { found: readonly ActivityEvent[]; looking: boolean; more
 /** What the host can leave out itself, beside the time and the app: only a host that says it can (`sifts`) is asked to. */
 function sifted(f: Filter): { actor?: string; result?: string; kind?: string } {
   const actor = ({ you: "user", agent: "agent,external", "mini-agent": "agent", app: "app", system: "system" } as Record<string, string>)[f.actor] ?? (f.actor.startsWith("ext:") ? "external" : undefined);
-  const rest = f.show === "denied" ? { result: "denied" } : f.show === "failed" ? { result: "error" } : f.show === "changes" ? { result: "ok", kind: "action.invoke" } : f.show === "decisions" ? { kind: "request.decided" } : {};
+  const rest = f.result === "denied" ? { result: "denied" } : f.result === "failed" ? { result: "error" } : f.result === "changes" || f.result === "outside" ? { result: "ok", kind: "action.invoke" } : {};
   return { actor, ...rest };
 }
 

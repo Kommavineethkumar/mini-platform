@@ -19,15 +19,15 @@ describe("the story of a day", () => {
     const rows = [row("user", "notes", 9, { count: 5, changes: 4 }), row("user", "teamboard", 10, { count: 9, lookUps: 7 }), row("user", "files", 15, { first: at(15, 20), last: at(15, 20) })];
     const story = storyOf(rows, names);
     expect(story.map((s) => s.text)).toEqual([`You worked in Notes and Board from ${clock(at(9, 5))} to ${clock(at(10, 50))}.`, `You used Files at ${clock(at(15, 20))}.`]);
-    expect(story[0]?.narrow).toEqual({ actor: "you", app: "", show: "", hours: [9, 11] });
+    expect(story[0]?.narrow).toEqual({ actor: "you", app: "", result: "all", hours: [9, 11] });
   });
   it("tells an agent's changes and what was not allowed apart, each with the filter that shows it", () => {
     const rows = [row("agent", "teamboard", 9, { count: 8, changes: 6, denied: 1 }), row("user", "teamboard", 9, { count: 2, decided: 2, refused: 1, denied: 1 })];
     const story = storyOf(rows, names);
-    expect(story.map((s) => [s.text, s.narrow.actor, s.narrow.show])).toEqual([
+    expect(story.map((s) => [s.text, s.narrow.actor, s.narrow.result])).toEqual([
       ["The Agent made 6 changes in Board.", "mini-agent", "changes"],
       ["1 thing the Agent tried was not allowed.", "mini-agent", "denied"],
-      ["You answered 2 requests, 1 of them with a no.", "you", "decisions"],
+      ["You answered 2 requests, 1 of them with a no.", "you", "answered"],
     ]);
   });
   it("names connected agents, apps, Mini and what failed, and makes nothing of look-ups", () => {
@@ -86,7 +86,7 @@ describe("a day", () => {
     const ids = (f: object) => applyFilter(all, { actor: "all", app: "", q: "", range: `day:${DAY}`, ...f } as never).map((x) => x.id);
     expect(ids({})).toEqual(["change", "read", "no", "late", "yes"]);
     expect(ids({ hours: [9, 11] })).toEqual(["change", "read", "no", "yes"]);
-    expect([ids({ show: "changes" }), ids({ show: "denied" }), ids({ show: "failed" }), ids({ show: "decisions" })]).toEqual([["change"], ["no"], ["late"], ["yes"]]);
+    expect([ids({ result: "changes" }), ids({ result: "denied" }), ids({ result: "failed" }), ids({ result: "answered" })]).toEqual([["change"], ["no"], ["late"], ["yes"]]);
   });
 });
 

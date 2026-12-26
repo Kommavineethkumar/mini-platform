@@ -36,9 +36,9 @@ export function hourWords(h: Pick<Hour, "by" | "denied" | "failed">): string {
 // ---------------------------------------------------------------- the story
 
 /** What a sentence narrows the list to: the day stays, everything else is set by it. */
-export type Narrow = Pick<Filter, "actor" | "app" | "show" | "hours">;
+export type Narrow = Pick<Filter, "actor" | "app" | "result" | "hours">;
 export interface Sentence { id: string; who: ActorGroup | "denied" | "failed"; text: string; narrow: Narrow }
-const only = (n: Partial<Narrow>): Narrow => ({ actor: "all", app: "", show: "", ...n });
+const only = (n: Partial<Narrow>): Narrow => ({ actor: "all", app: "", result: "all", ...n });
 
 /** The apps of these rows by how much was done in each, most first. */
 function appsOf(rows: readonly ActivityTally[], count: (r: ActivityTally) => number, names: AppNames): string[] {
@@ -90,21 +90,21 @@ export function storyOf(rows: readonly ActivityTally[], names: AppNames): Senten
   const own = kinds.has("agent"), many = kinds.has("external");
   const name = own && many ? "Agents" : own ? "The Agent" : "Connected agents", actor = own && !many ? "mini-agent" as const : "agent" as const;
   const changes = sum(agents, (r) => r.changes), went = sum(agents, (r) => seen(r) - r.denied - r.failed);
-  if (changes) out.push({ id: "agent", who: "agent", text: `${name} made ${plural(changes, "change")}${inApps(appsOf(agents, (r) => r.changes, names))}.`, narrow: only({ actor, show: "changes" }) });
+  if (changes) out.push({ id: "agent", who: "agent", text: `${name} made ${plural(changes, "change")}${inApps(appsOf(agents, (r) => r.changes, names))}.`, narrow: only({ actor, result: "changes" }) });
   else if (went > 0) out.push({ id: "agent", who: "agent", text: `${name} did ${things(went)}${inApps(appsOf(agents, (r) => seen(r) - r.denied - r.failed, names))}.`, narrow: only({ actor }) });
   const apps = rows.filter((r) => r.actor === "app"), mini = rows.filter((r) => r.actor === "system");
   // A no the person gave is told with their answers, not as something they tried.
   const no = (g: readonly ActivityTally[], id: string, tried: string, n: Partial<Narrow>) => {
     const d = sum(g, (r) => r.denied - r.refused);
-    if (d > 0) out.push({ id, who: "denied", text: `${things(d)} ${tried} ${were(d)} not allowed.`, narrow: only({ show: "denied", ...n }) });
+    if (d > 0) out.push({ id, who: "denied", text: `${things(d)} ${tried} ${were(d)} not allowed.`, narrow: only({ result: "denied", ...n }) });
   };
   no(agents, "agent-denied", own && !many ? "the Agent tried" : own ? "agents tried" : "connected agents tried", { actor });
   no(apps, "app-denied", "apps tried", { actor: "app" });
   no(rows.filter((r) => r.actor === "user"), "you-denied", "you tried", { actor: "you" });
   const failed = sum(rows, (r) => r.failed);
-  if (failed) out.push({ id: "failed", who: "failed", text: `${things(failed)} did not work${inApps(appsOf(rows, (r) => r.failed, names))}.`, narrow: only({ show: "failed" }) });
+  if (failed) out.push({ id: "failed", who: "failed", text: `${things(failed)} did not work${inApps(appsOf(rows, (r) => r.failed, names))}.`, narrow: only({ result: "failed" }) });
   const answers = rows.filter((r) => r.actor === "user"), decided = sum(answers, (r) => r.decided), refused = sum(answers, (r) => r.refused);
-  if (decided) out.push({ id: "decided", who: "you", text: `You answered ${plural(decided, "request")}${refused === decided ? (decided === 1 ? " with a no" : ", each with a no") : refused ? `, ${refused} of them with a no` : ""}.`, narrow: only({ actor: "you", show: "decisions" }) });
+  if (decided) out.push({ id: "decided", who: "you", text: `You answered ${plural(decided, "request")}${refused === decided ? (decided === 1 ? " with a no" : ", each with a no") : refused ? `, ${refused} of them with a no` : ""}.`, narrow: only({ actor: "you", result: "answered" }) });
   const ran = (r: ActivityTally) => seen(r) - r.denied - r.failed;
   const appsDid = sum(apps, ran), miniDid = sum(mini, ran);
   if (appsDid) out.push({ id: "app", who: "app", text: `Apps did ${things(appsDid)} by themselves${inApps(appsOf(apps, ran, names))}.`, narrow: only({ actor: "app" }) });
@@ -113,7 +113,7 @@ export function storyOf(rows: readonly ActivityTally[], names: AppNames): Senten
 }
 
 /** Whether the list shows just what this narrows it to. */
-export const isNarrowed = (f: Filter, n: Narrow): boolean => f.actor === n.actor && f.app === n.app && (f.show ?? "") === (n.show ?? "") && `${f.hours ?? ""}` === `${n.hours ?? ""}`;
+export const isNarrowed = (f: Filter, n: Narrow): boolean => f.actor === n.actor && f.app === n.app && (f.result ?? "all") === (n.result ?? "all") && `${f.hours ?? ""}` === `${n.hours ?? ""}`;
 
 // ---------------------------------------------------------------- one week beside the week before
 
