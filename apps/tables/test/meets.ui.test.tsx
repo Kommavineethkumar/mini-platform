@@ -186,3 +186,12 @@ it("adds a row to a table that is in groups and narrowed down, and goes to it", 
   await key("Enter", { shiftKey: true });
   expect(words(one(".rowp-at"))).toBe("3 of 3");
 });
+
+it("closes every group, also where there are more of them than are kept", async () => {
+  host.put("many.csv", `Site,Item,Note\n${Array.from({ length: 600 }, (_, i) => `Site ${i % 20},Item ${i % 300},n`).join("\n")}\n`);
+  await start("many.csv");
+  await lay({ groups: [0, 1] });
+  await act(async () => { one(".tb-foot-layout")?.click(); }); await wait();
+  await act(async () => { [...document.querySelectorAll<HTMLElement>(".mini-menu button")].find((b) => words(b) === "Close every group")?.click(); }); await wait();
+  expect([grid()?.getAttribute("aria-rowcount"), document.querySelectorAll(".tb-body [data-row]").length]).toEqual(["22", 0]);
+});
