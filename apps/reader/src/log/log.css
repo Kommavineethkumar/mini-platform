@@ -1,0 +1,62 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: each block is one part of the screen, with its hover and focus beside it */
+/* The reading log (Log.tsx). The week is drawn in ink, not in a colour that asks for something: the day that is pressed is the accent. */
+.empty-state .log { max-width: 640px; margin-inline: auto; }
+.log-wait { height: 280px; border-radius: var(--r-2xl); background: var(--fill2); }
+.log-off { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+.log-card { padding: var(--sp-5); border-radius: var(--c-card-r, var(--r-2xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.log-week { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.log h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.log-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin: var(--sp-05) 0 0; font-size: var(--fs-body); color: var(--muted); }
+.log-sum b { font-family: var(--font-display); font-size: calc(1.4 * var(--fs-head)); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); color: var(--ink); }
+.log-turn { display: flex; }
+
+.log-bars { --log-tall: 120px; --log-foot: calc(var(--lh) * var(--fs-meta) + var(--sp-2)); position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-top: var(--sp-5); }
+.log-bar { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); min-width: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); line-height: var(--lh); cursor: pointer; outline: none; }
+.log-bar:disabled { cursor: default; opacity: .55; }
+.log-col { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: var(--log-tall); border-bottom: 1px solid var(--hair); }
+.log-col i { display: block; width: min(34px, 62%); border-radius: var(--r-sm) var(--r-sm) 0 0; background: color-mix(in srgb, var(--ink) 20%, transparent); transition: height var(--dur-slow) var(--ease), background-color var(--dur-fast) var(--ease); }
+.log-bar:not(:disabled):hover .log-col i { background: color-mix(in srgb, var(--ink) 34%, transparent); }
+.log-bar[aria-pressed="true"] .log-col i { background: var(--accent); }
+.log-bar[aria-pressed="true"] .log-name { font-weight: var(--fw-semibold); color: var(--ink); }
+.log-bar[data-today] .log-name { text-decoration: underline; text-underline-offset: 3px; }
+.log-bar:focus-visible .log-name { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-2xs); }
+.log-aim { position: absolute; inset-inline: 0; height: 0; border-top: 1px dashed var(--hair3); pointer-events: none; }
+.log-aim > span { position: absolute; bottom: 2px; inset-inline-end: 0; font-size: var(--fs-micro); color: var(--muted); }
+
+.log-day { min-height: calc(3 * var(--lh) * var(--fs-body)); margin-top: var(--sp-4); }
+.log-day-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-3); margin: 0; font-size: var(--fs-body); color: var(--muted); }
+.log-day-head b { font-weight: var(--fw-semibold); color: var(--ink); }
+.log-docs, .log-done, .log-times { list-style: none; margin: 0; padding: 0; }
+.log-docs { margin: var(--sp-1) calc(-1 * var(--sp-2)) 0; }
+.log-docs button { display: flex; justify-content: space-between; gap: var(--sp-3); box-sizing: border-box; width: 100%; min-height: var(--hit); align-items: center; padding: var(--sp-05) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; color: var(--ink2); font: inherit; text-align: start; cursor: pointer; }
+.log-docs button:hover { background: var(--c-row-hov-c, var(--hover)); }
+.log-docs .num { flex: none; color: var(--muted); }
+.log-doc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.log-goal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin-top: var(--sp-3); padding-inline: var(--sp-1); }
+.log-goal-now { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.log-goal-now b { font-weight: var(--fw-semibold); color: var(--ink); }
+.log-goal-bar { flex: 1; min-width: 80px; height: 6px; overflow: hidden; border-radius: var(--r-pill); background: var(--fill2); }
+.log-goal-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.log-goal-bar[data-done] i { background: var(--ok); }
+
+.empty-state .log-part { margin-top: var(--sp-6); }
+.log-part > h3 { margin-bottom: var(--sp-15); }
+.log-month { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.log-done > li:first-child > .log-month { margin-top: 0; }
+.log-row { display: flex; align-items: center; border-radius: var(--c-row-r, var(--r-md)); }
+.log-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.log-open { display: flex; flex: 1; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-width: 0; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: inherit; background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.log-open:focus-visible, .log-docs button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.log-text { display: grid; flex: 1; gap: var(--sp-05); min-width: 0; }
+.log-title { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
+.log-meta { overflow: hidden; font-size: var(--fs-meta); color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.log-text .book-bar { height: 3px; }
+.log-text .book-bar i { background: color-mix(in srgb, var(--ink) 34%, transparent); }
+.log-time { flex: none; font-size: var(--fs-sm); color: var(--ink2); }
+.log-gone { flex: none; margin-inline-end: var(--sp-1); opacity: 0; }
+.log-row:hover .log-gone, .log-row:focus-within .log-gone { opacity: 1; }
+@media (hover: none) { .log-gone { opacity: 1; } }
+.log-note { margin: var(--sp-6) 0 0; font-size: var(--fs-meta); color: var(--muted); text-align: center; }
+@media (prefers-reduced-motion: reduce) { .log-col i { transition: none; } }
+@media (forced-colors: active) { .log-card { border: 1px solid CanvasText; } .log-col i, .log-goal-bar i { forced-color-adjust: none; background: CanvasText; } .log-bar[aria-pressed="true"] .log-col i { background: Highlight; } }

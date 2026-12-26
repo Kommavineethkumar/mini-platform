@@ -13,12 +13,13 @@ const HOME_KEY = "mini.remote.page";
 const readHome = (): string | null => { try { return globalThis.localStorage?.getItem(HOME_KEY) ?? null; } catch { return null; } };
 const writeHome = (id: string) => { try { globalThis.localStorage?.setItem(HOME_KEY, id); } catch { /* blocked */ } };
 
-/** A phone asks again this often while the pages are on show: nothing tells it that one was changed on the computer. */
+/** The pages are read again this often while they are on show: nothing tells a phone, or another Remote on this computer, that one was changed. */
 export const PHONE_REFRESH_MS = 20_000;
 /** How long a delete can be taken back from its line. */
 export const UNDO_MS = 12_000;
 
-export interface Undo { said: string; back: Change; page?: string }
+/** `id`, `backSaid`: the button that comes back, and what is said then. */
+export interface Undo { said: string; back: Change; page?: string; id?: string; backSaid?: string }
 
 export interface Pages {
   doc: PagesDoc;
@@ -63,6 +64,22 @@ export function usePages(ctl: RemoteCtl, store: PagesStore | undefined): Pages {
     return () => { live = false; };
   }, [store, ctl.visible]);
 
+  // The bar under the window and the full page are often on screen together, and nothing tells one of them what was changed in the other:
+  // it reads the pages again when the pointer or the keyboard comes to it, and now and then while it is on show.
+  const changes = useRef(0);
+  useEffect(() => {
+    if (!store || !ctl.visible) return;
+    let live = true;
+    const again = () => {
+      const at = changes.current;
+      store.load().then((d) => { if (live && at === changes.current) setDoc((was) => (JSON.stringify(was) === JSON.stringify(d) ? was : d)); }, () => {});
+    };
+    const t = setInterval(again, PHONE_REFRESH_MS), root = document.documentElement;
+    globalThis.addEventListener("focus", again);
+    root.addEventListener("pointerenter", again);
+    return () => { live = false; clearInterval(t); globalThis.removeEventListener("focus", again); root.removeEventListener("pointerenter", again); };
+  }, [store, ctl.visible]);
+
   // On a phone. One that may not run actions is refused, and then shows no pages: there would be nothing on them it could press.
   const phone = !store && ctl.via !== "mini";
   const can = phone && ctl.conn === "live" && ctl.loaded && ctl.visible && ctl.snapshot.apps.some((a) => a.id === REMOTE_APP_ID) && actionProvided(ctl.snapshot, PAGES_ACTION);
@@ -104,10 +121,13 @@ export function usePages(ctl: RemoteCtl, store: PagesStore | undefined): Pages {
 
   const change = useCallback(async (fn: Change, back?: Undo): Promise<boolean> => {
     if (!store) return false;
+    changes.current++;
     try {
       // Shown at once and then as it was kept, so a dropped button does not jump back for a moment.
       setDoc((d) => { try { return fn(d); } catch { return d; } });
-      setDoc(await store.change(fn));
+      const kept = await store.change(fn);
+      changes.current++;
+      setDoc(kept);
       setUndo(back ?? null);
       return true;
     } catch (e) {

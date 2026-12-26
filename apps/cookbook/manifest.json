@@ -225,7 +225,7 @@
     {
       "id": "cookbook.dish.get.v1",
       "title": "Read a dish",
-      "description": "Returns one dish with its ingredients, steps and notes. Use this when the person asks how to make something or what it needs. With servings, the amounts are changed for that many people; the saved dish stays as it is.",
+      "description": "Returns one dish with its ingredients, steps and notes. Use this when the person asks how to make something or what it needs. With servings, the amounts are changed for that many people. With measures, amounts and oven heat are given in metric or US measures; a weight for a cup is about right, not exact. The saved dish stays as it is.",
       "input": {
         "type": "object",
         "properties": {
@@ -241,6 +241,14 @@
             "minimum": 1,
             "maximum": 100,
             "description": "For how many people."
+          },
+          "measures": {
+            "type": "string",
+            "enum": [
+              "metric",
+              "us"
+            ],
+            "description": "Turns amounts and oven heat into these measures. Left out, they are as written."
           }
         }
       },

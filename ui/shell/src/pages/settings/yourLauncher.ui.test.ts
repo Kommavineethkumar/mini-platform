@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { NO_LAUNCHER_SETTINGS, type LauncherSettings } from "@mini/types/launcherSettings";
 import { apps } from "../../state/store";
 import { labBar } from "../../state/labs";
+import { answersOn, keepAnswers, noteAnswer, pastAnswers } from "../../state/calcHistory";
 import { keepSearch, keptSearches } from "../../state/keptSearches";
 import { FOUND_WORDS_KEY, foundWords } from "../../state/foundWords";
 import { launcherSettings, loadLauncherSettings } from "../../state/launcherSettings";
@@ -68,6 +69,13 @@ describe("Settings › Your launcher", () => {
     expect(localStorage.getItem("mini.palette.opened")).toBeNull();
     act(() => toggle()?.click()); await settle();
     expect(openedOn.value).toBe(true);
+  });
+  it("turns Recent answers off, which empties the list", async () => {
+    noteAnswer("120 + 45", { kind: "math", value: 165, display: "165", copy: "165", detail: "120 + 45" });
+    await mount(NO_LAUNCHER_SETTINGS);
+    act(() => root.querySelector<HTMLElement>('[data-setting="launcher-answers"] [role="switch"]')?.click()); await settle();
+    expect([answersOn.value, pastAnswers.value.length, localStorage.getItem("mini.palette.answers")]).toEqual([false, 0, null]);
+    keepAnswers(true);
   });
   it("turns the row about what is next off and on, for this device", async () => {
     await mount(NO_LAUNCHER_SETTINGS);
