@@ -122,6 +122,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fanoutcreative: "Send the cards marked To build to Builder and get an app for each.",
   fifteen: "Fill in one sentence during setup, and Mini arranges itself to match.",
   filechanges: "Marks beside the lines you changed, with what they said before.",
+  filecollections: "Keep files from any folder together, without moving them.",
   filedrag: "Drop a file from Files on a note, a chat or an editor that is open beside it.",
   filefinder: "Find a file by its kind, date, size or a word in it, across every folder.",
   fileflags: "Mark files with a colour, a reason and a day, and see them in one list.",

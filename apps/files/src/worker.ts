@@ -17,6 +17,8 @@ import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { folderFor, nameFor } from "./moveTo";
 import { tidyActions, type TidyActions } from "./tidyActions";
 import { inside, keeper, originStore } from "./story/origins";
+import { collectionActions, type CollectionActions } from "./collections/actions";
+import { followCollection, followCollections } from "./collections/follow";
 import { dropTrashed, followMark, followMarks } from "./flags/follow";
 import { sharedHere, sharedSection } from "./shelf/teamHere";
 import { type FilesUndo, undoBookmark, undoCopy, undoFolder, undoFromTrash, undoMove, undoNamedMove, undoNewFile, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
@@ -25,7 +27,7 @@ import { type WordsActions, wordsActions } from "./words/readWords";
 import { type InsideActions, insideActions } from "./words/searchWords";
 import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
 
-export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & HandleActions & WordsActions & InsideActions & ArriveActions & MadeActions & {
+export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & HandleActions & WordsActions & InsideActions & ArriveActions & MadeActions & CollectionActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean; since?: number; until?: number; /** Folders whose name matches too. */ folders?: boolean; /** Names only: no file is opened. */ namesOnly?: boolean }; output: { results: SearchHit[]; bytesScanned: number; truncated: boolean; /** Files looked at by name only: a PDF, an Office file or a large one. `truncated` is true for them too. */ nameOnly: number; /** Something was not looked at at all. */ stopped: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean; /** Answer the text as it was read too, in `preview.source`, for a table file as for any other. */ source?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
@@ -257,13 +259,13 @@ function limitNumber(value: unknown, fallback: number, max: number) {
 
 /** Bookmarks, Recent and checkpoints follow a renamed or moved file or folder (and anything inside it). False when some could not be updated. */
 const retrack = async (ctx: WorkerCtx, from: string, to: string): Promise<boolean> =>
-  !(await Promise.all([retrackAll(ctx, inside(from, to), to), followMark(ctx, from, to)])).includes(false);
+  !(await Promise.all([retrackAll(ctx, inside(from, to), to), followMark(ctx, from, to), followCollection(ctx, from, to)])).includes(false);
 
 /** Where files came from (Labs: story/). */
 const origins = originStore(kv);
 
 /** Many at once, as a tidy moves them. */
-const retrackMany = async (ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> => !(await Promise.all([retrackAll(ctx, moved), followMarks(ctx, moved)])).includes(false);
+const retrackMany = async (ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> => !(await Promise.all([retrackAll(ctx, moved), followMarks(ctx, moved), followCollections(ctx, moved)])).includes(false);
 
 /** The same for many at once: `moved` answers where a path is now. */
 async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: string): Promise<boolean> {
@@ -453,7 +455,7 @@ async function stateOf(ctx: WorkerCtx, path: string): Promise<string | undefined
   return contentHash(seen.sort().join("\n"));
 }
 
-const writeMany = writeManyActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, slot: newSlot, moved: followMark, kv });
+const writeMany = writeManyActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, slot: newSlot, moved: async (ctx, from, to) => { await Promise.all([followMark(ctx, from, to), followCollection(ctx, from, to)]); }, kv });
 const pageFiles = pageFileActions({ stat, list: listWire, read: readWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, kv, prune: (ctx) => pruneMany(kv, ctx), saved: (ctx, path, size, source) => origins.note(ctx, { path, ...origins.page(source), by: keeper(ctx), size }) });
 const arrive = arriveActions({ stat, list: listWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, kv });
 const keep = keepActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, slot: newSlot, kv });
@@ -461,6 +463,7 @@ const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, rena
 const handle = handles({ itemPath: (input) => requireItemPath(input, "The workspace folder itself has no link."), stat, inTrash: async (ctx, id) => await kv.get(ctx, TRASH_PREFIX + id) !== null, kv });
 const made = madeActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, state: stateOf, isConflict });
 
+const collections = collectionActions({ stat, list: listWire, itemPath: (input) => requireItemPath(input, "The workspace folder itself cannot go into a collection.") });
 const words = wordsActions({ stat, hostPath, outsideTrash: requireOutsideTrash });
 const searchInside = insideActions({ list: listWire, outsideTrash: requireOutsideTrash, leftOut: (path) => pathSafety(path).blocked || inTrash(path), fold: foldSearchCase, read: words.read });
 
@@ -474,6 +477,7 @@ export default defineWorker<FilesActions>({
   ...arrive,
   ...keep,
   ...made,
+  ...collections,
 
   async "files.list.v1"(input, ctx) {
     const path = requireOutsideTrash(input?.path ?? "");
@@ -735,7 +739,7 @@ export default defineWorker<FilesActions>({
       throw error;
     }
     // Its mark (flags/) goes to Trash and comes back with it.
-    await followMark(ctx, from, `${slot}/${name}`);
+    await Promise.all([followMark(ctx, from, `${slot}/${name}`), followCollection(ctx, from, `${slot}/${name}`)]);
     try {
       const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY);
       const kept = recent?.filter((r) => r.path !== from && !r.path.startsWith(`${from}/`));
@@ -773,7 +777,7 @@ export default defineWorker<FilesActions>({
       if (!parent.exists) await ctx.cap("host.fs", "mkdir", { path: hostPath(folder), recursive: true });
     }
     const path = await renameToFreeName(ctx, `${slot}/${name}`, folder, leafOf(from), held.kind ?? item.kind);
-    await followMark(ctx, `${slot}/${name}`, path);
+    await Promise.all([followMark(ctx, `${slot}/${name}`, path), followCollection(ctx, `${slot}/${name}`, path)]);
     try { await ctx.cap("host.fs", "remove", { path: hostPath(slot) }); } catch { /* an empty slot is harmless */ }
     await kv.remove(ctx, TRASH_PREFIX + item.id);
     await handle.restored(ctx, from, item.id, path);

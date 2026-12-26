@@ -3199,6 +3199,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsFlags" },
   },
   {
+    id: "filecollections",
+    name: "Collections of files",
+    sentence: "Keep files from different folders together, like everything for one trip, while each stays where it is. Drag them in, add notes and put them in order. A collection can also fill itself by kind, folder, words, date or size.",
+    where: "Files: the folder's More, \"Collections\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsCollections" },
+  },
+  {
     id: "foldersetup",
     name: "Start a folder the way you always do",
     sentence: "Keep the layout of a folder, its subfolders and the files you always start with. Next time, make a new one in a press, with the name, date and client filled in where you want them.",
