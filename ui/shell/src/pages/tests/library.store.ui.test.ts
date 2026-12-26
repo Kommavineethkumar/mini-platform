@@ -1847,6 +1847,18 @@ describe("Library · review cells", () => {
     expect(cell("undo")).toContain("Revoke the new access any time on its Library page");
   });
 
+  it("names the actions an agent would be asked about less, and only then", () => {
+    const draw = (asksLess?: string[]) => act(() => render(h(ReviewDialog, { target: { source: {}, name: "Terminal Buddy", appId: "dev.test.term", updating: { version: "0.9.2" } as never },
+      review: { ...review, update: { from: "0.9.2", added: [{ id: "agent.asks", change: "new" }] }, ...(asksLess ? { asksLess } : {}) } as InstallReview,
+      lines: reviewLines(review), tree: undefined, updating: true, busy: false, onChange: () => {}, onConfirm: () => {}, onClose: () => {} }), env.root));
+    const warning = () => document.body.querySelector('[data-testid="asks-less-review"]');
+    draw(["Delete a file", "Send a message"]);
+    expect(warning()?.textContent).toContain("Your agent would ask you less.");
+    expect([...(warning()?.querySelectorAll("li") ?? [])].map((l) => l.textContent)).toEqual(["Delete a file", "Send a message"]);
+    draw();
+    expect(warning()).toBeNull();
+  });
+
   it("says a linked dev folder's update can't step back from here", () => {
     labTouch.value = true;
     const upd: InstallReview = { ...review, update: { from: "0.9.2", added: [] } };

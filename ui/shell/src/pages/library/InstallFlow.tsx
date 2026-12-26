@@ -478,6 +478,12 @@ export function ReviewDialog(props: {
         lines: mapLines, name: review.app.name, version: review.app.version, where, scopeKind: scope.kind,
         updating: props.updating ? { from, keptReady: Boolean(props.target.updating) && props.target.updating?.source !== "dev", rollBack: labLibRollBack.value } : undefined, replaces: replaces ? { name: replaces.name } : undefined,
       })} />}
+      {review.asksLess && (
+        <Banner tone="warn" attrs={{ "data-testid": "asks-less-review" }} title="Your agent would ask you less.">
+          <div>This version changes what the app says about {review.asksLess.length === 1 ? "this action, so your agent may run it" : "these actions, so your agent may run them"} without asking you first:</div>
+          <ul style={{ margin: 0 }}>{review.asksLess.map((t) => <li key={t}>{t}</li>)}</ul>
+        </Banner>
+      )}
       {review.background && (
         <div data-testid="background-review">
           <h3 class="cap" style={CAP_HEADING}>Works in the background</h3>

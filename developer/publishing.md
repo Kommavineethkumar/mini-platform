@@ -75,7 +75,7 @@ What happens next:
 | `not_a_zip`, `too_large` (50 MB), `too_large_unpacked` (200 MB), `too_many_files` (10,000), `unsafe_path`, `symlink`, `encrypted`, `bad_entry` | block | The archive cannot be trusted or unpacked |
 | `missing_manifest`, `invalid_manifest`, `missing_entry` | block | No valid manifest, or `entry` points at a file that is not there |
 | `invalid_org_settings` | block | Admins could not configure the app |
-| `net_fetch_wide` | warn | `net.fetch` may reach any host |
+| `net_fetch_wide` | warn | `net.fetch` may reach any host, or every site under an ending such as `*.com` or `*.co.uk` |
 | `sensitive_capability` | warn | `host.fs` read-write, `host.process`, `vault` or `portal.api` |
 | `native_code` | warn | The package contains binary or native files |
 | `icon_missing`, `icon_not_svg` | warn | The icon will not be shown |
