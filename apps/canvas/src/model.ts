@@ -355,7 +355,7 @@ const finite = (n: unknown): n is number => typeof n === "number" && Number.isFi
 
 const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden", "curve", "fromMark", "toMark", "weight", "dash", "piece"]);
 /** A shape inside a linked copy of a part, or the copy's own frame: nothing is dropped into it, as its original says what it holds (parts.ts). */
-const inCopy = (s: BoxShape): boolean => typeof s.piece === "object" && s.piece !== null && typeof s.piece.b === "object";
+export const inCopy = (s: BoxShape): boolean => typeof s.piece === "object" && s.piece !== null && typeof s.piece.b === "object";
 const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable", "via", "curve", "fromMark", "toMark"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));

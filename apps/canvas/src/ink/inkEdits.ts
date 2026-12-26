@@ -1,7 +1,7 @@
 // The changes a finished gesture with a pen or an eraser makes to the board. Pure: a document in, one list of ops out, so each
 // gesture is one undo step.
 import { between } from "../fractional";
-import { edgePos, frameAt, frameMatrix, isBox, removeOps, type BoxShape, type DocOp, type Fill, type ShapeId, type World } from "../model";
+import { edgePos, frameAt, frameMatrix, isBox, inCopy, removeOps, type BoxShape, type DocOp, type Fill, type ShapeId, type World } from "../model";
 import { isLocked } from "../layerFlags";
 import { apply, invert, localMatrix, multiply, placementOf } from "../transform";
 import { fitInk, lengthOf, strokeOf, type InkPt, type Stroke } from "./ink";
@@ -18,8 +18,8 @@ export function inkOp(w: World, id: ShapeId, s: Stroke, stroke: Fill): DocOp {
   return { op: "create", id, shape };
 }
 
-/** Whether the eraser may take from this shape: a drawing that is not locked. */
-export const erasable = (s: unknown): s is BoxShape => { const b = s as BoxShape | undefined; return isBox(b) && b.kind === "drawing" && !isLocked(b); };
+/** Whether the eraser may take from this shape: a drawing that is not locked, nor in a linked copy of a part, which follows its original. */
+export const erasable = (s: unknown): s is BoxShape => { const b = s as BoxShape | undefined; return isBox(b) && b.kind === "drawing" && !isLocked(b) && !inCopy(b); };
 
 /** What an eraser did: the drawings that go whole, and what is left of the others, from each one's own corner. */
 export interface Rubbed { gone: ReadonlySet<ShapeId>; left: ReadonlyMap<ShapeId, readonly (readonly InkPt[])[]> }
@@ -46,9 +46,11 @@ export function eraseOps(w: World, { gone, left }: Rubbed, nextId: () => ShapeId
     const beside = w.tree.children.get(w.tree.parents.get(id) ?? "root") ?? [], over = beside[beside.indexOf(id) + 1];
     let pos = s.parent.pos;
     const top = over ? w.doc.get(over)?.parent.pos ?? null : null;
+    // A part's mark names one shape of it, so only the longest part keeps it.
+    const { piece: _piece, ...plain } = s;
     for (const r of rest) {
       pos = between(pos, top !== null && top > pos ? top : null);
-      ops.push({ op: "create", id: nextId(), shape: { ...s, ...r.box, parent: { id: s.parent.id, pos } } });
+      ops.push({ op: "create", id: nextId(), shape: { ...plain, ...r.box, parent: { id: s.parent.id, pos } } });
     }
   }
   return [...ops, ...(whole.length ? removeOps(w.doc, w.tree, whole) : [])];

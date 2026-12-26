@@ -128,6 +128,22 @@ describe("erasing", () => {
     b.hands.up();
     expect(b.writes).toHaveLength(0);
   });
+  it("leaves a linked copy of a part whole, and cuts its original with one mark kept", () => {
+    const doc = two();
+    doc.set("a" as ShapeId, { ...box(doc, "a"), piece: { of: "a" as ShapeId, b: {} } });
+    const copy = board(doc);
+    copy.hands.down("eraser", { x: 100, y: 0 }, false);
+    copy.hands.up();
+    expect(copy.writes).toHaveLength(0);
+    const from = two();
+    from.set("a" as ShapeId, { ...box(from, "a"), piece: { of: "a" as ShapeId } });
+    const b = board(from, { eraser: "part" });
+    b.hands.down("eraser", { x: 60, y: -20 }, false);
+    b.hands.move([{ x: 60, y: 10 }], false);
+    b.hands.up();
+    expect(box(b.doc(), "a").piece).toEqual({ of: "a" });
+    expect(box(b.doc(), "new:1").piece).toBeUndefined();
+  });
   it("waits for a stroke that is still on its way to everyone, then erases it", () => {
     const b = board(two());
     b.pending.add("a" as ShapeId);
