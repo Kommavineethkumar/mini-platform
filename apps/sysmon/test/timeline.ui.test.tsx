@@ -45,7 +45,9 @@ async function mount(o: { kept?: unknown; record?: boolean; noSchedule?: boolean
   };
   const feed = startTimeline(live, { cap: cap as never, now: () => NOW });
   await live.start();
-  await act(async () => { render(<Timeline live={live} table={o.table ?? false} openLibrary={() => {}} />, host); await import("../src/timeline/TimelineCard"); await settle(); });
+  // The card is loaded when it is first shown. Loaded here beforehand, a busy machine does not make the page late for the test.
+  await import("../src/timeline/TimelineCard");
+  await act(async () => { render(<Timeline live={live} table={o.table ?? false} openLibrary={() => {}} />, host); await settle(); });
   await act(settle);
   return { feed, kv, s };
 }
