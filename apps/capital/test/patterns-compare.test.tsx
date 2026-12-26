@@ -26,7 +26,7 @@ describe("lastWeekCount and vsLastWeekLabel", () => {
     expect(lastWeekCount(hours, "nope")).toBe(0);
   });
   it("says the difference in plain words", () => {
-    expect(vsLastWeekLabel(5, 2)).toBe("Up: +3 vs last week");
+    expect(vsLastWeekLabel(5, 2)).toBe("+3 vs last week");
     expect(vsLastWeekLabel(1, 3)).toBe("\u22122 vs last week");
     expect(vsLastWeekLabel(2, 2)).toBe("Same as last week");
   });

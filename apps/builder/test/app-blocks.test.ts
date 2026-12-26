@@ -19,7 +19,7 @@ import { unzipStored } from "../src/core/zip";
 
 type Block = (el: Element, options: Record<string, unknown>) => void;
 interface Form { read(): Record<string, unknown>; focus(): void; error(message: string): void; dirty(): boolean }
-interface Blocks { fields(el: Element, table: string, values?: unknown): Form; board: Block; month: Block; chart: Block; picker: Block; undoToast(text: string, undo?: () => void): void }
+interface Blocks { fields(el: Element, table: string, values?: unknown): Form; board: Block; month: Block; chart: Block; picker: Block; sheet: Block; tiles: Block; meter: Block; undoToast(text: string, undo?: () => void): void }
 
 const HOSTILE = '<img src=x onerror="window.hit=1">';
 const TABLES = {
