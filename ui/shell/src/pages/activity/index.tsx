@@ -46,7 +46,7 @@ import { useNews } from "./seen";
 import { QuickFilters } from "./QuickFilters";
 import { EVERYTHING, loadSaved, readResult, type Picked, type ResultFilter } from "./views";
 import { keepView, readView, type ActivityView } from "./view";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, exportSheet, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, boundsOf, busiestWeekday, callLineShown, eventDetailShown, exportPayload, exportSheet, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 /** Rows that fill the list on a tall window, and how many older chunks are read to get there past folded look-ups. */
@@ -217,12 +217,15 @@ export function ActivityPage(props: PageProps) {
   const near = useMemo(() => applyFilter(all, filter), [all, actor, app, q, range, result, hours, after]);
   // What the other filters leave, for the numbers on the quick filters.
   const within = useMemo(() => (result === "all" ? near : applyFilter(all, { ...filter, result: "all" })), [near]);
+  // Once the page holds the log back to where the time picked begins, nothing older can match, so there is nothing more to read.
+  const oldestHeld = all[all.length - 1];
+  const unread = hasMoreOlder && (!oldestHeld || oldestHeld.at >= boundsOf(filter).since);
   // A search or a filter goes on through the events the page has not read (older.ts), so "No events match" is true of the log.
-  const filtering = (!!q.trim() || actor !== "all" || !!app || result !== "all" || !!day || after !== undefined) && hasMoreOlder;
+  const filtering = (!!q.trim() || actor !== "all" || !!app || result !== "all" || !!day || after !== undefined) && unread;
   const pickedKey = `${actor}\0${app}\0${range}\0${result}\0${hours ?? ""}\0${after ?? ""}`;
-  const older = useOlderMatches(filtering ? `${pickedKey}\0${q.trim().toLowerCase()}` : "", filter, all[all.length - 1], near.length, tells);
+  const older = useOlderMatches(filtering ? `${pickedKey}\0${q.trim().toLowerCase()}` : "", filter, oldestHeld, near.length, tells);
   const matching = useMemo(() => (older.found.length ? [...mergeEvents(near, older.found)] : near), [near, older.found]);
-  const moreRows = filtering ? older.more : hasMoreOlder, readMore = filtering ? older.next : loadOlder;
+  const moreRows = filtering ? older.more : unread, readMore = filtering ? older.next : loadOlder;
   // Reads made in the person's own name are folded away until asked for. A search looks through them too.
   const [lookUps, setLookUps] = useState(false);
   const folding = !lookUps && !q.trim();
@@ -360,7 +363,7 @@ export function ActivityPage(props: PageProps) {
             <ExportMenu disabled={!rows.length} onExport={doExport} />
           </span>
         </div>
-        {all.length > 0 && <QuickFilters picked={picked} within={older.found.length ? [...within, ...older.found] : within} partly={filtering && result === "all" ? moreRows : hasMoreOlder} partlyOn={moreRows} whoLabel={whoItems.find((o) => o.value === actor)?.label ?? ""} appLabel={app ? names[app] ?? appWords(app) : ""}
+        {all.length > 0 && <QuickFilters picked={picked} within={older.found.length ? [...within, ...older.found] : within} partly={filtering && result === "all" ? moreRows : unread} partlyOn={moreRows} whoLabel={whoItems.find((o) => o.value === actor)?.label ?? ""} appLabel={app ? names[app] ?? appWords(app) : ""}
           onPick={pick} onResult={setResult} onClear={() => pick(EVERYTHING)} hourly={!!hours} toast={props.toast} />}
 
         <SaidWhenSettled text={(q.trim() || actor !== "all" || app || result !== "all" || day) && events.data ? (rows.length ? `${rows.length} ${rows.length === 1 ? "event matches" : "events match"}${moreRows ? " so far" : ""}` : older.looking || older.failed ? "" : "No events match") : ""} />

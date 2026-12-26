@@ -4642,7 +4642,10 @@ mod tests {
         let (status, split) = get(&path, &shell).await;
         assert_eq!(status, 200, "{split}");
         let first = split["windows"][0]["rows"].as_array().unwrap();
-        assert_eq!(first.iter().map(|r| r["count"].as_i64().unwrap()).sum::<i64>(), 2, "{split}");
+        // The very events the log lists for that stretch: the two put in, and what the host noted as it started.
+        let listed = get(&format!("/activity?since={}&before={}&limit=1000", now - DAY / 2, now + 1), &shell).await.1.as_array().map(Vec::len).unwrap();
+        assert!(listed >= 2, "{split}");
+        assert_eq!(first.iter().map(|r| r["count"].as_u64().unwrap() as usize).sum::<usize>(), listed, "{split}");
         assert!(first.iter().all(|r| (0..24).contains(&r["hour"].as_i64().unwrap())), "{split}");
         assert_eq!((&split["windows"][1]["rows"], split["oldest"].is_i64(), &split["local"]), (&json!([]), true, &json!(true)), "{split}");
         assert!(!split.to_string().contains("row "), "{split}");
