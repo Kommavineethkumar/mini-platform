@@ -28,6 +28,7 @@ import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCom
 import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 import { CODING_COMMANDS, CODING_PALETTE_COMMANDS } from "./codingCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
+import { runSpaceCommand, SPACE_PREFIX, SPACES_COMMANDS, SPACES_PALETTE_COMMANDS, spacePaletteCommands } from "./spacesCommands";
 import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
 import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
 import { TOAST_KEY_COMMANDS, TOAST_KEY_PALETTE_COMMANDS } from "./toastKey";
@@ -370,6 +371,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...SPLIT_ADD_COMMANDS,
   // Moving between the open apps (frame/openAppsCommands.ts).
   ...OPEN_APPS_COMMANDS,
+  // The sidebar's spaces and folders (frame/spacesCommands.ts).
+  ...SPACES_COMMANDS,
   // Who is here (frame/peopleCommands.ts).
   ...PEOPLE_COMMANDS,
   // Into the sidebar with the keyboard, and back (frame/sidebarKey.ts).
@@ -538,6 +541,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...CODING_PALETTE_COMMANDS,
   ...SPLIT_ADD_PALETTE_COMMANDS,
   ...OPEN_APPS_PALETTE_COMMANDS,
+  // The sidebar's spaces and folders (frame/spacesCommands.ts).
+  ...SPACES_PALETTE_COMMANDS,
   ...PEOPLE_PALETTE_COMMANDS,
   ...SIDEBAR_KEY_PALETTE_COMMANDS,
   ...TOAST_KEY_PALETTE_COMMANDS,
@@ -592,6 +597,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...linkedPaletteCommands(),
     // The team shelf (frame/shelfCommands.ts): keep or take off what the pane in front shows, and open what is on it.
     ...shelfPaletteCommands(),
+    // Go to a space of the sidebar by its name (frame/spacesCommands.ts).
+    ...spacePaletteCommands(),
     // The person's sets of sidebar widgets (frame/widgetSetCommands.ts): show one, or keep the widgets there now.
     ...widgetSetPaletteCommands(),
     // Each of the person's own widgets, its card beside the list (frame/widgetGlanceCommands.ts).
@@ -684,6 +691,7 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(TEAM_PREFIX)) return runTeamCommand(name);
   if (name.startsWith(WIDGET_SHOW_PREFIX)) return runWidgetShow(name);
   if (name.startsWith(KEEP_PREFIX) || name.startsWith(UNKEEP_PREFIX)) return runKeptCommand(name);
+  if (name.startsWith(SPACE_PREFIX)) return runSpaceCommand(name);
   // Sets of sidebar widgets (frame/widgetSetCommands.ts).
   if (name.startsWith(WIDGET_SET_PREFIX) || name === WIDGET_SET_KEEP) return runWidgetSetCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);

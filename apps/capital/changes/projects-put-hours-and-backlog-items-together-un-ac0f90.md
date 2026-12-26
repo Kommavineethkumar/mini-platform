@@ -1,0 +1,1 @@
+minor: Projects: put hours and backlog items together under one name, and see the time they took, what came of them and what is next. Hours you already have can go in too, and your history, patterns and week review show them by project.

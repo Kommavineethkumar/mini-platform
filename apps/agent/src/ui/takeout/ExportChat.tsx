@@ -185,7 +185,7 @@ function Window({ c, doc, kept, item, onClose }: { c: Controller; doc: ChatDoc; 
         {view === "options" ? options : preview}
       </> : <div class="tk-two">{options}{preview}</div>}
       {menu && <Popover x={menu.x} y={menu.y} up width={260} label="Send or keep" from={more.current} onClose={() => { setMenu(undefined); more.current?.querySelector("button")?.focus({ preventScroll: true }); }}>
-        {format !== "pdf" && <MenuItem icon="folder" sub={format === "picture" ? "In the Pictures folder of this workspace" : "In the Chats folder of this workspace"} onClick={() => void run("keep", (m) => keepInFiles(c, m))}>Save in Files</MenuItem>}
+        {format !== "pdf" && <MenuItem icon="folder" sub={format === "picture" ? "In this workspace, under Pictures" : "In this workspace, under Chats"} onClick={() => void run("keep", (m) => keepInFiles(c, m))}>Save in Files</MenuItem>}
         <MenuItem icon="note" sub="You look it over there first" onClick={() => void run("keep", (m) => toNotes(c, m))}>{SAVE_TO_NOTES_LABEL}</MenuItem>
         <MenuItem icon="send" sub="Its words, to an app you pick" onClick={() => void run("keep", (m) => toApp(c, m))}>{SEND_TO}</MenuItem>
         {mayShare && <MenuItem icon="users" sub="Opens its own window" onClick={() => { setMenu(undefined); onClose(); door?.share(doc.id, item); }}>{`Share with ${door?.team}…`}</MenuItem>}

@@ -1,0 +1,32 @@
+/* What a vault keeps of things that are gone: Recently deleted (Bin.tsx) and a login's earlier passwords (History.tsx). */
+.bin-list { list-style: none; margin: var(--sp-3) 0 0; padding: 0; }
+.bin-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); }
+.bin-row > .item-icon { align-self: flex-start; }
+.bin-row .tidy-text > span { display: block; }
+.bin-row .bin-goes { font-size: var(--fs-meta); }
+.bin-row .bin-goes[data-soon] { color: var(--warn-ink); }
+.bin-ask, .bin-foot { align-items: center; }
+.bin-ask > span, .bin-foot > span { color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
+.bin-foot > span { flex: 1 1 24ch; }
+.bin-card .card-head h2 { display: inline-flex; align-items: center; gap: var(--sp-15); }
+
+/* The dates of a login's passwords on one line down the side, the one in use on top. */
+.past { margin-top: var(--sp-3); }
+.past .mini-disc-head { width: auto; margin-inline: calc(-1 * var(--sp-2)); }
+.past .mini-disc-body { padding-inline: 0; }
+.past-line { list-style: none; margin: 0; padding: 0; }
+.past-row { position: relative; padding: 0 0 var(--sp-3) var(--sp-5); }
+.past-row::before { content: ""; position: absolute; left: 3px; top: 5px; width: 9px; height: 9px; box-sizing: border-box; border-radius: var(--r-round); border: var(--bw-strong) solid var(--ctl-line); background: var(--raised); }
+.past-row.now::before { border-color: var(--ok); background: var(--ok); }
+.past-row:not(:last-child)::after { content: ""; position: absolute; left: 7px; top: 16px; bottom: -3px; width: 1px; background: var(--hair3); }
+.past-row strong { display: block; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink); line-height: var(--lh); }
+.past-row span { color: var(--muted); font-size: var(--fs-meta); }
+.past-row > .change-actions { margin-top: var(--sp-1); margin-left: calc(-1 * var(--sp-05)); }
+.past-ask { margin-top: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); }
+.past-ask p { color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
+.shell.binning :is(.find, .browse), .shell.binning .layout > :not(.library) { display: none; }
+@media (max-width: 480px) {
+  .bin-row { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .bin-row > .tidy-actions { grid-column: 2; }
+}
+@media (forced-colors: active) { .past-row::before { border-color: ButtonText; } .past-row.now::before { forced-color-adjust: none; background: Highlight; } }

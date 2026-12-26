@@ -1,17 +1,18 @@
 // "Pictures in notes" (labs, `labsPictures`): what the editor needs of it. A picture pasted or dropped into the note is kept by
 // Files, then its line is written where it was put, as typing does (insert/textEdit.ts), so saving, History and Undo see nothing
-// unusual. Off, it listens to nothing and draws nothing.
+// unusual. Off, it listens to nothing and draws nothing but the drawings made in Notes (draw/), which are there for everybody.
 import { mini } from "@mini/sdk";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { titleOf } from "../core";
 import { reveal } from "../insert/QuickInsert";
-import { applyEdit } from "../insert/textEdit";
+import { applyEdit, applyEditInPlace } from "../insert/textEdit";
 import type { PictureDraw } from "../markdown";
 import { caretTop, lineStart } from "../placeView";
 import type { Mode, Ref } from "../ui/types";
 import { PictureProblem, keepPicture } from "./host";
-import { dropPlace, follow, newPictureName, pastedPictures, pictureLink, pictureRow, picturePath, picturesOf, placePictures, type NotePicture } from "./model";
+import { useDrawings } from "./draw/useDrawings";
+import { dropPlace, follow, isDrawing, newPictureName, pastedPictures, pictureLink, picturePath, picturesOf, placePictures, shownRow, type NotePicture } from "./model";
 import { LargePicture, PictureBlock, PictureInLine, PictureStrip, type OpenPicture, type PictureJob } from "./PictureViews";
 import { seedPicture } from "./shown";
 
@@ -24,19 +25,23 @@ interface Job {
   visit: number; at: number;
   state: "keeping" | "slow" | "failed" | "kept";
   words: string; retry: boolean;
+  /** Said once it is in the note, when that is not "Picture added." */
+  said?: string;
   /** The lines of the pictures that are kept already. */
   links: string[];
 }
 
 export interface NotePictures {
-  /** For `Markdown`. Undefined while the switch is off. */
-  draw: PictureDraw | undefined;
+  /** For `Markdown`. While the switch is off it shows drawings alone. */
+  draw: PictureDraw;
   /** Over the text, while a file is dragged there. */
   drop: ComponentChildren;
   /** Under the text. */
   strip: ComponentChildren;
   /** The large view. */
   large: ComponentChildren;
+  /** Begin a drawing at the caret. Absent where the note cannot be changed. */
+  startDrawing: (() => void) | undefined;
 }
 
 export interface NotePicturesOptions {
@@ -53,6 +58,9 @@ export interface NotePicturesOptions {
   fixed: boolean;
   /** Others read this note on their own computers. */
   shared: boolean;
+  /** The note, once it was saved. */
+  noteId: string | null;
+  flush: () => Promise<boolean>;
   onInput: (text: string) => void;
   announce: (text: string) => void;
 }
@@ -120,7 +128,7 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
     write(job.links, spots.current.get(job.id) ?? job.at);
     spots.current.delete(job.id);
     change(job.id, null);
-    announce(many(job.links.length, "Picture added.", `${job.links.length} pictures added.`));
+    announce(job.said ?? many(job.links.length, "Picture added.", `${job.links.length} pictures added.`));
   };
 
   const run = async (job: Job) => {
@@ -208,10 +216,26 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
     return () => { clearTimeout(timer); setOver(false); root.removeEventListener("paste", onPaste, true); root.removeEventListener("dragover", onOver); root.removeEventListener("drop", onDrop); };
   }, [on]);
 
-  const pictures = useMemo(() => (on ? picturesOf(text) : []), [on, text]);
+  /** Make the text `next`: only the stretch that differs is replaced, so Undo takes back just that. */
+  const retext = (next: string) => {
+    const ta = taRef.current, was = ta?.value ?? live.current.draft;
+    if (!ta) { live.current.onInput(next); return; }
+    let head = 0, tail = 0;
+    const most = Math.min(was.length, next.length);
+    while (head < most && was[head] === next[head]) head++;
+    while (tail < most - head && was[was.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+    applyEditInPlace(ta, { from: head, to: was.length - tail, insert: next.slice(head, next.length - tail), selFrom: head, selTo: head });
+  };
+  const drawings = useDrawings({
+    noteId: o.noteId, visit, draft, fixed, shared, taRef, flush: o.flush, announce: o.announce, mark, retext,
+    hold: (pos) => { const id = ++ids.current; spots.current.set(id, pos); return id; },
+    put: (link, spot, was, said) => settle({ id: spot, files: [], visit: was, at: live.current.draft.length, state: "keeping", words: "", retry: false, links: [link], said }),
+  });
+
+  const pictures = useMemo(() => picturesOf(text).filter((p) => on || isDrawing(p.path)), [on, text]);
   // While writing, the picture whose line the caret is on is the one marked in the row.
   useEffect(() => {
-    if (!on || mode !== "write" || !pictures.length) { setAt(null); return; }
+    if (mode !== "write" || !pictures.length) { setAt(null); return; }
     const look = () => {
       const ta = taRef.current;
       if (!ta || document.activeElement !== ta) return;
@@ -225,17 +249,16 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
   useEffect(() => { setLarge(null); }, [visit, on]);
 
   const open = useRef<OpenPicture>(() => {});
-  open.current = setLarge;
+  open.current = (p) => { if (!drawings.open(p)) setLarge(p); };
   const draw = useMemo((): PictureDraw => {
     const show: OpenPicture = (p) => open.current(p);
     return {
-      row: pictureRow,
+      row: (line) => shownRow(line, on),
       block: (all, line) => <PictureBlock pictures={all} line={line} open={show} />,
-      inline: (label, url) => { const path = picturePath(url); return path ? <PictureInLine picture={{ label: label.trim(), path }} open={show} /> : null; },
+      inline: (label, url) => { const path = picturePath(url); return path && (on || isDrawing(path)) ? <PictureInLine picture={{ label: label.trim(), path }} open={show} /> : null; },
     };
-  }, []);
+  }, [on]);
 
-  if (!on) return { draw: undefined, drop: null, strip: null, large: null };
   const shown: PictureJob[] = jobs.filter((j) => j.state !== "keeping").map((j) => {
     if (j.state === "slow") return { id: j.id, failed: false, words: j.files.length > 1 ? "Keeping the pictures…" : "Keeping the picture…" };
     const close = () => { spots.current.delete(j.id); change(j.id, null); };
@@ -245,8 +268,9 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
   return {
     draw,
     drop: over ? <div class="pic-drop" aria-hidden="true"><span>Drop to add the picture</span></div> : null,
-    strip: <PictureStrip pictures={mode === "write" ? pictures : []} at={at} jobs={shown} shared={shared} open={setLarge} />,
-    large: large ? <LargePicture picture={large} among={pictures.some((p) => p.path === large.path) ? pictures : [large]} onMove={setLarge} onClose={() => setLarge(null)} /> : null,
+    strip: <PictureStrip pictures={mode === "write" ? pictures : []} at={at} jobs={drawings.waiting ? [...shown, drawings.waiting] : shown} shared={shared} open={(p) => open.current(p)} />,
+    large: large ? <LargePicture picture={large} among={pictures.some((p) => p.path === large.path) ? pictures : [large]} onMove={setLarge} onClose={() => setLarge(null)} onChange={fixed ? undefined : (p) => { setLarge(null); drawings.open(p); }} /> : drawings.page,
+    startDrawing: drawings.start,
   };
 }
 

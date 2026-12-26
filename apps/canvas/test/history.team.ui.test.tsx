@@ -386,7 +386,7 @@ it.each([false, true])("distinguishes offline Board History from an empty live t
   }
   const before = net.room(HISTORY_ROOM).log.length;
   const history = () => document.querySelector('section[aria-label="Board history"]');
-  const liveText = cached ? "Moment 1 of 1" : "No history yet";
+  const liveText = cached ? "Version 1 of 1" : "No history yet";
   await asha.click("Board history");
   await vi.waitFor(() => expect(history()?.textContent).toContain(liveText));
   await act(() => net.room(HISTORY_ROOM).status("offline"));
@@ -474,7 +474,7 @@ it("requires picking the shapes again when the shared history replica replaces t
   if (carriedPick && !carriedPick.disabled) await asha.click("Copy 1 to board");
   expect(mine.ids(), "reviewing the old picture is not a choice to copy the recovered picture").toEqual(original);
   expect([net.log.length, history.log.length]).toEqual(before);
-  expect(asha.button("Copy to board")?.disabled).toBe(true);
+  expect(asha.button("Copy 1 to board")).toBeFalsy();
 
   await asha.pickHistoryShape(70, 60);
   await asha.click("Copy 1 to board");
@@ -494,7 +494,7 @@ describe("restoring with two editors on the board", () => {
 
     await asha.click("Board history");
     await asha.scrub(0);
-    await asha.click("Restore this moment");
+    await asha.click("Restore this version");
 
     const history = net.room(HISTORY_ROOM);
     history.pause();
@@ -525,7 +525,7 @@ describe("restoring with two editors on the board", () => {
 
     await asha.click("Board history");
     await asha.scrub(0);
-    await asha.click("Restore this moment");
+    await asha.click("Restore this version");
     const history = net.room(HISTORY_ROOM);
     history.pause();
     try {
@@ -546,7 +546,7 @@ describe("restoring with two editors on the board", () => {
 
     await asha.click("Board history");
     await asha.scrub(0);
-    await asha.click("Restore this moment");
+    await asha.click("Restore this version");
     await asha.click("Restore");
     await vi.waitFor(() => expect(asha.ids()).toEqual(reviewed.slice(0, 1)));
     expect(mine.ids()).toEqual(asha.ids());
@@ -562,7 +562,7 @@ describe("restoring with two editors on the board", () => {
     const original = mine.ids();
     await asha.click("Board history");
     await asha.scrub(0);
-    await asha.click("Restore this moment");
+    await asha.click("Restore this version");
     const stale = asha.button("Restore");
     expect(stale).toBeTruthy();
     const connection = channel === "history" ? net.room(HISTORY_ROOM) : net;
@@ -579,16 +579,16 @@ describe("restoring with two editors on the board", () => {
     } else {
       await act(() => connection.status("offline"));
       await vi.waitFor(() => expect(asha.button("Restore")).toBeUndefined());
-      expect(asha.button("Restore this moment")?.disabled).toBe(true);
+      expect(asha.button("Restore this version")?.disabled).toBe(true);
       expect(document.querySelector('section[aria-label="Board history"]')?.textContent).toContain("Reconnect to restore the shared board.");
-      expect(document.querySelector('section[aria-label="Board history"]')?.textContent).toContain("Moment 1 of 2");
+      expect(document.querySelector('section[aria-label="Board history"]')?.textContent).toContain("Version 1 of 2");
       await act(() => { stale?.click(); connection.status("live"); stale?.click(); });
     }
-    await vi.waitFor(() => expect(asha.button("Restore this moment")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(asha.button("Restore this version")?.disabled).toBe(false));
     expect(asha.button("Restore")).toBeUndefined();
     expect(mine.ids()).toEqual(original);
     expect(writes()).toEqual(baseline);
-    await asha.click("Restore this moment");
+    await asha.click("Restore this version");
     await asha.click("Restore");
     await vi.waitFor(() => expect(mine.ids()).toEqual(original.slice(0, 1)));
   });
@@ -603,7 +603,7 @@ describe("restoring with two editors on the board", () => {
     const original = mine.ids();
     await asha.click("Board history");
     await asha.scrub(0);
-    await asha.click("Restore this moment");
+    await asha.click("Restore this version");
     const stale = asha.button("Restore");
     if (!stale) throw new Error("Missing old Restore review");
     const history = net.room(HISTORY_ROOM);
@@ -627,8 +627,8 @@ describe("restoring with two editors on the board", () => {
     expect(mine.ids()).toEqual(original);
     expect(writes()).toEqual(baseline);
     expect(asha.button("Restore")).toBeUndefined();
-    expect(document.querySelector('section[aria-label="Board history"]')?.textContent).toContain("Moment 1 of 2");
-    await asha.click("Restore this moment");
+    expect(document.querySelector('section[aria-label="Board history"]')?.textContent).toContain("Version 1 of 2");
+    await asha.click("Restore this version");
     await asha.click("Restore");
     await vi.waitFor(() => expect(mine.ids()).toEqual(original.slice(0, 1)));
   });
@@ -642,7 +642,7 @@ describe("restoring with two editors on the board", () => {
     const original = mine.ids();
     await asha.click("Board history");
     await asha.scrub(0);
-    await asha.click("Restore this moment");
+    await asha.click("Restore this version");
     const history = net.room(HISTORY_ROOM);
     const before = net.log.length;
     let replaced = false;
@@ -694,7 +694,7 @@ describe("restoring with two editors on the board", () => {
 
       await asha.click("Board history");
       await asha.scrub(0);
-      await asha.click("Restore this moment");
+      await asha.click("Restore this version");
       await asha.click("Restore");
       await vi.waitFor(() => expect(saved).toBe(true));
       const target = peer.get(id)!;
@@ -704,13 +704,13 @@ describe("restoring with two editors on the board", () => {
       expect(timeline().moments.some(moment => moment.id === id)).toBe(outcome === "same snapshot");
       const backup = timeline().moments.find(moment => moment.note === "before-restore");
       expect(backup && timeline().docAt(backup.id)?.size).toBe(2);
-      if (outcome === "retired") await vi.waitFor(() => expect(document.body.textContent).toContain("selected moment is no longer"));
+      if (outcome === "retired") await vi.waitFor(() => expect(document.body.textContent).toContain("selected version is no longer"));
       await act(() => release());
       if (outcome === "retired") {
         await tick(120);
         expect(mine.ids(), "a retired history target must not overwrite the board").toEqual(original);
         expect(net.log).toHaveLength(writes);
-        expect(document.body.textContent).toContain("Nothing was restored: the reviewed moment changed or is no longer available.");
+        expect(document.body.textContent).toContain("Nothing was restored: the reviewed version changed or is no longer available.");
         expect(document.body.textContent).not.toContain("Board restored. Undo takes it back.");
       } else {
         await vi.waitFor(() => expect(mine.ids()).toHaveLength(1));
@@ -744,7 +744,7 @@ describe("restoring with two editors on the board", () => {
 
     await asha.click("Board history");
     await asha.scrub(0);
-    await asha.click("Restore this moment");
+    await asha.click("Restore this version");
     await asha.click("Restore");
     await vi.waitFor(() => expect(queued).toBe(1));
     await tick(120);
@@ -781,7 +781,7 @@ describe("restoring with two editors on the board", () => {
     try {
       await asha.click("Board history");
       await asha.scrub(0);
-      await asha.click("Restore this moment");
+      await asha.click("Restore this version");
       await asha.click("Restore");
       await vi.waitFor(() => expect(requests).toBe(1));
       expect(shapesAt(1), "the backup was already confirmed").toBe(2);
@@ -829,12 +829,12 @@ describe("restoring with two editors on the board", () => {
     await asha.draw([300, 20], [420, 100]);
     const original = mine.ids();
     const history = () => document.querySelector('section[aria-label="Board history"]');
-    const restore = () => asha.button("Restore this moment");
+    const restore = () => asha.button("Restore this version");
     let nextBoard, nextPast;
     try {
       await asha.click("Board history");
       await asha.scrub(0);
-      await asha.click("Restore this moment");
+      await asha.click("Restore this version");
       await asha.click("Restore");
       await vi.waitFor(() => expect(requests).toBe(1));
       await asha.click("Close history");
@@ -893,7 +893,7 @@ describe("restoring with two editors on the board", () => {
     const heard = mine.heard();
     await asha.click("Board history");
     await asha.scrub(0);
-    await asha.click("Restore this moment");
+    await asha.click("Restore this version");
     await asha.click("Restore");
     await tick(120);
     expect(asha.ids()).toHaveLength(1);
@@ -1212,7 +1212,7 @@ it("rejoins after a teammate restores and recovers an exact shape from the new b
   await act(() => recipient.close());
 
   await author.click("Board history");
-  await author.click("Restore this moment");
+  await author.click("Restore this version");
   await author.click("Restore");
   await vi.waitFor(() => expect(author.ids()).toEqual(originalIds));
   const history = timeline();
