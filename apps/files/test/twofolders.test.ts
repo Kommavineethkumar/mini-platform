@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { TRASH_DIR } from "../src/core";
+import { HISTORY_KEY } from "../src/history/model";
 import type { JobWatch } from "../src/pick/job";
 import { carry, match, takeBack, type TwoSteps } from "../src/twofolders/jobs";
 import { heldPart, readKept, toKeep } from "../src/twofolders/keep";
@@ -103,6 +104,14 @@ describe("a file to an exact place", () => {
     expect([...f.files.keys(), ...f.dirs].filter((p) => p.includes("/put_"))).toEqual([]);
     await worker["files.folders.put.undo.v1"](out.undo.input as never, f.ctx);
     expect(f.files.get("B/new.md")?.content).toBe("older");
+  });
+  it("is in the history, and can be taken back from there", async () => {
+    const f = setup(); Object.assign(f.ctx, { settings: { ...f.ctx.settings, [HISTORY_KEY]: true } });
+    await worker["files.folders.put.v1"]({ path: "A/new.md", to: "B/copy.md" }, f.ctx);
+    const { entries } = await worker["files.history.list.v1"]({}, f.ctx);
+    expect(entries).toHaveLength(1);
+    await worker["files.history.back.v1"]({ id: (entries[0] as { id: string }).id }, f.ctx);
+    expect(f.files.has("B/copy.md")).toBe(false); expect(f.files.has("A/new.md")).toBe(true);
   });
   it("an Undo leaves a copy that was written in since", async () => {
     const f = setup(), out = await worker["files.folders.put.v1"]({ path: "A/new.md", to: "B/More/new.md" }, f.ctx);
