@@ -1,6 +1,8 @@
 // Settings › General › Changed from default: which settings differ from how Mini came, what each is now and was, and the setter that
 // puts it back. Read and written through the same signals and setters as the settings' own rows, so nothing here keeps a copy.
 // Only settings with one known default are here: NOT_LISTED says in plain words what is not.
+import { SPOKEN_COMMANDS_KEY } from "../../state/labSignals";
+import { voiceAvailable } from "../../frame/voice/start";
 import { fontOptions, getTextFont, setTextFont, type TextFont } from "@mini/kit";
 import { DEFAULT_SHORTCUT, detectPlatform, shortcutLabel } from "@mini/sdk/shortcut";
 import { api } from "../../api/client";
@@ -88,6 +90,7 @@ const SHELL: readonly Known[] = [
   { id: "sidebar-color", section: "appearance", row: "sidebar-color", title: "Sidebar colour", value: () => sidebarTint.value, dflt: () => "clear", text: (v) => `${String(v).charAt(0).toUpperCase()}${String(v).slice(1)}`, set: (v) => setSidebarTint(v as typeof sidebarTint.value) },
   { id: "detached-sidebar", section: "appearance", row: "detached-sidebar", title: "Sidebar in separate windows", value: () => detachedSidebarScope.value, dflt: () => "app", text: (v) => (v === "app" ? "Current app only" : "Full workspace"), set: (v) => setDetachedSidebarScope(v as DetachedSidebarScope) },
   { id: "tips", section: "general", row: "tips", title: "Show tips", value: () => !tipsOff.value, dflt: () => true, text: onOff, set: (v) => setTipsOff(v !== true) },
+  core("spoken-commands", "general", "Spoken commands", SPOKEN_COMMANDS_KEY, true, voiceAvailable),
   core("start-in-strip", "general", "Start with the sidebar only", START_IN_STRIP_KEY, false),
   { id: "layout-mode", section: "general", row: "layout-mode", title: "Layout mode", value: () => layoutMode.value, dflt: () => "shell", text: named(LAYOUT_MODES), set: (v) => setLayoutMode(v as LayoutMode) },
   core("notification-details", "notifications", "Show details in notifications", DETAILS_KEY, false, isDesktop),

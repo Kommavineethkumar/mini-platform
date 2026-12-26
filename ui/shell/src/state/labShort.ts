@@ -359,7 +359,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   saidanddone: "See which of the things you planned last time are done, and carry on with the rest.",
   sametab: "A link in another app shows the tab you already have on that page, not one more.",
   sayedit: "Say what should change in your code, and read the new lines before you keep them.",
-  sayit: "Speak a command, check what Mini understood, then run it.",
   sayitshort: "Shows each check-in as short lists instead of one block of text.",
   sayland: "File a thought from your phone in the right room. Your phone gets your room names to match it.",
   scripts: "Lists what your project can run, and runs the one you pick.",

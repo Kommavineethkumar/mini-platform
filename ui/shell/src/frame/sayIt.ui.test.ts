@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-// Say it, see it (Labs), end to end in the shell: with the switch off the bar does not open and Voice is told nothing. On, opening it
+// Spoken commands, end to end in the shell: with the switch off the bar does not open and Voice is told nothing. On, opening it
 // asks Voice to keep the words for the bar and to listen; the words show as Voice publishes them and the plan forms under them; the
 // final words make a plan whose parts can be changed; nothing runs until "do it" (said in the next turn), Return or the button. A plan
-// that sends or needs input only opens the bar's review, Agent words only become a draft, and closing gives Voice its words back.
+// that sends only puts its question (state/sayItGate.test.ts), one only the bar's form can ask for opens that form, Agent words only become a draft, and closing gives Voice its words back.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -139,7 +139,7 @@ describe("Say it, see it: the store", () => {
     speak("send an email to sam");
     expect(sayPlan.value?.gate).toBe("review");
     act(() => { listening("do it"); heard("do it"); });
-    expect(ran).toEqual([{ kind: "review", action: "mail.send.v1", title: "Send an email" }]);
+    expect(ran).toEqual([{ kind: "review", action: "mail.send.v1", title: "Send an email", form: true }]);
   });
 
   it("words for the Agent only become a draft", () => {
@@ -195,7 +195,7 @@ describe("Say it, see it: the bar", () => {
     openSayIt();
     mount();
     act(() => { listening("send an email"); heard("send an email"); });
-    expect(byText("Review in the bar")).toBeTruthy();
+    expect(byText("Open the form")).toBeTruthy();
     expect(document.querySelector(".si-gate")?.textContent).toMatch(/never runs this/);
     act(() => { byText("Cancel")?.click(); });
     expect(ran).toEqual([]);

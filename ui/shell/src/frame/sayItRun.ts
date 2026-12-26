@@ -1,23 +1,29 @@
-// Say it, see it (labs.sayit): the real side effects behind state/sayItStore.ts. The catalog is Mini's own command list (the palette's
-// commands that can work now, the installed apps, the panes on screen, the apps' actions); a step runs through the paths the bar
-// already uses (`runCommand`, `openView`, the palette's action dispatch, which asks the host and so its approval), and a review or a
-// draft opens the bar's own form or the Agent's message box. Wired once by Frame.tsx. The command list (frame/commands.ts) is not on
-// the first frame, so it is fetched when the bar opens (commandsLoader.ts), never imported here.
+// Spoken commands: the real side effects behind state/sayItStore.ts. The catalog is Mini's own lists (the installed apps with their
+// everyday names, the panes on screen, the pages and settings, the palette's commands that can work now, every app's actions with
+// what they take and why they ask); a step runs through the paths the bar already uses (`runCommand`, `openView`, `openCore`, the
+// palette's action dispatch, which asks the host and so its approval), and a form or a draft opens the bar's own form or the Agent's
+// message box. Wired once by Frame.tsx. The command list (frame/commands.ts) and the settings search are not on the first frame, so
+// they are fetched when the bar opens, never imported here.
 //
 // Undo for 10 minutes (state/sayItUndo.ts): a step that ran says what it left behind (the pane it opened, the action's own undo)
 // so the store can offer to take it back; a reverse runs here, an action's through the host's ordinary path, so approvals apply.
 import type { ActionInfo } from "@mini/types";
+import { actionPreviewOf } from "@mini/types/actionPreview";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
+import { everydayWords } from "../state/appWords";
 import { columns } from "../state/layout";
 import { isPrivateView } from "../state/layoutRecall";
 import { noteRecdoAction } from "../state/recdoStore";
-import { agentApp, appById, catalogVersion, closeView, focusView, itemTitle, launchable, layout, openView, paletteOpen, paletteSeed, reviewRequestId, toast } from "../state/store";
-import { actionNeedsInput, actionRisky, commandRisky, FOCUS_START, type SayAction, type SayCatalog, type SayStep } from "../state/sayIt";
+import { agentApp, appById, catalogVersion, closeView, focusView, itemTitle, launchable, layout, openCore, openView, paletteOpen, paletteSeed, reviewRequestId, toast } from "../state/store";
+import { actionNeedsInput, FOCUS_START, type SayAction, type SayCatalog, type SayChoice, type SayPage, type SayStep } from "../state/sayIt";
+import { sayFields } from "../state/sayItFields";
+import { commandRisk, riskOf } from "../state/sayItRisk";
 import { commandWhy, reverseNow, reverseOfInvoke, reverseOfOpen, type SayRan, type SayReverse } from "../state/sayItUndo";
 import { setSayDeps } from "../state/sayItStore";
 import { SESSION_ITEM_ID } from "./voice/hostState";
 import { VOICE_ID } from "../state/island";
+import { rowHere } from "../state/desktopWords";
 import { frameById, post, waitReady } from "./bridge";
 import { loadCommands, withCommands } from "./commandsLoader";
 import { SAYIT_OPEN, SAYIT_UNDO } from "./sayItCommands";
@@ -37,27 +43,85 @@ async function loadActions(): Promise<void> {
   const list: ActionInfo[] = await api.actions();
   actionsAt = catalogVersion.peek();
   infos = list;
-  actions = list.map((a) => ({ id: a.id, title: a.title, appName: a.appName ?? "", risky: actionRisky(a), needsInput: actionNeedsInput(a.input) }));
+  actions = list.map((a) => {
+    const risk = riskOf(a);
+    // Mini's own tools have no app to name.
+    const appName = a.id.startsWith("platform.") ? "" : a.appName ?? "";
+    return { id: a.id, title: a.title, appName, risky: !!risk, risk, needsInput: actionNeedsInput(a.input), fields: sayFields(a.input), reads: a.sideEffect === "none", preview: actionPreviewOf(a) };
+  });
+}
+
+/** Mini's pages and settings, and the launcher's reader of whole sentences; read with the command list. */
+let pages: SayPage[] = [];
+let quickAdd: typeof import("./palette/quickAdd") | null = null;
+async function loadPages(): Promise<void> {
+  if (pages.length) return;
+  const [nav, search, names, quick] = await Promise.all([import("../pages/settings/nav"), import("../pages/settings/search"), import("../pages/settings/rowNames"), import("./palette/quickAdd")]);
+  quickAdd = quick;
+  const own: SayPage[] = [{ route: "library", name: "Library", words: ["app library", "app store", "apps"] }, { route: "settings", name: "Settings", words: ["preferences", "options"] }];
+  const sections = nav.sectionEntries({ cairn: false }).map((e): SayPage => ({ route: `settings/${e.section}`, name: e.label, words: [...e.names, ...(search.SECTION_KEYWORDS[e.section] ?? [])] }));
+  const rows = Object.entries(search.ROW_IDS).flatMap(([section, byName]) => [...new Set(Object.values(byName))].flatMap((row): SayPage[] => {
+    const name = names.ROW_NAMES[row] ?? Object.keys(byName).find((n) => byName[n] === row);
+    return name && rowHere(section, row) ? [{ route: `settings/${section}`, row, name, words: Object.keys(byName).filter((n) => byName[n] === row) }] : [];
+  }));
+  pages = [...own, ...sections, ...rows];
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** The things in an app's answer that have an id and a name: the first list of them, wherever it stands. */
+export function thingsIn(out: unknown, depth = 0): SayChoice[] {
+  if (depth > 3) return [];
+  if (Array.isArray(out)) {
+    return out.filter(isObj).flatMap((x) => {
+      const id = x.id ?? x.key, name = [x.title, x.name, x.label, x.text].find((n): n is string => typeof n === "string" && !!n.trim());
+      return typeof id === "string" && id && name ? [{ value: id, label: name.trim().slice(0, 80) }] : [];
+    }).slice(0, 200);
+  }
+  if (isObj(out)) for (const v of Object.values(out)) { const got = thingsIn(v, depth + 1); if (got.length) return got; }
+  return [];
+}
+/** The action of the same app that lists what a field's id stands for: it only reads, needs nothing and is not sealed. */
+export function listerFor(action: string, field: string, list: readonly ActionInfo[]): string | null {
+  const own = list.find((a) => a.id === action);
+  if (!own) return null;
+  const parts = (id: string) => id.toLowerCase().split(/[._]/).filter((w) => !/^v\d+$/.test(w)).map((w) => w.replace(/s$/, ""));
+  const about = new Set([...parts(action), ...field.replace(/([A-Z])/g, " $1").toLowerCase().split(" ")]);
+  return list.filter((a) => a.appId === own.appId && a.sideEffect === "none" && a.reads !== "sealed" && a.asks !== "every-time" && !actionNeedsInput(a.input) && /(^|\.)(list|all|search)\.v\d+$/.test(a.id) && !riskOf(a))
+    .map((a) => ({ a, score: parts(a.id).filter((w) => about.has(w)).length - parts(a.id).length * 0.1 }))
+    .sort((x, y) => y.score - x.score)[0]?.a.id ?? null;
+}
+async function lookUp(action: string, field: string): Promise<readonly SayChoice[] | null> {
+  const lister = listerFor(action, field, infos);
+  if (!lister) return null;
+  const r = await api.invoke({ action: lister, input: {} });
+  return r.status === "ok" ? thingsIn(r.output) : null;
 }
 
 /** What the catalog reads later: the command list and the apps' actions. */
 async function prepare(): Promise<void> {
   commandList ??= await loadCommands().catch(() => null);
-  await loadActions().catch(() => {});
+  await Promise.all([loadActions().catch(() => {}), loadPages().catch(() => {})]);
 }
 
 export function realCatalog(): SayCatalog {
   const seen = new Set<string>();
-  const commands = (commandList?.paletteCommands() ?? []).filter((c) => !NOT_SPOKEN.has(c.name) && c.available() && !seen.has(c.name) && seen.add(c.name)).map((c) => ({ name: c.name, title: c.title, keywords: c.keywords, risky: commandRisky(c) }));
+  const commands = (commandList?.paletteCommands() ?? []).filter((c) => !NOT_SPOKEN.has(c.name) && c.available() && !seen.has(c.name) && seen.add(c.name)).map((c) => { const risk = commandRisk(c); return { name: c.name, title: c.title, keywords: c.keywords, risky: !!risk, risk }; });
   return {
-    apps: launchable.peek().map((a) => ({ id: a.id, name: a.manifest.name })),
+    apps: launchable.peek().map((a) => ({ id: a.id, name: a.manifest.name, also: everydayWords(a.id, a.manifest.keywords) })),
     panes: columns(layout.peek()).map((it) => ({ id: it.id, appId: it.appId, name: itemTitle(it).app })),
     commands,
     actions,
     focus: actions.some((a) => a.id === FOCUS_START),
     agent: !!agentApp.peek(),
+    pages,
+    quick: (text) => {
+      const q = quickAdd?.quickOf(quickAdd.quickAddItems(text, infos, Date.now())[0]);
+      return q && !q.ask ? { action: q.action.id, input: quickAdd?.quickInput(q, Date.now()) ?? q.input } : null;
+    },
   };
 }
+
+const pageOf = (route: string): [string, string] => { const [page = "", ...sub] = route.split("/"); return [page, sub.join("/")]; };
 
 /** The view ids on the desk now. */
 const deskIds = (): string[] => layout.peek().items.map((i) => i.id);
@@ -66,7 +130,7 @@ const deskIds = (): string[] => layout.peek().items.map((i) => i.id);
  * Run one step. For a step that ran, what it left behind for Undo (a promise, since an action's answer comes later); nothing for a
  * review or a draft, where nothing ran from Say it.
  */
-export function runStep(step: SayStep): Promise<readonly SayRan[] | null> | undefined {
+export function runStep(step: SayStep, asked = false): Promise<readonly SayRan[] | null> | undefined {
   switch (step.kind) {
     case "command": {
       const title = commandList?.paletteCommands().find((c) => c.name === step.name)?.title ?? step.name;
@@ -85,10 +149,14 @@ export function runStep(step: SayStep): Promise<readonly SayRan[] | null> | unde
       else id = openView({ appId: step.appId });
       return Promise.resolve([{ title: `Open ${name}`, reverse: reverseOfOpen(name, step.appId, id, before, deskIds()) }]);
     }
+    case "page": {
+      openCore(...pageOf(step.route), step.row ? { row: step.row, rowAt: Date.now() } : {});
+      return Promise.resolve([{ title: `Go to ${pages.find((p) => p.route === step.route && p.row === step.row)?.name ?? "a page"}`, reverse: "opening a page changes nothing" }]);
+    }
     case "invoke":
       // The palette's own path: the host runs it, or asks first (a toast offers the review). Its answer may carry its own undo.
       return loadCommands().then(async (m) => {
-        const r = await m.runDispatchedAction(step.action, step.input, step.title);
+        const r = await m.runDispatchedAction(step.action, step.input, step.title, { asked });
         if (!r || r.status === "denied") return null;
         if (r.status === "pending") return [{ title: step.title, reverse: "it waits for your approval, so nothing has changed yet" }];
         await loadActions().catch(() => {});
@@ -96,7 +164,7 @@ export function runStep(step: SayStep): Promise<readonly SayRan[] | null> | unde
         return [{ title: step.title, reverse: reverseOfInvoke(step.title, info ? { ...info, appName: info.appName ?? info.appId } : undefined, step.input, r.output, infos) }];
       }, () => null);
     case "review":
-      // The bar's review: its form for what the action needs, its second press for what sends or deletes, then the host's approval.
+      // The bar's own form, for an action whose input only it can ask for; its second press and the host's approval follow there.
       paletteSeed.value = step.title;
       paletteOpen.value = true;
       return;
@@ -159,6 +227,7 @@ export function wireSayItRun(): void {
     tellVoice,
     run: runStep,
     undo: runReverse,
+    lookUp,
     announce: (t) => announce(t),
   });
 }

@@ -247,6 +247,8 @@ export const SIDEBAR_GO = "sidebar.go";
 export const TOAST_GO = "toasts.go";
 /** Every widget as a sheet of cards (labs.widgetglance; frame/widgetGlanceCommands.ts). Bound only while the lab is on (state/shortcuts.ts). No app or system uses its key. */
 export const WIDGET_GLANCE = "widgetglance.toggle";
+/** The command bar listening for a spoken command (frame/sayItCommands.ts). Bound only while that is on (state/shortcuts.ts). No app or system uses its key. */
+export const SAY_COMMAND_KEY = "sayit.open";
 /** Back comes the pane closed last. The Browser, the Editor and the Terminal have the same key for a tab, and keep it (frame/runKeys.ts). */
 export const REOPEN_PANE = "reopenPane";
 export function platformKeys(os: Os): Readonly<Record<string, string>> {
@@ -261,6 +263,7 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     [TOAST_GO]: "Mod+Shift+,",
     [REOPEN_PANE]: "Mod+Shift+T",
     [WIDGET_GLANCE]: "Mod+Shift+'",
+    [SAY_COMMAND_KEY]: "Mod+Shift+.",
     ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
   };
 }
