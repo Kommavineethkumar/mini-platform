@@ -409,8 +409,7 @@ describe("Ask the board, in Canvas (Labs, Trail)", () => {
     render(null, root);
     await mount();
     await boardAction("Board history", root);
-    await tick(60);
-    must(root.querySelector('section[aria-label="Board history"]'), "Board history");
+    await vi.waitFor(() => must(root.querySelector('section[aria-label="Board history"]'), "Board history"), { timeout: 5000 });
     expect(await ask()).toEqual({ ok: false });
     render(null, root);
     f.viewOnly();

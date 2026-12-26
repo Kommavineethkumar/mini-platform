@@ -151,3 +151,14 @@ it("changes what follows and keeps an open form when it is opened from elsewhere
   expect(page()).toContain("€1,000");
   expect(await run("invoices.repeat.list.v1", {})).toMatchObject({ repeats: [{ total: 1000, next: "2027-01-01", when: "Monthly on the 1st" }] });
 });
+
+it("says the note as it will stand on the next one, and promises no first draft on a day that went by", async () => {
+  const { repeat } = await run<{ repeat: { id: string } }>("invoices.repeat.save.v1", { ...RENT, note: "Order for {month}" });
+  await open({ place: "repeating", repeat: repeat.id });
+  expect(page()).toContain("Order for January"); expect(page()).not.toContain("{month}");
+  expect(page()).toContain("The first draft is made on 1 January 2027");
+  await act(async () => { render(null, root); });
+  host.clock.set(new Date(2028, 0, 20, 9));
+  await open({ place: "repeating", repeat: repeat.id });
+  expect(page()).toContain("13 dates went by while Invoices was closed."); expect(page()).not.toContain("The first draft is made on");
+});

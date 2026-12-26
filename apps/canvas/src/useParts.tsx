@@ -175,10 +175,11 @@ export function useParts(o: PartsHost): Parts {
   const place = (part: Part, at?: Pt) => {
     const h = live.current;
     if (h.readOnly || !h.ready || !h.idle() || !h.fits(part.drawing.shapes.length)) return;
-    const l = h.layout(), root = h.nextId(), top = part.doc.get(part.drawing.top);
-    const ops = placePartOps(l, part, at ?? clear(l, h.viewMiddle(), isBox(top) ? top : { w: 0, h: 0 }), root);
+    const l = h.layout(), root = h.nextId();
+    const ops = placePartOps(l, part, at ?? clear(l, h.viewMiddle(), sizeOf(part)), root);
     if (!ops.length || !h.commit(ops)) return;
-    h.show([root]);
+    // Dropped somewhere: it is in view already, and the board stays under the hand.
+    if (at) h.select([root]); else h.show([root]);
     h.say(`Copy of ${part.title} placed.`);
   };
   const edit = (part: Part) => {
@@ -195,7 +196,7 @@ export function useParts(o: PartsHost): Parts {
   };
   /** An original again, for a part that has none: put on this board, in the middle. */
   const renew = (part: Part) => {
-    const h = live.current, l = h.layout(), root = h.nextId(), ops = placePartOps(l, part, h.viewMiddle(), root);
+    const h = live.current, l = h.layout(), root = h.nextId(), ops = placePartOps(l, part, clear(l, h.viewMiddle(), sizeOf(part)), root);
     if (!h.fits(ops.length)) return;
     const pieces = ops.map((op): DocOp => op.op !== "create" ? op : { ...op, shape: { ...op.shape, piece: { of: (op.shape as { piece: { of: ShapeId } }).piece.of }, ...(op.id === root ? { part: { v: 1, key: part.key, name: part.title }, text: part.title } : {}) } as typeof op.shape });
     if (!h.commit(pieces)) return;
@@ -273,10 +274,14 @@ function draft(l: Layout, ops: DocOp[], root: ShapeId): TakenPart | null {
   return takePart({ doc, tree: buildTree(doc) }, root);
 }
 
-/** Near `at`, but not right on top of what stands there: a step down and across for each shape with that very middle. */
-function clear(l: Layout, at: Pt, size: { w: number; h: number }): Pt {
-  const mids = [...l.doc.keys()].flatMap((id) => { const b: Rect | undefined = l.bounds(id); return b ? [{ x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h }] : []; });
-  let to = at;
-  for (let n = 0; n < 40 && mids.some((m) => Math.abs(m.x - to.x) < 12 && Math.abs(m.y - to.y) < 12 && Math.abs(m.w - size.w) < 40); n++) to = { x: to.x + 32, y: to.y + 32 };
-  return to;
+const sizeOf = (part: Part): { w: number; h: number } => { const top = part.doc.get(part.drawing.top); return isBox(top) ? top : { w: 0, h: 0 }; };
+
+/** The middle for something of this size nearest to `at` where it covers nothing at the top of the board: there, or right beside, above or under a shape. */
+export function clear(l: Layout, at: Pt, { w, h }: { w: number; h: number }): Pt {
+  const GAP = 24, taken = (l.tree.children.get("root") ?? []).flatMap((id): Rect[] => { const b = isBox(l.doc.get(id)) ? l.bounds(id) : undefined; return b ? [b] : []; });
+  const free = (c: Pt) => !taken.some((r) => c.x - w / 2 < r.x + r.w + GAP && c.x + w / 2 > r.x - GAP && c.y - h / 2 < r.y + r.h + GAP && c.y + h / 2 > r.y - GAP);
+  // A window is wider than it is high, so beside comes before under.
+  const far = (c: Pt) => Math.hypot((c.x - at.x) * 0.6, c.y - at.y);
+  const beside = taken.flatMap((r): Pt[] => [{ x: r.x + r.w + GAP + w / 2, y: at.y }, { x: at.x, y: r.y + r.h + GAP + h / 2 }, { x: r.x - GAP - w / 2, y: at.y }, { x: at.x, y: r.y - GAP - h / 2 }]);
+  return [at, ...beside.sort((a, b) => far(a) - far(b))].find(free) ?? at;
 }
