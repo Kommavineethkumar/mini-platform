@@ -72,3 +72,16 @@ it("leaves a field, a link in the words and selected words to the system's menu"
   right(el("#words"));
   expect(menu()).toBeNull();
 });
+
+it("asks for the menu of what has the focus with Shift and F10 on a Mac, where no right-click comes with it", () => {
+  const own = vi.fn((e: MouseEvent) => e.preventDefault());
+  draw(<ul><li><button type="button" id="kitchen">Kitchen</button><More name="Kitchen" /></li><li><button type="button" id="own" onContextMenu={own}>Own</button></li><li><input id="field" /><More name="Field" /></li></ul>);
+  const press = (sel: string) => { const e = new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }); act(() => { el(sel).dispatchEvent(e); }); return e.defaultPrevented; };
+  expect(press("#kitchen")).toBe(false); // Windows and Linux send the right-click themselves
+  const on = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  try {
+    expect([press("#field"), press("#own"), own.mock.calls.length, menu()]).toEqual([false, true, 1, null]);
+    expect(press("#kitchen")).toBe(true);
+    expect(menu()?.getAttribute("aria-label")).toBe("More for Kitchen");
+  } finally { on.mockRestore(); }
+});

@@ -2,6 +2,8 @@
 // menu key opens the very menu of that button, at the pointer. The button is pressed for the person, so the two never offer
 // different things. A row is a list item, a table row or a ListRow; any other box says `data-row-menu`. A row with a menu of its own
 // for a right-click keeps it: this only hears what nobody answered.
+import { platformKind } from "./platform";
+
 const ROW = "li, tr, .mini-lr, [data-row-menu]";
 const MENU = 'button[aria-haspopup="menu"]:not(:disabled)';
 /** What has the system's menu: a field, to paste into it, and a link in the words. */
@@ -50,6 +52,16 @@ function onContextMenu(e: MouseEvent): void {
   button.click();
 }
 
+/** A Mac sends no right-click for Shift+F10, as Windows and Linux do: here it asks for the menu of what has the focus, for every right-click menu of an app. */
+function onMenuKey(e: KeyboardEvent): void {
+  const at = e.target;
+  if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
+  if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey || platformKind() !== "mac" || !(at instanceof Element) || at.closest(SYSTEM) || at === at.ownerDocument.body) return;
+  const r = at.getBoundingClientRect();
+  const ask = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, button: 2, clientX: r.left + Math.min(16, r.width / 2), clientY: r.bottom - Math.min(4, r.height / 2) });
+  if (!at.dispatchEvent(ask) || taken.has(ask)) e.preventDefault();
+}
+
 const heard = new WeakSet<Document>();
 /** Once for a page. On the window, so that every handler of the app has had its say. */
 export function startRowMenus(doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
@@ -57,4 +69,5 @@ export function startRowMenus(doc: Document | undefined = typeof document === "u
   heard.add(doc);
   doc.defaultView.addEventListener("contextmenu", onFirst, true);
   doc.defaultView.addEventListener("contextmenu", onContextMenu);
+  doc.defaultView.addEventListener("keydown", onMenuKey);
 }
