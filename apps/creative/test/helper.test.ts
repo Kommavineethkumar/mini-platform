@@ -55,8 +55,8 @@ describe("cards that say the same", () => {
     expect(themeName([wordsOf("Alpha"), wordsOf("Beta")], "Fallback words here")).toBe("Fallback words here");
   });
   it("says so plainly", () => {
-    expect(groupsText(groupsOf(board(entries)), laneNames("brainstorm"))).toMatch(/^2 themes stand out: Onboarding and emails \(3\) and Demo/);
-    expect(groupsText([], laneNames("brainstorm"))).toMatch(/No cards look alike/);
+    expect(groupsText(groupsOf(board(entries)), laneNames(board(entries)))).toMatch(/^2 themes stand out: Onboarding and emails \(3\) and Demo/);
+    expect(groupsText([], laneNames(board(entries)))).toMatch(/No cards look alike/);
   });
 });
 

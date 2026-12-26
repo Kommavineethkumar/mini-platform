@@ -25,9 +25,9 @@ const KEPT_KEY = "connections";
 const UNDO_MS = 12_000;
 
 /** Where the person is on the page. `link`: the link that led from the stop before to this note, when it stands in this one. */
-/** `tidy`: reached from To tidy, so Back returns there. */
-export interface Stop { id: string; link?: Link; tidy?: true }
-export type PageView = "around" | "tidy";
+/** `tidy`, `map`: reached from To tidy or the map, so Back returns there. */
+export interface Stop { id: string; link?: Link; tidy?: true; map?: true }
+export type PageView = "around" | "map" | "tidy";
 /** What the page can do about what it shows. Absent where the notes are view only. */
 export interface Fixes {
   change: (m: Missing, to: string | null) => Promise<void>;

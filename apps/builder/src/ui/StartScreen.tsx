@@ -118,7 +118,9 @@ export interface StartScreenProps {
   /** Which style the app is made in (Styles.tsx), in the box's foot. */
   style?: ComponentChildren;
   /** Opens a ready-made app as a new app of the person's own (core/ready). Absent: a starter only fills the box. */
-  onUseReady?: (id: string) => Promise<void>;
+  onUseReady?: ReadyShelfProps["onUse"];
+  /** A ready-made page as this place has it, to try in the list of them. */
+  dress?: (html: string) => string;
   /** The list of all ready-made apps, opened from outside Start (Mini's launcher): on one of them, or on all. A new `key` opens it again. */
   shelf?: { key: number; id?: string };
   theme?: "light" | "dark";
@@ -214,7 +216,7 @@ export function StartScreen(p: StartScreenProps) {
   const { replace: fill, undo: putBack } = useReplace(text, setText, boxRef, (was) => !IDEAS.has(was.trim()) && !p.seed?.offers.some((o) => o.words === was.trim()));
 
   // A starter that is a finished app asks which the person wants: that app, or its words in the box.
-  const choice = useReadyChoice(p.onUseReady, fill);
+  const choice = useReadyChoice(p.onUseReady, fill, (id) => openShelf(id));
   const sheet = useSheetStart(p.onUseSheet && { onMake: p.onUseSheet, words: text, onWords: fill, prominent: noModel, ...(model?.access === "ready" ? { onAsk: onSend } : {}) });
   const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel, ...(p.listWords ? { words: p.listWords } : {}) });
   // A file that is dropped meanwhile has its own card, and this one comes back when that is closed.
@@ -339,7 +341,7 @@ export function StartScreen(p: StartScreenProps) {
         </div>
       </div>
       {shelf && Shelf && p.onUseReady && (
-        <Shelf theme={p.theme ?? "light"} {...(shelf.id ? { at: shelf.id } : {})} onUse={p.onUseReady} onClose={() => setShelf(null)}
+        <Shelf theme={p.theme ?? "light"} {...(shelf.id ? { at: shelf.id } : {})} onUse={p.onUseReady} {...(p.dress ? { dress: p.dress } : {})} onClose={() => setShelf(null)}
           {...(noModel ? {} : { onDescribe: (words: string) => { setShelf(null); fill(words); } })} />
       )}
       {sheet.over}

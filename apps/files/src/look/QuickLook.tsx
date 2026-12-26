@@ -49,7 +49,8 @@ export function QuickLook(p: QuickLookProps): JSX.Element {
   // What had the keyboard may have gone with the one before: the keys go on from the large view.
   useLayoutEffect(() => {
     if (first.current) { first.current = false; return; }
-    if (!root.current?.contains(document.activeElement)) stage.current?.focus({ preventScroll: true });
+    const on = document.activeElement;
+    if (!root.current?.contains(on) || (on as HTMLButtonElement).disabled) stage.current?.focus({ preventScroll: true });
   }, [id]);
   useLayoutEffect(() => {
     const box = strip.current, on = box?.querySelector<HTMLElement>("[aria-current]");
@@ -87,6 +88,9 @@ export function QuickLook(p: QuickLookProps): JSX.Element {
   /** A press with the pointer leaves the keyboard on the large view, so that Space still closes it. */
   const press = (work: () => void) => (e: MouseEvent) => { work(); if (e.detail) stage.current?.focus({ preventScroll: true }); };
 
+  /** Nor does a press on a player keep the arrow keys. With Tab it takes the keyboard, and then they are its own. */
+  const player = (e: MouseEvent) => { if (e.detail && (e.target as Element).closest("video, audio")) stage.current?.focus({ preventScroll: true }); };
+
   const name = nameOf(item.path), many = items.length > 1, from = Math.max(0, at - STRIP), about = p.about(item.path);
   const sub = [kindWords(item), item.kind === "file" ? formatBytes(item.size) : "", relativeTime(item.mtime) && `Changed ${relativeTime(item.mtime)}`].filter(Boolean).join(" · ");
   return <div ref={back} class="look-back" onPointerDown={(e) => { if (e.target === e.currentTarget && !e.button) p.onClose(); }}>
@@ -94,17 +98,19 @@ export function QuickLook(p: QuickLookProps): JSX.Element {
       <header class="look-head">
         {beside ? <IconButton icon="left" label={`Back to ${nameOf(beside.from.path)}`} onClick={press(() => setBeside(undefined))} /> : <span class={`ficon tone-${item.blocked ? "blocked" : fileTone({ kind: item.kind, name })}`} aria-hidden="true"><Icon name={item.blocked ? "lock" : fileIcon({ kind: item.kind, name })} size={16} /></span>}
         <div class="look-title"><h2 title={item.path}>{name}</h2><span>{sub}</span></div>
-        {many && !beside && <span class="look-count" title={p.several ? "Of the ones you picked" : `In ${placeWords(here.path)}`}>{count(at + 1)} of {count(items.length)}{p.several && <small> picked</small>}</span>}
+        {many && !beside && <div class="look-pager">
+          <IconButton icon="left" size={14} label="The one before" shortcut="←" disabled={at === 0} onClick={press(() => go(at - 1))} />
+          <span class="look-count" title={p.several ? "Of the ones you picked" : `In ${placeWords(here.path)}`}>{count(at + 1)} of {count(items.length)}{p.several && <small> picked</small>}</span>
+          <IconButton icon="right" size={14} label="Next" shortcut="→" disabled={at === items.length - 1} onClick={press(() => go(at + 1))} /></div>}
         <IconButton icon="sidepanel" label={p.details ? "Hide details" : "Show details"} shortcut="I" pressed={p.details} onClick={press(() => p.onDetails(!p.details))} />
         <Button size="sm" kind="primary" title={`${item.kind === "dir" ? "Go into the folder" : "Open it in Files"} (${formatShortcut("Enter")})`} onClick={() => p.onOpen(item)}>Open</Button>
         <IconButton icon="x" label="Close" shortcut="Space" onClick={p.onClose} />
       </header>
       <span class="sr-only" role="status">{`${name}, ${kindWords(item)}${many && !beside ? `, ${at + 1} of ${items.length}` : ""}`}</span>
       <div class="look-body">
-        <section ref={stage} class="look-stage" tabIndex={-1} aria-label={name} data-sort={sortOf(item)}>
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: it only gives the arrow keys back after a press with the pointer. */}
+        <section ref={stage} class="look-stage" tabIndex={-1} aria-label={name} data-sort={sortOf(item)} onClick={player}>
           <Stage key={id} item={item} zoomer={zoomer} open={p.onShow} look={(next) => setBeside({ item: next, from: item })} />
-          {many && !beside && at > 0 && <button type="button" class="look-step prev" aria-label="The one before" title="The one before (←)" onClick={press(() => go(at - 1))}><Icon name="left" size={18} /></button>}
-          {many && !beside && at < items.length - 1 && <button type="button" class="look-step next" aria-label="Next" title="Next (→)" onClick={press(() => go(at + 1))}><Icon name="right" size={18} /></button>}
         </section>
         {p.details && <aside class="look-side mini-scroll-fade" aria-label={`Details of ${name}`}><h3 class="look-side-head">Details</h3><Details target={{ kind: "one", item }} workspace={workspace} show={p.onShow} about={about} plain /></aside>}
       </div>
