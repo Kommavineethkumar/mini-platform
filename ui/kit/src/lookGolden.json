@@ -676,6 +676,7 @@
   ".mini-dt-wait > div{display: grid;grid-auto-flow: column;grid-auto-columns: minmax(0, 1fr);align-items: center;gap: var(--sp-5);height: 40px;padding: 0 var(--sp-3);border-bottom: 1px solid var(--hair-0);}",
   ".mini-dt-wait > div:last-child{border-bottom-color: transparent;}",
   "@container (max-width: 479px){.mini-dt .tbl .mini-dt-low, .mini-dt-wait [data-narrow]{display: none;}}",
+  "@container (max-width: 479px){.mini-dt .tbl td{max-width: 44cqi;}}",
   "@media (forced-colors: active){.mini-dt .tbl tr[data-picked] td{outline: 2px solid Highlight;outline-offset: -2px;}}",
   "@media (forced-colors: active){.mini-dt-chosen[data-on], .mini-dt-stale{border: 1px solid CanvasText;}}"
  ],

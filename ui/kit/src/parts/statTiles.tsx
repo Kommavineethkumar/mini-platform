@@ -71,7 +71,7 @@ export function StatTiles({ label, tiles, loading, class: extra }: { label: stri
             )}
             {line && (
               <dd class="mini-stat-line" aria-hidden="true">
-                <svg viewBox={`0 0 ${W} ${H}`} focusable="false" aria-hidden="true"><path d={line.d} /><circle cx={line.x} cy={line.y} r="2.5" /></svg>
+                <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMinYMid meet" focusable="false" aria-hidden="true"><path d={line.d} /><circle cx={line.x} cy={line.y} r="2.5" /></svg>
               </dd>
             )}
           </div>

@@ -20,6 +20,10 @@ Wrap your root in `class="mini-root"` (or rely on `body`) so text gets Mini's fo
 | Layout | `Section`, `Card`, `PageHead`, `SubNav`, `SettingRow`, `KV`, `Table` |
 | Status | `Pill`, `Badge`, `Spinner`, `Dot`, `StepsBar`, `Skeleton`, `ErrorNote`, `Empty` |
 | Data | `Stat`, `Bars`, `HeatGrid`, `SegBar` |
+| Data in rows | `DataTable` (sorts by its headings, chooses rows, turns pages, and has its own loading, empty and error states), `Table` |
+| Numbers | `StatTiles` (two to six key numbers with a comparison and a small line), `Meter` (a goal, or a limit that warns), `ProgressLine` |
+| Tags | `TagField` (chips in a field, a pasted list, the words in use) |
+| While it loads | `WaitingRows` (rows, cards or text, and it says what is read) |
 | People and things | `Avatar`, `Who`, `Tile`, `AppIcon`, `Icon` (names in `ui/kit/src/icons.ts`) |
 | Overlays | `Dialog`, `Sheet`, `Popover`, `MenuItem`, `Toast`; they trap focus, close on Escape and hold the [occlusion](integrating.md#pop-ups-over-native-pages) |
 

@@ -41,6 +41,8 @@
 
 @container (max-width: 479px) {
   .mini-dt .tbl .mini-dt-low, .mini-dt-wait [data-narrow] { display: none; }
+  /* The first column gives way before a figure at the end of the row leaves the place. */
+  .mini-dt .tbl td { max-width: 44cqi; }
 }
 @media (forced-colors: active) {
   .mini-dt .tbl tr[data-picked] td { outline: 2px solid Highlight; outline-offset: -2px; }
