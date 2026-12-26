@@ -101,7 +101,8 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
 - **Following a chat**: a teammate who can write turns on **Tell me when this is updated** on a chat that someone else shared. When its
   sharer then changes what is in it, the messages or the checklist, the follower finds "Asha mentioned you in chats Ben follows" in Mini's
   inbox, also while their Agent is closed. A new name or note alone tells nobody. The switch says that people in the workspace can see who
-  follows, and the sharer's dialog names the followers before the press that tells them. The notice is read once that version of the chat was opened.
+  follows, and the sharer's dialog names the followers before the press that tells them. An update tells the first 20
+  who asked, and both the dialog and the switch say so when there are more. The notice is read once that version of the chat was opened.
 - **Tell someone…** is in the dialog that shares or updates a chat, in the one that asks the team, and on a shared chat for anyone who can
   write. Sharing and asking tell nobody by themselves, so the person picks who should know, ten at most, from the portal's own list without
   people who can only look, whoever follows the chat already, or whoever it is from. They find "Asha mentioned you in chats for Ben", or "questions for Ben", in Mini's inbox. A

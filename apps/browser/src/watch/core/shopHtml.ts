@@ -3,7 +3,7 @@
 // asked for (../../shop/core/shopScript.ts), as far as they can be seen without a browser. Bounded, and everything in it is untrusted. Pure.
 import type { XmlNode } from "../../../../articles/src/core/xml";
 import type { ShopPage } from "../../shop/core/read";
-import { isSize } from "../../shop/core/stock";
+import { isSize } from "../../shop/core/sizeName";
 
 const MAX = { struck: 60, sizes: 60, things: 40, text: 300, props: 1500 } as const;
 const OFF = /(?:^|[\s_-])(?:disabled|sold-?out|unavailable|out-?of-?stock|oos)(?:$|[\s_-])/i;

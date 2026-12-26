@@ -5,7 +5,7 @@
 // (⌘Z on a Mac, Ctrl+Z elsewhere). The kit's Dialog traps focus, closes on Escape or a press outside, and hands focus back.
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Dialog, Kbd } from "@mini/kit";
+import { Dialog, Field, Kbd } from "@mini/kit";
 import { hintText } from "./CommandMenu";
 import { commands } from "./commands";
 import type { ToolEntry } from "./kinds";
@@ -127,7 +127,8 @@ export function useKeyboardHelp(enabled: boolean): { open: boolean; show: () => 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== HELP_KEY || e.isComposing || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
-      if (isTyping(t)) return;
+      // In the sheet's own box it is a letter only once something is typed there.
+      if (isTyping(t) && !(t instanceof HTMLInputElement && !t.value && t.closest(".canvas-keys"))) return;
       const dialog = t?.closest?.('[role="dialog"], [role="alertdialog"]');
       // Another dialog keeps its keys; in this one, "?" closes it again.
       if (dialog && !dialog.classList.contains("canvas-keys")) return;
@@ -145,10 +146,32 @@ export function useKeyboardHelp(enabled: boolean): { open: boolean; show: () => 
   return { open, show: () => setOpen(true), close: () => setOpen(false) };
 }
 
+const plain = (s: string): string => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/**
+ * The rows that hold every word typed: in what they do, in the name of their group, or in their keys, as they are read
+ * here ("ctrl d") or drawn ("⌘D"). A single letter is a key: "d" is Diamond and Duplicate, not every row with a d in it.
+ */
+export function findKeys(groups: readonly KeyGroup[], query: string): KeyGroup[] {
+  const typed = plain(query).trim(), words = typed.split(/\s+/).filter(Boolean);
+  if (!words.length) return [...groups];
+  const holds = (g: KeyGroup, r: KeyRow) => {
+    const says = plain(`${r.label} ${g.title}`), drawn = r.keys.map((k) => plain(hintText(k)));
+    const parts = [...drawn, ...r.keys.map(plain)].flatMap((k) => k.split(/[+\s]+/)).filter(Boolean);
+    return drawn.includes(typed) || words.every((w) => (w.length === 1 ? parts.includes(w) || drawn.some((k) => k.endsWith(w) && !/[a-z]/.test(k.slice(0, -1))) : says.includes(w) || parts.some((k) => k.startsWith(w)) || drawn.some((k) => k.includes(w))));
+  };
+  return groups.map((g) => ({ ...g, rows: g.rows.filter((r) => holds(g, r)) })).filter((g) => g.rows.length);
+}
+
 export function KeyboardHelpSheet({ groups, onClose }: { groups: readonly KeyGroup[]; onClose: () => void }) {
+  const [query, setQuery] = useState("");
+  const shown = findKeys(groups, query), count = shown.reduce((n, g) => n + g.rows.length, 0);
   return (
     <Dialog title="Keyboard shortcuts" sub="These work while the board has focus." width={440} onClose={onClose} class="canvas-keys">
-      {groups.map((g) => (
+      <div class="canvas-keys-find">
+        <Field type="search" emptiesFirst icon="search" ariaLabel="Search shortcuts" placeholder="Search shortcuts" value={query} onInput={setQuery} />
+      </div>
+      {shown.map((g) => (
         <section key={g.title} class="canvas-keys-group" aria-label={g.title}>
           <h3>{g.title}</h3>
           <dl>
@@ -166,6 +189,8 @@ export function KeyboardHelpSheet({ groups, onClose }: { groups: readonly KeyGro
           </dl>
         </section>
       ))}
+      {!count && <p class="canvas-keys-none">No shortcut matches "{query.trim()}". Try another word.</p>}
+      <div class="sr-only" role="status" aria-live="polite">{query.trim() ? (count === 1 ? "1 shortcut" : `${count} shortcuts`) : ""}</div>
     </Dialog>
   );
 }

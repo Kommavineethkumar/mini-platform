@@ -121,18 +121,32 @@ export function readRecents(stored: unknown, max = RECENT_MAX): string[] {
   return out.slice(0, Math.max(0, max));
 }
 
-export interface MenuRow<C = CommandContext> { command: Command<C>; recent: boolean }
+/** A row of the menu. `about`: it is about what is selected; `starts`: the first of its part of the list. */
+export interface MenuRow<C = CommandContext> { command: Command<C>; recent: boolean; about?: boolean; starts?: boolean }
+
+/** Which of these apply only because something is selected: gone from the list as soon as nothing is. */
+export function aboutSelection(registry: Registry<CommandContext>, ctx: CommandContext): ReadonlySet<string> {
+  if (!ctx.selection.length) return new Set();
+  const without = new Set(registry.available({ ...ctx, selection: [] }).map((c) => c.id));
+  return new Set(registry.available(ctx).filter((c) => !without.has(c.id)).map((c) => c.id));
+}
 
 /**
  * The rows of the menu for what was typed. Nothing typed: the recently used commands that apply now, newest first,
- * then the rest as registered. Something typed: the matches, best first; among equals a recent one leads, then the
+ * then those about what is selected (`about`), then the rest as registered. Something typed: the matches, best first; among equals a recent one leads, then the
  * order of registration. Labels are matched first, keywords count for a little less.
  */
-export function menuRows<C>(available: readonly Command<C>[], query: string, recents: readonly string[] = []): MenuRow<C>[] {
+export function menuRows<C>(available: readonly Command<C>[], query: string, recents: readonly string[] = [], about: ReadonlySet<string> = new Set()): MenuRow<C>[] {
   const age = (c: Command<C>): number => { const i = recents.indexOf(c.id); return i < 0 || i >= RECENT_MAX ? -1 : i; };
   if (!query.trim()) {
     const recent = available.filter((c) => age(c) >= 0).sort((a, b) => age(a) - age(b));
-    return [...recent.map((command) => ({ command, recent: true })), ...available.filter((c) => age(c) < 0).map((command) => ({ command, recent: false }))];
+    const rest = available.filter((c) => age(c) < 0);
+    const parts: MenuRow<C>[][] = [
+      recent.map((command) => ({ command, recent: true })),
+      rest.filter((c) => about.has(c.id)).map((command) => ({ command, recent: false, about: true })),
+      rest.filter((c) => !about.has(c.id)).map((command) => ({ command, recent: false })),
+    ];
+    return parts.filter((p) => p.length).flatMap((p, i) => p.map((row, j) => (i > 0 && j === 0 ? { ...row, starts: true } : row)));
   }
   const hits: { command: Command<C>; score: number; at: number }[] = [];
   available.forEach((command, at) => {

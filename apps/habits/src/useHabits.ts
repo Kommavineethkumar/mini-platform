@@ -5,13 +5,14 @@ import { homeWeek } from "@mini/types/region";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
 import { dateText, localDay } from "./days";
-import { WEEK, weekIn } from "./store";
-import type { Actions } from "./worker";
+import type { DaysOffView } from "./daysOff";
+import { LET_GO, letGoIn, WEEK, weekIn } from "./store";
+import type { Actions, Mend } from "./worker";
 
 const actions = mini.typed<Actions>();
 export const explain = (e: unknown): string => (e as { message?: string } | null)?.message || "Mini did not answer. Try again.";
 
-export interface Lists { date: string; habits: HabitView[]; stopped: HabitView[]; /** How many can still be brought back. */ deleted: number }
+export interface Lists { date: string; habits: HabitView[]; stopped: HabitView[]; /** How many can still be brought back. */ deleted: number; /** Runs that ended lately and can be put right, the longest first. */ mends: Mend[]; /** Days off that are on or to come. */ daysOff: DaysOffView[] }
 type Input<K extends keyof Actions> = Actions[K]["input"];
 /** The actions that change one habit and answer it as it is now. */
 type Change = "habits.tick.v1" | "habits.skip.v1" | "habits.update.v1";
@@ -24,6 +25,12 @@ const DAY_CHECK_MS = 20_000;
 async function keepWeek(): Promise<void> {
   const { first } = homeWeek(), { value } = await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: WEEK });
   if (weekIn({ first }) !== weekIn(value)) await mini.cap("storage.kv", "set", { key: WEEK, value: { v: 1, first } });
+}
+
+/** Remembers that the person let this run go, or, for the way back, that they did not. It is not asked about again. */
+export async function letGo({ id, date }: Pick<Mend, "id" | "date">, gone: boolean): Promise<void> {
+  const { [id]: _was, ...days } = letGoIn((await mini.cap<{ value?: unknown }>("storage.kv", "get", { key: LET_GO })).value);
+  await mini.cap("storage.kv", "set", { key: LET_GO, value: { v: 1, days: gone ? { ...days, [id]: date } : days } });
 }
 
 export function useHabits() {

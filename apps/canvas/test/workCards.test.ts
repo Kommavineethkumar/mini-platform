@@ -10,12 +10,12 @@ import { readThing, splitThings, thingFace, thingKey, thingOf, thingShape, type 
 import { addWork, broughtTo, layWork, newWords, newWorkFor, partLines, partsOf, readWorkMemo, rememberWork, saidOf, sendWords, setupNow, WORK_CARD, workNow } from "../src/workCards";
 import { FIXED_PALETTE } from "./fixtures/boards";
 
-const work = (o: Partial<WorkRow> = {}): WorkRow => ({ chat: "c1", title: "Faster start", at: 1, run: "r1", stands: "working", setup: { id: "s1", name: "Performance" }, fill: [], targets: [], signs: [], ways: [], guesses: [], found: [], ...o });
+const work = (o: Partial<WorkRow> = {}): WorkRow => ({ chat: "c1", title: "Faster start", at: 1, run: "r1", stands: "working", setup: { id: "s1", name: "Performance" }, fill: [], targets: [], signs: [], track: [], ways: [], guesses: [], found: [], ...o });
 const full = work({
   stands: "asks", ask: { request: "q", prompt: "Which page?", choices: [{ id: "a", label: "Home" }] }, targets: [{ text: "Under 200 ms", word: "Closer", tone: "ok", way: 0.5, line: "before 400 ms, now 300 ms" }], signs: [{ label: "Measured", value: "Unsteady", tone: "warn" }],
   ways: [{ id: "n1", about: "Icons", text: "Keep them", others: ["Load late"] }], found: ["Read twice"], guesses: ["Cold start"], fill: [{ id: "t", label: "Targets", text: "Under 200 ms" }], time: "1 of 5 min used", result: { text: "Done", met: 1, of: 2, left: ["Tell Ana"] },
 });
-const setup = (o: Partial<SetupRow> = {}): SetupRow => ({ id: "s1", name: "Performance", from: "mini", about: "Make something faster.", used: 2, fill: ["Targets"], watches: ["Measured"], learned: ["Run it five times"], proposes: 0, ...o });
+const setup = (o: Partial<SetupRow> = {}): SetupRow => ({ id: "s1", name: "Performance", from: "mini", about: "Make something faster.", used: 2, fill: ["Targets"], watches: ["Measured"], stages: ["Measure", "Change one thing"], learned: ["Run it five times"], proposes: 0, ...o });
 const W: WorkThing = { kind: "work", id: "c1", title: "Faster start" };
 let n = 0;
 const next = () => `t:${++n}` as ShapeId;
