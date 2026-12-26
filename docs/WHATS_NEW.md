@@ -701,6 +701,9 @@ New app. Add it from the Library.
 - **Suggest a time to do it together:** Suggest a time and place, see who is in, and add it to your Schedule.
 - **Start and end on a day:** Agree on a day to start a habit together and a last day, and see what it came to at the end.
 - **Say you are away:** Say when you are back, and the habits you keep together there are paused and the weekly goal asks for less.
+- **See how it is going:** The chart button shows how much you did over a month, three months or a year, your best weekdays, the runs that are on and every day of the year. Press a day to put it right.
+- **Plan days off:** For a trip or a week in bed, for all habits or a few. Nothing is asked on those days and every run stays as it is.
+- **Bring back a run:** When a run ends on one missed day, Habits asks once whether you did it or had a day off.
 
 ### Flashcards
 

@@ -1,0 +1,102 @@
+/* Looking back on a week (ReviewPage.tsx). The week is drawn in the app's own tone, one block for an hour. Tokens only. */
+.rv { --rv-tone: var(--home-tone, var(--ink2)); }
+/* The tone is bright in the dark; a step back keeps the figures first. */
+.dark .rv { --rv-tone: color-mix(in oklab, var(--home-tone, var(--ink2)) 82%, var(--raised)); }
+.rv-top { margin: 0 0 var(--sp-1) calc(-1 * var(--sp-2)); }
+.rv-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); }
+.rv .card-head { flex-wrap: wrap; }
+.rv-acts, .rv-all { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.rv-facts > .mini-home-figure { margin: var(--sp-4) 0 0; font-variant-numeric: tabular-nums; }
+
+/* Seven days, the hours of each stacked from the foot. */
+.rv-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-2); margin: var(--sp-5) 0 var(--sp-2); padding: 0; list-style: none; }
+.rv-days > li { display: flex; flex-direction: column; justify-content: flex-end; gap: var(--sp-15); min-width: 0; }
+.rv-stack { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: var(--sp-10); border-block-end: 1px solid var(--hair); padding-block-end: 2px; } /* style-ok: the gap between two blocks */
+.rv-block { display: block; height: var(--sp-3); border-radius: var(--r-xs); background: var(--rv-tone); transition: opacity var(--t-swap, 0ms); }
+.rv-block.is-open { background: color-mix(in srgb, var(--rv-tone) 10%, transparent); box-shadow: inset 0 0 0 1px var(--rv-tone); }
+.rv-block.is-faded { opacity: .22; }
+.rv-more { font-size: var(--fs-meta); text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rv-day { text-align: center; font-size: var(--fs-meta); color: var(--muted); }
+.rv-day-short { display: none; }
+.is-today > .rv-day { color: var(--ink); font-weight: var(--fw-semibold); }
+.rv-key { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin: var(--sp-2) 0 0; font-size: var(--fs-meta); color: var(--muted); }
+.rv-key > span { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.rv-key .rv-block { width: var(--sp-4); height: var(--sp-25); }
+.rv-facts > .kpis { margin-top: var(--sp-5); }
+.rv-facts .kpi-v { margin: 0; }
+
+/* Where the time went: each line lights its own hours above. All bars share one scale, and a mark says where the week before stood. */
+.rv-went { display: grid; gap: var(--sp-05); margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style: none; }
+button.rv-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-15) var(--sp-3); width: 100%; padding: var(--sp-2); border-radius: var(--c-row-r, var(--r-lg)); background: transparent; box-shadow: none; text-align: start; white-space: normal; font-weight: var(--fw-regular); }
+button.rv-line:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
+button.rv-line[aria-pressed="true"], button.rv-line[aria-pressed="true"]:hover:not(:disabled) { background: var(--sel); }
+button.rv-line:disabled { opacity: 1; color: var(--muted); }
+.rv-name { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.rv-nums { display: inline-flex; align-items: baseline; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
+.rv-nums > b { font-weight: var(--fw-semibold); }
+.rv-diff { min-width: 9ch; text-align: end; font-size: var(--fs-sm); color: var(--muted); }
+.rv-bar { position: relative; grid-column: 1 / -1; display: block; height: var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); }
+.rv-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--rv-tone); transition: width var(--t-swap, 0ms); }
+.rv-bar > i { position: absolute; inset-block: calc(-1 * var(--sp-05)); width: 2px; margin-inline-start: -2px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--raised); } /* style-ok: a mark as wide as its own gap on the bar */
+.rv-mark { display: inline-block; width: 2px; height: var(--sp-3); background: var(--ink); }
+
+/* Three answers side by side where there is room, one under the other where there is not. */
+.rv-form { display: block; }
+.rv-answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4) var(--sp-4); margin: 0; } /* style-ok: the least that reads as lines */
+.rv-answer { min-width: 0; }
+.rv-answer .inp { width: 100%; line-height: var(--lh); }
+.rv-saved { font-size: var(--fs-sm); }
+.rv-last { display: grid; gap: var(--sp-05); margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-md)); background: color-mix(in oklab, var(--home-tone, var(--ink2)) 9%, transparent); }
+.rv-last > span { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink2); }
+.rv-last > q { quotes: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rv-hints { display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; margin: var(--sp-2) 0 0; padding: 0; border: 0; }
+.rv-hint-words { overflow: hidden; text-overflow: ellipsis; }
+.rv-trouble { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-3); }
+
+/* Hours left open. */
+.rv-left > .card-head { margin-bottom: 0; }
+.rv-left > .rv-sub { margin-bottom: var(--sp-2); }
+.rv-row .rv-goes { color: var(--ink2); }
+.rv-row .mini-seg > button, .rv-row .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
+.rv-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: var(--sp-4) 0; }
+.rv-hint { display: inline-flex; gap: var(--sp-05); }
+
+/* Read back. */
+.rv-read > .card-head { margin-bottom: 0; }
+.rv-read > .rv-sub { margin-bottom: var(--sp-4); }
+.rv-read dt { margin-bottom: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.rv-read dd { margin: 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rv-carried { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.rv-carried > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-3); overflow-wrap: anywhere; }
+.rv-still { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-4) 0 0; }
+
+.rv-list > ul { display: grid; gap: var(--sp-05); margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style: none; }
+.rv-list > ul + button { margin-top: var(--sp-2); }
+button.rv-open { display: grid; grid-template-columns: minmax(9ch, 16ch) minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-1) var(--sp-3); width: 100%; padding: var(--sp-25) var(--sp-2); border-radius: var(--c-row-r, var(--r-lg)); background: transparent; box-shadow: none; text-align: start; }
+button.rv-open:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
+.rv-open > svg { grid-column: 4; color: var(--faint); }
+.rv-when { font-variant-numeric: tabular-nums; }
+.rv-gist { overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-regular); color: var(--muted); }
+.rv-tag { font-size: var(--fs-meta); color: var(--accent-text); }
+.rv-offer { margin: 0 0 var(--sp-2); }
+.rv-offer .mini-banner-glyph { box-sizing: content-box; } /* its height is a line, with the padding round it; Capital counts padding in */
+
+@media (max-width: 520px) {
+  .rv-days { gap: var(--sp-1); }
+  .rv-day-long { display: none; }
+  .rv-day-short { display: inline; }
+  .rv-row > .row-acts { width: 100%; justify-content: space-between; }
+  button.rv-open { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .rv-open > .rv-gist { grid-column: 1 / -1; grid-row: 2; }
+  .rv-open > svg { grid-column: 3; }
+  .rv-foot > .btn { flex: 1 1 auto; }
+  .rv-hint { display: none; }
+}
+@media (pointer: coarse) { .rv-hint { display: none; } }
+@media (prefers-reduced-motion: reduce) { .rv-block, .rv-bar > span { transition: none; } }
+/* Fills go in a contrast theme; these are the chart, so they keep a system colour. */
+@media (forced-colors: active) {
+  .rv-block, .rv-bar > span, .rv-bar > i, .rv-mark { forced-color-adjust: none; background: CanvasText; box-shadow: none; }
+  .rv-block.is-open { background: Canvas; outline: 1px solid CanvasText; outline-offset: -1px; }
+  .rv-bar { border: 1px solid CanvasText; }
+}
