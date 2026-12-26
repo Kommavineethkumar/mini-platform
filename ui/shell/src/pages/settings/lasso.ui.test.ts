@@ -64,16 +64,16 @@ it("starts on the whole stand-in name, and asks before what was typed goes with 
   click("Add shortcut");
   const name = document.querySelector<HTMLInputElement>('[role="dialog"] input') as HTMLInputElement;
   expect([name.value, name.selectionStart, name.selectionEnd]).toEqual(["New shortcut", 0, "New shortcut".length]);
-  const escape = () => act(() => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  const leave = () => act(() => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   act(() => { name.value = "Shorten"; name.dispatchEvent(new Event("input", { bubbles: true })); });
-  escape();
+  leave();
   expect(document.body.textContent).toContain("Leave without saving?");
   click("Keep editing");
   expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("Shorten");
   click("Cancel"); // meant, so it asks nothing
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   click("Add shortcut");
-  escape(); // nothing typed, nothing asked
+  leave(); // nothing typed, nothing asked
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
