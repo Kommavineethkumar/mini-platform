@@ -88,6 +88,11 @@ body { overflow: hidden; background: var(--ground); }
 .notes .bar > .btn + .btn { margin-left: var(--sp-1); }
 /* History sits in the same row as the icon actions: same height and corner, so every hover plate matches. */
 .notes .bar .hist-toggle { height: var(--hit); min-height: var(--hit); }
+/* The way back from a link: the name of the note it was in, which gives way before the bar's buttons do. */
+.notes .bar-start { flex: 1; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.notes .bar .way-back { flex: 0 1 auto; min-width: 0; max-width: 240px; height: var(--hit); min-height: var(--hit); }
+.notes .bar .way-back .icon { flex: none; }
+.notes .bar .way-back-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes .editor-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-05); max-width: 100%; margin-left: auto; }
 .notes.in-shell .bar { padding-left: var(--sp-2); }
 

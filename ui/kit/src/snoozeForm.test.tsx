@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { SnoozeForm, checkDraft, draftOf, draftRepeat, pickSaid, pickWords, repeatOptions } from "./index";
+import { SnoozeForm, checkDraft, draftOf, draftRepeat, pickSaid, pickWords, repeatOptions, snoozeFormWidth } from "./index";
 
 // Thursday, December 24 2026, 3:42 PM local time.
 const NOW = new Date(2026, 11, 24, 15, 42).getTime();
@@ -161,4 +161,12 @@ describe("the panel", () => {
       expect(labelled<HTMLInputElement>("Date").value).toBe("2026-12-25");
     });
   });
+});
+
+it("the picker is wider with larger text, and never narrower than usual", () => {
+  const root = document.documentElement.style;
+  const at = (scale: string) => { root.setProperty("--text-scale", scale); return snoozeFormWidth(); };
+  try {
+    expect([at("1"), at("1.3"), at("0.9")]).toEqual([288, 374, 288]);
+  } finally { root.removeProperty("--text-scale"); }
 });

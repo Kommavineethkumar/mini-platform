@@ -10,8 +10,8 @@ describe("Builder's own manifest", () => {
   it("is Mini's own app: dev.mini.builder, publisher mini, category developer", () => {
     expect(manifest).toMatchObject({ schema: "mini.app/v1", id: "dev.mini.builder", name: "Builder", category: "developer", publisher: { id: "mini", name: "Mini" } });
   });
-  it("asks for storage, one workspace folder, other apps' actions (to reach Agent), the project portal, a model, opening Creative or Canvas for a hand-off, and a list of your apps in the sidebar, and has a headless worker for its Drafts widget for starting a draft, for looking at a drawing, for finding an app and leaving a change with it, for finding one in the launcher, for the ready-made apps there, and for keeping an app from another workspace and reading one to be copied so", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "host.fs", "actions.invoke", "portal.api", "model", "shell.views", "shell.sidebar"]);
+  it("asks for storage, one workspace folder, other apps' actions (to reach Agent), the project portal, a model, opening Creative or Canvas for a hand-off, a list of your apps in the sidebar, and which website data was saved, and has a headless worker for its Drafts widget for starting a draft, for looking at a drawing, for finding an app and leaving a change with it, for finding one in the launcher, for the ready-made apps there, and for keeping an app from another workspace and reading one to be copied so", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "host.fs", "actions.invoke", "portal.api", "model", "shell.views", "shell.sidebar", "web.data"]);
     expect(manifest.capabilities.every((c) => c.reason.length > 10)).toBe(true);
     expect(manifest.capabilities.every((c) => (CAPABILITY_IDS as readonly string[]).includes(c.id))).toBe(true);
     expect(manifest.capabilities[1]).toMatchObject({ roots: ["${workspace}"], mode: "rw" });

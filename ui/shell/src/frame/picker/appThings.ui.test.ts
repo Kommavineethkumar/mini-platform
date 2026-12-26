@@ -87,6 +87,19 @@ describe("an app that came with Mini", () => {
     expect(titles()).not.toContain("Look in Books for “dune”");
   });
 
+  it("finds a thing but for a slip, only when nothing has the words, and says for which words", async () => {
+    answer = ({ query }) => (query ? { screen: "list", search: "app", items: [] } : { ...dune(), items: [...dune().items, { id: "3", title: "Passport", actions: [{ do: "open", title: "Open", view: "main" }] }] });
+    await typed("pasport"); await flush(60);
+    expect(finds()).toEqual([{ query: "pasport" }, { query: "" }]);
+    expect(titles()).toContain("Passport"); expect(titles()).not.toContain("Dune");
+    expect(root.textContent).toContain("Showing results for passport");
+    // An app that sends all it has is asked once; words that are there find nothing beside them.
+    answer = () => ({ screen: "list", items: [{ id: "3", title: "Passport" }, { id: "4", title: "Passage" }] });
+    calls.length = 0;
+    await typed("passage"); expect(titles()).toContain("Passage"); expect(titles()).not.toContain("Passport");
+    expect(finds()).toEqual([{ query: "passage" }]);
+  });
+
   it("does the first action on a press, by the paths its own screen has, and stays when it says so", async () => {
     await typed("dune"); await press("Dune");
     expect(calls.at(-1)).toEqual({ action: "books.add.v1", input: { title: "Dune" } });

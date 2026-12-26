@@ -29,7 +29,18 @@
 .wp-words { margin: 0; padding: 0 var(--sp-05); font-size: var(--fs-sm); line-height: var(--lh); }
 .wp-words b { color: var(--ink); font-weight: var(--fw-semibold); }
 
-.wp-done { box-sizing: border-box; margin-top: var(--sp-25); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: var(--fs-sm); display: flex; flex-direction: column; gap: var(--sp-2); }
+.wp-done { box-sizing: border-box; margin-top: var(--sp-25); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--raised); box-shadow: var(--canvas-shadow); font-size: var(--fs-sm); display: flex; flex-direction: column; gap: var(--sp-25); }
+.wd-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 28px; }
+.wd-numbers { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6, 24px); }
+.wd-numbers > div { display: flex; flex-direction: column; }
+.wp-list.wp-list.wd-list > li { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.wd-mark { flex: none; box-sizing: border-box; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; background: var(--fill2); color: var(--ink); }
+[data-state="yes"] > .wd-mark { background: var(--ok); color: var(--raised); }
+[data-state="partly"] > .wd-mark { background: var(--warn); color: var(--raised); }
+[data-state="no"] > .wd-mark { background: var(--danger); color: var(--raised); }
+[data-state="left"] > .wd-mark { background: none; border: 1.5px dashed var(--hair3); }
+.wd-back { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.wd-answers { display: flex; gap: var(--sp-1); }
 
 /* Beside another app the message box needs its room too. */
 @media (max-width: 480px) { .wp-body { max-height: min(36vh, 20rem); } }

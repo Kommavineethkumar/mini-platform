@@ -1,5 +1,6 @@
 // Lists you keep (labs): a search and its filters under a name. Pure: which notes a kept list finds, what it is called by
 // itself, and what is stored. Nothing of the notes is kept in a list, so a note that matches later simply shows up.
+import { folded, searchTerms } from "../accents";
 import { extractTags, hasTag, kindOf, words, type Note, type NoteKind } from "../core";
 import { KIND_ICON, KIND_PLURAL, kindParam } from "../kinds";
 import { hasOpenTasks, quickParam, type QuickFilter } from "../quickFilters";
@@ -90,7 +91,7 @@ export function factsOf(n: Pick<Note, "text" | "pinned" | "kind">, was?: Facts):
 function found(f: Facts, query: string): boolean {
   const known = f.has.get(query);
   if (known !== undefined) return known;
-  const low = f.text.toLowerCase(), yes = words(query).every((w) => low.includes(w));
+  const low = folded(f.text), yes = searchTerms(query).every((w) => low.includes(w));
   f.has.set(query, yes);
   return yes;
 }

@@ -145,7 +145,8 @@ export async function passOne(api: PassApi, p: Pass, nameOf: (id: string) => str
       if (refused) return "now" in refused ? kept(nowWith({ assignee: refused.now as Address | null, assigneeLabel: null }, p.me, nameOf)) : kept(refused.why, refused.retry, refused.goOn, refused.unsure);
     }
   } catch (e) { return kept(whyKept(e), !thisOneOnly(e), thisOneOnly(e)); }
-  return { step: await note(api, p, here), goOn: true };
+  // This person's other window may have given it to the same person a moment ago, which the Portal takes twice: its note is looked for first.
+  return { step: await note(api, p, true), goOn: true };
 }
 
 /** Null once the task went, else who has it `now`, or why it did not go. */
