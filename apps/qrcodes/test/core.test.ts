@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asLink, type Code, contentOf, detailOf, fieldsFor, fileName, type Fields, findByName, isBlank, type Kind, KINDS, MAX_BYTES, nameFor, newCode, readCode, rowOf, rupees, search } from "../src/core";
+import { asKind, asLink, type Code, contentOf, detailOf, fieldsFor, fileName, type Fields, findByName, isBlank, type Kind, KINDS, MAX_BYTES, nameFor, newCode, readCode, rowOf, rupees, search } from "../src/core";
 
 const says = (kind: Kind, f: Fields) => { try { contentOf(kind, f); return ""; } catch (e) { return (e as { message: string }).message; } };
 
@@ -109,4 +109,9 @@ describe("saved codes", () => {
     expect(() => findByName(all, "poster")).toThrow(expect.objectContaining({ code: "not_found" }));
     expect(() => findByName(all, undefined)).toThrow(expect.objectContaining({ message: "Say which code: give its name or its id." }));
   });
+});
+
+it("knows a number, an address and a UPI ID that stand alone, and leaves dates and order numbers", () => {
+  expect(["+44 20 7946 0958", "98765 43210", "ana@example.co.in", "asha@okbank"].map((t) => asKind(t)?.kind)).toEqual(["phone", "phone", "email", "upi"]);
+  for (const t of ["2026-12-26", "48213", "9780141439518", "Call 98765 43210", "a@b c@d", "98765\n43210", ""]) expect(asKind(t)).toBeNull();
 });

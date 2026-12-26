@@ -20,6 +20,8 @@ export interface PageFindInput {
   generation: number;
   /** The page being read, where the first hit of a new search is looked for. */
   page: number;
+  /** While true, the first hit of a new search is chosen without going to it: the words came back by themselves, and nobody has moved on. */
+  stay?: { readonly current: boolean };
 }
 
 /** A request to bring a hit into view; `seq` differs each time, so going to the same hit again is a new request. */
@@ -123,7 +125,7 @@ export function usePageFind(input: PageFindInput): PageFind {
     }
     if (!mine) {
       setChosen({ key, page: current.page, ordinal: current.ordinal });
-      setGo({ page: current.page, ordinal: current.ordinal, seq: ++seq.current });
+      setGo(input.stay?.current ? null : { page: current.page, ordinal: current.ordinal, seq: ++seq.current });
     } else if (!same(current, mine)) {
       setChosen({ key, page: current.page, ordinal: current.ordinal });
     }

@@ -10,6 +10,7 @@ import type { Desk, OpenFile } from "./desk";
 import { useArrived } from "./motion";
 import { boardPath, LayOutRow, OnBoardRows, onBoardRows } from "./onBoards";
 import { folderOf } from "./policy";
+import { ViewSwitch } from "./views/Switch";
 import { count } from "./words";
 
 type At = { x: number; y: number };
@@ -35,6 +36,7 @@ export function Bar(p: BarProps) {
     <div class="tbar" role="toolbar" aria-label={`Table ${file.name}`}>
       <FileButton {...p} />
       <span class="grow" />
+      {ready && (desk.view(file)?.shown.columns.length ?? 0) > 0 && <ViewSwitch kind={desk.view(file)?.look.kind ?? ""} onKind={(kind) => desk.setLook(kind)} />}
       {ready && <>
         <div class="find" data-open={p.finding || p.words ? "" : undefined}>
           <Icon name="search" size={14} />

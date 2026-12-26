@@ -4,7 +4,7 @@
 import { addDays, addMonths, dayInYear, dayOf, isDay, isTime, MONTHS, nextYearly, parts, WEEKDAYS, weekdayOf } from "./days";
 
 export interface Read {
-  name: string; /** Empty when no day was found. */ date: string; time?: string; yearly?: true; weekdays?: true; /** It is a day to count up from. */ up?: true;
+  name: string; /** Empty when no day was found. */ date: string; time?: string; yearly?: true; /** `yearly` was not said: birthdays and anniversaries are. */ usual?: true; weekdays?: true; /** It is a day to count up from. */ up?: true;
   /** The other day it may have meant, when the line did not say the year. */ other?: string;
 }
 
@@ -49,6 +49,9 @@ const SINCE = re("days since|since");
 /** A name that begins like this tells of something that happened, so a day without its year is the last one. */
 const HAPPENED = /^(?:i |we )?(?:stopped|quit|started|moved|joined|left|began|gave|bought|met|got|born|became|adopted|finished|last|married|retired|arrived|opened|launched|lost|became|signed|passed)\b/i;
 
+/** "Mum's birthday", "Anniversary of the shop": they come round by what they are. "60th birthday" and "birthday party" come once. */
+const COMES_ROUND = /(?:\b(?:birthday|b-?day|anniversary)|^(?:birthday|b-?day|anniversary) of .+)$/i, ONCE = /\b\d+(?:st|nd|rd|th)\b/i;
+
 const monthNo = (s: string): number => MONTHS.findIndex((m) => m.slice(0, 3).toLowerCase() === s.slice(0, 3).toLowerCase()) + 1;
 const step = (today: string, n: number, unit: string): string => {
   const u = unit.toLowerCase();
@@ -86,13 +89,16 @@ export function readLine(line: string, today: string): Read | null {
   // "5 Jan 28": two figures that end the line are its year when they can be one to come.
   const now = parts(today)[0], short = /(?:^|\s)(?:\d{1,2}(?:st|nd|rd|th)?\s+\p{L}{3,9}\.?|\p{L}{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?),?\s+['’]?(\d\d)$/iu.exec(text), year = 2000 + Number(short?.[1]);
   if (short && (DAY_MONTH.test(short[0]) || MONTH_DAY.test(short[0])) && year >= now && year <= now + 20) text = `${text.slice(0, -2).replace(/['’]$/, "")}${year}`;
-  const yearly = !!take(YEARLY), weekdays = !!take(WORKING);
+  let yearly = !!take(YEARLY);
+  const weekdays = !!take(WORKING);
   let date = "", open = false, time = "", begun = "";
+  /** The year was said. */
+  let dated = false;
   /** A day and month, with the year when it was said. Empty when there is no such day, and the words stay where they were typed. */
   const at = (y: string | undefined, month: number, d: string | undefined): string => {
     const day = dayOf(y ? Number(y) : 2000, month, Number(d));
     if (!isDay(day)) return "";
-    if (y) return day;
+    if (y) { dated = true; return day; }
     open = true;
     // 29 February is the next one there is. Every year it is kept as the last one, so that it is not the 28th for good.
     return day.endsWith("02-29") ? leapDay(today, yearly ? -1 : 1) : nextYearly(day, today);
@@ -141,6 +147,9 @@ export function readLine(line: string, today: string): Read | null {
   const name = tidy(text);
   const known = date ? undefined : KNOWN.find(([what]) => what.test(name));
   if (known) date = nextYearly(dayOf(2000, known[1], known[2]), today);
+  // A year to come that was said means that one alone.
+  const usual = !yearly && !!date && !(dated && date >= today) && COMES_ROUND.test(name) && !ONCE.test(name);
+  yearly ||= usual;
   let other: string | undefined = begun && !yearly ? begun : undefined;
   if (date && open && !yearly) {
     const year = parts(date)[0], before = date === today ? date : date.endsWith("02-29") ? leapDay(today, -1) : dayInYear(date, year - 1);
@@ -148,7 +157,7 @@ export function readLine(line: string, today: string): Read | null {
     if (other === date) other = undefined;
   }
   const up = !yearly && !!date && (since || date < today || (date === today && HAPPENED.test(name)));
-  return { name, date, ...(time ? { time } : {}), ...(yearly ? { yearly } : {}), ...(weekdays ? { weekdays } : {}), ...(up ? { up } : {}), ...(other ? { other } : {}) };
+  return { name, date, ...(time ? { time } : {}), ...(yearly ? { yearly } : {}), ...(usual ? { usual } : {}), ...(weekdays ? { weekdays } : {}), ...(up ? { up } : {}), ...(other ? { other } : {}) };
 }
 
 /** What is left once the day is out: without the small words that led to it. */
