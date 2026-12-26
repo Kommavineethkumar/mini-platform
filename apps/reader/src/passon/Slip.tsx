@@ -3,7 +3,7 @@
 // is sent before that press but, for an event with no day in its words, a length to Schedule, which answers with open times.
 import type { JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, TextArea } from "@mini/kit";
+import { Button, DateInput, Icon, IconButton, TextArea } from "@mini/kit";
 import { read } from "../neighbours/client";
 import { BAR, chipPlace, type SelectionEnd } from "../study/ExcerptChip";
 import { ACTIONS, addWords, APP_NAME, cardInput, eventInput, KIND_ICON, readOpenTimes, SIDE_MAX, taskInput, timesInput, whenWords, whoSees, type From, type OpenTime } from "./apps";
@@ -133,7 +133,9 @@ export function Slip({ kind, id, from, team, end, still, canAskTimes, root, stag
     <input class="inp" name={name} type="text" aria-label={label} placeholder={label} value={value} maxLength={max} readOnly={!!busy} autocomplete="off" onInput={(e) => set(e.currentTarget.value)} />
   );
   const when = (name: string, label: string, type: "date" | "time", value: string, set: (v: string) => void) => (
-    <label class="pass-when"><span>{label}</span><input class="inp" name={name} type={type} value={value} readOnly={!!busy} onInput={(e) => set(e.currentTarget.value)} /></label>
+    <label class="pass-when"><span>{label}</span>{type === "date"
+      ? <DateInput class="inp" name={name} value={value} readOnly={!!busy} onInput={set} />
+      : <input class="inp" name={name} type={type} value={value} readOnly={!!busy} onInput={(e) => set(e.currentTarget.value)} />}</label>
   );
   return (
     <form ref={form} class="pass-slip" data-kind={kind} aria-label={`${TITLE_WORD[kind]} from ${still ? "these words" : "the words you selected"}`} aria-describedby={note} data-mini-region="pass-on" data-mini-region-label={TITLE_WORD[kind]} noValidate

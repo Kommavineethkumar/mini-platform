@@ -7,7 +7,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, mini, type Kv } from "@mini/sdk";
-import { Button, Dialog, ErrorNote, frameHidden, IconButton, Pill, Radio, Spinner, useKeepFocus, useListMotion, LinkButton, type CollabRoomState } from "@mini/kit";
+import { Button, DateInput, Dialog, ErrorNote, frameHidden, IconButton, Pill, Radio, Spinner, useKeepFocus, useListMotion, LinkButton, type CollabRoomState } from "@mini/kit";
 import {
   LIMITS, STAGES, STAGE_NAME, advance, ballotId, ballots, decisionProblem, hasPendingVoteEntries, ideaId, ideaProblem, newId, newSession, nextStage, ownSession,
   published, publishing, readSession, sessionId, toggleVote, validEntry, visibleIdeas,
@@ -1168,7 +1168,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
         <details class="set-disc" open={!!rationale || !!review}>
           <summary>More decision options</summary>
           <label class="wk-field"><span>Why (optional)</span><textarea class="inp" rows={2} value={rationale} maxLength={LIMITS.rationale} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ rationale: e.currentTarget.value }))} /></label>
-          <label class="wk-field"><span>Review date (optional)</span><input class="inp" type="date" value={review} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ review: e.currentTarget.value }))} /></label>
+          <label class="wk-field"><span>Review date (optional)</span><DateInput class="inp" value={review} disabled={freezingDraft} onInput={(day) => editDraft(() => ({ review: day }))} /></label>
         </details>
         <fieldset ref={followUps} class="wk-field" disabled={freezingDraft}>
           <legend>Follow-up tasks</legend>
@@ -1180,7 +1180,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
                 <option value="">Owner…</option>
                 {people.map((x) => <option key={x.id} value={x.id}>{x.id === me.id ? `${x.name} (you)` : x.name}</option>)}
               </select>
-              <input class="inp" type="date" aria-label={`Follow-up ${i + 1} due date`} value={r.due} onInput={(e) => setRow(i, { due: e.currentTarget.value })} />
+              <DateInput class="inp" aria-label={`Follow-up ${i + 1} due date`} value={r.due} onInput={(due) => setRow(i, { due })} />
               {rows.length > 1 && <IconButton icon="trash" label={`Remove follow-up ${i + 1}`} onClick={() => editDraft(form => ({ rows: form.rows.filter((_, k) => k !== i) }))} />}
             </section>
           ))}

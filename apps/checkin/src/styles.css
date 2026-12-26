@@ -471,7 +471,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .hand-gone { margin: 0; font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
 .hand-edit { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); line-height: var(--lh); overflow-wrap: anywhere; }
 .hand-edit > .hand-add { align-self: flex-start; }
-.hand-edit input[type="date"] { max-width: calc(180px * var(--text-scale)); min-width: calc(140px * var(--text-scale)); }
+.hand-edit :is(.mini-datebox, .inp[type="date"]) { max-width: calc(180px * var(--text-scale)); min-width: calc(140px * var(--text-scale)); }
 .hand-words { flex: 1 1 calc(220px * var(--text-scale)); min-width: 0; }
 .hand-words textarea { display: block; resize: none; field-sizing: content; max-height: 33vh; }
 .hand-who { flex: 1 1 calc(170px * var(--text-scale)); display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
