@@ -2,7 +2,7 @@
 // scrollback (chatView.ts turns it into messages) and types what the person writes into the same shell, so nothing runs
 // that the terminal would not run. Switching back shows the terminal exactly as it is.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, IconSwapButton } from "@mini/kit";
+import { Button, Icon, IconButton, IconSwapButton, useLeaving } from "@mini/kit";
 import type { AgentInfo } from "./agents";
 import { statusText } from "./agents";
 import { copyToClipboard } from "./live";
@@ -11,6 +11,7 @@ import { parseClaudeJsonl } from "./chatTranscript";
 import { choiceQuestion, parseChoices, type Choice } from "./chatChoices";
 import type { FileRef } from "@mini/kit/src/fileRefs";
 import { Markdown } from "./chatMarkdown";
+import { useChatShown } from "./motion";
 
 /** What starts Claude Code, as a person would type it. */
 const START_CLAUDE = "claude\r";
@@ -37,6 +38,8 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   const [record, setRecord] = useState<ChatItem[] | null>(null);
   const [choices, setChoices] = useState<{ list: Choice[]; question: string | null }>({ list: [], question: null });
   const items = record?.length ? record : screen;
+  const root = useRef<HTMLElement>(null), pill = useLeaving<HTMLSpanElement>();
+  useChatShown(root);
   const [draft, setDraft] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -108,7 +111,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   const asks = waiting && (options.length > 0 || p.agent?.reason === "permission");
 
   return (
-    <section class="chatview" style={p.style} aria-label={`Chat with ${name}`} data-chat-view>
+    <section ref={root} class="chatview" style={p.style} aria-label={`Chat with ${name}`} data-chat-view>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the conversation scrolls, so a keyboard user must be able to reach it */}
       <div class="chat-list" ref={list} role="log" aria-live="polite" aria-label="Conversation" tabIndex={0}
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; setAway(!stick.current); }}>
@@ -168,7 +171,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
         </div>
       </div>
       <form class="chat-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
-        {away && <span class="chat-latest"><Button size="sm" icon="down" onClick={(e) => { toLatest(); thenWrite(e); }}>Latest</Button></span>}
+        {away && <span ref={pill} class="chat-latest"><Button size="sm" icon="down" onClick={(e) => { toLatest(); thenWrite(e); }}>Latest</Button></span>}
         <div class="chat-field">
           <textarea ref={box} rows={1} value={draft} disabled={p.ended} aria-label={`Message ${name}`}
             placeholder={p.ended ? "This session has ended" : p.agent ? `Reply to ${name}…` : "Type a command or a message…"}
