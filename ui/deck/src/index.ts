@@ -88,8 +88,10 @@ function pathGeom(w: number, h: number, path: readonly PathStep[], within?: Rect
     const at = pt(s[1], s[2]);
     return s[0] === "M" ? `<a:moveTo>${at}</a:moveTo>` : `<a:lnTo>${at}</a:lnTo>`;
   }).join("");
-  const box = r ? `l="${emu(r.x)}" t="${emu(r.y)}" r="${emu(r.x + r.w)}" b="${emu(r.y + r.h)}"` : 'l="0" t="0" r="r" b="b"';
-  return `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect ${box}/><a:pathLst><a:path w="${Math.max(1, emu(w))}" h="${Math.max(1, emu(h))}">${steps}</a:path></a:pathLst></a:custGeom>`;
+  // As shares of the shape, which every reader of these files takes; plain numbers here lose the text in some.
+  const share = (name: string, of: "w" | "h", v: number, all: number) => `<a:gd name="${name}" fmla="*/ ${of} ${Math.round((v / (all || 1)) * 100000)} 100000"/>`;
+  const guides = r ? share("inL", "w", r.x, w) + share("inT", "h", r.y, h) + share("inR", "w", r.x + r.w, w) + share("inB", "h", r.y + r.h, h) : "", box = r ? 'l="inL" t="inT" r="inR" b="inB"' : 'l="0" t="0" r="r" b="b"';
+  return `<a:custGeom><a:avLst/><a:gdLst>${guides}</a:gdLst><a:ahLst/><a:cxnLst/><a:rect ${box}/><a:pathLst><a:path w="${Math.max(1, emu(w))}" h="${Math.max(1, emu(h))}">${steps}</a:path></a:pathLst></a:custGeom>`;
 }
 
 const ALIGN = { left: "l", center: "ctr", right: "r" } as const;
