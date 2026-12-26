@@ -15,6 +15,7 @@ import { clockNow, remind } from "./remind";
 import { TEAM_DISHES, teamDishProblem, type TeamValue } from "./teamDishes";
 import { type TeamAnswer, teamAnswer, teamDates, teamLinks, teamSection, teamToBuy, teamTonight } from "./teamGlance";
 import { tripProblem, TRIPS, type TripValue } from "./trips";
+import { type Cooked, type CookedOut, cookedOut, histories, isVerdict, newestFirst, type Verdict, VERDICTS, verdictText } from "./cooked";
 import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
 
 import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, minutesText, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
@@ -82,6 +83,10 @@ export type Actions = {
   "cookbook.pantry.change.v1": { input: Which & { low?: boolean; use?: string | null; rename?: string; always?: boolean }; output: Said & { thing: ThingOut } };
   "cookbook.pantry.remove.v1": { input: { ids?: string[]; name?: string; shopping?: boolean }; output: Said & { removed: string[]; count: number } };
   "cookbook.cook.now.v1": { input: { missing?: number; limit?: number }; output: { dishes: CookNow[]; ready: number; atHome: number } };
+  "cookbook.cooked.list.v1": { input: { dish?: string; limit?: number }; output: { cooked: CookedOut[]; count: number } };
+  "cookbook.cooked.add.v1": { input: { dish: string; date?: string; servings?: number; verdict?: Verdict }; output: Said & { cooked: CookedOut } };
+  "cookbook.cooked.change.v1": { input: { id: string; verdict: Verdict | null }; output: Said & { cooked: CookedOut } };
+  "cookbook.cooked.remove.v1": { input: { id: string }; output: Said & { id: string } };
   "cookbook.undo.v1": { input: { id: string; again?: boolean }; output: { message: string; undo: Undo } };
   "cookbook.kept.list.v1": { input: KeptListInput; output: KeptList };
   "cookbook.kept.about.v1": { input: KeptAboutInput; output: KeptAbout };
@@ -256,6 +261,14 @@ function shopAnswer(s: State, p: Put, already: string[], leftOut: string[], mess
   return { added: p.lines.map((l) => itemOut(l, today())), already, leftOut, atHome, left: left(s), message };
 }
 
+/** Days in one read of what was cooked. */
+const COOKED_READ = 1500;
+function verdictOf(v: unknown): Verdict | null {
+  if (v === null) return null;
+  if (!isVerdict(v)) throw refuse(`verdict must be one of these: ${VERDICTS.map((x) => x.id).join(", ")}.`);
+  return v;
+}
+
 /** One thing at home, by its id or its name. */
 function thingIn(s: State, which: Which): Thing {
   const byId = which.id === undefined ? undefined : s.pantry.find((t) => t.id === which.id), name = which.name === undefined ? "" : oneLine(textOf(which.name, "name", 200));
@@ -355,13 +368,16 @@ export default defineWorker<Actions>({
     if (input?.busy !== undefined && !(Array.isArray(input.busy) && input.busy.every((b) => typeof b === "object" && b !== null && (b.minutes === undefined || (Number.isInteger(b.minutes) && b.minutes >= 1))))) throw refuse('busy must be a list like [{ "date": "2026-12-24", "minutes": 20 }], with whole minutes.');
     daysAmong(input?.busy?.map((b) => b.date), "busy", all);
     const busy = new Map((input?.busy ?? []).map((b) => [b.date, b.minutes ?? BUSY_MINUTES])), skip = new Set(daysAmong(input?.skip, "skip", all)), said = foodsOf(input?.avoid, "avoid");
-    const s = await read(ctx, { days: [...daysFrom(addDays(day, -PAST_DAYS), PAST_DAYS), ...all] });
+    const s = await read(ctx, { days: [...daysFrom(addDays(day, -PAST_DAYS), PAST_DAYS), ...all], cooked: true });
     if (!s.rows.size) throw refuse("There are no dishes in the cookbook yet. Add a few first.", "not_found");
     if (input?.dishes !== undefined && !(Array.isArray(input.dishes) && input.dishes.length)) throw refuse("dishes must be a list of ids or names.");
 
     const avoid = together(s.avoid, await saidToTeam(ctx, day), said), meals = Object.values(s.meals), last = new Map<string, string>();
     for (const m of meals) if (m.dish && m.date > (last.get(m.dish) ?? "")) last.set(m.dish, m.date);
-    const wanted = input?.dishes ? [...new Map(input.dishes.map((d) => { const row = dishIn(s, d); return [row.id, row]; })).values()] : inTurn([...s.rows.values()].filter(isDinner), last);
+    // A dish they made without planning it had its turn too, and one they do not want again is not picked for them.
+    const made = histories(Object.values(s.cooked));
+    for (const [id, h] of made) if (h.last > (last.get(id) ?? "")) last.set(id, h.last);
+    const wanted = input?.dishes ? [...new Map(input.dishes.map((d) => { const row = dishIn(s, d); return [row.id, row]; })).values()] : inTurn([...s.rows.values()].filter((r) => isDinner(r) && made.get(r.id)?.verdict !== "no"), last);
     const open = wanted.filter((r) => (last.get(r.id) ?? "") < day), whole = avoid.length ? await dishesOf(ctx, open.map((r) => r.id)) : new Map<string, Dish>();
     const names = new Map(open.map((r) => { const d = whole.get(r.id); return [r.id, d && avoid.length ? namedIn(avoid, d) : []]; }));
     const unknown = (r: DishRow): boolean => avoid.length > 0 && !whole.get(r.id)?.ingredients.length;
@@ -639,12 +655,56 @@ export default defineWorker<Actions>({
   },
 
   async "cookbook.cook.now.v1"(input, ctx) {
-    const s = await read(ctx), most = input?.missing ?? MISSING, limit = input?.limit ?? SEARCH_LIMIT;
+    const s = await read(ctx, { cooked: true }), most = input?.missing ?? MISSING, limit = input?.limit ?? SEARCH_LIMIT;
     if (!Number.isInteger(most) || most < 0 || most > 20) throw refuse("missing must be a whole number from 0 to 20.");
     if (!Number.isInteger(limit) || limit < 1 || limit > LIMITS.dishes) throw refuse(`limit must be a whole number from 1 to ${LIMITS.dishes}.`);
     // With nothing written down, a dish of only basics is no answer to the question.
-    const all = s.pantry.length ? cookNow(s.rows.values(), s.basics, s.pantry, today(), s.avoid) : [];
+    const all = s.pantry.length ? cookNow(s.rows.values(), s.basics, s.pantry, today(), s.avoid, histories(Object.values(s.cooked))) : [];
     return { dishes: all.filter((d) => d.missing.length <= most).slice(0, limit), ready: all.filter((d) => !d.missing.length).length, atHome: s.pantry.length };
+  },
+
+  // ---------------------------------------------------------------- the days it was cooked
+
+  async "cookbook.cooked.list.v1"(input, ctx) {
+    const s = await read(ctx, { cooked: true }), limit = input?.limit ?? SEARCH_LIMIT, only = input?.dish === undefined ? null : dishIn(s, input.dish).id;
+    if (!Number.isInteger(limit) || limit < 1 || limit > COOKED_READ) throw refuse(`limit must be a whole number from 1 to ${COOKED_READ}.`);
+    const all = newestFirst(Object.values(s.cooked)).filter((c) => !only || c.dish === only);
+    return { cooked: all.slice(0, limit).map((c) => cookedOut(c, today(), s.rows.get(c.dish)?.name)), count: all.length };
+  },
+
+  async "cookbook.cooked.add.v1"(input, ctx) {
+    const day = today(), date = dayFrom(input?.date, "date"), servings = servingsOf(input?.servings), verdict = input?.verdict === undefined ? undefined : verdictOf(input.verdict) ?? undefined;
+    if (date > day) throw refuse("That day is still to come. Plan the dish for it.");
+    const { out, undo } = await change(ctx, { cooked: true }, (s) => {
+      const row = dishIn(s, input?.dish), was = Object.values(s.cooked).find((c) => c.dish === row.id && c.date === date);
+      // The same dish twice on one day is one time: what is said now is added to it.
+      const next: Cooked = { ...(was ?? { id: newId("c"), dish: row.id, date, at: Date.now() }), name: row.name, ...(servings ? { serves: servings } : {}), ...(verdict ? { verdict } : {}) };
+      s.cooked[next.id] = next;
+      return cookedOut(next, day);
+    });
+    return { cooked: out, message: `${out.name}: cooked ${/^(?:today|yesterday)$/.test(out.when) ? out.when : `on ${out.when}`}${out.verdict ? `. ${verdictText(out.verdict)}` : ""}.`, ...undoOf(undo, `Take ${out.name} off the days you cooked`) };
+  },
+
+  async "cookbook.cooked.change.v1"(input, ctx) {
+    const verdict = verdictOf(input?.verdict);
+    const { out, undo } = await change(ctx, { cooked: true }, (s) => {
+      const was = s.cooked[String(input?.id)];
+      if (!was) throw refuse("That day is not there any more.", "not_found");
+      const { verdict: _was, ...rest } = was, next: Cooked = { ...rest, ...(verdict ? { verdict } : {}) };
+      s.cooked[was.id] = next;
+      return cookedOut(next, today(), s.rows.get(was.dish)?.name);
+    });
+    return { cooked: out, message: !verdict ? `Nothing is said about ${out.name} now.` : verdict === "no" ? `${out.name}: not again. Mini does not plan it for you.` : `${out.name}: ${verdictText(verdict).toLowerCase()}.`, ...undoOf(undo, "Put back what was said") };
+  },
+
+  async "cookbook.cooked.remove.v1"(input, ctx) {
+    const { out, undo } = await change(ctx, { cooked: true }, (s) => {
+      const was = s.cooked[String(input?.id)];
+      if (!was) throw refuse("That day is not there any more.", "not_found");
+      delete s.cooked[was.id];
+      return cookedOut(was, today(), s.rows.get(was.dish)?.name);
+    });
+    return { id: out.id, message: `Took ${out.name} off ${out.when}.`, ...undoOf(undo, `Put ${out.name} back`) };
   },
 
   async "cookbook.undo.v1"(input, ctx) {

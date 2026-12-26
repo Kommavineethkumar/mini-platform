@@ -463,7 +463,9 @@ export interface VaultItemMeta {
   /** A login's password is at least this old. */
   passwordChangedAt?: number;
   /** How many earlier passwords are kept with a login. */
-  earlierPasswords?: number; [k: string]: unknown;
+  earlierPasswords?: number;
+  favourite?: boolean;
+  tags?: string[]; [k: string]: unknown;
 }
 /** `goesAt`: when it goes for good. */
 export type DeletedVaultItem = VaultItemMeta & { deletedAt: number; goesAt: number };
@@ -491,6 +493,12 @@ export const makeVault = (c: CapCaller) => ({
   create: (item: NewVaultItemInput) => c.cap<VaultItemMeta>("vault", "create", item),
   /** To Recently deleted, where the person can bring it back; `forever` takes it away for good. */
   delete: (id: string, opts?: { forever?: boolean }) => c.cap<{ ok: boolean; id: string }>("vault", "delete", { id, ...opts }),
+  /** Several at once to Recently deleted: all of them or none. */
+  deleteMany: (ids: string[]) => c.cap<{ ok: boolean }>("vault", "delete", { ids }),
+  /** Make items favourites or not, and add or take tags. Does not count as a change of the item (host 2026-12-26 or later). */
+  organise: (ids: string[], change: { favourite?: boolean; addTags?: string[]; removeTags?: string[] }) => c.cap<{ items: VaultItemMeta[] }>("vault", "organise", { ids, ...change }),
+  /** Give a tag another name on every item, or with `null` take it off them all. A name that is there already joins the two. */
+  renameTag: (from: string, to: string | null) => c.cap<{ changed: number }>("vault", "renameTag", { from, to }),
   /** What was deleted and can still be brought back: names and dates (host 2026-12-26 or later, as the five below). */
   deleted: () => c.cap<{ locked: boolean; keepDays: number; items: DeletedVaultItem[] }>("vault", "deleted", {}),
   /** Bring a deleted item back as it was. */

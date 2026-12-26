@@ -10,7 +10,7 @@ import type { Moment } from "./highlights";
 import { openBlockers, type RoomEntry } from "./openBlockers";
 import { blockersOf } from "./replies";
 import { written } from "./round";
-import { roundUp, weekWords } from "./roundup";
+import { roundUp, roundUpOf, weekWords } from "./roundup";
 import { weekStart } from "./weeks";
 import type { Member } from "./whosin";
 
@@ -29,7 +29,7 @@ export interface Summary {
   used: number; others: number; partial: boolean;
 }
 export interface SummaryInput {
-  feed: readonly Update[]; back: number; now: number; me: string;
+  feed: readonly Update[]; back: number; /** Other days than that week (pageToShare.ts). */ days?: { start: number; end: number }; now: number; me: string;
   /** Who can add to the project. */
   people: readonly Member[] | null | undefined;
   entries: readonly RoomEntry[]; nameOf(id: string): string | undefined;
@@ -53,8 +53,8 @@ function add(to: SumLine[], text: string, more: readonly string[], who: string, 
   line.helpers.push(...helpers.filter(h => !line.helpers.includes(h)));
 }
 
-export function summaryOf({ feed, back, now, me, people, entries, nameOf, good = [], goals = [], shown = [] }: SummaryInput): Summary {
-  const own = feed.filter(u => !isAutomatic(u)), r = roundUp(own, now, back, true), at = Math.min(now, r.end - 1);
+export function summaryOf({ feed, back, days, now, me, people, entries, nameOf, good = [], goals = [], shown = [] }: SummaryInput): Summary {
+  const own = feed.filter(u => !isAutomatic(u)), r = days ? roundUpOf(own, days, true) : roundUp(own, now, back, true), at = Math.min(now, r.end - 1);
   const done: SumLine[] = [], next: SumLine[] = [], blockers: SumLine[] = [];
   for (const p of r.people) {
     for (const l of p.lines.done) add(done, l.text, l.more, p.name);

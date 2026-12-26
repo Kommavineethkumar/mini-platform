@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { askHowBody, canHelpBody, handoverBody, movedBody, remindBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
-import type { AppNotification, ContextsTree, OrgNotification } from "@mini/types";
-import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
+import type { AnnouncementNotification, AppListingNotification, ContextsTree, OrgNotification } from "@mini/types";
+import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, PORTAL_APP, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
 const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: `t_${id}`, commentId: "c1" });
@@ -286,8 +286,8 @@ describe("presence", () => {
 });
 
 describe("rows about shared apps", () => {
-  const app = (id: string, kind: AppNotification["kind"], over: Partial<AppNotification> = {}): AppNotification => ({ ...base, id, createdAt: 1, readAt: null, body: "", title: "Team lunch", projectId: null, kind, listingId: `lst_${id}`, packageId: "com.asha.lunch", version: "1.0.1", status: "approved", ...over });
-  const row = (n: AppNotification) => group(tree, toItems("acc", "org_1", "Acme", [n]), 0).flatMap((g) => g.items)[0];
+  const app = (id: string, kind: AppListingNotification["kind"], over: Partial<AppListingNotification> = {}): AppListingNotification => ({ ...base, id, createdAt: 1, readAt: null, body: "", title: "Team lunch", projectId: null, kind, listingId: `lst_${id}`, packageId: "com.asha.lunch", version: "1.0.1", status: "approved", ...over });
+  const row = (n: AppListingNotification) => group(tree, toItems("acc", "org_1", "Acme", [n]), 0).flatMap((g) => g.items)[0];
   it("says who shares what, who asks, and what was answered", () => {
     expect(row(app("a", "app_shared"))).toMatchObject({ who: "Asha", what: "shared an app with you", title: "Team lunch", openLabel: "See the app" });
     expect(row(app("b", "app_review", { status: "pending" }))).toMatchObject({ what: "asks to share an app", openLabel: "Answer" });
@@ -303,5 +303,23 @@ describe("rows about shared apps", () => {
     const [a, b, c] = toItems("acc", "org_1", "Acme", [app("a", "app_shared"), app("b", "app_review"), app("c", "app_shared")]).map(workKey);
     expect(a).toBe(c);
     expect(a).not.toBe(b);
+  });
+});
+
+describe("announcements", () => {
+  const note = (id: string, over: Partial<AnnouncementNotification> = {}): AnnouncementNotification => ({ id, kind: "announcement", announcementId: "ann_1", title: "Office closed on Friday", body: "", sender: "Asha", workspaceId: null, projectId: null, createdAt: 1, readAt: null, confirm: false, ...over });
+  const groups = (...n: AnnouncementNotification[]) => group(tree, toItems("acc", "org_1", "Acme", n), 0);
+
+  it("says who announced what, and opens it in Portal", () => {
+    const [g] = groups(note("ann_1")), row = g.items[0];
+    expect(g.id).toBe("new");
+    expect([row.who, row.what, row.title, row.openLabel, row.where]).toEqual(["Asha", "announced", "Office closed on Friday", "Read it", "Acme"]);
+    expect(targetOf(row.item)).toEqual({ appId: PORTAL_APP, viewId: "main", params: { section: "announcements", announcement: "ann_1" } });
+  });
+  it("waits on the reader while it asks them to confirm, and a reminder is the same row", () => {
+    const [g] = groups(note("ann_1~5", { confirm: true, createdAt: 5 }), note("ann_1", { confirm: true, readAt: 2 }));
+    expect([g.id, g.items.length, g.items[0].count]).toEqual(["yours", 1, 2]);
+    expect(g.items[0].label).toContain("Asha asks you to confirm you read Office closed on Friday.");
+    expect(g.items[0].openLabel).toBe("Read and confirm");
   });
 });

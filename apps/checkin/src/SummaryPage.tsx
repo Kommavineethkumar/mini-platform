@@ -24,6 +24,8 @@ interface Props {
   /** The week the list is filtered to, if it is. */
   picked: { start: number } | null;
   onPosted(update: Update, place: string): void;
+  /** Opens the page to share (SharePage.tsx), which is made from the same check-ins. */
+  onPage(): void;
 }
 /** What the person has written stays while the page is closed, until it is posted. */
 interface Kept { written: Record<number, Written>; health: Record<number, Health>; /** Highlights and thanks were left out, or the goals. */ plain?: boolean; noGoals?: boolean }
@@ -45,7 +47,7 @@ const weekWords = (back: number, now: number, inside = false): string => {
   return inside ? (back > 1 ? `the week${words.slice(4)}` : words.toLowerCase()) : words;
 };
 
-function Page({ feed, ctx, client, way, good, work, goals, me, onPosted, backs, first, kept, setKept, onClose }: Props & { backs: number[]; first: number; kept: Kept; setKept(change: (k: Kept) => Kept): void; onClose(): void }) {
+function Page({ feed, ctx, client, way, good, work, goals, me, onPosted, onPage, backs, first, kept, setKept, onClose }: Props & { backs: number[]; first: number; kept: Kept; setKept(change: (k: Kept) => Kept): void; onClose(): void }) {
   // The page stays on the weeks it was opened with, past midnight on Sunday too.
   const [now] = useState(() => Date.now()), [back, setBack] = useState(first);
   const people = usePeople(ctx, client, feed);
@@ -91,6 +93,7 @@ function Page({ feed, ctx, client, way, good, work, goals, me, onPosted, backs, 
       {written && written.from !== made && <p>The check-ins changed since you began to write. <LinkButton onClick={() => { calm(); setUndo(written); put(undefined); }}>Put it together again</LinkButton></p>}
       {undo && !written && <p><span role="status">Put together again.</span> <LinkButton onClick={() => { put({ ...undo, from: made }); setUndo(null); }}>Undo</LinkButton></p>}
       {notes.map(n => <p key={n} class="muted lab-small">{n}</p>)}
+      <p class="muted lab-small">For somebody outside the project, <LinkButton onClick={() => { onClose(); onPage(); }}>make a page to share</LinkButton></p>
       {canPost ? <div class="sum-post">
         <Select<Health> label="How is it going?" value={health} disabled={posting} onChange={v => setKept(k => ({ ...k, health: { ...k.health, [sum.start]: v } }))} options={HEALTHS.map(value => ({ value, label: healthLabel(value) }))} />
         <p class="muted lab-small">When you post it, everyone in <bdi>{way.place}</bdi> can read it among the check-ins, with your name.</p>

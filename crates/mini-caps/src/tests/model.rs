@@ -928,6 +928,20 @@ mod transcribe {
     }
 
     #[tokio::test]
+    async fn names_go_with_the_recording_as_a_prompt_on_one_line() {
+        let (port, seen) = mock("200 OK", "application/json", "{\"text\":\"Ask Priya\"}".into(), false);
+        let env = env_with(json!([{"id": "w", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "models": ["whisper-1"]}]));
+        let ask = |prompt: &str| json!({"audio": b64(b"x"), "mime": "audio/wav", "prompt": prompt});
+        transcribe(&env, ask(" Priya,\r\nKubernetes ")).await.unwrap();
+        let req = seen.lock().unwrap()[0].clone();
+        assert!(req.contains("name=\"prompt\"\r\n\r\nPriya, Kubernetes\r\n"), "{req}");
+
+        assert_eq!(TranscribeRequest::parse(&ask(" \n ")).unwrap().prompt, None);
+        assert_eq!(TranscribeRequest::parse(&clip()).unwrap().prompt, None);
+        assert_eq!(TranscribeRequest::parse(&ask(&"x".repeat(801))).expect_err("too long").code, ErrorCode::InvalidInput);
+    }
+
+    #[tokio::test]
     async fn local_whisper_server_without_a_key() {
         let (port, seen) = mock("200 OK", "application/json", "{\"text\":\"hello\"}".into(), true);
         let env = env_with(
@@ -1016,6 +1030,7 @@ mod transcribe {
             language: None,
             provider: provider.map(Into::into),
             model: model.map(Into::into),
+            prompt: None,
         };
         let pick = |routing: Option<Value>, r: TranscribeRequest| {
             select_transcriber(&providers, routing.as_ref(), &r).map(|(p, m)| format!("{}/{}", p.id, m))

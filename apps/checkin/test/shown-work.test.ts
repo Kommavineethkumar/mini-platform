@@ -1,6 +1,7 @@
 // What may be shown with a check-in, what a card says of it, and what counts.
 import { expect, it } from "vitest";
 import type { Update } from "../src/core";
+import { summaryOf, summaryText } from "../src/weekSummary";
 import { cardWords, leftBehind, linesOf, namedAs, noRoom, readOwnShown, shownFor, shownId, shownProblem, shownWith, thingFrom, webAddress, type ShownEntry, type ShownValue, type Thing } from "../src/shownWork";
 
 const HERE = { account: "acct", org: "o", workspace: "acct/ws1", project: "p1" };
@@ -56,4 +57,10 @@ it("keeps to a few things, and lets go of those whose check-in was taken back", 
   expect(leftBehind([entry("a", page), entry("b", page), entry("a", page, "u2")], "u1", feed, 10 * day)).toEqual([entry("a", page).id]);
   // Older than all that is loaded: it may still be there.
   expect(leftBehind([entry("a", page)], "u1", [u("b", 2000)], 10 * day)).toEqual([]);
+});
+
+it("is named under its line in the summary of its week", () => {
+  const now = Date.now(), feed = [u("a", now - 1000)], sum = (at: number) => summaryText(summaryOf({ feed, back: 0, now, me: "u1", people: null, entries: [], nameOf: () => "Asha", shown: [{ said: at, line: "Shipped the importer", name: namedAs(page, HERE, true) }] }));
+  expect(sum(now - 1000)).toContain("- Shipped the importer (Asha)\n  - Spec (https://example.com/spec)");
+  expect(sum(now - 30 * 86_400_000)).not.toContain("example.com");
 });
