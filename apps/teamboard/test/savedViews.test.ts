@@ -23,7 +23,7 @@ it("keeps everything that means the same to everybody, and gives the same board 
 
 it("says what it shows, and that Me is whoever opens it", () => {
   const shows = takeView(ALL, facts());
-  expect(viewWords(shows, true)).toBe("Each person’s own tasks · Tasks only · Overdue or Blocked · Area: Website · Beta · Search “api docs” · Grouped by Reviewer · As a table");
+  expect(viewWords(shows, true)).toBe("Each person’s own tasks · Tasks only · Overdue or Blocked · Area: Website · Beta · Search “api docs” · Rows by Reviewer · As a table");
   expect(viewWords(shows, false)).toMatch(/^Your own tasks/);
   // Named as the board names it now.
   expect(viewWords(shows, true, facts({ milestones: [{ id: "m1", title: "Beta 2" }] }))).toContain("Beta 2");
