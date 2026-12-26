@@ -35,15 +35,15 @@
     ]
   },
   "summary": {
-    "components": 456,
+    "components": 457,
     "byEcosystem": {
       "rust": 391,
-      "js": 59,
+      "js": 60,
       "native": 6
     },
     "byLicenceRelied": {
       "0BSD": 1,
-      "Apache-2.0": 5,
+      "Apache-2.0": 6,
       "Apache-2.0 AND ISC": 1,
       "Apache-2.0 AND MIT": 1,
       "BSD-2-Clause": 1,
@@ -68,7 +68,7 @@
       "(Apache-2.0 OR MIT) AND BSD-3-Clause": 1,
       "(MIT OR Apache-2.0) AND Unicode-3.0": 2,
       "0BSD OR MIT OR Apache-2.0": 1,
-      "Apache-2.0": 5,
+      "Apache-2.0": 6,
       "Apache-2.0 / MIT": 1,
       "Apache-2.0 AND ISC": 1,
       "Apache-2.0 AND MIT": 1,
@@ -9964,6 +9964,29 @@
       ],
       "texts": [
         "56959050891f"
+      ]
+    },
+    {
+      "kind": "js",
+      "name": "jsqr",
+      "version": "1.4.0",
+      "declaredLicense": "Apache-2.0",
+      "licenseRelied": [
+        "Apache-2.0"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "apps/qrcodes"
+      ],
+      "source": "npm",
+      "repository": "https://github.com/cozmo/jsQR",
+      "copyright": [],
+      "texts": [
+        "95cef6332b35"
       ]
     },
     {

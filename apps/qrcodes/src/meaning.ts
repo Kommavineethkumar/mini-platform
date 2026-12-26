@@ -1,0 +1,121 @@
+// What the text in a code means, in plain words, before anything is opened: what it is, the parts a person should see, what to be
+// careful about, and the same code as something this app can make. Pure. Nothing here opens, calls, pays or joins.
+import { asLink, type Fields, type Kind, rupees, type Security } from "./core";
+
+export interface Fact { label: string; value: string; /** Shown only when the person asks: a password. */ secret?: true }
+export interface Meaning { kind: Kind; /** For the picture beside it when it is none of the kinds this app makes. */ other?: "event" | "place" | "key" | "money"; title: string; facts: Fact[]; warnings: string[]; fields: Fields; /** A web address, when it is one. */ link?: string }
+
+const cut = (s: string, most: number): string => { const all = [...s]; return all.length > most ? `${all.slice(0, most - 1).join("")}…` : s; };
+const facts = (...all: [string, string | undefined, true?][]): Fact[] => all.flatMap(([label, value, secret]) => (value?.trim() ? [{ label, value, ...(secret ? { secret } : {}) }] : []));
+const decoded = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
+/** The parts after a "?": a plus is a plus in these, not a space, and what is given twice counts once, the first time. */
+function asked(q: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const part of q.split("&")) { const at = part.indexOf("="), key = decoded(at < 0 ? part : part.slice(0, at)).toLowerCase(); if (key && !out.has(key)) out.set(key, at < 0 ? "" : decoded(part.slice(at + 1))); }
+  return out;
+}
+/** "T:WPA;S:Home\;1;;" in its parts: a mark behind a backslash belongs to the words. */
+function marked(body: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [, key = "", value = ""] of body.matchAll(/([A-Za-z]+):((?:\\[\s\S]|[^;\\])*)(?:;|$)/g)) if (!out.has(key.toUpperCase())) out.set(key.toUpperCase(), value.replace(/\\([\s\S])/g, "$1"));
+  return out;
+}
+
+const SHORT = new Set("bit.ly tinyurl.com t.co goo.gl is.gd ow.ly buff.ly cutt.ly rb.gy t.ly shorturl.at rebrand.ly tiny.cc bl.ink lnkd.in s.id v.gd qrco.de qr.net me-qr.com".split(" "));
+function linkWarnings(u: URL): string[] {
+  const out: string[] = [], host = u.hostname;
+  if (u.username || u.password) out.push(`The words before the @ are not the site. This opens ${host}.`);
+  if (/(^|\.)xn--/.test(host)) out.push("The site's name has letters that can look like others. Check it before you open it.");
+  if (/^[\d.]+$/.test(host) || host.startsWith("[")) out.push("The site is a number, not a name. Few real sites are.");
+  if (SHORT.has(host.replace(/^www\./, ""))) out.push("This is a short link. Where it leads shows only once it is open.");
+  if (/\.(?:apk|exe|msi|dmg|pkg|scr|bat|mobileconfig)$/i.test(u.pathname)) out.push("This leads to a file that installs something.");
+  if (u.protocol === "http:") out.push("This site is not encrypted. Others on the network can read what you send it.");
+  return out;
+}
+const SETTINGS_CODE = "This number holds a code that changes the phone's settings. Do not call it unless you know what it does.";
+
+function link(text: string, u: URL): Meaning {
+  return { kind: "text", title: `A link to ${u.hostname.replace(/^www\./, "")}`, facts: facts(["Site", u.host], ["Address", text]), warnings: linkWarnings(u), fields: { text }, link: u.href };
+}
+function wifi(text: string): Meaning | null {
+  const p = marked(text.slice(5)), network = p.get("S");
+  if (!network) return null;
+  const type = (p.get("T") ?? "").toUpperCase(), password = p.get("P") ?? "", security: Security = !password || type === "NOPASS" ? "none" : type === "WEP" ? "wep" : "wpa";
+  return { kind: "wifi", title: `Wi-Fi: ${cut(network, 40)}`, facts: facts(["Network", network], ["Security", { wpa: "Password (WPA)", wep: "Password (WEP, old and easy to break)", none: "No password" }[security]], ["Password", security === "none" ? "" : password, true]),
+    warnings: security === "none" ? ["This network has no password, so others near it may read what is sent."] : [], fields: { network, security, ...(security === "none" ? {} : { password }) } };
+}
+function person(name: string, f: Fields, more: Fact[] = []): Meaning {
+  return { kind: "contact", title: `Contact: ${cut(name || f.company || "no name", 40)}`, facts: [...facts(["Name", name], ["Company", f.company], ["Phone", f.phone], ["Email", f.email], ["Website", f.website]), ...more], warnings: [], fields: { person: name || f.company, ...f } };
+}
+function vcard(text: string): Meaning | null {
+  const rows = text.replace(/\r?\n[ \t]/g, "").split(/\r?\n/), all = new Map<string, string[]>();
+  for (const l of rows) {
+    const m = /^(?:[\w-]+\.)?([\w-]+)([^:]*):(.*)$/s.exec(l);
+    if (!m) continue;
+    const [, key = "", , raw = ""] = m;
+    all.set(key.toUpperCase(), [...(all.get(key.toUpperCase()) ?? []), raw]);
+  }
+  const plain = (s: string) => s.replace(/\\n/gi, " ").replace(/\\([\s\S])/g, "$1").trim(), one = (k: string) => plain((all.get(k)?.[0] ?? "").replace(/^(?:tel|mailto):/i, ""));
+  // The family name comes first in N; a person reads it the other way round.
+  const parts = (all.get("N")?.[0] ?? "").split(/(?<!\\);/).map(plain), name = one("FN") || [parts[3], parts[1], parts[2], parts[0], parts[4]].filter(Boolean).join(" ");
+  const company = (all.get("ORG")?.[0] ?? "").split(/(?<!\\);/).map(plain).filter(Boolean).join(", "), f: Fields = {};
+  for (const [k, v] of [["company", company], ["phone", one("TEL")], ["email", one("EMAIL")], ["website", one("URL")]] as const) if (v) f[k] = v;
+  if (!name && !Object.keys(f).length) return null;
+  const others = (k: string) => (all.get(k) ?? []).slice(1).map((v) => plain(v.replace(/^(?:tel|mailto):/i, ""))).join(", "), address = (all.get("ADR")?.[0] ?? "").split(/(?<!\\);/).map(plain).filter(Boolean).join(", ");
+  return person(name, f, facts(["Job", one("TITLE")], ["Other phones", others("TEL")], ["Other emails", others("EMAIL")], ["Address", address], ["Note", one("NOTE")]));
+}
+function mecard(text: string): Meaning | null {
+  const p = marked(text.slice(7)), [family = "", given = ""] = (p.get("N") ?? "").split(","), name = [given.trim(), family.trim()].filter(Boolean).join(" "), f: Fields = {};
+  for (const [k, from] of [["company", "ORG"], ["phone", "TEL"], ["email", "EMAIL"], ["website", "URL"]] as const) { const v = p.get(from); if (v) f[k] = v; }
+  return name || Object.keys(f).length ? person(name, f, facts(["Address", p.get("ADR")], ["Note", p.get("NOTE")])) : null;
+}
+const lines = (s: string): string => s.replace(/\r\n?/g, "\n");
+function mail(to: string, subject = "", words = ""): Meaning {
+  const message = lines(words);
+  return { kind: "email", title: `An email to ${cut(to || "someone you choose", 50)}`, facts: facts(["To", to], ["Subject", subject], ["Message", message]), warnings: [], fields: { email: to, ...(subject ? { subject } : {}), ...(message ? { message } : {}) } };
+}
+const codes = (n: string): string[] => (/[*#]/.test(n) ? [SETTINGS_CODE] : []);
+function sms(phone: string, words: string): Meaning {
+  const message = lines(words);
+  return { kind: "sms", title: `A text message to ${cut(phone || "someone you choose", 40)}`, facts: facts(["To", phone], ["Message", message]), warnings: [...codes(phone), "Sending it may cost money, and shows your number."], fields: { phone, ...(message ? { message } : {}) } };
+}
+function upi(text: string): Meaning | null {
+  const p = asked(text.replace(/^[^?]*\??/, "")), id = p.get("pa"), payee = p.get("pn") ?? "";
+  if (!id) return null;
+  let amount = "";
+  try { amount = p.get("am") ? rupees(p.get("am") ?? "").replace(/\.00$/, "") : ""; } catch { amount = ""; }
+  const note = p.get("tn") ?? "";
+  return { kind: "upi", title: `A payment to ${cut(payee || id, 40)}`, facts: facts(["Goes to", id], ["Name given", payee], ["Amount", amount ? `₹${amount}` : "The payer types it"], ["Note", note]),
+    warnings: ["Scanning this pays money out. Nobody has to scan a code or type a PIN to be paid.", "Anyone can write any name in a code. The payment app shows whose account it is."], fields: { upi: id, payee, ...(amount ? { amount } : {}), ...(note ? { note } : {}) } };
+}
+const when = (v: string | undefined): string | undefined => { const m = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d))?/.exec(v ?? ""); return m ? `${m[1]}-${m[2]}-${m[3]}${m[4] ? ` ${m[4]}:${m[5]}${v?.endsWith("Z") ? " UTC" : ""}` : ""}` : v; };
+function event(text: string): Meaning {
+  const get = (k: string) => new RegExp(`^${k}[^:\\r\\n]*:(.*)$`, "im").exec(text.replace(/\r?\n[ \t]/g, ""))?.[1]?.replace(/\\n/gi, " ").replace(/\\([\s\S])/g, "$1").trim(), what = get("SUMMARY") ?? "";
+  return { kind: "text", other: "event", title: `An event: ${cut(what || "no name", 40)}`, facts: facts(["Event", what], ["Starts", when(get("DTSTART"))], ["Ends", when(get("DTEND"))], ["Place", get("LOCATION")], ["Note", get("DESCRIPTION")]), warnings: [], fields: { text } };
+}
+
+/** What a code says, for whoever wants to know before a phone does it. */
+export function meaningOf(raw: string): Meaning {
+  const text = raw.trim(), plain = (more: Partial<Meaning> = {}): Meaning => ({ kind: "text", title: "Some text", facts: facts(["Text", text]), warnings: [], fields: { text }, ...more });
+  const known = ((): Meaning | null => {
+    if (/^WIFI:/i.test(text)) return wifi(text);
+    if (/^BEGIN:VCARD/i.test(text)) return vcard(text);
+    if (/^MECARD:/i.test(text)) return mecard(text);
+    if (/^BEGIN:V(?:EVENT|CALENDAR)/i.test(text)) return event(text);
+    if (/^upi:/i.test(text)) return upi(text);
+    if (/^MATMSG:/i.test(text)) { const p = marked(text.slice(7)); return mail(p.get("TO") ?? "", p.get("SUB"), p.get("BODY")); }
+    if (/^mailto:/i.test(text)) { const [to = "", q = ""] = text.slice(7).split(/\?(.*)/s), p = asked(q); return mail(decoded(to) || (p.get("to") ?? ""), p.get("subject"), p.get("body")); }
+    const text2 = /^(?:sms|smsto|mms|mmsto):([^?:]*)(?::([\s\S]*)|\?(.*))?$/i.exec(text);
+    if (text2) return sms(decoded(text2[1] ?? ""), text2[2] ?? asked(text2[3] ?? "").get("body") ?? "");
+    if (/^tel:/i.test(text)) { const phone = decoded(text.slice(4)); return { kind: "phone", title: `A phone number: ${cut(phone, 30)}`, facts: facts(["Number", phone]), warnings: codes(phone), fields: { phone } }; }
+    const place = /^geo:(-?[\d.]+),(-?[\d.]+)/i.exec(text);
+    if (place) return plain({ other: "place", title: "A place on the map", facts: facts(["North", place[1]], ["East", place[2]], ["Name", asked(text.split("?")[1] ?? "").get("q")]) });
+    if (/^otpauth/i.test(text)) return plain({ other: "key", title: "A key for sign-in codes", facts: facts(["For", decoded(text.replace(/^otpauth[^:]*:\/\/[^/]*\/?/i, "").split("?")[0] ?? "")], ["Key", text, true]), warnings: ["Whoever has this can make your sign-in codes. Show it to nobody."] });
+    if (/^(?:bitcoin|ethereum|litecoin|solana|lightning):/i.test(text)) return plain({ other: "money", title: "A payment in digital money", facts: facts(["Goes to", text]), warnings: ["Such a payment cannot be taken back. Check who gets it."] });
+    return null;
+  })();
+  if (known) return known;
+  const address = /^https?:\/\//i.test(text) && !/\s/.test(text) ? text : /^[^\s@]+\.[a-z]{2,}(?:[/?#]\S*)?$/i.test(text) ? asLink(text) : null;
+  if (address) { try { return link(text, new URL(address)); } catch { /* Not an address after all. */ } }
+  return plain();
+}
