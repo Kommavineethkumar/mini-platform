@@ -16,6 +16,7 @@ import type { SbEntry } from "../state/sidebarModel";
 import { now } from "../state/sidebar";
 import { apps, contexts, eventTaps, layout, pendingRequests, recents, toasts, winW } from "../state/store";
 import { must } from "../testSupport";
+import { searchSettings } from "../pages/settings/search";
 import { paletteCommands, runCommand } from "./commands";
 import { Panes } from "./Panes";
 
@@ -170,4 +171,9 @@ it("a save that fails puts the page back", async () => {
   await press(byLabel("Show Apps"));
   await settle();
   expect(sections()).toEqual(["now", "recent", "apps"]);
+});
+
+it("Settings search finds it, by its name and by what a person would call it", () => {
+  const sections = [{ value: "general", label: "General", icon: "gear" }];
+  for (const words of ["arrange home", "home cover", "hide sections"]) expect(searchSettings(sections, words)[0], words).toMatchObject({ value: "general", row: "arrange-home" });
 });
