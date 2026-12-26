@@ -34,6 +34,8 @@ export interface Title {
   lists?: string[];
   /** The day it comes out, or came out. */
   out?: string;
+  /** The last day the person has it: a library book goes back, a film leaves the service. */
+  until?: string;
   /** Where the person is: a season and episode, a chapter, or a page. */
   season?: number; episode?: number; chapter?: number; page?: number;
   /** How many there are in all: episodes in this season or podcast, chapters, pages. */
@@ -87,7 +89,7 @@ export function readTitle(v: unknown, state: State): Title | null {
   if (!isObj(v) || typeof v.id !== "string" || !v.id || typeof v.name !== "string" || !v.name.trim() || !oneOf(KINDS, v.kind)) return null;
   const t: Title = { v: 1, id: v.id, name: v.name, kind: v.kind, state, added: isDay(v.added) ? v.added : "2000-01-01" };
   for (const k of ["by", "from", "where", "notes", "in"] as const) { const s = v[k]; if (typeof s === "string" && s.trim()) t[k] = s; }
-  for (const k of ["began", "ended", "out"] as const) { const d = v[k]; if (isDay(d)) t[k] = d; }
+  for (const k of ["began", "ended", "out", "until"] as const) { const d = v[k]; if (isDay(d)) t[k] = d; }
   for (const [k, max] of COUNTS) { const n = v[k]; if (upTo(n, max)) t[k] = n; }
   if (upTo(v.year, 9999)) t.year = v.year;
   if (Array.isArray(v.lists)) { const all = listNames(v.lists); if (all.length) t.lists = all; }
@@ -103,7 +105,7 @@ export function readTitle(v: unknown, state: State): Title | null {
 export interface TitleFields {
   name?: unknown; kind?: unknown; by?: unknown; from?: unknown; where?: unknown; notes?: unknown;
   /** 0 takes a number away, and an empty text a text. */
-  year?: unknown; length?: unknown; out?: unknown; lists?: unknown;
+  year?: unknown; length?: unknown; out?: unknown; until?: unknown; lists?: unknown;
   season?: unknown; episode?: unknown; episodes?: unknown; chapter?: unknown; chapters?: unknown; page?: unknown; pages?: unknown;
   state?: unknown; added?: unknown; began?: unknown; ended?: unknown; stopped?: unknown; verdict?: unknown; before?: unknown;
 }
@@ -151,6 +153,10 @@ export function withFields(base: Title, f: TitleFields, today: string): Title {
     // The day it came out says the year, and corrects one that was only guessed.
     if (given(f.out) && !given(f.year) && (!next.year || next.out)) next.year = yearOf(f.out as string);
     set("out", given(f.out) ? f.out as string : undefined);
+  }
+  if (f.until !== undefined) {
+    if (given(f.until) && (!isDay(f.until) || yearOf(f.until) > yearOf(today) + YEARS_AHEAD)) throw problem("Give the last day you have it as a date, like 2027-03-14.");
+    set("until", given(f.until) ? f.until as string : undefined);
   }
   if (f.lists !== undefined) {
     const all = Array.isArray(f.lists) ? f.lists : [], long = all.find((x) => typeof x === "string" && x.trim().length > LIST_MAX);
@@ -241,6 +247,10 @@ export function nextOne(t: Title, season: boolean, today: string): Title {
   return withFields(t, { page: t.page + 1 }, today);
 }
 
+/** Things that go back by themselves, or are the person's own: nothing to carry anywhere. */
+const BY_ITSELF = /^(?:kindle|audible|kobo|libby|apple books|google play books|spotify|steam|game pass|xbox game pass|ps plus|playstation plus)$/, BORROWED = /^(?:library|dvd|blu-ray)$/;
+/** Whether its last day is one to give it back on: a thing in the hand, not a film that leaves a service. */
+export const goesBack = (t: Pick<Title, "kind" | "where">): boolean => { const at = fold(t.where ?? ""); return BORROWED.test(at) || ((t.kind === "book" || t.kind === "game") && !BY_ITSELF.test(at)); };
 /** It waits, and has not come out. */
 export const notOut = (t: Pick<Title, "state" | "out">, today: string): boolean => t.state === "waiting" && !!t.out && t.out > today;
 

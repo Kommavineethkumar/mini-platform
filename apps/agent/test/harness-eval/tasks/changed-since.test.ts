@@ -11,6 +11,8 @@ type Obj = Record<string, unknown>;
 type Step = [action: string, input: Obj];
 interface Case { made: Step[]; agent: Step; person: Step; /** Where the person sees it, when the usual look over the apps does not show it. */ see?: Step }
 
+/** Creative lets the Agent in only once the person allows it (`agentSessions`). */
+const ALLOWED = { settings: { creative: { agentSessions: true } } };
 /** What the person writes, looked for at the end. */
 const MINE = "Mine to keep";
 /** The id of the first thing made. */
@@ -38,6 +40,8 @@ const CASES: Record<string, Case> = Object.fromEntries<Case>([
   ["Chores, done", { made: [["chores.add.v1", { name: "Sweep", rhythm: "every week" }]], agent: ["chores.done.v1", id], person: ["chores.update.v1", { ...id, notes: MINE }] }],
   ...both("Cookbook", [["cookbook.dish.add.v1", { name: "Stew", serves: 2, ingredients: ["2 carrots"] }]], "cookbook.dish.update.v1", id, { name: "Big stew" }, { notes: MINE }, { name: MINE }),
   ...both("Countdowns", [["countdowns.add.v1", { name: "Goa", date: "2026-04-10" }]], "countdowns.update.v1", id, { name: "Goa trip" }, { note: MINE }, { name: MINE }),
+  ["Creative", { made: [["creative.session.start.v1", { title: "Trip ideas" }]], agent: ["creative.cards.add.v1", { session: ID, cards: [{ text: "Oslo", lane: "Decided" }] }], person: ["creative.cards.add.v1", { session: ID, cards: [{ text: MINE, lane: "Decided" }] }] }],
+  ["Creative, a session it started", { made: [], agent: ["creative.session.start.v1", { title: "Trip ideas" }], person: ["creative.cards.add.v1", { session: "Trip ideas", cards: [{ text: MINE, lane: "Decided" }] }] }],
   ["Files", { made: [["files.write.v1", { path: "a.md", content: "1" }]], agent: ["files.write.v1", { path: "a.md", content: "2" }], person: ["files.write.v1", { path: "a.md", content: MINE }] }],
   ["Files, a new file", { made: [], agent: ["files.write.v1", { path: "a.md", content: "2" }], person: ["files.write.v1", { path: "a.md", content: MINE }] }],
   ...both("Flashcards", [CARDS, ["flashcards.cards.search.v1", { deck: "Verbs" }]], "flashcards.cards.update.v1", { deck: "Verbs", card: "$1.cards.0.id" }, { front: "A" }, { back: MINE }, { front: MINE }, ["flashcards.cards.search.v1", { deck: "Verbs" }]),
@@ -87,7 +91,7 @@ function idIn(v: unknown): string | undefined {
 
 describe("what the person changed after the agent stays when the agent's change is taken back", () => {
   it.each(Object.entries(CASES))("in %s", async (_name, c) => {
-    const w = new WholeMini({}), close = await w.open();
+    const w = new WholeMini(ALLOWED), close = await w.open();
     try {
       const answers: unknown[] = [], put = ([action, input]: Step): Step => [action, filled(input, answers) as Obj];
       const shows = async () => (c.see ? JSON.stringify(await w.see(...put(c.see))) : [...(await lookOver(w)).values()].join("\n")).includes(MINE);
