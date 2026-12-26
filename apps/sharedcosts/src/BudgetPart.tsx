@@ -10,9 +10,9 @@ const part = (n: number, of: number): number => Math.min(1, Math.max(0, of ? n /
 /** `mark`: how much of the days is over with today, from 0 to 1. */
 export function BudgetBar({ spent, amount, over, mark }: { spent: number; amount: number; over: boolean; mark?: number }) {
   return (
-    <span class="budget-line" aria-hidden="true">
-      <span class="budget"><span style={{ "--part": part(spent, amount) }} data-over={over ? "" : undefined} data-none={spent > 0 ? undefined : ""} /></span>
-      {mark !== undefined && <span class="budget-today" style={{ "--at": mark }} />}
+    <span class="budget-line">
+      <span class="budget" aria-hidden="true"><span style={{ "--part": part(spent, amount) }} data-over={over ? "" : undefined} data-none={spent > 0 ? undefined : ""} /></span>
+      {mark !== undefined && <span class="budget-today" aria-hidden="true" style={{ "--at": mark }} />}
     </span>
   );
 }
@@ -26,7 +26,7 @@ export function BudgetPart({ desk, group: g, budget: b, onChange }: { desk: Desk
       <BudgetBar spent={b.spent} amount={b.amount} over={b.left < 0} mark={running && b.days ? part(b.day ?? 0, b.days) : undefined} />
       {days.length > 0 && <p class="muted">{days.map((d, i) => `${d}${running && !i ? ", the mark on the bar" : ""}.`).join(" ")}</p>}
       {more.length > 0 && <p>{`${more[0]}.`}{more[1] && <span class="muted">{` ${more[1]}.`}</span>}</p>}
-      {b.each !== undefined && b.myPart !== undefined && <p>{`${myPartWords(b.myPart, b.each, code, desk.say)}.`}{b.amount !== b.each && <span class="muted">{` ${desk.say(minorOf(b.each, code), code)} for each of ${g.people.length} people.`}</span>}</p>}
+      {b.each !== undefined && <p>{b.myPart !== undefined && `${myPartWords(b.myPart, b.each, code, desk.say)}. `}<span class="muted">{`${desk.say(minorOf(b.each, code), code)} for each of ${g.people.length} people.`}</span></p>}
       {onChange && <p class="by"><LinkButton haspopup="dialog" onClick={onChange}>Change the budget</LinkButton></p>}
     </section>
   );

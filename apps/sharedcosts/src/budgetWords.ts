@@ -83,7 +83,7 @@ export function paceWords(o: BudgetFull, code: string, say: Say): string[] {
   if (o.pace === "before") return once ? [`${say(once, code)} is paid before the first day. It counts too`] : [];
   if (o.pace === "early") return (o.daysLeft ?? 0) > 1 ? ["It is too early to say where this ends"] : [];
   const end = o.pace === "above" ? `, over the ${say(minor(o.amount), code)} budget` : o.pace === "about" ? ", just about the budget" : ", inside the budget";
-  return [`Going on like this, it comes to about ${rough(o.expected ?? 0)}${end}`, ...(once ? [`${say(once, code)} is counted once in that and not for each day: large costs, or ones paid outside these days`] : [])];
+  return [`Going on like this, it comes to about ${rough(o.expected ?? 0)}${end}`, ...(once ? [`${say(once, code)} is counted once in that and not for each day: large costs${o.month ? "" : ", or ones paid outside these days"}`] : [])];
 }
 /** All of it for the Agent and for a screen reader. */
 export const aboutWords = (o: BudgetFull, code: string, say: Say): string => [budgetSpent(o, code, say, o.today), ...dayWords(o, code, say), ...paceWords(o, code, say), ...(o.each !== undefined && o.myPart !== undefined ? [myPartWords(o.myPart, o.each, code, say)] : [])].map((s) => `${s}.`).join(" ");
