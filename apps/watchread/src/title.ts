@@ -27,6 +27,8 @@ export interface Title {
   /** Who made it, who told the person about it, and where it can be found. */
   by?: string; from?: string; where?: string;
   year?: number; length?: Length; notes?: string;
+  /** The day it comes out, or came out. */
+  out?: string;
   /** Where the person is: a season and episode, a chapter, or a page. */
   season?: number; episode?: number; chapter?: number; page?: number;
   /** How many there are in all: episodes in this season or podcast, chapters, pages. */
@@ -73,7 +75,7 @@ export function readTitle(v: unknown, state: State): Title | null {
   if (!isObj(v) || typeof v.id !== "string" || !v.id || typeof v.name !== "string" || !v.name.trim() || !oneOf(KINDS, v.kind)) return null;
   const t: Title = { v: 1, id: v.id, name: v.name, kind: v.kind, state, added: isDay(v.added) ? v.added : "2000-01-01" };
   for (const k of ["by", "from", "where", "notes", "in"] as const) { const s = v[k]; if (typeof s === "string" && s.trim()) t[k] = s; }
-  for (const k of ["began", "ended"] as const) { const d = v[k]; if (isDay(d)) t[k] = d; }
+  for (const k of ["began", "ended", "out"] as const) { const d = v[k]; if (isDay(d)) t[k] = d; }
   for (const [k, max] of COUNTS) { const n = v[k]; if (upTo(n, max)) t[k] = n; }
   if (upTo(v.year, 9999)) t.year = v.year;
   if (oneOf(LENGTHS, v.length)) t.length = v.length;
@@ -88,7 +90,7 @@ export function readTitle(v: unknown, state: State): Title | null {
 export interface TitleFields {
   name?: unknown; kind?: unknown; by?: unknown; from?: unknown; where?: unknown; notes?: unknown;
   /** 0 takes a number away, and an empty text a text. */
-  year?: unknown; length?: unknown;
+  year?: unknown; length?: unknown; out?: unknown;
   season?: unknown; episode?: unknown; episodes?: unknown; chapter?: unknown; chapters?: unknown; page?: unknown; pages?: unknown;
   state?: unknown; added?: unknown; began?: unknown; ended?: unknown; stopped?: unknown; verdict?: unknown; before?: unknown;
 }
@@ -130,6 +132,12 @@ export function withFields(base: Title, f: TitleFields, today: string): Title {
     const last = yearOf(today) + YEARS_AHEAD;
     if (given(f.year) && !upTo(f.year, last)) throw problem(`Give the year it came out as a number up to ${last}, like 2023.`);
     set("year", given(f.year) ? f.year as number : undefined);
+  }
+  if (f.out !== undefined) {
+    if (given(f.out) && (!isDay(f.out) || yearOf(f.out) > yearOf(today) + YEARS_AHEAD)) throw problem("Give the day it comes out as a date, like 2027-03-14.");
+    // The day it came out says the year, and corrects one that was only guessed.
+    if (given(f.out) && !given(f.year) && (!next.year || next.out)) next.year = yearOf(f.out as string);
+    set("out", given(f.out) ? f.out as string : undefined);
   }
   if (f.length !== undefined) set("length", given(f.length) ? choice(LENGTHS, f.length, "How long it is") : undefined);
   for (const [k, max] of COUNTS) {
@@ -212,6 +220,9 @@ export function nextOne(t: Title, season: boolean, today: string): Title {
   if (t.page === t.pages) throw problem(`Page ${t.page} is the last one. Mark ${quoted(t.name)} as finished.`, "conflict");
   return withFields(t, { page: t.page + 1 }, today);
 }
+
+/** It waits, and has not come out. */
+export const notOut = (t: Pick<Title, "state" | "out">, today: string): boolean => t.state === "waiting" && !!t.out && t.out > today;
 
 // ---------------------------------------------------------------- finding
 

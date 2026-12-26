@@ -11,7 +11,7 @@ import { visibleFrames } from "./frames";
 import { stampSender } from "./intents";
 import { onlyYou } from "./projectsStore";
 import { appById, contexts, openView, toast } from "./store";
-import { lastPlaces, mayTakeFrom, notePlace, nowhereWords, placeName, staysWords, takePlaces, takeWords, type TakePlaces } from "./takeTo";
+import { lastPlaces, mayGo, mayTakeFrom, notePlace, namesStayWords, nowhereWords, placeName, staysWords, takeParams, takePlaces, takeWords, type TakePlaces } from "./takeTo";
 
 /** The dialog closes a little before the SDK stops waiting (15 minutes), so nothing opens after the app was told it did not. */
 export const TAKE_OPEN_MS = 14.5 * 60_000;
@@ -71,10 +71,12 @@ async function opensIn(appId: string, view: string, c: Context): Promise<boolean
 
 let busy = false;
 
+const orgName = (c: Context): string => contexts.peek()?.accounts.find((a) => a.id === c.account)?.orgs.find((o) => o.id === c.org)?.name ?? "this organisation";
 /** Creative's words for the dialog. */
-const wordsOf = ({ carries, what }: TakeAsk, { stays }: TakePlaces): PlaceWords => ({
+const wordsOf = ({ carries, withWords, what }: TakeAsk, { stays, places }: TakePlaces, here: Context): PlaceWords => ({
   title: "Take to another project", goes: takeWords(carries, what), ...(carries === "words" && what.lines ? { lines: what.lines } : {}),
   ...(stays ? { stays: staysWords(stays), nowhere: nowhereWords(stays) } : {}),
+  ...(withWords && places.some((p) => !mayGo("words", here, p.context)) ? { stays: namesStayWords(orgName(here)) } : {}),
 });
 
 /**
@@ -91,7 +93,7 @@ export async function takeElsewhere(from: Asker, ask: TakeAsk, answer: (a: TakeA
   if (!found.places.length && !found.stays) return answer(no("nowhere"));
   busy = true;
   try {
-    const place = await choosePlace(wordsOf(ask, found), found.places);
+    const place = await choosePlace(wordsOf(ask, found, here), found.places);
     if (typeof place === "string") return answer(no(place));
     const name = app.manifest.name;
     let there: boolean;
@@ -106,7 +108,7 @@ export async function takeElsewhere(from: Asker, ask: TakeAsk, answer: (a: TakeA
     if (!onlyYou.peek()) return answer(no("hidden"));
     notePlace(place.context);
     answer({ ok: true });
-    openView({ appId: from.appId, viewId: ask.view, params: stampSender(stampKinSource(ask.params, from.appId), from.appId), context: place.context });
+    openView({ appId: from.appId, viewId: ask.view, params: stampSender(stampKinSource(takeParams(ask, here, place.context), from.appId), from.appId), context: place.context });
   } finally { busy = false; }
 }
 

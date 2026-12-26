@@ -1,0 +1,106 @@
+/* Folder rules (Labs, labsRules). None of these classes is drawn while the switch is off. */
+
+/* The sign on a folder with rules, in the corner of its icon. */
+.ficon:has(> .rules-dot) { position: relative; }
+.rules-dot { position: absolute; bottom: -4px; inset-inline-end: -5px; display: grid; place-items: center; width: 13px; height: 13px; border-radius: var(--r-round); background: var(--accent); color: var(--on-accent, white); box-shadow: 0 0 0 1.5px var(--side); /* style-ok: the ring that parts the sign from the icon under it */ }
+
+/* The line over the list. */
+.rules-strip { display: flex; flex: none; align-items: center; gap: var(--sp-2); min-height: 32px; padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
+.rules-strip > svg { flex: none; color: var(--accent-text); }
+.rules-strip.warn > svg { color: var(--warn-ink); }
+.rules-strip p { flex: 1; min-width: 0; margin: 0; color: var(--ink2); line-height: 1.4; overflow-wrap: anywhere; text-wrap: pretty; }
+.rules-strip p > span { color: var(--muted); white-space: nowrap; }
+
+/* The page. */
+.rules { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; outline: 0; container: rules / inline-size; }
+.rules h3 { margin: 0; font-family: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); letter-spacing: inherit; }
+.rules-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
+.rules-note { display: flex; align-items: center; gap: var(--sp-15); margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.rules-note > svg { flex: none; }
+.rules-note.warn { color: var(--warn-ink); }
+.rules-more { align-self: flex-start; padding: var(--sp-1) 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.rules-more:hover { color: var(--ink); text-decoration: underline; }
+.rules :is(.rules-more, .rules-place-link, .rules-say > button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+
+/* A rule reads as a sentence; the switch, the order and the menu stand around it. */
+.rules-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.rules-card { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-xl); background: var(--card, var(--ground)); box-shadow: var(--card-shadow); }
+.rules-say { flex: 1; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.rules-say > button { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: var(--lh); text-align: start; text-wrap: pretty; overflow-wrap: anywhere; cursor: pointer; }
+.rules-say > button:hover strong { text-decoration: underline; text-underline-offset: 2px; }
+.rules-when { color: var(--ink2); }
+.rules-say strong { font-weight: var(--fw-semibold); }
+.rules-say strong > svg { margin-inline-end: var(--sp-1); color: var(--accent-text); vertical-align: -2px; }
+.rules-say > small { color: var(--muted); font-size: var(--fs-sm); }
+.rules-say > .rules-note { align-items: flex-start; flex-wrap: wrap; }
+.rules-say > .rules-note > svg { margin-top: var(--sp-05); }
+.rules-say > .rules-note > span { flex: 1; min-width: 160px; }
+.rules-card.off :is(.rules-when, strong) { color: var(--muted); }
+.rules-tools { flex: none; display: flex; align-items: center; margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-1)) 0 0; }
+.rules-folder { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rules-folder > header { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.rules-folder > header > svg { flex: none; color: var(--muted); }
+.rules-folder > header > h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rules-folder > header > small { color: var(--muted); font-size: var(--fs-sm); }
+
+/* Ready-made. */
+.rules-ready { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rules-ready > ul { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.rules-ready button { display: flex; align-items: flex-start; gap: var(--sp-25); box-sizing: border-box; width: 100%; height: 100%; padding: var(--sp-3); border: 0; border-radius: var(--r-xl); background: var(--fill); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: background var(--dur-fast) var(--ease); }
+.rules-ready button:hover { background: var(--fill2); }
+.rules-ready button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.rules-ready-mark { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent-text); }
+.rules-ready button > span:last-child { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.rules-ready strong { font-weight: var(--fw-semibold); }
+.rules-ready small { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh-tight); text-wrap: pretty; }
+
+/* The form. */
+.rules-part { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.rules-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.rules-place { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); outline: 0; }
+.rules-place > svg { flex: none; color: var(--accent-text); }
+.rules-place > span { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.rules-place strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.rules-place small { overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.rules-pattern { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rules-sentence { margin: 0; padding: var(--sp-3) var(--sp-4); border-inline-start: 3px solid var(--accent); border-radius: var(--r-xs); background: color-mix(in srgb, var(--accent) 7%, transparent); font-size: var(--fs-lead); line-height: var(--lh); text-wrap: pretty; overflow-wrap: anywhere; }
+
+/* The files that fit, and where each would go. */
+.rules-preview { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rules-fits { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.rules-fits > li { min-width: 0; padding: var(--sp-1) 0; border-bottom: 1px solid var(--hair); content-visibility: auto; contain-intrinsic-size: auto 30px; }
+.rules-fits .mini-check { min-width: 0; }
+.rules-fits .mini-check > span:last-child { flex: 1; min-width: 0; }
+.rules-fit { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); line-height: calc(20px * var(--text-scale)); }
+.rules-fit > .ficon { flex: none; }
+.rules-fit-name { flex: 1 1 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rules-to { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-05) var(--sp-2); min-width: 0; max-width: 55%; color: var(--muted); }
+.rules-to > span { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.rules-to svg { flex: none; }
+.rules-to bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* What they did. */
+.rules-day { --at: 56px; /* style-ok: the width of the longest time, so every run lines up under it */ display: flex; flex-direction: column; gap: var(--sp-2); }
+.rules-day > article { padding: var(--sp-3); border-radius: var(--r-xl); background: var(--card, var(--ground)); box-shadow: var(--card-shadow); }
+.rules-day article > header { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.rules-day time { flex: none; min-width: var(--at); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; line-height: calc(20px * var(--text-scale)); }
+.rules-day header > span { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); min-width: 0; }
+.rules-day header strong { font-weight: var(--fw-semibold); }
+.rules-day header small { color: var(--muted); font-size: var(--fs-sm); }
+.rules-place-link { padding: 0; border: 0; background: transparent; color: var(--accent-text); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.rules-place-link:hover { text-decoration: underline; }
+.rules-day article > ul { display: flex; flex-direction: column; gap: var(--sp-15); margin: var(--sp-2) 0 0; padding-inline-start: calc(var(--at) + var(--sp-3)); list-style: none; font-size: var(--fs-sm); line-height: var(--lh); }
+.rules-day li { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.rules-day li > small { color: var(--muted); font-size: var(--fs-meta); }
+.rules-day li.stayed > span { color: var(--warn-ink); }
+.rules-day :is(li.undone > span, .undone header strong) { color: var(--muted); }
+.rules-day .rules-more { margin-inline-start: calc(var(--at) + var(--sp-3)); }
+
+@container rules (max-width: 419px) {
+  .rules-ready > ul, .rules-two { grid-template-columns: 1fr; }
+  .rules-card { flex-wrap: wrap; }
+  .rules-say { flex-basis: calc(100% - 60px); }
+  .rules-tools { margin-inline-start: auto; }
+  .rules-day article > ul, .rules-day .rules-more { padding-inline-start: 0; margin-inline-start: 0; }
+}
+@media (forced-colors: active) { .rules-card, .rules-day > article, .rules-ready button, .rules-place { border: 1px solid CanvasText; } }

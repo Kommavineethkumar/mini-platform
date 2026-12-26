@@ -23,6 +23,8 @@ export interface InvoiceOut extends RowOut {
   payments: Payment[];
   from: FromOut;
   corrects?: Link;
+  /** The repeating invoice that made it, and for which date. */
+  repeat?: { id: string; on: string };
   /** The quote it was made from. */
   quote?: Link;
   /** The whole invoice as text, for an email. */
@@ -56,7 +58,7 @@ export function invoiceOut(inv: Invoice, details: Details, today: string): Invoi
     ...rowOut(row, today), clientAddress: inv.client.address, clientTaxNumber: inv.client.taxNumber,
     lines: inv.lines.map((l, i) => ({ what: l.what, quantity: l.quantity / 1000, price: dec(l.price), amount: dec(sums.lines[i] ?? 0) })),
     subtotal: dec(sums.subtotal), discount: dec(sums.discount), discountPercent: inv.discount && "percent" in inv.discount ? inv.discount.percent / 1000 : null, pricesIncludeTax: inv.inclusive,
-    note: inv.note, payments: inv.payments.map((p) => ({ ...p, amount: dec(p.amount) })), from: { ...from }, ...(inv.corrects ? { corrects: inv.corrects } : {}), ...(inv.quote ? { quote: inv.quote } : {}), text: "",
+    note: inv.note, payments: inv.payments.map((p) => ({ ...p, amount: dec(p.amount) })), from: { ...from }, ...(inv.corrects ? { corrects: inv.corrects } : {}), ...(inv.repeat ? { repeat: inv.repeat } : {}), ...(inv.quote ? { quote: inv.quote } : {}), text: "",
   };
   return { ...out, text: invoiceText(sheetIn(out), plainWriter) };
 }
