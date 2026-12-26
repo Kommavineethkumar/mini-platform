@@ -69,7 +69,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Habits | A person's own habits, the evening reminder | Habits kept together | open |
 | Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace | Answer the team's questions | open |
 | Focus | Start, pause, extend, end, totals | Weekly goal | open |
-| Capital | Plan, rename or move, tick off, backlog, agent tasks | Change a queued agent task's words | open |
+| Capital | Plan, rename or move, tick off, backlog, agent tasks, look back on a week and write its review | Change a queued agent task's words | open |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
 | Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
 | Dashboard | See which widgets there are; add, take off, put back, resize and move them; apply a layout | A widget's own settings, like the links in Quick links | open |
