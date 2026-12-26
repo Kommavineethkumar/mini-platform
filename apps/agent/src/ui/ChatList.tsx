@@ -21,7 +21,7 @@ import { DeleteConfirm } from "./DeleteConfirm";
 import { copyChatLink, exportChatFromList } from "./export";
 import { foundWords } from "./foundWords";
 import { KeptAnswers } from "./KeptAnswers";
-import { useRovingRows } from "./keyFocus";
+import { BY_KEY, useRovingRows } from "./keyFocus";
 import { useArrive } from "./motion";
 import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
 import { sendChat } from "./sendTo";
@@ -579,7 +579,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       const first = chatRows.current?.querySelector<HTMLElement>(".conv-open, .hit") ?? chatRows.current?.querySelector<HTMLElement>(".list-head.toggle");
       if (!first) return;
       e.preventDefault();
-      first.focus();
+      first.focus(BY_KEY);
     } else if (e.key === "Enter" && query) {
       e.preventDefault();
       if (filter === "kept") { chatRows.current?.querySelector<HTMLElement>(".hit")?.click(); return; }
