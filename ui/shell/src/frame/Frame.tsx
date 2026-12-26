@@ -15,7 +15,9 @@ import { labZoomOut, wireLabs, labCommons, labCueSheet } from "../state/labs";
 import { isCommonsKey } from "./commonsCommands";
 import { CUE_GO } from "./cueSheetCommands";
 import { runLabKey, wireLabKeys } from "./labKeys";
+import { wireAppKeys } from "./appKeys";
 import { wireRunKeys } from "./runKeys";
+import { wireTrailItems } from "./trailItem";
 import { recentsBlur, recentsKeyDown, recentsKeyUp, recentsOpen } from "./recentTabsKeys";
 import { wireFrameSwipes } from "./frameSwipes";
 import { wireLayoutRecall } from "../state/layoutRecallStore";
@@ -126,6 +128,7 @@ import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
 import { installPageBack } from "./pageBack";
 import { focusFrontView, holdFocus } from "./focusReturn";
 import { FrameInbox } from "./Inbox";
+import { NowLone } from "./NowBar";
 import { BandDock, bandDockHeight } from "./BandDock";
 import { bandDockResizing } from "../state/bandDock";
 import { WindowCaption } from "./WindowCaption";
@@ -411,7 +414,7 @@ export function Frame() {
   // Narrow window (flow SHL-30): a sheet opened under 800 px is put away when the sidebar comes back to the side.
   useEffect(() => wireNarrowSheet(), []);
   useEffect(() => wireSitesWait(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireOpenLinksApps(); wireSiteCardsBrowser(); wireFileCarry(); wirePiecesBrowser(); wirePlayerLab(); wireProjectFrames(); wireWorkspaceNamesFrames(); wireProjectEnvFrames(); wireOtherScheduleFrames(); wireTouchPortal(); wireKinNotes(); wireMakeApp(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady, USEFUL_STEPS); wireMoments(runMoment); wireProjectNamesFrames(); wireProjectDeskFrames(); wireProjectSessionFrames(); wireProjectPickFrames(); wireProjectKeepFrames(); wireCarryBuilder(); wireContactPickFrames(); wirePlaceCopy(); wireClipKeep(); wireUnsent(); wireWaitingComments(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireRunKeys(); wireAppKeys(); wireTrailItems(); wireLayoutRecall(); wireShortcuts(); wireGestures(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireLedgerLinks(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireOpenLinksApps(); wireSiteCardsBrowser(); wireFileCarry(); wirePiecesBrowser(); wirePlayerLab(); wireProjectFrames(); wireWorkspaceNamesFrames(); wireProjectEnvFrames(); wireOtherScheduleFrames(); wireTouchPortal(); wireKinNotes(); wireMakeApp(); wireKinMoves(); wireStainRenames(); wireStainNotes(); wireStainForgotAgent(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireFirstWeek(importIsReady, USEFUL_STEPS); wireMoments(runMoment); wireProjectNamesFrames(); wireProjectDeskFrames(); wireProjectSessionFrames(); wireProjectPickFrames(); wireProjectKeepFrames(); wireCarryBuilder(); wireContactPickFrames(); wirePlaceCopy(); wireClipKeep(); wireUnsent(); wireWaitingComments(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
@@ -535,7 +538,7 @@ export function Frame() {
       data-chrome={!def && bandSettled.value ? "seam" : undefined}
       style={def ? undefined : { "--sbw": slideW !== null ? `${slideW}px` : mode === "full" ? sidebarWidthPx() : mode === "rail" ? "var(--rail-w)" : "0px", "--rpw": tools ? `${toolsWidthNow()}px` : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; giveFocus((id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null) ?? frontPane()); }}>Skip to content</a>
-      {def ? <><def.Chrome /><FrameInbox /></> : (
+      {def ? <><def.Chrome /><FrameInbox /><NowLone /></> : (
         <>
           {(mode !== "hidden" || sidebarGlidingOut.value) && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
           {/* Out of the way, by the person or because the window is too narrow for it, it comes back at the window's edge. Not at phone widths. */}

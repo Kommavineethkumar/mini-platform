@@ -2,7 +2,7 @@
 // here (together.ts), one currency at a time, and says the sum with its parts. Reads only. An app that is not there is said, never
 // counted as nothing to pay.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import type { Entry } from "./book";
+import { bookIn, type Entry } from "./book";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, addMonths, dayOf, daysInMonth, monthName, monthOf } from "./days";
 import { entriesWord } from "./importPlan";
@@ -123,7 +123,7 @@ export async function overview(ctx: WorkerCtx, asked: string | undefined): Promi
     return { j, cash, say: sayIn(cash) };
   });
   const [main, ...others] = all as [(typeof all)[number], ...typeof all], { j, say } = main, rest = others.filter((o) => !isEmpty(o.j));
-  const limit = book.decided ? book.limit : null, left = limit === null ? null : limit - j.spent - j.coming;
+  const limit = book.decided ? bookIn(book, month).limit : null, left = limit === null ? null : limit - j.spent - j.coming;
 
   const balances = new Map<string, { youOwe: number; owedToYou: number }>();
   for (const g of groups?.groups ?? []) if (g.payments && g.myBalance) {
@@ -135,7 +135,7 @@ export async function overview(ctx: WorkerCtx, asked: string | undefined): Promi
   // ---- words
   const name = monthName(month, today), once = j.once.map((o) => onceWords(o, say));
   const head = left === null
-    ? `${say(j.spent)} spent in ${name}${j.toCome.length ? `, and ${say(j.coming)} in bills still to come` : ""}. There is no monthly limit in Spending, so there is nothing to say what is left of.`
+    ? `${say(j.spent)} spent in ${name}${j.toCome.length ? `, and ${say(j.coming)} in bills still to come` : ""}. There is no monthly budget in Spending, so there is nothing to say what is left of.`
     : `${left < 0 ? `${say(-left)} over` : `${say(left)} left of`} ${say(limit ?? 0)} in ${name}${j.toCome.length ? ", with the bills still to come taken off" : ""}.`;
   const list = (title: string, rows: readonly string[]): string => (rows.length ? `${title}\n${rows.map((r) => `- ${r}`).join("\n")}` : "");
   const text = [

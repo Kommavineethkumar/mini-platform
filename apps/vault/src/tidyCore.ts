@@ -1,7 +1,7 @@
 // What "Password health" lists (Tidy.tsx draws it): things about the saved items that are worth a look, each with the one press
 // that helps. All of it is worked out from what the list already shows (names, sites, usernames, dates) and from what Mini says
 // about each password (healthCore.ts). Vault never sees a saved password.
-import { changedAgo } from "./age";
+import { changedAgo, passwordAt } from "./age";
 import { changedSince, isKept, keptFor, siteHost } from "./changeCore";
 import { siteLabel, type Item } from "./core";
 import { sameLogin, sharedAmong, standing, STRENGTH, WHY, type Rated, type Standing } from "./healthCore";
@@ -91,7 +91,7 @@ export function tidyGroups(items: Item[], reused: ReadonlyMap<string, string[]>,
     add("weak", "change", login.name, `${STRENGTH[rated.score]}. ${WHY[rated.why ?? "short"]}${also.length ? ` Also used for ${nameList(also)}.` : ""}`, [login]);
   }
   for (const login of of("shared").sort((a, b) => others(b).length - others(a).length || first(a) - first(b))) add("reused", "change", login.name, `Uses the same password as ${nameList(others(login))}.`, [login]);
-  for (const login of of("old").sort((a, b) => (a.updatedAt ?? 0) - (b.updatedAt ?? 0))) add("old", "change", login.name, `Last changed ${changedAgo(login.updatedAt as number, now)}.`, [login]);
+  for (const login of of("old").sort((a, b) => (passwordAt(a) ?? 0) - (passwordAt(b) ?? 0))) add("old", "change", login.name, `${login.passwordChangedAt ? "Password last changed" : "Last changed"} ${changedAgo(passwordAt(login) as number, now)}.`, [login]);
 
   for (const login of logins) {
     const site = login.site?.trim(), username = login.username?.trim();

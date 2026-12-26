@@ -3857,7 +3857,7 @@ async fn vault_update(State(s): State<S>, c: Caller, Path(id): Path<String>, Jso
 async fn vault_delete(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let v = s.vault()?.clone();
-    blocking(move || v.delete(&id)).await?;
+    blocking(move || v.trash(&id)).await?;
     ok(json!({}))
 }
 
