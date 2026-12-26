@@ -33,3 +33,5 @@
 .fl-host[data-small="off"] { visibility: hidden; }
 .fl-host[data-small-in], .fl-host[data-small-out] { transition: transform var(--dur-slow) var(--e-glide, var(--ease)), clip-path var(--dur-slow) var(--e-glide, var(--ease)); }
 .fl-host[data-small-out] { pointer-events: none; z-index: 63 !important; /* style-ok: as above, on the way back */ }
+:root[data-motion="reduced"] .fl-host[data-small-in], :root[data-motion="reduced"] .fl-host[data-small-out] { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .fl-host[data-small-in], :root:not([data-motion="full"]) .fl-host[data-small-out] { transition: none; } }

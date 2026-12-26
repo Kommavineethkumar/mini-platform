@@ -15,7 +15,7 @@
 .aps-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .aps-in { box-sizing: border-box; max-width: 1240px; margin: 0 auto; padding: var(--sp-1) var(--sp-6) var(--sp-8); display: flex; flex-direction: column; gap: var(--sp-5); }
 /* A few cards stand lower, nearer the middle of the window. Typing does not move them. */
-.aps-in[data-few] { padding-top: clamp(var(--sp-1), 9vh, 104px); /* style-ok: a share of the window's height, with an end */ }
+.aps-in[data-few] { padding-top: clamp(var(--sp-1), calc(9 * var(--dvh)), 104px); /* style-ok: a share of the window's height, with an end */ }
 .aps-sec > h2, .aps-h { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 #aps-list { display: flex; flex-direction: column; gap: var(--sp-5); }
 #aps-list:empty { display: none; }
@@ -99,6 +99,7 @@
 @media (max-width: 900px) { .aps-grid[data-n] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); justify-content: stretch; } .aps-tray { flex-wrap: wrap; } .aps-stage { width: 100%; } }
 @media (max-width: 720px) { .aps-head { grid-template-columns: auto minmax(0, 1fr) auto; } .aps-in { padding-inline: var(--sp-4); } .aps-keys { display: none; } }
 @media (hover: none) { .aps-keys { display: none; } }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .aps-tray { animation-name: mini-fade; } :root:not([data-motion="full"]) .fl-host:is([data-small-in], [data-small-out]) { transition: none; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .aps-tray { animation-name: mini-fade; } :root:not([data-motion="full"]) .aps-card, :root:not([data-motion="full"]) .aps-pair, :root:not([data-motion="full"]) .aps-grip > i { transition: none; } }
 :root[data-motion="reduced"] .aps-tray { animation-name: mini-fade; }
+:root[data-motion="reduced"] .aps-card, :root[data-motion="reduced"] .aps-pair, :root[data-motion="reduced"] .aps-grip > i { transition: none; }
 @media (forced-colors: active) { .aps-card[data-on] { outline: 3px solid Highlight; } .aps-card, .aps-pair { outline: 1px solid CanvasText; } }
