@@ -782,6 +782,9 @@ export interface UiState {
   botLooks?: BotLooksView;
   /** The "Move to another model" sheet, while it is open. */
   modelCheck?: ModelCheckState;
+  /** "Compare answers": the sheet while it is open, and each chat's comparisons once read (controllerAnswerCompare.ts). */
+  answerPick?: import("./controllerAnswerCompare").AnswerPick;
+  answerCompares?: import("./controllerAnswerCompare").AnswerCompareView;
   /** The "What went wrong?" sheet, while it is open. */
   diagnose?: DiagnoseState;
   /** A suggested change to a bot's instructions on its way into Bot Studio's unsaved draft (bots/SuggestedFix.tsx takes it). */
