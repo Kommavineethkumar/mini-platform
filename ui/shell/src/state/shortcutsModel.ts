@@ -11,6 +11,7 @@ import { APP_KEYS, APP_KEY_PREFIX, appKeyCommand, appKeyOf, type AppKey } from "
 import type { AppKeyMove } from "@mini/types/appKeyMoves";
 import { launcherRowOk } from "@mini/types/launcherSettings";
 import type { RunChord } from "@mini/types/shellKeys";
+import { SPACE_JUMPS } from "./spacesModel";
 
 export type Os = "mac" | "windows" | "linux";
 export type Slot = "key" | "hyper";
@@ -239,12 +240,21 @@ export const MENUBAR_COMMAND = "openMenubar";
  */
 export const WORKSPACE_JUMPS = 9;
 export const workspaceGoCommand = (n: number): string => `workspaceGo.${n}`;
+/** The sidebar's spaces (frame/spacesCommands.ts): to the one before or after, and to space N. Keys only while there is a second space (state/shortcuts.ts). */
+export const NEXT_SPACE = "spaces.next";
+export const PREV_SPACE = "spaces.previous";
+export const spaceGoCommand = (n: number): string => `spaces.go.${n}`;
+export const isSpaceKey = (cmd: string): boolean => cmd === NEXT_SPACE || cmd === PREV_SPACE || cmd.startsWith("spaces.go.");
 /** Moving between the open apps (frame/openAppsCommands.ts). */
 export const LAST_APP = "openapps.last";
 export const NEXT_APP = "openapps.next";
 export const PREV_APP = "openapps.prev";
 /** The launcher on the list of every open view (frame/palette/openNow.ts). */
 export const GO_TO_OPEN = "openapps.goto";
+/** Every open app as a card (frame/switcher/), and back and forward through the places you have been (state/trail.ts). */
+export const SWITCH_APPS = "openapps.switch";
+export const TRAIL_BACK = "trail.back";
+export const TRAIL_FORWARD = "trail.forward";
 /** Into the sidebar with the keyboard, and back out (frame/sidebarKey.ts). */
 export const SIDEBAR_GO = "sidebar.go";
 /** To the newest notification's button (Undo), and back (frame/toastKey.ts). */
@@ -259,12 +269,20 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     makeStack: mac ? "Ctrl+Mod+N" : "Mod+Shift+S",
     // Control on every platform: ⌘` is the Mac's own, for its windows.
     [LAST_APP]: "Ctrl+`",
+    // Off a Mac Alt alone, never with Ctrl: Ctrl+Alt is AltGr, which types these characters on many keyboards.
+    [SWITCH_APPS]: mac ? "Ctrl+Mod+S" : "Alt+Q",
+    [TRAIL_BACK]: mac ? "Ctrl+Mod+[" : "Alt+[",
+    [TRAIL_FORWARD]: mac ? "Ctrl+Mod+]" : "Alt+]",
     [MENUBAR_COMMAND]: mac ? "Ctrl+Mod+M" : "Mod+Alt+J",
     [SIDEBAR_GO]: "Ctrl+Shift+`",
     // Not F6, which brings back a hidden top bar (frame/ChromeSeam.tsx). No app, browser or system uses this one.
     [TOAST_GO]: "Mod+Shift+,",
     [REOPEN_PANE]: "Mod+Shift+T",
     [WIDGET_GLANCE]: "Mod+Shift+'",
+    // The workspaces' keys with one more held: Alt on a Mac, Shift elsewhere.
+    [PREV_SPACE]: mac ? "Ctrl+Alt+," : "Alt+Shift+,",
+    [NEXT_SPACE]: mac ? "Ctrl+Alt+." : "Alt+Shift+.",
+    ...Object.fromEntries(Array.from({ length: SPACE_JUMPS }, (_, i) => [spaceGoCommand(i + 1), `${mac ? "Ctrl+Alt" : "Alt+Shift"}+${i + 1}`])),
     ...Object.fromEntries(Array.from({ length: WORKSPACE_JUMPS }, (_, i) => [workspaceGoCommand(i + 1), `${mac ? "Ctrl" : "Alt"}+${i + 1}`])),
   };
 }
@@ -596,6 +614,9 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: TOAST_GO, title: "Go to the notification", sub: "To its Undo or other button; the same key goes back", keywords: ["notification", "toast", "undo", "focus", "keyboard"] },
   { name: "toggleAgent", title: "Show or hide the Agent", keywords: ["agent", "assistant", "chat"] },
   { name: LAST_APP, title: "Back to the last app", sub: "The app you were in before this one", keywords: ["switch app", "open apps", "last app", "previous", "recent"] },
+  { name: SWITCH_APPS, title: "Switch apps", sub: "Every open app with a picture, your pairs, and where you've been", keywords: ["switch app", "app switcher", "overview", "alt tab", "previews", "pairs"] },
+  { name: TRAIL_BACK, title: "Back to where you were", sub: "The place before this one, in any app", keywords: ["back", "previous", "history", "where was I"] },
+  { name: TRAIL_FORWARD, title: "Forward again", sub: "After going back", keywords: ["forward", "next", "history"] },
   { name: GO_TO_OPEN, title: "Go to something open", sub: "Every open view, the one used last first", keywords: ["switch app", "open apps", "open views", "switcher", "go to"] },
   { name: NEXT_APP, title: "Next open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
   { name: PREV_APP, title: "Previous open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
@@ -619,18 +640,18 @@ export const EXTRA_COMMANDS: CommandLike[] = [
 const GROUP_ORDER = ["The bar and Mini", "Panes", "Layout", "Workspaces", "Windows", "Voice and page selection", "More"];
 export function groupOf(name: string): string {
   if (/^(pane\.|closeView$|detachPane$|openAsApp$|reloadView$)/.test(name)) return "Panes";
-  if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|peekSidebar$|toggleToolsPanel$|toggleSidePanels$|moveToolsPanel$|toggleSidebar$|sidebar\.go$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
+  if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|spaces\.|peekSidebar$|toggleToolsPanel$|toggleSidePanels$|moveToolsPanel$|toggleSidebar$|sidebar\.go$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
   if (/^(voice$|lasso\.)/.test(name)) return "Voice and page selection";
-  if (/^(togglePalette$|openPalette$|openApps$|openapps\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|openMenubar$|widgetglance\.|toggleTheme$|lockMini$|toasts\.go$)/.test(name)) return "The bar and Mini";
+  if (/^(togglePalette$|openPalette$|openApps$|openapps\.|trail\.|openLauncher$|openSettings$|openShortcuts$|openInbox$|openBuilder$|openMenubar$|widgetglance\.|toggleTheme$|lockMini$|toasts\.go$)/.test(name)) return "The bar and Mini";
   return "More";
 }
 
 function targetOf(name: string): MapTarget {
   const pane = /^pane\.focus\.(\d+)$/.exec(name);
   if (pane) return { kind: "pane", index: Number(pane[1]) };
-  if (/^(toggleSidebar$|sidebar\.go$|focusMode$|peekSidebar$|rooms\.|openapps\.|workspace)/.test(name)) return { kind: "sidebar" };
+  if (/^(toggleSidebar$|sidebar\.go$|focusMode$|peekSidebar$|spaces\.|rooms\.|openapps\.|workspace)/.test(name)) return { kind: "sidebar" };
   if (/^(togglePalette$|openPalette$|voice$|quickStyle\.|openInbox$|toggleAgent$|openShortcuts$|openSettings$)/.test(name)) return { kind: "band" };
   return { kind: "window" };
 }

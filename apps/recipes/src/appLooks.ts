@@ -1,5 +1,5 @@
 // What Recipes finds out by itself for a routine that waits for a day or a sum in another app: a bill is about to be due, a trip
-// is near or over, a birthday is coming, this month's spending passed its limit (docs/design/recipes-app-events.md). No app
+// is near or over, a birthday is coming, this month's spending passed its budget (docs/design/recipes-app-events.md). No app
 // tells of these, because nothing happens in them at that moment: one look an hour reads the app's own list, only while a
 // routine that is on waits for it. Which app is asked, what counts, and once for each thing. Pure; the worker does the rest
 // (lookHost.ts).

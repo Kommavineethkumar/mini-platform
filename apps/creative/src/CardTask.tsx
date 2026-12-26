@@ -191,6 +191,8 @@ export interface UseCardTasks {
   said(text: string): void; tell(text: string): void; failed(text: string): void;
   /** Gives a card the keyboard. */
   focus(card: string): void;
+  /** What the card's notes and checklist say (cardDetails.ts): they go in the task's notes. */
+  details?(card: string): string;
 }
 
 /** Who gets a card's task, when, and what else it says. */
@@ -320,7 +322,7 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
         if (has?.state === "made") return { label: OPEN_ITS_TASK, run: () => open(has.task) };
         if (readonly || c?.t !== "card") return null;
         return { label: MAKE_A_TASK, run: () => {
-          const { more, ...words } = cardTaskWords(c.text, back.title), was = kept.current.get(card);
+          const { more, ...words } = cardTaskWords(c.text, back.title, now.current.details?.(card)), was = kept.current.get(card);
           const start = was ?? { ...words, who: "", due: says(r, card).due ?? "" };
           setAsking({ card, more: more || !!was, room: r, start, ...(was ? {} : { suggest: (people) => says(r, card).who(people) }) });
         } };
@@ -362,7 +364,7 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
     make: async (card, ask) => {
       const c = room.get(card)?.value;
       if (c?.t !== "card") return { is: "gone" };
-      const out = await make(room, place, o.back, card, cardTaskWords(c.text, o.back.title), ask);
+      const out = await make(room, place, o.back, card, cardTaskWords(c.text, o.back.title, o.details?.(card)), ask);
       if (out.is === "made") kept.current.delete(card);
       return out;
     },
