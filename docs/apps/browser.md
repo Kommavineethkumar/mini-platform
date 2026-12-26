@@ -25,7 +25,7 @@ Mini then looks by itself, every hour unless you choose another pace, also with 
 
 Those need no AI service. Other sentences, such as `tickets go on sale`, need yours to read the page. Mini asks before the page's text goes there.
 
-**New posts of a site.** On a blog, a news section or a jobs page, choose `When there are new posts`. Mini goes by the posts themselves, so a page that only moves things around is no news. `Page updates` lists the new ones, each a press away.
+**New posts of a site.** On a blog, a news section or a jobs page, choose `When there are new posts`. Mini goes by the posts themselves, so a page that only moves things around is no news. `Page updates` lists the new ones, each a press away. On a busy site Mini also reads the next few pages of the list, where the site has numbered pages. When there may still be more, it says `40 or more new posts`, and `There may be more. Open the site` takes you there.
 
 **In your language.** You can also write a price, a stock or an "anything new" sentence in German, French, Spanish, Italian, Portuguese, Dutch, Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi or Urdu, like `sag mir Bescheid, wenn es wieder verfügbar ist`. Put words to look for in quotes. Mini answers in English.
 
