@@ -16,6 +16,7 @@ import { labSwitchOn } from "../labSwitch";
 import { withoutPaths, type Turned } from "../leave/turn";
 import { useLeave } from "../leave/useLeave";
 import { picturesForPage } from "../pictures/host";
+import { forFile } from "../present/model";
 import { diagramPictures } from "../rich/raster";
 import { plainRich } from "../rich/plain";
 import { usePrint } from "../print/usePrint";
@@ -76,7 +77,7 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   const print = usePrint({ draft, open: noteOpen, pictures: pagePictures, sources: () => leave.ask("print"), saveInstead: (said) => void exportAs("html", said) });
 
   const exportSlides = () => {
-    void import("@mini/deck/save").then((m) => m.saveSlides({ title: titleOf(draft), words: plainRich(withoutPaths(draft)), team: mini.team ?? null })).catch(() => null)
+    void import("@mini/deck/save").then((m) => { const file = forFile(withoutPaths(draft)); return m.saveSlides({ title: titleOf(draft), words: plainRich(file.text), notes: file.notes, team: mini.team ?? null }); }).catch(() => null)
       .then((name) => { if (name) void mini.ui.toast(`Saving as ${name}`); else mini.ui.toastError("Could not save the slides here. Try again."); });
   };
 
