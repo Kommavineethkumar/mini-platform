@@ -58,7 +58,7 @@
 .co-card[data-drop]::before { content: ""; position: absolute; top: 0; bottom: 0; width: 3px; border-radius: var(--r-2xs); background: var(--a-drop-edge); inset-inline-start: calc(-1 * var(--sp-2) - 1.5px); }
 .co-card[data-drop="after"]::before { inset-inline-start: auto; inset-inline-end: calc(-1 * var(--sp-2) - 1.5px); }
 
-@container collections (max-width: 460px) {
+@container collections (max-width: 35.4em) {
   .co-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) var(--sp-3); }
   .co-tools .lff { max-width: none; }
   /* No room for a button that waits for the pointer: Add a note is in the card's More menu too. */

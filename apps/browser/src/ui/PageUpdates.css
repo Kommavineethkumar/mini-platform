@@ -1,5 +1,6 @@
 /* Page updates (PageUpdates.tsx): what is new on watched pages. Tokens only. Rows are read, so what is new stands on a line of its own. */
-.pu-page { container: page-updates / inline-size; }
+/* Both names: the rows are Read later's, whose narrow layout they share. */
+.pu-page { container: read-later page-updates / inline-size; }
 .pu-said { display: flex; align-items: center; gap: var(--sp-15); }
 .pu-said:empty { display: none; }
 .hist-row.pu-row { height: auto; min-height: 60px; padding-block: var(--sp-15); }
@@ -11,14 +12,14 @@
 /* Several new posts stand under the row, on its text's edge. */
 .hist-row.pu-row:has(> .pu-posts) { flex-wrap: wrap; }
 .hist-row.pu-row:has(> .pu-posts) > .lnk { flex: 1 1 0; min-width: 0; }
-.pu-posts { flex: 1 0 100%; margin: 0; padding: 0; padding-inline-start: 21px; /* style-ok: the edge of the row's text, beside its icon */ list-style: none; font-size: var(--fs-sm); }
+.pu-posts { flex: 1 0 100%; min-width: 0; box-sizing: border-box; margin: 0; padding: 0; padding-inline-start: 21px; /* style-ok: the edge of the row's text, beside its icon */ list-style: none; font-size: var(--fs-sm); }
 .pu-posts > .muted { padding: var(--sp-05) var(--sp-15); }
 .pu-posts button { display: block; max-width: 100%; min-height: 24px; padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pu-posts button:hover { background: var(--hover); }
 .pu-times { margin-top: var(--sp-3); }
 .pu-ctl { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
-@container page-updates (max-width: 480px) {
-  .pu-now { white-space: normal; }
+@container page-updates (max-width: 37em) {
+  .pu-now, .pu-was, .hist-row.pu-row .lnk .ho { white-space: normal; }
   /* The words keep the row's width and the times go under them. */
   .pu-times .mini-disc-body > div { flex-wrap: wrap; row-gap: var(--sp-2); }
   .pu-times .pu-ctl { flex: 1 0 100%; justify-content: flex-start; }

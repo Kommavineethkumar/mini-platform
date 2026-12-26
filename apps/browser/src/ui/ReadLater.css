@@ -18,11 +18,12 @@
 .rl-page .hist-rows .hist-row.rl-row .row-acts::before { content: none; }
 /* Marking a page as read is what the list is for, so its button is always there; the others wait for the pointer or the keyboard. */
 .rl-row .row-acts.rl-done { opacity: 1; }
-@container read-later (max-width: 520px) {
+@container read-later (max-width: 40em) {
   .rl-word { display: none; } /* the check mark keeps the button's name and its hover words */
   .rl-row .row-acts { opacity: 1; } /* there is no room to leave empty for a button that hides */
   .rl-row .rl-trash { display: none; } /* Remove is in the row's More menu too */
   .rl-tools .lff { max-width: none; }
+  .hist-row.rl-row .lnk .ho { white-space: normal; }
 }
 /* How far a started page was read: a short line before the words "3 min left". */
 .rl-prog { display: inline-block; width: 36px; height: 3px; margin-inline-end: var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; vertical-align: middle; }

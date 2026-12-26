@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Empty, Field, IconButton, MenuItem, PageHead, SettingRow, Toggle, ago, useDelayed, useListMotion } from "@mini/kit";
 import { QUIET_FROM, QUIET_TO, SUMMARY_AT, isClock, isQuietClock, summaryClock, type UpdatePrefs } from "../core/updateSummary";
 import { followPageUpdates, loadPageUpdates, markSeen, pageUpdates, saveOnPhone, saveUpdatePrefs, setRightAway, updatePrefs, updatesOnPhone, type PageUpdate } from "../pageUpdates";
+import { displayUrl } from "../core/url";
 import { clockWords } from "../watch/core/list";
 import { newWords } from "../watch/posts/words";
 import { HISTORY_LABEL, openWatchHistory } from "../watchPages";
@@ -32,7 +33,7 @@ function Posts({ u, onOpen }: { u: PageUpdate; onOpen(u: PageUpdate): void }) {
   const list = u.posts?.list.filter((p) => p.url) ?? [], more = (u.posts?.n ?? 0) - list.length;
   return (
     <ul class="pu-posts" aria-label={`New on ${u.title}`}>
-      {list.map((p) => { const { quote: _q, ...rest } = u; return <li key={p.url}><button type="button" dir="auto" onClick={() => onOpen({ ...rest, url: p.url ?? u.url, title: p.title })}>{p.title}</button></li>; })}
+      {list.map((p) => { const { quote: _q, ...rest } = u; return <li key={p.url}><button type="button" title={p.title} dir="auto" onClick={() => onOpen({ ...rest, url: p.url ?? u.url, title: p.title })}>{p.title}</button></li>; })}
       {more > 0 && <li class="muted">and {more} more</li>}
     </ul>
   );
@@ -87,7 +88,7 @@ export function PageUpdatesPage({ onOpen }: { onOpen(u: PageUpdate): void }) {
           {list.map((u) => (
             <li class="hist-row rl-row pu-row" key={u.id} data-flip-key={u.id} onContextMenu={(e) => { const opener = e.currentTarget.querySelector<HTMLElement>(".lnk"); if (opener && (u.goesOn || hasMore(u))) { e.preventDefault(); setMenu({ id: u.id, x: e.clientX, y: e.clientY, opener }); } }}>
               <SiteTile url={u.url} title={u.title} />
-              <button type="button" class="lnk" onKeyDown={rowKey} onClick={() => { onOpen(u); void run(() => markSeen([u.id]), "The page is open, but it couldn’t be marked as seen."); }}>
+              <button type="button" class="lnk" title={`${u.title}\n${displayUrl(u.url)}`} onKeyDown={rowKey} onClick={() => { onOpen(u); void run(() => markSeen([u.id]), "The page is open, but it couldn’t be marked as seen."); }}>
                 <span class="ti" dir="auto">{u.title}</span>
                 <Words u={u} />
                 <span class="ho">{[placeOf(u.url, u.title), ago(u.at, now), !u.posts && u.times > 1 && `changed ${u.times} times`].filter(Boolean).join(" · ")}</span>

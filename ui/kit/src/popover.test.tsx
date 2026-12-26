@@ -417,6 +417,35 @@ describe("Tab in a pop-up", () => {
       expect(open).toBe(false);
     } finally { spy.mockRestore(); }
   });
+  it("reaches everything in a small dialog, not only the form the focus is in", async () => {
+    const spy = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    try {
+      let open = true;
+      const App = () => {
+        const [o, setO] = useState(true);
+        open = o;
+        return o ? (
+          <Popover x={10} y={10} onClose={() => setO(false)} label="Snooze" role="dialog">
+            <button type="button" id="way">When it changes</button>
+            <form><input id="date" /><button type="submit" id="go">Snooze</button></form>
+          </Popover>
+        ) : <button type="button">Behind</button>;
+      };
+      act(() => { render(<App />, root); });
+      const at = (id: string) => present(document.getElementById(id));
+      at("date").focus();
+      at("date").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true }));
+      expect(document.activeElement?.id).toBe("way");
+      key("Tab", at("way"));
+      expect(document.activeElement?.id).toBe("date");
+      expect(open).toBe(true);
+      // Past the last control it still closes.
+      at("go").focus();
+      key("Tab", at("go"));
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(open).toBe(false);
+    } finally { spy.mockRestore(); }
+  });
   it("keeps Tab inside a modal panel, and brings stray focus in", () => {
     act(() => { render(<Page modal onClose={() => {}} />, root); });
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];

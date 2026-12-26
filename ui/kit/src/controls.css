@@ -149,7 +149,7 @@ textarea.inp::-webkit-resizer {
 :where(.inp[type="time"]) { width: calc(var(--picker-room) + var(--sp-25) + 9ch); }
 :where(.inp[type="datetime-local"]) { width: calc(var(--picker-room) + var(--sp-25) + 18ch); }
 .inp[type="date"]::-webkit-datetime-edit, .inp[type="time"]::-webkit-datetime-edit, .inp[type="datetime-local"]::-webkit-datetime-edit,
-.inp[type="month"]::-webkit-datetime-edit, .inp[type="week"]::-webkit-datetime-edit { padding: 0; max-width: 100cqw; overflow: hidden; }
+.inp[type="month"]::-webkit-datetime-edit, .inp[type="week"]::-webkit-datetime-edit { padding: 0; padding-inline-end: 3px; max-width: 100cqw; overflow: hidden; } /* style-ok: the M of "AM" stands a little past its own box, which the edge would cut */
 .inp[type="date"]::-webkit-datetime-edit-fields-wrapper, .inp[type="time"]::-webkit-datetime-edit-fields-wrapper,
 .inp[type="datetime-local"]::-webkit-datetime-edit-fields-wrapper { padding: 0; }
 .inp[type="date"]::-webkit-datetime-edit-text, .inp[type="time"]::-webkit-datetime-edit-text, .inp[type="datetime-local"]::-webkit-datetime-edit-text { color: var(--muted); padding: 0 1px; }

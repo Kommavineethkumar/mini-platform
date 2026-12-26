@@ -1,7 +1,7 @@
 // "Get one thing from a page": the page, what they want from it, and whether it should come again by itself. The answer is not shown
 // here: the form closes and the card under the page says it (ui/Jobs.tsx), so the person can go on browsing.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, Radio, RadioGroup, Select } from "@mini/kit";
+import { Button, Dialog, Field, Radio, RadioGroup, Select, textPx } from "@mini/kit";
 import { answerPanel, askPage, type Asked } from "../pageAnswer/ask";
 import { WANT_MAX, type Speak } from "../pageAnswer/core/types";
 import { useOcclusion } from "../tabActions";
@@ -53,7 +53,7 @@ function Form({ from }: { from: Partial<Asked> }) {
         <Field label="What do you want?" name="ask" value={ask} onInput={setAsk} onEnter={() => void start()} placeholder="Opening hours on Saturday" error={errors.ask} />
         <div class="pa-when">
           <Select label="When?" value={when} options={WHEN} onChange={setWhen} />
-          {timed && <Field label="At" type="time" value={at} onInput={setAt} width={132} invalid={tried && !at} />}
+          {timed && <Field label="At" type="time" value={at} onInput={setAt} width={textPx(132)} invalid={tried && !at} />}
         </div>
         {again && <>
           <div><div class="lbl" id="pa-tell">Tell me</div>

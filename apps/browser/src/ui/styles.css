@@ -349,7 +349,7 @@ b, strong { font-weight: var(--fw-semibold); }
 
 .dl-foot { font-size: var(--fs-meta); padding: var(--sp-2) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
 
-/* Internal pages */
+/* Internal pages. The widths at which they change are in em, 13px at the normal text size, so larger text gets the narrow layout sooner. */
 .int { position: absolute; inset: 0; overflow: auto; background: var(--ground); container: page / inline-size; }
 /* A narrow Bookmarks pane lets the list and search use its full width. Keep long folder lists scrollable above them. */
 .bm-manager { container: bookmark-manager / inline-size; }
@@ -361,7 +361,7 @@ b, strong { font-weight: var(--fw-semibold); }
 .bm-folder:focus-within .bm-nav { background: var(--hover); }
 .bm-nav[aria-current="page"], .bm-folder .bm-nav[aria-current="page"] { background: var(--sel); font-weight: var(--fw-semibold); }
 @media (forced-colors: active) { .bm-nav[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; } }
-.bm-folders { width: 200px; flex: none; display: flex; flex-direction: column; gap: var(--sp-05); }
+.bm-folders { width: calc(200px * max(1, var(--text-scale, 1))); flex: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 .bm-new { margin-top: var(--sp-2); }
 .bm-tools { display: flex; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
 .bm-select { margin-inline-start: auto; }
@@ -376,10 +376,10 @@ b, strong { font-weight: var(--fw-semibold); }
 .hist-row:has(> .bm-tick) .lnk::after { content: ""; position: absolute; inset: 0; }
 .hist-row:has(.bm-tick > [data-checked]) { background: var(--sel); }
 .bm-search { max-width: 320px; flex: 1; min-width: 0; }
-@container bookmark-manager (max-width: 640px) {
+@container bookmark-manager (max-width: 49.25em) {
   .bm-layout { flex-direction: column; gap: var(--sp-4); align-items: stretch; }
   /* Side by side where two fit, so the bookmarks are not pushed half a screen down. */
-  .bm-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr)); gap: var(--sp-05) var(--sp-2); align-items: center; width: auto; max-block-size: 14rem; overflow-y: auto; padding: var(--sp-05); margin: calc(-1 * var(--sp-05)); /* room for the field's own edge, which a scrolling box would cut off */ }
+  .bm-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(12.3em, 100%), 1fr)); gap: var(--sp-05) var(--sp-2); align-items: center; width: auto; max-block-size: 14rem; overflow-y: auto; padding: var(--sp-05); margin: calc(-1 * var(--sp-05)); /* room for the field's own edge, which a scrolling box would cut off */ }
   .bm-folders > .renaming { grid-column: 1 / -1; }
   .bm-new { margin-top: var(--sp-1); }
   .bm-tools { flex-wrap: wrap; }
@@ -460,7 +460,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 /* On a phone every control of a row is always there, and four of them left no room for the page's name: the ones its More menu (or the sheet
    "Edit bookmark" opens) also has step aside, and folders go one under another. */
 @media (hover: none) {
-  @container page (max-width: 540px) {
+  @container page (max-width: 41.54em) {
     .hist-rows .hist-row .row-acts > [aria-label^="Remove "],
     .bm-layout .hist-row:not(.renaming) .row-acts > :not([aria-haspopup="menu"]) { display: none; }
     .bm-folders { grid-template-columns: minmax(0, 1fr); }
@@ -482,7 +482,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .hist-row.renaming { height: auto; align-items: flex-start; padding-block: var(--sp-1); }
 .hist-row.renaming > :first-child { margin-top: var(--sp-15); }
 /* A narrow page: History and Bookmarks put the site under the title, with room for two lines, and a visit's marker gives way to the title. */
-@container page (max-width: 540px) {
+@container page (max-width: 41.54em) {
   .hist-search { max-width: none; }
   .hist-row { height: auto; min-height: 44px; }
   .hist-row .lnk { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-05); }
@@ -679,7 +679,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-go { width: var(--hit); height: var(--hit); flex: none; border: 0; border-radius: var(--r-round); background: var(--fill-sheen, none), var(--ink); color: var(--on-ink); box-shadow: var(--fill-shadow, none); display: inline-grid; place-items: center; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
 .start-go:disabled { opacity: 0; pointer-events: none; }
 /* In a narrow pane the button takes room only once there is something to go to, so the field's own words fit. */
-@container page (max-width: 540px) { .start-go:disabled { display: none; } }
+@container page (max-width: 41.54em) { .start-go:disabled { display: none; } }
 .start-scope-chip { flex: none; height: var(--hit); border: 0; border-radius: var(--r-md); padding: 0 var(--sp-2) 0 var(--sp-25); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: var(--sp-1); cursor: pointer; }
 .start-scope-chip:hover { background: var(--fill2); color: var(--ink); }
 .start-scope-chip:focus-visible, .start-scope:focus-visible, .start-link:focus-visible, .start-tiles .qtile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -709,8 +709,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
    two on a narrow one, three on a middling one, four when there is room. The rest are not drawn rather than pushed to a second row. */
 .start-widgets { container-type: inline-size; }
 .start-widgets-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
-@container (max-width: 559px) { .start-widgets-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+4) { display: none; } }
-@container (max-width: 419px) { .start-widgets-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+3) { display: none; } }
+@container (max-width: 43em) { .start-widgets-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+4) { display: none; } }
+@container (max-width: 32.24em) { .start-widgets-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .start-widgets-row > :nth-child(n+3) { display: none; } }
 .start-tile { min-width: 0; }
 .start-tile.qtile { border-radius: var(--c-tile-r, var(--r-2xl)); background: var(--raised); box-shadow: var(--c-tile-sh, var(--card-lift)); }
 .start-tile.qtile:hover { background: color-mix(in srgb, var(--ink) 3%, var(--raised)); }
@@ -721,7 +721,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-tile .site-badge.lettered { background: color-mix(in oklab, var(--home-tone) 13%, var(--raised)); color: color-mix(in oklab, var(--home-tone) 86%, var(--ink)); }
 /* Lists of pages (Read later, Recently closed, the project's): their icons stand under the first tab. */
 .start-rows { list-style-type: ""; margin: 0 calc(-1 * var(--sp-25)); padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
-@container page (min-width: 560px) { .start-rows.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container page (min-width: 43.07em) { .start-rows.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .start-row { width: 100%; min-height: 36px; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
 .start-row:hover { background: var(--fill); }
 .start-row:focus-visible, .start-new-row:focus-visible, .start-late-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -1279,7 +1279,7 @@ p.err { color: var(--danger-ink); }
 /* "/" to search (StartSlash.tsx): one quiet line at the foot of the start page; no keyboard, no line. */
 /* "/" stands at the end of the empty field until the caret is there; the invisible Go button leaves it its place. */
 .start-hint { flex: none; display: inline-flex; }
-@container page (max-width: 540px) { .start-hint { display: none; } } /* the field's own words need the room */
+@container page (max-width: 41.54em) { .start-hint { display: none; } } /* the field's own words need the room */
 .start-search:focus-within .start-hint, .start-search input:not(:placeholder-shown) ~ .start-hint { display: none; }
 .start-search:not(:focus-within) .start-go:disabled { display: none; }
 @media (pointer: coarse) { .start-hint { display: none; } }

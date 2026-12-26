@@ -4,7 +4,8 @@
 .snz-two { padding: var(--sp-2) 0 0; }
 .snz-two > [role="radiogroup"] { margin: 0 var(--sp-2); }
 .snz-two > .snz { padding-top: var(--sp-25); }
-.snz-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+/* A date is longer than a time. */
+.snz-fields { display: grid; grid-template-columns: 11fr 9fr; gap: var(--sp-2); }
 /* Seven equal days: the kit's small button, which draws a pressed one, with its word made strong. */
 .snz-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--sp-05); }
 .snz-days .btn { min-width: 0; padding: 0; font-size: var(--fs-meta); }
