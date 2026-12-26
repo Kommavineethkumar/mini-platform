@@ -115,6 +115,16 @@ Once cards have become tasks, the open recap starts with what came of them, `On 
 
 Under it, quiet lines say what you sent on from the session yourself, each with `Open` for the app it went to: `Follow-up sent to Schedule, for Thu, Dec 31, 10:00 AM`, `Put on a board in Canvas`, `Recap sent to Notes`, and `5 tasks sent to Notes` where the Board is not used. They are for you alone, kept on this device by session (at most 6; the same thing sent to the same app again replaces its line), and hold which app, when and that line, never what was sent. What you then made of it there is that app's to say.
 
+### Make a report
+
+`Make a report…` makes a document of the session to keep or hand on. It is in the recap's `Send or save`, in `What next` at the top once the session has ended, and in the wrap-up (Labs). It opens a preview of the finished report beside what can be chosen, and follows the board while it is open. In a narrow pane `Preview` and `Choices` take turns.
+
+- **What is in it.** The title, kind and day, with a small drawing of the board; an opening; the numbers; then the recap's own parts in the recap's own order (the lane the session leads to, `Actions` with who has each and by when, `Open questions`), the three cards with the most votes, who took part, and `All cards` lane by lane, with labels, answers, links and pictures. What the Labs add comes in where they are on: action items, what was agreed together, choices that were weighed, themes and parked cards. A part with nothing in it is not offered, and each of the others has a box to leave it out.
+- **The opening** starts as two or three plain sentences about what the session came to, and follows the board until the person writes their own. Their words are kept on this device for that session; `Use the suggested opening` lets go of them.
+- **The look.** `Bright`, `Classic`, `Bold` or `Compact` (small, for few pages), in one of six colours. This device remembers the look, the colour and the boxes for the next report.
+- **Taking it away.** `Print or save as PDF` (Ctrl+P, Command+P on a Mac) opens the computer's print window with only the report on the paper. `Save web page` hands one file to the downloads, `<title>.html`, that holds everything, runs no script, fetches nothing, fits a phone and follows a dark screen. `Save table` hands over `<title>.csv` with a row for each card, for a spreadsheet; words that look like a formula stay words. Where no print window can open, the web page is saved instead and a line says so.
+- **What stays private.** The report reads the board as this person may read it, by the recap's rules. While votes are hidden it has no counts, no top cards and no order made from them, and says so. Cards that are face down for this person, or that the host has hidden, are left out; a line says how many are face down. Who voted is never in it. `Who wrote it` is off until the person asks for it, and a card written without a name reads `Anonymous`. Once a board has such a card, or names are off, the people are listed by name alone, without how much each of them wrote. Nothing is sent anywhere, and people who can only look can make one too.
+
 ### What next
 
 `What next` holds the jobs that usually follow a session, in one menu. It is at the recap's foot, which stays in sight while the recap
@@ -934,6 +944,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Where a card came from | `apps/creative/src/cardSource.ts` (reading one, what a team may have, words, opening it, what is kept on this device), `SourceChip.tsx`, `sourceChip.css` |
 | Session commands (Labs) | `apps/creative/src/commands.ts` (what is listed), `CommandBar.tsx`, `commands.css` |
 | Save as file | `apps/creative/src/saveFile.ts` |
+| Make a report | `apps/creative/src/report.ts` (what is in it, the choices, the suggested opening), `reportPaper.ts` (the document and its looks, with colours of its own since a saved file has none of Mini's tokens), `reportTable.ts` (the table), `reportPrint.ts` (the print window), `ReportDialog.tsx`, `report.css`, `Session.tsx` (`reportSource`); checked in the built app by `tools/e2e/creative-report.e2e.mjs` |
 | Add and edit field | `apps/creative/src/CardField.tsx` |
 | Answers on a card | `apps/creative/src/answers.ts` (which cards ask, what is open, words), `answerItems.ts` (what the room holds), `CardAnswers.tsx`, `answers.css` |
 | A task from a card, and where it stands | `apps/creative/src/cardTaskItems.ts` (what the room holds), `cardTasks.ts` (making it once, reading the Board, words), `whoWhen.ts` (who and when a card's words say), `CardTask.tsx` (the chip, the dialog), `cardTask.css` |
