@@ -2,7 +2,7 @@
 .hist { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-3); }
 .hist-gap { flex: 1; }
 .hist-steps { display: inline-flex; gap: 2px; }
-.hist-two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); min-height: 320px; max-height: min(56vh, 520px); border-radius: var(--r-lg); box-shadow: var(--card-shadow); background: var(--raised); overflow: hidden; }
+.hist-two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); min-height: 280px; max-height: min(48vh, 480px); border-radius: var(--r-lg); box-shadow: var(--card-shadow); background: var(--raised); overflow: hidden; }
 .hist-list { overflow-y: auto; padding: var(--sp-2); border-right: 1px solid var(--hair-0); background: var(--wash); overscroll-behavior: contain; }
 .hist-list ol { list-style: none; margin: 0; padding: 0; }
 .hist-day { position: sticky; top: calc(-1 * var(--sp-2)); z-index: 1; margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-1); font-size: 11.5px; font-weight: 600; color: var(--muted); background: var(--wash); }

@@ -4,7 +4,7 @@ import { createTestHost } from "../src/testing";
 
 interface Thing { id: string; name: string; day?: string; tags?: string[]; pin?: string }
 const manifest = { id: "dev.test.things", version: "1.0.0", capabilities: [{ id: "storage.kv", reason: "x" }], actions: [] };
-const past = keepHistory({ kinds: { "thing:": { kind: "Thing", name: (t: Thing) => t.name, read: (x) => ((x as Thing)?.name ? (x as Thing) : null),
+const past = keepHistory({ app: "dev.test.things", kinds: { "thing:": { kind: "Thing", name: (t: Thing) => t.name, read: (x) => ((x as Thing)?.name ? (x as Thing) : null),
   fields: { name: { label: "Name" }, day: { label: "Day" }, tags: { label: "Tags", say: (v?: string[]) => v ?? [] }, pin: { label: "PIN", secret: true } } } } });
 const KEY = "thing:a", A: Thing = { id: "a", name: "Exam", day: "3 March", tags: ["one"] };
 type Ctx = Parameters<typeof past.change>[0];
@@ -12,10 +12,10 @@ type Ctx = Parameters<typeof past.change>[0];
 function world() {
   const host = createTestHost({ manifest } as never);
   let before: ((op: string) => void | Promise<void>) | null = null;
-  const as = (actor: unknown, task?: string): Ctx => ({ ...host.ctx({ actor, task } as never), actor, task, cap: async (c: string, op: string, args: unknown) => { const b = before; if (op === "compareExchangeMany" && b) { before = null; await b(op); } return host.ctx({ actor } as never).cap(c, op, args as never); } }) as never;
+  const as = (actor: unknown, task?: string): Ctx => ({ ...host.ctxFor({ actor, task } as never), cap: async (c: string, op: string, args: unknown) => { const b = before; if (op === "compareExchangeMany" && b) { before = null; await b(op); } return host.ctxFor({ actor } as never).cap(c, op, args as never); } }) as never;
   const me = as({ kind: "user" });
-  const get = async (key: string) => (await host.ctx().cap<{ value: unknown }>("storage.kv", "get", { key })).value ?? null;
-  const set = (key: string, value: unknown) => host.ctx().cap("storage.kv", "set", { key, value });
+  const get = async (key: string) => (await host.ctx.cap<{ value: unknown }>("storage.kv", "get", { key })).value ?? null;
+  const set = (key: string, value: unknown) => host.ctx.cap("storage.kv", "set", { key, value });
   const put = async (now: Thing | null, ctx = me) => (await past.change(ctx, [{ key: KEY, was: await get(KEY), now }])).versions[0] as string;
   return { as, me, get, set, put, onWrite: (f: typeof before) => { before = f; }, versions: async () => (await past.read(me, { item: KEY })).versions ?? [] };
 }
@@ -32,6 +32,7 @@ describe("what is kept", () => {
     expect(v.map((x) => [x.how, whoSays(x.who)])).toEqual([["delete", "Claude Code"], ["change", "Mini's Agent"], ["add", "You"]]);
     expect(v[1]?.changes).toEqual([{ label: "Day", from: "3 March", to: "4 March" }, { label: "Tags", added: ["two"] }]);
     expect(whoSays(whoDid({ actor: { kind: "user" }, task: "r" }))).toBe("Mini's Agent");
+    expect([{ appId: "dev.test.things" }, { appId: "dev.other" }, { appId: "dev.mini.recipes" }].map((a) => whoSays(whoDid({ actor: { kind: "app", ...a } }, "dev.test.things")))).toEqual(["You", "Another app", "A routine"]);
   });
   it("keeps an item from before there was a history, and one that something else changed", async () => {
     await w.set(KEY, A); await w.put({ ...A, name: "B" });

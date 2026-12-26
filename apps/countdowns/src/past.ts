@@ -38,4 +38,4 @@ const countdown: HistoryKind<Countdown> = {
     return now ? { deleteKeys: was ? [] : [at] } : { entries: { [at]: { day: localDay(Date.now()), countdown: was as Countdown } satisfies Deleted } };
   },
 };
-export const past = keepHistory({ kinds: { [HERE]: countdown } });
+export const past = keepHistory({ app: "dev.mini.countdowns", kinds: { [HERE]: countdown } });

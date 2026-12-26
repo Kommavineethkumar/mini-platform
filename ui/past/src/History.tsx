@@ -5,7 +5,7 @@ import type { DeletedRow, Difference, HistoryAnswer, RestoreAnswer, VersionRow }
 import { whoSays } from "@mini/sdk/history";
 import { BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, ListRow, Pill, Skeleton, ago, useKeepFocus, useListMotion } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { type AppName, clock, dayHead, daysLeft, headline, inLine, whoIcon } from "./historyWords";
+import { type AppName, clock, dayHead, daysLeft, headline, inLine, low, whoIcon } from "./historyWords";
 import type { Call, Steps } from "./steps";
 import "./history.css";
 
@@ -74,6 +74,7 @@ export function HistoryDialog({ ns, item, title, call = own, onClose, onChanged,
     void call<HistoryAnswer>(`${ns}.history.v1`, { version: row.id }).then((r) => { if (mine === turn.current) setLook(r.look ?? null); }, (e) => { if (mine === turn.current) setLookError(why(e)); });
   }, [row?.id, versions[0]?.id]);
 
+  useEffect(() => { if (detail.current) detail.current.scrollTop = 0; }, [row?.id]);
   const choose = (v: VersionRow) => { setAt(v.id); setOpen(true); setWrong(""); setClear(false); };
   async function run(what: string, input: unknown): Promise<void> {
     if (busy) return;
@@ -136,7 +137,7 @@ export function HistoryDialog({ ns, item, title, call = own, onClose, onChanged,
             </div>
             {row && <section ref={detail} class="hist-look" aria-label="The version you chose">
               <div class="hist-back"><Button size="sm" kind="ghost" icon="left" onClick={() => { setOpen(false); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>("[aria-current]")?.focus()); }}>All versions</Button></div>
-              <header><h3>{row.now ? "As it is now" : row.how === "delete" ? "Before it was deleted" : `As it was at ${clock(row.at)}`}</h3><p class="muted">{row.how === "before" || row.how === "outside" ? dayHead(row.at, now) : `${whoSays(row.who, appName)}, ${dayHead(row.at, now).toLowerCase() === "today" ? ago(row.at, now) : dayHead(row.at, now)}`}</p></header>
+              <header><h3>{row.now ? "As it is now" : row.how === "delete" ? "Before it was deleted" : `As it was at ${clock(row.at)}`}</h3><p class="muted">{row.how === "before" || row.how === "outside" ? dayHead(row.at, now) : `${whoSays(row.who, appName)}, ${dayHead(row.at, now).toLowerCase() === "today" ? low(ago(row.at, now)) : dayHead(row.at, now)}`}</p></header>
               {row.changes.length > 0 && <><h4>What changed</h4><Changes list={row.changes} /></>}
               {row.tooLarge ? <p class="muted">This version was too large to keep. Mini knows that it changed, not what it was.</p>
                 : lookError ? <ErrorNote error={lookError} />
@@ -175,7 +176,7 @@ export function DeletedDialog({ ns, call = own, onClose, onChanged, appName, wha
           // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
           : <ul ref={list} role="list">{rows.map((r) => (
             <li key={r.item} data-id={r.item} data-flip-key={r.item}>
-              <ListRow size="lg" wrap title={r.name} sub={`${r.kind}, deleted ${ago(r.at)}${r.who.kind === "person" ? "" : ` by ${whoSays(r.who, appName)}`} · ${daysLeft(r.until, Date.now())}`}
+              <ListRow size="lg" wrap title={r.name} sub={`${r.kind}, deleted ${low(ago(r.at))}${r.who.kind === "person" ? "" : ` by ${whoSays(r.who, appName)}`} · ${daysLeft(r.until, Date.now())}`}
                 actions={<BusyButton size="sm" busy={busy === r.id} label={`Bring back ${r.name}`} onClick={() => void back(r)}>Bring back</BusyButton>} />
             </li>
           ))}</ul>}

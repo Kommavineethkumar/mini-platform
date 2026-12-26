@@ -1,7 +1,7 @@
 // Version history for the records an app keeps in its own `storage.kv` (developer/version-history.md): what changed, when and by whom,
 // a look at an earlier version, and the way back for one change, a version or a deleted item.
 //
-//   const past = keepHistory({ kinds: { "count:": { kind: "Countdown", name: (c) => c.name, fields: { name: { label: "Name" }, date: { label: "Day" } } } } });
+//   const past = keepHistory({ app: "dev.mini.countdowns", kinds: { "count:": { kind: "Countdown", name: (c) => c.name, fields: { name: { label: "Name" }, date: { label: "Day" } } } } });
 //
 //   // in the worker, in place of storing it by hand
 //   const { versions } = await past.change(ctx, [{ key: "count:" + c.id, was, now: c }]);
@@ -106,11 +106,13 @@ function readDoc(raw: unknown, key: string): Doc | null {
 }
 
 const AGENT = "dev.mini.agent", RECIPES = "dev.mini.recipes";
-/** Who is behind a call. The host fills in `actor` and `task`; nothing here is from the input. */
-export function whoDid(ctx: Pick<WorkerCtx, "actor" | "task">): Who {
+/** Who is behind a call. The host fills in `actor` and `task`; nothing here is from the input. `own`: the app's id. What its own window
+ *  asks for comes as that app, and is the person's doing. */
+export function whoDid(ctx: Pick<WorkerCtx, "actor" | "task">, own?: string): Who {
   const a = ctx.actor as { kind?: string; appId?: string; name?: string } | undefined;
   if (a?.kind === "external") return { kind: "outside", ...(a.name ? { name: String(a.name).slice(0, 60) } : {}) };
   if (a?.kind === "agent") return a.appId && a.appId !== AGENT ? { kind: "assistant", name: a.appId } : { kind: "assistant" };
+  if (a?.kind === "app" && own && a.appId === own) return ctx.task ? { kind: "assistant" } : { kind: "person" };
   if (a?.kind === "app") return { kind: "app", ...(a.appId ? { name: a.appId } : {}) };
   if (a?.kind === "system") return { kind: "mini" };
   if (a?.kind === "user") return ctx.task ? { kind: "assistant" } : { kind: "person" };
@@ -158,7 +160,7 @@ export type HistoryActions<N extends string> =
   Record<`${N}.history.restore.v1`, (input: RestoreAsk, ctx: WorkerCtx) => Promise<RestoreAnswer>> &
   Record<`${N}.history.forget.v1`, (input: { item: string }, ctx: WorkerCtx) => Promise<{ removed: number }>>;
 
-export function keepHistory(def: { kinds: Record<string, HistoryKind> }): History {
+export function keepHistory(def: { /** The app's own id, as in its manifest: what is done in its window is "You" then. */ app: string; kinds: Record<string, HistoryKind> }): History {
   const prefixes = Object.keys(def.kinds).sort((a, b) => b.length - a.length);
   const kindOf = (key: string): HistoryKind => {
     const p = prefixes.find((x) => key.startsWith(x)), k = p === undefined ? undefined : def.kinds[p];
@@ -202,7 +204,7 @@ export function keepHistory(def: { kinds: Record<string, HistoryKind> }): Histor
   async function put(ctx: WorkerCtx, steps: readonly Step[], how: How | null, extra: Along = {}): Promise<Written> {
     if (steps.length > HISTORY_LIMITS.group) throw problem(`At most ${HISTORY_LIMITS.group} changes go in one step.`, "limit");
     if (new Set(steps.map((s) => s.key)).size !== steps.length) throw problem("An item can change once in one step.", "invalid_input");
-    const who = whoDid(ctx);
+    const who = whoDid(ctx, def.app);
     for (let turn = 0; turn < TRIES; turn++) {
       const now = Date.now(), raw = steps.length ? await many(ctx, steps.map((s) => PAST + s.key)) : {}, versions: string[] = [];
       const checks: Record<string, unknown> = { ...extra.checks }, entries: Record<string, unknown> = { ...extra.entries }, deleteKeys = [...(extra.deleteKeys ?? [])];

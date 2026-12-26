@@ -85,7 +85,7 @@ export function App() {
     else setWanted(car.id);
   }, [linked, shown]);
   useEffect(() => { mini.shared?.linkable?.(book ? { key: mineKey(book.vehicle.id), title: book.vehicle.name } : null); }, [book?.vehicle.id, book?.vehicle.name]);
-  const steps = useSteps({ ns: "vehicles", place: mini.context.workspace, onDone: async (said) => { await reload(); setToasts((all) => [...all, { id: ++toastId.current, text: said, duration: TOAST_MS }]); }, onError: (e) => { failed(e); void reload(); } });
+  const steps = useSteps({ ns: "vehicles", place: mini.context.workspace, onDone: async (said) => { await reload(); setToasts((all) => [...all.filter((t) => !t.actions), { id: ++toastId.current, text: said, duration: TOAST_MS }]); }, onError: (e) => { failed(e); void reload(); } });
   function tell(text: string, { undo, vehicle, version }: Added, more?: { label: string; run: () => void }) {
     const id = ++toastId.current;
     const back = async () => {

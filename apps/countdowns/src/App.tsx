@@ -104,7 +104,7 @@ export function App() {
 
   function show(row: Row) { if (!place) down.current = main.current?.scrollTop ?? 0; setPlace(row.id); }
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
-  const steps = useSteps({ ns: "countdowns", place: mini.context.workspace, onDone: async (said) => { await reload(); say(said); }, onError: (e) => { failed(e); void reload(); } });
+  const steps = useSteps({ ns: "countdowns", place: mini.context.workspace, onDone: async (said) => { setToasts((all) => all.filter((t) => !t.actions)); await reload(); say(said); }, onError: (e) => { failed(e); void reload(); } });
   const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
   /** `versions`: what was done, one step of Undo however many countdowns it changed. */
   function say(text: string, versions: readonly (string | undefined)[] = []) {

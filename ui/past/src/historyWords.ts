@@ -11,7 +11,7 @@ export function dayHead(at: number, now: number): string {
   if (day === localDay(new Date(new Date(now).setDate(new Date(now).getDate() - 1)))) return "Yesterday";
   return sayDate(d.getDate(), MONTHS[d.getMonth()] ?? "", d.getFullYear() === new Date(now).getFullYear() ? undefined : d.getFullYear(), WEEKDAYS[d.getDay()]);
 }
-const low = (s: string): string => (/^\p{Lu}\p{Ll}/u.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+export const low = (s: string): string => (/^\p{Lu}\p{Ll}/u.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 const joined = (all: string[]): string => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`);
 const SHOWN = 2;
 /** "changed the day and the note", "deleted it", "brought an earlier version back". */

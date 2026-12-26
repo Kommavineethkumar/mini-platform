@@ -47,4 +47,4 @@ const paper: HistoryKind<Paper> = {
   kind: "Paper", name: (p) => p.what, read: readPaper, mayPut,
   fields: { what: { label: "What" }, until: { label: "Runs out", say: day }, atOdometer: { label: "Due at", say: number } },
 };
-export const past = keepHistory({ kinds: { "car:": vehicle, "fill:": fill, "work:": work, "paper:": paper } });
+export const past = keepHistory({ app: "dev.mini.vehicles", kinds: { "car:": vehicle, "fill:": fill, "work:": work, "paper:": paper } });
