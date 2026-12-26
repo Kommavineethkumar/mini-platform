@@ -5233,18 +5233,21 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
 - Tests: pages/tests/packageDrop.ui.test.ts, developerInstallFile.ui.test.ts.
 - Left: a signature check. Packages carry no signature Mini can verify, so the preview says so rather than showing one.
 
-### SET-39: "This site does not allow embedding" (behind the new Browser lab of that name, off)
-- What: when the Browser shows pages in a frame (Mini opened in a web browser by `mini serve`, or preview mode), a site that refuses
-  to be embedded gets a note in place of the blank frame, naming the site, with Open in a new tab (a new tab of the browser Mini is
-  shown in, `noopener`). After a frame loads, the Browser reads only the frame's own address; nothing is fetched or sent.
-- Why a lab: a refusal can be seen only where the refused frame stays readable (WebKit, Firefox). Chromium's error page for it can't
-  be read, so there the note never shows; the flow does not fully work everywhere.
-- Code: apps/browser/src/core/frameRefused.ts (rules), frameRefused.ts (switch, per-tab state), ui/FrameRefusedNote.tsx, pages.ts
-  (`onFrameLoad`), ui/Main.tsx; setting `labsFrameRefused` (manifest.json, core/types.ts, state.ts); the lab is last in
-  ui/shell/src/state/labs.ts with its Settings search words.
-- Tests: apps/browser/src/core/frameRefused.test.ts, settings.frameRefused.test.ts, ui/FrameRefusedNote.ui.test.ts;
-  ui/shell/src/state/labs.ui.test.ts.
-- Left: Chromium detection (it needs the host to say a frame was refused); the once-printed token link of `mini serve` (not looked at).
+### SET-39: "This site can't be shown here" (on by default; out of the Browser lab "This site does not allow embedding")
+- What: when the Browser shows pages in a frame (Mini opened in a web browser by `mini serve`), a site that refuses to be shown inside
+  another page gets a note in place of the blank frame, naming the site, with Open in a new tab and, where the host has one, the engine
+  that shows it here (Switch to Chromium, Download Chromium). The refusal is the site's own and is never worked around.
+- How it knows: a refused frame can't be read in Mini's panes. Once the frame has loaded, the Browser asks that address for its headers
+  through the host (`net.fetch`: `HEAD`, no cookies, public addresses only) and reads `X-Frame-Options` and `frame-ancestors` as a browser
+  does for an ancestor with an opaque origin. Only yes, no or unsure is kept, in memory. No clear answer claims nothing: the banner under
+  the page then offers Open in a new tab.
+- Open in a new tab goes through the shell (`open.outside`, CONTRACT § 5), so the new tab is free of the pane's sandbox.
+- Code: apps/browser/src/core/frameRefused.ts (rules), frameRefused.ts (per-tab state, the question), ui/FrameRefusedNote.tsx, pages.ts
+  (`onFrameLoad`), ui/Main.tsx; ui/shell/src/state/openOutside.ts; setting `labsFrameRefused`, whose key stays, so off stays off.
+- Tests: apps/browser/src/core/frameRefused.test.ts, frameRefused.test.ts, ui/FrameRefusedNote.ui.test.ts, ui/Main.toolbar.test.ts;
+  ui/shell/src/state/openOutside.ui.test.ts; sdk/js/test/openOutside.test.ts; tools/e2e/browser-frame-refused.e2e.mjs.
+- Left: a link followed inside the frame to a site that refuses (nobody knows its address), sites on the person's own network, and the
+  once-printed token link of `mini serve` (not looked at).
 
 ### SYN-09: "· on <environment>" in the pane header (on by default)
 - What: in a window bound to a remote environment, each pane header carries "· on studio-mac" with a link glyph, in the warning tone

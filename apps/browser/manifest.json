@@ -5020,7 +5020,7 @@
       "id": "net.fetch",
       "hosts": ["*"],
       "publicOnly": true,
-      "reason": "Check the pages you asked Mini to watch or to get something from, those your team watches that you asked to be told of, and pages of Read later you want ready to read. Only those pages are asked for, when you asked or on the schedule you chose, and no cookies are sent"
+      "reason": "Check the pages you asked Mini to watch or to get something from, those your team watches that you asked to be told of, and pages of Read later you want ready to read, and, in a web browser, whether a page you open may be shown inside Mini. Only those pages are asked for, when you asked or on the schedule you chose, and no cookies are sent"
     },
     {
       "id": "model",
@@ -5319,9 +5319,9 @@
     {
       "key": "labsFrameRefused",
       "type": "boolean",
-      "title": "Labs: This site does not allow embedding",
-      "description": "When the Browser shows pages in a frame (Mini opened in a web browser, or preview mode), a site that refuses to be embedded shows a note with Open in a new tab instead of a blank page. Some browsers hide a refusal, so the note can't always appear. Off by default; also in Settings › Advanced › Labs.",
-      "default": false
+      "title": "Say when a site can't be shown",
+      "description": "For Mini in a web browser, where some sites refuse to be shown inside another page and would leave it blank. The page then says so, with a button that opens the site in a new tab. To know it, Mini asks that site alone, after the page was sent for, without cookies and without reading the page.",
+      "default": true
     },
     {
       "key": "labsPageChecks",
