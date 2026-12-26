@@ -2,9 +2,11 @@
 //
 // What the sidebar shows is a choice, not a limit. The person pins apps; the sidebar shows one row of pins (`pinSlots`) and
 // the rest are one press away in the launcher, whose Pinned section lists every pin. Before the person has pinned anything
-// the sidebar shows the first apps in the usual order (Browser, Agent, Terminal …), as it always did.
+// the sidebar shows what everybody uses first (`EVERYDAY_FIRST`), then the usual order.
+import * as MINI from "@mini/types/appIds";
 import { signal, type ReadonlySignal } from "@preact/signals";
 import type { ShellApp } from "../api/client";
+import { everydayWords } from "./appWords";
 import { rankItems, type PaletteItem } from "./rank";
 
 export const PIN_COLS = 4;
@@ -23,15 +25,23 @@ export function pinRows(windowHeight: number, chosen = DEFAULT_PIN_ROWS): number
 }
 
 /** How many pinned apps the sidebar can show at this window height. */
-export const pinSlots = (windowHeight: number, cols = PIN_COLS) => pinRows(windowHeight) * cols;
+export const pinSlots = (windowHeight: number, cols = PIN_COLS, chosen = DEFAULT_PIN_ROWS) => pinRows(windowHeight, chosen) * cols;
 
 /** Where an app came from: installed for the person alone, or for an organisation, workspace or project. */
 export type Origin = "personal" | "org";
 export const originOf = (a: Pick<ShellApp, "scope">): Origin => (a.scope?.kind === "user" || !a.scope ? "personal" : "org");
 
+/** Simple first: until a person pins their own, the row starts with what most people open, not with the developer's tools. */
+export const EVERYDAY_FIRST: readonly string[] = [MINI.browser, MINI.agent, MINI.notes, MINI.files];
+
+const everydayOrder = (apps: ShellApp[]): ShellApp[] => {
+  const first = EVERYDAY_FIRST.flatMap((id) => apps.filter((a) => a.id === id));
+  return first.length ? [...first, ...apps.filter((a) => !EVERYDAY_FIRST.includes(a.id))] : apps;
+};
+
 /** The pinned ids that are still launchable, in the order the person pinned them (or the default order). */
 export function pinnedApps(launchable: ShellApp[], stored: readonly string[] | null, defaultCount: number): ShellApp[] {
-  if (stored === null) return launchable.slice(0, defaultCount);
+  if (stored === null) return everydayOrder(launchable).slice(0, defaultCount);
   const by = new Map(launchable.map((a) => [a.id, a]));
   const seen = new Set<string>();
   const out: ShellApp[] = [];
@@ -117,7 +127,7 @@ export interface LauncherGroups {
 
 /** Palette items for apps: the same ranking the palette uses, so "Open app…" and the launcher agree. */
 export function appItems(apps: ShellApp[], installs?: ReadonlyMap<string, readonly InstallLike[]>): PaletteItem[] {
-  return apps.map((a) => ({ id: `app:${a.id}`, kind: "app" as const, title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? "", ...badgesOf(a, installs?.get(a.id)).map((b) => (b.origin === "org" ? `organisation org ${b.label}` : "personal"))], data: { appId: a.id } }));
+  return apps.map((a) => ({ id: `app:${a.id}`, kind: "app" as const, title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? "", ...everydayWords(a.id), ...badgesOf(a, installs?.get(a.id)).map((b) => (b.origin === "org" ? `organisation org ${b.label}` : "personal"))], data: { appId: a.id } }));
 }
 
 /**
@@ -129,7 +139,7 @@ export function groupApps(launchable: ShellApp[], o: { pinned: readonly string[]
   const row = (a: ShellApp): LauncherApp => {
     const installs = o.installs?.get(a.id);
     const badges = badgesOf(a, installs);
-    return { app: a, pinned: pin.has(a.id), origin: badges[0]!.origin, badges, required: installs?.length ? installs.some((i) => i.required && i.enabled) : !!a.required };
+    return { app: a, pinned: pin.has(a.id), origin: badges[0].origin, badges, required: installs?.length ? installs.some((i) => i.required && i.enabled) : !!a.required };
   };
   const by = new Map<string, ShellApp>();
   for (const app of launchable) by.set(app.id, app);

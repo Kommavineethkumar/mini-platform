@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useLayoutEffect } from "preact/hooks";
 import { useComputed } from "@preact/signals";
-import { Icon, Popover } from "@mini/kit";
+import { Icon, Popover, toneOf } from "@mini/kit";
 import { fallbackIcon, siteLetter, tileColor } from "../core/icon";
 import { hostOf, pageTitle, parseUrl } from "../core/url";
 import { siteIcons } from "../icons";
@@ -16,7 +16,7 @@ export const SiteTile = memo(function SiteTile({ url, title, size = 16 }: { url:
   const host = isInternalUrl ? "" : (hostOf(url) || title || "?");
   const real = useComputed(() => (host ? siteIcons.value[host] : undefined)).value;
   if (isInternalUrl) {
-    const icon = url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : url.includes("readlater") ? "book" : url.includes("extensions") ? "puzzle" : url.startsWith("mini://compare") ? "columns" : "globe";
+    const icon = url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : url.includes("readlater") ? "book" : url.includes("collections") ? "layers" : url === "mini://answers" ? "agent" : url === "mini://watched" ? "eye" : url.includes("extensions") ? "puzzle" : url.startsWith("mini://updates") ? "eye" : url.startsWith("mini://compare") ? "columns" : "globe";
     return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-xs)", display: "inline-flex", alignItems: "center", justifyContent: "center", color: "var(--muted)" }}><Icon name={icon} size={size - 2} /></span>;
   }
   if (real) return <img aria-hidden="true" alt="" src={real} width={size} height={size} style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-xs)", objectFit: "contain" }} />;
@@ -24,15 +24,15 @@ export const SiteTile = memo(function SiteTile({ url, title, size = 16 }: { url:
 });
 
 /**
- * Monochrome badge for a site on the start page: holds the page's favicon when cached, else its initial on --fill2.
+ * Badge for a site on the start page: holds the page's favicon when cached, else its initial in a colour of its own.
  */
 export const SiteBadge = memo(function SiteBadge({ url, title, initial }: { url: string; title?: string; /** The letter to show until the site gives an icon, when its name does not start like its address. */ initial?: string }) {
   const isInternalUrl = url.startsWith("mini://");
   const host = isInternalUrl ? "" : (hostOf(url) || title || "?");
   const real = useComputed(() => (host ? siteIcons.value[host] : undefined)).value;
   return (
-    <span class="site-badge" aria-hidden="true">
-      {real ? <img alt="" src={real} width={16} height={16} /> : isInternalUrl ? <Icon name={url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : url.includes("readlater") ? "book" : url.includes("extensions") ? "puzzle" : url.startsWith("mini://compare") ? "columns" : "globe"} size={14} /> : initial ?? siteLetter(host)}
+    <span class={`site-badge${host && !real ? " mini-tone lettered" : ""}`} data-tone={host && !real ? toneOf(host) : undefined} aria-hidden="true">
+      {real ? <img alt="" src={real} width={16} height={16} /> : isInternalUrl ? <Icon name={url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : url.includes("readlater") ? "book" : url.includes("collections") ? "layers" : url === "mini://answers" ? "agent" : url === "mini://watched" ? "eye" : url.includes("extensions") ? "puzzle" : url.startsWith("mini://updates") ? "eye" : url.startsWith("mini://compare") ? "columns" : "globe"} size={14} /> : initial ?? siteLetter(host)}
     </span>
   );
 });
@@ -72,11 +72,11 @@ export function Found({ text, words }: { text: string; words: readonly string[] 
  * A menu or popover of the Browser's own that drops over the page. While it is open the shell shows snapshots in place of the
  * native pages (`occlude`), so it is not hidden behind them.
  */
-export function Popup({ onClose, children, x, y, width = 244, label, role }: { onClose: () => void; children: ComponentChildren; x: number; y: number; width?: number; label: string; role?: "dialog" }) {
+export function Popup({ onClose, children, x, y, width = 244, label, role, ownPlace }: { onClose: () => void; children: ComponentChildren; x: number; y: number; width?: number; label: string; role?: "dialog"; ownPlace?: boolean }) {
   // The kit Popover holds occlusion too; this keeps the hold named after the menu, from before the first paint. It is a
   // menu with a backdrop, so it may keep the page live under it (shell.ts).
   useLayoutEffect(() => occlude(label, { live: true }), []);
-  return <Popover x={Math.max(8, Math.min(x, innerWidth - Math.min(width, innerWidth - 16) - 8))} y={y} width={Math.min(width, innerWidth - 16)} onClose={onClose} label={label} role={role}>{children}</Popover>;
+  return <Popover x={Math.max(8, Math.min(x, innerWidth - Math.min(width, innerWidth - 16) - 8))} y={y} width={Math.min(width, innerWidth - 16)} onClose={onClose} label={label} role={role} ownPlace={ownPlace}>{children}</Popover>;
 }
 
 /** Where to open a popover that hangs from `el`, aligned to its right edge. */

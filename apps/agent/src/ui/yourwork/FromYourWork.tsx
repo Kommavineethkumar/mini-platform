@@ -2,19 +2,18 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { Controller } from "../controller";
-import { WorkLook, type WorkRow } from "./look";
+import { type Work, WorkLook } from "./look";
 
-export function FromYourWork({ c, onDone }: { c: Controller; onDone: () => void }) {
+export function FromYourWork({ c, onDone, beside }: { c: Controller; onDone: () => void; beside?: ReadonlySet<string> }) {
   const look = useRef<WorkLook | null>(null);
-  const [rows, setRows] = useState<WorkRow[]>([]);
+  const [, setWork] = useState<Work>();
   useEffect(() => {
-    let mine: WorkLook | null = null;
-    const show = () => { if (mine) setRows(mine.rows()); };
-    mine = new WorkLook(c, show);
+    const mine = new WorkLook(c, setWork);
     look.current = mine;
-    show();
-    return () => { look.current = null; mine?.close(); };
+    setWork(mine.work);
+    return () => { look.current = null; mine.close(); };
   }, [c]);
+  const rows = look.current?.rows(beside) ?? [];
   if (!rows.length) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of a menu's rows; a fieldset is for a form
@@ -22,7 +21,7 @@ export function FromYourWork({ c, onDone }: { c: Controller; onDone: () => void 
       <div class="menu-head" aria-hidden="true">From your work</div>
       {rows.map((r) => (
         <button key={r.id} type="button" role="menuitem" class="mrow" onClick={() => { void c.attachRead(r.kind, r.read); onDone(); }}>
-          <span class="l"><Icon name={r.icon} size={13} />{r.label}</span>
+          <span class="l"><Icon name={r.icon} size={14} />{r.label}</span>
           <span class="s" style={{ overflowWrap: "anywhere" }}>{r.sub}</span>
         </button>
       ))}

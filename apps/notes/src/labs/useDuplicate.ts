@@ -34,13 +34,16 @@ export function useDuplicate(
     },
     read: async (id) => (await store.current.list()).find((n) => n.id === id)?.text ?? null,
     trash: async (id) => {
-      const ws = workspace.current;
-      await store.current.remove(id, ws);
+      const source = store.current, ws = workspace.current, account = mini.context?.account;
+      if (await source.remove(id, ws) !== true) return false;
+      // The original copy may really have moved, but only the still-current Notes instance should repaint its local list.
+      if (source !== store.current || ws !== workspace.current || ws !== mini.context?.workspace || account !== mini.context?.account) return true;
       listVersion.current++;
       removeFromList(id);
       void loadTrash();
       const stays = unlinkTrashed(ws ?? "", id);
       if (stays) mini.ui.toast(stillOn(stays, "Note moved to Trash"));
+      return true;
     },
   };
   const dupActs = useMemo(() => makeNotesDuplicate(() => dupDeps.current as DuplicateDeps), []);

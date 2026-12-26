@@ -56,7 +56,7 @@ export function PagePicker({ m, to, onDone, onClose }: { m: Tests; to?: string; 
   const pages = m.state.pages ?? [];
   return (
     <Dialog title="Add a page check" sub="Recorded in the Browser. It runs there, in its turn, when you run this collection." width={460} onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
-      {pages.length ? <ul class="ts-keys">{pages.map((p) => <li key={p.id}><button type="button" onClick={() => { m.addPage(p, to); onDone(); }}><Icon name="globe" size={15} /><span><strong>{p.name}</strong><span>{sayPage({ check: p.id, host: p.host, steps: p.steps, blanks: [] })}{p.last ? `, ${p.last.ok ? "passed" : "failed"} last time` : ""}</span></span></button></li>)}</ul>
+      {pages.length ? <ul class="ts-keys">{pages.map((p) => <li key={p.id}><button type="button" onClick={() => { m.addPage(p, to); onDone(); }}><Icon name="globe" size={16} /><span><strong>{p.name}</strong><span>{sayPage({ check: p.id, host: p.host, steps: p.steps, blanks: [] })}{p.last ? `, ${p.last.ok ? "passed" : "failed"} last time` : ""}</span></span></button></li>)}</ul>
         : <p class="ts-hint">The Browser has no page checks to add any more.</p>}
     </Dialog>
   );
@@ -84,7 +84,7 @@ export function OpenDialog({ m, onClose }: { m: Tests; onClose: () => void }) {
   };
   const reqs = o?.collection.requests ?? [], checks = reqs.reduce((n, r) => n + r.checks.length, 0);
   return (
-    <Dialog title="Open a collection file" sub="From Tests, or a Postman collection (version 2.1). You see what is in it before anything is added, and nothing is sent." width={560} onClose={onClose}
+    <Dialog title="Open a collection file" sub="From Tests, or a Postman collection (version 2.1). You see what is in it before anything is added, and nothing is sent." width={560} typed={reqs.length ? [file, withValues] : []} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!o || !reqs.length} onClick={() => { if (!o) return; m.addOpened(withValues ? o : { ...o, values: [] }); onClose(); }}>Add collection</Button></>}>
       <div class="ts-open">
         <FilePicker label="File" accept=".json,application/json" fileNames={file ? [file] : []} onFiles={(f) => void read(f[0])} />

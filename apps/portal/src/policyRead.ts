@@ -4,6 +4,7 @@
 //
 // Read only. Nothing here saves, publishes or sends anything: it turns values already on screen into words, and compares a
 // draft with the published version so an admin can see which lines would loosen what members may do.
+import { agentSite } from "@mini/types/agentSites";
 import { AREAS, FIELDS, asStain, enforcerOf, enforcementNote, adminWaitMinutes, jsonToForm, stainCanon, type Enforcer, type FieldSpec, type PolicyArea, type RiskRule, type Values } from "./policy";
 
 /** The Portal app's own Labs switch (manifest setting `labsPolicyRead`, off by default; also in Settings › Labs). */
@@ -70,19 +71,29 @@ const audience = (key: string): Writer => (v: string) => {
 
 const allow = (yes: string, no: string, noForYou?: string, yesForYou?: string): Writer => (on: boolean) => on ? { text: yes, forYou: yesForYou } : { text: no, forYou: noForYou, locks: true };
 
+/** Entries of the agent's sites that Mini can't read, in one sentence for whoever looks at the list; "" when it reads them all. */
+export function unreadSites(entries: readonly string[]): string {
+  const no = entries.filter((x) => !agentSite(x)), shown = no.slice(0, 5).map((x) => quote(x.length > 80 ? `${x.slice(0, 80)}…` : x));
+  return no.length ? `Mini can't read ${list(no.length > 5 ? [...shown, `${no.length - 5} more`] : shown)}, so ${no.length === 1 ? "it allows" : "they allow"} nothing.` : "";
+}
+
 /** One writer per policy key. A key without a writer still reads, as "Title: value." (see `fallback`). */
 const WRITERS: Record<string, Writer> = {
-  "agent.allowAsk": allow("You may use the agent's Ask mode, where it asks before changing anything.", "You can't use the agent's Ask mode.", "Ask is not offered when you start the agent."),
-  "agent.allowFull": allow("You may use the agent's Full mode, where it acts on its own inside the grants you gave it.", "You can't use the agent's Full mode.", "The agent asks before it changes anything, or only reads."),
-  "agent.allowRead": allow("You may use the agent's Read mode, where it looks but does not change anything.", "You can't use the agent's Read mode."),
-  "agent.fullModeForGuests": (on: boolean) => on ? { text: "Guests may use the agent's Full mode too.", forYou: "This matters only if your role is guest." } : { text: "Guests stay in the agent's Ask or Read mode.", forYou: "This matters only if your role is guest.", locks: true },
+  "agent.allowAsk": allow("You may let the agent work with “Ask first”, where it asks before changing anything.", "You can't choose “Ask first” for the agent.", "It is not offered when you start the agent."),
+  "agent.allowFull": allow("You may let the agent make changes in Mini without asking. It still asks before anything leaves Mini or is deleted.", "You can't let the agent make changes without asking.", "The agent asks before it changes anything, or only reads."),
+  "agent.allowRead": allow("You may set the agent to “Look only”, where it changes nothing.", "You can't choose “Look only” for the agent."),
+  "agent.fullModeForGuests": (on: boolean) => on ? { text: "Guests may let the agent make changes in Mini without asking too.", forYou: "This matters only if your role is guest." } : { text: "For guests the agent asks first, or only looks.", forYou: "This matters only if your role is guest.", locks: true },
   "agent.stain": (v: unknown) => {
     const r = asStain(v);
     if (r.decision === "blocked") return { text: "The agent can't send text it took from a web page.", forYou: "The request is refused; nobody can approve it.", locks: true };
     if (r.decision === "admin") return { text: `When the agent wants to send text it took from a web page, ${r.routeTo === "admins" ? "an admin" : "an approver"} must approve it first.`, forYou: `The agent waits; the request goes to ${r.routeTo === "admins" ? "admins" : "approvers"}, who may allow it once and aim to answer within ${minutes(adminWaitMinutes(r.slaMinutes))}.`, locks: true };
     return { text: "When the agent wants to send text it took from a web page, you decide each time." };
   },
-  "agent.domains": (xs: string[]) => xs.length ? { text: `The agent may act only on ${list(xs)}.`, forYou: "On any other site it does nothing. You can still open any site yourself.", locks: true } : { text: "The agent may act on any site you let it." },
+  "agent.domains": (xs: string[]) => {
+    if (!xs.length) return { text: "The agent may act on any site you let it." };
+    const read = xs.filter((x) => agentSite(x)), unread = unreadSites(xs);
+    return { text: `The agent may act ${read.length ? `only on ${list(read)}` : "on no site"}.${unread ? ` ${unread}` : ""}`, forYou: `${read.length ? "On any other site it does nothing. " : ""}You can still open any site yourself.`, locks: true };
+  },
 
   "browser.allowExtensions": allow("You may install browser extensions.", "You can't install browser extensions."),
   "browser.httpsOnly": (on: boolean) => on ? { text: "The Browser opens only sites that use HTTPS.", forYou: "A site that opens over plain http is refused. Addresses on this computer still work.", locks: true } : { text: "The Browser opens sites over plain http too." },

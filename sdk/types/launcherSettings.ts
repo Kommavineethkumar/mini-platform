@@ -5,6 +5,7 @@
 // A row is named by its id in the launcher: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`,
 // `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>` for a person's own command.
 
+import * as MINI from "./appIds.ts";
 import { launcherLineOk } from "./launcher";
 
 export const LAUNCHER_ALIAS_MAX = 20;
@@ -16,9 +17,17 @@ export const LAUNCHER_ROW_MAX = 200;
 export const LAUNCHER_PROMPT_MAX = 4000;
 export const LAUNCHER_STEPS_MIN = 2;
 export const LAUNCHER_STEPS_MAX = 8;
+export const LAUNCHER_ASKS_MAX = 3;
+export const LAUNCHER_ASK_OPTIONS_MAX = 20;
 
 /** Who made or last changed an own command, when it was not the person. Written by the host, never taken from a caller. */
 export interface LauncherMadeBy { kind: "agent" | "app"; name: string }
+
+/**
+ * One thing a command asks for beside its name before it runs. `{key}` is where the answer goes: in a prompt, an address, or any
+ * text of an action's `input` or a view's `params`. A day reaches there as YYYY-MM-DD and a time as HH:MM, however it was said.
+ */
+export interface LauncherOwnAsk { key: string; title: string; kind?: "day" | "time" | "number"; /** The person picks one of these. */ options?: string[]; /** It may be left empty. */ optional?: boolean }
 
 interface OwnBase {
   id: string;
@@ -26,10 +35,15 @@ interface OwnBase {
   subtitle?: string;
   icon?: string;
   keywords?: string[];
+  /** 1 to 3 things it asks for. Without them, `{input}` is the one thing typed beside it. */
+  asks?: LauncherOwnAsk[];
   /** Present until the person pressed it once and agreed: the first press shows what it does and asks. */
   madeBy?: LauncherMadeBy;
 }
-/** One thing a command does. `{input}` in a prompt or an address is what the person types beside it. */
+/**
+ * One thing a command does. `{input}` in a prompt or an address is what the person types beside it. `{today}`, `{tomorrow}` and
+ * `{time}` are filled in when it runs, and in steps `{step1.id}` is the field `id` of what the first step's action answered.
+ */
 export type LauncherStep =
   | { do: "ask"; prompt: string }
   | { do: "run"; action: string; input?: Record<string, unknown> }
@@ -84,7 +98,30 @@ export function launcherOwnProblem(v: unknown): string | null {
   if (v.subtitle !== undefined && !lineOk(v.subtitle, 120)) return "subtitle must be one line of 1 to 120 visible characters";
   if (v.icon !== undefined && !(typeof v.icon === "string" && /^[a-z0-9-]{1,40}$/.test(v.icon))) return "icon must be a kit icon name such as plus or search (a-z, 0-9, -)";
   if (v.keywords !== undefined && !(Array.isArray(v.keywords) && v.keywords.length <= 12 && v.keywords.every((k) => lineOk(k, 40)))) return "keywords must be at most 12 words of at most 40 characters";
-  return launcherBodyProblem(v);
+  return asksProblem(v.asks) ?? launcherBodyProblem(v);
+}
+
+const ASK_KEY = /^[a-z][a-z0-9]{0,19}$/;
+/** Names Mini fills in by itself. */
+const FILLED: readonly string[] = ["today", "tomorrow", "time"];
+export const launcherAskKeyOk = (v: unknown): v is string => typeof v === "string" && ASK_KEY.test(v) && !FILLED.includes(v) && !/^step\d/.test(v);
+
+function asksProblem(v: unknown): string | null {
+  if (v === undefined) return null;
+  if (!Array.isArray(v) || !v.length || v.length > LAUNCHER_ASKS_MAX) return `asks must be 1 to ${LAUNCHER_ASKS_MAX} questions`;
+  const keys = new Set<string>();
+  for (const [i, a] of v.entries()) {
+    const no = !isObj(a) ? "must be an object"
+      : !launcherAskKeyOk(a.key) || keys.has(a.key) ? "needs a key of its own: 1 to 20 characters of a-z and 0-9 that starts with a letter, and not today, tomorrow, time or a step"
+      : !lineOk(a.title, 40) ? "needs a title of 1 to 40 visible characters"
+      : a.kind !== undefined && a.kind !== "day" && a.kind !== "time" && a.kind !== "number" ? "kind must be day, time or number"
+      : a.options !== undefined && (a.kind !== undefined || !Array.isArray(a.options) || a.options.length < 2 || a.options.length > LAUNCHER_ASK_OPTIONS_MAX || new Set(a.options).size !== a.options.length || !a.options.every((o) => lineOk(o, 60))) ? `options must be 2 to ${LAUNCHER_ASK_OPTIONS_MAX} different lines, with no kind`
+      : a.optional !== undefined && typeof a.optional !== "boolean" ? "optional must be true or false"
+      : null;
+    if (no) return `question ${i + 1} ${no}`;
+    keys.add((a as unknown as LauncherOwnAsk).key);
+  }
+  return null;
 }
 
 function stepProblem(v: Json): string | null {
@@ -124,7 +161,8 @@ export function readOwnCommand(v: unknown): LauncherOwnCommand | null {
   if (launcherOwnProblem(v)) return null;
   const c = v as Json;
   const by = isObj(c.madeBy) && (c.madeBy.kind === "agent" || c.madeBy.kind === "app") && nameOk(c.madeBy.name) ? { madeBy: { kind: c.madeBy.kind, name: c.madeBy.name } } : {};
-  return { ...keep(c, "id", "title", "subtitle", "icon", "keywords"), ...launcherBody(c), ...by } as unknown as LauncherOwnCommand;
+  const asks = Array.isArray(c.asks) ? { asks: (c.asks as Json[]).map((a) => keep(a, "key", "title", "kind", "options", "optional")) } : {};
+  return { ...keep(c, "id", "title", "subtitle", "icon", "keywords"), ...asks, ...launcherBody(c), ...by } as unknown as LauncherOwnCommand;
 }
 
 const rows = (v: unknown, max: number): string[] => (Array.isArray(v) ? [...new Set(v.filter(launcherRowOk))].slice(0, max) : []);
@@ -150,7 +188,7 @@ export function readLauncherSettings(v: unknown): LauncherSettings {
 
 /** `s` after one change, or the sentence that says why not. */
 export function changeLauncher(s: LauncherSettings, c: LauncherChange): LauncherSettings | string {
-  if ("row" in c && !launcherRowOk(c.row)) return "row must be a launcher row id such as app:dev.mini.notes";
+  if ("row" in c && !launcherRowOk(c.row)) return `row must be a launcher row id such as app:${MINI.notes}`;
   const without = (l: string[], row: string) => l.filter((x) => x !== row);
   switch (c.do) {
     case "alias": {

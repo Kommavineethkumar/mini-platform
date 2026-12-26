@@ -2,6 +2,7 @@
 // someone was last here, and who has the app open. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how to run it).
 import { expect, it } from "vitest";
 import { openTeamRecords, type RecordStore, type TeamRecords } from "../src/teamRecords";
+import { pageStore, type PageStore } from "../src/teamRecordsPage";
 import { team, until } from "../../../tools/e2e/two-people";
 
 const APP = "dev.mini.builder";
@@ -40,7 +41,61 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben sees what Asha added and changed, b
     expect(asha.state().news).toBe(0);
     await ben.readNews();
     expect(ben.state().news).toBe(0);
+    // Asha removes one; Ben brings it back, with the real Portal's own word on who removed it.
+    await asha.store("deals").remove("a");
+    await until("what Asha removed, at Ben's", () => ben.state().news === 1);
+    expect(ben.news()).toMatchObject([{ id: "a", by: "Asha", gone: true, value: { name: "Acme Ltd" } }]);
+    await ben.putBack("deals", "a");
+    await until("Acme back at Asha's", async () => (await asha.store("deals").load()).some((r) => r.id === "a" && r.value.name === "Acme Ltd"));
+    expect(ben.state().news).toBe(0);
+    // What they say about it: the real Portal keeps it beside the tables, tells the others, and lets a viewer only read.
+    await asha.comment("deals", "a", "Who calls them, @Ben?");
+    for (const r of [ben, vic]) await until("the comment", () => r.comments("deals", "a").length === 1);
+    expect(ben.news()).toMatchObject([{ id: "a", by: "Asha", said: { text: "Who calls them, @Ben?" } }]);
+    await ben.comment("deals", "a", "I do.");
+    await until("the answer at Asha's", () => asha.comments("deals", "a").length === 2);
+    expect(asha.comments().map((c) => [c.by, c.mine, c.text])).toEqual([["Asha", true, "Who calls them, @Ben?"], ["Ben", false, "I do."]]);
+    await expect(vic.comment("deals", "a", "Me too")).rejects.toThrow(/look at these records/);
+    await ben.uncomment(ben.comments("deals", "a").at(-1)?.key ?? "");
+    await until("Ben's answer to be gone", () => asha.comments("deals", "a").length === 1);
     ben.close();
     await until("Ben to be gone at Asha's", () => !asha.state().here.includes("Ben"), 60_000);
+  } finally { for (const r of opened) r.close(); await t.end(); }
+}, 180_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("what Ben wrote with no connection and Asha changed meanwhile comes back to him, and what only he changed is kept", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP] }), opened: TeamRecords[] = [];
+  try {
+    const open = async (who: string) => {
+      const p = t.of(who), m = await p.mini(APP);
+      const r = await openTeamRecords({
+        kv: m.kv, scope: () => m.collab.scope(), workspace: () => p.context.workspace, appId: () => APP, onScope: () => () => {},
+        request: (method, path, body) => m.request(method, path, body), hostEvent: (type, cb) => m.on(type, cb),
+      }, { key: "k4z9", tables: ["deals"], mine: () => nothing });
+      opened.push(r);
+      await r.checked;
+      return r;
+    };
+    const asha = await open("Asha"), ben = await open("Ben"), lost: unknown[][] = [];
+    await asha.share({ copy: false });
+    await asha.store("deals").set("a", { name: "Acme", note: "", stage: "new" });
+    await asha.store("deals").set("b", { name: "Beta", note: "", stage: "new" });
+    await until("the shared records", () => ben.state().shared);
+    await ben.join();
+    await until("both at Ben's", async () => (await ben.store("deals").load()).length === 2);
+    const page = pageStore({ load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {}, lost: (...a) => { lost.push(a); } } as PageStore, ben, ["deals"]);
+    page.watch(() => {});
+    await page.load("deals");
+    await t.of("Ben").offline();
+    await until("Ben to be offline", () => ben.state().offline, 60_000);
+    page.put("deals", { id: "a", name: "Acme", note: "From the train", stage: "new", createdAt: 1, updatedAt: 1 });
+    page.put("deals", { id: "b", name: "Beta", note: "Also from the train", stage: "new", createdAt: 1, updatedAt: 1 });
+    await asha.store("deals").set("a", { name: "Acme", note: "Asha was first", stage: "new" }, { name: "Acme", note: "", stage: "new" });
+    await asha.store("deals").set("b", { name: "Beta", note: "", stage: "won" }, { name: "Beta", note: "", stage: "new" });
+    await t.of("Ben").online();
+    await until("both changes of Beta at Asha's", async () => (await asha.store("deals").load()).some((r) => r.id === "b" && r.value.note === "Also from the train" && r.value.stage === "won"), 60_000);
+    await until("his words to come back to Ben", () => lost.length, 20_000);
+    expect(lost).toEqual([["deals", expect.objectContaining({ id: "a", note: "From the train" }), expect.stringMatching(/changed this first/)]]);
+    expect((await asha.store("deals").load()).find((r) => r.id === "a")?.value.note).toBe("Asha was first");
   } finally { for (const r of opened) r.close(); await t.end(); }
 }, 180_000);

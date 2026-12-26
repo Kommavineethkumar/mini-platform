@@ -51,11 +51,7 @@ pub fn start_closed(
         .expect("portal starts");
     // Where it listens, whatever public URL its settings hold.
     let base = format!("http://{}/portal/v1", portal.addr());
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .proxy(None)
-        .build()
-        .into();
+    let agent = agent();
     // The code the server printed is not recoverable (only its hash is kept), so make a known one the way an operator would.
     let setup_code = rt
         .block_on(
@@ -78,6 +74,8 @@ pub fn start_closed(
 /// A fresh portal with federation on (`--federation`, and `--federation-insecure-local` when `insecure`), optionally
 /// with a public URL.
 pub fn start_federated(insecure: bool, public_url: Option<String>) -> TestPortal {
+    #[cfg(debug_assertions)]
+    mini_portal::http::enable_fast_kdf_for_tests();
     let dir = tempfile::tempdir().unwrap();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -99,11 +97,7 @@ pub fn start_federated(insecure: bool, public_url: Option<String>) -> TestPortal
         .expect("portal starts");
     // Where it listens, whatever public URL it was given.
     let base = format!("http://{}/portal/v1", portal.addr());
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .proxy(None)
-        .build()
-        .into();
+    let agent = agent();
     let setup_code = rt
         .block_on(
             portal
@@ -156,6 +150,13 @@ fn send_retrying(
         }
     }
     res.expect("request")
+}
+
+/// The client the tests call a portal with. Each call opens a connection of its own: a refusal can be answered before the
+/// call's body has arrived, the server then ends that connection, and a next call on it would fail with "Peer disconnected"
+/// when the computer is busy.
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder().http_status_as_error(false).proxy(None).max_idle_connections(0).build().into()
 }
 
 impl TestPortal {
@@ -257,6 +258,11 @@ impl TestPortal {
         ));
         (v["token"].as_str().unwrap().to_string(), v)
     }
+    /// Signs in someone who registered with [`Self::register`] again; returns the new token.
+    pub fn login(&self, email: &str) -> String {
+        let v = self.ok(self.call("POST", "/auth/login", None, Some(json!({"email": email, "password": "correct horse"}))));
+        v["token"].as_str().unwrap().to_string()
+    }
     /// Invites `email` with `role` and workspaces, registers them; returns (token, userId).
     pub fn join(
         &self,
@@ -331,6 +337,7 @@ pub fn world(p: &TestPortal) -> World {
 pub struct Crew {
     pub w: World,
     pub priya: String, // workspace admin of Engineering (org member)
+    pub priya_id: String,
     pub rahul: String, // member of Engineering
     pub rahul_id: String,
     pub lena: String,     // guest in Engineering
@@ -351,6 +358,7 @@ pub fn crew(p: &TestPortal) -> Crew {
     Crew {
         w,
         priya,
+        priya_id,
         rahul,
         rahul_id,
         lena,

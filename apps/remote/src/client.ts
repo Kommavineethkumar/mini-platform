@@ -390,7 +390,7 @@ export function readBootstrapMeta(doc: Document | undefined): RemoteBootstrapMet
 /** The session id in a `/remote/{sessionId}` path, if this page is a pairing link. */
 export function linkSessionId(loc: LocationLike | undefined): string | null {
   const m = loc?.pathname ? PATH_RE.exec(loc.pathname) : null;
-  return m ? decodeURIComponent(m[1]!) : null;
+  return m ? decodeURIComponent(m[1]) : null;
 }
 
 /** Is this page a standalone pairing link (Mode B)? Synchronous: meta tag or path. */
@@ -415,7 +415,7 @@ export async function resolveBootstrap(env: LinkEnv): Promise<RemoteBootstrapMet
       if (r.status !== 404) return c;
     } catch { /* try the next */ }
   }
-  return candidates[0]!;
+  return candidates[0];
 }
 
 export interface SavedClient { clientToken: string; deviceId: string }
@@ -452,7 +452,7 @@ async function readBody(r: Response): Promise<unknown> {
 
 function httpError(r: Response, body: unknown): HttpError {
   const e = isObj(body) && isObj(body.error) ? body.error : isObj(body) ? body : {};
-  const msg = typeof e.message === "string" ? e.message : r.status === 401 ? "This phone is no longer paired." : `Request failed (${r.status})`;
+  const msg = typeof e.message === "string" ? e.message : r.status === 401 ? "This phone is no longer connected." : `Request failed (${r.status})`;
   return new HttpError(r.status, msg, typeof e.code === "string" ? e.code : r.status === 401 ? "unauthorized" : "error");
 }
 
@@ -484,7 +484,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
   const visible = () => env.document?.visibilityState !== "hidden";
 
   const authed = async (method: string, path: string, body?: unknown): Promise<unknown> => {
-    if (!saved) throw new HttpError(401, "This phone is not paired yet.", "unauthorized");
+    if (!saved) throw new HttpError(401, "This phone is not connected yet.", "unauthorized");
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),35_000);
     try {
@@ -503,6 +503,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
 
   const unpaired = (why?: string) => {
     saved = null;
+    activeCommands.clear();
     saveClient(env, boot.sessionId, null);
     closeStream();
     listener?.state("unpaired", why);
@@ -637,7 +638,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     try { env.history?.replaceState(null, "", stripPairCode(env.location)); } catch { /* sandboxed */ }
     if (!r.ok) throw httpError(r, data);
     const res = data as PairExchangeResponse;
-    if (!isObj(res) || typeof res.clientToken !== "string") throw new Error("The pairing answer was not understood.");
+    if (!isObj(res) || typeof res.clientToken !== "string") throw new Error("The answer from your computer was not understood.");
     saved = { clientToken: res.clientToken, deviceId: String(res.deviceId ?? "") };
     saveClient(env, boot.sessionId, saved);
     if (isObj(res.snapshot)) publish(res.snapshot);
@@ -659,7 +660,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     },
     async refresh() { if (saved && (await resync()) && !es) connect(); },
     async pair(code) {
-      if (!code.trim()) throw new Error("Enter the pairing code shown in Mini.");
+      if (!code.trim()) throw new Error("Enter the code shown in Mini.");
       await exchange(code);
     },
     forget() { unpaired(); },
@@ -670,15 +671,21 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       try {return await authed("DELETE",`/command/${encodeURIComponent(id)}`) as RemoteCommandResult;}catch(e){return failure(e);}
     },
     async send(cmd, actionContext) {
+      const client = saved;
+      const subscriber = listener;
+      const stale = () => saved !== client || listener !== subscriber;
+      const priorLink = (): RemoteCommandResult => ({ ok: false, error: { code: "stale_link", message: "That command belonged to an earlier phone connection." } });
       const body = commandBody(cmd, actionContext);
       if (!body) return unboundAction();
       const commandId=globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       activeCommands.add(commandId);
       try {
         const r = (await authed("POST", "/command", { ...body, commandId, deadline: Date.now() + 30_000 })) as RemoteCommandResult | null;
+        if (stale()) return priorLink();
         if (!es) void resync(); // no live stream: pick up the result
         return isObj(r) && typeof r.ok === "boolean" ? r : { ok: true, output: r };
       } catch (e) {
+        if (stale()) return priorLink();
         if (e instanceof HttpError && e.status === 401) unpaired(e.message);
         return failure(e);
       } finally {activeCommands.delete(commandId);}

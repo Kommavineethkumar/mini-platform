@@ -51,6 +51,8 @@ export interface EngineInfo {
   startError?: { message: string; cause?: string; at?: number };
   download?: { phase: string; received?: number; total?: number; error?: string };
   reason?: string;
+  /** The last day (`YYYY-MM-DD`) the host starts this version; after it the pack is too far behind Chrome's security updates. */
+  startsUntil?: string;
   /** Set by the host on the engine new pages open in. */
   current?: boolean;
   /** How pixels reach the screen. Absent: the built-in engine is a native view, a pack streams frames. */
@@ -161,6 +163,7 @@ export function parseEngines(body: unknown): EngineInfo[] {
         total: typeof r.download.total === "number" ? r.download.total : undefined, error: typeof r.download.error === "string" ? r.download.error : undefined,
       } : undefined,
       reason: typeof r.reason === "string" ? r.reason : undefined,
+      startsUntil: typeof r.startsUntil === "string" ? r.startsUntil : undefined,
       current: r.current === true || r.selected === true || (top !== undefined && r.id === top) ? true : undefined,
       kind: r.kind === "native" || r.kind === "offscreen" ? r.kind : undefined,
       features: r.features && typeof r.features === "object" ? {

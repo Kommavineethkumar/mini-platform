@@ -1,9 +1,10 @@
+import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { installedGuard } from "./installedGuard";
 
 export { installedGuard };
 
-const provided = installedGuard(() => mini.cap("actions.invoke", "list", {}));
+const provided = installedGuard(() => actionsHere(mini));
 /** `mini.call` for an action another app provides, refused up front (no request made) when none is installed. */
 export async function callInstalled<T = unknown>(action: string, input: unknown): Promise<T> {
   await provided(action);

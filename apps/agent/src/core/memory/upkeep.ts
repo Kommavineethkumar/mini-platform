@@ -66,6 +66,21 @@ export function unconfirmed(i: MemoryItem): boolean {
   return !!(i.source.flagged || i.source.web?.length || i.source.tools?.length);
 }
 
+/**
+ * Is this a finished task whose outcome was written after reading a web page? What the person asked for is theirs; how it
+ * ended may be the page's words, so it is not put in front of the model in a later chat on its own. One the person pinned
+ * counts as read by them.
+ */
+export function pageTask(i: MemoryItem): boolean {
+  return i.type === "episode" && !i.digest && i.author === "agent" && !i.pinned && !i.cleared && !i.checkedAt && !!i.source.web?.length;
+}
+
+/** A site's name, not the name of an app or a tool whose words stand under the same guard ("your schedule", "Slack"). */
+const isSite = (s: string): boolean => /^[^\s/]+\.[^\s/.]+$/.test(s);
+export const sitesIn = (web: readonly string[]): string[] => web.filter(isSite);
+/** What such a task had read, in a few words: a web page only where there was one. */
+export const readFrom = (i: MemoryItem): string => (!i.source.web?.length || sitesIn(i.source.web).length ? "a web page" : "words in an app that others can write");
+
 // ---------------------------------------------------------------- forgotten notes stay forgotten
 
 /** How long the agent does not save a forgotten note again on its own, and how many marks a scope keeps. */
@@ -140,7 +155,7 @@ export function maybeOld(i: MemoryItem, now: number): string | undefined {
   return undefined;
 }
 
-const when = (t: number) => new Date(t).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+const when = (t: number) => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
 // ---------------------------------------------------------------- what the person should look at
 

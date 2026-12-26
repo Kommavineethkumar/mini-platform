@@ -18,10 +18,10 @@ export type FrameProps = Partial<PageProps> & { route?: string; sub?: string };
 
 /** Sub-route for a page given its params, so `navigate("settings", {section})` becomes "settings/<section>". */
 export function subFor(page: string, params?: Record<string, unknown>): string {
-  const s = (k: string) => (typeof params?.[k] === "string" ? (params![k] as string) : "");
+  const s = (k: string) => (typeof params?.[k] === "string" ? (params[k] as string) : "");
   switch (page) {
     case "settings": return s("section");
-    case "library": return s("appId") ? `app/${s("appId")}` : s("tab");
+    case "library": return s("appId") ? `app/${s("appId")}` : s("collection") ? (s("collection") === "all" ? "collections" : `collection/${s("collection")}`) : s("tab");
     case "requests": case "activity": return s("id");
     default: return "";
   }
@@ -60,6 +60,11 @@ export function leaveOnboardingInPlace() {
   store.finishOnboarding();
   const welcome = store.layout.value.items.find((i) => i.appId === "core" && i.viewId === "onboarding");
   if (welcome) store.closeView(welcome.id);
+}
+/** Finish onboarding on the team's own page: its Home, which welcomes whoever is new there (frame/NewHereCard.tsx), with nothing opened over it. */
+export function leaveToTeam() {
+  leaveOnboardingInPlace();
+  store.finishFirstRunChoice();
 }
 /** Finish onboarding: remember it, open the Dashboard (else the first app) and close the welcome view. */
 export function leaveOnboarding() {

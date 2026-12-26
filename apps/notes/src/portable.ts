@@ -2,13 +2,23 @@
 // exports the text on screen. A note leaves as a Markdown file (its text under a small header naming its title and tags) or
 // as a web page that stands alone (every character of the note escaped, nothing loaded, nothing run). A `.md` file comes in
 // as a plain note, or is skipped with a reason a person can read. Nothing here touches storage or the disk.
+import { FORMULA } from "./rich/formula";
+import { isDiagram } from "./rich/diagram";
+import { columnsHtml } from "./columns/html";
+import { columnLines } from "./columns/model";
+import { boxHtml, diagramHtml, formulaHtml, richCss, type Mail } from "./rich/html";
+import { boxAt, formulaAt, isMathCode, startsFormula } from "./rich/read";
 import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
+import { footnotesOf, placeOfLink, type Footnotes } from "./facts/footnotes";
+import { LOOK_KEYS, hasLook, lookFromHeader, lookLines, lookOf, type NoteLook } from "./look/model";
+import { drawnWidth } from "./pictures/draw/png";
 import { pictureName, picturePath, pictureRow } from "./pictures/model";
+import { nameOf, recordingPath } from "./recordings/model";
 
 export type ExportFormat = "markdown" | "html";
 /** A note as a file: what to call it, what it is, and its whole text. */
 export interface ExportedFile { fileName: string; mime: string; text: string; title: string }
-type Exportable = Pick<Note, "text" | "createdAt" | "updatedAt">;
+type Exportable = Pick<Note, "text" | "createdAt" | "updatedAt" | "look">;
 
 /** The `format` an export was asked for: Markdown when left out. */
 export function exportFormat(v: unknown): ExportFormat {
@@ -39,7 +49,7 @@ const isoOf = (ms: number): string | undefined => {
  * The note as a Markdown file: a header other tools read (title, the note's `#tags`, when it was made and last edited), a
  * blank line, then the text exactly as written. `readMarkdownFile` takes the header off again.
  */
-export function noteMarkdown(note: Exportable): string {
+export function noteMarkdown(note: Exportable, text = note.text): string {
   const created = isoOf(note.createdAt);
   const updated = isoOf(note.updatedAt);
   const head = [
@@ -48,9 +58,10 @@ export function noteMarkdown(note: Exportable): string {
     `tags: [${extractTags(note.text).join(", ")}]`,
     ...(created ? [`created: ${created}`] : []),
     ...(updated ? [`updated: ${updated}`] : []),
+    ...lookLines(note),
     "---",
   ];
-  return `${head.join("\n")}\n\n${note.text}${note.text.endsWith("\n") ? "" : "\n"}`;
+  return `${head.join("\n")}\n\n${text}${text.endsWith("\n") ? "" : "\n"}`;
 }
 
 // ---------------------------------------------------------------- the note as a web page
@@ -75,7 +86,9 @@ const INLINE_RE = new RegExp([
   "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
   "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
-].join("|"), "g");
+  "\\[\\^([A-Za-z0-9_-]{1,60})\\](?!:)", // 13: a footnote's mark
+  FORMULA, // 14
+].join("|"), "gu");
 
 /**
  * A bare address without the punctuation that ends its sentence, and without a closing `)` it never opened: the preview's
@@ -110,11 +123,20 @@ const pictureSlot = (label: string, path: string) => `<img data-picture="${escap
 const withPictures = (html: string, pictures?: ReadonlyMap<string, string>): string =>
   html.replace(/<img data-picture="([^"]*)" alt="([^"]*)">/g, (_, path: string, label: string) => {
     const data = pictures && [...pictures].find(([p]) => escapeHtml(p) === path)?.[1];
-    return data && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(data) ? `<img src="${data}" alt="${label}">` : `<em>[Picture: ${label}]</em>`;
+    return data && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(data) ? `<img src="${data}" alt="${label}"${widthOf(data)}>` : `<em>[Picture: ${label}]</em>`;
   });
 
-/** One line of a note's Markdown as HTML text, for a page that holds no pictures: they are named in words. */
-export const inlineHtml = (text: string): string => withPictures(inline(text));
+/** A drawing stands as large as it was drawn; the pages' own styles keep it inside the text. */
+const widthOf = (data: string): string => { const w = drawnWidth(data); return w ? ` width="${w}"` : ""; };
+
+/** Set while the text is made for a mail or a document it is pasted into, and not for a page of its own. */
+let mail: Mail | undefined;
+
+/** One line of a note's Markdown as HTML text, Pictures that are not handed over are named in words. */
+export const inlineHtml = (text: string, forMail?: Mail, pictures?: ReadonlyMap<string, string>): string => { const was = mail; mail = forMail; try { return withPictures(inline(text), pictures); } finally { mail = was; } };
+
+/** The footnotes of the note being written out, for its marks. Set and cleared by `markdownHtml`, which runs to its end at once. */
+let foot: Footnotes | null = null;
 
 function inline(text: string): string {
   let out = "";
@@ -128,7 +150,12 @@ function inline(text: string): string {
     else if (m[5] !== undefined) {
       const image = m[0].startsWith("!"), path = image ? picturePath(m[6]) : null;
       if (path) { out += pictureSlot(m[5], path); continue; }
+      // Sound can't leave with a page: its name says that there is one.
+      const sound = image ? recordingPath(m[6]) : null;
+      if (sound) { out += `<em>Voice recording: ${escapeHtml(nameOf({ label: (m[5] ?? "").trim(), path: sound }))}</em>`; continue; }
       if (image) out += "!";
+      // The app a fact is from, or the thing in it, can't be opened from a file.
+      if (placeOfLink(m[6]) && m[5]) { out += escapeHtml(m[5]); continue; }
       const url = safeUrl(m[6]);
       const label = inline(m[5] || (m[6] ?? ""));
       // A link whose address is not http(s) or mailto is shown as its words, never as something to press.
@@ -143,7 +170,10 @@ function inline(text: string): string {
     } else if (m[12] !== undefined) {
       const tag = m[12].replace(/[/-]+$/, "");
       out += `${escapeHtml(m[11] ?? "")}<span class="tag">#${escapeHtml(tag)}</span>${escapeHtml(m[12].slice(tag.length))}`;
-    }
+    } else if (m[13] !== undefined) {
+      const note = foot?.of.get(m[13]);
+      out += note ? `<sup><a href="#fn-${note.no}">${note.no}</a></sup>` : escapeHtml(m[0]);
+    } else if (m[14] !== undefined) out += formulaHtml(m[14], false, mail);
   }
   return out + escapeHtml(text.slice(at));
 }
@@ -156,7 +186,7 @@ const alignOf = (rule: string): string => {
 };
 const line = (lines: string[], i: number): string => lines[i] ?? "";
 const isTableStart = (lines: string[], i: number) => line(lines, i).includes("|") && i + 1 < lines.length && line(lines, i + 1).includes("-") && TABLE_RULE.test(line(lines, i + 1)) && cells(line(lines, i + 1)).length === cells(line(lines, i)).length;
-const startsBlock = (lines: string[], i: number) => { const t = line(lines, i); return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i); };
+const startsBlock = (lines: string[], i: number) => { const t = line(lines, i); return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i) || (startsFormula(t) && !!formulaAt((k) => lines[k], i)); };
 
 function blocks(lines: string[]): string[] {
   const out: string[] = [];
@@ -174,9 +204,13 @@ function blocks(lines: string[]): string[] {
         if (close && close[1]?.[0] === fence[1]?.[0] && (close[1]?.length ?? 0) >= (fence[1]?.length ?? 0) && !close[2]?.trim()) { i++; break; }
         body.push(line(lines, i)); i++;
       }
-      out.push(`<pre><code>${escapeHtml(body.join("\n"))}</code></pre>`);
+      const lang = fence[2]?.trim().split(/\s+/)[0], code = body.join("\n");
+      out.push(isDiagram(lang) ? diagramHtml(code, mail) : isMathCode(lang) ? formulaHtml(code, true, mail) : `<pre><code${lang && /^[\w+#.-]{1,20}$/.test(lang) ? ` class="language-${lang}"` : ""}>${escapeHtml(code)}</code></pre>`);
       continue;
     }
+
+    const formula = startsFormula(text) ? formulaAt((k) => lines[k], i) : null;
+    if (formula) { out.push(formulaHtml(formula.tex, true, mail)); i = formula.to; continue; }
 
     const h = text.match(HEADING);
     if (h) { const level = h[1]?.length ?? 1; out.push(`<h${level}>${inline(h[2] ?? "")}</h${level}>`); i++; continue; }
@@ -184,6 +218,13 @@ function blocks(lines: string[]): string[] {
     if (RULE.test(text)) { out.push("<hr>"); i++; continue; }
 
     if (QUOTE.test(text)) {
+      const box = boxAt((k) => lines[k], i);
+      if (box) {
+        const title = box.head.title ? inline(box.head.title) : "", inside = (ls: readonly string[]) => (mail?.blocks ?? ((t: string) => blocks(t.split("\n")).join("\n")))(ls.join("\n"));
+        out.push(box.head.look === "columns" ? columnsHtml(box.head, title, columnLines(box.body).map(inside), !!mail) : boxHtml(box.head, title, inside(box.body), mail));
+        i = box.to;
+        continue;
+      }
       const inner: string[] = [];
       while (i < lines.length && QUOTE.test(line(lines, i))) { inner.push(line(lines, i).match(QUOTE)?.[1] ?? ""); i++; }
       out.push(`<blockquote>${blocks(inner).join("\n")}</blockquote>`);
@@ -237,7 +278,17 @@ function blocks(lines: string[]): string[] {
 }
 
 /** A note's Markdown as HTML text, block by block as the preview draws it. Whatever the note says is escaped. */
-export const markdownHtml = (text: string, pictures?: ReadonlyMap<string, string>): string => withPictures(blocks(text.split(/\r\n|\r|\n/)).join("\n"), pictures);
+export function markdownHtml(text: string, pictures?: ReadonlyMap<string, string>, forMail?: Mail): string {
+  const lines = text.split(/\r\n|\r|\n/), notes = text.includes("[^") ? footnotesOf(lines) : null;
+  const was = { foot, mail };
+  foot = notes;
+  mail = forMail;
+  try {
+    const out = blocks(notes ? lines.filter((_, i) => !notes.lines.has(i)) : lines);
+    if (notes) out.push(`<hr>\n<ol class="notes">${notes.list.map((f) => `<li id="fn-${f.no}">${inline(f.text)}</li>`).join("")}</ol>`);
+    return withPictures(out.join("\n"), pictures);
+  } finally { ({ foot, mail } = was); }
+}
 
 // Plain, readable on paper and on a phone, light or dark by the reader's own setting. No fonts, images or scripts to fetch.
 const PAGE_STYLE = [
@@ -250,17 +301,21 @@ const PAGE_STYLE = [
   "table{border-collapse:collapse}th,td{border:1px solid;padding:.3em .6em}", // style-ok: the exported page stands alone, without Mini's tokens
   "ul{padding-left:1.4em}li.task,li.num{list-style:none}li.task{margin-left:-1.4em}li.num{margin-left:-1.4em}", // style-ok: the exported page stands alone, without Mini's tokens
   ".marker{font-variant-numeric:tabular-nums}.wiki{text-decoration:underline dotted}.tag,.tags{opacity:.75}",
+  ".icon{font-size:3rem;line-height:1;margin:0 0 -.5rem}", // style-ok: the exported page stands alone, without Mini's tokens
   "footer{margin-top:3em;font-size:.85em}", // style-ok: the exported page stands alone, without Mini's tokens
 ].join("");
 
 /** Added only to a page that holds pictures. */
 const PICTURE_STYLE = "img{max-width:100%;max-height:30rem;height:auto;border-radius:6px;vertical-align:middle}li img,td img{max-height:6rem}.pictures{display:flex;flex-wrap:wrap;gap:.5rem}.pictures img{flex:0 1 auto;min-width:0}.pictures img:not(:only-child){max-width:calc(50% - .25rem);object-fit:contain}"; // style-ok: the exported page stands alone, without Mini's tokens
 
+/** The text a file holds in place of the note's own: its sources written another way (leave/). The header and the name stay the note's. */
+export interface WrittenAs { markdown?: string; html?: string; css?: string }
+
 /** The note as one web page that needs nothing else: its title, its text drawn as the preview draws it, its tags. */
-export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string>): string {
+export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string>, as: WrittenAs = {}): string {
   const title = escapeHtml(titleOf(note.text));
   const tags = extractTags(note.text);
-  const updated = isoOf(note.updatedAt);
+  const updated = isoOf(note.updatedAt), body = as.html === undefined ? markdownHtml(note.text, pictures) : "";
   return [
     "<!doctype html>",
     '<html lang="und">',
@@ -269,11 +324,12 @@ export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${title}</title>`,
     ...(tags.length ? [`<meta name="keywords" content="${escapeHtml(tags.join(", "))}">`] : []),
-    `<style>${PAGE_STYLE}${pictures?.size ? PICTURE_STYLE : ""}</style>`,
+    `<style>${PAGE_STYLE}${richCss(as.html ?? body, "page")}${pictures?.size || as.html?.includes("<img ") ? PICTURE_STYLE : ""}${as.css ?? ""}</style>`,
     "</head>",
     "<body>",
     "<article>",
-    markdownHtml(note.text, pictures),
+    ...(lookOf(note).icon ? [`<p class="icon" aria-hidden="true">${lookOf(note).icon}</p>`] : []),
+    as.html ?? body,
     "</article>",
     ...(tags.length || updated ? [
       "<footer>",
@@ -288,11 +344,11 @@ export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string
 }
 
 /** The note as a file in `format`, named after its title. `pictures`: the bytes of its pictures, for a web page to hold. */
-export function exportNote(note: Exportable, format: ExportFormat, pictures?: ReadonlyMap<string, string>): ExportedFile {
+export function exportNote(note: Exportable, format: ExportFormat, pictures?: ReadonlyMap<string, string>, as?: WrittenAs): ExportedFile {
   const title = titleOf(note.text);
   return format === "html"
-    ? { fileName: exportFileName(title, "html"), mime: "text/html;charset=utf-8", text: noteHtml(note, pictures), title }
-    : { fileName: exportFileName(title, "md"), mime: "text/markdown;charset=utf-8", text: noteMarkdown(note), title };
+    ? { fileName: exportFileName(title, "html"), mime: "text/html;charset=utf-8", text: noteHtml(note, pictures, as), title }
+    : { fileName: exportFileName(title, "md"), mime: "text/markdown;charset=utf-8", text: noteMarkdown(note, as?.markdown), title };
 }
 
 // ---------------------------------------------------------------- a .md file as a note
@@ -302,7 +358,7 @@ export interface ImportFile { name: string; text: string }
 /** Why a file was not imported: `code` for programs, `reason` for people. */
 export type SkipCode = "not_markdown" | "empty" | "too_long" | "not_text" | "unreadable" | "duplicate" | "not_saved";
 export interface SkippedFile { file: string; code: SkipCode; reason: string; existing?: { id: string; title: string } }
-export type ReadFile = { ok: true; file: string; title: string; text: string } | ({ ok: false } & SkippedFile);
+export type ReadFile = { ok: true; file: string; title: string; text: string; /** Its icon and cover, from the header Notes wrote. */ look?: NoteLook } | ({ ok: false } & SkippedFile);
 
 /** What an import did with every file it was given: each one is a new note or is listed with why it is not. */
 export interface ImportReport { imported: { file: string; id: string; title: string }[]; skipped: SkippedFile[] }
@@ -324,7 +380,7 @@ const MD_NAME = /\.(md|markdown)$/i;
 const FRONT_MATTER = /^---\n([\s\S]*?)\n---[ \t]*(?:\n\n?|$)/;
 const HEADER_KEY = /^([A-Za-z_][\w-]*):[ \t]*(.*)$/;
 const HEADER_ITEM = /^[ \t]*-[ \t]+(.*)$/;
-const NOTE_TAG = new RegExp(`^${TAG_BODY}$`);
+const NOTE_TAG = new RegExp(`^${TAG_BODY}$`, "u");
 
 /** A tag as another tool wrote it (`work`, `"#tax"`, `Home Office`) as a Notes tag, or null when it cannot be one. */
 function noteTag(raw: string): string | null {
@@ -339,18 +395,19 @@ interface FileHeader {
   /** Its tags that can be Notes tags, as `#tag` would be written. */
   tags: string[];
   /**
-   * True when everything in it is carried by the note itself: only `title`, `tags`, `created` and `updated` (what
+   * True when everything in it is carried by the note itself: only `title`, `tags`, `created`, `updated` and its icon and cover (what
    * `noteMarkdown` writes), and every tag can be a Notes tag. Such a header is taken off; any other stays in the text.
    */
   carried: boolean;
+  look: NoteLook;
 }
 
 /** The header a file opens with, or null when it opens with anything else (a `---` rule over ordinary text is not one). */
 function readHeader(text: string): FileHeader | null {
   const m = text.match(FRONT_MATTER);
   if (!m) return null;
-  const out: FileHeader = { length: m[0].length, title: "", tags: [], carried: true };
-  const rawTags: string[] = [];
+  const out: FileHeader = { length: m[0].length, title: "", tags: [], carried: true, look: {} };
+  const rawTags: string[] = [], looks = new Map<string, string>();
   let key = "";
   for (const line of (m[1] ?? "").split("\n")) {
     if (!line.trim()) continue;
@@ -360,6 +417,7 @@ function readHeader(text: string): FileHeader | null {
       const value = (pair[2] ?? "").trim();
       if (key === "title") out.title = headerTitle(line);
       else if (key === "tags") rawTags.push(...(value.match(/^\[(.*)\]$/)?.[1] ?? value).split(","));
+      else if (LOOK_KEYS.includes(key) && !looks.has(key)) looks.set(key, value);
       else if (key !== "created" && key !== "updated") out.carried = false;
       continue;
     }
@@ -370,6 +428,9 @@ function readHeader(text: string): FileHeader | null {
     else out.carried = false;
   }
   if (!key) return null;
+  // An icon or a cover of another program that Notes cannot show stays in the text, with the rest of its header.
+  const { look, whole } = lookFromHeader((k) => looks.get(k));
+  if (whole) out.look = look; else out.carried = false;
   for (const raw of rawTags) {
     if (!raw.trim()) continue;
     const tag = noteTag(raw);
@@ -422,7 +483,7 @@ export function readMarkdownFile(file: unknown): ReadFile {
     if (missing.length) body = `${body}\n\n${missing.map((t) => `#${t}`).join(" ")}`;
   }
   if (body.length > MAX_TEXT) return skip("too_long");
-  return { ok: true, file: name, title: titleOf(body), text: body };
+  return { ok: true, file: name, title: titleOf(body), text: body, ...(own && hasLook(own.look) ? { look: own.look } : {}) };
 }
 
 /** What two texts are compared by when asking "is this note already here": the text without blank space at its end. */

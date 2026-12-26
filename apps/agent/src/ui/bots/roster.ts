@@ -3,6 +3,7 @@
 // cards come in. Every line is read from the bot's own record; nothing here guesses. Pure, so it is tested without a DOM.
 import { type BotAvatarState, ago } from "@mini/kit";
 import { botLastActiveAt, previewScheduleRuns } from "../../core/bot-engine";
+import { lastSaid } from "../../core/bot-said";
 import type { Conversation, ConversationSummary } from "../../core/types";
 import { type BotActivityView, type BotStanding, botStanding, botStateLine, whenText } from "../bot";
 import { botByline, botName } from "./Thread";
@@ -24,21 +25,6 @@ export interface RosterBot {
   /** When something last happened in its chat; absent for a bot nothing has happened to. */
   activeAt?: number;
   conv: Conversation;
-}
-
-/**
- * The last thing the bot wrote, on one line and cut to what a card holds. Only its own words: what the person typed
- * and what a trigger sent it are not the bot speaking, and neither are its tool calls or its reasoning.
- */
-export function lastSaid(conv: Pick<Conversation, "history">): string {
-  const history = conv.history ?? [];
-  for (const m of [...history].reverse()) {
-    if (m.role !== "assistant") continue;
-    const parts = typeof m.content === "string" ? [m.content] : m.content.map((b) => (b.type === "text" ? b.text : ""));
-    const text = parts.join(" ").replace(/\s+/g, " ").trim();
-    if (text) return text.length > ROSTER_SAID_MAX ? `${text.slice(0, ROSTER_SAID_MAX - 1).trimEnd()}…` : text;
-  }
-  return "";
 }
 
 /** When something last happened in the bot's chat: its last run, or the last message in it, whichever is later. */
@@ -100,7 +86,7 @@ function cards(s: BotActivityView, convs: readonly Conversation[], now: number):
     .map((conv): RosterBot => {
       const st = botStanding(s, conv, now);
       const activeAt = lastActiveAt(conv);
-      return { id: conv.id, name: botName(conv), byline: botByline(conv), state: st.state, status: statusLine(st, conv, activeAt, now), said: lastSaid(conv), ...(activeAt !== undefined ? { activeAt } : {}), conv };
+      return { id: conv.id, name: botName(conv), byline: botByline(conv), state: st.state, status: statusLine(st, conv, activeAt, now), said: lastSaid(conv, ROSTER_SAID_MAX), ...(activeAt !== undefined ? { activeAt } : {}), conv };
     });
 }
 

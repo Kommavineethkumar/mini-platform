@@ -178,6 +178,9 @@ export function BoardDock(p: DockProps) {
     const measure = () => {
       const full = Math.min(PILL_MAX, Math.max(240, (stage.clientWidth || PILL_MAX + 24) - 24)), w = words.current?.offsetWidth ?? 0, h = words.current?.offsetHeight ?? 0, more = inner.current?.scrollHeight ?? 0;
       setSize((s) => (s.w === w && s.h === h && s.full === full && s.more === more ? s : { w, h, full, more }));
+      // Words longer than their box take a Tab stop, so that the arrow keys can scroll them.
+      const said = words.current;
+      if (said) for (const [name, value] of [["tabindex", "0"], ["role", "group"], ["aria-label", "What it said"]] as const) if (said.scrollHeight > said.clientHeight + 1) said.setAttribute(name, value); else said.removeAttribute(name);
     };
     measure();
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
@@ -262,7 +265,7 @@ export function BoardDock(p: DockProps) {
               onInput={(e) => { setFolded(false); setDraft(e.currentTarget.value); p.onTyping(e.currentTarget.value.trim() !== ""); }}
               onBlur={() => { if (!draft.trim()) p.onTyping(false); }} />
             {p.offer && !draft && <button type="button" class="dock-offer" onClick={() => { p.offer?.run(); back(); fold(); }}><span>{p.offer.label}</span></button>}
-            <button type="submit" class="dock-send" aria-label="Send" disabled={!draft.trim()}><Icon name="send" size={16} /></button>
+            <button type="submit" class="dock-send" aria-label="Send" title="Send" disabled={!draft.trim()}><Icon name="send" size={16} /></button>
           </form>
         ) : <p class="dock-closed">{p.closed}</p>}
         <div class="dock-foot">

@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Icon, Spinner, Tabs } from "@mini/kit";
+import type { DatesApi } from "../dates/switch";
 import { shareText } from "../notesHandoff";
 import type { ReadingModel } from "../reading/model";
 import type { DocState } from "../session";
@@ -29,7 +30,7 @@ function useFacts(model: ReadingModel | null): Facts | "failed" | null {
   return ready && kept ? kept.facts : failed ? "failed" : null;
 }
 
-export function FactsPanel({ api, s, narrow }: { api: LabsApi; s: DocState; narrow: boolean }) {
+export function FactsPanel({ api, s, narrow, dates }: { api: LabsApi; s: DocState; narrow: boolean; dates?: DatesApi | null }) {
   const { deps } = api;
   const facts = useFacts(s.model);
   const [picked, setPicked] = useState<FactKind>("dates");
@@ -53,11 +54,12 @@ export function FactsPanel({ api, s, narrow }: { api: LabsApi; s: DocState; narr
       </PanelShell>
     );
   }
-  const kinds = FACT_KINDS.filter((k) => facts.groups[k].length);
+  const kinds = FACT_KINDS.filter((k) => facts.groups[k].length), gone = dates?.gone(facts.groups.dates);
   if (!kinds.length) {
     return (
       <PanelShell title={PANEL} region="key-facts" onClose={api.close}>
         <p class="labs-lead">Nothing found in this PDF.</p>
+        {gone && <ol class="labs-list" aria-label={FACT_NAMES.dates}>{gone}</ol>}
         <p class="labs-note">Dates, amounts, percentages, email addresses and phone numbers are found when they are written out in full. Duties are found in English only.</p>
       </PanelShell>
     );
@@ -74,8 +76,10 @@ export function FactsPanel({ api, s, narrow }: { api: LabsApi; s: DocState; narr
         <Button size="sm" icon="copy" title="Copy these rows to paste into a spreadsheet" onClick={() => void copyText(factsTable(kind, rows), `Copied ${rows.length} ${rows.length === 1 ? "row" : "rows"}. Paste into a spreadsheet.`, deps)}>Copy as table</Button>
         <Button size="sm" icon="note" disabled={saving} onClick={() => { setSaving(true); void saveNote(deps, s, `${title}: ${name}`, factsNote(kind, rows)).finally(() => setSaving(false)); }}>Save to Notes</Button>
       </>}>
+      {kind === "dates" && dates?.hint(rows)}
       <ol class="labs-list" aria-label={FACT_NAMES[kind]} onKeyDown={onRowKey}>
-        {rows.map((f) => <FactRow key={f.id} f={f} at={at?.id === f.id ? at.page : null} onGo={(p) => go(f, p)} />)}
+        {rows.map((f) => <FactRow key={f.id} f={f} at={at?.id === f.id ? at.page : null} onGo={(p) => go(f, p)} kept={dates?.row(f, (p) => go(f, p))} />)}
+        {kind === "dates" && gone}
       </ol>
       <div class="labs-notes">
         {more > 0 && <p>The first {FACT_LIMIT} are listed. {more} more are not.</p>}
@@ -94,14 +98,15 @@ function Sentence({ f }: { f: Fact }) {
   return <span class="fact-sentence">{i < 0 ? f.sentence : [f.sentence.slice(0, i), <b key="v">{written}</b>, f.sentence.slice(i + written.length)]}</span>;
 }
 
-function FactRow({ f, at, onGo }: { f: Fact; at: number | null; onGo(p: Place): void }) {
+function FactRow({ f, at, onGo, kept }: { f: Fact; at: number | null; onGo(p: Place): void; kept?: ReturnType<DatesApi["row"]> }) {
   const [all, setAll] = useState(false);
   const [first, ...rest] = f.places as [Place, ...Place[]];
   const shown = all ? rest : rest.slice(0, PAGES_SHOWN), pages = useRef<HTMLDivElement>(null);
   // The button that showed the rest is gone: focus goes on to the first page it brought.
   useLayoutEffect(() => { if (all) pages.current?.querySelectorAll<HTMLElement>("button")[PAGES_SHOWN]?.focus({ preventScroll: true }); }, [all]);
   return (
-    <li class="fact" data-current={at !== null ? "" : undefined}>
+    <li class="fact" data-current={at !== null ? "" : undefined} data-leaf={kept?.before ? "" : undefined}>
+      {kept?.before}
       <button type="button" class="labs-row" data-row="" aria-current={at === first.page ? "true" : undefined} onClick={() => onGo(first)}>
         <span class="labs-meta">
           <span class="fact-value">{f.value}</span>
@@ -116,6 +121,7 @@ function FactRow({ f, at, onGo }: { f: Fact; at: number | null; onGo(p: Place): 
         {shown.map((p) => <button type="button" key={p.page} class="fact-page" aria-label={`Go to page ${p.label} for ${f.value}`} aria-current={at === p.page ? "true" : undefined} onClick={() => onGo(p)}>p. {p.label}</button>)}
         {rest.length > shown.length && <button type="button" class="fact-page" aria-expanded={false} onClick={() => setAll(true)}><Icon name="more" size={12} />{rest.length - shown.length} more</button>}
       </div>}
+      {kept?.after}
     </li>
   );
 }

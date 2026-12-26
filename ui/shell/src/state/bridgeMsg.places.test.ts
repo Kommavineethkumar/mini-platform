@@ -18,6 +18,18 @@ describe("places.count and places.read", () => {
   });
 });
 
+describe("places.look", () => {
+  const ASK = { type: "places.look", id: "p1", context: { workspace: "acc/w", account: "acc", org: "o", project: "p" }, room: "s.abc" };
+  it("carries the place and the room, and nothing else", () => {
+    expect(ok(ASK)).toEqual(ASK);
+    expect(ok({ ...ASK, context: { ...ASK.context, role: "owner" }, app: "dev.mini.notes" })).toEqual(ASK);
+  });
+  it("is dropped without an id, a whole place or a plain room name", () => {
+    for (const bad of [{ id: undefined }, { context: undefined }, { context: null }, { context: {} }, { context: { workspace: 5 } }, { context: { workspace: "w", org: 7 } }, { context: "w" },
+      ...[undefined, "", "S.a", "s/a", "../s", "s a", "s.a?x", "s.a\n", `s.${"a".repeat(63)}`, ["s.a"]].map((room) => ({ room }))]) expect(ok({ ...ASK, ...bad })).toBeNull();
+  });
+});
+
 describe("places.take", () => {
   const ASK = { type: "places.take", id: "p1", view: "main", params: { carry: { v: 1 } }, carries: "words", what: { title: "Names", lines: ["One", "Two"], count: 2 } };
   it("passes what it is made of and nothing else", () => {
@@ -35,6 +47,11 @@ describe("places.take", () => {
   it("takes at most 1 KB for a shape, which may leave the organisation", () => {
     expect(ok({ ...ASK, carries: "shape", params: { t: "a".repeat(1000) } })).toBeTruthy();
     expect(ok({ ...ASK, carries: "shape", params: { t: "a".repeat(1024) } })).toBeNull();
+  });
+  it("takes the names a shape has beside it, up to 4 KB, and never with words", () => {
+    const withWords = { t: "a".repeat(2000) };
+    expect(ok({ ...ASK, carries: "shape", withWords })).toMatchObject({ params: ASK.params, withWords });
+    for (const over of [{ withWords }, { carries: "shape", withWords: { t: "a".repeat(4096) } }, { carries: "shape", withWords: "x" }, { carries: "shape", withWords: null }]) expect(ok({ ...ASK, ...over })).toBeNull();
   });
   it("cuts what the dialog shows, and drops control and direction characters", () => {
     expect(ok({ ...ASK, what: { title: `A\n\u202eB${"x".repeat(200)}`, lines: ["y".repeat(200), "", "b", "c"] } })).toMatchObject({ what: { title: `A B${"x".repeat(117)}`, lines: ["y".repeat(140), "b"] } });

@@ -186,8 +186,8 @@ describe("risk classes, permission rules and dry runs", () => {
 
 describe("unified diff", () => {
   it("diffs lines with hunks, counts and context", () => {
-    const before = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n") + "\n";
-    const after = ["a", "b", "c", "D", "e", "f", "g", "h", "i", "j", "k"].join("\n") + "\n";
+    const before = `${["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n")}\n`;
+    const after = `${["a", "b", "c", "D", "e", "f", "g", "h", "i", "j", "k"].join("\n")}\n`;
     const d = computeUnifiedDiff("docs/x.md", before, after, { contextLines: 1 });
     expect(d).toMatchObject({ path: "docs/x.md", additions: 2, deletions: 1 });
     expect(d.unified.split("\n")).toEqual(["--- a/docs/x.md", "+++ b/docs/x.md", "@@ -3,3 +3,3 @@", " c", "-d", "+D", " e", "@@ -10,1 +10,2 @@", " j", "+k"]);
@@ -354,7 +354,7 @@ describe("templates, slash commands and mentions", () => {
   });
 
   it("lists UI commands and built-in templates", () => {
-    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["schedule", "goal", "resume", "chat", "work", "vibe", "plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
+    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["schedule", "goal", "resume", "chat", "work", "vibe", "plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "prompts", "pin", "export"]);
     expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual(["review-changes", "plan-feature", "bug-hunt", "summarize-thread", "write-tests", "fill"]);
     expect(BUILTIN_TEMPLATES.every((t) => t.builtin && t.body)).toBe(true);
   });
@@ -814,13 +814,21 @@ describe("loop: dry runs, risk, permission rules and hooks", () => {
 
 describe("loop: diffs and checkpoints", () => {
   const editor = () => [action("editor.write.v1", "local", "editor"), action("editor.read.v1", "none", "editor")];
-  const invoke = (a: string, input: unknown) => (a === "editor.read.v1" ? { status: "ok" as const, output: { path: (input as { path: string }).path, content: "a\nb\nc\n" } } : { status: "ok" as const, output: { path: (input as { path: string }).path, bytes: 6 } });
+  /** The Editor over one file: what was written is what is read afterwards. */
+  const disk = () => {
+    let content = "a\nb\nc\n";
+    return (_a: string, input: unknown) => {
+      const { path, content: text } = input as { path: string; content?: string };
+      if (text !== undefined) content = text;
+      return { status: "ok" as const, output: text === undefined ? { path, content } : { path, bytes: 6 } };
+    };
+  };
 
   it("records the write's diff and a checkpoint the chat can roll back to", async () => {
-    const p = new FakePlatform({ actions: editor(), invoke, script: [[tool("w", "editor__write__v1", { path: "/w/x.md", content: "a\nB\nc\n" }), done("tool_use")], [text("Edited."), done()]] });
+    const p = new FakePlatform({ actions: editor(), invoke: disk(), script: [[tool("w", "editor__write__v1", { path: "/w/x.md", content: "a\nB\nc\n" }), done("tool_use")], [text("Edited."), done()]] });
     await new AgentStore(p.store).saveConversation({ id: "c1", title: "t", createdAt: 1, updatedAt: 1, items: [{ kind: "user", id: "m0", text: "before", at: 1 }], history: [{ role: "user", content: "before" }, { role: "assistant", content: "ok" }] });
     const r = await runTurn(p, { conversationId: "c1", text: "edit", options: opts() });
-    expect(p.invocations.map((i) => i.action)).toEqual(["editor.read.v1", "editor.write.v1"]);
+    expect(p.invocations.map((i) => i.action)).toEqual(["editor.read.v1", "editor.write.v1", "editor.read.v1"]);
     const step = r.run.steps.find((s) => s.action === "editor.write.v1")!;
     expect(step.diff).toMatchObject({ path: "/w/x.md", additions: 1, deletions: 1, beforeText: "a\nb\nc\n", afterText: "a\nB\nc\n" });
     expect(step.diff!.unified).toContain("-b\n+B");
@@ -831,21 +839,28 @@ describe("loop: diffs and checkpoints", () => {
   });
 
   it("previews the diff in a dry run without writing or checkpointing", async () => {
-    const p = new FakePlatform({ actions: editor(), invoke, script: [[tool("w", "editor__write__v1", { path: "/w/x.md", content: "a\nc\n" }), done("tool_use")], [text("Would edit."), done()]] });
+    const p = new FakePlatform({ actions: editor(), invoke: disk(), script: [[tool("w", "editor__write__v1", { path: "/w/x.md", content: "a\nc\n" }), done("tool_use")], [text("Would edit."), done()]] });
     const r = await runTurn(p, { text: "edit", options: opts({ dryRun: true }) });
     expect(p.invocations.map((i) => i.action)).toEqual(["editor.read.v1"]);
     expect(r.run.steps.find((s) => s.action === "editor.write.v1")?.diff).toMatchObject({ additions: 0, deletions: 1 });
     expect(r.conversation.checkpoints).toBeUndefined();
   });
 
-  it("keeps at most ten checkpoints per chat", async () => {
+  it("keeps the last twenty checkpoints per chat, and lets go of ones with no change first", async () => {
     const store = (p: FakePlatform) => new AgentStore(p.store);
-    const p = new FakePlatform({ actions: editor(), invoke, script: Array.from({ length: 24 }, (_, i) => (i % 2 === 0 ? [tool(`w${i}`, "editor__write__v1", { path: `/w/${i}.md`, content: `v${i}` }), done("tool_use")] : [text("ok"), done()])) });
+    // Turn 0 writes a file, then a few only talk, then the rest write.
+    const talks = (i: number) => i > 0 && i < 4;
+    const p = new FakePlatform({ actions: editor(), invoke: disk(), script: Array.from({ length: 24 }, (_, i) => (talks(i) ? [[text("ok"), done()]] : [[tool(`w${i}`, "editor__write__v1", { path: `/w/${i}.md`, content: `v${i}` }), done("tool_use")], [text("ok"), done()]])).flat() });
     await store(p).saveConversation({ id: "c1", title: "t", createdAt: 1, updatedAt: 1, items: [], history: [] });
-    for (let i = 0; i < 12; i++) await runTurn(p, { conversationId: "c1", text: `edit ${i}`, options: opts() });
-    const conv = (await store(p).getConversation("c1"))!;
-    expect(conv.checkpoints).toHaveLength(10);
-    expect(conv.checkpoints!.at(-1)!.files[0].path).toBe("/w/22.md");
+    for (let i = 0; i < 22; i++) await runTurn(p, { conversationId: "c1", text: `edit ${i}`, options: opts() });
+    const at22 = (await store(p).getConversation("c1"))?.checkpoints ?? [];
+    expect(at22).toHaveLength(20);
+    // The first file change can still be undone: replies that changed nothing gave way.
+    expect(at22[0]?.files[0]?.path).toBe("/w/0.md");
+    for (let i = 22; i < 24; i++) await runTurn(p, { conversationId: "c1", text: `edit ${i}`, options: opts() });
+    const conv = await store(p).getConversation("c1");
+    expect(conv?.checkpoints).toHaveLength(20);
+    expect(conv?.checkpoints?.at(-1)?.files[0]?.path).toBe("/w/23.md");
   });
 });
 
@@ -915,11 +930,13 @@ describe("loop: settling, retries, fallback and loop detection", () => {
 
   it("stops a run that repeats the same failing call", async () => {
     const same = () => [tool(`t${Math.random()}`, "notes__get__v1", { text: "x" }), done("tool_use")];
-    const p = new FakePlatform({ actions: [action("notes.get.v1")], invoke: () => ({ status: "denied", invocation: "i", error: { code: "not_found", message: "No such note" } }), script: [same, same, same, same, [text("never"), done()]] });
+    const p = new FakePlatform({ actions: [action("notes.get.v1")], invoke: () => ({ status: "denied", invocation: "i", error: { code: "not_found", message: "No such note" } }), script: [same, same, same, same, [text("There is no such note."), done()]] });
     const r = await runTurn(p, { text: "x", options: opts() });
     expect(r.run).toMatchObject({ status: "stopped", reason: "no_progress" });
-    expect(p.requests).toHaveLength(4);
-    expect(r.text).toContain("failed 4 times in a row");
+    // The second to fourth are answered without the app, then the model has one reply without tools.
+    expect(p.invocations).toHaveLength(1);
+    expect(p.requests).toHaveLength(5);
+    expect(r.text).toMatch(/There is no such note\.\s+Stopped: The same step \(notes\.get\.v1\) kept failing\.$/);
   });
 });
 
@@ -999,6 +1016,6 @@ describe("AgentSession: queue management and per-send options", () => {
     expect(runs.map((r) => r.interactionMode)).toContain("plan");
     expect(p.requests[0].system).toContain("Plan mode");
     expect(p.requests[1].system).toContain("Sort mail by urgency.");
-    expect(p.requests[1].system).toContain("Read mode");
+    expect(p.requests[1].system).toContain("Look only");
   });
 });

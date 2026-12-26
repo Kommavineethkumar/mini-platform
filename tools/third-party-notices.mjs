@@ -110,6 +110,17 @@ const NATIVE = [
     iconFiles: [["tools/icons/LICENSE-Lucide.txt", "ISC"], ["tools/icons/LICENSE-Feather.txt", "MIT"]],
     note: "ISC for Lucide; MIT for the glyphs derived from Feather. Both ask that the copyright notice and permission notice stay with copies: they are reproduced here.",
   },
+  // The names and words of the emoji that Notes offers as icons of a note: only that list, copied into one file of the app.
+  {
+    name: "emojibase-data", ecosystem: "native", source: "icons", license: "MIT",
+    via: "Names and search words of emoji generated into apps/notes/src/look/emojiData.ts from emojibase-data (MIT)",
+    platforms: ["linux", "macos", "windows"], usedBy: ["apps/notes"],
+    version: () => (readFileSync(join(ROOT, "apps/notes/src/look/emojiData.ts"), "utf8").match(/emojibase-data (\d[^\s]*)/) ?? [])[1] ?? "?",
+    homepage: "https://emojibase.dev",
+    repository: "https://github.com/milesj/emojibase",
+    iconFiles: [["apps/notes/src/look/LICENSE-emojibase.txt", "MIT"]],
+    note: "MIT asks that the copyright notice and permission notice stay with copies: they are reproduced here.",
+  },
   // Fonts. The UI kit and relay web client each ship a copy of the same Latin variable fonts.
   // Each entry is audited: the licence must be one POLICY.fonts accepts,
   // Every licence copy must match the wording reproduced in the notices with its copyright line, and every file in
@@ -344,7 +355,7 @@ function cargoMetadata(triple) {
   const base = ["metadata", "--format-version", "1", "--filter-platform", triple, "--locked"];
   const run = (extra) => execFileSync(cargoBin(), [...base, ...extra], { cwd: ROOT, maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CARGO_TERM_COLOR: "never" } });
   try { return JSON.parse(run(["--offline"])); }
-  catch (e1) {
+  catch {
     try { return JSON.parse(run([])); } // cargo itself may download the other platforms' crates
     catch (e2) { throw new Error(`cargo metadata failed for ${triple}: ${String(e2.stderr ?? e2.message).trim().split("\n").slice(0, 6).join("\n")}\n(run \`cargo fetch --locked --target ${triple}\` while online)`); }
   }
@@ -477,6 +488,7 @@ function collectVendoredJs(problems) {
 // ------------------------------------------------------------------------------------------------ vendored code scan
 // Files that carry someone else's licence header. Anything listed in VENDORED_ACK is known and described; a new hit fails the check.
 const VENDORED_ACK = {
+  "apps/notes/src/look/emojiData.ts": "names and search words of emoji from emojibase-data, MIT (NATIVE: emojibase-data)",
   "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",
   "tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",
   "tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",
@@ -491,6 +503,9 @@ const VENDORED_ACK = {
 const MINI_RECORDINGS = new Map([
   // Made for the Browser's player test page: one plain colour and a quiet tone, drawn by ffmpeg (test-pages/player/README.md).
   ["apps/browser/test-pages/player/film.webm", "57ad82363bd86e722849e8ef7e92e7c6899062f98a2919ded84ffef33779dc1e"],
+  // The same for its notes on a video: ffmpeg's test picture with its second on it (test-pages/video-notes/README.md).
+  ["apps/browser/test-pages/video-notes/lesson.webm", "c0de5f28a1153b31aab7fc13e24f84ca0cac896c58168676814b8f3b1a5fb241"],
+  ["apps/browser/test-pages/video-notes/second.webm", "feadfec2303f67ee5ebe8675d4aa9daf0c0d94798bf74f2b13c8bfad87d146b6"],
   ["tools/site-web/public/vendor/demo/hero.mp4", "e137b0e6251a7ec89aedaafe344b40deeb2638005d6b21af8c26ea76dd2d3b94"],
   ["tools/site-web/public/vendor/demo/hero.webm", "b03881b8417678290b3cb2542019958da31531002b062f1139e20efea5105f8a"],
 ]);
@@ -544,7 +559,7 @@ export function build() {
       // No (or unreadable) expression: use the files, and fail the policy so that a person decides.
       problems.push(`${c.ecosystem === "rust" ? "crate" : "package"} ${c.name} ${c.version}: ${c.declared ? `licence expression "${c.declared}" cannot be parsed` : "declares no licence"}`);
     }
-    let el = tree ? elect(tree, extra) : { ok: false, chosen: [] };
+    const el = tree ? elect(tree, extra) : { ok: false, chosen: [] };
     c.elected = el.chosen;
     if (tree && !el.ok) {
       const ids = [...idsOf(tree)];

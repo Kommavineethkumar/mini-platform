@@ -18,7 +18,7 @@ export const ERROR_CLASS_WORDS: Record<ErrorClass, string> = {
 };
 /** One phrase per `STOPPED_BY_LIMIT_REASONS` entry. */
 export const LIMIT_WORDS: Record<string, string> = {
-  max_steps: "it hit its step limit", cost_budget: "it hit its cost budget", max_cost: "it hit its cost budget", budget: "it hit its cost budget",
+  max_steps: "it hit its step limit", cost_budget: "it reached its spending limit", max_cost: "it reached its spending limit", budget: "it reached its token budget",
   output_limit: "it hit its output limit", max_tokens: "it hit its output limit", max_minutes: "it hit its time limit", max_continuations: "it hit its continuation limit",
 };
 
@@ -59,7 +59,7 @@ const HEADLINES: Record<SignalId, (hit: NoticeHit, n: RunNotice) => string> = {
   cost_spike: () => "it cost much more than usual",
   slow_run: () => "it took much longer than usual",
   broken_tool_across_runs: () => "a tool keeps failing across runs",
-  used_fallback_model: () => "it ran on its fallback model",
+  used_fallback_model: () => "it ran on its backup model",
   escalated: () => "it escalated to its primary model",
   guard_tripped: () => "a page tried to give it instructions",
   finished_clean: () => "it finished clean", // never shown: a clean run has no notice
@@ -105,7 +105,7 @@ const TITLES: Record<SignalId, (v: IssueView, actions?: ActionList) => string> =
   cost_spike: () => "Runs cost much more than usual",
   slow_run: () => "Runs take much longer than usual",
   broken_tool_across_runs: (v, a) => `${named(v.key, a)} has failed in several runs`,
-  used_fallback_model: () => "Runs keep using the fallback model",
+  used_fallback_model: () => "Runs keep using the backup model",
   escalated: () => "Runs keep escalating to the primary model",
   guard_tripped: () => "Pages keep trying to give it instructions",
   finished_clean: () => "Runs finish clean",

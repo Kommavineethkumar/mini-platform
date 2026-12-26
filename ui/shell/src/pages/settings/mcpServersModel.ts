@@ -1,21 +1,44 @@
 // MCP servers Mini connects to (CONTRACT 3.10, HOST_API "MCP servers"): shapes, form validation and wording. Pure.
+import { reachText } from "../../state/mcpConsentWords";
 
-export type McpStatus = "disabled" | "needs_consent" | "idle" | "starting" | "running" | "error";
+export { toolTitle } from "../../state/mcpConsentWords";
+
+export type McpStatus = "disabled" | "needs_consent" | "needs_sign_in" | "idle" | "starting" | "running" | "error";
 export type McpEffect = "none" | "local" | "external" | "destructive";
 
-export interface McpTool { name: string; action: string; title?: string; description?: string; sideEffect: McpEffect }
+export interface McpTool {
+  name: string; action: string; title?: string; description?: string; sideEffect: McpEffect;
+  /** Off by the person's choice: the agent is not told of it. */
+  on?: boolean;
+  /** What its maker says it does: only reads, or deletes. Never believed when it asks for less care. */
+  says?: "reads" | "deletes" | null;
+  inputs?: string[];
+  /** New or changed since the person agreed: it waits until they have looked. `fp` names exactly what they are looking at. */
+  change?: "new" | "changed"; fp?: string;
+  was?: { title: string; description: string; inputs: string[] };
+}
 export interface McpServer {
   name: string; transport: "stdio" | "http"; command?: string; args?: string[]; cwd?: string; url?: string;
   env: Record<string, string>; headers: Record<string, string>; enabled: boolean; consented: boolean; status: McpStatus;
   error?: string; pid?: number; startedAt?: number; sideEffect: McpEffect; tools: McpTool[]; toolsAt?: number;
   /** Agent IDs (Labs): each agent signs in with its own short-lived grant. */
   wag?: { tokenUrl: string; audience: string; scope?: string | null; workspaces?: string[] };
+  /** A program kept to its own folder, and the places its command names that it may change. */
+  sandbox?: boolean; opens?: { change: string[] };
+  /** How many tools wait for the person. */
+  waiting?: number;
+  /** Signed in on its own page (to `host`, with this access; `wants`: a tool wanted more, `more` names it where the service did), or it needs that. */
+  signIn?: { state: "in"; host: string; scopes: string[]; at: number; more: string[]; wants: boolean } | { state: "needed"; ended: boolean } | null;
 }
-export interface McpServersResponse { path: string; servers: McpServer[] }
+/** A sign-in that is ready to open: the page, whose it is, and what is asked for there (`new`: not given before). */
+export interface McpSignIn { id: string; page: string; host: string; server: string; scopes: string[]; new: string[]; endsAt: number }
+export interface McpSignInStep { state: "waiting" | "checking" | "done" | "failed"; message?: string; reason?: string | null }
+export interface McpServersResponse { path: string; servers: McpServer[]; /** Whether this computer can keep a program to its own folder. */ canLimit?: boolean }
 
 export const STATUS_META: Record<McpStatus, { text: string; pill: "ok" | "warn" | "danger" | "neutral" | "progress" }> = {
   disabled: { text: "Off", pill: "neutral" },
   needs_consent: { text: "Needs your OK", pill: "warn" },
+  needs_sign_in: { text: "Needs sign-in", pill: "warn" },
   idle: { text: "Ready", pill: "neutral" },
   starting: { text: "Starting", pill: "progress" },
   running: { text: "Running", pill: "ok" },
@@ -26,19 +49,43 @@ export const EFFECT_TEXT: Record<McpEffect, string> = {
   none: "Only reads", local: "Changes data in Mini", external: "Reaches outside Mini", destructive: "Can delete or overwrite",
 };
 
+/** What a tool can do, in a word or two, beside its name. Mini's own judgement; only the first is the maker's. */
+export function toolEffect(t: Pick<McpTool, "sideEffect" | "says">): string {
+  if (t.sideEffect === "destructive") return "Can delete or overwrite";
+  if (t.says === "reads") return "Says it only reads";
+  return EFFECT_TEXT[t.sideEffect] ?? "Reaches outside Mini";
+}
+
+/** "11 tools", "9 of 11 tools on", "2 tools to look at". */
+export function toolsLine(s: Pick<McpServer, "tools" | "waiting">): string {
+  const n = s.tools.length, count = (k: number) => `${k} ${k === 1 ? "tool" : "tools"}`;
+  if (s.waiting) return `${count(s.waiting)} to look at`;
+  const on = s.tools.filter((t) => t.on !== false).length;
+  return on === n ? count(n) : `${on} of ${count(n)} on`;
+}
+
 /** The primary button for a server, by state. */
-export function primaryAction(s: McpServer): { label: string; action: "start" | "enable" | "stop" } | undefined {
+export function primaryAction(s: McpServer): { label: string; action: "start" | "enable" | "stop" | "sign-in" } | undefined {
   if (!s.enabled) return { label: "Turn on", action: "enable" };
+  if (s.consented && s.signIn?.state === "in" && s.signIn.wants) return { label: "Give more access", action: "sign-in" };
   if (s.status === "running" || s.status === "starting") return { label: "Stop", action: "stop" };
   if (s.status === "needs_consent") return { label: "Allow and start", action: "start" };
+  if (s.status === "needs_sign_in") return { label: "Sign in", action: "sign-in" };
   return { label: s.status === "error" ? "Try again" : "Start", action: "start" };
 }
 
-/** One-line explanation of what "Allow and start" does, shown before the person agrees (consent is once per server). */
-export function consentText(s: McpServer): string {
-  const what = s.transport === "stdio" ? `run ${[s.command, ...(s.args ?? [])].filter(Boolean).join(" ")}` : `connect to ${s.url}`;
-  const ids = s.wag ? " Each agent signs in with its own short-lived ID, so the server sees which agent is calling." : "";
-  return `Mini will ${what}. Its tools then show up as actions named mcp.${s.name}.* that the agent can use, and anything they return is treated as untrusted text.${ids}`;
+/** Exactly what "Allow and start" runs or connects to: the command line, or the address. */
+export const consentText = (s: McpServer): string => (s.transport === "stdio" ? [s.command, ...(s.args ?? [])].filter(Boolean).join(" ") : s.url ?? "");
+
+/** How far it reaches once it runs, and what stays asked: the lines under the command. `short` writes a folder as people do. */
+export function consentLines(s: McpServer, short: (path: string) => string = (p) => p): string[] {
+  const out: string[] = [];
+  if (s.transport === "stdio") out.push(reachText(s.sandbox, (s.opens?.change ?? []).map(short)));
+  if (s.wag) out.push("Each agent signs in with its own short-lived ID, so the service sees which agent is calling.");
+  out.push(s.sideEffect === "none" || s.sideEffect === "local"
+    ? "The agent may use its tools without asking you, because of what you chose for them."
+    : "The agent asks you before it uses a tool, unless you allow that tool for longer.");
+  return out;
 }
 
 export interface McpDraft {
@@ -47,8 +94,10 @@ export interface McpDraft {
   wag: boolean; wagTokenUrl: string; wagAudience: string; wagScope: string;
   /** Only agents working in these workspaces get an ID (empty: any workspace). */
   wagWorkspaces: string[];
+  /** Keep a program to its own folder and the places its command names. */
+  sandbox: boolean;
 }
-export const emptyMcpDraft = (): McpDraft => ({ name: "", transport: "stdio", command: "", args: "", cwd: "", url: "", env: "", headers: "", sideEffect: "", wag: false, wagTokenUrl: "", wagAudience: "", wagScope: "", wagWorkspaces: [] });
+export const emptyMcpDraft = (): McpDraft => ({ name: "", transport: "stdio", command: "", args: "", cwd: "", url: "", env: "", headers: "", sideEffect: "", wag: false, wagTokenUrl: "", wagAudience: "", wagScope: "", wagWorkspaces: [], sandbox: false });
 
 const httpsOnly = (s: string): boolean => { try { const u = new URL(s.trim()); return u.protocol === "https:" && !u.username && !u.password && !u.hash; } catch { return false; } };
 
@@ -78,11 +127,16 @@ export function splitArgs(line: string): string[] {
   return out;
 }
 
+/** Stands in a field for a stored value Mini does not show. Left as it is, the stored one is kept. */
+export const KEPT_VALUE = "(kept)";
 const PLAIN_SECRET = /(key|token|secret|password|auth)/i;
+/** Values the host moves to the Vault by itself when it saves (`mcp_setup.rs`), so they may be typed as they are. */
+const movesToVault = (v: string): boolean => { const k = v.replace(/^(?:bearer|basic|token)\s+/i, ""); return k.length >= 24 || (k.length >= 8 && !/[\\/]/.test(k)); };
 /** The two spellings the host can resolve (mcp_client.rs): a whole value `vault:<item id>`, or `${vault:<item id>}` inside one. */
 const VAULT_REF = /^vault:[^\s<>${}]+$/;
 const VAULT_INLINE = /\$\{vault:[^\s<>${}]+\}/;
 export const isVaultRef = (v: string): boolean => VAULT_REF.test(v) || VAULT_INLINE.test(v);
+const needsVault = (name: string, v: string): boolean => PLAIN_SECRET.test(name) && !!v && v !== KEPT_VALUE && !isVaultRef(v) && (v.includes("vault:") || !movesToVault(v));
 const secretProblem = (name: string, value: string): string =>
   value.includes("vault:")
     ? `${name} names no real Vault item. Pick your token from the list, or write vault: and the item's id.`
@@ -99,8 +153,8 @@ export function validateMcp(d: McpDraft, existing: string[], editing: boolean): 
   }
   const env = parsePairs(d.env, "variable"); if (env.problem) e.env = env.problem;
   const hd = parsePairs(d.headers, "header"); if (hd.problem) e.headers = hd.problem;
-  if (!e.env) { const k = Object.entries(env.value).find(([n, v]) => PLAIN_SECRET.test(n) && v && !isVaultRef(v)); if (k) e.env = secretProblem(k[0], k[1]); }
-  if (!e.headers) { const k = Object.entries(hd.value).find(([n, v]) => PLAIN_SECRET.test(n) && v && !isVaultRef(v)); if (k) e.headers = secretProblem(k[0], k[1]); }
+  if (!e.env) { const k = Object.entries(env.value).find(([n, v]) => needsVault(n, v)); if (k) e.env = secretProblem(k[0], k[1]); }
+  if (!e.headers) { const k = Object.entries(hd.value).find(([n, v]) => needsVault(n, v)); if (k) e.headers = secretProblem(k[0], k[1]); }
   if (d.transport === "http" && d.wag) {
     if (!e.url && !httpsOnly(d.url)) e.url = "Agent IDs need an https address.";
     if (!httpsOnly(d.wagTokenUrl)) e.wagTokenUrl = "Enter the server's https token address.";
@@ -112,14 +166,17 @@ export function validateMcp(d: McpDraft, existing: string[], editing: boolean): 
 
 export function bodyOf(d: McpDraft): Record<string, unknown> {
   const b: Record<string, unknown> = {};
+  // The host keeps the stored value where it reads null.
+  const kept = (o: Record<string, string>): Record<string, string | null> => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === KEPT_VALUE ? null : v]));
   if (d.transport === "stdio") {
     b.command = d.command.trim();
     const args = splitArgs(d.args); if (args.length) b.args = args;
     if (d.cwd.trim()) b.cwd = d.cwd.trim();
-    const env = parsePairs(d.env, "variable").value; if (Object.keys(env).length) b.env = env;
+    const env = parsePairs(d.env, "variable").value; if (Object.keys(env).length) b.env = kept(env);
+    if (d.sandbox) b.sandbox = true;
   } else {
     b.url = d.url.trim();
-    const h = parsePairs(d.headers, "header").value; if (Object.keys(h).length) b.headers = h;
+    const h = parsePairs(d.headers, "header").value; if (Object.keys(h).length) b.headers = kept(h);
     if (d.wag) b.wag = { tokenUrl: d.wagTokenUrl.trim(), audience: d.wagAudience.trim(), ...(d.wagScope.trim() ? { scope: d.wagScope.trim() } : {}), ...(d.wagWorkspaces.length ? { workspaces: d.wagWorkspaces } : {}) };
   }
   if (d.sideEffect) b.sideEffect = d.sideEffect;
@@ -127,11 +184,12 @@ export function bodyOf(d: McpDraft): Record<string, unknown> {
 }
 
 export function draftOfServer(s: McpServer): McpDraft {
-  const pairs = (o: Record<string, string>, sep: string) => Object.entries(o).map(([k, v]) => `${k}${sep}${v}`).join("\n");
+  const pairs = (o: Record<string, string | null>, sep: string) => Object.entries(o).map(([k, v]) => `${k}${sep}${v ?? KEPT_VALUE}`).join("\n");
   return {
     name: s.name, transport: s.transport, command: s.command ?? "", args: (s.args ?? []).map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" "), cwd: s.cwd ?? "", url: s.url ?? "",
     env: pairs(s.env ?? {}, "="), headers: pairs(s.headers ?? {}, ": "), sideEffect: s.sideEffect ?? "",
     wag: !!s.wag, wagTokenUrl: s.wag?.tokenUrl ?? "", wagAudience: s.wag?.audience ?? "", wagScope: s.wag?.scope ?? "", wagWorkspaces: s.wag?.workspaces ?? [],
+    sandbox: s.sandbox === true,
   };
 }
 

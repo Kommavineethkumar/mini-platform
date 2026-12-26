@@ -1,15 +1,15 @@
 // Small pieces the whole view shares.
 import { Icon, IconButton, Popover, Spinner } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
-import { useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 export type Tone = "ok" | "bad" | "none" | "busy" | "skip";
 const GLYPH = { ok: "check", bad: "x", skip: "minus", none: "" } as const;
 /** How something went, as a shape and not only a colour. The words stand beside it, so it is silent. */
 export function Mark({ tone, size = 16 }: { tone: Tone; size?: number }) {
-  if (tone === "busy") return <span class="ts-mark" style={{ width: size, height: size }} aria-hidden="true"><Spinner size={size - 3} color="var(--progress)" /></span>;
+  if (tone === "busy") return <span class="ts-mark" style={{ width: size, height: size }} aria-hidden="true"><Spinner size={size - 4} color="var(--progress)" /></span>;
   const icon = GLYPH[tone];
-  return <span class="ts-mark" data-tone={tone} style={{ width: size, height: size }} aria-hidden="true">{icon && <Icon name={icon} size={Math.round(size * 0.66)} stroke={2.6} />}</span>;
+  return <span class="ts-mark" data-tone={tone} style={{ width: size, height: size }} aria-hidden="true">{icon && <Icon name={icon} size={2 * Math.round(size * 0.35)} stroke={2.6} />}</span>;
 }
 
 /** Width of an element, followed. Starts from the window so the first paint is already the right shape. */
@@ -43,6 +43,13 @@ export function More({ label, icon = "more", width = 232, children }: { label: s
       {at && <Popover x={at.x} y={at.y} up={at.up} width={width} label={label} onClose={close}>{children(close)}</Popover>}
     </>
   );
+}
+
+/** `words` once what was waited for is there, for a screen reader: a result takes the place of the wait, which only the eye sees. Empty for one that was there before, or when nobody waits any more. */
+export function useCame(waiting: boolean, what: unknown, words: string): string {
+  const waited = useRef(false), was = useRef<unknown>(undefined);
+  if (waiting) { waited.current = true; was.current = what; }
+  return waiting || !waited.current || !what || what === was.current ? "" : words;
 }
 
 /** Seconds since `from`, once it has taken longer than one. */

@@ -81,7 +81,7 @@ export interface TextPart extends Partial<TextListInput> {
   /** How many things `text` is about. 0 leaves the part out, for an app that says "nothing" in words. */
   count?: number;
 }
-export interface TextJoinInput { parts: TextPart[]; empty?: string }
+export interface TextJoinInput { parts: TextPart[]; empty?: string; /** How deep the parts' headings are: 2, or 3 for a text that goes under a heading of its own in a note. */ level?: 2 | 3 }
 export interface TextJoinOutput { text: string; /** How many parts had something in them. */ count: number }
 
 const CUT = "\n\nThis part was cut here, because it was too long.";
@@ -90,6 +90,8 @@ export function textJoin(input: TextJoinInput | undefined, o: { tz: number; now:
   const parts = input?.parts;
   if (!Array.isArray(parts) || !parts.length) throw bad('"parts" is required: the texts to put together.');
   if (parts.length > PARTS_MOST) throw bad(`"parts" holds more than ${PARTS_MOST} parts.`);
+  const level = input?.level === undefined || input.level === null || (input.level as unknown) === "" ? 2 : Number(input.level);
+  if (level !== 2 && level !== 3) throw bad('"level" must be 2 or 3.');
   const out: string[] = [];
   let room = TEXT_MOST;
   for (const p of parts) {
@@ -99,7 +101,7 @@ export function textJoin(input: TextJoinInput | undefined, o: { tz: number; now:
     if (about !== undefined && about !== "" && Number(about) === 0) continue;
     const body = (list.items !== undefined && list.items !== "" ? textList(list as TextListInput, o).text : typeof text === "string" ? text : "").trim();
     if (!body) continue;
-    const head = typeof heading === "string" && heading.trim() ? `## ${heading.replace(/\s+/g, " ").trim()}\n\n` : "";
+    const head = typeof heading === "string" && heading.trim() ? `${"#".repeat(level)} ${heading.replace(/\s+/g, " ").trim()}\n\n` : "";
     const left = room - head.length;
     if (left < 200) break;
     // Cut at the end of a line, so no line is left half written.

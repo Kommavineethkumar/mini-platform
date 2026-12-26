@@ -155,7 +155,7 @@ describe("while a change runs", () => {
     await click("Save");
     expect(name()).toBe("Alpha");
     model.release();
-    await until(() => root.textContent!.includes("Made Alpha two."), "the change");
+    await until(() => root.textContent.includes("Made Alpha two."), "the change");
     await until(() => name() === "My tally", "the new name");
     await until(async () => (await store.project(ids.a)).name === "My tally" && (await store.project(ids.a)).app?.turns.length === 3, "both kept");
   });
@@ -176,7 +176,7 @@ describe("while a change runs", () => {
     await until(() => upserts.some((r) => r.id === `app:${ids.b}` && r.actions?.[0]?.id === "unpin"), "the row's pin");
     await act(async () => { on.action?.({ id: `app:${ids.b}`, action: "name" } as never); });
     expect(openView).toHaveBeenCalledWith({ app: "dev.mini.builder", view: "main", params: { nameProject: ids.b } });
-    await act(async () => { send(openView.mock.calls[0]![0].params); });
+    await act(async () => { send(openView.mock.calls[0][0].params); });
     await until(() => !!document.querySelector('[role="dialog"]'), "the dialog");
     expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("Beta");
     expect(name()).toBe("Alpha");
@@ -196,7 +196,7 @@ describe("while a change runs", () => {
     expect(another).toHaveBeenCalledWith(params);
     expect(name()).toBe("Alpha");
     model.release();
-    await until(() => root.textContent!.includes("Made Alpha two."), "the change");
+    await until(() => root.textContent.includes("Made Alpha two."), "the change");
   });
 
   it("puts a turn on top of what changed meanwhile, and says when another app is open", () => {
@@ -220,10 +220,10 @@ describe("a narrow window", () => {
     const side = () => root.querySelector(".bd-working")?.getAttribute("data-side");
     expect(side()).toBe("app");
     await type("what does it count?");
-    await click("Ask");
+    await click("Ask a question");
     await until(() => side() === "chat", "the chat");
     model.release();
-    await until(() => root.textContent!.includes("It counts things."), "the answer");
+    await until(() => root.textContent.includes("It counts things."), "the answer");
   });
 });
 
@@ -259,7 +259,7 @@ describe("Publish while things change", () => {
     model.release();
     await wait(30);
     check.finish();
-    await until(() => root.textContent!.includes("Made Alpha two."), "the change");
+    await until(() => root.textContent.includes("Made Alpha two."), "the change");
     await wait(450);
     const kept = await store.project(ids.a);
     expect(kept.id).toBe(sent.id);

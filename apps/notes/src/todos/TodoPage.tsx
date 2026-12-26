@@ -1,7 +1,8 @@
 // The To-dos page (labs): open checkboxes from the notes shown, by when. A ticked one stays in its place, struck through and
 // with Undo, for a few seconds, then fades and the rows below move up.
+import { homeWeek } from "@mini/types/region";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Checkbox, Empty, Field, IconButton, Skeleton, useFlip } from "@mini/kit";
+import { Banner, Button, Checkbox, Empty, Field, IconButton, Skeleton, useFlip, useKeepFocus } from "@mini/kit";
 import type { NoteView } from "../core";
 import { walkRows } from "../shelf/ShelfRail";
 import { FILTER_FROM, WHEN_LABEL, dateOf, dayOf, daysBetween, filterTodos, groupTodos, todosIn, weekEnd, type Todo } from "./model";
@@ -16,12 +17,7 @@ const PAGE = 200;
 type Held = { todo: Todo; state: "saving" | "done" | "leaving" };
 
 /** The first day of the week where the person is: 1 for Monday to 7 for Sunday. */
-function firstDay(): number {
-  try {
-    const l = new Intl.Locale(navigator.language) as Intl.Locale & { weekInfo?: { firstDay?: number }; getWeekInfo?: () => { firstDay?: number } };
-    return (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1;
-  } catch { return 1; }
-}
+const firstDay = (): number => homeWeek().first;
 
 /** A day in the person's words: Tomorrow, or the weekday and date (with the year when it is far off). */
 export function dayWords(day: string, today: string): string {
@@ -36,11 +32,11 @@ function Row({ todo, held, dated, late, today, readOnly, busy, onTick, onOpen }:
   todo: Todo; held: Held["state"] | undefined; dated: boolean; late: boolean; today: string; readOnly: boolean; busy: boolean; onTick: (done: boolean) => void; onOpen: () => void;
 }) {
   return (
-    <li class={`todo-row${held ? " done" : ""}${held === "leaving" ? " leaving" : ""}`} data-flip-key={todo.key} data-todo={todo.key}>
+    <li dir="auto" class={`todo-row${held ? " done" : ""}${held === "leaving" ? " leaving" : ""}`} data-flip-key={todo.key} data-todo={todo.key}>
       <Checkbox checked={!!held} disabled={readOnly || busy} onChange={onTick} label={<span class="sr-only">{todo.shown}</span>} />
       <button type="button" class="todo-open" title={`Open “${todo.note}” at this line`} onClick={onOpen}>
         <span class="todo-words">{todo.shown}</span>
-        {dated && <span class="todo-where"><span class="todo-note">{todo.note}</span>{todo.due && todo.due !== today && <span class={late ? "todo-late" : undefined}>{dayWords(todo.due, today)}</span>}</span>}
+        {dated && <span class="todo-where"><span class="todo-note" dir="auto" title={todo.note}>{todo.note}</span>{todo.due && todo.due !== today && <span class={late ? "todo-late" : undefined}>{dayWords(todo.due, today)}</span>}</span>}
       </button>
       {held === "done" && <Button size="sm" kind="ghost" class="todo-undo" onClick={() => onTick(false)}>Undo<span class="sr-only">: {todo.shown}</span></Button>}
     </li>
@@ -61,6 +57,7 @@ export function TodoPage({ notes, readOnly, compact, query, setQuery, landing, m
   const [said, setSaid] = useState("");
   const [limit, setLimit] = useState(PAGE);
   const root = useRef<HTMLElement>(null);
+  useKeepFocus(root);
   const list = useRef<HTMLDivElement>(null);
   const timers = useRef(new Map<string, number>());
   const live = useRef(true);
@@ -148,7 +145,7 @@ export function TodoPage({ notes, readOnly, compact, query, setQuery, landing, m
                 <h3 id={`todos-${g.id}`} class="todo-when">{WHEN_LABEL[g.id]}</h3>
                 {g.parts.map((p) => (
                   <div key={p.key} class="todo-part">
-                    {p.note !== null && <h4 class="todo-from">{p.note}</h4>}
+                    {p.note !== null && <h4 class="todo-from" dir="auto" title={p.note}>{p.note}</h4>}
                     <ul>
                       {p.items.map((t) => <Row key={t.key} todo={t} held={held.get(t.key)?.state} busy={held.get(t.key)?.state === "leaving"} dated={g.id !== "none"} late={g.id === "overdue"} today={today} readOnly={readOnly} onTick={(done) => void onTick(t, done)} onOpen={() => openTodo(t)} />)}
                     </ul>

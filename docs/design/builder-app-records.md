@@ -24,7 +24,7 @@ One data block in the app's own page, so history, undo, edits and the review of 
 
 - `one` is one of them in words, `many` (optional) several, `title` the field that names a record.
 - A type is one of `text`, `long`, `number`, `date`, `datetime`, `yesno`, `choice: A | B`, `link: <table>`, `email`, `url`,
-  `list`. `!` means it must be given. A choice left out is its first option.
+  `list`, `file`, or `worked: price times amount`, which works itself out and is never kept (`builder-worked-out.md`). `!` means it must be given. A choice left out is its first option.
 - `unique` after a text, number, date, datetime, email or url ("text! unique") means no two records have the same value: a SKU, a
   serial number. Text is compared trimmed and without case, blanks are not compared, and a record keeps a value it already shared.
   The page, the actions, tools and jobs all refuse a second one with a sentence that names the field and the value. Two people who
@@ -93,6 +93,9 @@ contract's (`developer/actions-and-agents.md`): the Agent looks things up freely
 another app reads a list only when its manifest names that action and the person allowed it. An app that uses only its own
 storage installs without a permission review, so Builder says what the Agent can do with its records before "Add to my Mini".
 
+Every record comes with `createdAt` and `updatedAt`, and the list action's output says the table in words (`x-record`): Recipes starts on them
+([recipes-made-apps.md](recipes-made-apps.md)).
+
 Because records change from outside the page, an app works out totals from the records and never stores one beside them.
 
 Spreadsheets in and out, and a copy of everything: `builder-app-import.md`.
@@ -115,3 +118,10 @@ A field of type `file` keeps a picture or a document with its record: a receipt,
 - The Agent and other apps read a file's name, type and size. They cannot read its content or set one, so a file field is never
   required.
 - Shared records carry only the note of the file. The file stays on the computer of who added it, and a teammate is told so.
+
+## What a person changed by hand
+
+A table may also have `labels`, `hidden`, `was` and `added`, written by Fields and by an app made from a list or a spreadsheet
+([builder-fields](builder-fields.md)). `readTables` gives a field its `label` and the old words of its choice (`was`), and keeps hidden
+fields apart from the others (`TableSpec.hidden`), so the Agent's actions, the Records window and the form never see one. The page reads a
+hidden field as empty and cannot write to it.

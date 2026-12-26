@@ -5,10 +5,13 @@ import type { DishOut } from "./answers";
 import type { Desk } from "./api";
 import { type TeamActs, teamMenu, Wished, WishButton } from "./DishesTab";
 import { About, copying, textOfDish } from "./DishPage";
+import { measuresItem, useMeasures } from "./MeasuresLine";
+import { inMeasures } from "./measures";
 import { More, Top, useEscape } from "./parts";
 import { DishBody, NotFor, servingsAsked } from "./SharedDish";
 import type { TeamRow } from "./teamDishes";
 import { useOnShow } from "./told";
+import { useCook } from "./unfinished";
 import type { NotEaten } from "./useNotEaten";
 import type { TeamDishes } from "./useTeamDishes";
 
@@ -18,6 +21,7 @@ export function TeamDishPage({ id, servings, shared, eaters, row, acts, desk, on
   /** For how many the person asked, or null for as many as the dish is saved for. */
   const [asked, setAsked] = useState<number | null>(servings ?? null);
   const there = shared?.dish(id) ?? null, name = there?.name;
+  const cook = useCook(`team dish ${id}`, desk.today), [measures, setMeasures] = useMeasures();
   useEscape(onBack);
   useOnShow(`dish:${id}`, name);
 
@@ -35,13 +39,12 @@ export function TeamDishPage({ id, servings, shared, eaters, row, acts, desk, on
   return (
     <>
       <Top title={dish.name} back={back}>
-        {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => onCook(dish)}>Cook</Button>}
+        {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => onCook(dish)}>{cook}</Button>}
         {plan && <Button onClick={() => plan({ ...row, serves: dish.servings })}>Plan</Button>}
-        <More label="More" items={[...teamMenu(row, acts, mayWrite), { label: "Copy as text", icon: "copy", onSelect: () => void copying(desk)(textOfDish(dish), `Copied ${dish.name}.`) }]} />
+        <More label="More" items={[...teamMenu(row, acts, mayWrite), measuresItem(measures, setMeasures), { label: "Copy as text", icon: "copy", onSelect: () => void copying(desk)(textOfDish(inMeasures(dish, measures)), `Copied ${dish.name}.`) }]} />
       </Top>
-      <About dish={dish} copy={copying(desk)} />
+      <About dish={dish} first={`${row.mine ? "You shared it" : `Shared by ${row.from}`}${row.lately && `. ${row.lately}`}`} copy={copying(desk)} />
       <div class="hint">
-        <p class="muted">{row.mine ? "You shared it" : `Shared by ${row.from}`}</p>
         <Wished row={row} />
         {mayWrite && <WishButton row={row} acts={acts} />}
       </div>

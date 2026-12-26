@@ -6,9 +6,10 @@
 // island has no lock-screen redaction, so that team line is plain text wherever the island shows.
 import { MINUTE, expandEvents, type Occurrence, type Person, type Stored } from "./model";
 import { pickJoinable } from "./joinAction";
+import { isWholeDays } from "./wholeDays";
 
 /** The setting that turns reminders on. Off by default. The same key is declared in manifest.json (a test checks they match). */
-const REMINDER_KEY = "meetingReminders";
+export const REMINDER_KEY = "meetingReminders";
 /** How many minutes before an event it is told. */
 export const LEAD_MIN = 5;
 const LINE_MAX = 150;
@@ -51,7 +52,8 @@ export function ownOccurrences(events: Stored[], now: number, me: readonly strin
 /** What is due now: starting within the lead time, not started, not told yet. Soonest first. */
 export function dueReminders(events: Stored[], now: number, me: readonly string[], sent: Record<string, number>): Due[] {
   return ownOccurrences(events, now, me)
-    .filter((o) => o.value.start > now && o.value.start - now <= LEAD_MIN * MINUTE)
+    // Nothing begins at midnight of a whole day, so nobody is told so five minutes before.
+    .filter((o) => o.value.start > now && o.value.start - now <= LEAD_MIN * MINUTE && !isWholeDays(o.value))
     .map((o) => ({ key: `${o.id}|${o.value.start}`, start: o.value.start, o }))
     .filter((d) => !(d.key in sent))
     .sort((a, b) => a.start - b.start || (a.o.id < b.o.id ? -1 : a.o.id > b.o.id ? 1 : 0));
@@ -64,7 +66,8 @@ const cut = (s: string, max: number): string => s.slice(0, max).replace(/[\ud800
 export const clean = (s: unknown, max: number): string =>
   cut((typeof s === "string" ? s : "").replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, " ").replace(/\s+/g, " ").trim(), max);
 
-function namesOf(o: Occurrence, me: readonly string[]): string {
+/** Who is coming besides the person, in a few words. */
+export function namesOf(o: Occurrence, me: readonly string[]): string {
   const seen = new Set<string>();
   const names: string[] = [];
   for (const p of [o.value.host, ...o.value.attendees]) {
@@ -108,7 +111,7 @@ export function eventIdOfJoin(actionId: unknown): string | null {
 }
 
 /** What the island card shows. `joinEventId` is set only when a Join button is offered. */
-export interface ReminderCard { title: string; subtitle: string; endsAt: number; staleAt: number; joinEventId?: string }
+export interface ReminderCard { title: string; subtitle: string; /** Left out when it is too far ahead to count down to (ownRemind.ts). */ endsAt?: number; staleAt: number; joinEventId?: string }
 
 /**
  * The card for the due events: the first one's title and who is coming (privacy as in `reminderText`: a private event is

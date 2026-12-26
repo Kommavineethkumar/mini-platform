@@ -8,12 +8,17 @@ import { userAddress } from "@mini/types";
 import { boardDoneColumn, dayString, dueInfo, explain } from "./core";
 import type { BoardData, Ctx, Task } from "./core";
 import { dueGroups } from "./dueGroups";
+import { DueRead, useDueRead } from "./DueRead";
+import { nameHere, openDigest } from "./everywhere";
+import { EverywhereList, WhereChoice, WhereNote, countEverywhere } from "./EverywhereList";
 import { PERSONAL_ME, personalBoard } from "./personal";
 import { type UndoMove, planUndo } from "./undo";
+import { useSavedElsewhere } from "./savedElsewhere";
+import { useEverywhere } from "./useEverywhere";
 import { viewStore } from "./viewStore";
 import { isDone, mineOf } from "./widgets";
 
-const POLL_MS = 15_000;
+const POLL_MS = 30_000; // the safety net: changes are heard as they are saved (savedElsewhere.ts)
 
 export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisation: () => void }) {
   const api = useMemo(() => personalBoard(viewStore(ctx.workspace), ctx).api, [ctx.workspace]);
@@ -25,6 +30,7 @@ export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisatio
   const [last, setLast] = useState<UndoMove | null>(null);
   const [said, setSaid] = useState("");
   const live = useRef(true), ticket = useRef(0), adding = useRef(false);
+  const reading = useDueRead();
   const undoLine = useRef<HTMLParagraphElement>(null), scroll = useRef<HTMLDivElement>(null);
   /** Where focus goes once the row or the button that had it is gone. */
   const focusNext = useRef<string | null>(null);
@@ -44,7 +50,14 @@ export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisatio
     const offs = [mini.on("visibility", (v) => { if (v) again(); }), mini.activeInterval(again, POLL_MS, { resume: "never" })];
     return () => { live.current = false; window.removeEventListener("focus", again); for (const off of offs) off(); };
   }, [load]);
+  useSavedElsewhere(true, ctx.workspace, () => void load());
   useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Board"); } catch { /* not hosted */ } }, []);
+
+  // My tasks everywhere (Labs): this board's own tasks are the ones read here, the other places' come beside them.
+  const digest = useMemo(() => (data ? openDigest(data.tasks, 0) : null), [data]);
+  const every = useEverywhere(ctx, { tasks: digest, error, retry: () => void load() });
+  const everywhere = every.where === "everywhere", hereName = everywhere ? nameHere(every.places, ctx) : "";
+  const addWords = hereName ? `Add a task in ${hereName}` : "Add a task";
 
   const today = dayString(new Date());
   const open = useMemo(() => (data ? mineOf(data).filter((t) => !isDone(t, data)) : []), [data]);
@@ -86,42 +99,48 @@ export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisatio
     } catch (e) { if (live.current) mini.ui.toastError(explain(e)); }
   };
   const add = async () => {
-    const title = text.trim(), to = userAddress(PERSONAL_ME.id);
+    const typed = text.trim(), read = reading.of(typed), title = read?.title ?? typed, to = userAddress(PERSONAL_ME.id);
     if (!title || !to || adding.current) return;
     adding.current = true;
     try {
-      await api.createTask({ title, assignee: to });
+      await api.createTask({ title, assignee: to, ...(read ? { due: read.due } : {}) });
       if (!live.current) return;
-      setText((now) => (now.trim() === title ? "" : now));
+      setText((now) => (now.trim() === typed ? "" : now));
+      reading.reset();
       setLast(null);
-      setSaid(`${title} was added.`);
+      setSaid(hereName ? `${title} was added in ${hereName}.` : `${title} was added.`);
       await load();
     } catch (e) { if (live.current) mini.ui.toastError(explain(e)); }
     finally { adding.current = false; }
   };
 
+  const count = everywhere ? countEverywhere(every) : open.length;
   return (
     <div class="tb mini-root panel">
       <div class="panel-head">
         {inShell() ? <h1 class="sr-only">My tasks</h1> : <span class="panel-title">My tasks</span>}
-        {open.length > 0 && <span class="tb-head-count muted num">{open.length} open</span>}
+        {count > 0 && <span class="tb-head-count muted num">{count} open</span>}
+        <WhereChoice every={every} />
         <span class="grow" />
-        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
+        {everywhere && <IconButton icon="refresh" label="Refresh my tasks" onClick={() => { void load(); every.refresh(); }} />}
+        <Button size="sm" kind="ghost" icon="kanban" title="Open the board" onClick={() => mini.ui.openView({ view: "main" })}>Board</Button>
       </div>
       {data && (
         <div class="panel-add">
-          <input class="inp" aria-label="Add a task" placeholder="Add a task" value={text} maxLength={200}
+          <input class="inp" aria-label={addWords} placeholder={addWords} value={text} maxLength={200}
             onInput={(e) => setText(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.repeat) return;
               e.preventDefault();
               void add();
             }} />
+          <DueRead read={reading.of(text)} onKeep={reading.keep} />
         </div>
       )}
       <span class="sr-only" role="status">{said}</span>
-      {last && <p ref={undoLine} class="panel-undo muted"><span class="ell" role="status">Done: {last.title}</span> <LinkButton onClick={() => void undo(last)}>Undo</LinkButton></p>}
-      <div ref={scroll} class="panel-scroll">
+      {last && !everywhere && <p ref={undoLine} class="panel-undo muted"><span class="ell" role="status">Done: {last.title}</span> <LinkButton onClick={() => void undo(last)}>Undo</LinkButton></p>}
+      <WhereNote every={every} />
+      {everywhere ? <EverywhereList every={every} ctx={ctx} today={today} /> : <div ref={scroll} class="panel-scroll">
         {error && <div class="tb-pad"><ErrorNote error={data ? `${error} Showing your tasks as they were last read.` : error} /><Button size="sm" icon="refresh" onClick={() => void load()}>Try again</Button></div>}
         {!data && !error && <div class="panel-skel" aria-busy="true"><span class="sr-only" role="status">Loading your tasks</span>{[0, 1, 2].map((i) => <Skeleton key={i} width={i % 2 ? "70%" : "85%"} height={11} />)}</div>}
         {data && open.length === 0 && <Empty icon="check" title="Nothing open" sub="Add a task above when one comes up. It goes on your personal board, kept on this device."
@@ -145,7 +164,7 @@ export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisatio
             })}
           </div>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }

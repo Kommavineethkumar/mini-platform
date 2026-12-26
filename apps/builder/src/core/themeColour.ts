@@ -6,16 +6,16 @@ export function hexOf(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const m = HEX.exec(v.trim());
   if (!m) return null;
-  let h = m[1]!.toLowerCase();
+  let h = m[1].toLowerCase();
   if (h.length === 3) h = h.split("").map((c) => c + c).join("");
   return `#${h}`;
 }
 export const channels = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
-export const toHex = (c: Rgb): string => "#" + c.map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")).join("");
+export const toHex = (c: Rgb): string => `#${c.map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")).join("")}`;
 export function mix(a: string, b: string, t: number): string {
   const x = channels(a);
   const y = channels(b);
-  return toHex([0, 1, 2].map((i) => x[i]! + (y[i]! - x[i]!) * t) as Rgb);
+  return toHex([0, 1, 2].map((i) => x[i] + (y[i] - x[i]) * t) as Rgb);
 }
 export function luminance(hex: string): number {
   const [r, g, b] = channels(hex).map((n) => {

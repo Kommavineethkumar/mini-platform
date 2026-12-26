@@ -1,4 +1,4 @@
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Radio, Segmented, Skeleton, useKeepFocus } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Radio, Segmented, Skeleton, useKeepFocus, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AMOUNT_MAX, plural, type PackItem } from "./core";
 import { EXTRAS, GROUPS, groupsOf, missing, NIGHTS_MAX, suggest, type Extra, type Weather } from "./packs";
@@ -14,11 +14,11 @@ export function PackForm({ item, groups, onSave, onClose }: { item: PackItem; gr
   const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ name, amount: amount ?? 1, group }));
   const known = [...new Set([...GROUPS, ...groups])];
   return (
-    <Dialog title="Edit thing to pack" width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
+    <Dialog title="Edit thing to pack" width={420} typed={[name, amount, group]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
         <Field label="What" {...wrong(name)} value={name} onInput={setName} onEnter={save} autoFocus />
-        <div class="tr-num"><NumberField label="How many" value={amount} onInput={setAmount} min={1} max={AMOUNT_MAX} steppers width={110} /></div>
+        <div class="tr-num"><NumberField label="How many" value={amount} onInput={setAmount} min={1} max={AMOUNT_MAX} steppers width={textPx(110)} /></div>
         <div class="tr-field">
           <Field label="Group" value={group} onInput={setGroup} onEnter={save} />
           <ChipGroup label="Groups you can pick">{known.map((g) => <Chip key={g} size="sm" pressed={g.toLowerCase() === group.trim().toLowerCase()} onClick={() => setGroup(g)}>{g}</Chip>)}</ChipGroup>
@@ -29,7 +29,7 @@ export function PackForm({ item, groups, onSave, onClose }: { item: PackItem; gr
   );
 }
 
-const WEATHER: { value: Weather; label: string }[] = [{ value: "warm", label: "Warm" }, { value: "mixed", label: "Mixed" }, { value: "cold", label: "Cold" }];
+export const WEATHER: { value: Weather; label: string }[] = [{ value: "warm", label: "Warm" }, { value: "mixed", label: "Mixed" }, { value: "cold", label: "Cold" }];
 
 /** Where a packing list starts: a few questions, an earlier trip, or a list the person kept. Only what is missing is added. */
 export function StartPacking({ data, desk, onClose }: { data: TripOut; desk: Desk; onClose: () => void }) {
@@ -70,13 +70,13 @@ export function StartPacking({ data, desk, onClose }: { data: TripOut; desk: Des
     : (lists?.lists ?? []).map((l) => ({ id: l.id, name: l.name, sub: plural(l.count, "thing") }));
   const items = [{ value: "questions" as const, label: "Questions" }, ...(lists?.trips.length ? [{ value: "trip" as const, label: "Earlier trip" }] : []), ...(lists?.lists.length || from === "list" ? [{ value: "list" as const, label: "My lists" }] : [])];
   return (
-    <Dialog title={have.length ? "Add from a list" : "Make a packing list"} width={460} onClose={onClose}
+    <Dialog title={have.length ? "Add from a list" : "Make a packing list"} width={460} typed={[from, source, nights, weather, plane, [...extras].sort()]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={count === 0} onClick={save}>{count === undefined ? "Add the list" : count ? `Add ${plural(count, "thing")}` : "All of it is here already"}</BusyButton></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div ref={form} class="tr-form" onKeyDown={enterSaves(save)}>
         {!lists ? <Skeleton height={28} /> : items.length > 1 && <Segmented kind="choice" label="Start from" value={from} onChange={(v) => { setFrom(v); setSource((v === "trip" ? lists.trips : lists.lists)[0]?.id ?? ""); }} items={items} />}
         {from === "questions" ? <>
-          <div class="tr-num"><NumberField label="How many nights" invalid={!!error && nights === null} describedBy={errorId} value={nights} onInput={setNights} min={0} max={NIGHTS_MAX} steppers width={110} /></div>
+          <div class="tr-num"><NumberField label="How many nights" invalid={!!error && nights === null} describedBy={errorId} value={nights} onInput={setNights} min={0} max={NIGHTS_MAX} steppers width={textPx(110)} /></div>
           <div class="tr-field"><span class="lbl">What the weather will be like</span><Segmented kind="choice" label="What the weather will be like" value={weather} onChange={setWeather} items={WEATHER} /></div>
           <Checkbox checked={plane} onChange={setPlane} label="We go by plane" />
           <div class="tr-field"><span class="lbl">Also for</span>

@@ -92,7 +92,7 @@ export function ThemePackSetting() {
           <Setting key={p.id} flipKey={p.id} id={`theme-pack-own-${p.id}`} title={`${p.name} (yours)`} sub={`${contrastLine(p)}${p.id === chosen ? " · In use" : ""}`}
             control={
               <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-                {p.id !== chosen && <Button size="sm" onClick={() => { setErrors([]); switchPack(p.id); }}>Use</Button>}
+                {p.id !== chosen && <Button size="sm" label={`Use ${p.name}`} onClick={() => { setErrors([]); switchPack(p.id); }}>Use</Button>}
                 <Button size="sm" label={`Save ${p.name} as a file`} onClick={() => saveFile(`${p.id}.theme.json`, `${JSON.stringify(packFile(p), null, 2)}\n`)}>Save as a file</Button>
                 <Button size="sm" label={`Remove ${p.name}`} onClick={() => { setErrors([]); dropUserPack(p.id); }}>Remove</Button>
               </div>
@@ -106,7 +106,7 @@ export function ThemePackSetting() {
       )}
       {note && <div role="status" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)" }}>{note}</div>}
       {errors.length > 0 && (
-        <div role="alert" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)", color: "var(--danger)" }}>
+        <div role="alert" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>
           The theme file was not added:
           <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18 }}>{errors.map((e) => <li key={e}>{e}</li>)}</ul>
         </div>

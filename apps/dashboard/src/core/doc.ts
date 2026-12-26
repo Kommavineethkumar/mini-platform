@@ -5,6 +5,7 @@ import type { CustomWidget, Doc, Instance, Kind, MapSpec, Size, WidgetDecl, Widg
 import { KINDS, MIN_REFRESH, SIZES } from "./types";
 import { BUILTIN_DEFAULTS, builtinSpec } from "./builtins";
 import { insertIndexForCell, type Cols } from "./grid";
+import { readStack, sizeStack, spotHolders, tidyStacks } from "./stacks";
 
 export const DOC_KEY = "dashboard.v1";
 export const EXPORT_FORMAT = "mini.dashboard/v1";
@@ -19,9 +20,10 @@ export function uid(prefix = "w"): string {
 
 export const refKey = (r: WidgetRef): string => (r.t === "builtin" ? `builtin:${r.id}` : r.t === "app" ? `app:${r.app}:${r.widget}` : r.t === "action" ? `action:${r.app}:${r.action}` : `custom:${r.id}`);
 
+const DUE_APP = "dev.mini.teamboard";
 /** Apps whose widgets belong on a first dashboard, with the words that pick the right one of their widgets. */
 export const DEFAULT_APP_WIDGETS: { app: string; match: RegExp }[] = [
-  { app: "dev.mini.teamboard", match: /due/i },
+  { app: DUE_APP, match: /due/i },
   { app: "dev.mini.notes", match: /pin/i },
   { app: "dev.mini.agent", match: /run/i },
 ];
@@ -43,12 +45,18 @@ function appInstance(w: WidgetDecl): Instance {
   return { id: uid(), ref: { t: "app", app: w.appId, widget: w.id }, size: w.sizes.includes(w.defaultSize) ? w.defaultSize : w.sizes[0] ?? "m" };
 }
 
-/** First run: greeting and composer, Needs you, Recent activity, Quick links, then the other apps' widgets. */
+/** The default widgets of apps join a dashboard nobody changed: what is due stands right after Needs you, before what was done; the rest at the end. */
+function withPicks(items: readonly Instance[], picks: readonly WidgetDecl[]): Instance[] {
+  const out = [...items], at = out.findIndex((i) => i.ref.t === "builtin" && i.ref.id === "needs-you") + 1;
+  for (const w of picks) if (at && w.appId === DUE_APP) out.splice(at, 0, appInstance(w)); else out.push(appInstance(w));
+  return out;
+}
+
+/** First run: greeting and composer, Needs you, what is due, Recent activity, Quick links, then the other apps' widgets. */
 export function defaultDoc(available: WidgetDecl[]): Doc {
   const items: Instance[] = BUILTIN_DEFAULTS.map((b) => ({ id: uid(), ref: { t: "builtin", id: b.id } as WidgetRef, size: b.size, ...(b.input ? { input: b.input } : {}) }));
   const picks = defaultAppPicks(available);
-  for (const w of picks) items.push(appInstance(w));
-  return { v: 1, items, customs: {}, edited: false, seeded: picks.map(appKey) };
+  return { v: 1, items: withPicks(items, picks), customs: {}, edited: false, seeded: picks.map(appKey) };
 }
 
 /** A dashboard nobody has changed yet gains the default widgets of apps installed since. Returns the same doc when nothing is new. */
@@ -56,7 +64,7 @@ export function reconcilePristine(doc: Doc, available: WidgetDecl[]): Doc {
   if (doc.edited) return doc;
   const fresh = defaultAppPicks(available).filter((w) => !doc.seeded.includes(appKey(w)));
   if (!fresh.length) return doc;
-  return { ...doc, items: [...doc.items, ...fresh.map(appInstance)], seeded: [...doc.seeded, ...fresh.map(appKey)] };
+  return { ...doc, items: withPicks(doc.items, fresh), seeded: [...doc.seeded, ...fresh.map(appKey)] };
 }
 
 // ---------------------------------------------------------------- edits (each returns a new doc and marks it edited)
@@ -68,14 +76,25 @@ export const addInstance = (d: Doc, inst: Instance, at?: number): Doc => {
   items.splice(at ?? items.length, 0, inst);
   return touch(d, { items });
 };
-export const removeInstance = (d: Doc, id: string): Doc => touch(d, { items: d.items.filter((i) => i.id !== id) });
+/** A stack that is left with one tile is a tile again. */
+export const removeInstance = (d: Doc, id: string): Doc => touch(d, { items: tidyStacks(d.items.filter((i) => i.id !== id)) });
 export const setOrder = (d: Doc, ids: string[]): Doc => {
   const by = new Map(d.items.map((i) => [i.id, i]));
   const items = ids.map((id) => by.get(id)).filter((i): i is Instance => !!i);
   for (const i of d.items) if (!ids.includes(i.id)) items.push(i);
   return touch(d, { items });
 };
-export const setSize = (d: Doc, id: string, size: Size): Doc => touch(d, { items: d.items.map((i) => (i.id === id ? { ...i, size } : i)) });
+/** The order with this tile in the first place, or after the Greeting when that opens the dashboard. Null when it is there already. */
+export function toTop(items: readonly Instance[], id: string): string[] | null {
+  const first = items[0], at = first?.ref.t === "builtin" && first.ref.id === "greeting" && first.id !== id ? 1 : 0;
+  const from = items.findIndex((i) => i.id === id);
+  if (from <= at) return null;
+  const ids = items.map((i) => i.id).filter((x) => x !== id);
+  ids.splice(at, 0, id);
+  return ids;
+}
+/** The tiles that share a spot with it take the size too. */
+export const setSize = (d: Doc, id: string, size: Size): Doc => touch(d, { items: sizeStack(d.items, id, size) });
 export const setInput = (d: Doc, id: string, input: Record<string, unknown> | undefined, title?: string): Doc =>
   touch(d, { items: d.items.map((i) => (i.id === id ? { ...i, input, ...(title !== undefined ? { title: title || undefined } : {}) } : i)) });
 /**
@@ -107,7 +126,9 @@ export function placeFromCatalog(d: Doc, o: { app: string; widget: string; size:
   if (o.input && isObj(o.input)) inst.input = o.input;
   const style = o.style === undefined ? undefined : storableWidgetStyle(o.style);
   if (style) inst.style = style;
-  const index = o.cell ? insertIndexForCell(d.items, sz, o.cell, o.cols ?? 4) : d.items.length;
+  // The cell is one of the grid as it is drawn: a stack takes one spot there, however many tiles are in it.
+  const spots = spotHolders(d.items), at = o.cell ? insertIndexForCell(spots, sz, o.cell, o.cols ?? 4) : spots.length;
+  const index = at >= spots.length ? d.items.length : d.items.indexOf(spots[at]);
   return { doc: addInstance(d, inst, index), placed: true, id: inst.id, index };
 }
 
@@ -178,10 +199,29 @@ export function sanitizeDoc(raw: unknown): Doc | null {
     if (isObj(it.input)) inst.input = it.input;
     const title = s(it.title, 80); if (title) inst.title = title;
     if (isObj(it.style)) { const st = storableWidgetStyle(it.style); if (st) inst.style = st; }
+    Object.assign(inst, readStack(it));
     items.push(inst);
   }
-  return { v: 1, items, customs, edited: raw.edited !== false, ...(Array.isArray(raw.inboxSeen) ? { inboxSeen: raw.inboxSeen.filter((x): x is string => typeof x === "string" && /^[\w-]{1,100}$/.test(x)) } : {}), seeded: Array.isArray(raw.seeded) ? raw.seeded.filter((x): x is string => typeof x === "string").slice(0, 60) : [] };
+  return { v: 1, items: tidyStacks(items), customs, edited: raw.edited !== false, ...(Array.isArray(raw.inboxSeen) ? { inboxSeen: raw.inboxSeen.filter((x): x is string => typeof x === "string" && /^[\w-]{1,100}$/.test(x)) } : {}), seeded: Array.isArray(raw.seeded) ? raw.seeded.filter((x): x is string => typeof x === "string").slice(0, 60) : [] };
 }
+
+/** The tiles of a stored dashboard that `sanitizeDoc` leaves out, with their own widgets: a newer Mini's, or damaged. They are the person's all the same. */
+export interface OddTiles { items: unknown[]; customs: Record<string, unknown> }
+export function oddTiles(raw: unknown): OddTiles | null {
+  const read = sanitizeDoc(raw);
+  if (!read || !isObj(raw) || !Array.isArray(raw.items)) return null;
+  const kept = isObj(raw.customs) ? raw.customs : {}, customs: Record<string, unknown> = {};
+  const items = raw.items.filter((it, n) => {
+    if (!isObj(it) || (n < MAX_ITEMS && sanitizeDoc({ items: [it], customs: read.customs })?.items.length)) return false;
+    const ref = isObj(it.ref) && it.ref.t === "custom" ? String(it.ref.id) : "";
+    if (ref && !Object.hasOwn(kept, ref)) return false; // its widget is gone, so nothing is left of it
+    if (ref) customs[ref] = kept[ref];
+    return true;
+  });
+  return items.length ? { items, customs } : null;
+}
+/** What is stored for `d`, with the tiles it cannot show behind the others. */
+export const withOddTiles = (d: Doc, odd: OddTiles | null): unknown => (odd ? { ...d, items: [...d.items, ...odd.items], customs: { ...odd.customs, ...d.customs } } : d);
 
 export function exportDoc(d: Doc, now = Date.now()): string {
   return JSON.stringify({ format: EXPORT_FORMAT, exportedAt: new Date(now).toISOString(), dashboard: { items: d.items, customs: d.customs } }, null, 2);

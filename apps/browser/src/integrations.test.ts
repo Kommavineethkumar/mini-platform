@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 
 const tabs = signal<{ tabs: { id: string; url: string; title: string; private?: boolean; agent?: boolean }[] }>({ tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] });
@@ -10,6 +10,7 @@ vi.mock("./pages", () => ({ evalIn, pages }));
 vi.mock("./state", () => ({ tabs }));
 vi.mock("./live", () => ({ quietToast }));
 const { sharePageAction } = await import("./integrations");
+await import("./makeAppThis"); // loaded on the press, which a test does not wait for
 beforeEach(() => {
   vi.resetAllMocks();
   tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] };
@@ -219,11 +220,23 @@ it("names a page without a title by its address, and cuts a long title", async (
   expect(titles[1]).toMatch(/^Long x/);
 });
 it("limits Voice requests and reports an unavailable Voice app quietly", async () => {
-  await sharePageAction("a", "speak", "x".repeat(2001)); expect(call).not.toHaveBeenCalled();
+  await sharePageAction("a", "speak", "x".repeat(601)); expect(call).not.toHaveBeenCalled();
   call.mockRejectedValueOnce(new Error("Unavailable"));
   await sharePageAction("a", "speak", "Read this");
   expect(call).toHaveBeenCalledWith("voice.speak.v1", { text: "Read this" });
   expect(quietToast).toHaveBeenLastCalledWith("Voice is unavailable right now.");
+});
+
+it("opens a long selection in Voice, and one that could not be said there and then", async () => {
+  await sharePageAction("a", "speak", "Long words. ".repeat(60).trim());
+  expect(openView).toHaveBeenLastCalledWith({ app: "dev.mini.voice", view: "main", slot: "pane", arrive: "glow", params: { intent: "share.text", from: "dev.mini.browser",
+    data: { text: "Long words. ".repeat(60).trim(), title: "Source", back: { view: "main", params: { url: "https://source.example/" } }, play: expect.any(Number) } } });
+  call.mockResolvedValueOnce({ spoken: true });
+  await sharePageAction("a", "speak", "Said at once");
+  expect(openView).toHaveBeenCalledOnce();
+  call.mockResolvedValueOnce({ spoken: false, reason: "unsupported" });
+  await sharePageAction("a", "speak", "No voice here");
+  expect(openView.mock.lastCall?.[0].params.data.text).toBe("No voice here");
 });
 
 it.each([
@@ -262,4 +275,54 @@ it("can hand off a fresh selection after a same-address reload", async () => {
   await sharePageAction("a", "askSelection");
   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: { prompt: "Explain this selection from Source",
     attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: "Exact words from the second visit" }] } });
+});
+
+describe("Make an app from this", () => {
+  const seed = () => { expect(send).toHaveBeenCalledTimes(1); expect(send.mock.calls[0][0].intent).toBe("make.app"); return send.mock.calls[0][0].data; };
+  const back = { view: "main", params: { url: "https://source.example/" } };
+  /** What the page answers: its selection, its text, its tables. */
+  const page = (selection: unknown, text: unknown, tables: unknown = { url: "https://source.example/", tables: [], more: 0 }) =>
+    evalIn.mockImplementation(async (_id: string, js: string) => (js.includes("getSelection") ? selection : js.startsWith("String(document.body") ? text : tables));
+
+  it("sends the words the menu was opened on without reading the page", async () => {
+    await sharePageAction("a", "makeApp", "Chosen words");
+    expect(evalIn).not.toHaveBeenCalled();
+    expect(seed()).toMatchObject({ kind: "page", title: "Source", text: "Chosen words", back });
+  });
+  it("asks the page for its selection where the menu does not know it, and sends its text when there is none", async () => {
+    page("Picked on the page", "Page text");
+    await sharePageAction("a", "makeApp");
+    expect(seed()).toMatchObject({ text: "Picked on the page" });
+    send.mockClear(); page("", "Page text");
+    await sharePageAction("a", "makeApp");
+    expect(seed()).toMatchObject({ text: "Page text", back });
+  });
+  it("sends the table of a page that is one", async () => {
+    const row = (head: number, ...cells: string[]) => ({ s: head ? 0 : 1, h: head, c: cells.map((c) => [c, 1, 1, head, 0]) });
+    page("", "Boat Seats Tern 120 Gull 80", { url: "https://source.example/", more: 0, tables: [{ name: "Ferries", rows: [row(1, "Boat", "Seats"), row(0, "Tern", "120"), row(0, "Gull", "80")] }] });
+    await sharePageAction("a", "makeApp", "");
+    expect(seed()).toMatchObject({ table: { columns: [{ name: "Boat", type: "text" }, { name: "Seats", type: "number" }], rows: [["Tern", "120"], ["Gull", "80"]], count: 2 } });
+    expect(seed().text).toBeUndefined();
+  });
+  it("sends the title and the site of a page that cannot be read", async () => {
+    evalIn.mockRejectedValue(new Error("No answer"));
+    await sharePageAction("a", "makeApp");
+    expect(seed()).toMatchObject({ title: "Source", text: "A page on source.example.", back });
+    expect(quietToast).not.toHaveBeenCalled();
+  });
+  it("sends nothing of a page that is loading or that changed while it was read", async () => {
+    pages.value = { a: { ...pages.value.a, loading: true } };
+    await sharePageAction("a", "makeApp");
+    expect(quietToast).toHaveBeenLastCalledWith("Wait for this page to finish loading before sharing.");
+    pages.value = { a: { wvId: "view-a", loading: false, loadStart: 1, loadCompletion: 1 } };
+    evalIn.mockImplementation(async () => { tabs.value = { tabs: [{ id: "a", title: "Other", url: "https://other.example/" }] }; return "Left behind"; });
+    await sharePageAction("a", "makeApp");
+    expect(quietToast).toHaveBeenLastCalledWith("The page or workspace changed. Select the content again.");
+    expect(send).not.toHaveBeenCalled();
+  });
+  it("says so when the send breaks", async () => {
+    send.mockRejectedValueOnce(new Error("Gone"));
+    await sharePageAction("a", "makeApp", "Words");
+    expect(quietToast).toHaveBeenCalledExactlyOnceWith("Could not make an app from this page. Try again.");
+  });
 });

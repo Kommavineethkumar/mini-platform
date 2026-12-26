@@ -1,32 +1,13 @@
 // Motion for the Portal's lists and views (docs/design/design-system/motion.md): what a decision, a removal, a new entry or
 // another view changed on the page. Most lists here are drawn inside a loader's callback or after an early return, where a hook cannot
 // go, so the kit's hooks are worn by the element that holds the rows.
-// All of it answers a press (`personActed`): nothing here moves on first paint, on a live refresh or while someone types.
+// All of it answers a press (`personActed`): nothing here moves on first paint, on a live refresh or while someone types. What a
+// teammate or the portal changed by itself fades in where it stands and moves nothing (`useFades`, `Unread`).
 import type { ComponentChildren, JSX, Ref, RefObject } from "preact";
 import { useCallback, useLayoutEffect, useRef } from "preact/hooks";
-import { SETTLE_SM, afterUnfold, beforeUnfold, markActed, personActed, settle, useBump, useListMotion, type Unfold } from "@mini/kit";
+import { Badge, SETTLE_SM, arrive, bump, markActed, personActed, settle, useBump, useListMotion, useMakesRoom } from "@mini/kit";
 
 type BoxProps = Omit<JSX.HTMLAttributes<HTMLElement>, "ref" | "rows"> & { children?: ComponentChildren };
-
-/**
- * Slides what stands around `ref` on the page, at every level of it, when a press made `ref` taller or shorter: `state` names what
- * it holds. The places are read while the old content is still there, as `useListMotion` reads its rows. What is new fades in.
- */
-function useMakesRoom(ref: RefObject<HTMLElement | null>, state: string): void {
-  const last = useRef(state);
-  const before = useRef<Unfold | null>(null);
-  if (state !== last.current && !before.current && ref.current) {
-    before.current = beforeUnfold(ref.current, !state);
-    // What `ref` itself holds has motion of its own.
-    for (const el of before.current?.stood.keys() ?? []) if (ref.current.contains(el)) before.current?.stood.delete(el);
-  }
-  useLayoutEffect(() => {
-    last.current = state;
-    const was = before.current, el = ref.current;
-    before.current = null;
-    if (was && el) afterUnfold({ ...was, open: !!state }, [...el.children] as HTMLElement[]);
-  }, [state]);
-}
 
 /**
  * A part of a page that a press shows, takes away or replaces: a field a choice asks for, a form behind a button, the button that
@@ -57,12 +38,18 @@ export function Rows({ as = "ul", keys, view, layout, rows = ":scope > *", ...re
   const ref = useRef<HTMLElement>(null);
   useListMotion(ref, keys, { selector: rows, view, layout });
   const Tag = as as "div";
-  return <Tag {...(rest as JSX.HTMLAttributes<HTMLDivElement>)} ref={ref as RefObject<HTMLDivElement>} />;
+  return <Tag role={as === "ul" ? "list" : undefined} {...(rest as JSX.HTMLAttributes<HTMLDivElement>)} ref={ref as RefObject<HTMLDivElement>} />;
 }
 
-/** `Rows` around a kit Table. */
-export function TableRows({ keys, view, children }: { keys: readonly string[]; view?: string; children?: ComponentChildren }) {
-  return <Rows as="div" class="portal-tablerows" rows="tbody > tr" keys={keys} view={view}>{children}</Rows>;
+/** A plain list drawn without its bullets: WebKit no longer calls that a list, so it says so itself. `Rows` does too. */
+export function List(props: JSX.HTMLAttributes<HTMLUListElement>) {
+  // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+  return <ul role="list" {...props} />;
+}
+
+/** `Rows` around a kit Table. `lead`: the first column takes the room the others leave, and cuts a long name with an ellipsis. */
+export function TableRows({ keys, view, lead, children }: { keys: readonly string[]; view?: string; lead?: boolean; children?: ComponentChildren }) {
+  return <Rows as="div" class={`portal-tablerows${lead ? " pt-lead-col" : ""}`} rows="tbody > tr" keys={keys} view={view}>{children}</Rows>;
 }
 
 /** `ref` settles when the person's press put something else in it. `shows` is empty while nothing is there yet: the first thing to arrive is not a change. */
@@ -106,6 +93,28 @@ export function Arrive(props: BoxProps) {
   const ref = useRef<HTMLDivElement>(null);
   useArrive(ref);
   return <div {...(props as JSX.HTMLAttributes<HTMLDivElement>)} ref={ref} />;
+}
+
+/** What `parts` names in `ref`, or `ref` itself, fades in where it stands when `says` changed: something that came by itself. Not on first paint, and not when it went. */
+export function useFades(ref: RefObject<HTMLElement | null>, says: string, parts?: string): void {
+  const last = useRef(says);
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = says;
+    if (!says || was === says || !ref.current) return;
+    for (const el of parts ? ref.current.querySelectorAll<HTMLElement>(parts) : [ref.current]) arrive(el);
+  }, [says]);
+}
+
+/** How many messages are unread: the badge fades in with the first one, and its number pops when another comes. Reading them takes it away at once. */
+export function Unread({ n }: { n: number }) {
+  const ref = useRef<HTMLSpanElement>(null), last = useRef(n);
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = n;
+    if (n > was && ref.current) { if (was) bump(ref.current); else arrive(ref.current); }
+  }, [n]);
+  return n > 0 ? <span ref={ref} class="portal-count"><Badge kind="progress">{n}</Badge></span> : null;
 }
 
 /** A count that pops once when it changes. */

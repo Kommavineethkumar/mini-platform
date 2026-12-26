@@ -4,7 +4,7 @@ import { Window } from "happy-dom";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_SCREENS, MAX_SHOT, aboutScreen, bootShots, bootViews, readShot, readViews, screenLinks, screenTabs } from "../src/core/screens";
+import { MAX_SCREENS, MAX_SHOT, aboutScreen, bootShots, bootViews, readShot, readViews, screenLinks, screenTabs, screensSeen } from "../src/core/screens";
 import type { Turn } from "../src/core/types";
 import { AppHero, heroPictures } from "../src/ui/AppHero";
 import { ScreenMap, ScreenRail, linkPath } from "../src/ui/ScreenPictures";
@@ -65,6 +65,16 @@ describe("the app's screens", () => {
     const plan = [{ name: "Deals", about: "Every open deal by stage, the first tab" }, { name: "Company list", about: "Who they are, from the tabs" }];
     expect(aboutScreen("Deals", plan)).toBe("Every open deal by stage");
     expect(aboutScreen("Settings", plan)).toBe("");
+  });
+
+  it("goes by the names on the tabs, and says what each is for by its place when the plan calls it something else", () => {
+    const planned = [{ name: "Week", about: "Who is away" }, { name: "People", about: "Each person" }, { name: "All", about: "Every booking" }];
+    expect(screensSeen(planned, ["This week", "People", "All time off"])).toEqual([
+      { name: "This week", about: "Who is away" }, { name: "People", about: "Each person" }, { name: "All time off", about: "Every booking" },
+    ]);
+    // Another number of tabs than planned: only a name that matches says anything.
+    expect(screensSeen(planned, ["This week", "People"])).toEqual([{ name: "This week", about: "" }, { name: "People", about: "Each person" }]);
+    expect(screensSeen(planned, [])).toEqual(planned);
   });
 
   it("joins only the screens whose records belong together, once each", () => {

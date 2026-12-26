@@ -13,8 +13,11 @@
 use crate::orgdata;
 use crate::state::{HostState, S};
 use crate::portal;
+use agent_sites::AgentSites;
 use mini_contract::{now_ms, Actor, ApprovalRequest, Context, Decision, RequestStatus};
 use serde_json::{json, Map, Value};
+
+pub mod agent_sites;
 
 /// A fetch older than this is reported `stale` (the cached values still apply).
 pub const STALE_MS: i64 = 30 * 60 * 1000;
@@ -119,6 +122,22 @@ pub fn desktop_control_allowed_on_device(state: &HostState, ctx: &Context) -> mi
         }
     }
     Ok(true)
+}
+
+/// Does the organisation keep apps from using `capability` at all, in the active workspace? True when a policy switch turns
+/// it off, or when one of the organisation's own rules denies every use of it by apps. The call itself is checked again
+/// where it is made; this only keeps the Library from offering a yes that could not count.
+pub fn capability_blocked(state: &HostState, capability: &str) -> mini_contract::MiniResult<bool> {
+    let ctx = state.current_context()?;
+    if capability == crate::desktop_gate::CAPABILITY && !desktop_control_allowed_on_device(state, &ctx)? {
+        return Ok(true);
+    }
+    let any_app = Actor::App { app_id: String::new() };
+    let verdict = crate::dispatch::evaluate(state, &any_app, &format!("cap:{capability}.*"), mini_contract::SideEffect::External, None, &ctx)?;
+    let crate::dispatch::Verdict::Deny(e) = verdict else { return Ok(false) };
+    let rule = e.detail.as_ref().and_then(|d| d["rule"].as_str()).unwrap_or_default();
+    // A person's own rule is theirs to change; it still applies to each call.
+    Ok(state.store.rule_list()?.iter().any(|r| r.id == rule && r.source.starts_with("org:")))
 }
 
 /// What one `models.allowedClaudeAccounts` entry names.
@@ -301,46 +320,20 @@ pub fn dashboard_proactive(eff: &Effective) -> bool {
 }
 
 /// `agent.domains`: the sites an agent may act on. `None` when the org has not published a non-empty list.
-pub fn agent_domains(eff: &Effective) -> Option<Vec<String>> {
+pub fn agent_domains(eff: &Effective) -> Option<AgentSites> {
     eff.org.as_ref()?;
-    let list: Vec<String> = eff
-        .area("agent")?
-        .get("domains")?
-        .as_array()?
-        .iter()
-        .filter_map(|v| v.as_str())
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
-    (!list.is_empty()).then_some(list)
-}
-
-/// Is `host` covered by a domain list (`example.com`, `*.example.com`, optionally with a `/path` that is ignored
-/// here: the host cannot see paths)? `example.com` is exactly that host and `*.example.com` its subdomains, like
-/// `net.fetch` hosts; with `plain_includes_subdomains` (block lists) `example.com` also covers its subdomains and
-/// `*.example.com` also covers the bare domain, because a blocked site must stay blocked one label down.
-pub fn domain_listed(list: &[String], host: &str, plain_includes_subdomains: bool) -> bool {
-    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    list.iter().any(|entry| {
-        let e = entry.trim().to_ascii_lowercase();
-        let e = e.split('/').next().unwrap_or("");
-        if let Some(rest) = e.strip_prefix("*.") {
-            host.ends_with(&format!(".{rest}")) || (plain_includes_subdomains && host == rest)
-        } else {
-            host == e || (plain_includes_subdomains && host.ends_with(&format!(".{e}")))
-        }
-    })
+    AgentSites::read(eff.area("agent")?.get("domains")?)
 }
 
 /// The policy that applies in `ctx`: empty outside an org.
 /// Zero-clone cached effective org policy for `(ctx.account, ctx.org)`, invalidated automatically by
-/// `(kv_core_revision, account_revision)`.
+/// `(kv_org_policy_revision, account_revision)`.
 pub fn effective_arc(state: &HostState, ctx: &Context) -> std::sync::Arc<Effective> {
     static EMPTY: std::sync::OnceLock<std::sync::Arc<Effective>> = std::sync::OnceLock::new();
     let (Some(org), Some(acct)) = (ctx.org.as_deref(), ctx.account.as_deref()) else {
         return EMPTY.get_or_init(|| std::sync::Arc::new(Effective::default())).clone();
     };
-    let rev = (state.store.kv_core_revision(), state.store.account_revision());
+    let rev = (state.store.kv_org_policy_revision(), state.store.account_revision());
     if let Ok(cache) = state.caches.effective_policy.read() {
         if cache.0 == rev {
             if let Some(hit) = cache.1.iter().find(|((a, o), _)| a == acct && o == org).map(|(_, v)| v.clone()) {
@@ -445,12 +438,45 @@ pub fn high_risk(eff: &Effective, actor: &Actor, id: &str, input: &Value) -> Opt
         return None;
     }
     let rules = eff.area("agent")?.get("highRisk")?.as_array()?;
-    let hay = crate::dispatch::canonical_json(input).to_ascii_lowercase();
+    if rules.is_empty() {
+        return None;
+    }
+    // Lazily serialize `input` only when a rule's action pattern + role match AND extra keyword words exist.
+    let mut hay: Option<String> = None;
     for r in rules {
-        if !mini_contract::policy_rule_matches(r, eff.role.as_deref(), id, &hay) {
+        let Some(spec) = r["action"].as_str() else {
+            continue;
+        };
+        let mut words = spec.split_whitespace();
+        let Some(pat) = words.next() else {
+            continue;
+        };
+        let has_extra_words = words.next().is_some();
+        let hay_str = if has_extra_words {
+            // Fast check role and pattern before serializing the input payload.
+            if !mini_contract::policy_applies_to(
+                r["appliesTo"].as_str().unwrap_or("Everyone"),
+                eff.role.as_deref(),
+            ) {
+                continue;
+            }
+            if !pat.as_bytes().contains(&b'*') && !pat.as_bytes().contains(&b'?') {
+                let id_ok = id == pat
+                    || (id.len() > pat.len()
+                        && id.starts_with(pat)
+                        && id.as_bytes()[pat.len()] == b'.');
+                if !id_ok {
+                    continue;
+                }
+            }
+            hay.get_or_insert_with(|| crate::dispatch::canonical_json(input).to_ascii_lowercase())
+                .as_str()
+        } else {
+            ""
+        };
+        if !mini_contract::policy_rule_matches(r, eff.role.as_deref(), id, hay_str) {
             continue;
         }
-        let spec = r["action"].as_str().unwrap_or_default();
         let decision = match r["decision"].as_str() {
             Some("blocked") => RiskDecision::Blocked,
             Some("member") => RiskDecision::Member,
@@ -477,14 +503,15 @@ pub fn stain_rule(eff: &Effective) -> RiskDecision {
         Value::Object(m) => (m.get("decision").and_then(Value::as_str).unwrap_or(""), Some(m)),
         _ => return RiskDecision::Member,
     };
-    match decision.trim().to_ascii_lowercase().as_str() {
-        "blocked" => RiskDecision::Blocked,
-        "admin" => {
-            let route_to = obj.and_then(|m| m.get("routeTo")).and_then(Value::as_str).filter(|r| *r == "admins").unwrap_or("approvers");
-            let sla_minutes = obj.and_then(|m| m.get("slaMinutes")).and_then(Value::as_i64).filter(|n| *n > 0).unwrap_or(30);
-            RiskDecision::Admin { route_to: route_to.into(), sla_minutes }
-        }
-        _ => RiskDecision::Member,
+    let d = decision.trim();
+    if d.eq_ignore_ascii_case("blocked") {
+        RiskDecision::Blocked
+    } else if d.eq_ignore_ascii_case("admin") {
+        let route_to = obj.and_then(|m| m.get("routeTo")).and_then(Value::as_str).filter(|r| *r == "admins").unwrap_or("approvers");
+        let sla_minutes = obj.and_then(|m| m.get("slaMinutes")).and_then(Value::as_i64).filter(|n| *n > 0).unwrap_or(30);
+        RiskDecision::Admin { route_to: route_to.into(), sla_minutes }
+    } else {
+        RiskDecision::Member
     }
 }
 
@@ -510,11 +537,19 @@ pub fn warnings(eff: &Effective, version: &str) -> Vec<Value> {
         if older_than(version, min) {
             out.push(json!({
                 "key": "devices.minVersion",
-                "message": format!("This Mini is {version}; your organization asks for {} or newer. Update Mini.", min.trim()),
+                "message": format!("This Mini is {version}; your organisation asks for {} or newer. Update Mini.", min.trim()),
             }));
         }
     }
     out
+}
+
+/// The entries of the policy that are not understood and so do nothing, by key: whoever looks at the policy learns of them here.
+fn unread(eff: &Effective) -> Value {
+    match agent_domains(eff) {
+        Some(list) if !list.unread().is_empty() => json!({ "agent.domains": list.unread() }),
+        _ => json!({}),
+    }
 }
 
 /// The body of `GET /api/v1/policy`.
@@ -527,6 +562,7 @@ pub fn response(state: &HostState, ctx: &Context) -> Value {
         "fetchedAt": eff.fetched_at, "stale": stale,
         "policy": areas_value(&eff),
         "enforcement": enforcement,
+        "unread": unread(&eff),
         "warnings": warnings(&eff, env!("CARGO_PKG_VERSION")),
     })
 }
@@ -887,6 +923,32 @@ mod tests {
         assert!(!claude_account_listed(&list(&["acme.com"]), Some(""), None));
     }
 
+    /// Allow on an app's page in the Library (`apps::allow_capability`) asks this first: the desktop switch of any organisation
+    /// the person belongs to counts, whatever workspace is open, and it says nothing about other capabilities.
+    #[test]
+    fn the_desktop_switch_keeps_host_desktop_from_being_allowed_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        assert!(!capability_blocked(&state, "host.desktop").unwrap(), "no organisation, no switch");
+        state.store.account_upsert(&mini_store::AccountRow {
+            id: "acct_1".into(),
+            portal_url: "http://portal.test".into(),
+            user: json!({"id": "u", "email": "u@x.test", "name": "U"}),
+            me: json!({"orgs": [{"id": "org_a", "role": "member"}]}),
+            status: "online".into(),
+            token_item: None,
+            created_at: 1,
+            updated_at: 1,
+        }).unwrap();
+        for (allowed, blocked) in [(true, false), (false, true)] {
+            let mut entry = orgdata::OrgEntry::default();
+            entry.policies.insert("devices".into(), json!({"version": 1, "publishedAt": 1, "json": {"allowDesktopControl": allowed}}));
+            orgdata::put(&state, "acct_1", "org_a", entry);
+            assert_eq!(capability_blocked(&state, "host.desktop").unwrap(), blocked);
+            assert!(!capability_blocked(&state, "host.fs").unwrap());
+        }
+    }
+
     #[test]
     fn every_organization_on_the_device_must_list_the_account() {
         let dir = tempfile::tempdir().unwrap();
@@ -915,7 +977,7 @@ mod tests {
         publish("acct_1", "org_b", None);
         publish("acct_2", "org_c", Some(json!({"allowedClaudeAccounts": ["beta.io", "acme.com"]})));
         let rules = claude_account_rules_on_device(&state).unwrap();
-        assert_eq!(rules, vec![list(&["acme.com"]), list(&["beta.io", "acme.com"])], "one list per organization that sets one, whatever workspace is open");
+        assert_eq!(rules, vec![list(&["acme.com"]), list(&["beta.io", "acme.com"])], "one list per organisation that sets one, whatever workspace is open");
         assert!(rules.iter().all(|r| claude_account_listed(r, Some("ana@acme.com"), None)));
         assert!(!rules.iter().all(|r| claude_account_listed(r, Some("bo@beta.io"), None)), "the strictest list wins");
         // An organization that never published the key, or has no cached policy yet, adds nothing.
@@ -991,7 +1053,7 @@ mod tests {
     }
 
     #[test]
-    fn agent_domains_and_domain_lists() {
+    fn agent_domains_are_a_list_only_when_the_org_published_one() {
         let eff = |list: Value| {
             let mut areas = Map::new();
             areas.insert("agent".into(), json!({ "domains": list }));
@@ -999,17 +1061,13 @@ mod tests {
         };
         assert_eq!(agent_domains(&eff(json!([]))), None, "an empty list allows any site");
         assert_eq!(agent_domains(&Effective::default()), None, "outside an org nothing is enforced");
-        assert_eq!(agent_domains(&eff(json!([" Shop.Example ", "*.docs.example", 3]))), Some(vec!["shop.example".to_string(), "*.docs.example".to_string()]));
-        let allow = vec!["shop.example".to_string(), "*.docs.example/guides".to_string()];
-        assert!(domain_listed(&allow, "shop.example", false));
-        assert!(!domain_listed(&allow, "www.shop.example", false), "plain entries are that host only");
-        assert!(domain_listed(&allow, "a.docs.example", false));
-        assert!(!domain_listed(&allow, "docs.example", false), "a wildcard is for subdomains");
-        let block = vec!["bad.example".to_string(), "*.worse.example".to_string()];
-        assert!(domain_listed(&block, "bad.example", true));
-        assert!(domain_listed(&block, "cdn.bad.example", true), "a blocked site stays blocked one label down");
-        assert!(domain_listed(&block, "worse.example", true));
-        assert!(!domain_listed(&block, "notbad.example", true), "no accidental suffix matches");
+        let list = agent_domains(&eff(json!([" Shop.Example ", "*.docs.example", 3]))).unwrap();
+        assert!(list.allows("https://shop.example/").is_ok() && list.allows("https://a.docs.example/").is_ok());
+        assert!(list.allows("https://www.shop.example/").is_err() && list.allows("https://docs.example/").is_err());
+        // What allows nothing is named, and a list where nothing is understood is still a list.
+        assert_eq!(unread(&eff(json!(["shop.example", "shop.example:8443"]))), json!({ "agent.domains": ["shop.example:8443"] }));
+        assert_eq!(unread(&eff(json!(["shop.example"]))), json!({}));
+        assert!(agent_domains(&eff(json!(["not a site"]))).unwrap().allows("https://shop.example/").is_err());
     }
 
     #[test]

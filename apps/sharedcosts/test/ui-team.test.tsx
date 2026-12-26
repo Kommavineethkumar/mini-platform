@@ -11,6 +11,7 @@ import { spendingBeside } from "./neighbour";
 import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
+  linkable: [] as unknown[],
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), cap: null as null | ((...a: unknown[]) => Promise<unknown>),
   collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], did: [] as string[], apps: [] as { id: string }[], opener: null as null | ((key: string) => void), sent: null as null | ((i: unknown) => void),
 }));
@@ -21,7 +22,7 @@ vi.mock("@mini/sdk", async (orig) => {
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; }, get collab() { return shell.collab; },
       on: (name: string, f: (v: unknown) => void) => { if (name === "intent") shell.sent = f; return () => {}; }, onResync: off, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
-      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, gone: (key: string) => { shell.did.push(`gone ${key}`); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
   };
 });
@@ -38,7 +39,7 @@ async function until<T>(what: string, read: () => T | Promise<T>): Promise<NonNu
 const text = (): string => (document.body.textContent ?? "").replace(/\s+/g, " ");
 const says = (t: string): Promise<unknown> => until(`“${t}”`, () => text().includes(t));
 const names = (q = "button, [role=menuitem]"): string[] => [...document.querySelectorAll<HTMLElement>(q)].map((e) => (e.getAttribute("aria-label") ?? e.textContent ?? "").trim());
-const button = (name: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((e) => (e.getAttribute("aria-label") ?? e.textContent ?? "").trim() === name);
+const button = (name: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>(".mini-dialog button"), ...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((e) => (e.getAttribute("aria-label") ?? e.textContent ?? "").trim() === name);
 const press = async (name: string): Promise<void> => { const b = await until(`the button ${name}, of ${names().join(" | ")}`, () => button(name)); await act(async () => { b.click(); }); await settle(); };
 
 const fill = async (label: string, value: string): Promise<void> => {
@@ -90,12 +91,13 @@ describe("whoever shares", () => {
     // Mini knows that the group is on screen by then, so the others hear that it was shared.
     expect(shell.did).toEqual(["shared it"]);
     await press("More");
-    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Save as a spreadsheet", "Archive group", "Stop sharing…"]);
+    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Set a budget", "Export as a spreadsheet", "Recently deleted…", "Archive group", "Stop sharing…"]);
     await press("Stop sharing…");
     await says("The group is yours alone again");
     await press("Stop sharing");
     await says("Flat is yours alone again.");
-    expect(document.querySelector(".head .shared")).toBeNull();
+    expect(shell.did).toEqual(["shared it", `gone ${flat}`]);
+    expect(document.querySelector(".head .shared")?.textContent).toBe("Only you can see this group.");
     expect(shell.shown.at(-1)).toBeNull();
     await press("More");
     expect(names("[role=menuitem]")).toContain("Delete group");
@@ -107,7 +109,7 @@ describe("whoever shares", () => {
     await press("Share with Mini HQ…");
     await press("Share group");
     expect(document.querySelector(".mini-dialog [role=alert]")?.textContent).toContain("Nothing was changed. Try again when you are online.");
-    expect(document.querySelector(".head .shared")).toBeNull();
+    expect(document.querySelector(".head .shared")?.textContent).toBe("Only you can see this group.");
   });
   it("is not offered it in a personal Mini, or an older one", async () => {
     const person = team.person("u1", "Asha");
@@ -120,6 +122,19 @@ describe("whoever shares", () => {
     await act(async () => { render(<App />, root); });
     await press("More");
     expect(names("[role=menuitem]").join()).not.toMatch(/Share|sharing/);
+  });
+});
+
+describe("a cost in a shared group", () => {
+  it("can be split like the last one with its name, also when the person has a part in it under their own name", async () => {
+    await run(asha.host, "cost.add", { group: flat, what: "Power", amount: 100, paidBy: "me", split: "percent", shares: [{ person: "me", value: 40 }, { person: "Ben", value: 60 }] });
+    await ashaShares();
+    await open(team.person("u1", "Asha"), asha.host, { group: flat });
+    await says("Shared with Mini HQ by you");
+    await press("Add cost");
+    await fill("What for", "power");
+    await press("Split it like “Power” from today");
+    expect([...document.querySelectorAll<HTMLInputElement>(".mini-dialog input")].map((i) => i.value).filter((v) => v === "40" || v === "60")).toEqual(["40", "60"]);
   });
 });
 
@@ -137,7 +152,7 @@ describe("a teammate", () => {
     await press("Ben");
     await says("You owe ₹300");
     if (!button("My shares in Spending")) await press("More");
-    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Save as a spreadsheet", "My shares in Spending", "Archive group"]);
+    expect(names("[role=menuitem]")).toEqual(["Record a payment", "People", "Name and currency", "Set a budget", "Export as a spreadsheet", "My shares in Spending", "Recently deleted…", "Archive group"]);
     await press("My shares in Spending");
     expect(text()).toContain("The others in this group do not see any of this.");
     await press("Write my shares into Spending");
@@ -145,6 +160,36 @@ describe("a teammate", () => {
     await until("the share", async () => (await spending.rows()).length === 1);
     expect((await spending.rows())[0]).toContain("Rent 300");
     expect(JSON.stringify([...team.rooms].map(([k, v]) => [k, [...v]]))).not.toMatch(/spen[dt]/i);
+  });
+  it("finds a cost that somebody deleted, and brings it back for everyone", async () => {
+    await ashaShares();
+    await asha.groups.run((ctx) => (worker["sharedcosts.cost.add.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ group: flat, what: "Gas", amount: 60, paidBy: "Cara" }, ctx));
+    await open(team.person("u2", "Ben"));
+    await says("Shared by Asha");
+    await act(async () => { document.querySelector<HTMLElement>("[data-group] button")?.click(); });
+    await press("Ben");
+    await press("More");
+    await press("Recently deleted…");
+    await says("Nothing was deleted in the last 30 days.");
+    await press("Close");
+    await press("More for Gas");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.startsWith("Delete"))?.click(); });
+    await says("Deleted Gas");
+    await until("no Gas in the room", () => ![...team.room(`group.${flat}`).values()].some((e) => e.value.what === "Gas"));
+    await press("More");
+    await press("Recently deleted…");
+    await says("Everyone in Mini HQ sees these.");
+    await until("the row", () => document.querySelector(".past-deleted li")?.textContent?.includes("Deleted by you, just now · ₹60, today"));
+    await press("Bring back Gas");
+    await says("Nothing was deleted in the last 30 days.");
+    // The Undo of the deletion has nothing left to undo.
+    expect(names()).not.toContain("Undo");
+    expect([...team.room(`group.${flat}`).values()].filter((e) => e.value.what === "Gas")).toHaveLength(1);
+    await press("Close");
+    expect(document.querySelector(".costs")?.textContent).toContain("Gas");
+    expect(shell.did.slice(-2)).toEqual(["deleted a cost", "brought back a cost"]);
+    // It is on nobody's list of deleted things any more.
+    await until("an empty past", () => team.room(`group.${flat}-past`).size === 0);
   });
   it("reads that a group is not shared any more, also when their shares were on their way into Spending just then", async () => {
     await ashaShares();
@@ -191,7 +236,7 @@ describe("a teammate", () => {
     expect(text()).toContain("Your share is ₹300.");
     expect(document.activeElement?.tagName).toBe("H1");
 
-    await press("Add a cost");
+    await press("Add cost");
     // In a form the person is "Me", whatever the others read.
     expect(names('[data-at="paid"] button')).toEqual(["Asha", "Me", "Cara", "Several people"]);
     const type = async (at: string, v: string): Promise<void> => { const f = document.querySelector<HTMLInputElement>(`[data-at="${at}"] input`); await act(async () => { if (f) { f.value = v; f.dispatchEvent(new Event("input", { bubbles: true })); } }); };
@@ -234,7 +279,7 @@ describe("a teammate", () => {
     await open(team.person("u2", "Ben"), undefined, { group: flat });
     shell.opener?.(flat);
     await says("Shared with Mini HQ by Asha");
-    await press("Add a cost");
+    await press("Add cost");
     await asha.groups.stop(flat);
     await says("“Flat” is no longer shared with Mini HQ.");
     expect(document.querySelector(".mini-dialog")).toBeNull();
@@ -249,11 +294,21 @@ describe("a teammate", () => {
     shell.opener?.(flat);
     await says("Shared with Mini HQ by Asha");
   });
+  it("keeps what was begun when a link to a group is pressed", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    shell.opener?.(flat);
+    await says("Shared with Mini HQ by Asha");
+    await press("Add cost");
+    shell.opener?.(flat);
+    await says("Finish or close what is open in Shared costs first.");
+    expect(document.querySelector(".mini-dialog")).not.toBeNull();
+  });
   it("asked for a trip's costs, gets the group a teammate shared and not a second one", async () => {
     await run(asha.host, "group.update", { group: flat, trip: "trip1" });
     await ashaShares();
     const host = await open(team.person("u2", "Ben"), createTestHost({ manifest }), { forTrip: { id: "trip1", name: "Lisbon", people: ["Asha"], cost: { what: "Hotel" } } });
-    await says("Add a cost");
+    await says("Add cost");
     await until("the cost filled in", () => [...document.querySelectorAll("input")].some((i) => i.value === "Hotel"));
     expect(text()).not.toContain("Split what this trip costs");
     expect(((await host.run(worker, "sharedcosts.groups.list.v1", {})) as { groups: unknown[] }).groups).toHaveLength(1);
@@ -332,7 +387,7 @@ describe("a teammate", () => {
     await says("Milk");
     await act(async () => { for (const id of ids) await ashaDoes("sharedcosts.cost.question.v1", { id, text: "Was it 20?" }).catch((e: Error) => expect(e.message).toContain("You wrote this down yourself")); });
     expect(document.querySelector(".who")).toBeNull();
-    for (const what of ["Bus", "Tea"]) { await press("Add a cost"); await fill("What for", what); await fill("Amount (₹)", "20"); await press("Add cost"); await says(`Added ${what}, ₹20.`); }
+    for (const what of ["Bus", "Tea"]) { await press("Add cost"); await fill("What for", what); await fill("Amount (₹)", "20"); await press("Add cost"); await says(`Added ${what}, ₹20.`); }
     ids = [...document.querySelectorAll<HTMLElement>("[data-entry]")].filter((e) => /Bus|Tea/.test(e.textContent ?? "")).map((e) => e.dataset.entry ?? "");
     await until("Asha has them", async () => ((await run(asha.host, "costs.list", { group: flat })) as unknown as { entries: unknown[] }).entries.length === 5);
     await act(async () => { for (const id of ids) await ashaDoes("sharedcosts.cost.question.v1", { id, text: "Was it 10?" }); });
@@ -355,6 +410,17 @@ describe("a teammate", () => {
     await act(async () => { shell.sent?.({ intent: "share.text", data: { text: "Internet ₹60" } }); });
     await says("Make one, and the cost comes next.");
   });
+  it("who may only look sees the budget, there and in the insights, and cannot change it", async () => {
+    await ashaShares();
+    await asha.groups.run((ctx) => (worker["sharedcosts.group.update.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ group: flat, budget: 1000, budgetEach: true }, ctx));
+    await open(team.person("u4", "Vic", "viewer"));
+    shell.opener?.(flat);
+    await says("Shared with Mini HQ by Asha. You can look, not change.");
+    await says("budget spent");
+    await press("Insights");
+    await says("for each of");
+    expect(names().filter((n) => /budget/i.test(n))).toEqual([]);
+  });
   it("who may only look reads everything and is offered nothing that would fail", async () => {
     await ashaShares();
     await open(team.person("u4", "Vic", "viewer"));
@@ -364,7 +430,7 @@ describe("a teammate", () => {
     expect(names().filter((n) => /^(Add|Paid|Undo|More for)/.test(n))).toEqual([]);
     expect(document.querySelector(".who")).toBeNull();
     await press("More");
-    expect(names("[role=menuitem]")).toEqual(["Save as a spreadsheet"]);
+    expect(names("[role=menuitem]")).toEqual(["Export as a spreadsheet", "Recently deleted…"]);
     await act(async () => { document.querySelector<HTMLElement>("[data-entry] button")?.click(); });
     await says("Asha’s share");
     expect(names(".mini-dialog button").filter((n) => /Save|Delete/.test(n))).toEqual([]);
@@ -375,9 +441,35 @@ describe("a teammate", () => {
     await open(ben);
     shell.opener?.(flat);
     await says("Shared with Mini HQ by Asha");
+    expect(shell.linkable.at(-1)).toEqual({ key: flat, title: "Flat" });
     await act(async () => { ben.now({ online: false }); });
     await says("You are offline, so changes go out later");
     await act(async () => { ben.now({ online: true }); });
     await until("online", () => !text().includes("You are offline"));
+  });
+  it("sees the insights of a shared group like of one's own, and a kind that one chooses reaches the others", async () => {
+    await ashaShares();
+    const vic = await open(team.person("u4", "Vic", "viewer"));
+    shell.opener?.(flat);
+    await says("Ben pays Asha");
+    await press("Insights");
+    await says("Spent in all₹9001 cost");
+    // Vic has not said who they are in the group, so there is no share of theirs to tell.
+    expect(text()).not.toContain("Your share");
+    await press("Home and bills: ₹900, 1 cost, 100%");
+    await act(async () => { document.querySelector<HTMLElement>(".behind [data-col]")?.click(); });
+    await says("Asha’s share");
+    expect(await vic.run(worker, "sharedcosts.insights.v1", { group: flat })).toMatchObject({ total: 900, people: [{ name: "Asha", paid: 900 }, {}, {}] });
+    await act(async () => { render(null, root); });
+    await open(team.person("u2", "Ben"));
+    shell.opener?.(flat);
+    await says("Shared with Mini HQ by Asha");
+    await act(async () => { document.querySelector<HTMLElement>("[data-entry] button")?.click(); });
+    await press("More details");
+    const kind = await until("the kind", () => [...document.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.value === "fun")));
+    await act(async () => { kind.value = "fun"; kind.dispatchEvent(new Event("change", { bubbles: true })); });
+    await press("Save");
+    await until("the room has it", () => JSON.stringify([...team.room(`group.${flat}`).values()]).includes('"category":"fun"'));
+    await until("Asha has it", async () => ((await asha.host.run(worker, "sharedcosts.insights.v1", { group: flat })) as { kinds: { kind: string }[] }).kinds[0]?.kind === "fun");
   });
 });

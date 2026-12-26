@@ -7,9 +7,10 @@
 //
 // Nothing is asked with the switch off, with no such phone, or while Mini is locked, and then nothing is published but that. Beside
 // a team's schedule, an event only the person can see travels with its time and no name.
+import * as MINI from "@mini/types/appIds";
 import { computed, effect, signal } from "@preact/signals";
 import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
-import { livePhones, type PairedPhones } from "../../../../apps/remote/src/phones";
+import { phoneReads, type PairedPhones } from "../../../../apps/remote/src/phones";
 import {
   MAX_DUE, MAX_EVENTS, PLACE_MAX, WORDS_MAX, emptyToday, parseTodayWire, type Today, type TodayDue, type TodayEvent,
 } from "../../../../apps/remote/src/today";
@@ -17,7 +18,7 @@ import { oneLine, webLink } from "../../../../apps/remote/src/tophone";
 import { api, explain, req } from "../api/client";
 import { lockedNow } from "./audience";
 import { dayKey, type Known, type Thing } from "./dayGlance";
-import { askGlance } from "./dayGlanceAsk";
+import { DATES_DAY, askGlance } from "./dayGlanceAsk";
 import { labPhoneToday } from "./labSignals";
 import { isPersonalWorkspace } from "./mise";
 import { startOfDay } from "./quickAdd";
@@ -108,10 +109,7 @@ let readAt = 0, reading = false, again = false, asking = 0;
 let reaches = false;
 
 async function phoneThere(): Promise<boolean> {
-  try {
-    const p = await deps.phones();
-    return !!livePhones(p, Date.now()).devices?.length && (p.scope === undefined || p.scope === "full" || p.scope === "read_only");
-  } catch { return false; }
+  try { return phoneReads(await deps.phones(), Date.now()); } catch { return false; }
 }
 
 /** Ask the apps what today holds and publish it. */
@@ -120,7 +118,9 @@ async function readDay(): Promise<void> {
   reading = true;
   try {
     const now = Date.now(), at = ++asking, context = activeContext.peek(), key = dayKey(now);
-    const got = await askGlance({ ask: "day", from: startOfDay(now), to: startOfDay(now) }, await deps.actions(), deps.invoke, context, now);
+    // Dates of other apps stay on this computer: the phone gets events and what is due, as its screen says.
+    const here = (await deps.actions()).filter((a) => a.id !== DATES_DAY);
+    const got = await askGlance({ ask: "day", from: startOfDay(now), to: startOfDay(now) }, here, deps.invoke, context, now);
     // The switch went off, Mini was locked or the person went to another workspace while the apps answered.
     if (at !== asking || !labPhoneToday.peek() || lockedNow.peek() || (activeContext.peek()?.workspace ?? "") !== got.workspace) return;
     if (day.peek().day !== key) ticked = new Map();
@@ -201,7 +201,7 @@ export function wirePhoneToday(d: PhoneTodayDeps = live): void {
   eventTaps.add((ev) => {
     if (!labPhoneToday.peek()) return;
     const e = ev as { type?: string; appId?: unknown };
-    const changed = reaches && e.type === "widget.changed" && (e.appId === "dev.mini.schedule" || e.appId === "dev.mini.teamboard" || e.appId === "dev.mini.notes");
+    const changed = reaches && e.type === "widget.changed" && (e.appId === MINI.schedule || e.appId === MINI.teamboard || e.appId === MINI.notes);
     if (!changed && !(e.type === "remote.state" && !reaches)) return;
     clearTimeout(settle);
     settle = setTimeout(() => { void lookForPhone(true); }, SETTLE_MS);

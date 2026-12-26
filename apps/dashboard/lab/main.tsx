@@ -1,11 +1,14 @@
 // A page that runs the real Dashboard (store, grid, catalog) with no host, for screenshots of the widget look and the catalog's drag
 // and drop: every widget of every app in apps/*/manifest.json is drawn from its static `preview`. Not part of the shipped bundle.
-// Query: ?dark=1 ?edit=1 ?pin=1 (one tile pinned to the other scheme) ?states=1 (stale, paused, failing tiles) ?transparency=reduced
+// Query: ?stacks=1 (widget stacks) ?dark=1 ?edit=1 ?pin=1 (one tile pinned to the other scheme) ?states=1 (stale, paused, failing tiles) ?pages=3 (as many dashboards beside the first) ?transparency=reduced
 import "@mini/kit";
 import { render } from "preact";
 import { parseDecl, type HostApi } from "../src/client";
 import { DOC_KEY } from "../src/core/doc";
+import { PAGES_KEY, pageKey } from "../src/core/pages";
 import { SETUP_DISMISSED_KEY } from "../src/core/setup";
+import { STARTERS } from "../src/core/starters";
+import { docOf } from "../src/core/presets";
 import { BUILTINS } from "../src/core/builtins";
 import type { Doc, Instance, WidgetDecl } from "../src/core/types";
 import { Store } from "../src/store";
@@ -69,7 +72,19 @@ if (q.get("states")) {
   items.splice(0, items.length, ...pick.map((k) => items.find((i) => key(i) === k)!).filter(Boolean));
   items[7]!.size = "l"; items[4]!.size = "l";
 }
+// ?stacks=1: the first app widgets share spots, three in one and two in the next, the second with a pin.
+if (q.get("stacks")) {
+  const apps = items.filter((i) => i.ref.t === "app");
+  apps.slice(0, 3).forEach((i) => { i.stack = "lab1"; i.size = "m"; });
+  apps.slice(3, 5).forEach((i, n) => { i.stack = "lab2"; i.size = "l"; if (n === 1) i.stackPin = true; });
+  apps.slice(5, 9).forEach((i) => { i.stack = "lab3"; i.size = "s"; });
+}
 mem.set(DOC_KEY, { v: 1, items: q.get("few") ? items.slice(0, Number(q.get("few"))) : items, customs: {}, edited: true, seeded: [] } satisfies Doc);
+const beside = STARTERS.slice(0, Number(q.get("pages") ?? 0));
+if (beside.length) {
+  mem.set(PAGES_KEY, { v: 1, pages: [{ id: "main", name: "Overview", icon: "grid", tone: "orange" }, ...beside.map((s) => ({ id: s.id, name: s.title, icon: s.picture, tone: s.tone }))] });
+  for (const s of beside) mem.set(pageKey(s.id), docOf(s.wants, decls).doc);
+}
 const kv = { async get(k: string) { return mem.get(k) ?? null; }, async set(k: string, v: unknown) { mem.set(k, v); }, async delete(k: string) { mem.delete(k); } };
 const store = new Store({ host, kv });
 store.library.value = library;

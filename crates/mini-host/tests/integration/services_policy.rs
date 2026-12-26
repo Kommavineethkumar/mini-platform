@@ -108,7 +108,7 @@ async fn start(policies: Value) -> T {
         s.app_upsert(&mini_contract::InstalledApp {
             id: m.id.clone(),
             version: m.version.clone(),
-            manifest: m,
+            manifest: m.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,
@@ -145,7 +145,7 @@ async fn an_org_that_blocks_third_party_services_shows_them_blocked_and_refuses_
 
     let third = t.row(THIRD).await;
     assert_eq!((third["state"].as_str(), third["blocked"].clone(), third["firstParty"].clone()), (Some("blocked"), json!(true), json!(false)), "{third}");
-    assert_eq!(third["stateText"], "Blocked by your organization");
+    assert_eq!(third["stateText"], "Blocked by your organisation");
     let (st, r) = t.sh("POST", &format!("/api/v1/running/{THIRD}/enable"), Some(json!({}))).await;
     assert_eq!((st, r["error"]["detail"]["reason"].as_str(), r["error"]["detail"]["policy"].as_str()), (403, Some("services_blocked"), Some("services.allowThirdParty")), "{r}");
     let third = t.row(THIRD).await;

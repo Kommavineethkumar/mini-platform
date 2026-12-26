@@ -1,5 +1,5 @@
 // Team bots: validation and the hand-off to the member's own agent, and whether colleagues share their bots. Pure (unit-tested).
-import { BOT_IDENTITY_LIMITS, isOneGrapheme } from "@mini/types";
+import { BOT_IDENTITY_LIMITS, botIconFor, isOneGrapheme } from "@mini/types";
 import type { BotInput, BotMode, Org, TeamBot } from "./types";
 import { parseList } from "./gateway";
 
@@ -55,6 +55,8 @@ const sameLook = (a: FormLook, b: FormLook): boolean => (a && b ? JSON.stringify
 /** What a team bot's avatar is drawn from: its stored look, or its id when it has none. */
 export const botFace = (bot: TeamBot): { seed: string; hue?: number; glyph?: string } =>
   bot.look ? { seed: bot.look.seed, ...(bot.look.hue !== undefined ? { hue: bot.look.hue } : {}), ...(bot.look.glyph ? { glyph: bot.look.glyph } : {}) } : { seed: botSeed(bot) };
+/** The same face with the icon Mini draws for the bot's job, as the member's own Agent will draw it once they add it. */
+export const botDrawn = (bot: TeamBot): ReturnType<typeof botFace> & { icon?: string } => { const face = botFace(bot), icon = botIconFor({ ...bot, title: bot.name, seed: face.seed }); return { ...face, ...(icon ? { icon } : {}) }; };
 /** A tagline is one line: control characters (a pasted line break) are dropped. */
 export const oneLine = (s: string): string => [...s].filter((c) => c.charCodeAt(0) > 31 && c.charCodeAt(0) !== 127).join("");
 export const formFromBot = (b: TeamBot): BotForm => ({
@@ -84,10 +86,13 @@ export function validateBot(f: BotForm): BotErrors {
 }
 
 /**
- * The body for a save. A new bot sends the tagline and look only when set; an edit sends each only when it changed
- * (`tagline: ""` clears it, `look: null` clears the look), so an older server never sees a field it does not know.
+ * The body for a save. A new bot sends the tagline and look only when set; an edit sends each field only when it changed
+ * (`tagline: ""` clears it, `look: null` clears the look): what a teammate changed since the form was opened stays, and an older server
+ * never sees a field it does not know.
  */
-export function botInput(f: BotForm, was?: TeamBot): BotInput {
+export function botInput(f: BotForm): BotInput;
+export function botInput(f: BotForm, was: TeamBot): Partial<BotInput>;
+export function botInput(f: BotForm, was?: TeamBot): Partial<BotInput> {
   const tagline = f.tagline.trim();
   const look = f.look ? tidyLook(f.look) : null;
   const identity: Pick<BotInput, "tagline" | "look"> = was
@@ -96,11 +101,13 @@ export function botInput(f: BotForm, was?: TeamBot): BotInput {
       ...(!sameLook(look, was.look ? botFace(was) : null) ? { look } : {}),
     }
     : { ...(tagline ? { tagline } : {}), ...(look ? { look } : {}) };
-  return {
+  const rest: Omit<BotInput, "tagline" | "look"> = {
     name: f.name.trim(), role: f.role.trim(), instructions: f.instructions.trim(), defaultMode: f.mode,
     recommendedModel: f.model.trim() || null, scheduleHint: f.schedule.trim() || null,
-    allowedActions: parseList(f.actions), workspaceId: f.workspaceId || null, ...identity,
+    allowedActions: parseList(f.actions), workspaceId: f.workspaceId || null,
   };
+  const opened: Partial<BotInput> = was ? botInput(formFromBot(was)) : {};
+  return { ...Object.fromEntries(Object.entries(rest).filter(([k, v]) => !was || JSON.stringify(v) !== JSON.stringify(opened[k as keyof BotInput]))), ...identity };
 }
 
 /** The input of the agent's `agent.bot.create.v1`. Empty optional fields are left out so the agent applies its own defaults. */

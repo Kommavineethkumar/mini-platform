@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { menuGroupNames, openMenuGroup } from "../test-support/moreMenu";
 
 const posted: Record<string, unknown>[] = [];
 const findIn = vi.hoisted(() => vi.fn(async () => ({ count: 2, index: 1 })));
@@ -125,10 +126,11 @@ it("reaches the compact Zoom controls with menu arrows without changing the curr
 
 const openSystemItem = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
   .find(action => action.textContent?.trim() === "Open in system browser"));
-// Opens More and its "More…" fold, so every row is in reach.
-const openInPaneMore = async () => {
+// Opens More and its "More…" fold, and one of the groups in it, so every row that is wanted is in reach.
+const openInPaneMore = async (group?: string) => {
   await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
   await act(() => must([...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((row) => row.textContent?.includes("More…"))).click());
+  if (group) await openMenuGroup(group);
 };
 
 it.each([
@@ -187,11 +189,12 @@ it.each(["Ctrl", "Cmd"] as const)("opens one private tab per deliberate in-pane 
   }
 });
 
-it("offers an exit for an unreadable preview only with the lab on, without declaring a refusal", async () => {
+it("offers an exit in the banner only for a page nobody could tell about, without declaring a refusal", async () => {
   const { openTab } = await import("../tabActions");
   const { settings, dispatch } = await import("../state");
   const { pages, iframeSrc } = await import("../pages");
   const { blockedTabs, orgPolicy } = await import("../orgPolicy");
+  const { frameWords } = await import("../frameRefused");
   const url = "http://127.0.0.1:1/preview";
   const outside = vi.spyOn(window, "open").mockReturnValue(null);
   const button = () => [...root.querySelectorAll<HTMLButtonElement>(".br-note button")].find(b => b.textContent === "Open in a new tab");
@@ -210,16 +213,24 @@ it("offers an exit for an unreadable preview only with the lab on, without decla
   };
   try {
     const id = await load(false);
+    const unsure = { ...frameWords.peek(), [id]: { src: url, says: "unsure" as const } };
+    act(() => { frameWords.value = {}; });
     expect(button()).toBeUndefined();
-    act(() => { settings.value = { ...before, labsFrameRefused: true }; });
-    expect(root.textContent).not.toContain("This site does not allow embedding");
+    act(() => { frameWords.value = unsure; });
+    expect(root.textContent).not.toContain("This site can't be shown here");
     expect([...root.querySelectorAll("iframe")].find(f => f.style.display === "block")?.src).toBe(url);
     expect(outside).not.toHaveBeenCalled();
     act(() => must(button()).click());
     expect(outside).toHaveBeenCalledExactlyOnceWith(url, "_blank", "noopener");
-    act(() => { settings.value = before; });
+    // The site itself said no: the note stands where the page would, with the way out, and the banner steps aside.
+    act(() => { frameWords.value = { ...frameWords.peek(), [id]: { src: url, says: "refused" } }; });
+    expect(root.querySelector('.page-note[data-failure="frameRefused"]')?.textContent).toContain("This site can't be shown here");
     expect(button()).toBeUndefined();
-    act(() => { settings.value = { ...before, labsFrameRefused: true }; });
+    act(() => { frameWords.value = unsure; });
+    expect(root.querySelector('.page-note[data-failure="frameRefused"]')).toBeNull();
+    act(() => { settings.value = { ...before, labsFrameRefused: false }; });
+    expect(button()).toBeUndefined();
+    act(() => { settings.value = before; });
     const previous = must(button());
     act(() => {
       orgPolicy.value = { ...policy, blockedDomains: ["127.0.0.1"] };
@@ -230,27 +241,28 @@ it("offers an exit for an unreadable preview only with the lab on, without decla
     expect(outside).toHaveBeenCalledTimes(1);
     act(() => { orgPolicy.value = policy; });
     const privateId = await load(true);
+    act(() => { frameWords.value = { ...frameWords.peek(), [privateId]: { src: url, says: "unsure" } }; });
     expect(blockedTabs.peek()[privateId]).toBeUndefined();
     expect(outside).toHaveBeenCalledTimes(1);
     expect(button()).toBeUndefined();
   } finally {
-    act(() => { settings.value = before; orgPolicy.value = policy; });
+    act(() => { settings.value = before; orgPolicy.value = policy; frameWords.value = {}; });
     await act(async () => { for (const id of opened) await dispatch({ type: "close", id }); });
     outside.mockRestore();
     vi.unstubAllGlobals();
   }
 });
 
-it("disables Open in system browser on the internal New Tab page", async () => {
+it("leaves Open in system browser out on the internal New Tab page, where no other browser could open anything", async () => {
   await call("toolbar.hosted", { on: false, tabs: false });
   const { newTab } = await import("../tabActions");
   await act(async () => { await newTab(); });
   const outside = vi.spyOn(window, "open").mockReturnValue(null);
   try {
     await openInPaneMore();
-    const command = openSystemItem();
-    expect(command.disabled).toBe(true);
-    act(() => { command.click(); });
+    expect(menuGroupNames()).not.toContain("More for this page");
+    expect([...document.querySelectorAll('[role="menuitem"]')].some((row) => row.textContent?.includes("Open in system browser"))).toBe(false);
+    await call("toolbar.item", { id: "menu:openSystem" });
     expect(outside).not.toHaveBeenCalled();
   } finally { outside.mockRestore(); }
 });
@@ -285,7 +297,7 @@ it.each(["same tab navigated", "selected another tab"] as const)("does not open 
   });
   const outside = vi.spyOn(window, "open").mockReturnValue(null);
   try {
-    await openInPaneMore();
+    await openInPaneMore("More for this page");
     const previous = openSystemItem();
     await act(() => {
       const before = tabs.peek();
@@ -295,7 +307,7 @@ it.each(["same tab navigated", "selected another tab"] as const)("does not open 
       previous.click();
     });
     expect(outside).not.toHaveBeenCalled();
-    await openInPaneMore();
+    await openInPaneMore("More for this page");
     act(() => { openSystemItem().click(); });
     expect(outside).toHaveBeenCalledExactlyOnceWith(next, "_blank", "noopener");
   } finally { outside.mockRestore(); }
@@ -880,6 +892,27 @@ it.each([
     expect(popup()?.querySelector('[role="alert"]')).toBeNull();
     expect(fill).not.toHaveBeenCalled();
   } finally { await dismiss(); list.mockRestore(); fill.mockRestore(); pages.value = previous; }
+});
+
+it("says at once in Site information why a saved login was not filled", async () => {
+  const { pages } = await import("../pages");
+  await call("toolbar.commit", { text: "https://login-fixture.invalid/", row: null, alt: false, meta: false });
+  const id = must(tabs.value.activeId);
+  const previous = pages.peek();
+  const list = vi.spyOn(mini.vault, "list").mockResolvedValue([{ id: "7", title: "Fixture login" }] as never);
+  const fill = vi.spyOn(mini.vault, "fill").mockRejectedValue(new Error("The sign-in form is gone."));
+  const popup = () => document.querySelector('[role="menu"][aria-label="Site information"]');
+  try {
+    await act(() => { pages.value = { ...previous, [id]: { ...previous[id], wvId: "fixture-only" } }; });
+    await call("toolbar.item", { id: "site" });
+    const row = () => [...(popup()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].find((r) => r.textContent?.includes("Fixture login"));
+    await vi.waitFor(() => expect(row()).toBeTruthy());
+    await act(async () => { must(row()).click(); });
+    await vi.waitFor(() => expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe("The sign-in form is gone."));
+  } finally {
+    await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    list.mockRestore(); fill.mockRestore(); pages.value = previous;
+  }
 });
 
 it("Site information says it waits while Vault asks to list (CR SEC2), and asks nothing when Vault's status says it is empty", async () => {

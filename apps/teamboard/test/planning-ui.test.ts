@@ -165,7 +165,7 @@ const openTask = async (id: string) => { await click(host.querySelector(`[data-t
 // Transforming and loading the board's modules takes over a second on its own, and several times that when every
 // package's tests run at once; load them once here so that time does not count against the first test's timeout.
 beforeAll(async () => {
-  await Promise.all([import("../src/Board"), import("../src/TimelineView")]);
+  await Promise.all([import("../src/Board"), import("../src/TimelineView"), import("../src/TableView"), import("../src/CalendarView")]);
 }, 60_000);
 
 async function mount() {
@@ -211,10 +211,17 @@ it("opens the task a teammate's link names, here or on its own project's board, 
     return impl(a, m, p, b);
   });
   await open("task:far");
-  expect(sdk.mini.ui.openView).toHaveBeenCalledWith({ view: "main", params: { task: "far" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" } });
+  expect(sdk.mini.ui.openView).toHaveBeenCalledWith({ view: "main", params: { task: "far" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" }, beside: true });
   expect(sdk.mini.ui.toastError).not.toHaveBeenCalled();
   for (const key of ["task:gone", "board:b1", "task:../a1"]) await open(key);
   expect(sdk.mini.ui.toastError).toHaveBeenCalledTimes(3);
+});
+
+it("goes on to the project's board for a task that a card on the Dashboard shows from there", async () => {
+  sdk.mini.view.params = { task: "far", project: "prj_2" } as never;
+  try { await mount(); await flush(); } finally { sdk.mini.view.params = {} as never; }
+  expect(sdk.mini.ui.openView).toHaveBeenCalledWith({ view: "main", params: { task: "far", project: "prj_2" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" } });
+  expect(sdk.mini.ui.toastError).not.toHaveBeenCalled();
 });
 
 // ---------------------------------------------------------------- milestones
@@ -388,6 +395,8 @@ describe("milestones", () => {
     expect(review()?.textContent).toContain(`switch to ${target}`);
     expect(title.value).toBe(rawTitle);
     expect(customer.value).toBe(rawCustomer);
+    // The keyboard comes to the question, on the answer that loses nothing.
+    expect(document.activeElement).toBe(button("Keep editing", must(review())));
     await click(button("Keep editing", must(review())));
     expect(review()).toBeNull();
     expect(host.querySelector('input[aria-label="New task in To do"]')).toBe(title);
@@ -426,6 +435,10 @@ describe("milestones", () => {
     expect(title.isConnected).toBe(false);
     expect(preferences()).toEqual([["teamboard.view.prj_1", { view:target.toLowerCase(), sort:null }, ctx.workspace]]);
     expect(mutations()).toEqual([]);
+    // Discarded is discarded: no empty form waits in the view after this one.
+    if (target === "Timeline") await click(button("Table", tabs()));
+    expect(selected()).toBe("Table");
+    expect(host.querySelector('[aria-label^="New task in"]')).toBeNull();
   });
 
   it.each(["title", "required field", "composition"] as const)("keeps the original Quick Add column with an unfinished %s", async draft => {
@@ -461,7 +474,7 @@ describe("milestones", () => {
     expect(customer.value).toBe(rawCustomer);
     expect(title.value).toBe(rawTitle);
     if (draft !== "composition") expect(document.activeElement).toBe(title);
-    expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Finish this task draft or choose Done before adding in another column.");
+    expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Finish this task draft or choose Close before adding in another column. What you typed waits there.");
     expect(seen()).toHaveLength(requests);
 
     if (draft === "composition") {
@@ -480,7 +493,7 @@ describe("milestones", () => {
     expect(draftInput("Doing")).toBeNull();
     expect(must(draftInput("Review")).value).toBe("");
     expect(seen()).toHaveLength(requests);
-    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !key.startsWith("teamboard.read."))).toEqual([]);
+    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !key.match(/^teamboard\.(read|offline)\./))).toEqual([]);
   });
 
   it("does not click Add task through an unfinished Quick Add title", async () => {
@@ -659,7 +672,7 @@ describe("blockers in the task sheet", () => {
     expect(panel.textContent).toContain("Write docs");
     await click(byLabel("Remove blocker Write docs", panel));
     expect(sent("DELETE", /^tasks\/b1\/dependencies\/a1$/)).toHaveLength(1);
-    expect(panel.textContent).toContain("Nothing is holding this task up.");
+    expect(panel.textContent).toContain("Nothing is holding this task up");
     expect(must(host.querySelector('[data-task="b1"]'), "host.querySelector('[data-task=\"b1\"]')").textContent).not.toContain("Blocked by");
   });
 
@@ -667,13 +680,13 @@ describe("blockers in the task sheet", () => {
     await mount();
     await openTask("a4");
     const panel = must(must(sheet(), "sheet()").querySelector('[aria-label="Blocked by"]'), "must(sheet(), \"sheet()\").querySelector('");
-    expect(panel.textContent).toContain("Nothing is holding this task up.");
+    expect(panel.textContent).toContain("Nothing is holding this task up");
     const find = await blockerSearch(panel);
     await type(find, "polish");
     const picks = [...panel.querySelectorAll(".dep-opt")].map((b) => b.textContent);
     expect(picks).toEqual(["Polish copy"]);
     await type(find, "loose"); // itself is never offered
-    expect(panel.textContent).toContain("No other task matches.");
+    expect(panel.textContent).toContain("No other task matches");
     await type(find, "ship");
     await click(panel.querySelector(".dep-opt"));
     expect(must(sent("POST", /^tasks\/a4\/dependencies$/)[0], "sent(\"POST\", /^tasks\\/a4\\/dependencies$/").body).toEqual({ dependsOnTaskId: "a2" });
@@ -990,7 +1003,7 @@ describe("the blocked-move gate", () => {
 // ---------------------------------------------------------------- timeline
 
 describe("the timeline view", () => {
-  it("v cycles board, table and timeline, and the choice is remembered", async () => {
+  it("v cycles board, table, timeline and calendar, and the choice is remembered", async () => {
     await mount();
     expect(host.querySelector(".tb-cols")).toBeTruthy();
     await key("v");
@@ -999,7 +1012,9 @@ describe("the timeline view", () => {
     expect(host.querySelector(".tl")).toBeTruthy();
     expect(sdk.kv.get("teamboard.view.prj_1")).toEqual({ view: "timeline", sort: null });
     const tabs = [...host.querySelectorAll('[role="tablist"][aria-label="View"] button')].map((b) => b.textContent?.trim());
-    expect(tabs).toEqual(["Board", "Table", "Timeline"]);
+    expect(tabs).toEqual(["Board", "Table", "Timeline", "Calendar", "Insights"]);
+    await key("v");
+    expect(host.querySelector('.cal [data-day] [data-task="a1"], .cal .cal-tray [data-task]')).toBeTruthy();
     await key("v");
     expect(host.querySelector(".tb-cols")).toBeTruthy();
   });
@@ -1243,15 +1258,15 @@ describe("the timeline view", () => {
     await type(search, "no match in these fixture tasks");
     expect(host.querySelector(".tl-pill")).toBeNull();
     expect(host.querySelector("[data-unscheduled]")).toBeNull();
-    expect(host.querySelector(".tl")?.textContent).toContain("No tasks match the filters.");
-    expect(host.querySelector(".tl")?.textContent).not.toContain("No tasks yet.");
+    expect(host.querySelector(".tl")?.textContent).toContain("No tasks match \u201cno match in these fixture tasks\u201d.");
+    expect([...host.querySelectorAll(".tl .mini-empty-panel-title")].map((t) => t.textContent)).not.toContain("No tasks yet");
     await click(host.querySelector('.tl-marker[aria-label^="Milestone Release 1.4,"]'));
     expect(document.querySelector<HTMLInputElement>("#ms-title")?.value).toBe("Release 1.4");
     await click(button("Back", must(sheet())));
     await click(button("Close", must(sheet())));
     await type(search, "");
     expect(host.querySelector('.tl-pill[data-task="a1"]')).not.toBeNull();
-    expect(host.querySelector(".tl")?.textContent).not.toContain("No tasks match the filters.");
+    expect(host.querySelector(".tl")?.textContent).not.toContain("No tasks match");
     expect(seen().filter(call => ["POST", "PATCH", "DELETE"].includes(call.method))).toEqual([]);
   });
 
@@ -1265,10 +1280,10 @@ describe("the timeline view", () => {
         filtered: true, total: 7, onOpen: () => {}, onOpenMilestone }), host);
     });
     await show(undated);
-    expect(host.textContent).toContain("No tasks match the filters.");
-    expect(host.textContent).not.toContain("Nothing is scheduled yet.");
+    expect(host.textContent).toContain("No tasks match these filters.");
+    expect(host.textContent).not.toContain("Nothing is scheduled yet");
     await show(dated);
-    expect(host.textContent).toContain("No tasks match the filters.");
+    expect(host.textContent).toContain("No tasks match these filters.");
     await click(host.querySelector(".tl-ag-ms"));
     expect(onOpenMilestone).toHaveBeenCalledExactlyOnceWith(dated);
   });
@@ -1276,7 +1291,7 @@ describe("the timeline view", () => {
   it("says so when there is nothing to draw", async () => {
     const { TimelineView } = await import("../src/TimelineView");
     await act(async () => { render(h(TimelineView, { tasks: [], milestones: [], columns, today: offset(0), selected: null, narrow: false, filtered: true, total: 4, onOpen: () => {}, onOpenMilestone: () => {} }), host); });
-    expect(host.textContent).toContain("No tasks match the filters.");
+    expect(host.textContent).toContain("No tasks match these filters.");
     expect(host.querySelector(".tl-grid")).toBeNull();
   });
 });
@@ -1530,6 +1545,13 @@ it("starts a new task in a view opened for one", async () => {
   expect(sheet()).toBeNull();
 });
 
+it("opens the form for a milestone when another app asks for it", async () => {
+  await mount();
+  expect(sheet()).toBeNull();
+  await act(() => { for (const cb of must(sdk.handlers.get("command"))) cb({ name: "view.params", args: { milestones: true } }); });
+  await vi.waitFor(() => expect(sheet()?.getAttribute("aria-label")).toBe("New milestone"));
+});
+
 it.each(["open", "newer selection", "wrong workspace"] as const)("routes a Shell sidebar assignment by exact task scope (%s)", async outcome => {
   const target = { ...mk("target", "Write docs", "todo", 0, {
     workspaceId: outcome === "wrong workspace" ? "other" : "ws_1", projectId: "prj_other", assignee: "user:u1",
@@ -1559,7 +1581,7 @@ it.each(["open", "newer selection", "wrong workspace"] as const)("routes a Shell
     await flush();
     if (outcome === "open") {
       expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({
-        view: "main", context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_other" }, params: { task: "target" },
+        view: "main", context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_other" }, params: { task: "target" }, beside: true,
       });
       expect(sheet()).toBeNull();
     } else {

@@ -9,6 +9,7 @@
 // They also never change the whole of what was said (`applyAllFixes`), and are not used while Mini's command bar listens, where "do it"
 // runs something (`VoiceController.withFixes`). The words are shown as they were sent, and an agent still asks before it acts.
 import { shortHash } from "@mini/types/itemDiscussion";
+import { termSensitive } from "./debrief";
 import { plain, type RoomEntry } from "./teamHandoff";
 import { wordKey, type WordFix } from "./wordFixes";
 
@@ -101,6 +102,10 @@ export function wordProblem({ from, to }: WordFix): string | null {
   if (distance(x, y) > UNLIKE * Math.max(x.length, y.length)) return "These two do not sound alike. Only a word that Voice mishears can be shared.";
   return null;
 }
+
+/** The same, and nothing that looks like a key or a number of somebody's. Only on the way out: one that is there already can still be seen, and taken back. */
+export const shareProblem = (fix: WordFix): string | null =>
+  wordProblem(fix) ?? ([fix.from, fix.to].some(termSensitive) ? "This looks like a secret, a number or a contact detail, so it cannot be shared." : null);
 
 // ------------------------------------------------------------------ the room
 

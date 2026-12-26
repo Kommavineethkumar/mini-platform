@@ -175,6 +175,19 @@ it("comes by itself at the time the person set, says so, and not while presentin
   expect(keys()).toEqual(["todos", "active"]);
 });
 
+it("keeps what was changed in a timed set before its Undo was pressed", async () => {
+  const morning = new Date(2026, 11, 24, 9, 0).getTime(), slot = { days: [0, 1, 2, 3, 4, 5, 6], from: 8 * 60, to: 12 * 60 };
+  mySets.value = { sets: [{ id: "work", name: "Work", items: [w(2), w(3)], one: false, when: slot }] };
+  await act(async () => { askTheClock(morning); });
+  expect(sidebarWidgets.value).toEqual([w(2), w(3)]);
+  // Right after it came: the other way round, one of them larger.
+  const changed = [{ ...w(3), size: "m" as const }, w(2)];
+  sidebarWidgets.value = changed;
+  await undo();
+  expect(sidebarWidgets.value).toEqual([w(0), w(1)]);
+  expect(must(mySets.value.sets.find((x) => x.id === "work")).items).toEqual(changed);
+});
+
 it("keeps a ready-made set, and sends one to the Dashboard with one Undo", async () => {
   await open();
   const day = must(root.querySelector('[data-widget-set="day"]'));
@@ -205,4 +218,22 @@ describe("the setting", () => {
     expect(keys()).toEqual(["todos", "active"]);
     expect(mySets.value.sets).toEqual([set]);
   });
+});
+
+it("has one notice for one switch after another, so an Undo never mixes in the widgets of the set between", async () => {
+  sidebarWidgets.value = [w(0)];
+  mySets.value = { sets: [{ id: "a", name: "A", items: [w(1)], one: false }, { id: "b", name: "B", items: [w(2), w(3)], one: false }] };
+  await open();
+  await press(row("A"), "Show");
+  await press(row("B"), "Show");
+  expect(toasts.value.filter((t) => t.action === "Undo").map((t) => t.text)).toEqual(["B is in the sidebar."]);
+  await undo();
+  expect(keys()).toEqual(["my-open"]);
+});
+
+it("says a set's name as private words, which nobody else looking gets to read", async () => {
+  mySets.value = { sets: [{ id: "a", name: "Divorce", items: [w(2)], one: false }] };
+  await open();
+  await press(row("Divorce"), "Show");
+  expect(said().private).toBe(true);
 });

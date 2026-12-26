@@ -170,7 +170,7 @@ describe("rewindFiles: conflict-checked restore", () => {
     expect(draft.reviewedFiles).toHaveLength(1);
     setCurrent("Newer edit");
     const stale = await rewindFiles(p, r.conversation, id, { reviewed: draft.reviewedFiles });
-    expect(stale).toMatchObject({ restored: 0, errors: [expect.stringContaining("changed since review")] });
+    expect(stale).toMatchObject({ restored: 0, errors: [expect.stringContaining("changed again since you looked")] });
     expect(getCurrent()).toBe("Newer edit");
     const current = await rewindFiles(p, r.conversation, id, { dryRun: true });
     const restored = await rewindFiles(p, r.conversation, id, { reviewed: current.reviewedFiles });
@@ -186,7 +186,7 @@ describe("rewindFiles: conflict-checked restore", () => {
       return { status: "ok", output: {} };
     } });
     expect(await rewindFiles(p, conv, "k", { reviewed: [{ path: "/x.md", action: "editor.write.v1", sha256: "fixture-read-before-failing" }] })).toMatchObject({
-      restored: 0, skipped: 1, errors: [expect.stringContaining("Cannot verify")],
+      restored: 0, skipped: 1, errors: [expect.stringContaining("could not check whether it was changed")],
     });
     expect(p.invocations.some(i => i.action === "editor.write.v1")).toBe(false);
   });

@@ -139,7 +139,7 @@ export function Lanes({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           aria-label={`Open ${lane.name}: its items side by side`} onClick={() => { openLane(room.id, lane.id, (e) => sidebarCommand(e, "activate")); }}>
           <Icon name="beside" size={12} />Open
         </button>
-        <button type="button" class="rm-ghost rm-lane-more" aria-label={`${lane.name} lane menu`} aria-haspopup="menu"
+        <button type="button" class="rm-ghost rm-lane-more" aria-label={`${lane.name} lane menu`} title={`${lane.name} lane menu`} aria-haspopup="menu"
           onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ lane, x: r.left, y: r.bottom + 4 }); }}>
           <Icon name="more" size={12} />
         </button>
@@ -230,7 +230,7 @@ export function LanesPeek({ onDone }: { onDone?: (roomId: string) => void }) {
   const go = (k: string | undefined) => {
     if (!k) return;
     setActive(k);
-    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-peek-item="${CSS.escape(k)}"]`)?.focus());
+    root.current?.querySelector<HTMLElement>(`[data-peek-item="${CSS.escape(k)}"]`)?.focus();
   };
   const onKey = (k: string) => (ev: KeyboardEvent) => {
     const at = flat.indexOf(k);

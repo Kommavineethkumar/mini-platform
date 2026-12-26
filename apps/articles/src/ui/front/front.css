@@ -1,0 +1,128 @@
+/* The front page of New, and its cards. The posts are rows of the list (styles.css) set another way, so what a row does on pointing, on a
+   press, with the keyboard and when it is read comes from there. How it is laid out goes by the width of the page itself, not the window:
+   under 640 one column, from 640 the stories beside the lead stand in a line under it, from 900 they stand next to it. */
+.page.page-wide { max-width: 1160px; }
+.paper { container: paper / inline-size; isolation: isolate; min-width: 0; }
+.paper .light { display: none; } /* it marks the open row beside an article; here the article lies over the page */
+
+/* ------------------------------------------------------------------ the line on top, with the choice of a layout */
+.edition-line { display: flex; align-items: flex-end; column-gap: var(--sp-1); }
+.edition-line > .edition { flex: 1; min-width: 0; }
+.to-look { flex: none; margin: 0 var(--sp-05) calc(var(--sp-5)); }
+.edition-line:not([data-look="list"]) { margin: var(--sp-2) var(--sp-25) var(--sp-5); padding-bottom: var(--sp-4); border-bottom: var(--bw-heavy) double var(--hair2); }
+.edition-line:not([data-look="list"]) > .to-look { margin: 0 calc(-1 * var(--sp-2)) 0 0; }
+.mast { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-4); }
+.mast > .sun { margin-bottom: var(--sp-1); }
+.mast-words { flex: 1 1 11em; min-width: 0; }
+.mast-day { font-family: var(--read); font-size: calc(var(--fs-head) * 1.35); font-weight: var(--fw-regular); line-height: var(--lh-tight); letter-spacing: 0; overflow-wrap: anywhere; }
+.mast-sum { padding-top: var(--sp-05); font-size: var(--fs-body); line-height: var(--lh); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------------------------------ one post. Each place sets the size of its title (--t, --t-line) and the
+   corners of its picture (--shot-r); a rule for each title of its own would be won by whichever is written longest. */
+.row.tale { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); min-width: 0; min-height: 0; padding: var(--sp-35) var(--sp-25) var(--sp-4); --t: calc(var(--fs-lg) * 1.03); --t-line: 1.32; }
+.tale > .row-main { flex: 1 1 auto; gap: var(--sp-15); padding-inline: var(--t-in, 0); }
+.tale .row-title { font-size: var(--t); line-height: var(--t-line); }
+/* A line over each, as wide as its words. */
+.tale::before, .front-day > .head::before { content: ""; position: absolute; inset: 0 var(--sp-25) auto; height: 1px; background: var(--hair-0); }
+.tale-from { order: -1; display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); font-variant-numeric: tabular-nums; }
+.tale-from > time { flex: none; }
+.tale-site { position: relative; z-index: 1; /* style-ok: over the button that covers the post, so a press on the name goes to the site */ min-width: 0; padding: 0; border: 0; background: none; font: inherit; font-weight: var(--fw-medium); color: var(--ink2); text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.tale-site:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.tale[data-dim] .tale-site { color: var(--muted); }
+.tale .row-sum { -webkit-line-clamp: 3; }
+.tale-word { color: var(--ink2); }
+.tale-why { font-family: var(--read); font-size: var(--fs-body); font-style: italic; line-height: var(--lh); color: var(--muted); text-wrap: pretty; }
+.tale > .row-more { z-index: 2; /* style-ok: over the name of the site, inside its own post */ }
+.row.tale.fold { grid-column: 1 / -1; padding-block: var(--sp-25); }
+
+/* The picture has its place before it comes, and fills it whatever its own shape: it is laid over the place, so it can never stretch it. */
+.shot { position: relative; flex: none; display: block; box-sizing: border-box; width: 100%; aspect-ratio: 3 / 2; border-radius: var(--shot-r, var(--r-lg)); overflow: hidden; background: var(--fill); }
+.shot > img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; animation: mini-fade var(--dur-settle) var(--ease) backwards; }
+.shot[data-whole] > img { object-fit: scale-down; object-position: 50% 50%; }
+.shot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair-0); }
+.shot-letter { position: absolute; inset: 0; display: grid; place-items: center; font: var(--fw-regular) calc(var(--fs-head) * 2)/var(--lh-flat) var(--read); color: var(--muted); }
+.tale[data-dim] > .shot { opacity: .6; }
+
+/* ------------------------------------------------------------------ the top of the front page */
+.front-top { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-2); }
+.front-top > ul { min-width: 0; }
+.tale[data-place="lead"] { padding-block: 0 var(--sp-5); --t: calc(var(--fs-head) * 1.45); --t-line: 1.16; }
+.tale[data-place="lead"][data-long] { --t: calc(var(--fs-head) * 1.2); --t-line: var(--lh-tight); }
+.tale[data-place="lead"]::before { display: none; }
+.tale[data-place="lead"] > .row-main { gap: var(--sp-2); }
+.tale[data-place="lead"] .row-title { letter-spacing: -.008em; text-wrap: balance; }
+.tale[data-place="lead"] .row-sum { font-size: var(--fs-lead); line-height: 1.55; -webkit-line-clamp: 4; }
+.tale[data-place="lead"] > .shot { aspect-ratio: 16 / 10; }
+.tale[data-place="lead"] .shot-letter { font-size: calc(var(--fs-head) * 4); }
+/* Without a picture the words are what is seen: larger, with more of the first lines, and in the reading face. */
+.tale[data-place="lead"][data-text] { padding-top: var(--sp-3); --t: calc(var(--fs-head) * 1.7); }
+.tale[data-place="lead"][data-text][data-long] { --t: calc(var(--fs-head) * 1.3); }
+.tale[data-place="lead"][data-text] .row-title { max-width: 22em; }
+.tale[data-place="lead"][data-text] .row-sum { font-family: var(--read); font-size: var(--fs-lg); line-height: 1.6; max-width: 60ch; -webkit-line-clamp: 6; }
+
+/* Beside the lead: words, and a small square picture at their end. */
+.row.tale[data-place="beside"] { --t: calc(var(--fs-lg) * 1.12); --t-line: 1.28; --shot-r: var(--r-md); }
+.row.tale[data-place="beside"][data-long] { --t: var(--fs-lg); }
+.row.tale[data-place="beside"]:not([data-text]) { display: grid; grid-template-columns: minmax(0, 1fr) 96px; column-gap: var(--sp-35); align-items: start; }
+.tale[data-place="beside"]:not([data-text]) > .row-main { grid-area: 1 / 1; }
+.tale[data-place="beside"]:not([data-text]) > .shot { grid-area: 1 / 2; aspect-ratio: 1; }
+
+/* ------------------------------------------------------------------ the days */
+.front-day > .head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); }
+.front-day > .head::before { display: none; }
+.front-day > .head > .head-title { min-width: 0; margin: 0; font-family: var(--read); font-size: var(--fs-head); font-weight: var(--fw-regular); line-height: var(--lh-tight); color: var(--ink); }
+.front-day > .head > .head-do { position: static; flex: none; margin-inline-end: calc(-1 * var(--sp-2)); }
+.front-day > ul { min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); column-gap: var(--sp-2); }
+.row.tale[data-place="brief"][data-long] { --t: var(--fs-lead); }
+
+/* ------------------------------------------------------------------ cards */
+.paper[data-look="cards"] .front-day > ul { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: var(--sp-4); padding: var(--sp-1) var(--sp-25) 0; }
+.row.tale[data-place="card"] { padding: 0 0 var(--sp-35); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); --t-in: var(--sp-35); --shot-r: var(--r-xl) var(--r-xl) 0 0; }
+.tale[data-place="card"]:hover { box-shadow: var(--card-lift); }
+.tale[data-place="card"]::before { display: none; }
+.tale[data-place="card"] .row-hit::after { border-radius: var(--r-xl); }
+/* What it is and how long stands at the foot, on one line across a row of cards. */
+.tale[data-place="card"] .tale-facts { margin-top: auto; padding-top: var(--sp-1); }
+.row.tale[data-place="card"][data-text] { padding-top: var(--sp-35); --t: calc(var(--fs-head) * 1.12); --t-line: 1.22; }
+.row.tale[data-place="card"][data-long] { --t: var(--fs-lg); --t-line: 1.3; }
+.tale[data-place="card"][data-text] .row-sum { font-family: var(--read); font-size: var(--fs-title); line-height: 1.55; -webkit-line-clamp: 7; }
+
+@container paper (min-width: 640px) {
+  .tale[data-place="lead"] { --t: calc(var(--fs-head) * 1.9); --t-line: 1.12; }
+  .tale[data-place="lead"][data-long] { --t: calc(var(--fs-head) * 1.5); --t-line: 1.18; }
+  .tale[data-place="lead"][data-text] { --t: calc(var(--fs-head) * 2.3); }
+  .tale[data-place="lead"][data-text][data-long] { --t: calc(var(--fs-head) * 1.6); }
+  .tale[data-place="lead"] > .shot { aspect-ratio: 16 / 9; }
+}
+@container paper (min-width: 640px) and (max-width: 899.98px) {
+  .front-beside { display: grid; column-gap: var(--sp-2); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .front-top[data-beside="1"] > .front-beside { grid-template-columns: minmax(0, 1fr); }
+  .front-top[data-beside="3"] > .front-beside { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .front-top:not([data-beside="1"]) .row.tale[data-place="beside"]:not([data-text]) { display: flex; }
+  .front-top:not([data-beside="1"]) .tale[data-place="beside"]:not([data-text]) > .shot { aspect-ratio: 3 / 2; }
+}
+@container paper (min-width: 900px) {
+  .paper .rows { gap: var(--sp-8); }
+  .front-top[data-beside] { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); column-gap: var(--sp-4); align-items: start; }
+  .front-beside > .tale:first-child { padding-top: 0; }
+  .front-beside > .tale:first-child::before { display: none; }
+  .row.tale[data-place="beside"]:not([data-text]) { grid-template-columns: minmax(0, 1fr) 112px; }
+  /* The only post there is: its picture and its words share the width, so that both are in sight. */
+  .front-top:not([data-beside]) .row.tale[data-place="lead"]:not([data-text]) { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); column-gap: var(--sp-6); align-items: center; }
+  /* The day stands at the side of its posts. */
+  .paper[data-look="front"] .front-day { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: start; }
+  .paper[data-look="front"] .front-day > .head { position: relative; flex-direction: column; justify-content: flex-start; gap: var(--sp-1); padding-top: var(--sp-3); }
+  .paper[data-look="front"] .front-day > .head::before { display: block; }
+  .paper[data-look="front"] .front-day > .head > .head-do { margin-inline: calc(-1 * var(--sp-2)) 0; }
+}
+
+/* ------------------------------------------------------------------ while it is read */
+.skel-paper { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); column-gap: var(--sp-4); padding: var(--sp-8) var(--sp-25); }
+.skel-paper[data-look="front"] > :first-child { grid-column: 1 / -1; }
+.skel-paper[data-look="front"] > :first-child > .shot { aspect-ratio: 16 / 9; max-height: 420px; }
+.skel-tale { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; padding-bottom: var(--sp-8); }
+
+@media (forced-colors: active) {
+  .tale::before, .front-day > .head::before { background: CanvasText; }
+  .shot, .row.tale[data-place="card"] { border: 1px solid CanvasText; }
+}

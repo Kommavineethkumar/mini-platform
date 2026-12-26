@@ -88,7 +88,9 @@ export const labLanes = signal(false);
 /** The desk at this hour (labs.deskhour): the start page as a quiet desk in the light of the hour, the next thing on it. */
 export const labDeskHour = signal(false);
 
-/** Say it, see it (labs.sayit): a spoken command shows in the command bar as the action Mini understood, editable, and waits for a yes. */
+/** Where the Spoken commands switch is kept (Settings › General). The name is from when it was a lab, so an old choice still counts. */
+export const SPOKEN_COMMANDS_KEY = "labs.sayit";
+/** Spoken commands (state/sayItStore.ts): on for everyone with the Voice app until they turn it off. False until the settings are read. */
 export const labSayIt = signal(false);
 
 /** Apps that grow (labs.grow): Library › Installed tiles grow with use and wilt when unused, each saying why; removal only on a press. */
@@ -175,17 +177,32 @@ export const labLibRollBack = signal(false);
 /** Where things went (labs.wentto): which app a note, a task or an event was sent to, on this device, so what was made can be opened from it (state/wentTo.ts). */
 export const labWentTo = signal(false);
 
+/** Send to another project (labs.sendplace): "Another project…" in the "Send to…" window (frame/sendElsewhere.ts). */
+export const labSendPlace = signal(false);
+
 /** Typed fields in app settings (labs.typedfields, flow SET-34): an app setting of type json is edited as JSON with its parse error, and a number with min and max shows its range ("2 to 60") and is checked against it (pages/library/AppSettings.tsx). Off: a number is a plain field (the host still checks its range), and a json setting is named but not edited. */
 export const labTypedFields = signal(false);
 
 /** Projects (labs.projects): named groups of things from any app, in the sidebar (state/projectsStore.ts; docs/design/projects.md). Off: none is shown, and what was saved is kept. */
 export const labProjects = signal(false);
+/** A project keeps its own files and terminals (labs.projectdesk): the Editor and Terminal keep their tabs apart by project (frame/projectDeskFrames.ts). Off: neither hears of it, and every tab is in one row as before. */
+export const labProjectDesk = signal(false);
+/** Events in projects (labs.projectEvents): a project can hold events of Schedule, listed by when they are next (state/projectEvents.ts; docs/design/projects.md, "Events"). Off: they are neither offered, shown nor counted, and what was saved is kept. */
+export const labProjectEvents = signal(false);
 /** Your events from other workspaces (labs.otherSchedules): Schedule shows the person's own events of their other workspaces beside this one's (frame/otherScheduleFrames.ts; docs/design/other-schedules.md). Off: nothing is read or told. */
 export const labOtherSchedules = signal(false);
+/** Pages across workspaces (labs.pagesacross): move tabs to another workspace, and look for a page in the others when asked (state/pagesAcross.ts; docs/design/pages-across-workspaces.md). Off: neither is offered and no other workspace is asked anything. */
+export const labPagesAcross = signal(false);
 /** Preview cards for tabs (labs.tabcards): a tab row at rest in the sidebar opens a small card with its title, site and picture. Off: the row's own title only. */
 export const labTabCards = signal(false);
 /** Live cards for websites (labs.sitecards): resting on a web tab shows a card of facts from its open page, made by the person or ready-made (frame/sidebar/siteCard.tsx; docs/design/live-cards.md). Off: no page is read for a card. */
 export const labSiteCards = signal(false);
+/** Drag a file into another app (labs.filedrag): what is dragged out of Files may be dropped on another open pane that takes it (state/fileCarry.ts). Off: a file moves within Files only. */
+export const labFileDrag = signal(false);
+/** Live pieces (labs.pieces): working parts of web pages in a small window, the sidebar or on another site's page (frame/piecesBrowser.ts; docs/design/live-pieces.md). Off: none is offered or opened. */
+export const labPieces = signal(false);
+/** Make an app from this (labs.makeapp): a note, a table, a task, an event, a file or a page opens Builder with what it holds (frame/makeApp.ts; docs/design/cross-app-flow.md). Off: no app offers it and nothing is handed over. */
+export const labMakeApp = signal(false);
 /** Molt (labs.molt): an open app that gets a new version changes in place, under a ripple, without a blank pane. */
 export const labMolt = signal(false);
 /** Unfold (labs.unfold): Mini opens with its glass flower rising to the middle of the screen and unfolding into the window (state/unfold.ts, frame/unfold.css). */
@@ -198,6 +215,14 @@ export const labWinPicture = signal(false);
 export const labFledge = signal(false);
 /** Widgets at a glance (labs.widgetglance): one key opens every sidebar and top bar widget as a sheet of cards (state/widgetGlance.ts). Off: the key is left alone. */
 export const labWidgetGlance = signal(false);
+/** Today across your workspaces (labs.acrossDay): the home page shows the rest of today in every workspace on one line of hours (state/acrossDayStore.ts). Off: nothing is read. */
+export const labAcrossDay = signal(false);
+/** Keep things on Home (labs.keptOnHome): the person's own list on the home page, from any app and workspace (state/homeKeptStore.ts). Off: it is hidden, and what is kept stays kept. */
+export const labKeptOnHome = signal(false);
+/** Keep a widget on screen (labs.keepwidget): a widget's menu floats its card over whatever app is open (state/keptWidgets.ts, frame/KeptWidgets.tsx). Off: no menu offers it and no card shows; the ones kept wait in the setting. */
+export const labKeepWidget = signal(false);
 
 /** Sites that wait while you focus (labs.siteswait): during a focus block the Browser keeps the sites the person chose in Focus for later (frame/sitesWait.ts tells both apps). Off: neither hears of it. */
 export const labSitesWait = signal(false);
+/** Open links together (labs.openlinks): the links of a note or a meeting open as one tab group that knows the way back; the shell tells the apps that share it (frame/openLinksApps.ts; docs/design/open-links.md). Off: no app offers it. */
+export const labOpenLinks = signal(false);

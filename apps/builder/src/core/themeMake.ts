@@ -2,10 +2,9 @@
 // Pure: no DOM. The model is reached through HostModel; a page is fetched through an injected function.
 import type { HostModel } from "./app/model";
 import { askFailed, askModel, jsonIn, modelRefusal } from "./modelAsk";
-import { base64Of, png } from "./draw/png";
+import { base64Of, hueOf, png } from "@mini/draw";
 import { THEME_METHOD } from "./draw/skills";
 import { themeSheet } from "./draw/themeArt";
-import { hueOf } from "./draw/tones";
 import { bestOf, channels, contrast, hexOf, mix, toHex } from "./themeColour";
 import { type Depth, DEPTHS, finishLook, finishOwn, finishTokens, type Surfaced } from "./themeFinish";
 
@@ -186,7 +185,7 @@ function autoFix(t: MadeTheme): MadeTheme {
 // ---------------------------------------------------------------- pack file
 function slug(name: string): string {
   const s = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return ("my-" + (s || "theme")).slice(0, 30).replace(/-+$/, "");
+  return (`my-${s || "theme"}`).slice(0, 30).replace(/-+$/, "");
 }
 
 function packTokens(t: ThemeTokens, depth: Depth): Record<string, string> {
@@ -250,7 +249,7 @@ function pageHints(html: string): string {
   if (top.length) parts.push(`Colours used most on the page: ${top.join(", ")}`);
   const fonts = new Set<string>();
   for (const m of html.matchAll(/font-family\s*:\s*([^;}{]+)/gi)) {
-    const first = m[1]!.split(",")[0]!.replace(/!important/gi, "").replace(/["']/g, "").trim();
+    const first = m[1].split(",")[0].replace(/!important/gi, "").replace(/["']/g, "").trim();
     if (first && !/^(inherit|initial|unset|var\()/i.test(first)) fonts.add(first);
     if (fonts.size >= 4) break;
   }

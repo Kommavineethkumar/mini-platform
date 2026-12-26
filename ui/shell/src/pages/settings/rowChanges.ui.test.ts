@@ -56,6 +56,8 @@ it("puts it back where it is, keeps the keyboard on the row, and Undo returns it
   expect(densityPref.value).toBe("comfortable");
   expect(dots()).toEqual([]);
   expect(row("density").contains(document.activeElement)).toBe(true);
+  // The bubble goes with what it said, and does not stay as the plain tip.
+  expect(row("density").querySelector(".set-tip")).toBeNull();
   await act(async () => { toast.mock.calls[0]?.[1].run(); });
   await vi.waitFor(() => expect(dots()).toEqual(["density"]));
   expect(densityPref.value).toBe("compact");

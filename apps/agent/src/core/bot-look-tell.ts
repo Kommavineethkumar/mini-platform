@@ -8,7 +8,7 @@ import type { Conversation } from "./types";
 type Cap = <T>(cap: string, op: string, args: Record<string, unknown>) => Promise<T>;
 
 /** The words on the card: the finding itself when there is one, else how many wait. */
-export const updateCardText = (title: string, due: readonly Pick<BotUpdate, "title">[]): string => (due.length === 1 ? `${title}: ${due[0]!.title}` : `${title} has ${due.length} things for you`);
+export const updateCardText = (title: string, due: readonly Pick<BotUpdate, "title">[]): string => (due.length === 1 ? `${title}: ${due[0].title}` : `${title} has ${due.length} things for you`);
 
 export function lookTeller(cap: Cap, bot: Pick<Conversation, "id" | "title">): Pick<LookDeps, "mayTell" | "tell"> {
   return {

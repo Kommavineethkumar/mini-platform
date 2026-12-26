@@ -73,7 +73,7 @@ export function StainSent({ c }: { c: Controller }) {
                   {e.address}
                   <div class="mem-sub">{allowedWhen(e.at)}</div>
                 </div>
-                <IconButton icon="trash" size={13} label={`Forget ${e.address}, and take back its washes`} onClick={() => forget(e.address, i)} />
+                <IconButton icon="trash" size={14} label={`Forget ${e.address}, and take back its washes`} onClick={() => forget(e.address, i)} />
               </li>
             ))}
           </ul>

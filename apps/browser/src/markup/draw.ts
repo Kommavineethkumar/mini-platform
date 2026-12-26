@@ -1,4 +1,4 @@
-// Mark up a page (Labs, `labsMarkup`): the picture that leaves, drawn on a canvas. Covers are burned in first, square and solid, into whole
+// Mark up a page (`labsMarkup`): the picture that leaves, drawn on a canvas. Covers are burned in first, square and solid, into whole
 // output pixels (model.ts `coverPixels`), then the marks: what is under a cover is not in the file in any form.
 import { covers, badgePlaces, arrowShape, coverPixels, numbered, BADGE, BADGE_TEXT, HALO, LINE, type Doc, type Rect } from "./model";
 import type { Picture } from "./out";

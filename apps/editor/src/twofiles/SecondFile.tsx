@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { mini } from "@mini/sdk";
-import { Button, Empty, Icon, IconButton, Spinner } from "@mini/kit";
+import { Button, Empty, Icon, IconButton, Spinner, arrive, personActed } from "@mini/kit";
 import { Divider } from "../beside/Divider";
 import { type EditorCore, loadEditorCore } from "../editorCoreLazy";
 import { fileIcon } from "../fileIcon";
@@ -66,17 +66,20 @@ export function SecondFile({ file, two, front, onSwap, onClose }: { file: Shown;
   const { path, name, trouble } = file, same = front === path, dir = isDraft(path) ? "" : dirname(path);
   const has = !!two.text();
   const words = trouble ? troubleWords(trouble, name, has, file.why) : null;
+  // Kept here by a press, or traded with the file in front: it fades in where it stands, as every text in the Editor does.
+  const page = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { if (page.current && personActed()) arrive(page.current); }, [path]);
   return <>
     <Divider beside={two} label="Width of the file you edit" sides={["Editing", "kept file"]} />
-    <section class="ed-pane beside-page two-page" aria-label={`Kept beside: ${name}, read only`}>
+    <section ref={page} class="ed-pane beside-page two-page" aria-label={`Kept beside: ${name}, read only`}>
       <div class="pane-bar two-bar">
-        <Icon name={fileIcon(name)} size={12} />
+        <Icon name={fileIcon(name)} size={14} />
         <span class="two-name" title={isDraft(path) ? name : path}><b>{name}</b>{dir && <span class="two-dir">{dir}</span>}</span>
         {file.unsaved && <span class="two-unsaved" title="Shown with its edits that are not saved yet">unsaved</span>}
         <span class="grow" />
         <span class="two-ro">{same ? "Same file, read only" : "Read only"}</span>
         {!same && (!trouble || trouble === "unread") && <Button size="sm" kind="ghost" icon="sync" onClick={onSwap} title={`Edit ${name} and keep the other file here`}>Swap</Button>}
-        <IconButton icon="x" size={12} label={`Close ${name} beside`} onClick={onClose} />
+        <IconButton icon="x" size={14} label={`Close ${name} beside`} onClick={onClose} />
       </div>
       {words && has && <p class="two-note" role="status"><b>{words.title}.</b> {words.body}</p>}
       {words && !has ? <div class="two-empty" role="status"><Empty icon={trouble === "gone" ? "file" : trouble === "taken" ? "lock" : trouble === "binary" || trouble === "large" ? "file" : "warn"} title={words.title} sub={words.body} /></div>

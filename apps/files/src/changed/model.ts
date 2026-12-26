@@ -49,7 +49,7 @@ export function countsOf(changes: ReadonlyMap<string, Change>): Map<string, numb
   return out;
 }
 
-export const WORDS: Record<Mark, string> = { new: "New", changed: "Changed", renamed: "Renamed", deleted: "Deleted", conflict: "Two versions" };
+export const WORDS: Record<Mark, string> = { new: "New", changed: "Changed", renamed: "Renamed", deleted: "Deleted", conflict: "In conflict" };
 const count = (n: number) => n.toLocaleString("en-US");
 export const filesWord = (n: number): string => `${count(n)} ${n === 1 ? "file" : "files"}`;
 
@@ -97,11 +97,14 @@ export const specOf = (path: string): string => (/^[-:]/.test(path) ? `./${path}
 /** `access`: the person decides; `never`: this folder or computer has none; `failed`: worth another try. */
 export interface Why { kind: "access" | "never" | "failed"; words: string }
 export const NO_COMMIT: Why = { kind: "never", words: "Nothing has been committed in this folder yet, so there is no last commit to compare with." };
+type Refusal = { code?: string; message?: string; detail?: { reason?: string } } | null;
+export const noRepository = (e: unknown): boolean => { const x = e as Refusal; return x?.detail?.reason === "not_a_repository" || /not (?:inside )?a git repository/i.test(x?.message ?? String(e)); };
+export const NOT_IN_GIT: Why = { kind: "never", words: "This folder is not kept in git, so there is no last commit to compare with." };
 export function whyNot(e: unknown): Why {
-  const x = e as { code?: string; message?: string; detail?: { reason?: string } } | null, said = x?.message ?? String(e);
+  const x = e as Refusal, said = x?.message ?? String(e);
   if (x?.code === "capability_not_granted" || x?.code === "capability_not_declared") return { kind: "access", words: "Files is not allowed to see what changed since your last commit. You can allow it on the Files page in the Library." };
   if (x?.code === "unsupported_role") return { kind: "never", words: "This works only where Mini runs on a computer with your files." };
-  if (x?.detail?.reason === "not_a_repository" || /not (?:inside )?a git repository/i.test(said)) return { kind: "never", words: "This folder is not kept in git, so there is no last commit to compare with." };
+  if (noRepository(e)) return NOT_IN_GIT;
   if (/reaches outside/i.test(said)) return { kind: "never", words: "This folder is part of a larger git repository that begins above it, so Files can't read its last commit." };
   if (/git is not installed/i.test(said)) return { kind: "never", words: "Git is not installed on this computer, so there is no last commit to compare with." };
   return { kind: "failed", words: "What changed since your last commit could not be read just now." };

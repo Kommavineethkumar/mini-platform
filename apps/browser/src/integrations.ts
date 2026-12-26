@@ -1,4 +1,5 @@
 import { sendBack, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
+import { readAloudView } from "@mini/sdk/readAloud";
 import { shareData } from "./core/share";
 import { mini } from "./mini";
 import { evalIn, pages } from "./pages";
@@ -10,7 +11,10 @@ import { recipesFor } from "./recipeThis";
 export const readPageSelection = (tabId: string) => evalIn<string>(tabId, 'String(window.getSelection?.() ?? "").trim().slice(0, 4000)');
 /** How much of a page's text "Save page to Notes" reads for the sheet's "Whole page" choice. */
 export const NOTE_PAGE_TEXT = 20_000;
-export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelection" | "sendSelection" | "editor" | "recipe" | "speak";
+export const readPageText = (tabId: string) => evalIn<unknown>(tabId, `String(document.body?.innerText ?? "").slice(0, ${NOTE_PAGE_TEXT})`);
+/** How much of a selection Voice says without opening. */
+const SAY_MAX = 600;
+export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelection" | "sendSelection" | "editor" | "recipe" | "makeApp" | "speak";
 export function capturePageActionSource(tabId: string) {
   const tab = tabs.value.tabs.find(t => t.id === tabId);
   if (!tab) return undefined;
@@ -40,6 +44,7 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
   try {
     if (action === "recipe") { mini.ui.openView(recipesFor(tab)); return; }
     if (source.loading) { quietToast("Wait for this page to finish loading before sharing."); return; }
+    if (action === "makeApp") { await (await import("./makeAppThis")).makeAppThis(tab, selected, source); return; }
     const title = tab.title || tab.url;
     let text: string;
     if (action === "askPage") {
@@ -52,7 +57,7 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
       }
       text = read;
     } else if (action === "notePage") {
-      const read = await evalIn<unknown>(tabId, `String(document.body?.innerText ?? "").slice(0, ${NOTE_PAGE_TEXT})`).catch(() => undefined);
+      const read = await readPageText(tabId).catch(() => undefined);
       if (typeof read !== "string") {
         quietToast(isCurrentPageActionSource(source)
           ? "Browser couldn’t read this page for Notes. Try again after it loads, or save a selection."
@@ -73,8 +78,14 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
     if (!isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
     if (["askSelection", "noteSelection", "sendSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
     if (action === "speak") {
-      if (text.length > 2000) { quietToast("Select up to 2,000 characters to read aloud."); return; }
-      try { await mini.call("voice.speak.v1", { text }); } catch { quietToast("Voice is unavailable right now."); }
+      // A few words are said at once. More of them, and any that could not be said that way (spoken replies are off, or nothing here
+      // has a voice yet), open in Voice, which reads them, keeps the place and says what is missing.
+      if (text.length <= SAY_MAX) {
+        try { if ((await mini.call<{ spoken?: boolean } | undefined>("voice.speak.v1", { text }))?.spoken !== false) return; } catch { quietToast("Voice is unavailable right now."); return; }
+        if (!isCurrentPageActionSource(source)) return;
+      }
+      const page = shareData(tab), view = page && readAloudView("dev.mini.browser", { text, title, back: { view: "main", params: { url: page.url } } });
+      if (view) mini.ui.openView(view);
       return;
     }
     if (action === "editor") { mini.ui.openView({ app: "dev.mini.editor", view: "main", slot: "pane", params: { draft: { text, title, sourceUrl: tab.url } } }); return; }

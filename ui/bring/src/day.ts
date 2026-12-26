@@ -1,7 +1,7 @@
 // Calendar days as other tools write them in a file. A day is `YYYY-MM-DD`. "03/12/2026" can be read two ways, so which number
 // is the day is a question for the whole column: any number above 12 settles it, and otherwise the person is asked. Pure.
 
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+export const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const two = (n: number): string => String(n).padStart(2, "0");
 
 /** A day that exists, from 1900 to 2199, or null. */

@@ -35,6 +35,8 @@ export interface LastActions {
   again(id?: string | null): Promise<string | null>;
   /** Run only the tests of the last command that failed (testTries.ts): on the person's press, by the rules of `again`. Null when it runs. */
   only(id: string, command: string, cwd: string): string | null;
+  /** Put a command that follows from the last one at its prompt, never with Enter. Null when it is there. */
+  put(id: string, command: string, cwd: string): string | null;
   /** Labs, Run again when you save: the same run, with nobody pressing now. It moves no focus and shows nothing. Null when it was typed. */
   repeat(id: string, command: string, cwd: string, taken: boolean): string | null;
   /** Ask the Agent about it, in the chat that waits for this command when one does. False when no command has finished here. */
@@ -46,9 +48,10 @@ export interface LastActions {
 export function lastActions(d: LastActionsDeps): LastActions {
   const ask = (id: string | null, fresh: boolean): boolean => {
     const s = id ? d.session(id) : undefined, entry = s?.last.entry;
-    if (!id || !s || !entry || entry.running) return false;
-    const output = s.last.lines(entry), title = d.view(id)?.title ?? "Terminal", tell = fresh ? null : d.same.tell(id);
-    const about = { entry, output, title, session: id };
+    const live = entry?.running ? s?.errorsNow?.said : undefined; // a server that printed an error can be asked about while it runs
+    if (!id || !s || !entry || (entry.running && !live)) return false;
+    const output = s.last.lines(entry), title = d.view(id)?.title ?? "Terminal", tell = fresh || live ? null : d.same.tell(id);
+    const about = { entry, output, title, session: id, ...(live ? { live } : {}) };
     void Promise.all([import("./askLast"), tell && import("./stillFails")]).then(([m, still]) => {
       if (tell && still) {
         const { intent, data, errors } = still.stillIntent(about, tell);
@@ -58,7 +61,7 @@ export function lastActions(d: LastActionsDeps): LastActions {
       }
       const { intent, data } = m.askLastIntent(about);
       // Whether another chat waited for it is over: this goes on in the new one.
-      d.same.asked(id, entry, output && m.errorKeys(entry, output.lines));
+      if (!live) d.same.asked(id, entry, output && m.errorKeys(entry, output.lines));
       d.send({ intent, data: fresh ? { ...data, chat: NEW_CHAT } : data });
     }, () => d.toastError("Could not read the last command. Try again."));
     return true;
@@ -93,6 +96,19 @@ export function lastActions(d: LastActionsDeps): LastActions {
       if (plan.do !== "run") return plan.do === "no" ? plan.say : "These names can't be typed in one line. Use Run again";
       d.showTerminal(id);
       s.runAgain(plan.command);
+      s.focus();
+      return null;
+    },
+    put(id, command, cwd) {
+      const s = d.session(id), entry = s?.last.entry ?? null;
+      if (!s) return "No terminal session is open";
+      if (!s.ended && d.held()) return "The Terminal can no longer run commands here";
+      const here = s.cwd || (d.view(id)?.cwd ?? "");
+      if (cwd && here && cwd !== here) return "This terminal is in another folder now. Go back there first";
+      const plan = rerunPlan(entry && { ...entry, command }, s.rerunNow(d.view(id)?.agent ?? false), here);
+      if (plan.do === "no") return plan.say;
+      d.showTerminal(id);
+      if (s.typedNow !== command && !s.seamPaste(command)) return "The command could not be put at the prompt";
       s.focus();
       return null;
     },

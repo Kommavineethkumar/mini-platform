@@ -22,7 +22,7 @@ export function EchoLinks({ text, noteId, tools }: { text: string; noteId: strin
         return (
           <li key={id}>
             <button type="button" class="st-echo" aria-label={`Go to what you wrote ${when}: ${words}`} onClick={() => tools.jump(id)}>
-              <Icon name="history" size={13} />
+              <Icon name="history" size={14} />
               <span class="st-echo-text">{words}</span>
               <span class="st-echo-when">{when}</span>
             </button>
@@ -46,7 +46,7 @@ export function Backlinks({ list, tools }: { list: readonly Backlink[]; tools: S
         const when = writtenWhen(from.createdAt, tools.now);
         return (
           <li key={`${b.fromNoteId}:${b.botId}`} class="st-backlink">
-            <Icon name="history" size={13} />
+            <Icon name="history" size={14} />
             <span>{`${b.botName} brought this up again under what you wrote ${when}.`}</span>
             <button type="button" class="st-link-btn" aria-label={`Go to what you wrote ${when}`} onClick={() => tools.jump(b.fromNoteId)}>Go there</button>
           </li>

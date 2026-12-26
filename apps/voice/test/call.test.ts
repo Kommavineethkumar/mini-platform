@@ -284,8 +284,8 @@ describe("who may be called", () => {
   });
 
   it("is named by the activity, never with what was said", () => {
-    expect(activityFor("starting", 0, { title: "Scout", since: 0 })?.title).toBe("Calling Scout");
-    expect(activityFor("listening", 0, { title: "Scout", since: 5 })).toMatchObject({ title: "On a call with Scout", subtitle: "The microphone is on" });
-    expect(activityFor("error", 0, { title: "Scout", since: 5 })?.title).toBe("Voice needs attention");
+    expect(activityFor("starting", { title: "Scout", since: 0 })?.title).toBe("Calling Scout");
+    expect(activityFor("listening", { title: "Scout", since: 5 })).toMatchObject({ title: "On a call with Scout", subtitle: "The microphone is on" });
+    expect(activityFor("error", { title: "Scout", since: 5 })?.title).toBe("Voice needs attention");
   });
 });

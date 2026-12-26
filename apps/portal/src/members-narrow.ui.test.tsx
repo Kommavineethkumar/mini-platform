@@ -9,6 +9,7 @@ const person = (userId: string, name: string, status = "active") => ({ userId, n
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   memberPage: async () => ({ rows: [person("u1", "Uma"), person("ben", "Ben"), person("cleo", "Cleo", "offboarding")], nextCursor: null }),
+  people: async () => [{ userId: "ben", name: "Ben", email: "ben@x.test", role: "member", title: "Designer", managerUserId: "u1", teams: [] }, { userId: "u1", name: "Uma", email: "u1@x.test", role: "owner", teams: [] }],
   invites: async () => ({ rows: [], countKnown: true }), removeMember: world.removed,
 }));
 vi.mock("./kitx", async (orig) => ({ ...(await orig<typeof import("./kitx")>()), useWidth: () => [() => {}, 440] }));
@@ -33,7 +34,7 @@ const openMenu = (name: string) => act(async () => { row(name)?.querySelector<HT
 
 it("shows one action and a menu that holds the others, and nothing on your own row", async () => {
   await show();
-  expect(buttons("Ben")).toEqual(["Offboard", "More for Ben"]);
+  expect(buttons("Ben")).toEqual(["Offboard Ben", "More for Ben"]);
   // Somebody already leaving is not offboarded again.
   expect(buttons("Cleo")).toEqual(["More for Cleo"]);
   expect(buttons("Uma")).toEqual([]);
@@ -55,4 +56,16 @@ it("offers someone who cannot manage people no actions, as in a wide pane", asyn
   world.role = "approver";
   await show();
   expect(root.querySelector(".portal-rowacts")).toBeNull();
+});
+
+it("opens the person from their row, and not from a control in it", async () => {
+  await show();
+  const dialogs = () => [...document.body.querySelectorAll('[role="dialog"]')].map((d) => d.textContent ?? "");
+  await openMenu("Ben");
+  await act(async () => { row("Ben")?.querySelector("select")?.click(); });
+  expect(dialogs()).toEqual([]);
+  await act(async () => { (row("Ben") as HTMLElement).click(); });
+  await vi.waitFor(() => expect(dialogs()[0]).toContain("Designer"));
+  // Who they report to, from the directory that is read when somebody is opened.
+  expect(dialogs()[0]).toContain("Reports toUma");
 });

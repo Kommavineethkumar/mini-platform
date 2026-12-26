@@ -82,6 +82,11 @@ Ideas
     expect(open).toContain("code QWERTY");
     expect(open).not.toMatch(/\+39|Breakfast/);
   });
+  it("says what is not booked yet", () => {
+    const text = planText(row, layOut(TRIP, { plan: [], bookings: [{ ...hotel, open: true }, { id: "t", type: "ticket", title: "Tower", from: "2027-05-15", open: true }] }, "2027-05-15"), false);
+    expect(text).toContain("15:00 Hotel Giotto (check in, not booked yet), Via Roma 12");
+    expect(text).toContain("- Tower (not booked yet)");
+  });
 });
 
 describe("packing", () => {

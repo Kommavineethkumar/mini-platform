@@ -18,7 +18,8 @@ import { BotFirstWordsFields, BotWhoFields } from "./IdentityFields";
 import { ScopePicker } from "./ScopePicker";
 import { BotWelcome } from "./Thread";
 import { BotNameTaken, createBotFromDraft, errText } from "./actions";
-import { BLANK_TEMPLATE, type BotDraft, DRAFT_BOT_ID, type DraftField, type DraftPatch, draftBot, draftProblem, editDraft, fillDraft, newDraft, pickTemplate, takenHues, templateChoices, templateSeed } from "./draft";
+import { BLANK_TEMPLATE, type BotDraft, DRAFT_BOT_ID, type DraftField, type DraftPatch, draftBot, draftProblem, editDraft, fillDraft, newDraft, pickTemplate, takenHues, templateChoices, templateSeed, wantsDrawing } from "./draft";
+import { type AskFirst, useAskFirst } from "./useAskFirst";
 import { PERSONAS, TRIAGE_HINT, botModelOptions } from "./options";
 
 type Step = "start" | "identity" | "behaviour" | "first";
@@ -33,7 +34,7 @@ const STEPS: { value: Step; label: string }[] = [
 const FIELD_WORDS: Record<DraftField, string> = { name: "name", tagline: "tagline", role: "role", instructions: "instructions", persona: "tone", mode: "mode", scopes: "access", greeting: "greeting", starters: "starters" };
 const DRAFTED: readonly (keyof DraftedBot)[] = ["name", "tagline", "role", "instructions", "greeting", "starters"];
 const TONES: { value: BotPersonaPreset | ""; label: string }[] = [{ value: "", label: "Default" }, ...PERSONAS.filter((p) => p.value !== "custom")];
-const FULL_ACCESS = { value: "full" as Mode, label: "Full access", sub: "Acts without asking first. Mini still asks before anything external or destructive." };
+const FULL_ACCESS = { value: "full" as Mode, label: "Make changes in Mini", sub: "Goes ahead inside Mini. Still asks before anything leaves Mini or is deleted." };
 
 /** "a, b and c". */
 const listed = (words: readonly string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
@@ -45,7 +46,7 @@ interface DraftNote { filled: string[]; left: string[]; kept: DraftField[]; valu
  * The form and its preview. `template` is where it starts, and a later change to it is the same as picking that template
  * in the form (what was typed stays); `onTemplate` hears which one the draft is on.
  */
-export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: { c: Controller; s: UiState; template?: string | undefined; onTemplate?: ((id: string) => void) | undefined; onCreated: (id: string) => void; onCancel: () => void }) {
+export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel, hold }: { /** Told whether something was written that would be lost. */ hold?: AskFirst["hold"]; c: Controller; s: UiState; template?: string | undefined; onTemplate?: ((id: string) => void) | undefined; onCreated: (id: string) => void; onCancel: () => void }) {
   // The hues the bots that exist wear: a new bot's face (its own, a template's, a shuffle) is kept apart from them.
   const hues = takenHues(s.convs.filter((x) => x.bot));
   const [d, setD] = useState<BotDraft>(() => (template ? pickTemplate(newDraft(newBotSeed(), hues), template, hues) : newDraft(newBotSeed(), hues)));
@@ -59,16 +60,20 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   const [taken, setTaken] = useState<BotNameTaken | undefined>();
   const reviewedConflict = useRef<BotNameTaken>();
   const dismissConflict = () => { reviewedConflict.current = undefined; setTaken(undefined); };
-  const [picture, setPicture] = useState<{ file: Blob; src: string } | undefined>();
+  const [picture, setPicture] = useState<{ file?: Blob; src: string } | undefined>();
   // "Describe your bot"
   const [about, setAbout] = useState("");
   const [drafting, setDrafting] = useState(false);
   const [note, setNote] = useState<DraftNote | undefined>();
+  /** The description that was last tried, whether or not a draft came of it. */
+  const [tried, setTried] = useState("");
   // "Write the instructions for me"
   const [goal, setGoal] = useState("");
   const [writing, setWriting] = useState(false);
   const [proposal, setProposal] = useState<string | undefined>();
   const call = useRef<AbortController | undefined>(undefined);
+  const begun = !!(d.edited.length || about.trim() || goal.trim() || picture);
+  useEffect(() => { hold?.(begun); return () => hold?.(false); }, [begun]);
   const latest = useRef(d);
   latest.current = d;
   const alive = useRef(true);
@@ -116,11 +121,19 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
     }
   };
 
-  const draftIt = () => ask(setDrafting, (signal) => c.draftBot(about, { ...(d.model ? { model: d.model } : {}), signal }), (value, left) => {
-    const out = fillDraft(latest.current, value);
-    setD(out.draft);
-    setNote({ filled: DRAFTED.filter((k) => value[k] !== undefined && !out.kept.includes(k)).map((k) => FIELD_WORDS[k]), left, kept: out.kept, value });
-  });
+  // What was written here is no use to the bot until it is drafted from. Next drafts from it first, or the words were left behind.
+  const undrafted = step === "start" && s.models.length > 0 && !!about.trim() && about.trim() !== tried && !drafting;
+  // Everything a bot needs is here already (a template was picked, or a draft filled it in): it can be made from the first step.
+  const ready = !undrafted && !drafting && (d.template !== BLANK_TEMPLATE || !!note) && !draftProblem(d);
+  const draftIt = (then?: () => void) => {
+    setTried(about.trim());
+    return ask(setDrafting, (signal) => c.draftBot(about, { ...(d.model ? { model: d.model } : {}), signal }), (value, left) => {
+      const out = fillDraft(latest.current, value);
+      setD(out.draft);
+      setNote({ filled: DRAFTED.filter((k) => value[k] !== undefined && !out.kept.includes(k)).map((k) => FIELD_WORDS[k]), left, kept: out.kept, value });
+      then?.();
+    });
+  };
   const replaceTyped = () => {
     if (!note) return;
     setD((x) => fillDraft(x, note.value, true).draft);
@@ -137,12 +150,14 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
       const src = await readBotPicture(file);
       if (!alive.current) return;
       setPicture({ file, src });
-      setD((x) => editDraft(x, { picture: true }));
+      setD((x) => editDraft(x, { picture: true, drawn: false }));
     } catch (e) {
       if (alive.current) setError(errText(e));
     }
   };
-  const removePicture = () => { setPicture(undefined); edit({ picture: false }); };
+  const removePicture = () => { setPicture(undefined); edit({ picture: false, drawn: false }); };
+  const chooseDrawing = (src: string) => { setPicture({ src }); edit({ picture: true, drawn: true, glyph: "" }); };
+  const draw = (wish: string, signal: AbortSignal) => c.drawBotIcon({ name: d.name || "New bot", role: d.role, tagline: d.tagline, instructions: d.instructions, wish, hue: d.hue }, { model: d.model, signal });
 
   const create = async (onTaken?: "replace" | "both") => {
     if (creating.current) return;
@@ -158,8 +173,10 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
     dismissConflict();
     try {
       const made = await createBotFromDraft(c, d, onTaken);
-      // The bot exists; a picture that cannot be kept leaves it with the drawn face, and says so.
-      if (picture) await c.setBotPicture(made, picture.file).catch((e) => toastError(c, `The picture was not kept: ${errText(e)}`));
+      // The bot exists; a picture that cannot be kept leaves it with its icon, and says so.
+      if (picture) await (picture.file ? c.setBotPicture(made, picture.file) : c.setDrawnBotIcon(made, picture.src)).catch((e) => toastError(c, `The picture was not kept: ${errText(e)}`));
+      // An icon of its own is drawn behind it; until then, and if none comes out, it wears the one that goes with its job.
+      else if (wantsDrawing(d)) void c.drawNewBotIcon(made).catch(() => undefined);
       onCreated(made);
     } catch (e) {
       if (!alive.current) return;
@@ -173,14 +190,25 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
     if (reviewedConflict.current !== review) return;
     void create(choice);
   };
+  const next = () => { if (undrafted) void draftIt(() => setStep("identity")); else setStep(STEPS[at + 1]?.value ?? "first"); };
   const submit = (e: Event) => {
     e.preventDefault();
-    if (step === "start") setStep("identity");
+    if (step === "start" && !ready) next();
     else void create();
   };
 
   const view = picture ? { ...s, botPictures: { ...s.botPictures, [DRAFT_BOT_ID]: { src: picture.src } } } : s;
   const models = botModelOptions(s);
+  const drafted = note && (
+    <div class="bot-create-note" role="status">
+      <span>
+        {note.filled.length ? `Drafted the ${listed(note.filled)}. Every field can still be changed.` : "Drafted, but nothing was filled in."}
+        {note.left.length > 0 && ` Left out because it did not fit: ${listed(note.left)}.`}
+        {note.kept.length > 0 && ` Kept what you typed for the ${listed(note.kept.map((k) => FIELD_WORDS[k]))}.`}
+      </span>
+      {note.kept.length > 0 && <Button size="sm" onClick={replaceTyped}>Replace what I typed too</Button>}
+    </div>
+  );
   const modes = d.mode === "full" ? [...MODE_CHOICES, FULL_ACCESS] : MODE_CHOICES;
 
   return (
@@ -193,21 +221,13 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
               <div class="bot-create-field">
                 <label class="lbl" for={`${id}-about`}>Describe your bot</label>
                 <textarea id={`${id}-about`} class="inp" aria-label="Describe your bot" rows={3} value={about} maxLength={DESCRIPTION_MAX} placeholder="A bot that reads the release notes every morning and tells me what changed."
-                  onInput={(e) => { setAbout(e.currentTarget.value); setError(""); }} />
+                  onInput={(e) => { setAbout(e.currentTarget.value); setError(""); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (about.trim() && !drafting) void draftIt(); } }} />
                 <div class="bot-create-row">
-                  <Button size="sm" onClick={() => void draftIt()} disabled={writing}>{drafting ? "Stop" : "Draft it"}</Button>
+                  <Button size="sm" onClick={() => void draftIt()} disabled={writing || (!drafting && !about.trim())}>{drafting ? "Stop" : "Draft it"}</Button>
                   <span class="muted bot-create-hint">{drafting ? "Drafting…" : s.models.length ? "Fills in the name, role, instructions and first words. Nothing is saved until you create the bot." : "No model is set up yet, so there is nothing to draft with. You can still fill the fields in yourself."}</span>
                 </div>
-                {note && (
-                  <div class="bot-create-note" role="status">
-                    <span>
-                      {note.filled.length ? `Drafted the ${listed(note.filled)}. Every field can still be changed.` : "Drafted, but nothing was filled in."}
-                      {note.left.length > 0 && ` Left out because it did not fit: ${listed(note.left)}.`}
-                      {note.kept.length > 0 && ` Kept what you typed for the ${listed(note.kept.map((k) => FIELD_WORDS[k]))}.`}
-                    </span>
-                    {note.kept.length > 0 && <Button size="sm" onClick={replaceTyped}>Replace what I typed too</Button>}
-                  </div>
-                )}
+                {drafted}
               </div>
               <div class="bot-create-field">
                 <div class="lbl" id={`${id}-from`}>Or start from a template</div>
@@ -227,7 +247,8 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
             </>
           )}
 
-          {step === "identity" && <BotWhoFields id={id} d={d} onEdit={edit} onPicture={(file) => void choosePicture(file)} onRemovePicture={removePicture} />}
+          {step === "identity" && drafted}
+          {step === "identity" && <BotWhoFields id={id} d={d} role={ownRole} draw={s.models.length ? draw : undefined} onDrawn={chooseDrawing} later={wantsDrawing(d) && document.documentElement.dataset.iconPack !== "classic"} onEdit={edit} onPicture={(file) => void choosePicture(file)} onRemovePicture={removePicture} />}
 
           {step === "behaviour" && (
             <>
@@ -247,7 +268,9 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
                 {proposal !== undefined && (
                   <section class="bot-create-proposal" aria-label="Proposed instructions">
                     <div class="lbl">Proposed instructions</div>
-                    <div class="bot-create-proposal-text">{proposal}</div>
+                    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+                    {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
+                    <div class="bot-create-proposal-text" role="group" aria-label="The proposed text" tabIndex={0}>{proposal}</div>
                     <div class="bot-create-row">
                       <Button size="sm" kind="primary" onClick={() => { edit({ instructions: proposal }); setProposal(undefined); }}>Keep</Button>
                       <Button size="sm" onClick={() => setProposal(undefined)}>Discard</Button>
@@ -258,18 +281,18 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
               </div>
               <div class="bot-create-field">
                 <div class="lbl">Tone</div>
-                <Segmented label="Tone" items={TONES} value={TONES.some((t) => t.value === d.persona) ? d.persona : ""} onChange={(persona) => edit({ persona })} />
+                <Segmented kind="choice" label="Tone" items={TONES} value={TONES.some((t) => t.value === d.persona) ? d.persona : ""} onChange={(persona) => edit({ persona })} />
               </div>
               <Select label="Model" value={models.some((o) => o.value === d.model) ? d.model : ""} options={models} onChange={(model) => edit({ model })}
-                hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Models."} />
+                hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Agent › Models."} />
               <fieldset class="bot-create-group">
                 <legend class="lbl">How much it may do</legend>
                 {modes.map((m) => <Radio key={m.value} name={`${id}-mode`} checked={d.mode === m.value} onChange={() => edit({ mode: m.value })} label={m.label} sub={m.sub} />)}
               </fieldset>
               <Advanced>
                 <div class="bot-create-step">
-                  <Select label="Fallback model" value={models.some((o) => o.value === d.fallbackModel) ? d.fallbackModel : ""} options={botModelOptions(s, "The Agent's fallback (Settings)")} onChange={(fallbackModel) => edit({ fallbackModel })}
-                    hint="Used when the bot's own model keeps failing." />
+                  <Select label="Backup model" value={models.some((o) => o.value === d.fallbackModel) ? d.fallbackModel : ""} options={botModelOptions(s, "The one in Settings")} onChange={(fallbackModel) => edit({ fallbackModel })}
+                    hint="Goes on when the bot's own model is busy or down." />
                   <Select label="Check-in model" value={models.some((o) => o.value === d.triageModel) ? d.triageModel : ""} options={botModelOptions(s, "Same as the bot's model")} onChange={(triageModel) => edit({ triageModel })}
                     hint={TRIAGE_HINT} />
                   <ScopePicker actions={s.actions} scopes={d.scopes} onChange={(scopes) => edit({ scopes })} />
@@ -285,8 +308,8 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
         <div class="bot-create-foot">
           {at === 0 ? <Button onClick={onCancel}>Cancel</Button> : <Button onClick={() => setStep(STEPS[at - 1]?.value ?? "start")}>Back</Button>}
           <span class="bot-create-foot-gap" />
-          {at < STEPS.length - 1 && <Button kind={at === 0 ? "primary" : undefined} onClick={() => setStep(STEPS[at + 1]?.value ?? "first")}>Next</Button>}
-          {at > 0 && <Button kind="primary" onClick={() => void create()} disabled={busy}>{busy ? "Creating…" : "Create bot"}</Button>}
+          {at < STEPS.length - 1 && <Button kind={at === 0 && !ready ? "primary" : undefined} disabled={drafting} onClick={next}>{undrafted ? "Draft and go on" : "Next"}</Button>}
+          {(at > 0 || ready) && <Button kind="primary" onClick={() => void create()} disabled={busy}>{busy ? "Creating…" : "Create bot"}</Button>}
         </div>
       </form>
 
@@ -307,9 +330,10 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
 
 /** The create flow as a sheet over the chat. It closes once the bot exists, and its chat is the one left open. */
 export function BotCreateSheet({ c, s, template, onClose, onCreated }: { c: Controller; s: UiState; template?: string | undefined; onClose: () => void; onCreated?: () => void }) {
+  const ask = useAskFirst("What you wrote for this bot will be lost.");
   return (
-    <Sheet title="New bot" sub="Describe it, start from a template, or fill it in yourself. Only the name is needed." label="New bot" width={880} onClose={onClose} scrim>
-      <BotCreate c={c} s={s} template={template} onCreated={() => { onClose(); onCreated?.(); }} onCancel={onClose} />
-    </Sheet>
+    <><Sheet title="New bot" sub="Describe it, start from a template, or fill it in yourself. Only the name is needed." label="New bot" width={880} onClose={() => ask.leave(onClose)} scrim>
+      <BotCreate c={c} s={s} template={template} hold={ask.hold} onCreated={() => { onClose(); onCreated?.(); }} onCancel={onClose} />
+    </Sheet>{ask.question}</>
   );
 }

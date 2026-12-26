@@ -1,5 +1,6 @@
 //! Links clicked outside Mini (`mini://open?app=…&view=…` in mail, a chat, a web page), and the two shorter spellings the
-//! shell reads: `ai://chat/<chat id>` (a chat in the Agent, D92) and `mini://settings[/<section>]`.
+//! shell reads: `ai://chat/<chat id>` (a chat in the Agent, D92) and `mini://settings[/<section>]`. An invite to a team is
+//! `mini://join?portal=…&token=…` ([`is_join_route`]).
 //!
 //! The operating system gives the desktop the address: as an Apple event on macOS, as an argument of a new launch on
 //! Linux and Windows (which a second launch passes on with `POST /api/v1/links/open`). The host checks two things and
@@ -87,6 +88,19 @@ fn is_settings_route(text: &str) -> bool {
     route.eq_ignore_ascii_case("settings") && section.is_none_or(|s| (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-'))
 }
 
+/// An invite to a team, `mini://join?portal=<address>&token=<code>`: exactly those two, once each. It only fills the link in where
+/// a person joins (the shell's `joinLink.ts`, which reads it again); nothing is asked of that address and nobody joins by it.
+fn is_join_route(text: &str) -> bool {
+    let Some(rest) = text.get(SCHEME.len()..).filter(|_| starts_with(text, SCHEME)).and_then(|r| r.strip_prefix("//")) else {
+        return false;
+    };
+    let Some((route, query)) = rest.split_once('?') else { return false };
+    let names: Vec<_> = query.split('&').map(|pair| pair.split_once('=').map_or("", |(name, _)| name)).collect();
+    route.strip_suffix('/').unwrap_or(route).eq_ignore_ascii_case("join")
+        && !query.contains(['#', '?'])
+        && matches!(names.as_slice(), ["portal", "token"] | ["token", "portal"])
+}
+
 /// Whether an `ai://` link is one the shell reads: nothing, `chat` or `chat/<chat id>`, then plain `name=value` pairs that
 /// name no app and no view, so the view it opens is always [`AGENT_VIEW`].
 fn is_agent_link(text: &str) -> bool {
@@ -148,7 +162,7 @@ fn target(text: &str) -> Option<(&str, Option<&str>)> {
 /// nothing anywhere, so it is carried for the shell to say so in words; the shell applies this same rule again, and
 /// every other one, when it reads the link.
 pub fn admit(apps: &[mini_contract::InstalledApp], text: &str) -> Result<(), Refused> {
-    if is_settings_route(text) {
+    if is_settings_route(text) || is_join_route(text) {
         return Ok(()); // Mini's own page: no app starts, and no manifest speaks for it
     }
     let (app_id, view_id) = target(text).ok_or(Refused::Unreadable)?;
@@ -267,7 +281,7 @@ mod tests {
         mini_contract::InstalledApp {
             id: id.into(),
             version: "1.0.0".into(),
-            manifest,
+            manifest: manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled,
             required: false,
@@ -350,6 +364,20 @@ mod tests {
     fn a_settings_route_is_carried_on_every_system() {
         for ok in ["mini://settings", "mini://settings/", "MINI://Settings/about", "mini://settings/mcp-servers"] {
             assert_eq!(admit(&apps(), ok), Ok(()), "{ok}");
+        }
+    }
+
+    #[test]
+    fn an_invite_is_carried_when_it_says_a_portal_and_a_code_and_nothing_else() {
+        for ok in ["mini://join?portal=https%3A%2F%2Facme.test&token=abc_def-123", "MINI://Join/?token=abc&portal=https%3A%2F%2Facme.test"] {
+            assert_eq!(acceptable(ok), Some(ok));
+            assert_eq!(admit(&apps(), ok), Ok(()), "{ok}");
+        }
+        for bad in [
+            "mini://join", "mini://join?", "mini://join?token=abc", "mini://join?portal=a&token=b&token=c", "mini://join?portal=a&token=b&name=x",
+            "mini://join?portal=a&token=b#c", "mini://join/x?portal=a&token=b", "mini:join?portal=a&token=b",
+        ] {
+            assert_eq!(admit(&apps(), bad), Err(Refused::Unreadable), "{bad}");
         }
     }
 

@@ -13,15 +13,17 @@
 // Generalising is a few local rules, no model: a value used in more than one place, or one that looks like a date, an amount, an
 // address or a name typed into a "title", "query" or similar field, starts as an input; everything else starts fixed. A value that
 // appears inside a longer one (a vendor inside a note's title) is linked, so one input fills both.
+import { localDay } from "@mini/sdk/days";
+import * as MINI from "@mini/types/appIds";
 import { humanize } from "./schema";
 import { cardNumbersIn, luhn, numberKind } from "./stainNumber";
 
-export const RECIPES_APP = "dev.mini.recipes";
+export const RECIPES_APP = MINI.recipes;
 /**
  * The apps whose panes show web pages: only Browser. The Chromium engine pack (`dev.mini.engine.chromium`) has a status view and
  * no pages of its own (Browser shows its pages), so opening it is an app opened, never a page.
  */
-export const BROWSER_APPS: readonly string[] = ["dev.mini.browser"];
+export const BROWSER_APPS: readonly string[] = [MINI.browser];
 export const NAVIGATE_ACTION = "browser.navigate.v1";
 /** The Recipes app's own limits (apps/recipes/src/core.ts validateRecipe). */
 export const MAX_STEPS = 10;
@@ -503,8 +505,8 @@ export function saveProblem(d: Draft, title: string): string | null {
 }
 
 const CATEGORY_OF: Record<string, string> = {
-  "dev.mini.browser": "browser", "dev.mini.notes": "notes",
-  "dev.mini.terminal": "developer", "dev.mini.editor": "developer", "dev.mini.teamboard": "team",
+  [MINI.browser]: "browser", [MINI.notes]: "notes",
+  [MINI.terminal]: "developer", [MINI.editor]: "developer", [MINI.teamboard]: "team",
 };
 
 const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "recipe";
@@ -536,7 +538,7 @@ export function toRecipe(d: Draft, title: string, now: number): Record<string, u
   }));
   const apps = [...new Set(d.steps.map((s) => s.appId).filter((a) => /^[a-z0-9.-]{3,100}$/.test(a)))].slice(0, 8);
   const cats = [...new Set(run.map((s) => CATEGORY_OF[s.appId] ?? "other"))];
-  const day = new Date(d.startedAt).toISOString().slice(0, 10);
+  const day = localDay(d.startedAt);
   return {
     id: `${slug(title)}-${now.toString(36).slice(-6)}`,
     title: title.trim().slice(0, 80),

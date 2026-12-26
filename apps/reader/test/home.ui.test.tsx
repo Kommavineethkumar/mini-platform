@@ -8,7 +8,9 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { citeKeyOf, readCite } from "../src/cite/kept";
+import { datesKey, readDates, writeDates } from "../src/dates/model";
 import { homeKey, readHome } from "../src/home/home";
+import { passKey, readMarks, writeMarks } from "../src/passon/model";
 import { addExcerpt, readStudy, studyKey, writeStudy, type Study } from "../src/study/model";
 import type { PageScrollerHandle, PageScrollerProps } from "../src/view/PageScroller";
 import { synthPdf } from "./synth-pdf";
@@ -125,7 +127,8 @@ const quotesAt = (path: string) => readStudy(fx.kv.get(key(path))).excerpts.map(
 const keptHome = () => readHome(fx.kv.get(homeKey("ws-a")));
 const settled = async (test: () => void) => { await vi.waitFor(async () => { await flush(); test(); }, { timeout: 3000 }); };
 const rename = (from: string, to: string) => { fx.disk.set(to, must(fx.disk.get(from))); fx.disk.delete(from); };
-const undo = async () => { await act(async () => { must(fx.listeners.get("command"))({ name: "toast.action", args: { action: "Undo" } } as never); }); await flush(); };
+/** The Undo of the last message that has one, by its own label. */
+const undo = async () => { await act(async () => { must(fx.listeners.get("command"))({ name: "toast.action", args: { action: fx.offers.filter(Boolean).at(-1) ?? "Undo" } } as never); }); await flush(); };
 const study = async () => { fx.settings = { labsStudy: true }; await act(async () => { for (const cb of fx.onSettings) cb(fx.settings); }); };
 
 describe("where the PDF came from", () => {
@@ -232,6 +235,35 @@ describe("a PDF that was renamed", () => {
     await settled(() => expect(host.textContent).toContain("Bookmarked"));
     await undo();
     await settled(() => expect(host.textContent).not.toContain("Bookmarked"));
+  });
+  it("keeps the dates that were circled and the marks of what words became, now or once their switch is on again", async () => {
+    const on = async (settings: Record<string, unknown>) => { fx.settings = settings; await act(async () => { for (const cb of fx.onSettings) cb(settings); }); };
+    const at = (path: string) => [readDates(fx.kv.get(datesKey("ws-a"))).items.filter((d) => d.path === path).length, readMarks(fx.kv.get(passKey("ws-a", path))).length];
+    fx.kv.set(datesKey("ws-a"), writeDates({ told: true, items: [{ id: "d0000000001", path: "papers/paper.pdf", pdf: "A paper", page: 1, quote: "Ends on 1 May 2090.", mark: [8, 18], nth: 0, day: "2090-05-01", label: "Ends", at: 1 }] }));
+    fx.kv.set(passKey("ws-a", "papers/paper.pdf"), writeMarks([{ id: "p0000000001", kind: "task", page: 1, quote: "Section 1", nth: 0, title: "Read it", item: "t1", board: "", at: 1 }]));
+    await open({ path: "papers/paper.pdf" });
+    await settled(() => expect(keptHome().pdfs[0]?.print).toBeTruthy());
+    await open({ path: "plants.pdf" });
+    rename("papers/paper.pdf", "papers/final.pdf");
+    // With both switches off they stay where they are, unread.
+    await open({ path: "papers/final.pdf" });
+    await settled(() => expect(keptHome().moved.length).toBe(1));
+    expect([at("papers/paper.pdf"), at("papers/final.pdf")]).toEqual([[1, 1], [0, 0]]);
+    await open({ path: "plants.pdf" });
+    await on({ labsKeepDates: true });
+    fx.toasts.length = 0;
+    await open({ path: "papers/final.pdf" });
+    await settled(() => expect([at("papers/paper.pdf"), at("papers/final.pdf")]).toEqual([[0, 0], [1, 1]]));
+    expect(fx.toasts).toContain("What you kept on paper.pdf is here now.");
+    // On the next move they come at once, with Undo.
+    await open({ path: "plants.pdf" });
+    rename("papers/final.pdf", "papers/last.pdf");
+    fx.toasts.length = 0; fx.offers.length = 0;
+    await open({ path: "papers/last.pdf" });
+    await settled(() => expect([at("papers/final.pdf"), at("papers/last.pdf")]).toEqual([[0, 0], [1, 1]]));
+    expect([fx.toasts, fx.offers]).toEqual([["What you kept on final.pdf is here now."], ["Undo"]]);
+    await undo();
+    await settled(() => expect([at("papers/final.pdf"), at("papers/last.pdf")]).toEqual([[1, 1], [0, 0]]));
   });
   it("leaves Undo to the message that is on screen: a PDF taken off the start screen's list comes back, and the excerpts stay", async () => {
     await known();

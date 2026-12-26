@@ -61,7 +61,7 @@ export function TeamPrompts({ c, scope, start, onUse, onClose }: { c: Controller
       <div class="tc-share">
         <Field label="Name" value={draft.name} disabled={busy} onInput={(name) => setDraft({ ...draft, name: name.slice(0, PROMPT_NAME_CHARS) })} placeholder="Weekly update" />
         <TextArea label="Prompt" rows={7} value={draft.text} disabled={busy} onInput={(text) => setDraft({ ...draft, text: text.slice(0, PROMPT_CHARS) })} placeholder="What should the agent do?" />
-        <p class="tc-says">Everyone in {team} can read this and use it in their own chats.</p>
+        <p class="tc-says" data-tells>Everyone in {team} can read this and use it in their own chats.</p>
         {!live && !busy && <p class="tc-note" role="status">{desk.state === "loading" ? `Connecting to ${team}…` : "You are offline. You can share this when you are back online."}</p>}
         {error && <Banner tone="danger" role="alert">{error}</Banner>}
       </div>
@@ -89,7 +89,7 @@ export function TeamPrompts({ c, scope, start, onUse, onClose }: { c: Controller
   const add = () => { setError(""); setDraft({ name: "", text: "" }); };
   const some = desk.prompts.length > 0;
   return <Dialog key="list" title="Team prompts" sub={some ? "Type / in an empty message box to find these." : undefined} class="tc-dialog" width={560} onClose={onClose}
-    footer={<><Button onClick={onClose}>Close</Button>{may && some && <Button kind="primary" icon="plus" disabled={!live} onClick={add}>Share a prompt</Button>}</>}>
+    footer={<><Button onClick={onClose}>Close</Button>{may && some && <Button kind="primary" icon="share" disabled={!live} onClick={add}>Share a prompt</Button>}</>}>
     {desk.state === "loading" ? <EmptyPanel size="compact" kind="loading" title="Opening team prompts" />
       : desk.state === "failed" ? <EmptyPanel size="compact" kind="error" title="Team prompts can't be opened right now" body="Check your connection, then try again." action={{ label: "Try again", icon: "refresh", onClick: desk.retry }} />
         : desk.state === "removed" ? <EmptyPanel size="compact" icon="lock" title="You no longer have access" body={`Ask someone in ${team} if you need these prompts.`} />

@@ -334,7 +334,7 @@ describe("the commands fan", () => {
     await settle();
     expect(host.invokes).toEqual([{ action: "notes.find.v1", input: {} }]);
     expect(fanOpen.value).toBe(false);
-    expect(lastToast()?.text).toBe("Find notes done.");
+    expect(lastToast()?.text).toBe("Find notes: done.");
   });
 
   it("one that sends data out waits for a second press on its Run button; Back runs nothing", async () => {

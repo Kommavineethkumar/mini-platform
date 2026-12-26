@@ -54,6 +54,14 @@ describe("a shared deck", () => {
     asha.sync(room); ben.sync(room); asha.sync(room);
     expect(ben.words()).toEqual(["dos B", "uno A"]); expect(asha.words()).toEqual(ben.words());
   });
+  it("says which words of the person's it did not take, and keeps a second change made while the first was on its way", () => {
+    const room = new Room(), asha = new Person("asha", ["uno"]), ben = new Person("ben"); asha.sync(room); ben.sync(room);
+    const id = ben.card("uno").shared?.id ?? "", part = (c: object) => bringTogether(ben.book, { cards: [{ id, front: "uno B", back: "uno back", mine: true, ...c }], write: true, taken: [], newId });
+    ben.edit("uno", "uno B"); ben.edit("uno B", "uno C");
+    expect(part({ sent: true }).lost).toBeUndefined(); expect(ben.words()).toEqual(["uno C"]);
+    expect(part({ front: "uno A", mine: false }).lost).toEqual([{ id, front: "uno C", back: "uno back" }]); expect(ben.words()).toEqual(["uno A"]);
+    expect(part({ front: "uno D", mine: false }).lost).toBeUndefined();
+  });
   it("keeps a card that one deleted and the other changed meanwhile, for both", () => {
     const { room, asha, ben } = two();
     removeCard(asha.book, asha.card("uno").id); ben.edit("uno", "uno B");

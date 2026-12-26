@@ -1,13 +1,14 @@
 // Typed client for the host API (docs/HOST_API.md). Shared by the shell frame and pages.
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
-  AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityAvailability, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
+  AccountNode, ActionDef, ActionInfo, ActivityEvent, ActivityStats, ApprovalRequest, CapabilityAvailability, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
   InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats, StainKeptList,
 } from "@mini/types";
-import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
+import type { McpServer, McpServersResponse, McpSignIn, McpSignInStep } from "../pages/settings/mcpServersModel";
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
 import { handPressing } from "@mini/types/remoteHand";
+import { noteActionNames, noteCatalog } from "../state/actionNames";
 import { iconVersion } from "../state/iconFresh";
 import { packIcon, packLayers } from "../state/iconPacks";
 import { PREVIEW } from "../state/packPreview";
@@ -37,7 +38,8 @@ export function explain(e: unknown): string {
       case "request_expired": return "The request expired before anyone answered it.";
       case "capability_not_granted": case "capability_not_declared": return e.message || "This app is not allowed to do that.";
       case "timeout": return "That took too long and was stopped.";
-      case "upstream_error": return e.message || "The service on the other end did not answer properly.";
+      // What the network library said comes after the colon; it says nothing to a person.
+      case "upstream_error": return e.message.replace(/^(Could not reach the portal): .*$/s, "$1. Check your connection, then try again.") || "The service on the other end did not answer properly.";
       case "worker_error": return e.message ? `The app failed: ${e.message}` : "The app failed while running that.";
       default: return e.message || "Something went wrong.";
     }
@@ -54,15 +56,56 @@ let token = "";
 let relay: RelayRpc | undefined;
 
 const CORE_SETTINGS_TTL_MS = 10_000;
+const SELF_SAVE_ECHO_MS = 2_000;
 let coreSettingsGen = 0;
 let coreSettingsCache: { key: string; value: Record<string, unknown>; at: number } | null = null;
 let coreSettingsInFlight: { key: string; gen: number; promise: Promise<Record<string, unknown>> } | null = null;
+let lastSelfCoreSave: { at: number; keys: Set<string> } | null = null;
+
+const appSettingsGen = new Map<string, number>();
+const appSettingsCache = new Map<string, { key: string; value: Record<string, unknown>; at: number }>();
+const appSettingsInFlight = new Map<string, { key: string; gen: number; promise: Promise<Record<string, unknown>> }>();
+const lastSelfAppSave = new Map<string, number>();
+
+let enginesRawInFlight: { key: string; promise: Promise<unknown> } | null = null;
+let detectedInFlight: { key: string; promise: Promise<DetectedView> } | null = null;
 
 /** Drop the cached `GET /api/v1/settings` snapshot (called on `settings.changed`, saves, reconnects, and bootstrap). */
 export function invalidateCoreSettingsCache(): void {
   coreSettingsGen++;
   coreSettingsCache = null;
   coreSettingsInFlight = null;
+}
+
+/** True when a `settings.changed` WS event matches the exact keys this window just saved via `PUT /api/v1/settings`
+ *  (whose response already populated `coreSettingsCache`). */
+export function isSelfCoreSettingsEcho(keys: readonly unknown[] | undefined): boolean {
+  if (!lastSelfCoreSave || !coreSettingsCache || !keys?.length) return false;
+  if (Date.now() - lastSelfCoreSave.at > SELF_SAVE_ECHO_MS) { lastSelfCoreSave = null; return false; }
+  return keys.every((k) => typeof k === "string" && lastSelfCoreSave!.keys.has(k));
+}
+
+/** Drop cached `GET /api/v1/apps/{id}/settings` snapshots (for one app or all). */
+export function invalidateAppSettingsCache(appId?: string): void {
+  if (appId) {
+    appSettingsGen.set(appId, (appSettingsGen.get(appId) ?? 0) + 1);
+    appSettingsCache.delete(appId);
+    appSettingsInFlight.delete(appId);
+    return;
+  }
+  for (const id of appSettingsCache.keys()) appSettingsGen.set(id, (appSettingsGen.get(id) ?? 0) + 1);
+  for (const id of appSettingsInFlight.keys()) appSettingsGen.set(id, (appSettingsGen.get(id) ?? 0) + 1);
+  appSettingsCache.clear();
+  appSettingsInFlight.clear();
+  lastSelfAppSave.clear();
+}
+
+/** True when an `app.settings` WS event echoes a save this window just completed. */
+export function isSelfAppSettingsEcho(appId: string | undefined): boolean {
+  if (!appId || !appSettingsCache.has(appId)) return false;
+  const at = lastSelfAppSave.get(appId);
+  if (!at || Date.now() - at > SELF_SAVE_ECHO_MS) { lastSelfAppSave.delete(appId); return false; }
+  return true;
 }
 
 let entryUrls = false;
@@ -78,6 +121,10 @@ export function entryUrlMissing(): void { entryUrls = false; }
 /** Resolve host URL + shell token: desktop injects window.__MINI__; `mini serve --dev` exposes /api/v1/dev/shell-token. */
 export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
   invalidateCoreSettingsCache();
+  invalidateAppSettingsCache();
+  lastSelfCoreSave = null;
+  enginesRawInFlight = null;
+  detectedInFlight = null;
   entryUrls = false;
   const injected = (window as any).__MINI__ as { token: string; hostUrl: string } | undefined;
   if (injected?.token) {
@@ -210,6 +257,8 @@ export interface InstallReview {
   update?: UpdateInfo;
   /** Set when the package works in the background (AK11): what that means in plain words, and whether the person must turn it on. */
   background?: { lines: string[]; needsEnable: boolean };
+  /** Actions of the installed version, by title, that an agent could run with fewer questions in this one (updates.rs `asks_less`). */
+  asksLess?: string[];
   /** What Mini fetches once for this app to run, each as "Python, 23 MB, from …" (docs/design/advanced-apps.md). */
   downloads?: string[];
 }
@@ -226,6 +275,7 @@ export function normalizeUpdate(u: any): UpdateInfo {
 
 /** Host review (HOST_API `POST /apps/install`, CR H1) → `InstallReview`. Also accepts an already-normalised review. */
 export function normalizeReview(raw: any): InstallReview {
+  if (Array.isArray(raw?.capabilities)) for (const c of raw.capabilities) noteActionNames(c?.actionNames);
   if (raw && typeof raw.reviewId === "string" && raw.app) return raw as InstallReview;
   const appId = String(raw?.appId ?? raw?.app?.id ?? "");
   return {
@@ -240,6 +290,7 @@ export function normalizeReview(raw: any): InstallReview {
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
     ...(raw?.update && typeof raw.update === "object" ? { update: normalizeUpdate(raw.update) } : {}),
     ...(Array.isArray(raw?.background?.lines) && raw.background.lines.length ? { background: { lines: raw.background.lines.map(String), needsEnable: raw.background.needsEnable === true } } : {}),
+    ...(Array.isArray(raw?.asksLess) && raw.asksLess.length ? { asksLess: raw.asksLess.map(String) } : {}),
     ...(Array.isArray(raw?.downloads) && raw.downloads.length ? { downloads: raw.downloads.map(String) } : {}),
   };
 }
@@ -360,6 +411,8 @@ export interface EngineInfo {
   staleDays?: number | null;
   warning?: string | null;
   minUpstream?: string | null;
+  /** The last day (`YYYY-MM-DD`) the host starts this version. */
+  startsUntil?: string | null;
 }
 /** Event `engine.progress`. */
 export interface EngineProgress { id: string; phase: "downloading" | "verifying" | "unpacking" | "warming" | "cancelled" | "ready" | "error"; received?: number; total?: number; error?: string }
@@ -437,17 +490,27 @@ export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boole
 /** What the header of a `.minibackup` says (readable without the secret). `wrap` is how it is sealed. */
 export interface BackupInfo { version: number; createdAt: number; wrap: "passphrase" | "recovery"; recoveryFingerprint?: string | null; producer: string }
 /** `olderLeftOut`: the kinds that were too many for one file, so the oldest of them are not in it (`activity`, `requests`, `history`). */
-export interface BackupResult { file: string; bytes: number; counts: Record<string, number>; olderLeftOut?: string[]; info: BackupInfo }
+export interface BackupResult { file: string; bytes: number; counts: Record<string, number>; olderLeftOut?: string[]; /** Pictures past the most one backup takes, the oldest. */ picturesLeftOut?: number; info: BackupInfo }
+/** What a backup made now would hold beside the data of apps. An older Mini does not say. */
+export interface BackupContents { pictures: { count: number; bytes: number; leftOut: number; leftOutBytes: number }; skills: number }
 export type RestoreSection = { restored: number; skipped: number };
 export interface RestoreLeftOut { id: string; name: string; entries: number; reason: "updating" | "backup_newer" | "backup_older"; why: string }
 /** What a restore did. In `kv`: `added` and `replaced` make up `restored`; `kept` are the values here that differ and stayed. `undo` is the id of its way back. */
 export interface RestoreReport {
-  /** `names`: the workspaces that were added. */
-  workspaces?: RestoreSection & { names?: string[] };
+  /** `names` and `ids`: the workspaces that were added, in the same order. */
+  workspaces?: RestoreSection & { names?: string[]; ids?: string[] };
   kv?: RestoreSection & { added?: number; replaced?: number; same?: number; kept?: number; appsLeftOut?: { appId: string; name?: string; reason?: string; why: string }[] };
   activity?: RestoreSection; requests?: RestoreSection; history?: RestoreSection; vault?: RestoreSection;
+  settings?: { restored: number; same: number; kept: number };
+  skills?: { restored: number; kept: number };
+  pictures?: { restored: number; same: number; renamed: number; noFolder: number; skipped: number };
+  missingApps?: MissingApp[];
+  /** The workspace here that the backup's came into, when it did. */
+  into?: { id: string; name: string } | null;
   undo?: string | null;
 }
+/** An app the backup names that is not here. `add`: the Library here has it. `from` says where the others came from. */
+export interface MissingApp { id: string; name: string; from: "mini" | "organisation" | "folder" | "file"; publisher?: string | null; add: boolean }
 /** One app's data in a backup, next to what is here. `id` is `core` for what Mini itself keeps. */
 export interface RestorePreviewApp { id: string; name: string; installed: boolean; add: number; same: number; differ: number; backupNewer: number; hereNewer: number }
 export interface RestorePreviewCount { add: number; here: number }
@@ -460,13 +523,34 @@ export interface RestorePreview {
   workspaces: RestorePreviewCount & { names?: string[] }; activity: RestorePreviewCount; requests: RestorePreviewCount; history: RestorePreviewCount;
   vault: RestorePreviewCount | { count: number; locked: true } | null;
   wayBack: { keep: boolean; newer: boolean; days: number };
+  // The rest is not in the answer of an older Mini.
+  /** `replace`: this Mini is as it was installed, so the backup's settings take the place of those here. */
+  settings?: { add: number; same: number; differ: number; replace: boolean };
+  skills?: RestorePreviewCount & { differ: number };
+  pictures?: RestorePreviewCount & { renamed: number; bytes: number; noFolder: number; skipped: number };
+  missingApps?: MissingApp[];
+  /** The backup's workspace can come into the one the person is in (`to`), instead of beside it. `into`: what this answer counts with. */
+  place?: { from: string; to: string; best: RestoreInto; into: RestoreInto; untouched: boolean } | null;
 }
+export type RestoreInto = "here" | "own";
 export type BackupSecret = { passphrase?: string; recoveryKey?: string };
-export type RestoreSectionName = "workspaces" | "kv" | "activity" | "requests" | "history" | "vault";
+export type RestoreSectionName = "workspaces" | "kv" | "activity" | "requests" | "history" | "vault" | "settings" | "skills" | "files";
 /** Left out, a choice is the host's own default: everything, and what is here stays. */
-export interface RestoreChoice { apps?: string[]; sections?: RestoreSectionName[]; whenDifferent?: "keep" | "newer"; withoutWayBack?: boolean }
+export interface RestoreChoice { apps?: string[]; sections?: RestoreSectionName[]; whenDifferent?: "keep" | "newer"; withoutWayBack?: boolean; into?: RestoreInto }
 export interface RestoreUndoInfo { id: string; at: number; until: number; added: number; replaced: number; madeAt?: number | null }
 export interface BackupStatus { lastAt: number | null; undo: RestoreUndoInfo | null }
+export type BackupEvery = "day" | "week";
+/** Automatic backups. `locked`: Mini is locked and nothing else is said. `problem` is why there is no new one, in words. */
+export interface AutoBackupStatus {
+  locked?: boolean; canChange: boolean;
+  on: boolean; every: BackupEvery; /** The full path; left out where Mini runs on another computer. */ folder?: string; folderName: string; keep: number; includeVault: boolean;
+  opensWith: "passphrase" | "recovery" | null; running: boolean;
+  last: { at: number; name: string; folderName: string; /** `locked`: wanted, but the vault was locked. */ vault: "in" | "locked" | "off" } | null;
+  nextAt: number | null;
+  problem: { reason: string; message: string } | null;
+}
+/** Without a secret the one there is stays. The host makes a key from it and keeps only that. */
+export type AutoBackupChange = { on: false } | ({ on: true; every: BackupEvery; folder: string; keep: number; includeVault: boolean } & BackupSecret);
 export interface RestoreUndone { removed: number; putBack: number; changed: number; workspacesKept: number }
 export type RetentionClass = "transcripts" | "audit" | "history";
 export interface RetentionInfo { days: number; personDays: number; default: number; source: "default" | "setting" | "org_max" | "org_hold"; orgMax: number | null; orgMin: number | null; locked: boolean }
@@ -498,6 +582,8 @@ export interface DetectedAgent {
   state: DetectedState;
   /** Why the last check failed, when `state` is `unreachable`. */
   reason: string | null;
+  /** Its own sign-in is on this computer, whatever Mini has made of it so far (`state`). */
+  signedIn?: boolean;
   /** The ACP registration it became, if any (absent when removed, locked or not signed in). */
   registration: AcpRegistration | null;
   /** How to launch it, for registering a not-yet-signed-in agent so it can be signed in. */
@@ -517,6 +603,7 @@ export function normalizeDetected(raw: unknown): DetectedView {
     id: x.id, name: str(x.name) ?? x.id, binaryPath: str(x.binaryPath) ?? "",
     state: DETECTED_STATES.includes(x.state) ? x.state : "installed",
     reason: str(x.reason),
+    ...(x.detectedStatus === "signedIn" ? { signedIn: true } : {}),
     registration: x.registration && typeof x.registration.id === "string" ? (x.registration as AcpRegistration) : null,
     command: str(x.command) ?? "",
     args: Array.isArray(x.args) ? x.args.filter((a: unknown): a is string => typeof a === "string") : [],
@@ -655,6 +742,8 @@ export const api = {
   contexts: () => req<ContextsTree>("GET", "/api/v1/contexts"),
   setActive: (c: Context) => req<Context>("PUT", "/api/v1/contexts/active", c),
   createLocalWorkspace: (name: string, folder?: string, seedStarter?: boolean) => req<{ id: string; name: string; folder?: string }>("POST", "/api/v1/local/workspaces", { name, folder, seedStarter }),
+  /** Where `seedWorkspace` would make the folder. Makes nothing. */
+  seedPlace: (id: string) => req<{ folder: string }>("GET", `/api/v1/local/workspaces/${encodeURIComponent(id)}/seed`),
   seedWorkspace: (id: string) => req<{ id: string; name: string; folder?: string }>("POST", `/api/v1/local/workspaces/${encodeURIComponent(id)}/seed`, {}),
   /** The folder a team workspace has on this computer; null takes it away. */
   setTeamFolder: (context: Context, folder: string | null) => req<{ workspace: string; folder: string | null }>("PUT", "/api/v1/team/workspace-folder", { context, folder }),
@@ -680,7 +769,7 @@ export const api = {
   /** Start it and wait until it is healthy. */
   localPortalStart: (b: { listen?: string; dataDir?: string; seedDemo?: boolean } = {}) => req<LocalPortalStatus>("POST", "/api/v1/portal/local/start", b),
   localPortalStop: () => req<LocalPortalStatus>("POST", "/api/v1/portal/local/stop", {}),
-  portal: <T = any>(account: string, method: string, path: string, body?: unknown, init?: { cache: "no-store" }) => req<T>(method, `/api/v1/portal/${account}/${path.replace(/^\//, "")}`, body, init),
+  portal: <T = any>(account: string, method: string, path: string, body?: unknown, init?: { cache: "no-store" } | { keepalive: true }) => req<T>(method, `/api/v1/portal/${account}/${path.replace(/^\//, "")}`, body, init),
 
   // Relay: trusted shell controls; tokens never enter an app frame.
   relay: () => req<RelaySnapshot>("GET", "/api/v1/relay"),
@@ -709,13 +798,16 @@ export const api = {
 
   // apps and catalog
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
+  /** The space each installed app takes on this computer, and what removed apps left (crates/mini-host/src/app_storage.rs). */
+  appsStorage: () => req<{ apps: { id: string; savedItems: number; savedBytes: number; filesBytes: number; serverBytes: number; copiesBytes: number }[]; removed: { apps: number; bytes: number } }>("GET", "/api/v1/apps/storage"),
   /** Slim app rows for `context` (default: the active one): the shell's `apps` list. */
   shellApps: (context: URLSearchParams = new URLSearchParams({ context: "current" })) => {
     const q = new URLSearchParams(context);
     q.set("view", "slim");
     return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
   },
-  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string } }>("GET", `/api/v1/apps/${id}`),
+  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; storage?: { keys: number; bytes: number }; uninstallReview?: { keep: string; purge: string }; actionNames?: unknown }>("GET", `/api/v1/apps/${id}`)
+    .then((a) => { noteActionNames(a?.actionNames); return a?.storage && a.storageBytes === undefined ? { ...a, storageBytes: a.storage.bytes } : a; }),
   /** Which of these program names are on this computer, found the way Mini finds the programs it starts. */
   programsOnPath: (names: string[]) => req<{ programs: Record<string, boolean> }>("GET", `/api/v1/catalog/programs${q({ names: names.join(",") })}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
@@ -728,7 +820,9 @@ export const api = {
       swr: !opts?.localOnly && !opts?.refresh ? 1 : undefined,
     });
     const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", `/api/v1/catalog${qs}`);
-    return Array.isArray(catalog) ? { entries: catalog } : catalog;
+    const read = Array.isArray(catalog) ? { entries: catalog } : catalog;
+    noteCatalog(read?.entries);
+    return read;
   },
   // widgets (AK8, AK19): the lightweight runtime draws them in the shell; no app frame is involved
   /** `GET /widgets` answers `{widgets: [...]}`. */
@@ -788,8 +882,44 @@ export const api = {
   /** Running sessions (terminals) of the apps in the active context (CR F4). */
   sessions: () => req<SessionInfo[]>("GET", "/api/v1/sessions?context=current"),
   enable: (id: string, on: boolean) => req("POST", `/api/v1/apps/${id}/${on ? "enable" : "disable"}`),
-  settings: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`),
-  saveSettings: (id: string, s: Record<string, unknown>) => req("PUT", `/api/v1/apps/${id}/settings`, s),
+  settings: (id: string): Promise<Record<string, unknown>> => {
+    const key = `${base}\0${token}`;
+    const hit = appSettingsCache.get(id);
+    if (token && hit && hit.key === key && Date.now() - hit.at < CORE_SETTINGS_TTL_MS) {
+      return Promise.resolve(hit.value);
+    }
+    const inflight = appSettingsInFlight.get(id);
+    if (inflight && inflight.key === key) return inflight.promise;
+    const gen = appSettingsGen.get(id) ?? 0;
+    const promise = req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`).then((value) => {
+      if (token && (appSettingsGen.get(id) ?? 0) === gen) {
+        appSettingsCache.set(id, { key, value, at: Date.now() });
+      }
+      return value;
+    }).finally(() => {
+      if (appSettingsInFlight.get(id)?.promise === promise) appSettingsInFlight.delete(id);
+    });
+    appSettingsInFlight.set(id, { key, gen, promise });
+    return promise;
+  },
+  saveSettings: (id: string, s: Record<string, unknown>): Promise<any> => {
+    const key = `${base}\0${token}`;
+    const nextGen = (appSettingsGen.get(id) ?? 0) + 1;
+    appSettingsGen.set(id, nextGen);
+    appSettingsInFlight.delete(id);
+    return req<any>("PUT", `/api/v1/apps/${id}/settings`, s).then((value) => {
+      if (token && (appSettingsGen.get(id) ?? 0) === nextGen && value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0) {
+        appSettingsCache.set(id, { key, value: value as Record<string, unknown>, at: Date.now() });
+        lastSelfAppSave.set(id, Date.now());
+      } else {
+        invalidateAppSettingsCache(id);
+      }
+      return value;
+    }, (err) => {
+      invalidateAppSettingsCache(id);
+      throw err;
+    });
+  },
   /**
    * Token an app iframe uses to call the host as that app (handed over in the bridge `init` message). A local host also
    * names where the app's entry is served under a fresh file grant (`entryUrl`, `/_grant/{grant}/apps/{id}/{selector}/{entry}`,
@@ -831,8 +961,8 @@ export const api = {
     }
     yield* readEvents<T>(r.body);
   },
-  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host (a new address once the app was replaced, state/iconFresh.ts). */
-  iconUrl: (id: string) => packIcon(id) ?? `${base}/api/v1/apps/${id}/icon${iconVersion(id)}`,
+  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host (a new address once the app was replaced, state/iconFresh.ts). `pack=classic` says that it is the own one that is wanted: without it the host serves Mini's, for the apps that show another app. */
+  iconUrl: (id: string) => { const v = iconVersion(id); return packIcon(id) ?? `${base}/api/v1/apps/${id}/icon${v ? `${v}&` : "?"}pack=classic`; },
   /**
    * The layers of the icon `iconUrl` gives, back first, as image URLs. They come from the pack when the icon does;
    * otherwise from the app itself, which has `own` of them (the length of its manifest's `iconLayers`). Fewer than two
@@ -842,20 +972,34 @@ export const api = {
     packIcon(id) ? packLayers(id) : Promise.resolve(Array.from({ length: own > 1 ? own : 0 }, (_, n) => `${base}/api/v1/apps/${id}/icon/${n}${iconVersion(id)}`)),
   /** What a .minipkg on this computer is and asks for (host `POST /packages/inspect`); nothing is installed. */
   inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
-  publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string }; people?: string[] }) => req<any>("POST", "/api/v1/packages/publish", b),
+  publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string }; people?: string[]; vibe?: { result: unknown; confirmed: boolean; note?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),
+  /** Has Builder read an app against the style of the place it is for: a package in hand, or one that is shared or waits there. */
+  vibeCheck: (b: { account: string; scope: { kind: string; id: string }; pkg?: string; listing?: { packageId: string; version: string } }) => req<{ sha256: string; result: unknown }>("POST", "/api/v1/vibe/check", b),
   devLink: (path: string) => req<any>("POST", "/api/v1/dev/link", { path }),
 
   // layout and views
   layout: (workspace: string) => req<Layout>("GET", `/api/v1/layout${q({ workspace })}`),
-  saveLayout: (workspace: string, l: Layout) => req("PUT", `/api/v1/layout${q({ workspace })}`, l),
+  /** `last`: sent as the page goes away. A browser lets such a request finish, up to 64 KB of it. */
+  saveLayout: (workspace: string, l: Layout, last = false) => req("PUT", `/api/v1/layout${q({ workspace })}`, l, last && JSON.stringify(l).length < 60_000 ? { keepalive: true } : undefined),
 
   // actions, grants, rules, requests, activity
   actions: () => req<ActionInfo[]>("GET", "/api/v1/actions?context=current"),
+  /** What agents may do with one app, or one connected tool (`mcp.<server>`). The host keeps it and holds every agent to it. */
+  setAgentUse: (appId: string, use: "all" | "read" | "off") => {
+    invalidateCoreSettingsCache();
+    return req<{ apps: Record<string, string> }>("PUT", `/api/v1/agent/apps/${encodeURIComponent(appId)}`, { use });
+  },
   // The invocation id is noted (only the id), so Activity can tell this window's calls from a terminal's (state/windowCalls.ts).
-  invoke: (r: InvokeRequest) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r).then((res) => { noteWindowCall(res?.invocation); return res; }),
+  invoke: (r: InvokeRequest, init?: { signal: AbortSignal }) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r, init).then((res) => { noteWindowCall(res?.invocation); return res; }),
   uiResult: (invocation: string, result: { output?: unknown; error?: MiniError }) => req("POST", "/api/v1/actions/ui-result", { invocation, ...result }),
   grants: (app?: string) => req<Grant[]>("GET", `/api/v1/grants${q({ app })}`),
-  revokeGrant: (id: string) => req("DELETE", `/api/v1/grants/${id}`),
+  /** `ended`: how many terminals or programs of the app ended with it. */
+  revokeGrant: (id: string) => req<{ ended?: number }>("DELETE", `/api/v1/grants/${id}`),
+  /**
+   * The person allows an access they had declined or revoked, from the app's page. Only its name goes: the host reads the limits
+   * from the installed app's manifest, and refuses what the app does not ask for or the organisation keeps off.
+   */
+  allowGrant: (appId: string, capability: string) => req<{ grant: Grant }>("POST", `/api/v1/apps/${appId}/grants`, { capability }),
   rules: () => req<Rule[]>("GET", "/api/v1/rules"),
   createRule: (r: Omit<Rule, "id" | "createdAt" | "source">) => req<Rule>("POST", "/api/v1/rules", r),
   updateRule: (id: string, p: Partial<Rule>) => req<Rule>("PATCH", `/api/v1/rules/${id}`, p),
@@ -953,18 +1097,30 @@ export const api = {
   /** Make the next Agent IDs key ahead of a rotation (published now, signs after the next planned rotation). */
   prepareNextAgentIdsKey: () => req<AgentIdsStatus>("POST", "/api/v1/mcp/agent-ids/next", {}),
   mcpPut: (name: string, body: Record<string, unknown>) => req<McpServer>("PUT", `/api/v1/mcp/servers/${encodeURIComponent(name)}`, body),
+  /** One tool on or off, or the person's yes to tools that changed, each named by exactly what they read (`fp`). */
+  mcpTools: (name: string, body: { tool: string; on: boolean } | { agree: Record<string, string> }) => req<McpServer & { agreed?: number }>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/tools`, body),
   mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),
+  /** Signing in to a server on its own page: what it asks for and the page to open. Nothing is opened, and no key comes back here. */
+  mcpSignIn: (name: string, app?: { clientId: string; clientSecret?: string; for: string }) => req<McpSignIn>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in`, app ?? {}),
+  mcpSignInStep: (name: string, id: string) => req<McpSignInStep>("GET", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in/${encodeURIComponent(id)}`),
+  /** The address the browser ended on, when it could not reach Mini by itself. */
+  mcpSignInAddress: (name: string, id: string, address: string) => req<McpSignInStep>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in/${encodeURIComponent(id)}`, { address }),
+  mcpSignInCancel: (name: string, id: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-in/${encodeURIComponent(id)}`),
+  /** Forgets the sign-in and takes it back at the service. `told` false: the service could not be told. */
+  mcpSignOut: (name: string) => req<McpServer & { told?: boolean }>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/sign-out`),
   mcpAction: (name: string, action: "start" | "stop" | "enable" | "disable") => req<McpServer>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/${action}`),
   policy: () => req<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
   /** The host's copy of the policy in force in one workspace (the same `GET /api/v1/policy`, for a context other than the current one). */
   policyIn: (c: { account?: string; org?: string; workspace: string }) => req<OrgPolicyInfo>("GET", `/api/v1/policy${q({ account: c.account, org: c.org, workspace: c.workspace })}`),
   /** The live entries that are up now (CONTRACT § 3.11 "What is up now"). Parsed by `parseKept` (state/islandKept.ts). */
   liveActivities: () => req<unknown>("GET", "/api/v1/island/activities"),
+  clearEnded: () => req<unknown>("DELETE", "/api/v1/island/activities/ended"),
   /** Top-bar alerts (AK18): each app's proactive activities, the person's switches and what was held back. Parsed by `overviewOf`. */
   proactive: () => req<unknown>("GET", "/api/v1/proactive"),
   refreshPolicy: () => req<OrgPolicyInfo>("POST", "/api/v1/policy/refresh"),
-  activity: (f: { actor?: string; app?: string; q?: string; since?: number; before?: number; beforeId?: string; limit?: number } = {}) => req<ActivityEvent[]>("GET", `/api/v1/activity${q(f as any)}`),
-  activityStats: (weeks = 20) => req<{ days: { date: string; count: number }[]; totals: Record<string, number> }>("GET", `/api/v1/activity/stats${q({ weeks })}`),
+  activity: (f: { actor?: string; app?: string; q?: string; result?: string; kind?: string; since?: number; before?: number; beforeId?: string; limit?: number } = {}) => req<ActivityEvent[]>("GET", `/api/v1/activity${q(f as any)}`),
+  /** `tz`: days on this computer's clock (`local` in the answer). `windows`: who did what in each stretch; an older host leaves both out of its answer. */
+  activityStats: (weeks = 20, more: { tz?: string; windows?: string; by?: "hour" } = {}) => req<ActivityStats>("GET", `/api/v1/activity/stats${q({ weeks, ...more })}`),
 
   // settings, models, vault, agents
   /** An app's organisation settings for the active context (cached by the host for offline use): `{values, sources, level, stale}`. */
@@ -990,9 +1146,22 @@ export const api = {
     coreSettingsInFlight = { key, gen, promise };
     return promise;
   },
-  saveCoreSettings: (s: Record<string, unknown>) => {
-    invalidateCoreSettingsCache();
-    return req("PUT", "/api/v1/settings", s).finally(() => invalidateCoreSettingsCache());
+  saveCoreSettings: (s: Record<string, unknown>): Promise<any> => {
+    const key = `${base}\0${token}`;
+    const nextGen = ++coreSettingsGen;
+    coreSettingsInFlight = null;
+    return req<any>("PUT", "/api/v1/settings", s).then((value) => {
+      if (token && coreSettingsGen === nextGen && value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0) {
+        coreSettingsCache = { key, value: value as Record<string, unknown>, at: Date.now() };
+        lastSelfCoreSave = { at: Date.now(), keys: new Set(Object.keys(s)) };
+      } else {
+        invalidateCoreSettingsCache();
+      }
+      return value;
+    }, (err) => {
+      invalidateCoreSettingsCache();
+      throw err;
+    });
   },
   background: () => req<unknown>("GET", "/api/v1/background"),
   backgroundResume: () => req("POST", "/api/v1/background/resume"),
@@ -1010,9 +1179,17 @@ export const api = {
   registerAcpRegistry: (id: string) => req<AcpRegistration>("POST", `/api/v1/models/acp/registry/${encodeURIComponent(id)}`),
   removeAcp: (id: string) => req("DELETE", `/api/v1/models/acp/${encodeURIComponent(id)}`),
   /** Coding agents found on this Mac and env-key providers. An older host (404): nothing detected. */
-  detected: async (): Promise<DetectedView> => {
-    try { return normalizeDetected(await req<unknown>("GET", "/api/v1/models/detected")); }
-    catch (e) { if ((e as { status?: number })?.status === 404) return { locked: false, agents: [], envProviders: [] }; throw e; }
+  detected: (): Promise<DetectedView> => {
+    const key = `${base}\0${token}`;
+    if (detectedInFlight && detectedInFlight.key === key) return detectedInFlight.promise;
+    const promise = (async () => {
+      try { return normalizeDetected(await req<unknown>("GET", "/api/v1/models/detected")); }
+      catch (e) { if ((e as { status?: number })?.status === 404) return { locked: false, agents: [], envProviders: [] }; throw e; }
+    })().finally(() => {
+      if (detectedInFlight?.promise === promise) detectedInFlight = null;
+    });
+    detectedInFlight = { key, promise };
+    return promise;
   },
   rescanDetected: async () => normalizeDetected(await req<unknown>("POST", "/api/v1/models/detected/rescan")),
   restoreDetected: async (id: string) => normalizeDetected(await req<unknown>("POST", `/api/v1/models/detected/${encodeURIComponent(id)}/restore`)),
@@ -1048,11 +1225,16 @@ export const api = {
   dpTouchId: (enabled: boolean) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/touch-id", { enabled }),
   dpAutoLock: (b: Partial<Pick<AutoLock, "idleMinutes" | "onSleep">>) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/auto-lock", b),
   /** An encrypted backup (DP8). Exactly one of `passphrase` / `recoveryKey`. `file` comes back as base64. */
-  dpBackup: (b: BackupSecret & { includeVault?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),
+  dpBackupContents: () => req<BackupContents>("GET", "/api/v1/data/backup/contents"),
+  dpBackup: (b: BackupSecret & { includeVault?: boolean; includePictures?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),
   dpBackupInspect: (file: string) => req<BackupInfo>("POST", "/api/v1/data/backup/inspect", { file }),
   /** When a backup was last made and which restore can be undone. */
   dpBackupStatus: () => req<BackupStatus>("GET", "/api/v1/data/backup"),
-  dpRestorePreview: (file: string, secret: BackupSecret) => req<RestorePreview>("POST", "/api/v1/data/restore/preview", { file, ...secret }),
+  dpAutoBackup: () => req<AutoBackupStatus>("GET", "/api/v1/data/backup/auto"),
+  dpAutoBackupSet: (b: AutoBackupChange) => req<AutoBackupStatus>("PUT", "/api/v1/data/backup/auto", b),
+  /** Makes one now and answers with the state after it: a failure is in `problem`. */
+  dpAutoBackupRun: () => req<AutoBackupStatus>("POST", "/api/v1/data/backup/auto/run", {}),
+  dpRestorePreview: (file: string, secret: BackupSecret, into: RestoreInto | "auto" = "auto") => req<RestorePreview>("POST", "/api/v1/data/restore/preview", { file, ...secret, into }),
   dpRestore: (file: string, secret: BackupSecret, choice: RestoreChoice = {}) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret, ...choice }),
   /** Takes the last restore back; with its id, so a second press never undoes an earlier one. */
   dpRestoreUndo: (id: string) => req<{ undone: RestoreUndone }>("POST", "/api/v1/data/restore/undo", { id }),
@@ -1061,7 +1243,10 @@ export const api = {
   historyList: (f: { since?: number; before?: number; limit?: number } = {}) => req<{ entries: { id: string; visitedAt?: number }[] }>("GET", `/api/v1/history${q(f as any)}`),
   /** `agentStorage` also deletes what agents saved for web sites (only with a clear of everything); the answer then counts the sites. */
   clearBrowsingHistory: (b: { since?: number; agentOnly?: boolean; agentStorage?: boolean } = {}) => req<{ cleared: number; agentStorage?: number }>("POST", "/api/v1/data/clear-browsing", b),
-  vaultStatus: () => req<{ initialized: boolean; locked: boolean; itemCount: number }>("GET", "/api/v1/vault/status"),
+  /** With `problem` the vault cannot be opened, and the other fields are left out; `reason` says which problem it is. */
+  vaultStatus: () => req<{ initialized: boolean; locked: boolean; itemCount: number; problem?: string; reason?: "vault_missing" | "vault_damaged" | null }>("GET", "/api/v1/vault/status"),
+  /** An empty vault in place of one that is missing or damaged. A damaged file is kept. */
+  vaultStartEmpty: () => req("POST", "/api/v1/vault/start-empty", {}),
   vaultUnlock: (passphrase?: string) => req("POST", "/api/v1/vault/unlock", { passphrase }),
   vaultItems: () => req<VaultItemMeta[]>("GET", "/api/v1/vault/items"),
   vaultCreate: (item: Record<string, unknown>) => req<VaultItemMeta>("POST", "/api/v1/vault/items", item),
@@ -1073,14 +1258,22 @@ export const api = {
 
   // browser engines (CONTRACT § 3.6)
   engines: async () => {
-    const body = await req<unknown>("GET", "/api/v1/engines");
+    const body = await api.enginesRaw();
     const list = normalizeEngines(body);
     if (hostListsCatalogEngines(body)) return list;
     const catalog = await req<unknown>("GET", `/api/v1/catalog${q({ context: "current" })}`).catch(() => []);
     return mergeCatalogEngines(list, catalog);
   },
   /** The raw body of `GET /api/v1/engines` (developer mode and running pages included). */
-  enginesRaw: () => req<unknown>("GET", "/api/v1/engines"),
+  enginesRaw: (): Promise<unknown> => {
+    const key = `${base}\0${token}`;
+    if (enginesRawInFlight && enginesRawInFlight.key === key) return enginesRawInFlight.promise;
+    const promise = req<unknown>("GET", "/api/v1/engines").finally(() => {
+      if (enginesRawInFlight?.promise === promise) enginesRawInFlight = null;
+    });
+    enginesRawInFlight = { key, promise };
+    return promise;
+  },
   /** Start or resume an engine pack's download. Progress arrives as `engine.progress` events. */
   downloadEngine: (id: string) => req<unknown>("POST", `/api/v1/engines/${encodeURIComponent(id)}/download`),
   /** Remove downloaded runtime files (the pack stays installed). */
@@ -1103,8 +1296,8 @@ export class HandHeldError extends Error {
   constructor() { super("That needs your hand on your computer."); this.name = "HandHeldError"; }
 }
 const HAND_HELD = [
-  "decide", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
-  "confirmInstall", "mcpPut", "mcpAction", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
+  "decide", "allowGrant", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "setAgentUse", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
+  "confirmInstall", "mcpPut", "mcpAction", "mcpTools", "mcpDelete", "mcpSignIn", "mcpSignInAddress", "mcpSignOut", "autoConnectProvider", "uninstall", "uninstallReviewed",
 ] as const satisfies readonly (keyof typeof api)[];
 for (const k of HAND_HELD) {
   const call = api[k] as (...a: unknown[]) => Promise<unknown>;

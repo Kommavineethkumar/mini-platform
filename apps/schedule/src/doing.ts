@@ -5,6 +5,7 @@ import { shortLength, timeLeft } from "./lengths";
 import { MINUTE, clock, dayFromKey, expandEvents, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 import { ORIGIN_LIMITS, cutTo, type Origin } from "./origin";
 import { eventBack } from "./sendOut";
+import { isWholeDays } from "./wholeDays";
 
 export const SELF = "dev.mini.schedule", FOCUS_APP = "dev.mini.focus";
 
@@ -21,7 +22,7 @@ export const isOwnTime = (v: ScheduleEvent): boolean => v.attendees.length === 0
 /** What this person is on that starts next, within a few hours. `me` is null where every event is theirs (a personal schedule). */
 export function nextOn(stored: readonly Stored[], me: Person | null, now: number): Occurrence | undefined {
   return expandEvents([...stored], { start: now, end: now + AHEAD })
-    .filter((o) => o.value.start > now && !(me && !takesTimeOf(o, me, me)))
+    .filter((o) => o.value.start > now && !isWholeDays(o.value) && !(me && !takesTimeOf(o, me, me)))
     .sort((a, b) => a.value.start - b.value.start)[0];
 }
 
@@ -30,7 +31,7 @@ export interface Block { minutes: number | null; before: { title: string; start:
 
 /** Its own length for time of the person's own (what is left of it while it is on), else the usual one; over a little before what comes next. */
 export function blockFor(v: ScheduleEvent, at: Span, next: Occurrence | undefined, now: number): Block {
-  const on = at.start <= now && at.end > now, own = isOwnTime(v);
+  const on = at.start <= now && at.end > now, own = isOwnTime(v) && !isWholeDays(at);
   const wanted = own ? Math.floor((at.end - (on ? now : at.start)) / MINUTE) : BLOCK.usual;
   const minutes = Math.min(BLOCK.max, Math.max(BLOCK.min, wanted));
   const free = next ? Math.floor((next.value.start - LEAD - now) / MINUTE) : Number.POSITIVE_INFINITY;
@@ -62,7 +63,7 @@ export function notStarted(r: { status?: string; error?: { code?: string } } | n
 /** "On now, 35 min left.", "Ended 40 min ago.", or "This has ended." a day later. Empty while it is still to come. */
 export function standsSaid(at: Span, now: number): string {
   if (at.end <= now) return now - at.end < 12 * 60 * MINUTE ? `Ended ${shortLength(now - at.end)} ago.` : "This has ended.";
-  return at.start <= now ? `On now, ${timeLeft(at.end - now)}.` : "";
+  return at.start <= now && !isWholeDays(at) ? `On now, ${timeLeft(at.end - now)}.` : "";
 }
 
 /** What an event that goes on from another one (followUp.ts) says about where it came from. */

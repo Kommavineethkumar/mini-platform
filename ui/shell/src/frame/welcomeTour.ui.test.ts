@@ -167,7 +167,7 @@ describe("the ring", () => {
     const ring = must(document.querySelector<HTMLElement>('[data-testid="welcome-tour-ring"]'), "the ring");
     expect(ring.getAttribute("aria-hidden")).toBe("true");
     expect([ring.style.left, ring.style.top, ring.style.width, ring.style.height]).toEqual(["10px", "80px", "200px", "300px"]);
-    await act(async () => { tourAt.value = TOUR_STEPS.findIndex((s) => s.id === "team"); }); await settle();
+    await act(async () => { tourAt.value = TOUR_STEPS.findIndex((s) => s.id === "engine"); }); await settle();
     expect(document.querySelector('[data-testid="welcome-tour-ring"]')).toBeNull();
   });
 });

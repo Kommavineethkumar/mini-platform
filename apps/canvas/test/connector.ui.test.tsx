@@ -168,6 +168,35 @@ describe("Connectors on the canvas", () => {
     await vi.waitFor(async () => expect(await kept()).not.toHaveProperty("labelAt"));
   });
 
+  it("slides a line's label along it, rests it in the middle, and opens it with a double-click", async () => {
+    const shared = await room();
+    const line: Connector = { kind: "connector", parent: { id: "root", pos: "Z" }, from: { x: 0, y: 200 }, to: { x: 400, y: 200 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent", text: "yes" };
+    await shared.batch([{ op: "set", id: "me1:9", value: line }]);
+    shared.close();
+    const kept = async () => { const r = await room(), c = r.entries().find((e) => e.id === "me1:9")?.value as Connector; r.close(); return c; };
+    await mount();
+    // Pressed a little above the line, on the words: they stay under the hand and nothing else moves.
+    await pointer("pointermove", 200, 193);
+    expect(canvas().style.cursor).toBe("grab");
+    await drag([200, 193], [100, 150]);
+    await vi.waitFor(async () => expect(await kept()).toEqual({ ...line, labelAt: 0.25 }));
+    // Let go near the middle, it goes to the middle; one undo step puts it back.
+    await drag([100, 200], [195, 200]);
+    await vi.waitFor(async () => expect(await kept()).toEqual(line));
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(async () => expect((await kept()).labelAt).toBe(0.25));
+    // Escape leaves it where it was, and a press alone only selects the line.
+    await pointer("pointerdown", 100, 200);
+    await pointer("pointermove", 300, 200);
+    await key("Escape");
+    await pointer("pointerup", 300, 200);
+    await click(100, 193);
+    expect(label()).toBe("Canvas with 3 shapes, 1 selected");
+    expect((await kept()).labelAt).toBe(0.25);
+    await act(async () => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 140, clientY: 233, bubbles: true })); });
+    await vi.waitFor(() => expect(el.querySelector<HTMLTextAreaElement>("textarea.text-edit")?.value).toBe("yes"));
+  });
+
   it("saves a reattached connector at its actual release and leaves a click or cancel alone", async () => {
     await mount();
     await key("l");
@@ -206,11 +235,11 @@ describe("Connectors on the canvas", () => {
     expect(picked()?.textContent).toBe("Connector");
     expect(picked()?.querySelector("[title]")?.getAttribute("title")).toBe("Connector (L)");
     const keys = [...el.querySelectorAll('[role="tablist"][aria-label="Tool"] [title]')].map((t) => t.getAttribute("title")?.slice(-2, -1));
-    expect(keys).toEqual(["V", "R", "T", "S", "L"]);
+    expect(keys).toEqual(["V", "R", "T", "S", "L", "B"]);
     await act(async () => { el.querySelector<HTMLButtonElement>('button[aria-label="Pick a shape"]')?.click(); });
-    const shapes = menuRows("Shapes").map((b) => b.getAttribute("aria-keyshortcuts"));
-    expect(shapes).toEqual(["R", "O", "D", "P", "H", "Y", "F"]);
-    expect(new Set([...keys, ...shapes.filter((k) => k !== "R")]).size).toBe(11);
+    const shapes = menuRows("Shapes").map((b) => b.getAttribute("aria-keyshortcuts")).filter(Boolean);
+    expect(shapes).toEqual(["R", "O", "D", "P", "H", "Y", "G", "F"]);
+    expect(new Set([...keys, ...shapes.filter((k) => k !== "R")]).size).toBe(13);
     await closeMenus();
     expect(lines(await stored())).toEqual([]);
   });

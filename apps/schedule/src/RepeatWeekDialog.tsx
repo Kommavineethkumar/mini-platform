@@ -6,7 +6,7 @@ import { clock, daysBetween, rangeLabel, type Person, type ScheduleEvent, type S
 import { copyNotes, copyToWrite, eventsWord, firstWeek, leftOutSaid, partSaid, planWeek, tickedFirst, weekOption, weeksFrom, weeksInto, type Copy, type Goes, type WeekPlan } from "./repeatWeek";
 import type { OnlyMeRead } from "./shareFree";
 
-export interface CopyAsk { id: string; own: boolean; value: ScheduleEvent }
+export interface CopyAsk { id: string; own: boolean; value: ScheduleEvent; /** The event it is a copy of. */ from?: string }
 /** What became of each ask: added, waiting to sync, or neither, with what stopped it. */
 export interface CopyAnswer { added: string[]; queued: string[]; why: string }
 
@@ -48,7 +48,7 @@ function Row({ copy, checked, disabled, hour12, solo, onTick }: { copy: Copy; ch
     <li>
       <Checkbox checked={checked} disabled={disabled || copy.cannot !== null} onChange={onTick}
         label={<span class="rw-row"><span class="rw-time">{timeSaid(copy.from.value, hour12)}</span> <span class="rw-title">{copy.value.title}</span>
-          {!solo && copy.goes === "me" && <span class="rw-own"><Icon name="lock" size={11} /> Only me</span>}</span>}
+          {!solo && copy.goes === "me" && <span class="rw-own"><Icon name="lock" size={12} /> Only me</span>}</span>}
         sub={notes.length > 0 ? notes.map((n) => <span key={n.text} class={n.warn ? "rw-note warn" : "rw-note"}>{n.warn && <span class="rw-mark"><Icon name="warn" size={12} /></span>}{n.text}</span>) : undefined} />
     </li>
   );
@@ -99,7 +99,7 @@ export function RepeatWeekDialog(p: RepeatWeekProps) {
       const name = `${c.key}>${into}`;
       const id = ids.current.get(name) ?? crypto.randomUUID();
       ids.current.set(name, id);
-      return { name, key: c.key, ask: { id, own: c.goes === "me", value: copyToWrite(c, keep) } };
+      return { name, key: c.key, ask: { id, own: c.goes === "me", value: copyToWrite(c, keep), from: c.from.id } };
     });
     const answer = await p.onAdd(asks.map((a) => a.ask), into);
     busy.current = false;

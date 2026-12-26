@@ -2,23 +2,32 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from "@codemirror/commands";
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
-import { gotoLine, highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { gotoLine, highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, type Extension, Prec, type Text } from "@codemirror/state";
-import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, ViewPlugin } from "@codemirror/view";
+import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection, tooltips, ViewPlugin } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
+import { codeSlot } from "./code/codeSlot";
 import { conflictsSlot } from "./conflicts/slot";
 import { guidesSlot } from "./guides/slot";
 import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
 import { editKeys } from "./keys/editKeys";
-import { matchCount } from "./matchCount";
+import { findBar } from "./findNear";
+import { lookInAllFiles, matchCount } from "./matchCount";
 import { namesSlot } from "./names/namesField";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
 import { runErrorsSlot } from "./runerrors/runErrorsField";
+import { siteErrorsSlot } from "./site/siteField";
 import { rewindGhostExtension } from "./rewindGhostField";
+import { saySlot } from "./sayedit/slot";
 import { type TextMark, toggleMark } from "./textMarks";
+import { runMarksSlot } from "./run/marksSlot";
 import { runSlot } from "./run/runField";
+import { valuesSlot } from "./seevalue/slot";
+import { writingSlot } from "./writing/slot";
+import { colourSlot } from "./colours/slot";
+import { waySlot } from "./wayfinding/slot";
 
 export const langCompartment = new Compartment();
 /** "Wrap long lines" (the Editor's `wrapLines` setting): reconfigured in place when the setting changes. */
@@ -26,12 +35,12 @@ export const wrapCompartment = new Compartment();
 export const wrapExtension = (on: boolean): Extension => (on ? EditorView.lineWrapping : []);
 
 /** Google Sans Code from @mini/kit's tokens, so the editor matches every other monospaced surface. */
-const mono = "var(--mono)";
+const mono = "var(--code-font, var(--mono))";
 
 const theme = EditorView.theme({
-  "&": { height: "100%", color: "var(--ink)", backgroundColor: "var(--ed-surface, var(--ground))", fontSize: "calc(12.5px * var(--text-scale))" },
+  "&": { height: "100%", color: "var(--code-ink, var(--ink))", backgroundColor: "var(--ed-surface, var(--ground))", fontSize: "calc(var(--code-size, 12.5px) * var(--text-scale))" },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: mono, lineHeight: "1.7", overflow: "auto" },
+  ".cm-scroller": { fontFamily: mono, lineHeight: "var(--code-lines, 1.7)", overflow: "auto" },
   ".cm-content": { caretColor: "var(--ink)", // Room under the last line, so it can be scrolled clear of the bar that comes up over the corner for a selection.
     padding: "8px 0 calc(56px * var(--text-scale))" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)" },
@@ -76,12 +85,15 @@ const theme = EditorView.theme({
   ".cm-panel.cm-dialog label": { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)", color: "var(--muted)", whiteSpace: "nowrap" },
   // Room for a line number. As wide as it liked, it pushed Go under the close button in a narrow window.
   ".cm-panel.cm-dialog .cm-textfield": { width: "12ch", minWidth: "0" },
+  ".cm-panel.cm-dialog .of": { fontVariantNumeric: "tabular-nums" },
   ".cm-panel.cm-dialog .cm-dialog-close": { top: "50%", right: "var(--sp-2)", transform: "translateY(-50%)" },
   // Found text is marked in the notice yellow: orange means the AI is acting. The current one is solid, so the blue of the
   // selection under it does not turn it grey.
   ".cm-searchMatch": { backgroundColor: "var(--warn-wash)", outline: "1px solid color-mix(in srgb, var(--warn) 40%, transparent)" },
   ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "color-mix(in srgb, var(--warn) 45%, var(--ground-solid))", outlineColor: "var(--warn)" },
   ".cm-tooltip": { backgroundColor: "var(--pop)", color: "var(--ink)", border: "none", borderRadius: "10px", boxShadow: "var(--pop-shadow)", overflow: "hidden" },
+  // The list has a panel of its own beside it for what the chosen one is.
+  ".cm-tooltip.cm-tooltip-autocomplete": { overflow: "visible" },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: mono, fontSize: "calc(12.5px * var(--text-scale))", padding: "var(--sp-1)" },
   // Named like CodeMirror's own rule for these rows, or that one (tighter, square) wins.
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { padding: "var(--sp-05) var(--sp-2)", lineHeight: "1.55", borderRadius: "var(--r-sm)" },
@@ -90,26 +102,28 @@ const theme = EditorView.theme({
   ".cm-completionDetail": { color: "var(--muted)" },
 });
 
-const highlight = HighlightStyle.define([
-  { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: "var(--agent-ink)" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))], color: "var(--link)" },
-  { tag: [t.string, t.special(t.string), t.regexp], color: "var(--ok-ink)" },
-  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--private)" },
-  { tag: [t.comment, t.lineComment, t.blockComment], color: "var(--faint)", fontStyle: "italic" },
-  { tag: [t.typeName, t.className, t.namespace, t.macroName], color: "var(--progress-ink)" },
-  { tag: [t.propertyName, t.attributeName], color: "var(--ink)" },
-  { tag: [t.tagName], color: "var(--agent-ink)" },
-  { tag: [t.heading], color: "var(--ink)", fontWeight: "650" },
+export const highlight = HighlightStyle.define([
+  { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: "var(--code-word, var(--agent-ink))" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.definition(t.function(t.variableName))], color: "var(--code-name, var(--link))" },
+  { tag: [t.string, t.special(t.string), t.regexp], color: "var(--code-text, var(--ok-ink))" },
+  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--code-value, var(--private))" },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: "var(--code-note, var(--faint))", fontStyle: "italic" },
+  { tag: [t.typeName, t.className, t.namespace, t.macroName], color: "var(--code-type, var(--progress-ink))" },
+  { tag: [t.propertyName, t.attributeName], color: "var(--code-ink, var(--ink))" },
+  { tag: [t.tagName], color: "var(--code-word, var(--agent-ink))" },
+  { tag: [t.heading], color: "var(--code-ink, var(--ink))", fontWeight: "650" },
   { tag: [t.emphasis], fontStyle: "italic" },
   { tag: [t.strong], fontWeight: "650" },
-  { tag: [t.link, t.url], color: "var(--link)", textDecoration: "underline" },
+  { tag: [t.link, t.url], color: "var(--code-name, var(--link))", textDecoration: "underline" },
   { tag: [t.invalid], color: "var(--danger-ink)" },
-  { tag: [t.punctuation, t.separator, t.bracket, t.operator], color: "var(--muted)" },
+  { tag: [t.punctuation, t.separator, t.bracket, t.operator], color: "var(--code-sign, var(--muted))" },
 ]);
 
 export interface EditorCallbacks extends IndentCallbacks {
   /** Toggle comment was pressed in a language that has none. */
   onNoComment?(): void;
+  /** The find bar found nothing in this file: the same words in all of them. */
+  onFindAll?(text: string): void;
   onChange(view: EditorView): void;
   /** Living seams: the document changed in the view, `edits` (in order) turning `from` into `to`. Called before `onChange`. */
   onEdits?(view: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text): void;
@@ -151,6 +165,18 @@ const searchPhrases = EditorState.phrases.of({
   "Go to line": "Go to line", go: "Go",
 });
 
+/** Go to line, with how many lines there are said beside the number. */
+export function goToLine(view: EditorView): boolean {
+  const done = gotoLine(view), field = view.dom.querySelector(".cm-goto-line input");
+  if (field && !field.parentElement?.querySelector(".of")) {
+    const of = document.createElement("span");
+    of.className = "of";
+    of.textContent = `of ${view.state.doc.lines.toLocaleString()}`;
+    field.after(of);
+  }
+  return done;
+}
+
 /** The views where Tab leaves the code (`toggleTabOut`) instead of indenting. */
 const tabOut = new WeakSet<EditorView>();
 export const tabLeaves = (view: EditorView): boolean => tabOut.has(view);
@@ -169,10 +195,10 @@ export function toggleTabOut(view: EditorView): boolean {
 export function readExtensions(label: string, opts: { wrap?: boolean; indent?: Extension } = {}): Extension[] {
   return [
     lineNumbers(), highlightSpecialChars(), foldGutter({ markerDOM: foldMarker }), drawSelection(), EditorState.allowMultipleSelections.of(true),
-    syntaxHighlighting(highlight), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount, opts.indent ?? EditorState.tabSize.of(2), theme,
+    syntaxHighlighting(highlight), highlightSelectionMatches(), findBar, searchPhrases, matchCount, opts.indent ?? EditorState.tabSize.of(2), theme,
     EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: "0", "aria-label": label, "aria-readonly": "true" }),
     langCompartment.of([]), wrapCompartment.of(wrapExtension(!!opts.wrap)),
-    Prec.highest(keymap.of([{ key: "Mod-g", run: gotoLine, preventDefault: true }])),
+    Prec.highest(keymap.of([{ key: "Mod-g", run: goToLine, preventDefault: true }])),
     keymap.of([...defaultKeymap, ...searchKeymap, ...foldKeymap]),
   ];
 }
@@ -195,30 +221,42 @@ const sideScrolled = ViewPlugin.define((view) => {
 
 const mark = (cb: EditorCallbacks, which: TextMark) => (view: EditorView): boolean => { if (!cb.marks?.()) return false; toggleMark(which)(view); return true; };
 
+/** Cards keep a little off the pane's edges. */
+const EDGE = 8;
+const roomForCards = (view: EditorView) => { const { clientWidth, clientHeight } = view.dom.ownerDocument.documentElement; return { top: 0, left: EDGE, right: clientWidth - EDGE, bottom: clientHeight - EDGE }; };
+
 /** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. `indent`: how this file is indented (indent/). */
 export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; indent?: Extension } = {}): Extension[] {
   return [
+    waySlot.of([]), // first, so a bookmark stands before the line's number
     lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter({ markerDOM: foldMarker }), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
-    rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount,
+    rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), findBar, searchPhrases, matchCount, cb.onFindAll ? lookInAllFiles.of((text) => cb.onFindAll?.(text)) : [],
     indentCompartment.of(opts.indent ?? indentExtension({ indent: { tabs: false, size: 2 }, lang: null })),
-    theme, sideScrolled,
+    theme, sideScrolled, tooltips({ tooltipSpace: roomForCards }),
     EditorView.contentAttributes.of(() => ({ "aria-label": cb.label?.() || "File contents", "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." })),
     placeLitExtension,
     rewindGhostExtension,
     changesSlot.of([]),
     problemsSlot.of([]),
+    codeSlot.of([]),
     runErrorsSlot.of([]),
+    siteErrorsSlot.of([]),
     guidesSlot.of([]),
     conflictsSlot.of([]),
     runSlot.of([]),
+    runMarksSlot.of([]),
     namesSlot.of([]),
+    saySlot.of([]),
+    valuesSlot.of([]),
+    writingSlot.of([]),
+    colourSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
       { key: "Mod-s", run: () => { cb.onSave(); return true; }, preventDefault: true },
       { key: "Mod-p", run: () => { cb.onQuickOpen(); return true; }, preventDefault: true },
-      { key: "Mod-g", run: gotoLine, preventDefault: true },
+      { key: "Mod-g", run: goToLine, preventDefault: true },
       { key: "Ctrl-m", mac: "Shift-Alt-m", run: (v) => { cb.onTabOut?.(toggleTabOut(v)); return true; }, preventDefault: true },
       { key: "Shift-Alt-f", run: () => { if (!cb.onFormat) return false; cb.onFormat(); return true; }, preventDefault: true },
       { key: "Mod-b", run: mark(cb, "bold") },

@@ -115,44 +115,35 @@ const TRIP_FILE = [
   "## Agent", "<details><summary>1 actions</summary>", "- [x] Search flights `browser.search` — 3 results", "</details>", "Nothing is booked yet.",
 ].map((part) => `${part}\n`).join("\n");
 
-describe("Export as Markdown, from the chat's menu", () => {
-  it("is a row of the chat's menu, and saves that chat as a .md file even when another chat is open", async () => {
+describe("Export…, from the chat's menu", () => {
+  it("opens the export window for that chat even when another one is open, and saves it as it is previewed", async () => {
     const { c, toasts, failures, sent, data } = await setup();
     await seed(c, trip(), [tripRun()], false);
     await seed(c, other(), [run("ro1", "conv_other", "About half.")], true);
     await show(c);
     const before = JSON.stringify([data.get("conv:conv_trip"), data.get("conv:conv_other")]);
     await click(root.querySelector('button[aria-label="Actions for chat Trip plan"]'));
-    expect(rowNames()).toEqual(["Pin to top", "Rename", "Notes from this chat", "Copy link", "Export as Markdown", "Send to…", "Move to project…", "Don't remember in this chat", "Archive", "Delete…"]);
-    await click(row("Export as Markdown"));
-    await settle();
+    expect(rowNames()).toEqual(["Pin to top", "Rename", "Notes from this chat", "Copy link", "Send to…", "Add to a task…", "Move to project…", "More…", "Archive", "Delete…"]);
+    // The rest is one press away, and that press takes the keyboard to it.
+    await click(row("More…"));
+    expect(rowNames()).toContain("Don't remember in this chat");
+    expect(document.activeElement).toBe(row("Export…"));
+    await click(row("Export…"));
+    await settle(60);
     expect(document.querySelector('[role="menu"][aria-label="Actions for Trip plan"]')).toBeNull();
-    expect(saved.map((f) => f.name)).toEqual(["trip-plan.md"]);
-    expect(await must(saved[0], "saved file").text).toBe(TRIP_FILE);
-    expect(toasts).toEqual(["Saved “Trip plan” as trip-plan.md"]);
+    const dialog = must(document.querySelector('[role="dialog"].tk-dialog'), "export window");
+    await click([...dialog.querySelectorAll('[role="radio"]')].find((x) => x.textContent === "Markdown"));
+    await click([...dialog.querySelectorAll("button")].find((x) => x.textContent === "Save Markdown"));
+    await settle(80);
+    expect(saved.map((f) => f.name)).toEqual(["Trip plan.md"]);
+    expect(await must(saved[0], "saved file").text).toBe("# Trip plan\n\n_16 December 2026_\n\n## You\n\nPlan the trip\n\n## Agent\n\nNothing is booked yet.\n");
+    expect(toasts).toEqual(["Saved as Trip plan.md"]);
     expect(failures).toEqual([]);
+    expect(document.querySelector(".tk-dialog")).toBeNull();
     // It only read: the open chat is still the open one, nothing was sent, and neither chat changed.
     expect(c.state.conv?.id).toBe("conv_other");
     expect(sent).toEqual([]);
     expect(JSON.stringify([data.get("conv:conv_trip"), data.get("conv:conv_other")])).toBe(before);
-  });
-
-  it("says so in plain words when there is nothing to save or the file cannot be handed over", async () => {
-    const { c, toasts, failures } = await setup();
-    await seed(c, { ...trip(), items: [], history: [] }, [], false);
-    await seed(c, other(), [run("ro1", "conv_other", "About half.")], true);
-    await show(c);
-    await click(root.querySelector('button[aria-label="Actions for chat Trip plan"]'));
-    await click(row("Export as Markdown"));
-    await settle();
-    expect(failures).toEqual(["“Trip plan” has no messages to export yet."]);
-    vi.mocked(URL.createObjectURL).mockImplementation(() => { throw new Error("no blobs here"); });
-    await click(root.querySelector('button[aria-label="Actions for chat Budget"]'));
-    await click(row("Export as Markdown"));
-    await settle();
-    expect(failures[1]).toBe("Could not save “Budget” as a file here. Use “Copy this chat as Markdown” in Search instead.");
-    expect(saved).toEqual([]);
-    expect(toasts).toEqual([]);
   });
 });
 

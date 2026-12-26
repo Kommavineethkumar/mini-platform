@@ -133,7 +133,7 @@ function DiskNow({ label, id, readNow, scope }: { label: string; id: string; rea
           title="Read this file from disk now and compare it with how the runs left it. Nothing is written.">
           {busy ? "Reading…" : disk ? "Read it again" : "Read the file now"}
         </Button>
-        {!busy && differs && disk!.diff && (
+        {!busy && differs && disk.diff && (
           <Button size="sm" kind="ghost" expanded={diffOpen} describedBy={`${id}-l`} onClick={() => setOpenResult(diffOpen ? undefined : disk)}>
             {diffOpen ? "Hide the difference on disk" : "Show the difference on disk"}
           </Button>
@@ -171,7 +171,7 @@ function GhostInEditor({ label, id, where, ghost }: { label: string; id: string;
   return (
     <div class="ag-replay-world-ghost" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-1)" }}>
-        <Button size="sm" kind="ghost" icon="popout" describedBy={`${id}-l`} disabled={busy} onClick={() => void show()}
+        <Button size="sm" kind="ghost" icon="beside" describedBy={`${id}-l`} disabled={busy} onClick={() => void show()}
           title={`Open the Editor beside this chat and show what rewinding ${where} would do to ${label} as it is now. Nothing is written.`}>
           {busy ? "Showing…" : "Show beside in the Editor"}
         </Button>
@@ -244,21 +244,27 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
   const setStep = (id: string | undefined) => setPicked(id ? { turn, id } : undefined);
   const [world, setWorld] = useState<WorldAt | undefined>(undefined);
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<{ owner: object; text: string }>();
   // One cache of snapshot texts for this chat, so moving back and forth reads each kept copy once.
   const cache = useMemo<WorldCache>(() => new Map(), [conv.id, conv.checkpoints]);
   // Disk comparisons are relative to what the active branch last left, not to the scrubber's currently shown turn.
   const diskScope = useMemo(() => ({}), [c, cache, conv.items, conv.projectId, conv.projectWorkspace]);
   const seq = useRef(0);
+  const preview = useMemo(() => ({ c, conv, runs, turn, step, cache }), [c, conv, runs, turn, step, cache]);
+  // A previous failure is not a result for the newly selected preview, even before the next effect runs.
+  const error = failure?.owner === preview ? failure.text : "";
 
   useEffect(() => {
     const n = ++seq.current;
+    const { c, conv, turn, step, cache } = preview;
     setBusy(true);
     c.replayWorld(conv, { turn, ...(step ? { step } : {}) }, cache).then(
-      (w) => { if (n === seq.current) { setWorld(w); setError(""); setBusy(false); } },
-      (e: unknown) => { if (n === seq.current) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); } },
+      (w) => { if (n === seq.current) { setWorld(w); setFailure(undefined); setBusy(false); } },
+      (e: unknown) => {
+        if (n === seq.current) { setFailure({ owner: preview, text: e instanceof Error ? e.message : String(e) }); setBusy(false); }
+      },
     );
-  }, [c, conv, runs, turn, step, cache]);
+  }, [preview]);
 
   // While the next point loads, the last one stays up (marked busy) rather than flickering away.
   const at = world;
@@ -307,7 +313,7 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
       {at && <ReplayApps at={at} />}
       {namedSteps && namedSteps.length > 0 && <ReplayStepScrub steps={namedSteps} at={timelineAt} onPick={pickOnTimeline} />}
       {at && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-3)" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "var(--sp-3)" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
             <b id="ag-replay-world-steps">Steps up to here</b>
             {at.steps.length || at.laterInTurn.length ? (

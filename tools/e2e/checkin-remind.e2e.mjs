@@ -1,5 +1,7 @@
 // "Remind me to check in" in Mini's own shell, against the real built packages and host: set it in the dialog, wait for the real
 // minute with Check-ins closed, answer the card at the top of Mini from another workspace, and Later. Takes about two minutes.
+// Written before main had its own reminder: in a workspace of one's own the reminder is now the line under Recent check-ins
+// (apps/checkin/src/OwnReminder.tsx), and this menu row and its card are a project's. Run it against a project, not the local workspace.
 // Run: node tools/e2e/checkin-remind.e2e.mjs --binary <mini>
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";

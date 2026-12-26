@@ -164,8 +164,8 @@ describe("with the lab on", () => {
     expect(done).toHaveBeenCalled();
     expect(shown()).toEqual([NOTES_APP, BROWSER_APP]);
     expect(columns(layout.value).map((v) => v.id)).toContain("t1"); // kept as a hidden column
-    expect(columns(layout.value)[0]!.size).toBe(2);
-    expect(focusedId.value).toBe(columns(layout.value)[0]!.id);
+    expect(columns(layout.value)[0].size).toBe(2);
+    expect(focusedId.value).toBe(columns(layout.value)[0].id);
     expect(toasts.value.at(-1)?.text).toBe("Because “write” gives Notes the most space and “reading” keeps Browser beside it.");
     expect(tileWhy.value?.because).toContain("“write” gives Notes");
     expect(canUndoIntent.value).toBe(true);
@@ -336,7 +336,7 @@ describe("with the lab on", () => {
     const [row] = intentTilePaletteItems("notes beside browser");
     expect(row?.title).toBe("Arrange for “notes beside browser”");
     expect(row?.sub).toBe("Because “notes” gives Notes the most space and “browser” keeps Browser beside it. Read on this device; nothing is closed.");
-    expect(runCommand((row!.data as { command: string }).command)).toBe(true);
+    expect(runCommand((row.data as { command: string }).command)).toBe(true);
     expect(shown()).toEqual([NOTES_APP, BROWSER_APP]);
   });
 

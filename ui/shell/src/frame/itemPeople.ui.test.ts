@@ -6,7 +6,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../api/client";
 import { resetCollab, setAppCollabMode } from "../state/collabScope";
-import { discussionSheet } from "../state/itemDiscussions";
+import { discussionSheet, itemIsYours } from "../state/itemDiscussions";
+import { resetYoursForTests } from "../state/itemYours";
 import { peopleOnItems } from "../state/itemPeople";
 import { __resetPeopleHereForTests, following, wirePeopleHere } from "../state/peopleHere";
 import { sharedForgot, sharedInfos, sharedRef, sharedSaid, sharedViews } from "../state/sharedItems";
@@ -52,7 +53,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => render(null, root)); root.remove();
-  __resetPeopleHereForTests();
+  __resetPeopleHereForTests(); resetYoursForTests();
   for (const id of [...sharedViews.value.keys()]) sharedForgot(id);
   discussionSheet.value = null; sharedInfos.value = new Map(); resetCollab(); contexts.value = null; layout.value = { mode: 1, items: [] }; apps.value = [];
   vi.restoreAllMocks();
@@ -123,7 +124,7 @@ describe("the faces", () => {
 });
 
 describe("the list they open", () => {
-  it("says who and how they are, and offers Mention and Follow only", () => {
+  it("says who and how they are, and offers Mention and Follow, and to hear about the item", () => {
     vi.spyOn(status, "statusOf").mockImplementation((id) => (id === "priya" ? { who: "priya", text: "Back at three", at: 1 } as never : undefined));
     beat("priya", "Priya", at("launch")); beat("leo", "Leo", at("launch"));
     draw(); discuss();
@@ -131,7 +132,7 @@ describe("the list they open", () => {
     expect(must(faces()).getAttribute("aria-expanded")).toBe("true");
     expect([...d.querySelectorAll(".people-name")].map((e) => e.textContent)).toEqual(["Leo", "Priya"]);
     expect([...d.querySelectorAll(".people-status")].map((e) => e.textContent)).toEqual(["Back at three"]);
-    expect([...d.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Mention Leo in the discussion", "Follow Leo", "Mention Priya in the discussion", "Follow Priya"]);
+    expect([...d.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Mention Leo in the discussion", "Follow Leo", "Mention Priya in the discussion", "Follow Priya", "Tell me what is new"]);
     expect(document.activeElement).toBe(button("Mention Leo in the discussion"));
   });
   it("opens the discussion with that person to mention, and leaves the keyboard to it", () => {
@@ -158,6 +159,19 @@ describe("the list they open", () => {
     act(() => button("Stop following Priya").click());
     expect(following.value).toBeNull();
     expect(list()).not.toBeNull();
+  });
+});
+
+describe("Tell me what is new", () => {
+  it("is about the item, not a person, and one press puts it on and off", () => {
+    beat("priya", "Priya", at("launch"));
+    draw(); discuss(); openList();
+    const on = () => button("Tell me what is new").getAttribute("aria-pressed");
+    expect(on()).toBe("false");
+    act(() => button("Tell me what is new").click());
+    expect([on(), following.value, itemIsYours(must(sharedViews.value.get("p")))]).toEqual(["true", null, true]);
+    act(() => button("Tell me what is new").click());
+    expect(on()).toBe("false");
   });
 });
 

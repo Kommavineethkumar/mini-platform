@@ -8,11 +8,12 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ownKeys } from "./BoardDock";
 import type { ConnectorPath } from "./connector";
+import { isPicture, readPicture, type Picture } from "./givePicture";
 import type { AskShell } from "./askShell";
 import { chatOf, isChatBoard } from "./chatBoard";
 import { toBoard, type LiveFilm } from "./film";
 import type { Rect, ShapeId } from "./model";
-import { addNote, giveFile, giveLink, giveWords, heardNotes, isLive, moodOf, NOTE_STAYS_MS, noteFoot, validNow, GIVE_MAX, type Given, type Note, type RunNow } from "./run";
+import { addNote, askingOf, giveFile, giveLink, giveWords, heardNotes, isLive, moodOf, NOTE_STAYS_MS, noteFoot, requestOf, validNow, GIVE_MAX, type Given, type Note, type RunNow } from "./run";
 import type { Viewport } from "./tools";
 import { useTune, type TuneView } from "./useTune";
 import "./run.css";
@@ -77,6 +78,9 @@ export const commandIn = (typed: string): "pause" | "go" | "stop" | null => {
   return COMMANDS.find(([, r]) => r.test(t))?.[0] ?? null;
 };
 
+const NO_PICTURES = "I can't look at pictures with this model. Tell me what it shows.";
+/** The words on the clipboard are no more than the names of the files on it. */
+const namesOnly = (d: DataTransfer): boolean => { const names = [...d.files].map((f) => f.name); return d.getData("text/plain").split(/\r?\n/).every((l) => !l.trim() || names.includes(l.trim().split(/[\\/]/).pop() ?? "")); };
 const DROPS = ["Files", "text/uri-list", "text/plain"];
 const takes = (d: DataTransfer | null): boolean => !!d && DROPS.some((t) => [...d.types].includes(t));
 
@@ -92,8 +96,12 @@ export function useRun(host: RunHost): RunView {
   const [answering, setAnswering] = useState<{ request: string; key: string } | null>(null);
   const [answered, setAnswered] = useState<string | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
-  const [folded, setFolded] = useState<string | null>(null);
-  const [own, setOwn] = useState("");
+  /** The questions that were put off, by their requests. */
+  const [folded, setFolded] = useState<readonly string[]>([]);
+  /** What is typed for each question: another one that comes does not take it away. */
+  const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
+  /** The question that is on the board. It stays there until it is settled or put off, whatever else is asked meanwhile. */
+  const [shownAs, setShownAs] = useState<string>();
   const [over, setOver] = useState<{ card: string | null } | null>(null);
   const n = useRef(0), picker = useRef<HTMLInputElement>(null);
   const tell = (text: string) => setLine({ key: `run:${++n.current}`, text });
@@ -117,7 +125,7 @@ export function useRun(host: RunHost): RunView {
     if (!state) return;
     const before = was.current, fresh = before.task !== task;
     was.current = { task, state };
-    if (fresh) { setWish(null); setNotes([]); setLine(null); setOwn(""); setTrouble(null); setAnswering(null); }
+    if (fresh) { setWish(null); setNotes([]); setLine(null); setTyped({}); setFolded([]); setTrouble(null); setAnswering(null); }
     else if (before.state === state) return;
     if (state === "paused") { setWish(null); tell(short.current ? "I've paused. I can wait a few minutes, and then I stop." : "I've paused. Nothing moves until you let me go on."); }
     else if (state === "stopped") { setWish(null); if (!fresh) tell("I've stopped. Tell me in the chat how to go on."); }
@@ -134,7 +142,9 @@ export function useRun(host: RunHost): RunView {
     const t = setTimeout(() => setBeat((b) => b + 1), Math.max(0, oldest + NOTE_STAYS_MS - clock()) + 20);
     return () => clearTimeout(t);
   }, [oldest]);
-  const noted = (id: string, card: string, text: string, file?: boolean) => { if (task) setNotes((was) => addNote(was, { id, task, card, text, at: clock(), ...(file ? { file } : {}) })); };
+  const noted = (id: string, card: string, text: string, given?: { file: true } | { picture: string }) => { if (task) setNotes((was) => addNote(was, { id, task, card, text, at: clock(), ...given })); };
+  const blind = !!now?.noPictures, unseen = shown.filter((x) => x.picture && now?.unseen?.includes(x.id)).at(-1);
+  useEffect(() => { if (unseen) tell(blind ? NO_PICTURES : `I couldn't open ${unseen.text}. Try it as a JPEG or PNG.`); }, [unseen?.id]);
 
   // ---- pause, go on, stop
   const failed = () => tell("I couldn't reach the agent from here. Use the chat instead.");
@@ -153,42 +163,56 @@ export function useRun(host: RunHost): RunView {
   };
 
   // ---- the question
-  const ask = now?.state === "asking" && now.ask?.request !== answered ? now.ask : undefined;
-  const review = now?.state === "approval" ? now.review : undefined;
+  const open = askingOf(now).filter((a) => requestOf(a) !== answered), put = (a: (typeof open)[number]) => folded.includes(requestOf(a) ?? "");
+  const shownNow = open.find((a) => requestOf(a) === shownAs && !put(a)) ?? open.find((a) => !put(a)) ?? open[0];
+  const { ask, review, by } = shownNow ?? {};
+  const byCard = by?.card && film && Object.hasOwn(film.shapes, by.card) ? live.current.title(film.shapes[by.card]) : undefined;
+  /** Who asks, when it is not the agent itself. */
+  const who = !by ? "" : by.bot ? by.title : byCard ? `Helper on ${byCard}` : `Helper: ${by.title}`;
   /** Something to answer that the board cannot show: it is in the chat. */
   const chatOnly = now?.state === "waiting" || !!ask && (!!ask.elsewhere || (!ask.choices.length && !ask.words));
-  const request = ask?.request ?? review?.request ?? (now?.state === "waiting" ? `waiting:${task}` : undefined);
+  const request = requestOf(shownNow) ?? (now?.state === "waiting" ? `waiting:${task}` : undefined);
+  useEffect(() => { setShownAs(request); }, [request]);
+  const own = (request && typed[request]) || "", setOwn = (text: string) => { if (request) setTyped((t) => ({ ...t, [request]: text })); };
   const panel = useRef<HTMLElement>(null), kept = useRef(false);
   const openChat = () => { const id = chatOf(host.board); if (id) live.current.openChat(id); };
-  useEffect(() => { setOwn(""); setTrouble(null); setAnswering(null); }, [request]);
+  useEffect(() => { setTrouble(null); setAnswering(null); }, [request]);
   const answer = (key: string, reply: { choiceId?: string; text?: string }) => {
     if (!ask || answering) return;
     const { request: id } = ask;
     setAnswering({ request: id, key }); setTrouble(null); kept.current = holds();
     void live.current.shell.answer(id, reply).then((out) => {
       setAnswering((a) => (a?.request === id ? null : a));
-      if (out.ok) { setAnswered(id); tell("Got it. I'll go on from there."); } else { kept.current = false; setTrouble(out.error); }
+      if (out.ok) { setAnswered(id); tell(!by ? "Got it. I'll go on from there." : by.bot ? `Got it. ${by.title} goes on from there.` : "Got it. My helper goes on from there."); } else { kept.current = false; setTrouble(out.error); }
     });
   };
 
   // ---- a file, a link or words
-  const give = async (card: string | null, given: Given | { problem: string } | null) => {
+  const give = async (card: string | null, given: Given | { picture: Picture; label: string } | { problem: string } | null) => {
     if (!given || !film) return;
     if ("problem" in given) { tell(given.problem); return; }
     const { call, newId } = live.current, title = card ? live.current.title(film.shapes[card]) : undefined, about = card && title ? { id: card, title } : null, id = newId();
     if (!call) { failed(); return; }
     try {
-      const out = await call(STEER, { task: film.task, id, text: toBoard(given.say, about, null), file: given.file });
+      const out = await call(STEER, { task: film.task, id, ...("picture" in given ? { text: toBoard("Look at the picture given on the board.", about, null), picture: given.picture } : { text: toBoard(given.say, about, null), file: given.file }) });
+      if (isObj(out) && out.reason === "no_pictures") { tell(NO_PICTURES); return; }
       if (!(isObj(out) && out.steered === true)) { tell("I had already finished. Give it to me in the chat."); return; }
-      if (about) noted(id, about.id, given.label, true); else tell(`I'll read ${given.kind === "words" ? "that" : given.label} at my next step.`);
+      if ("picture" in given) { if (about) noted(id, about.id, given.label, { picture: `data:${given.picture.type};base64,${given.picture.data}` }); else tell(`I'll look at ${given.label} at my next step.`); }
+      else if (about) noted(id, about.id, given.label, { file: true }); else tell(`I'll read ${given.kind === "words" ? "that" : given.label} at my next step.`);
     } catch { failed(); }
   };
   const giving = useRef(give);
   giving.current = give;
-  const readFile = async (f: File) => { try { return giveFile(f.name, new Uint8Array(await f.arrayBuffer())); } catch { return { problem: `I couldn't open ${f.name}.` }; } };
-  const giveAll = useRef<(card: string | null, files: File[]) => void>(() => {});
-  giveAll.current = (card, files) => void (async () => {
-    for (const f of files.slice(0, GIVE_MAX)) await giving.current(card, await readFile(f));
+  const readFile = async (f: File, label = f.name.replace(/\s+/g, " ").trim().slice(0, 60) || "The picture") => {
+    if (isPicture(f)) {
+      if (blind) return { problem: NO_PICTURES };
+      try { const picture = await readPicture(f, label); return "problem" in picture ? picture : { picture, label }; } catch { return { problem: `I couldn't open ${label}.` }; }
+    }
+    try { return giveFile(f.name, new Uint8Array(await f.arrayBuffer())); } catch { return { problem: `I couldn't open ${f.name}.` }; }
+  };
+  const giveAll = useRef<(card: string | null, files: File[], label?: string) => void>(() => {});
+  giveAll.current = (card, files, label) => void (async () => {
+    for (const f of files.slice(0, GIVE_MAX)) await giving.current(card, await readFile(f, label));
     const left = files.length - GIVE_MAX;
     if (left > 0) tell(`I take five files at a time. Give me the other ${left} next.`);
   })();
@@ -217,15 +241,32 @@ export function useRun(host: RunHost): RunView {
     el.addEventListener("dragover", drag); el.addEventListener("dragleave", leave); el.addEventListener("drop", drop);
     return () => { el.removeEventListener("dragover", drag); el.removeEventListener("dragleave", leave); el.removeEventListener("drop", drop); setOver(null); };
   }, [going, host.stage.current]);
+  /** The card that is picked, by its own id: what is chosen or pasted is about it. */
+  const pickedCard = (): string | null => { const { film: f, picked } = live.current; return (f && picked && Object.keys(f.shapes).find((k) => f.shapes[k] === picked)) || null; };
+  // A screenshot is pasted, or a picture file, which may bring its own name as words. Words that were copied with a picture of them are pasted as words, as always.
+  useEffect(() => {
+    const view = host.stage.current?.ownerDocument.defaultView;
+    if (!going || !view) return;
+    const paste = (e: ClipboardEvent) => {
+      const d = e.clipboardData, at = e.target;
+      if (e.defaultPrevented || !d || !namesOnly(d) || (forBox(e) && !(at instanceof Element && at.closest(".board-dock")))) return;
+      const pictures = [...d.files].filter(isPicture);
+      if (!pictures.length) return;
+      e.preventDefault();
+      giveAll.current(pickedCard(), pictures, pictures.length === 1 && !d.getData("text/plain").trim() ? "Pasted picture" : undefined);
+    };
+    view.addEventListener("paste", paste);
+    return () => view.removeEventListener("paste", paste);
+  }, [going, host.stage.current]);
 
   const tune = useTune({
     film: mine ? film : null, now, going, paused, vp: host.vp, picked: host.picked, bounds: host.bounds, title: host.title, path: host.path, stage: host.stage, cardAt, tell,
-    see: () => setFolded(null), refresh: () => setAgain((k) => k + 1),
+    see: (helper) => { const a = helper === undefined ? undefined : open.find((x) => x.by?.id === helper), r = requestOf(a); if (!r) setFolded([]); else { setFolded((f) => f.filter((x) => x !== r)); setShownAs(r); } }, refresh: () => setAgain((k) => k + 1),
     over: (card) => setOver(card ? { card } : null), leave: () => live.current.leave(), newId: () => live.current.newId(),
     ...(host.call ? { call: (action: string, input: unknown) => (live.current.call as NonNullable<RunHost["call"]>)(action, input) } : {}),
   });
 
-  const mood = moodOf(now), quiet = !request || folded === request;
+  const mood = moodOf(now), quiet = !request || folded.includes(request);
   // The panel takes the keyboard with it when it goes, so the board gets it back. Read before it goes, and handed over after.
   const holds = () => !!panel.current?.contains(panel.current.ownerDocument.activeElement);
   useEffect(() => { if (quiet && kept.current) { kept.current = false; live.current.leave(); } }, [quiet, request]);
@@ -235,8 +276,8 @@ export function useRun(host: RunHost): RunView {
   const paper = Math.max(0.85, host.vp.zoom);
   const drop = over?.card && film ? host.bounds(film.shapes[over.card]) : undefined;
   const inside = { onPointerDown: (e: Event) => e.stopPropagation(), onWheel: (e: Event) => e.stopPropagation() };
-  const fold = () => { kept.current = holds(); setFolded(request ?? null); };
-  const words = ask ? ask.prompt : review ? `I need your OK: ${review.title}` : "I need something from you in the chat.";
+  const fold = () => { kept.current = holds(); if (request) setFolded((f) => [...f, request]); };
+  const asks = ask ? ask.prompt : review ? `I need your OK: ${review.title}` : "I need something from you in the chat.", words = who ? `${who}: ${asks}` : asks;
   const layer = !mine ? null : <>
     {/* Always here and only its words change, so that a screen reader says a question that comes by itself. */}
     <p class="sr-only run-say" role="status">{quiet ? "" : words}</p>
@@ -247,19 +288,21 @@ export function useRun(host: RunHost): RunView {
       const k = stack.get(note.card) ?? 0;
       stack.set(note.card, k + 1);
       return (
-        <div key={note.id} class="run-note" data-state={note.state} {...(note.file ? { "data-file": "" } : {})}
+        <div key={note.id} class="run-note" data-state={note.state} {...(note.picture ? { "data-picture": "" } : note.file ? { "data-file": "" } : {})}
           style={{ ...place({ ...b, x: b.x + b.w, y: b.y + b.h }), translate: `${(-126 + k * 10) * paper}px ${(-12 + k * 26) * paper}px`, scale: String(paper), rotate: k % 2 ? "1.5deg" : "-1.5deg" }}>
-          <p>{note.text}</p><small><i aria-hidden="true" />{noteFoot(note, paused)}</small>
+          {note.picture && <img src={note.picture} alt="" draggable={false} />}
+          <p>{note.text}</p><small><i aria-hidden="true" />{noteFoot(note, paused, now?.unseen?.includes(note.id) ? (blind ? "blind" : "bad") : undefined)}</small>
         </div>
       );
     })}
     {tune.layer}
     {!quiet && (
-      <section ref={panel} class="run-ask" role="group" aria-label={ask ? "The agent asks" : review ? "The agent needs your OK" : "The agent waits for you"} {...inside}
+      <section ref={panel} class="run-ask" role="group" aria-label={by ? `${who} ${ask ? "asks" : "needs your OK"}` : ask ? "The agent asks" : review ? "The agent needs your OK" : "The agent waits for you"} {...inside}
         onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); fold(); } }}>
-        <img src={FACE} alt="" width={56} height={56} />
+        <img src={by ? tune.face(by.id) : FACE} alt="" width={56} height={56} />
         <div>
-          <p>{words}</p>
+          {who && <small class="run-who">{who}</small>}
+          <p>{asks}</p>
           <div class="run-keys">
             {ask?.choices.map((c) => (
               <button key={c.id} type="button" class="run-key" disabled={!!answering} {...(answering?.key === c.id ? { "data-sent": "" } : {})} onClick={() => answer(c.id, { choiceId: c.id })}>{c.label}</button>
@@ -270,7 +313,7 @@ export function useRun(host: RunHost): RunView {
           {ask?.words && (
             <form onSubmit={(e) => { e.preventDefault(); if (own.trim()) answer("own", { text: own.trim() }); }}>
               <input value={own} maxLength={2000} disabled={!!answering} aria-label="Answer in your own words" placeholder={ask.choices.length ? "Or say it in your own words" : "Your answer"} autocomplete="off" onInput={(e) => setOwn(e.currentTarget.value)} />
-              <button type="submit" class="dock-send" aria-label="Send the answer" disabled={!own.trim() || !!answering}><Icon name="send" size={16} /></button>
+              <button type="submit" class="dock-send" aria-label="Send the answer" title="Send the answer" disabled={!own.trim() || !!answering}><Icon name="send" size={16} /></button>
             </form>
           )}
           {trouble && <p class="run-trouble" role="alert">{trouble} <button type="button" onClick={() => { if (ask) live.current.shell.review(ask.request); }}>Open it in Mini</button></p>}
@@ -281,14 +324,14 @@ export function useRun(host: RunHost): RunView {
   </>;
   const lookBack = mine && host.lookBack && <IconButton icon="history" label="Look back" onClick={() => live.current.lookBack?.()} />;
   const tools = !going ? (tune.tools || lookBack ? <span class="dock-tools">{tune.tools}{lookBack}</span> : null) : <span class="dock-tools">
-    {request && quiet && <button type="button" class="dock-mode" onClick={() => setFolded(null)}><Icon name="chat" size={14} />{review ? "See what it needs" : "See its question"}</button>}
+    {request && quiet && <button type="button" class="dock-mode" onClick={() => setFolded([])}><Icon name="chat" size={14} />{review ? "See what it needs" : "See its question"}</button>}
     <input ref={picker} type="file" hidden multiple aria-hidden="true" tabIndex={-1} onChange={(e) => {
-      const files = [...(e.currentTarget.files ?? [])], h = live.current, card = h.film && h.picked ? Object.keys(h.film.shapes).find((k) => h.film?.shapes[k] === h.picked) : undefined;
+      const files = [...(e.currentTarget.files ?? [])];
       e.currentTarget.value = "";
-      giveAll.current(card ?? null, files);
+      giveAll.current(pickedCard(), files);
     }} />
     {tune.tools}{lookBack}
-    <IconButton icon="file" label="Give it a file" onClick={() => picker.current?.click()} />
+    <IconButton icon="file" label="Give it a file or a picture" onClick={() => picker.current?.click()} />
     {paused || wish === "pause"
       ? <button type="button" class="dock-mode" disabled={wish === "go"} onClick={() => run("go")}><Icon name="play" size={14} />Go on</button>
       : <IconButton icon="hand" label="Pause the agent" disabled={wish !== null} onClick={() => run("pause")} />}

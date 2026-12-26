@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import { App } from "../src/App";
 import { loadedEditorCore } from "../src/editorCoreLazy";
+import { WORKSPACE } from "../src/paths";
 
 /** The editor chunk as the app's dynamic import gets it: counted, and held back while a test says so. It loads once per file, as it does per launch. */
 const chunk = vi.hoisted(() => ({ requests: 0, hold: undefined as Promise<void> | undefined }));
@@ -91,7 +92,7 @@ it("keeps existing drafts when another selection arrives and saves edited text o
   const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
   await act(() => { input.value = "snippets/example.txt"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await click("Save draft");
-  expect(mini.cap).toHaveBeenCalledWith("host.fs", "create", { path: "${workspace}/snippets/example.txt", content: "edited selection", createDirs: true });
+  expect(mini.cap).toHaveBeenCalledWith("host.fs", "create", { path: `${WORKSPACE}/snippets/example.txt`, content: "edited selection", createDirs: true });
   expect(root.querySelector('.tabs li[data-on="true"]')?.textContent).toContain("example.txt");
   expect(editor().state.doc.toString()).toBe("edited selection");
   expect(root.querySelector('.status')?.textContent).toContain("Saved");
@@ -115,6 +116,16 @@ it("keeps the draft editable with no workspace folder and cancels Save without w
   assertDraft("keep me", "Selection");
 });
 
+it("takes the keyboard to the button that sets up a folder, and lets nothing under it take Tab", async () => {
+  vi.mocked(mini.fs.list).mockRejectedValueOnce({ code: "forbidden", message: "no folder is available for this app" });
+  await open({});
+  await vi.waitFor(() => expect(document.activeElement?.closest(".ed-blocker")).toBeTruthy());
+  expect(document.activeElement?.textContent).toBe("Set up a folder");
+  const under = [...root.querySelectorAll("button")].filter((b) => !b.closest(".ed-blocker") && b.tabIndex >= 0);
+  expect(under.length).toBeGreaterThan(0);
+  expect(under.filter((b) => !b.closest("[inert]"))).toEqual([]);
+});
+
 it("retains the draft and reports a create conflict without overwriting the file", async () => {
   vi.mocked(mini.cap).mockRejectedValueOnce(new Error("File already exists"));
   await open({ draft: { text: "keep me", title: "Selection" } });
@@ -134,10 +145,11 @@ it("does not ask Agent directly about an old workspace when its hand-off fails l
   let finish = () => {};
   const held = new Promise<typeof refused>(resolve => { finish = () => resolve(refused); });
   vi.mocked(mini.intents.send).mockReset().mockReturnValueOnce(held).mockResolvedValueOnce(refused);
-  vi.mocked(mini.call).mockReset().mockResolvedValue({ text: "Fixture response for the current selection" });
+  let answer = () => {};
+  vi.mocked(mini.call).mockReset().mockImplementation(() => new Promise(resolve => { answer = () => resolve({ text: "Fixture response for the current selection" }); }));
   const ask = async () => {
     await act(() => editor().dispatch({ selection: { anchor: 0, head: editor().state.doc.length } }));
-    const openMenu = root.querySelector<HTMLButtonElement>('[aria-label="Ask Agent about the selection"]');
+    const openMenu = root.querySelector<HTMLButtonElement>('[aria-label="Ask the Agent about the selection"]');
     if (!openMenu) throw new Error("Missing Ask Agent control");
     await act(() => openMenu.click());
     const explain = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.startsWith("Explain"));
@@ -159,5 +171,11 @@ it("does not ask Agent directly about an old workspace when its hand-off fails l
     await vi.waitFor(() => expect(mini.call).toHaveBeenCalledExactlyOnceWith("agent.ask.v1", {
       prompt: expect.stringContaining("const current = 2;"),
     }));
+    // The wait and the end of it are said by one line.
+    const line = document.querySelector('[role="dialog"] [role="status"]');
+    expect(line?.textContent).toBe("Asking the Agent…");
+    await act(async () => { answer(); await new Promise(done => setTimeout(done, 0)); });
+    expect(line?.isConnected).toBe(true);
+    expect(line?.textContent).toBe("The Agent has answered.");
   } finally { finish(); }
 });

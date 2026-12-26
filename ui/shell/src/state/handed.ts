@@ -15,7 +15,7 @@ import { screenShared } from "./glanceSafeStore";
 import { HANDED_ID, HANDED_KEY, HANDED_OWNER, NOT_NOW, answer, handedActivity, handedNow, handedRef, handedSays, parseAnswered, type Answered, type Handed } from "./handedLogic";
 import { activityState, receiveActivity, shellActivities } from "./islandActivities";
 import { activeTeamScope, discussionSheet, indexOf, openDiscussion, openItemOf, readSeq } from "./itemDiscussions";
-import { unreadIn } from "./itemDiscussionsLogic";
+import { unreadIn, type DiscussionEntry } from "./itemDiscussionsLogic";
 import { dnd } from "./proactive";
 import { quietActive } from "./quietSignals";
 import { appById } from "./store";
@@ -23,7 +23,7 @@ import { appById } from "./store";
 const KEY = "mini.handed.answered.v1";
 const ls = typeof localStorage === "undefined" ? undefined : localStorage;
 const stored = (): Answered => { try { return parseAnswered(JSON.parse(ls?.getItem(KEY) ?? "{}")); } catch { return {}; } };
-const answered = signal<Answered>(stored());
+export const answered = signal<Answered>(stored());
 /** Moves now and then, so that one that has waited for a week goes. */
 const clock = signal(0);
 const HOUR_MS = 3_600_000;
@@ -40,28 +40,33 @@ export const handedToMe = computed<readonly Handed[]>(() => {
   });
 });
 /** The island may show it: only the person sees the screen, and they did not ask for quiet. */
-const calm = computed(() => !audienceContext.value.locked && !audienceContext.value.presenting && !screenShared.value && !dnd.value && !quietActive.value && !focusDimActive.value);
+export const calm = computed(() => !audienceContext.value.locked && !audienceContext.value.presenting && !screenShared.value && !dnd.value && !quietActive.value && !focusDimActive.value);
 
 /** The person answered this one: it goes from the island and the phone. */
 export function putAway(h: Handed): void {
   const scope = activeTeamScope.peek();
-  if (!scope) return;
+  if (scope) keepAnswer(handedRef(handedPlace(scope), h), h.with.at);
+}
+export function keepAnswer(ref: string, at: number): void {
   // Another window may have answered one since: start from what is stored.
-  const next = answer(ls ? stored() : answered.peek(), handedRef(handedPlace(scope), h), h.with.at);
+  const next = answer(ls ? stored() : answered.peek(), ref, at);
   answered.value = next;
   try { ls?.setItem(KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
 }
 /** The item, with its discussion beside it: the teammate's note is there. Without its app, the discussion alone. */
 export function openHanded(h: Handed): void {
+  putAway(h);
+  openWithDiscussion(h);
+}
+export function openWithDiscussion(h: DiscussionEntry): void {
   const scope = activeTeamScope.peek();
   if (!scope) return;
-  putAway(h);
   if (openItemOf({ appId: h.app, key: h.key, ...(h.view ? { viewId: h.view } : {}) })) focusFrontView();
   openDiscussion({ appId: h.app, ...(h.view ? { viewId: h.view } : {}), key: h.key, title: h.title, scope });
 }
 
 /** Whether the sheet shows this one: the person is reading it. */
-const reading = (h: Handed): boolean => { const s = discussionSheet.value; return s?.mode === "item" && s.item.appId === h.app && s.item.key === h.key; };
+export const reading = (h: Pick<DiscussionEntry, "app" | "key">): boolean => { const s = discussionSheet.value; return s?.mode === "item" && s.item.appId === h.app && s.item.key === h.key; };
 const clear = (): void => { if (activityState.peek().items[HANDED_KEY]) receiveActivity({ v: 1, appId: HANDED_OWNER, op: "end", id: HANDED_ID, dismissAfterMs: 0 }); };
 
 let stops: (() => void)[] | null = null;

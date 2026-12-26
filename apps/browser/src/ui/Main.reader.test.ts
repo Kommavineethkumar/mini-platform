@@ -308,6 +308,17 @@ it("ignores a cancelled read's late error instead of clearing the replacement re
 });
 
 
+it("what Reader said of the page goes when Reader opens it after all", async () => {
+  const read = pending();
+  await startReader();
+  await act(async () => { read.finish({ ...result("Short fixture"), words: 2, blocks: [] }); });
+  expect(root.textContent).toContain("This page doesn't look like an article");
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("The article after all"));
+  await startReader();
+  await articleVisible("The article after all");
+  expect(root.textContent).not.toContain("doesn't look like an article");
+});
+
 it.each([
   ["background", "rejected"],
   ["background", "not an article"],
@@ -462,7 +473,7 @@ it("keeps Tab in Reader appearance controls before returning to its original ope
   await click("Reader appearance");
   const popup = () => document.querySelector<HTMLElement>('.mini-menu[aria-label="Reader appearance"]');
   await vi.waitFor(() => expect(popup()?.querySelector('[aria-label="Text size"]')).toBeTruthy());
-  const font = [...(popup()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find((b) => b.textContent === "Serif");
+  const font = [...(popup()?.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="Font"] [role="radio"]') ?? [])].find((b) => b.textContent === "Serif");
   expect(font).toBeTruthy();
   font?.focus();
   await act(async () => { font?.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });

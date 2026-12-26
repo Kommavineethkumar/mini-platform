@@ -70,11 +70,13 @@ vi.mock("./host", async (orig) => {
 const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const click = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button,a")].find((b) => b.textContent === label)?.click(); });
+/** The Portal's answer when a teammate has changed this field since it was read. */
+const refused = (field: string, current: string) => ({ status: 409, code: "conflict", message: "Changed", detail: { reason: "field_conflict", field, current, conflicts: { [field]: current } } });
 function Harness({ edit, workspace }: { edit?: boolean; workspace?: string }) {
   const { boot } = useBoot("acct", "acme", { section: "workspaces", params: workspace ? { workspace } : {} }, () => {});
   if (boot.state !== "ready") return null;
   const s = boot.session;
-  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}${s.nav.params.openWorkspace ? `:${s.nav.params.openWorkspace}` : ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
 beforeEach(() => { clearPortalGetCache(); state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.terminal = undefined; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
@@ -107,6 +109,17 @@ it("opens a workspace from its row and offers a way back", async () => {
   await findText("All your workspaces");
   click("All your workspaces");
   await findText("at:workspaces:");
+});
+
+it("leads from a workspace the person is in to its work on the Projects page, and from no other", async () => {
+  state.workspaces = [ws("product", "Product", "viewer"), ws("platform", "Platform")];
+  mount();
+  await findText("Platform");
+  const ways = [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === "See work");
+  expect(ways.map((b) => b.getAttribute("aria-label"))).toEqual(["See work in Product"]);
+  await act(() => ways[0]?.click());
+  await findText("at:projects::product");
+  expect(state.requests.every((r) => r.startsWith("GET "))).toBe(true);
 });
 
 it.each([false, true])("distinguishes duplicate Mine workspace names with known slugs (reversed: %s)", async reversed => {
@@ -432,9 +445,25 @@ it.each(["latest", "too long", "cancel"] as const)("honors the %s workspace team
     save.click(); save.click();
   });
   if (action === "latest") expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({
-    description: "Current team description", leadUserId: "u1",
+    description: "Current team description", leadUserId: "u1", base: { description: "", leadUserId: null },
   });
   else expect(state.patchTeam).not.toHaveBeenCalled();
+});
+
+it("renames a workspace without sending the short name it was opened with", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockClear();
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await act(() => { [...root.querySelectorAll<HTMLElement>("button")].find(b => b.getAttribute("aria-label") === "More for Product")?.click(); });
+  await act(() => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent === "Rename")?.click(); });
+  const editor = root.querySelector('[role="dialog"]') ?? document.querySelector('[role="dialog"]');
+  const field = editor?.querySelector("input"), save = [...(editor?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Save");
+  if (!field || !save) throw new Error("Missing rename controls");
+  await act(() => { field.value = "Product team"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { save.click(); });
+  expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({ name: "Product team" });
 });
 
 it("saves a team description only after composition finishes", async () => {
@@ -464,7 +493,46 @@ it("saves a team description only after composition finishes", async () => {
     text.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
     save.click(); save.click();
   });
-  expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({ description: "新しいチーム" });
+  expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({ description: "新しいチーム", base: { description: "" } });
+});
+
+it("keeps a typed team description when a teammate saved one first, shows theirs, and saves on the second press", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockReset().mockImplementationOnce(() => { throw refused("description", "Their words"); });
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await click("Edit team");
+  const text = root.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+  if (!text) throw new Error("Missing team description");
+  await act(() => { text.value = "My words"; text.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { click("Save team"); });
+  await findText("What this team does: Their words");
+  expect(text.value).toBe("My words");
+  await act(async () => { click("Save team"); });
+  expect(state.patchTeam.mock.calls).toEqual([[{ description: "My words", base: { description: "" } }], [{ description: "My words", base: { description: "Their words" } }]]);
+  state.patchTeam.mockReset();
+});
+
+it("tells a rename that a teammate renamed the workspace first, and saves on the second press", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockReset().mockImplementationOnce(() => { throw refused("name", "Products"); });
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await act(() => root.querySelector<HTMLElement>('[aria-label="More for Product"]')?.click());
+  const rename = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Rename");
+  await vi.waitFor(() => expect(rename()).toBeTruthy());
+  await act(() => rename()?.click());
+  const name = root.querySelector<HTMLInputElement>('[role="dialog"] input');
+  if (!name) throw new Error("Missing workspace name");
+  await act(() => { name.value = "Product team"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { click("Save"); });
+  await findText("A teammate renamed it to “Products” first.");
+  expect(name.value).toBe("Product team");
+  await act(async () => { click("Save"); });
+  expect(state.patchTeam.mock.calls.map(([body]) => [body.name, body.base])).toEqual([["Product team", { name: "Product" }], ["Product team", { name: "Products" }]]);
+  state.patchTeam.mockReset();
 });
 
 const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")];
@@ -685,13 +753,40 @@ it("keeps Edit team in front and every other workspace action one menu away", as
   await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).not.toBeNull());
 });
 
+it("tells an admin on the first day what a workspace still lacks, and where its work and new people are", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.meWorkspaces = [{ id: "product", name: "Product", role: "admin", projects: [{ id: "p1", name: "P1" }, { id: "p2", name: "P2" }] }];
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Nobody has said what this workspace is for.");
+  // With no description, the row says how much is in it.
+  expect(root.querySelector('[aria-label="Workspaces"] button')?.textContent).toBe("Product2 projects");
+  await click("Say what it is for");
+  await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("What this team does"));
+  await act(() => { [...document.body.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Cancel")?.click(); });
+  // Nobody is left to add: the way on is an invitation to this workspace.
+  await findText("Everyone in the organisation is already here.");
+  await click("See its apps, projects and tasks");
+  await findText("at:projects::product");
+  await click("Invite someone new");
+  await findText("at:members:");
+});
+
+it("asks nothing of a workspace that says what it is for", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin", { description: "Builds the app" })];
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Builds the app");
+  expect(root.textContent).not.toContain("Nobody has said");
+});
+
 it("keeps one board button and one menu on each project row", async () => {
   state.role = "admin";
   state.workspaces = [ws("product", "Product", "admin")];
   await act(() => render(h(Harness, { edit: true }), root));
   await findText("P1");
   const names = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
-  expect(names()).toEqual(expect.arrayContaining(["Board", "More for P1"]));
+  expect(names()).toEqual(expect.arrayContaining(["Board of P1", "More for P1"]));
   for (const moved of ["Members", "Rename P1", "Delete P1"]) expect(names()).not.toContain(moved);
   const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((m) => m.textContent);
   await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for P1"]')?.click(); });
@@ -1048,7 +1143,7 @@ it.each(["unique", "trusted short names", "internal-ID fallback"] as const)(
     projects: [{ id: `acct/${team}-pilot`, name: "Pilot", role: "member" }] }));
   state.workspaces = teams; state.meWorkspaces = teams;
   state.projectRead = async path => {
-    const team = path.split("/")[2]!;
+    const team = path.split("/")[2];
     return { projects: [{ id: `${team}-pilot`, name: "Pilot", slug: `${team}-pilot` },
       { id: "not-in-the-session-tree", name: "New arrival", slug: "new-arrival" }] };
   };

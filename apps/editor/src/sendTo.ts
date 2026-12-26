@@ -2,6 +2,7 @@
 // Editor now, saved or not. Prose goes as written; code goes as a block that names its language. The way back opens the file at
 // the line it came from; a draft that is no file yet has none. Pure.
 import { sendFileText, sendTextRequest, sendTitle } from "@mini/sdk/sendTo";
+import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
 import { type CodeSelection, lineRange } from "./ask";
 
 export interface SendFile { path: string; name: string; ext: string; draft?: boolean }
@@ -17,3 +18,6 @@ export function fileRequest(f: SendFile, text: string, s: CodeSelection | null, 
     back: f.draft ? null : { view: "main", params: { path: f.path, ...(at ? { line: at } : {}) } },
   });
 }
+
+/** "Add to a task…": the file by its place in the workspace and its name, never what is in it. */
+export const fileToTask = (path: string, name: string): TaskLink => taskLink(name, { view: "main", params: { path } });

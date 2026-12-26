@@ -40,9 +40,9 @@ describe("stop", () => {
 
   it("warns that with no run named a sub-agent's task is the one that stops", () => {
     const r = must(ask("run.cancel", {}, ctx({ runs: [run({ subsGoing: ["Read the logs"] })] })));
-    expect(r.run.caption).toBe("Would stop a sub-task of “Fix the build”, not the run itself");
-    expect(r.run.detail[0]).toBe("With no run named, the Agent takes the newest run going: the sub-agent working on “Read the logs”.");
-    expect(r.label).toBe("Would stop the newest run going, a sub-agent's task");
+    expect(r.run.caption).toBe("Would stop a helper of “Fix the build”, not the run itself");
+    expect(r.run.detail[0]).toBe("With no run named, the Agent takes the newest run going: the helper working on “Read the logs”.");
+    expect(r.label).toBe("Would stop the newest run going, a helper's task");
   });
 
   it("names the run asked for, even when it is not the newest", () => {
@@ -85,7 +85,7 @@ describe("pause and resume", () => {
   });
 
   it("warns about a sub-agent's task too", () => {
-    expect(ask("run.pause", {}, ctx({ runs: [run({ subsGoing: ["Read the logs"] })] }))?.run.caption).toBe("Would pause a sub-task of “Fix the build”, not the run itself");
+    expect(ask("run.pause", {}, ctx({ runs: [run({ subsGoing: ["Read the logs"] })] }))?.run.caption).toBe("Would pause a helper of “Fix the build”, not the run itself");
   });
 });
 

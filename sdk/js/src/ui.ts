@@ -1,6 +1,8 @@
 import { ROOM_PASTE_TEXT_MAX, type Context, type Slot, type EngineActionRequest, type EngineActionResult, type RoomAskRefusal, type RoomPasteAnswer, type TabDragState } from "@mini/types";
 import type { Bridge } from "./bridge";
 import { frameRect, type FrameRect } from "./webview";
+import { readBesideItem, type BesideItem } from "./besideItem";
+import { sourceKey } from "./source";
 import { makeOcclude, type OccludeUi } from "./occlude";
 import { makeSelection, type SelectionUi } from "./selection";
 
@@ -16,6 +18,14 @@ export interface OpenViewOptions {
    * are in Personal). The shell checks it is one of theirs, switches to it, then opens the view. Omit to stay here.
    */
   context?: Context;
+  /**
+   * With a `context` that is not the window's (shell 2026-12-24 or later; an older one switches there as usual): show the view
+   * in a pane beside what is open, and leave the window where it is. For "look at this", such as a task on another project's
+   * board; leave it out when the person asked to go there. It never takes the place of an open pane, so `slot`, `instance` and
+   * `newInstance` do not count. With no room Mini says so and offers to go there instead. With this window's own context it
+   * changes nothing. The pane says which workspace or project it shows.
+   */
+  beside?: boolean;
   /**
    * The name of what opens (a task's title). The shell then says "Opened “name” in a pane" and, when the open put a new
    * pane on screen, offers Undo while the panes are as it left them. Only for this app's own views and Mini's pages.
@@ -71,6 +81,13 @@ export interface MiniUi extends OccludeUi, SelectionUi {
    */
   askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" | "locked" | "error" }>;
   /**
+   * Open a web address outside Mini, in a tab of its own of the browser Mini is shown in (the computer's own browser from the desktop
+   * window). A window an app opens by itself keeps the app's sandbox, where most sites can't sign anybody in; this one does not. Only
+   * for Mini's own apps that show web pages, and only right after a press in the app: call it from the press. Resolves false when
+   * the shell did not open it, an older shell among them.
+   */
+  openOutside(url: string): Promise<boolean>;
+  /**
    * Customs (labs), the crossing: ask the shell to take a question to another Room (`room.ask`, CONTRACT § 5). The shell shows
    * its own card naming the Room and the question; only the person's press there switches the window's Room and puts the
    * question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}`
@@ -86,17 +103,26 @@ export interface MiniUi extends OccludeUi, SelectionUi {
    */
   pasteRoom(text: string): Promise<RoomPasteAnswer>;
   /**
-   * What sits beside this view (`beside.list`, CONTRACT § 5): the web pages and notes open next to it on screen, by id and title
-   * only, in on-screen order, at most six. Only the Agent is answered; any other app, an older shell and a slow answer give `[]`.
-   * The text of a page or a note is not here: read it with that app's own read action.
+   * What sits beside this view (`beside.list`, CONTRACT § 5): the web pages, notes, tasks, events, files… open next to it on
+   * screen, by id and title only, in on-screen order, at most six. Only the Agent is answered; any other app, an older shell and
+   * a slow answer give `[]`. No thing's words are here: read them with its app's own read action.
    */
   besideViews(): Promise<BesideView[]>;
+  /**
+   * Say which one thing of this app's own the view has open (a task, an event, a PDF, a file, an app being made), or null for
+   * none, so that an Agent beside it can offer it (`beside.item`, CONTRACT § 5). Its kind, its ids and its title go, never its
+   * words. Leave out what only the person may see. A repeat is not sent again, and an older shell ignores it.
+   *
+   * It answers a function that takes it back, for an effect: `useEffect(() => mini.ui.besideItem(item), [item?.id, item?.title])`.
+   */
+  besideItem(item: BesideItem | null): () => void;
 }
 
-/** A view beside the asking one: a Browser page (its active tab) or a Notes note. Mirrors ui/shell/src/state/besideViews.ts. */
+/** A view beside the asking one: a Browser page (its active tab), a Notes note, or the thing another app says it has open. Mirrors ui/shell/src/state/besideViews.ts. */
 export type BesideView =
   | { kind: "page"; itemId: string; tabId: string; title: string; host: string }
-  | { kind: "note"; itemId: string; noteId: string; title: string };
+  | { kind: "note"; itemId: string; noteId: string; title: string }
+  | { kind: "item"; itemId: string; title: string; item: BesideItem };
 
 /** At most this many views come back, and a title is cut to this many characters. */
 export const BESIDE_VIEWS_MAX = 6;
@@ -106,7 +132,7 @@ export const BESIDE_VIEWS_TIMEOUT_MS = 3000;
 
 const word = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() ? v.slice(0, max) : undefined);
 
-/** The shell's `beside.list.result`, read strictly: only rows of a known kind with their ids, each page or note once, bounded. */
+/** The shell's `beside.list.result`, read strictly: only rows of a known kind with their ids, each thing once, bounded. */
 export function readBesideViews(r: unknown): BesideView[] {
   const list = r && typeof r === "object" ? (r as { views?: unknown }).views : undefined;
   if (!Array.isArray(list)) return [];
@@ -128,6 +154,11 @@ export function readBesideViews(r: unknown): BesideView[] {
       if (!noteId || seen.has(`n:${noteId}`)) continue;
       seen.add(`n:${noteId}`);
       out.push({ kind: "note", itemId, noteId, title });
+    } else if (o.kind === "item") {
+      const item = readBesideItem(o.item), key = item && `i:${sourceKey(item)}`;
+      if (!item || !key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ kind: "item", itemId, title, item });
     }
   }
   return out;
@@ -135,7 +166,9 @@ export function readBesideViews(r: unknown): BesideView[] {
 
 const ROOM_ASK_REASONS: readonly RoomAskRefusal[] = ["declined", "refused", "busy", "failed"];
 /** The person may leave the shell's card up a while; past this the ask counts as refused (an older shell never answers). */
-export const ROOM_ASK_TIMEOUT_MS = 15 * 60_000;
+export /** The shell answers at once. An older one never does, and the press is worth nothing after a few seconds. */
+const OPEN_OUTSIDE_TIMEOUT_MS = 800;
+const ROOM_ASK_TIMEOUT_MS = 15 * 60_000;
 
 /** A paste check runs while the person looks at the box: past this the shell's answer counts as none. */
 export const ROOM_PASTE_TIMEOUT_MS = 3000;
@@ -155,6 +188,14 @@ export function readRoomPaste(r: unknown): RoomPasteAnswer {
 const dragStops = new WeakMap<Bridge, () => void>();
 
 export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
+  // What the shell was last told is open here: it starts out knowing of none.
+  let told: string | null = null;
+  const tellItem = (item: BesideItem | null) => {
+    const next = item && JSON.stringify(item);
+    if (next === told) return;
+    told = next;
+    bridge.post("beside.item", { item });
+  };
   return {
     ...makeOcclude(bridge),
     ...makeSelection(bridge),
@@ -164,8 +205,9 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
     toastError: (text) => bridge.post("toast", { text, tone: "error" }),
     openView: (o) => {
       const { context, popout, ...rest } = o;
-      const { ifOpen, ...open } = rest;
-      bridge.post("openView", { ...open, ...(ifOpen ? { ifOpen: true } : {}), ...(popout ? { slot: "window" } : {}), ...(context && typeof context.workspace === "string" && context.workspace ? { context: { ...context } } : {}) });
+      const { ifOpen, beside, ...open } = rest;
+      const there = context && typeof context.workspace === "string" && context.workspace ? { context: { ...context }, ...(beside ? { beside: true } : {}) } : {};
+      bridge.post("openView", { ...open, ...(ifOpen ? { ifOpen: true } : {}), ...(popout ? { slot: "window" } : {}), ...there });
     },
     close: () => bridge.post("closeView"),
     async engineAction(req) {
@@ -207,6 +249,9 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
       const r = (await bridge.request("developerMode.ask", {}, 10 * 60_000)) as any;
       return r.enabled === true ? { enabled: true } : { enabled: false, reason: r.reason === "locked" || r.reason === "error" ? r.reason : "declined" };
     },
+    async openOutside(url) {
+      try { return ((await bridge.request("open.outside", { url }, OPEN_OUTSIDE_TIMEOUT_MS)) as any).ok === true; } catch { return false; }
+    },
     async askInRoom(room, text, opts) {
       try {
         const r = (await bridge.request("room.ask", { room, text, ...(opts?.fresh ? { fresh: true } : {}) }, ROOM_ASK_TIMEOUT_MS)) as any;
@@ -223,6 +268,11 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
     },
     async besideViews() {
       try { return readBesideViews(await bridge.request("beside.list", {}, BESIDE_VIEWS_TIMEOUT_MS)); } catch { return []; }
+    },
+    besideItem(item) {
+      const open = readBesideItem(item), mine = open && JSON.stringify(open);
+      tellItem(open);
+      return () => { if (mine && told === mine) tellItem(null); };
     },
     async rect() {
       const r = (await bridge.request("requestRect")) as any;

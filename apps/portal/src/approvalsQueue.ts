@@ -3,11 +3,16 @@
 import { actionsFor, type JointRun } from "./jointRun";
 import { decidedWords } from "./approvalCard";
 import type { AgentRequest, Device, Listing } from "./types";
+import { FORMER, plural } from "./util";
 
 export type QueueKind = "listings" | "agent" | "devices" | "joint" | "project";
 export const QUEUE_KINDS: readonly QueueKind[] = ["listings", "agent", "devices", "joint", "project"];
 export const KIND_LABEL: Record<QueueKind, string> = {
   listings: "Listings", agent: "Agent requests", devices: "Devices", joint: "Runs with partners", project: "Project access",
+};
+/** One of a kind and several, as a count says them. */
+const KIND_NOUN: Record<QueueKind, [string, string]> = {
+  listings: ["listing", "listings"], agent: ["agent request", "agent requests"], devices: ["device", "devices"], joint: ["run with partners", "runs with partners"], project: ["request to rejoin a project", "requests to rejoin a project"],
 };
 export type QueueCounts = Record<QueueKind, number>;
 
@@ -21,9 +26,10 @@ export function totalWaiting(c: QueueCounts): number {
   return QUEUE_KINDS.reduce((n, k) => n + c[k], 0);
 }
 
-/** The line under the title. Requests to rejoin a project are read separately, so until they are known it never says "nothing". */
-export function waitingLine(c: QueueCounts, project: "known" | "checking" | "failed" = "known"): string {
-  const n = totalWaiting(c), words = n > 0 ? `${n} waiting.` : "";
+/** The line under the title. While other kinds wait too, it says how many of them the list shows: "1 listing of 5 waiting." Requests to rejoin a project are read separately, so until they are known it never says "nothing". */
+export function waitingLine(c: QueueCounts, project: "known" | "checking" | "failed" = "known", shown?: QueueKind): string {
+  const n = totalWaiting(c), part = shown && c[shown] > 0 && c[shown] < n ? `${plural(c[shown], ...KIND_NOUN[shown])} of ` : "";
+  const words = n > 0 ? `${part}${n} waiting.` : "";
   if (project === "failed") return `${words} Requests to rejoin a project could not be checked.`.trim();
   return words || (project === "checking" ? "Checking what is waiting…" : "Nothing waiting.");
 }
@@ -40,8 +46,12 @@ export function reasonError(decision: "approve" | "sendBack", reason: string): s
 }
 
 export const listingTitle = (l: Pick<Listing, "name" | "packageId" | "version">): string => `${l.name ?? l.packageId} ${l.version}`;
+/** Who asked for a listing. The portal says "Unknown" for an account that is gone. */
+export function requesterName(l: Pick<Listing, "requestedByName" | "requestedBy">, nameOf: (id: string) => string): string {
+  return l.requestedByName === "Unknown" ? FORMER : l.requestedByName || nameOf(l.requestedBy);
+}
 export function listingSub(l: Pick<Listing, "requestedByName" | "requestedBy" | "scopeName">, nameOf: (id: string) => string): string {
-  const who = l.requestedByName ?? nameOf(l.requestedBy);
+  const who = requesterName(l, nameOf);
   return l.scopeName ? `${who} · ${l.scopeName}` : who;
 }
 

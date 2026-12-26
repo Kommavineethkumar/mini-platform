@@ -19,6 +19,13 @@ import { tapPair } from "./pair";
 const PIN_KEY = "mini.sidebar.pinnedApps";
 const RECENT_KEY = "mini.apps.recent";
 const SETTING = "sidebar.pinnedApps";
+export const PINS_SETTING = SETTING;
+/** What a change of the pins saves. With spaces (state/spaces.ts) the pins are the apps of the space in front, and both go in one write. */
+export const pinSave: { keep: (ids: string[]) => Record<string, unknown> } = { keep: (ids) => ({ [SETTING]: ids }) };
+/** Keep the pins on this device for the next start's first draw. */
+export const keepPinsHere = (list: string[]): void => write(PIN_KEY, list);
+/** The lines of tiles the pins may take in the sidebar: one, or more once the person has arranged them in folders or spaces. */
+export const pinRowsWanted = signal(1);
 const ls = typeof localStorage === "undefined" ? undefined : localStorage;
 const read = <T>(k: string, d: T): T => { try { const v = ls?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } };
 const write = (k: string, v: unknown) => { if (PREVIEW) return; /* a gallery preview shares the person's storage and writes none */ try { ls?.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
@@ -28,7 +35,7 @@ const storage: LauncherStorage = {
   loadPinned: () => ids(read<unknown>(PIN_KEY, null)),
   savePinned(list) {
     write(PIN_KEY, list);
-    void api.saveCoreSettings({ [SETTING]: list }).catch((e) => console.warn("[mini] could not save sidebar.pinnedApps", e));
+    void api.saveCoreSettings(pinSave.keep(list)).catch((e) => console.warn("[mini] could not save sidebar.pinnedApps", e));
   },
   loadRecent: () => ids(read<unknown>(RECENT_KEY, [])) ?? [],
   saveRecent: (list) => write(RECENT_KEY, list),
@@ -141,7 +148,7 @@ export const launcherApps = computed<ShellApp[]>(() => {
 });
 
 /** How many pinned apps fit the sidebar at this window height. */
-export const appSlots = computed(() => pinSlots(winH.value));
+export const appSlots = computed(() => pinSlots(winH.value, undefined, pinRowsWanted.value));
 
 /** What the sidebar draws and what only the launcher reaches (its button shows `hidden.length`). */
 export const sidebarAppSet = computed(() => sidebarApps(launcherApps.value, launcher.pinned.value, appSlots.value));
@@ -161,20 +168,25 @@ export function togglePin(app: ShellApp) {
  * the person just asked for is never out of sight. The toast says what moved out of the row, and Undo puts the pins back.
  */
 export function pinInSight(ids: readonly string[], first = false): void {
+  const kept = keepInSight(ids, first);
+  if (!kept) return;
+  const said = `${listOf(kept.added)} ${kept.added.length === 1 ? "is" : "are"} in the sidebar.${kept.moved.length ? ` ${listOf(kept.moved)} moved to All apps.` : ""}`;
+  toast(said, { icon: "check", action: "Undo", undo: true, onAction: kept.undo });
+}
+/** The same without the toast, for a caller that says it itself: the names it pinned, those it moved out of the row, and the way back. */
+export function keepInSight(ids: readonly string[], first = false): { added: string[]; moved: string[]; undo: () => void } | null {
   const before = pinnedNow.peek(), shown = sidebarAppSet.peek().shown.map((a) => a.id);
   const add = ids.filter((id) => launcherApps.peek().some((a) => a.id === id));
-  if (!add.length) return;
+  if (!add.length) return null;
   const rest = before.filter((id) => !add.includes(id));
   const at = first ? 0 : Math.max(0, Math.min(rest.length, appSlots.peek() - add.length));
   setPins([...rest.slice(0, at), ...add, ...rest.slice(at)]);
   const name = (id: string) => appById.peek().get(id)?.manifest.name ?? "";
   const now = sidebarAppSet.peek().shown.map((a) => a.id);
-  const out = shown.filter((id) => !now.includes(id));
-  const said = `${listOf(add.map(name))} ${add.length === 1 ? "is" : "are"} in the sidebar.${out.length ? ` ${listOf(out.map(name))} moved to All apps.` : ""}`;
-  toast(said, { icon: "check", action: "Undo", undo: true, onAction: () => setPins(before) });
+  return { added: add.map(name), moved: shown.filter((id) => !now.includes(id)).map(name), undo: () => setPins(before) };
 }
 /** "Notes", "Notes and Reader", "Notes, Reader and Files". */
-const listOf = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+export const listOf = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 function setPins(ids: string[]): void { launcher.replacePinned(ids); storage.savePinned(ids); }
 
 /** The launcher's groups for a query. */

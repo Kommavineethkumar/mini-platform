@@ -5,10 +5,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import focus from "../../focus/src/worker";
-import { TodayView } from "../src/TodayView";
+import { useWork, type Work } from "../src/work/useWork";
 
 const send = vi.hoisted(() => vi.fn());
-vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:original" }, intents: { send } } }));
+vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:original" }, intents: { send }, on: () => () => {}, cap: async () => ({ actions: [] }) } }));
 
 it("passes the original workspace through the Focus manifest into the real worker", async () => {
   const manifest = JSON.parse(readFileSync("../focus/manifest.json", "utf8")) as {
@@ -49,27 +49,21 @@ it("passes the original workspace through the Focus manifest into the real worke
   send.mockImplementation(({ data }) => deliver(data, workspace));
   const root = document.createElement("div");
   document.body.append(root);
-  const d = new Date();
-  const date = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
-  const noop = () => {};
-  const start = () => {
-    const button = [...root.querySelectorAll("button")].find(b => b.textContent === "Start Focus timer");
-    if (!button) throw new Error("Expected the Focus start control");
-    button.click();
-  };
+  let work!: Work;
+  const Holder = () => { work = useWork("local:original"); return <p>{work.problem}</p>; };
+  const start = () => work.start({ id: "reviewed-hour", intention: "Synthetic plan", category: "Learning" }, 60);
   try {
-    await act(() => render(<TodayView closeHourId={null} hours={[{ id: "reviewed-hour", intention: "Synthetic plan", startTime: "09:00", date }]}
-      act={async () => true} actAll={async () => 1} intention="" setIntention={noop} expectedOutput="" setExpected={noop} category="Work" setCategory={noop}
-      energy="Medium" setEnergy={noop} />, root));
-    await act(async () => { start(); start(); });
-    await vi.waitFor(() => expect(root.textContent).toContain("Mini did not confirm"));
+    await act(() => render(<Holder/>, root));
+    // Pressed twice, it is asked for once.
+    await act(async () => { await Promise.all([start(), start()]); });
+    expect(root.textContent).toContain("Mini did not confirm");
     expect(send).toHaveBeenCalledTimes(1);
     expect(values.size).toBe(0);
     expect(scheduled).not.toHaveBeenCalled();
 
     workspace = "local:original";
-    await act(async () => { start(); });
-    await vi.waitFor(() => expect(root.textContent).toContain("Focus timer started."));
+    await act(async () => { expect(await start()).toBe(true); });
+    expect(root.textContent).toBe("");
     expect(send).toHaveBeenCalledTimes(2);
     expect(values.size).toBe(1);
     expect(values.get("local:original/focus.session")).toMatchObject({ linkedHourId: "reviewed-hour", status: "active", durationMin: 60 });

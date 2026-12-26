@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.remote",
   "name": "Remote",
-  "version": "1.13.0",
+  "version": "1.28.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "A Touch Bar and control deck for the app you are using: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.",
+  "description": "Buttons for the app you are using, in a bar under your work: run its quick actions, make pages of your own buttons, answer what needs you, follow live activity, and connect a phone to control Mini from anywhere.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -54,6 +54,37 @@
       "handler": "worker"
     },
     {
+      "id": "remote.pages.list.v1",
+      "title": "List my button pages in Remote",
+      "description": "Lists the pages of buttons the person made in Remote: each page's name, the app it comes up with, and each button's name and steps. Use this when they ask which buttons they have or what one does. What they filled in is left out. It runs nothing.",
+      "input": { "type": "object", "properties": {} },
+      "output": {
+        "type": "object",
+        "properties": { "pages": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "appId": { "type": "string" }, "buttons": { "type": "array", "items": { "type": "object" } } } } } },
+        "required": ["pages"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "remote.launcher.search.v1",
+      "title": "Find one of my buttons by what is typed",
+      "description": "What is typed in Mini's command bar, as the buttons the person made in Remote. Only for the person. To read them, use remote.pages.list.v1.",
+      "input": { "type": "object", "properties": { "query": { "type": "string", "description": "The typed words" } } },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "remote.launcher.buttons.v1",
+      "title": "Show my buttons in the command bar",
+      "description": "The buttons the person made in Remote, as a screen of Mini's command bar. Only for the person. To read them, use remote.pages.list.v1.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "remote.status.v1",
       "title": "Remote status line",
       "description": "The short line Remote shows in the top bar or sidebar footer: what needs you, or which app Remote is following.",
@@ -77,12 +108,18 @@
     }
   ],
   "capabilities": [
-    { "id": "storage.kv", "reason": "Remember your pinned remote actions and focus preferences" },
+    { "id": "storage.kv", "reason": "Remember your pinned remote actions, your pages of buttons and focus preferences" },
     { "id": "actions.invoke", "reason": "Run quick actions and read status from your focused apps" },
     { "id": "activity.read", "reason": "Show pending approval requests and recent app activity" },
     { "id": "shell.views", "reason": "Focus or open apps on your desktop from Remote" },
     { "id": "notify", "reason": "Show status notifications and standing remote indicator" }
   ],
+  "launcher": {
+    "search": { "action": "remote.launcher.search.v1", "title": "My buttons" },
+    "commands": [
+      { "id": "buttons", "title": "My buttons", "subtitle": "Pick one of the buttons you made in Remote, and run it", "icon": "dock", "keywords": ["run", "press", "button", "remote"], "mode": "screen", "action": "remote.launcher.buttons.v1" }
+    ]
+  },
   "topbar": {
     "actions": [
       { "id": "follow", "title": "Follow active app", "icon": "cursor", "action": "remote.focus.v1", "input": { "followActive": true } }
@@ -103,8 +140,8 @@
         "value": 3,
         "unit": "shortcuts",
         "items": [
-          { "title": "New note", "subtitle": "Notes", "icon": "star" },
-          { "title": "New tab", "subtitle": "Terminal", "icon": "star" },
+          { "title": "New note", "subtitle": "Notes", "icon": "pin" },
+          { "title": "New tab", "subtitle": "Terminal", "icon": "pin" },
           { "title": "1 needs you", "subtitle": "Approve in Remote", "icon": "bell", "tint": "warn" }
         ]
       }
@@ -127,11 +164,11 @@
     }
   ],
   "settings": [
-    { "key": "followActiveByDefault", "type": "boolean", "title": "Follow active app automatically", "description": "Remote's Touch Bar shows the app you are using. Turn off to keep it on the app you chose last.", "default": true },
+    { "key": "followActiveByDefault", "type": "boolean", "title": "Follow active app automatically", "description": "Remote shows the app you are using. Turn off to keep it on the app you chose last.", "default": true },
     { "key": "showTopbarActivities", "type": "boolean", "title": "Show top-bar alerts & activities", "description": "Show live activities and status items from the top bar in Remote.", "default": true },
-    { "key": "hapticFeedback", "type": "boolean", "title": "Haptic feedback on mobile", "description": "Vibrate briefly when you tap a control on a paired phone.", "default": true },
-    { "key": "requestDetails", "type": "boolean", "title": "Show request details on a paired phone", "description": "Turn off and the phone says only that something needs you. Review asks for Face ID or your fingerprint before it shows what the request does.", "default": true },
-    { "key": "labsPocket", "type": "boolean", "title": "Labs: Phone button for commands", "description": "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar. It runs only what the bar already offers. Off by default; also in Settings › Labs.", "default": false }
+    { "key": "hapticFeedback", "type": "boolean", "title": "Haptic feedback on mobile", "description": "Vibrate briefly when you tap a control on a connected phone.", "default": true },
+    { "key": "requestDetails", "type": "boolean", "title": "Show request details on a connected phone", "description": "Turn off and the phone says only that something needs you. Review asks for Face ID or your fingerprint before it shows what the request does.", "default": true },
+    { "key": "labsPocket", "type": "boolean", "title": "Labs: Phone button for commands", "description": "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar. It runs only what the bar already offers. Off by default; also in Settings › Advanced › Labs.", "default": false }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

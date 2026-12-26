@@ -189,7 +189,7 @@ describe("frame layer disposal", () => {
       vi.spyOn(performance, "now").mockReturnValue(performance.now() + 1000);
       act(() => frames.splice(0).forEach((f) => f(16)));
       schedule.mockClear();
-      act(() => resizeCallbacks[0]!());
+      act(() => resizeCallbacks[0]());
       expect(schedule).not.toHaveBeenCalled();
     } finally {
       act(() => render(null, root)); root.remove();

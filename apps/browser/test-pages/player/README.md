@@ -1,7 +1,7 @@
 # Pages to try Controls for what's playing with
 
 They make their own sound (the film is a small file beside them), so nothing is downloaded. Serve this folder and open the pages in the Browser of the desktop app, with
-Settings › Labs › "Controls for what's playing" on:
+Settings › Advanced › Labs › "Controls for what's playing" on:
 
     python3 -m http.server 8099 --bind 127.0.0.1 -d apps/browser/test-pages/player
 

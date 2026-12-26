@@ -1,6 +1,6 @@
-// Look again (Labs, browse.html#look-again): when to read a page's text and keep it (first step), and the change chip and its
+// Look again (browse.html#look-again), "Show what changed since your last visit" on Watched pages (ui/VisitedChanges.tsx): when to read a page's text and keep it (first step), and the change chip and its
 // diff panel (second step, ui/LookAgain.tsx). The store, the baseline rule and the noise filter are in core/lookAgain.ts. With
-// the Labs switch (`labsLookAgain`) off nothing is read, kept or shown, and turning it off forgets what was kept (also at
+// its switch (`labsLookAgain`) off nothing is read, kept or shown, and turning it off forgets what was kept (also at
 // start-up, so a switch turned off while Mini was closed forgets too).
 //
 // The chip: once a page's text is read and kept, if it holds changes the person has not seen (pendingChanges), the tab gets a
@@ -48,8 +48,13 @@ import { mini } from "./mini";
 import { onSignedIn } from "./signIns";
 import { ready, settings, tabs } from "./state";
 
-/** The Browser app's own Labs switch (manifest setting `labsLookAgain`, off by default). */
+/** The Browser's own setting `labsLookAgain`, off by default. It was a Labs switch and keeps that name, so what a person chose there stays. */
 export const lookAgainOn = computed(() => settings.value.labsLookAgain === true);
+/** The person's press on that switch. Saved as the Browser's setting, so the app's page in the Library shows the same. */
+export async function setLookAgain(on: boolean): Promise<void> {
+  await mini.updateSettings({ labsLookAgain: on });
+  settings.value = { ...settings.peek(), labsLookAgain: on };
+}
 
 let store: SnapshotStore | null = null;
 /** The snapshot store over the Browser's storage.kv. */

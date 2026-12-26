@@ -93,7 +93,7 @@ describe("starters for the page being viewed", () => {
     await act(async () => { chip("sum-up-video")?.click(); });
     expect(sendPage).toHaveBeenCalledTimes(1);
     expect(sendPage.mock.calls[0]?.[0]).toEqual({ id: "t1", title: "How rate limits work" });
-    expect(sendPage.mock.calls[0]?.[1]).toMatchObject({ read: "captions", text: "Summarize this video from its captions" });
+    expect(sendPage.mock.calls[0]?.[1]).toMatchObject({ read: "captions", text: "Summarise this video from its captions" });
     expect(send).not.toHaveBeenCalled();
   });
 

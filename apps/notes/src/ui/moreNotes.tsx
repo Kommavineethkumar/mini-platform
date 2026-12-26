@@ -12,15 +12,21 @@ const STEPS = [500, 1000, LISTED_MOST];
 export interface MoreNotes {
   /** How many notes there are, when the list holds fewer. */
   total: number | undefined;
+  /** The list is every note there is. False too when that is not known. */
+  every: boolean;
   /** The list to show, as long as was asked for. */
   read: () => Promise<NoteView[]>;
   /** Bring in more: the next step, or for a filter everything the list can hold. Undefined when it holds that already. */
   more?: (all: boolean) => void;
   busy: boolean;
+  /** The last press brought nothing: the list is as long as it was. */
+  failed: boolean;
 }
 
 export function useMoreNotes({ store, workspace, notes, load, announce }: { store: Ref<NotesStore>; workspace: Ref<string | undefined>; notes: NoteView[] | null; load: Ref<() => Promise<void>>; announce: Announce }): MoreNotes {
-  const want = useRef({ workspace: workspace.current, most: LISTED });
+  /** `back`: how long the list was before a press asked for more. */
+  const want = useRef<{ workspace: string | undefined; most: number; back?: number }>({ workspace: workspace.current, most: LISTED });
+  const [failedIn, setFailedIn] = useState<{ workspace: string | undefined }>();
   const [total, setTotal] = useState<number>();
   const [busy, setBusy] = useState(false);
   const most = () => {
@@ -37,20 +43,28 @@ export function useMoreNotes({ store, workspace, notes, load, announce }: { stor
     return () => { live = false; };
   }, [full, here, workspace.current]);
   const longer = async (n: number) => {
-    try { return await api.list(undefined, n); } catch {
-      // Too much text for one answer: the list goes back to what it held.
-      want.current.most = LISTED;
-      announce("That is too much to list at once. Search finds the rest.", true);
-      return store.current.list();
+    try {
+      const rows = await api.list(undefined, n);
+      want.current.back = undefined;
+      return rows;
+    } catch {
+      // Too much text for one answer, most often: the list goes back to what it held.
+      const back = want.current.back ?? LISTED;
+      want.current.most = back; want.current.back = undefined;
+      setFailedIn({ workspace: workspace.current });
+      announce(NOT_LISTED, true);
+      return back === LISTED ? store.current.list() : api.list(undefined, back);
     }
   };
   // The usual list is the store's own answer, no later than it comes: what a list read clears must not be said in between.
   const read = () => { const n = most(); return store.current !== api || n === LISTED ? store.current.list() : longer(n); };
   const partly = total !== undefined && here !== undefined && total > here;
   return {
-    total: partly ? total : undefined, read, busy,
+    total: partly ? total : undefined, every: here !== undefined && (!full || (total !== undefined && total <= here)), read, busy, failed: !!failedIn && failedIn.workspace === workspace.current,
     more: partly && most() < LISTED_MOST ? (all) => {
       if (busy) return;
+      setFailedIn(undefined);
+      want.current.back = most();
       want.current.most = all ? LISTED_MOST : STEPS.find((n) => n > most()) ?? LISTED_MOST;
       setBusy(true);
       void load.current().finally(() => setBusy(false));
@@ -58,10 +72,13 @@ export function useMoreNotes({ store, workspace, notes, load, announce }: { stor
   };
 }
 
+const NOT_LISTED = "More could not be listed here. Search finds the rest.";
 const count = (n: number) => n.toLocaleString("en-US");
 
-/** Under the last row. `filtered`: only some of the notes here are shown, so the line speaks of where Notes looked. */
-export function MoreNotesLine({ here, more, filtered }: { here: number; more: MoreNotes; filtered: boolean }) {
+/** Under the last row. `filtered`: only some of the notes here are shown, so the line speaks of where Notes looked. `through`: a
+ *  kept list (labs, lists/) looked further than the listed notes: in this many of the newest, or in every one (null). */
+export function MoreNotesLine({ here: listed, more, filtered, through }: { here: number; more: MoreNotes; filtered: boolean; through?: number | null }) {
+  const here = through ?? listed;
   // The keyboard goes on from the first note that was not there: the button moves down past them, or away.
   const pressed = useRef<{ list: Element; last?: string } | null>(null);
   useLayoutEffect(() => {
@@ -71,7 +88,7 @@ export function MoreNotesLine({ here, more, filtered }: { here: number; more: Mo
     const rows = [...was.list.querySelectorAll<HTMLElement>("button.item")], at = rows.findIndex((r) => r.dataset.row === was.last);
     (rows[at + 1] ?? rows[at])?.focus({ preventScroll: true });
   }, [more.busy]);
-  if (more.total === undefined) return null;
+  if (more.total === undefined || through === null || here >= more.total) return null;
   const press = (e: Event) => {
     const list = (e.currentTarget as Element).closest(".scroll");
     if (list) pressed.current = { list, last: [...list.querySelectorAll<HTMLElement>("button.item")].at(-1)?.dataset.row };
@@ -79,7 +96,7 @@ export function MoreNotesLine({ here, more, filtered }: { here: number; more: Mo
   };
   return (
     <div class="list-more">
-      <p>{filtered ? `Looked in the ${count(here)} notes listed here, of ${count(more.total)}.` : `Showing ${count(here)} of ${count(more.total)} notes.`} Search looks through all of them.</p>
+      <p>{filtered ? `Looked in the ${count(here)} ${through ? "newest notes" : "notes listed here"}, of ${count(more.total)}.` : `Showing ${count(here)} of ${count(more.total)} notes.`} {more.failed && !more.busy ? NOT_LISTED : "Search looks through all of them."}</p>
       {more.more && <Button size="sm" onClick={press}>{more.busy ? <><Spinner /> Getting more notes…</> : filtered ? "Look in more notes" : "Show more notes"}</Button>}
     </div>
   );

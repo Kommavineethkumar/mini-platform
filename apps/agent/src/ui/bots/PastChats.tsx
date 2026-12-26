@@ -183,7 +183,7 @@ function PastChatsForBot({ c, s, conv }: PastChatsProps) {
       {retrying ? <div class="muted bs-note" role="status">Loading…</div>
         : failed ? <LoadFailed what="its past chats" reason={failed} onRetry={() => void load(true)} />
         : !list ? <div class="muted bs-note" role="status">Loading…</div>
-        : !list.length ? <EmptyPanel size="compact" icon={null} title="None yet." body={<>“Start fresh” in {name}’s menu files its chat here and gives it an empty one.</>} />
+        : !list.length ? <EmptyPanel size="compact" icon={null} title="None yet" body={<>“Start fresh” in {name}’s menu files its chat here and gives it an empty one.</>} />
         : (
           <ol class="bot-past-list">
             {list.map((p) => {

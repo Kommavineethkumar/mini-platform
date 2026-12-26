@@ -176,7 +176,7 @@ describe("no agent and no other app", () => {
     expect(JSON.stringify([manifest.actions, manifest.widgets, manifest.launcher, manifest.intents, manifest.provides])).not.toMatch(/sign(ature)?\b|filled/i);
   });
   it("may be reached for one thing only: handing Files the copy", () => {
-    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["files.pdf.keep.v1"] });
+    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: expect.arrayContaining(["files.pdf.keep.v1"]) });
     expect(manifest.capabilities.find((c) => c.id === "host.fs")).toMatchObject({ mode: "r" });
   });
 });

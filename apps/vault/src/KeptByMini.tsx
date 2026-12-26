@@ -12,7 +12,7 @@ export function KeptByMini({ items }: { items: Item[] }) {
       {items.map(item => {
         const words = minisWords(item);
         return <li key={item.id}>
-          <span class="item-icon" aria-hidden="true"><Icon name="lock" size={15} /></span>
+          <span class="item-icon" aria-hidden="true"><Icon name="lock" size={16} /></span>
           <span class="item-text"><strong>{words.title}</strong><small>{words.sub}</small></span>
         </li>;
       })}

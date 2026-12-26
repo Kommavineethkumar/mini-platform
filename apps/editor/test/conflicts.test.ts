@@ -2,6 +2,7 @@
 import { Text } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { findConflicts, type Keep, plainName, settled, sideWords, stepTo } from "../src/conflicts/find";
+import { worked } from "./cpu";
 
 const doc = (...lines: string[]) => Text.of(lines);
 const PAIR = ["<<<<<<< HEAD", "ours", "=======", "theirs", ">>>>>>> feature-x"];
@@ -32,9 +33,9 @@ describe("what is a conflict", () => {
     expect(findConflicts(doc("<<<<<<< HEAD", "Title", "=======", "=======", "b", ">>>>>>> x"))[0]?.unsure).toBe(true);
   });
   it("stays quick in a very long file", () => {
-    const text = Text.of(Array.from({ length: 300_000 }, (_, i) => `const line${i} = ${i};`).concat(PAIR)), t = performance.now();
+    const text = Text.of(Array.from({ length: 300_000 }, (_, i) => `const line${i} = ${i};`).concat(PAIR)), t = worked();
     expect(findConflicts(text)).toHaveLength(1);
-    expect(performance.now() - t).toBeLessThan(1000);
+    expect(worked() - t).toBeLessThan(1000);
   });
 });
 
@@ -64,7 +65,7 @@ it("names the sides as a person would", () => {
   expect(sideWords("ours", "HEAD", null)).toBe("On this side");
   expect(sideWords("theirs", "feature-x", "main")).toBe("Coming in (feature-x)");
   expect([sideWords("ours", "", null), sideWords("theirs", "", null)]).toEqual(["Current", "Incoming"]);
-  expect([sideWords("ours", "Updated upstream", null), sideWords("theirs", "Stashed changes", null)]).toEqual(["On this side", "Coming in (what you stashed)"]);
+  expect([sideWords("ours", "Updated upstream", null), sideWords("theirs", "Stashed changes", null)]).toEqual(["On this side", "Coming in (what you set aside)"]);
   expect(plainName("1a2b3c4 (Shorter names)", null)).toBe("Shorter names");
   expect(plainName("1a2b3c4... Shorter names", null)).toBe("Shorter names");
   expect(plainName("0123456789abcdef0123456789abcdef01234567", null)).toBe("commit 0123456");

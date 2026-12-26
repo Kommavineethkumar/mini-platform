@@ -152,7 +152,11 @@ async fn grant_manage_and_scope() {
             if ok || cur <= 1 {
                 break;
             }
-            let stat = std::fs::read_to_string(format!("/proc/{cur}/stat")).unwrap_or_default();
+            // Another test's program can end between the answer and this look: then there is nothing left to trace.
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{cur}/stat")) else {
+                ok = true;
+                break;
+            };
             // ppid is the 4th field, after the parenthesised name.
             cur = stat.rsplit(')').next().and_then(|s| s.split_whitespace().nth(1)).and_then(|s| s.parse().ok()).unwrap_or(0);
             ok = cur == me as u64;

@@ -14,8 +14,8 @@ import { type AppMark, reviveMark } from "./appIcon";
 import type { AppHeader } from "./app/format";
 import { MAX_SOURCE_BYTES, reviveHeader, snapshotSha } from "./app/history";
 import { sanitize } from "./app/sanitize";
-import { readIcon } from "./draw/iconArt";
-import { type RuleValue, readRule, type TeamRules, teamRules } from "./teamRules";
+import { readIcon } from "@mini/draw";
+import { readRule, type TeamRules, teamRules } from "./teamRules";
 import { type AskValue, type MakeValue, readAskEntry, type TeamAsks, teamAsks, type WantValue } from "./teamAsks";
 import { readBase, type TeamBase } from "./teamBase";
 import { type HandValue, readHandEntry, type TakeValue, type TeamHands, teamHands } from "./teamHand";
@@ -44,6 +44,8 @@ export interface TeamApp {
   about: string;
   /** Who shows it, as they were called then; "You" for the person's own. */
   by: string;
+  /** The person's own name, where `by` says "You": their picture has its letter and colour, as everyone else sees it. */
+  face?: string;
   mine: boolean;
   /** When this version was shown. */
   at: number;
@@ -71,6 +73,7 @@ export interface TeamComment {
   app: string;
   text: string;
   by: string;
+  face?: string;
   mine: boolean;
   at: number;
   /** The version that the comment was written on. */
@@ -120,7 +123,8 @@ export interface TeamApps extends TeamAsks, TeamPicks, TeamHands, TeamRules, Tea
   sayWords(app: Pick<TeamApp, "key" | "number" | "version">, w: TeamWords, part: TeamPart): Promise<void>;
   /** Answer a comment on an app. An answer to an answer stands under the same comment. */
   reply(app: Pick<TeamApp, "key" | "number" | "version">, to: TeamComment, text: string): Promise<void>;
-  unsay(id: string): Promise<void>;
+  /** Take back what one said. Answers with the way to put it back, as the same comment, so that the answers to it stand under it again. */
+  unsay(id: string): Promise<(() => Promise<void>) | undefined>;
   /** The maker has dealt with a comment, or has not after all. */
   setDone(id: string, done: boolean, number?: number): Promise<void>;
   /** What each teammate thinks of an app, oldest first. */
@@ -237,6 +241,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, validate: (_id, v) => (isRecord(v) && v.v === 1 && typeof v.t === "string" ? null : "not a piece of a page"),
   });
   /** An entry's own value, when it is under the name of the person who wrote it. */
+  const who = (e: CollabEntry<Value>, by: string): Pick<TeamComment, "by" | "face" | "mine"> => (e.by === me ? { by: "You", ...(by ? { face: by } : {}), mine: true } : { by: by || "A teammate", mine: false });
   const own = <T extends Value>(e: CollabEntry<Value> | undefined, read: (raw: unknown) => T | undefined): T | undefined => (e && ownerOf(e.id) === e.by ? read(e.value) : undefined);
   const cards = () => room.entries().filter((e) => e.id.startsWith("app~"));
   const card = (key: string) => (key.startsWith("app~") ? own(room.get(key), readCard) : undefined);
@@ -259,7 +264,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     const entry = of && room.get(usedId(e.id, of)), took = own(entry, readUsed);
     const used = entry && took?.app === e.id && took.version === c.version ? { at: entry.at, number: took.number, version: took.version, ...(took.both ? { both: true as const } : {}) } : undefined;
     return [{
-      key: e.id, name: c.name, about: c.about, by: e.by === me ? "You" : c.by || "A teammate", mine: e.by === me, at: e.at, number: c.number, version: c.version,
+      key: e.id, name: c.name, about: c.about, ...who(e, c.by), at: e.at, number: c.number, version: c.version,
       question: c.question ?? "", ...(c.changed ? { changed: c.changed } : {}), ...(c.other ? { other: { number: c.other.number, version: c.other.version } } : {}), ...(of ? { of } : {}), ...(used ? { used } : {}), ...(c.mark ? { mark: c.mark } : {}), ...(e.pending ? { waiting: true as const } : {}),
     }];
   }).sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
@@ -271,7 +276,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       const c = e.id.startsWith("say~") ? own(e, readComment) : undefined;
       if (!c || c.app !== key) return [];
       return [{
-        id: e.id, app: key, text: c.text, by: e.by === me ? "You" : c.by || "A teammate", mine: e.by === me, at: e.at, number: c.number, version: c.version,
+        id: e.id, app: key, text: c.text, ...who(e, c.by), at: e.at, number: c.number, version: c.version,
         ...(c.part ? { part: c.part } : {}), ...(c.words ? { words: c.words } : {}), ...(c.to ? { to: c.to } : {}), ...ticked(e.id, key, maker), ...(e.pending ? { waiting: true as const } : {}),
       }];
     });
@@ -363,7 +368,12 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     say: (app, text, part) => write(app, text, part ? { part: { label: line(part.label, 80), path: part.path } } : {}),
     sayWords: (app, w, part) => write(app, wordsAsk(w), { part: { label: line(part.label, 80), path: part.path }, words: w }),
     reply: (app, to, text) => write(app, text, { to: to.to ?? to.id }),
-    async unsay(id) { if (id.startsWith("say~") && ownerOf(id) === me) await run(() => room.remove(id)); },
+    async unsay(id) {
+      const was = id.startsWith("say~") && ownerOf(id) === me ? own(room.get(id), readComment) : undefined;
+      if (!was) return undefined;
+      await run(() => room.remove(id));
+      return () => run(() => room.update(id, was));
+    },
     async setDone(id, done, number) {
       const said = own(room.get(id), readComment)?.app;
       // One's own app, or the one of one's own that carries on from it.

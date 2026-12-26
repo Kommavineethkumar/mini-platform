@@ -8,6 +8,7 @@ import { cut, line, readingOrder, withoutVotes } from "./handoff";
 import { LINK_MAX_TARGETS, linkParams, planLink } from "./links";
 import { isBox, type Doc, type Rect, type ShapeId, type Tree } from "./model";
 import { frameOf } from "./review";
+import { isTeamBoard } from "./teamBoards";
 
 export const ADD_WORK_KEY = "addWork";
 /** The same words in every app that sends work to a task. */
@@ -23,7 +24,7 @@ export const BOARD_APP = { id: "dev.mini.teamboard", name: "Board" } as const;
 export interface WorkBack { go?: string; board?: string }
 export interface AddWork { [ADD_WORK_KEY]: { v: 1; id: string; at: number; from: "canvas"; title: string; back: WorkBack } }
 
-/** The board on screen: a board of the person's own (or a chat's) by its room's name, null for the shared one, and what it is called. */
+/** The board on screen: a board of the person's own (or a chat's) or another of the team's by its room's name, null for the shared one, and what it is called. */
 export interface WorkBoard { board: string | null; title: string }
 
 export interface WorkSource { doc: Doc; tree: Tree; bounds(id: ShapeId): Rect | undefined; frameName(id: ShapeId): string }
@@ -33,7 +34,7 @@ const titleOf = (words: string): string => cut(line(words), ADD_WORK_TITLE_MAX).
 
 /** What the board on screen is called: its own name, or the project's or workspace's. A raw id is never a name. */
 export function boardTitle(o: { board: string | null; own: string | null; label: { workspace: string; project?: string | undefined } | null; workspace: string | null }): string {
-  if (o.board !== null) return titleOf(o.own ?? "") || (isChatBoard(o.board) ? "A chat’s board" : "Board");
+  if (o.board !== null) return titleOf(o.own ?? "") || (isChatBoard(o.board) ? "A chat’s board" : isTeamBoard(o.board) ? "Team board" : "Board");
   const name = titleOf(o.label?.project || o.label?.workspace || "");
   return name && name !== o.workspace && !isPersonalWorkspaceId(name) ? name : "Shared board";
 }
@@ -43,7 +44,7 @@ export function boardTitle(o: { board: string | null; own: string | null; label:
  * task it would be a link that opens for nobody else, so it is said instead of sent.
  */
 export const ONLY_HERE = "This board is only on this device, so nobody else could open it from a task. Use the shared board, then try again.";
-export const onlyHere = (board: string | null, workspace: string | null | undefined): boolean => board !== null && !!workspace && !isPersonalWorkspaceId(workspace);
+export const onlyHere = (board: string | null, workspace: string | null | undefined): boolean => board !== null && !isTeamBoard(board) && !!workspace && !isPersonalWorkspaceId(workspace);
 
 /** The words for a selection too large to point at. */
 export const workTooMany = (count: number): string =>

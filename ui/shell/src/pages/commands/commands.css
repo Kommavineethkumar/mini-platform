@@ -1,0 +1,167 @@
+/* "Your commands": the list on one side, the command being made on the other. Narrow, one of the two at a time. */
+.cmd-page { height: 100%; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.cmd-head { flex: none; padding: var(--sp-5) var(--sp-6) 0; border-bottom: 1px solid var(--hair); display: grid; gap: var(--sp-3); }
+.cmd-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); }
+.cmd-page ul, .cmd-page ol { margin: 0; padding: 0; list-style: none; }
+
+/* The list */
+.cmd-list { min-height: 0; overflow: auto; padding: var(--sp-3) var(--sp-2); border-inline-end: 1px solid var(--hair); }
+.cmd-list > ul { display: grid; gap: var(--sp-05); }
+.cmd-row { width: 100%; min-height: 52px; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background var(--dur-fast) var(--ease); }
+.cmd-row:hover { background: var(--hover); }
+.cmd-row[aria-current="true"] { background: var(--sel); }
+.cmd-row-icon, .cmd-starter-icon { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-md); color: var(--accent-text); background: color-mix(in srgb, var(--sys-accent) 12%, transparent); }
+.cmd-row-icon[data-new] { background: transparent; box-shadow: inset 0 0 0 1px var(--hair3); color: var(--muted); }
+.cmd-row-text, .cmd-pick-text { flex: 1; min-width: 0; display: grid; }
+.cmd-row-text > *, .cmd-pick-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmd-row-text > .muted, .cmd-pick-text > .muted { font-size: var(--fs-sm); }
+.cmd-row-title { font-weight: var(--fw-medium); }
+.cmd-row-title > svg { margin-inline-start: var(--sp-1); color: var(--muted); }
+.cmd-row-end { flex: none; display: grid; justify-items: end; gap: var(--sp-1); }
+.cmd-row-keys, .cmd-row-apps { display: flex; align-items: center; gap: var(--sp-1); }
+
+/* Nothing chosen yet */
+.cmd-blank { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-6); display: grid; align-content: start; gap: var(--sp-6); }
+.cmd-starters { width: 100%; max-width: 860px; margin: 0 auto; display: grid; gap: var(--sp-3); }
+.cmd-starters > h2 { margin: 0; }
+.cmd-starters > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--sp-3); }
+.cmd-starters li { display: grid; }
+.cmd-starter { display: grid; align-content: start; justify-items: start; gap: var(--sp-1); padding: var(--sp-4); border: 0; color: var(--ink); font: inherit; text-align: start; transition: background var(--dur-fast) var(--ease), transform var(--dur-base) var(--ease); }
+.cmd-starter:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); }
+.cmd-starter:active { transform: scale(var(--press-scale)); }
+.cmd-starter-icon { width: 36px; height: 36px; margin-bottom: var(--sp-15); border-radius: var(--r-lg); }
+.cmd-starter-title { font-weight: var(--fw-semibold); }
+.cmd-starter > .muted { font-size: var(--fs-sm); }
+
+/* The command */
+.cmd-editor { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.cmd-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; padding: var(--sp-5) var(--sp-6) var(--sp-8); display: flex; flex-direction: column; gap: var(--sp-6); }
+.cmd-scroll > * { width: 100%; max-width: 680px; margin-inline: auto; box-sizing: border-box; }
+.cmd-top { display: flex; align-items: center; gap: var(--sp-3); }
+.cmd-back { display: none; }
+.cmd-icon { flex: none; width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: var(--r-xl); color: var(--accent-text); background: color-mix(in srgb, var(--sys-accent) 14%, transparent); transition: background var(--dur-fast) var(--ease); }
+.cmd-icon:hover, .cmd-icon[aria-expanded="true"] { background: color-mix(in srgb, var(--sys-accent) 22%, transparent); }
+.cmd-icons { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--sp-05); padding: var(--sp-1); }
+.cmd-icon-one { aspect-ratio: 1; display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2); }
+.cmd-icon-one:hover { background: var(--hover); }
+.cmd-icon-one[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent); }
+.cmd-names { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
+.cmd-names > input { width: 100%; min-width: 0; box-sizing: border-box; border: 0; padding: var(--sp-05) var(--sp-15); margin-inline-start: calc(-1 * var(--sp-15)); border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; }
+.cmd-names > input:hover { background: var(--hover); }
+.cmd-names > .cmd-name { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
+.cmd-names > .cmd-name[aria-invalid] { background: var(--danger-wash); }
+.cmd-names > .cmd-about { color: var(--muted); }
+
+/* How it looks in the command bar */
+.cmd-stage { margin: 0; padding: var(--sp-6) var(--sp-5) var(--sp-4); border-radius: var(--r-xl); box-shadow: inset 0 0 0 1px var(--hair); display: grid; gap: var(--sp-3); }
+.cmd-scroll > .cmd-stage { margin-inline: auto; }
+.cmd-bar { min-height: 46px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
+.cmd-bar-name { display: inline-flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-medium); }
+.cmd-bar-ask { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 26px; padding: 0 var(--sp-25); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); }
+.cmd-bar-rest { color: var(--faint); font-size: var(--fs-sm); }
+.cmd-bar > .kbd { margin-inline-start: auto; }
+.cmd-stage > figcaption { font-size: var(--fs-sm); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+.cmd-stage b { color: var(--ink); font-weight: var(--fw-medium); }
+
+.cmd-part { display: grid; gap: var(--sp-3); justify-items: start; }
+.cmd-part > * { width: 100%; }
+.cmd-part > .btn { width: auto; }
+.cmd-part-head > h2 { margin: 0; }
+.cmd-part-head > p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); }
+.cmd-warn { color: var(--warn-ink); }
+.cmd-wrong { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); }
+
+/* What it asks for */
+.cmd-asks { display: grid; gap: var(--sp-2); }
+.cmd-ask { display: grid; gap: var(--sp-2); padding: var(--sp-2); padding-inline-start: var(--sp-3); border-radius: var(--r-lg); background: var(--fill); }
+.cmd-ask-row { display: flex; align-items: center; gap: var(--sp-2); }
+.cmd-ask-row > .inp { flex: 1; min-width: 90px; }
+.cmd-ask-need { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.cmd-ask-choices { display: grid; gap: var(--sp-1); }
+.cmd-ask .hint { margin: 0; }
+
+/* The steps, on one line that joins them */
+.cmd-steps { display: grid; }
+.cmd-step { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: var(--sp-3); padding-bottom: var(--sp-3); }
+.cmd-step::before { content: ""; position: absolute; inset-block: 32px 0; inset-inline-start: 12.5px; width: 1px; background: var(--hair2); }
+.cmd-step:last-child { padding-bottom: 0; }
+.cmd-step:last-child::before { display: none; }
+.cmd-step-n { width: 26px; height: 26px; margin-top: var(--sp-25); display: grid; place-items: center; border-radius: var(--r-round); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.cmd-step-card { min-width: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); transition: box-shadow var(--dur-base) var(--ease); }
+.cmd-step[data-wrong] .cmd-step-card { box-shadow: 0 0 0 1px var(--danger), var(--card-shadow); }
+.cmd-step[data-moving] { z-index: var(--z-raised, 1); }
+.cmd-step[data-moving] .cmd-step-card { box-shadow: 0 0 0 1px var(--sys-accent), var(--card-shadow); }
+.cmd-step-head { display: flex; align-items: center; gap: var(--sp-25); min-height: 46px; padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); }
+.cmd-step-head > .cmd-pick-text > :first-child { font-weight: var(--fw-medium); }
+.cmd-grip { cursor: grab; touch-action: none; }
+.cmd-step[data-moving] .cmd-grip { cursor: grabbing; }
+.cmd-step-body { display: grid; gap: var(--sp-3); padding: var(--sp-1) var(--sp-3) var(--sp-3); }
+.cmd-step-body > .hint { margin: 0; }
+.cmd-more { justify-self: start; margin-inline-start: calc(-1 * var(--sp-2)); }
+.cmd-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-3); }
+.cmd-detail { min-width: 0; }
+.cmd-detail-row { display: flex; align-items: flex-start; gap: var(--sp-1); }
+.cmd-detail-row > :first-child { flex: 1; min-width: 0; }
+.cmd-field { height: auto; min-height: var(--field-h); padding-block: var(--sp-15); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.cmd-field[data-lines] { min-height: 76px; }
+.cmd-field[data-empty]::before { content: attr(data-placeholder); color: var(--faint); pointer-events: none; float: inline-start; height: 0; }
+.cmd-token { display: inline-block; margin: 0 1px; padding: 0 var(--sp-15); border-radius: var(--r-sm); background: color-mix(in srgb, var(--sys-accent) 14%, transparent); color: var(--accent-text); font-weight: var(--fw-medium); white-space: nowrap; user-select: all; }
+.cmd-token[data-lost] { background: var(--danger-wash); color: var(--danger-ink); }
+.cmd-add { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: var(--sp-15); border: 1px dashed var(--hair3); border-radius: var(--r-xl); background: transparent; color: var(--ink2); font: inherit; font-weight: var(--fw-medium); transition: background var(--dur-fast) var(--ease); }
+.cmd-add:hover { background: var(--hover); }
+
+/* Finding a step, or anything in the command bar */
+.cmd-picker, .cmd-find { border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); overflow: hidden; }
+.cmd-picker-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: 0 var(--sp-2) 0 var(--sp-3); }
+.cmd-picker-head > input { flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; color: var(--ink); font: inherit; outline: none; }
+.cmd-picker:has(input:focus-visible), .cmd-find:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.cmd-picker-list { max-height: 312px; overflow: auto; padding: var(--sp-1); border-top: 1px solid var(--hair); }
+.cmd-pick { width: 100%; min-height: 42px; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.cmd-pick[aria-selected="true"] { background: var(--sel); }
+.cmd-pick-icon { flex: none; width: 26px; height: 26px; display: grid; place-items: center; color: var(--muted); }
+.cmd-none { margin: 0; padding: var(--sp-25) var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+
+/* How it is reached */
+.cmd-reach { border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
+.cmd-reach-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--sp-3); min-height: 60px; padding: var(--sp-25) var(--sp-4); }
+.cmd-reach-row + .cmd-reach-row { border-top: 1px solid var(--hair); }
+.cmd-reach-row .lbl { margin: 0; }
+.cmd-reach-row .hint { margin: var(--sp-05) 0 0; }
+.cmd-reach-row > :last-child { justify-self: end; }
+.cmd-word { width: 160px; }
+.cmd-foot { flex: none; min-height: 52px; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-6); border-top: 1px solid var(--hair); background: var(--cover); }
+.cmd-foot > .grow { flex: 1; }
+
+/* Names and shortcuts */
+.cmd-names-tab { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-5) var(--sp-6) var(--sp-8); }
+.cmd-names-in { max-width: 860px; margin: 0 auto; display: grid; gap: var(--sp-4); }
+.cmd-nhead, .cmd-nrow { display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(210px, 32%) var(--icon-hit); align-items: center; gap: var(--sp-3); }
+.cmd-nhead { padding: 0 var(--sp-3); }
+.cmd-nhead > :last-child { text-align: end; }
+.cmd-nlist { border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
+.cmd-nrow { min-height: 54px; padding: var(--sp-2) var(--sp-3); }
+.cmd-nrow + .cmd-nrow { border-top: 1px solid var(--hair); }
+.cmd-nrow-name { min-width: 0; display: flex; align-items: center; gap: var(--sp-25); }
+.cmd-nrow-word { display: grid; gap: var(--sp-1); }
+.cmd-nrow-word > .inp { width: 100%; box-sizing: border-box; }
+.cmd-nrow-word > .hint { margin: 0; }
+.cmd-textlink { justify-self: start; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: var(--fs-sm); }
+.cmd-textlink:hover { text-decoration: underline; }
+
+@container (max-width: 760px) {
+  .cmd-grid { grid-template-columns: minmax(0, 1fr); }
+  .cmd-list { border-inline-end: 0; }
+  .cmd-grid[data-open] > .cmd-list, .cmd-grid:not([data-open]) > .cmd-blank { display: none; }
+  .cmd-back { display: block; }
+  .cmd-head, .cmd-scroll, .cmd-foot, .cmd-names-tab, .cmd-blank { padding-inline: var(--sp-4); }
+  .cmd-nhead { display: none; }
+  .cmd-nrow { grid-template-columns: minmax(0, 1fr) var(--icon-hit); row-gap: var(--sp-2); }
+  .cmd-nrow > .cmd-nrow-word, .cmd-nrow > .cmd-key { grid-column: 1; justify-items: start; }
+  .cmd-nrow > .ib, .cmd-nrow-gap { grid-column: 2; grid-row: 1; }
+}
+@container (max-width: 480px) {
+  .cmd-reach-row { grid-template-columns: minmax(0, 1fr); }
+  .cmd-reach-row > :last-child { justify-self: start; justify-items: start; }
+  .cmd-ask-row { flex-wrap: wrap; }
+}
+@media (forced-colors: active) { .cmd-token, .cmd-row[aria-current="true"], .cmd-pick[aria-selected="true"] { outline: 1px solid Highlight; } }

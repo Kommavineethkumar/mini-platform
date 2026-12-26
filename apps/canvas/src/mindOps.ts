@@ -8,17 +8,21 @@
 // (two children added to one node at the same moment sit on one spot) is put right by the next edit anyone makes there,
 // because the layout never leaves two branches overlapping.
 import { between } from "./fractional";
-import { nodeSize, type Measure } from "./graph/measure";
+import { approxMeasure, nodeSize } from "./graph/measure";
 import { relayoutMindMap, step } from "./graph/mindmap";
 import { walkTree, type Box, type TreeNode } from "./graph/types";
 import { branchSides, nodeOfKind, treeToBoard, type BoardTarget, type PlaceResult } from "./graphBoard";
+import { isLocked } from "./layerFlags";
 import { dirOfRoot, isMindNode, mindForest, mindTree, subtreeOf } from "./mindTree";
 import {
-  CONNECTOR_STROKE, MAX_TEXT, attached, connectorsOf, edgePos, isConnector,
+  CONNECTOR_STROKE, MAX_TEXT, attached, buildTree, connectorsOf, edgePos, isConnector, transact,
   type BoxKind, type BoxShape, type Connector, type Doc, type DocOp, type Fill, type MindDir, type MindMark, type ParentId, type Rect,
-  type ShapeId, type Tree,
+  type Shape, type ShapeId, type Tree,
 } from "./model";
 import { parseOutline, toOutline } from "./outline";
+import { TEXT_SIZE, textPx, type TextSize } from "./textLayout";
+import { inFace, listIn, type Measure } from "./wordLayout";
+import { readLook, wordLook, type Looks, type WordLook } from "./wordStyle";
 import type { Pt } from "./transform";
 
 export interface MindCtx {
@@ -45,7 +49,15 @@ const ROOT_FILL: Fill = "neutral";
 const ROOT_KIND: BoxKind = "pill", NODE_KIND: BoxKind = "rect";
 
 const whole = (n: number) => Math.round(n);
-const sizeFor = (text: string, kind: BoxKind, measure?: Measure) => nodeSize(text, nodeOfKind(kind) ?? "rect", measure);
+const sizeFor = (text: string, kind: BoxKind, measure?: Measure, px?: number, look?: WordLook | null) => nodeSize(text, nodeOfKind(kind) ?? "rect", lookMeasure(text, kind, measure, look), px);
+/** The measure for a node whose words have marks, a face or a list: as wide as its widest look, so no line of it is short of room. */
+function lookMeasure(text: string, kind: BoxKind, measure: Measure | undefined, look: WordLook | null | undefined): Measure | undefined {
+  const list = listIn(kind, text) !== null;
+  if (!look && !list) return measure;
+  const has = (is: (l: Looks) => boolean) => !!look?.chars?.some((c) => is(readLook(c)));
+  const wide = inFace(measure ?? approxMeasure, { bold: has((l) => l.b), italic: has((l) => l.i), font: look?.font });
+  return list ? (t) => (t ? wide(t) + TEXT_SIZE * 1.4 : 0) : wide;
+}
 const lineStroke = (fill: Fill): Fill => (fill === "none" ? CONNECTOR_STROKE : fill);
 
 /** The mark with a change made, written whole (the room merges a nested object as one value) and without empty parts. */
@@ -248,15 +260,17 @@ export function addSiblingOps(ctx: MindCtx, id: ShapeId, where: "after" | "befor
 }
 
 /**
- * The nodes gone with everything under them and every connector on any of those. Nothing else moves: the layout makes
- * room and never takes it back. The selection goes to the sibling after (else before), else the parent.
+ * The nodes gone with everything under them and every connector on any of those, but for the locked nodes: each stays where
+ * it is with the lines between those that stay, and `kept` names them. Nothing else moves: the layout makes room and never
+ * takes it back. The selection goes to the sibling after (else before), else the parent. Null when no picked id is a node.
  */
-export function removeNodeOps(ctx: MindCtx, ids: readonly ShapeId[]): MindEdit | null {
+export function removeNodeOps(ctx: MindCtx, ids: readonly ShapeId[]): (MindEdit & { kept: ShapeId[] }) | null {
   const forest = mindForest(ctx.doc), picked = ids.filter((id) => forest.nodes.has(id));
   const first = picked[0], n = first && forest.nodes.get(first);
   if (!n) return null;
-  const gone = new Set<ShapeId>();
-  for (const id of picked) for (const s of subtreeOf(forest, id)) gone.add(s);
+  const gone = new Set<ShapeId>(), kept = new Set<ShapeId>();
+  // A locked node that was picked keeps its branch; one under a branch that goes stays by itself.
+  for (const id of picked) for (const s of isLocked(ctx.doc.get(id)) ? [id] : subtreeOf(forest, id)) (isLocked(ctx.doc.get(s)) ? kept : gone).add(s);
   const lines = connectorsOf(ctx.doc, gone);
   const ops: DocOp[] = [...lines, ...gone].map((id) => ({ op: "delete", id }));
   const parent = n.parent ? forest.nodes.get(n.parent) : undefined;
@@ -265,7 +279,8 @@ export function removeNodeOps(ctx: MindCtx, ids: readonly ShapeId[]): MindEdit |
     const group = parent.children.filter((c) => forest.nodes.get(c)?.side === n.side), i = group.indexOf(n.id);
     select = [...group.slice(i + 1), ...group.slice(0, i).reverse(), parent.id].find((c) => !gone.has(c));
   }
-  return { ops, ...(select ? { select } : {}) };
+  if (!gone.size) select = undefined;
+  return { ops, kept: [...kept], ...(select ? { select } : {}) };
 }
 
 /** `id` one place earlier (`by` -1) or later among its siblings on its side. Null at the end of the row. */
@@ -298,19 +313,42 @@ export function foldOps(ctx: MindCtx, id: ShapeId): MindEdit | null {
   return { ops: settle(ctx, d), select: id };
 }
 
-/** A node's text, and the node sized to hold it. No ops when the text is what it was; null when `id` is not a node. */
-export function textOps(ctx: MindCtx, id: ShapeId, text: string): MindEdit | null {
+/** A node's text, with the marks typed on it when they changed, and the node sized to hold it. No ops when both are what they were; null when `id` is not a node. */
+export function textOps(ctx: MindCtx, id: ShapeId, text: string, marks?: Pick<BoxShape, "textMarks">): MindEdit | null {
   const s = ctx.doc.get(id);
   if (!isMindNode(s) || !mindForest(ctx.doc).nodes.has(id)) return null;
   const next = text.slice(0, MAX_TEXT);
-  if (next === (s.text ?? "")) return { ops: [] };
+  if (next === (s.text ?? "") && !marks) return { ops: [] };
   const o = openAt(ctx.doc, id);
   if (!o) return null;
-  const { d, node } = o, size = sizeFor(next, s.kind, ctx.measure);
+  const { d, node } = o, size = sizeFor(next, s.kind, ctx.measure, textPx(s), wordLook({ ...s, ...marks, text: next } as BoxShape));
   node.label = next;
   node.size = size;
-  patch(d, id, { text: next, ...(size.w !== s.w ? { w: size.w } : {}), ...(size.h !== s.h ? { h: size.h } : {}) });
+  patch(d, id, { text: next, ...marks, ...(size.w !== s.w ? { w: size.w } : {}), ...(size.h !== s.h ? { h: size.h } : {}) });
   return { ops: settle(ctx, d), select: id };
+}
+
+/** These nodes' words at another size (textSize.ts), each node sized to hold them and its map laid out again. Ids that are not nodes are passed over. */
+export const nodeTextSizeOps = (ctx: MindCtx, ids: readonly ShapeId[], textSize: TextSize | undefined): DocOp[] => nodeLookOps(ctx, ids, () => ({ textSize }) as Partial<BoxShape>);
+/** The same for any change to how their words look (wordOps.ts), or to the words themselves: what `change` gives for each node. */
+export function nodeLookOps(ctx: MindCtx, ids: readonly ShapeId[], change: (s: BoxShape) => Partial<BoxShape> | null): DocOp[] {
+  const patches = new Map<ShapeId, Partial<Shape>>();
+  let { doc, tree } = ctx;
+  for (const id of ids) {
+    const s = doc.get(id), o = isMindNode(s) && mindForest(doc).nodes.has(id) ? openAt(doc, id) : null;
+    if (!o || !isMindNode(s)) continue;
+    const made = change(s);
+    if (!made) continue;
+    const next = { ...s, ...made } as BoxShape, { d, node } = o, size = sizeFor(next.text ?? "", s.kind, ctx.measure, textPx(next), wordLook(next));
+    node.size = size;
+    node.label = next.text ?? "";
+    patch(d, id, { ...made, w: size.w, h: size.h } as Partial<BoxShape>);
+    const ops = settle({ ...ctx, doc, tree }, d);
+    for (const op of ops) if (op.op === "update") patches.set(op.id, { ...patches.get(op.id), ...op.patch } as Partial<Shape>);
+    ({ doc } = transact(doc, ops));
+    tree = buildTree(doc);
+  }
+  return [...patches].map(([id, p]) => ({ op: "update", id, patch: p }));
 }
 
 /**
@@ -377,7 +415,7 @@ export function replaceMapOps(ctx: MindCtx, root: ShapeId, plan: MindPlan): Mind
         if (d.up.get(child.id) !== node) return null;
         const s = ctx.doc.get(child.id as ShapeId) as BoxShape, text = c.label.slice(0, MAX_TEXT);
         if (text !== (s.text ?? "")) {
-          const size = sizeFor(text, s.kind, ctx.measure);
+          const size = sizeFor(text, s.kind, ctx.measure, textPx(s), wordLook(s, text));
           child.label = text;
           child.size = size;
           patch(d, child.id as ShapeId, { text, ...(size.w !== s.w ? { w: size.w } : {}), ...(size.h !== s.h ? { h: size.h } : {}) });

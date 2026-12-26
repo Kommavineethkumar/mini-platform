@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Add to a task… on a team board (addWork.ts over the relay in teamNet.ts): what opens Board for the selection and for the whole
-// board, that a view-only member can do it, what is said when it can't be sent, and that a teammate who follows the way back lands
+// board, that a view-only member is not offered it, what is said when it can't be sent, and that a teammate who follows the way back lands
 // on the same frame. Nothing is written to the board on the way.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
@@ -114,11 +114,15 @@ it("offers the whole board in More with nothing selected, and the selection's ow
   expect(opened().at(-1)?.params.addWork).toMatchObject({ title: "Ask legal", back: { go: NOTE } });
 });
 
-it("is there on a view-only board, where it changes nothing", async () => {
+it("is not offered to someone whose access is view only, since Board would refuse the link", async () => {
   await mount("viewer");
+  expect(await moreRow(LABEL, el)).toBeFalsy();
+  await closeMenus();
   await rightClick(100, 100);
-  await inMenu(LABEL);
-  expect(opened().at(-1)?.params.addWork).toMatchObject({ title: "Checkout flow", back: { go: FRAME } });
+  const rows = [...document.querySelectorAll('[role^="menuitem"]')].map((b) => b.textContent ?? "");
+  expect(rows.some((r) => r.startsWith("Zoom to selection"))).toBe(true);
+  expect(rows.some((r) => r.startsWith(LABEL))).toBe(false);
+  expect(opened()).toEqual([]);
 });
 
 it("says so when Board is missing or off, and opens nothing", async () => {

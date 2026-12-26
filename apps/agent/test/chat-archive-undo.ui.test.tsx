@@ -48,11 +48,14 @@ it("goes away by itself, but not from under the keyboard, and when the chat come
   const v = await start();
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   await archive("Invoices");
+  // Its ten seconds are set after the note is drawn, on the next frame: they have to run before the clock here is moved.
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
   labelled("Undo archiving Invoices", list()).focus();
   await act(() => { vi.advanceTimersByTime(30_000); });
   expect(note()).toContain("Archived “Invoices”");
-  labelled("Search chats", list()).focus();
-  await act(() => { vi.advanceTimersByTime(10_000); });
+  await act(async () => { labelled("Search chats", list()).focus(); });
+  // The ten seconds start again when the list is read again, so a busy computer needs a second round.
+  await act(() => { vi.advanceTimersByTime(20_000); });
   expect(note()).toBe("");
 
   await archive("Trip to the coast");

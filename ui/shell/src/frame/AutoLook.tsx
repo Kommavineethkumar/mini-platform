@@ -61,6 +61,8 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
   const [err, setErr] = useState("");
   const displaysKnown = autoStatus.value.displaysKnown;
   const id = (s: string) => `${idPrefix}-${s}`;
+  /** What is wrong is about when the rule applies: it is said with those fields too. */
+  const why = err ? id("err") : undefined;
 
   const save = () => {
     let when: Condition;
@@ -113,10 +115,10 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
             <label for={id("to")}>to</label>
             <TimeField ariaLabel="To" step={60} required value={to} onInput={(v) => { setTo(v); setErr(""); }} />
           </div>
-          <div class="al-days" role="group" aria-label="Days">
+          <div class="al-days" role="group" aria-label="Days" aria-describedby={why}>
             {DAY_ORDER.map((d) => (
               <button key={d} type="button" class={`al-day${days.includes(d) ? " on" : ""}`} aria-pressed={days.includes(d)} aria-label={DAY_NAMES[d]} title={DAY_NAMES[d]} onClick={() => toggleDay(d)}>
-                {DAY_SHORT[d]!.slice(0, 2)}
+                {DAY_SHORT[d].slice(0, 2)}
               </button>
             ))}
           </div>
@@ -161,9 +163,9 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
       {kind === "width" && (
         <div class="al-f al-times">
           <label for={id("min")}>From</label>
-          <input id={id("min")} class="al-in num" type="number" inputMode="numeric" min={0} step={10} placeholder="any" value={min} onInput={(e) => { setMin(e.currentTarget.value); setErr(""); }} />
+          <input id={id("min")} class="al-in num" type="number" inputMode="numeric" min={0} step={10} placeholder="any" aria-invalid={!!err} aria-describedby={why} value={min} onInput={(e) => { setMin(e.currentTarget.value); setErr(""); }} />
           <label for={id("max")}>to</label>
-          <input id={id("max")} class="al-in num" type="number" inputMode="numeric" min={0} step={10} placeholder="any" value={max} onInput={(e) => { setMax(e.currentTarget.value); setErr(""); }} />
+          <input id={id("max")} class="al-in num" type="number" inputMode="numeric" min={0} step={10} placeholder="any" aria-invalid={!!err} aria-describedby={why} value={max} onInput={(e) => { setMax(e.currentTarget.value); setErr(""); }} />
           <span class="al-unit">px</span>
         </div>
       )}
@@ -187,7 +189,7 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
         <button type="submit" class="al-btn primary">{rule ? "Save" : "Add"}</button>
         <button type="button" class="al-btn" onClick={onDone}>Cancel</button>
       </div>
-      {err && <div class="al-err" role="alert">{err}</div>}
+      {err && <div class="al-err" id={why} role="alert">{err}</div>}
     </form>
   );
 }
@@ -218,18 +220,18 @@ export function RuleList({ idPrefix, reorder = false }: { idPrefix: string; reor
               </span>
               {st.rule?.id === r.id && <span class="al-now">{st.paused ? "Paused" : "Now"}</span>}
               {reorder && <>
-                <button type="button" class="al-ic" aria-label={`Move ${ruleName(r, looks)} up`} title="Move up" disabled={i === 0} onClick={() => moveRule(r.id, -1)}><Icon name="up" size={11} /></button>
-                <button type="button" class="al-ic" aria-label={`Move ${ruleName(r, looks)} down`} title="Move down" disabled={i === rules.length - 1} onClick={() => moveRule(r.id, 1)}><Icon name="down" size={11} /></button>
+                <button type="button" class="al-ic" aria-label={`Move ${ruleName(r, looks)} up`} title="Move up" disabled={i === 0} onClick={() => moveRule(r.id, -1)}><Icon name="up" size={12} /></button>
+                <button type="button" class="al-ic" aria-label={`Move ${ruleName(r, looks)} down`} title="Move down" disabled={i === rules.length - 1} onClick={() => moveRule(r.id, 1)}><Icon name="down" size={12} /></button>
               </>}
-              <button type="button" class="al-ic" aria-label={`Edit ${ruleName(r, looks)}`} title="Edit" onClick={() => setEditing(r.id)}><Icon name="edit" size={11} /></button>
-              <button type="button" class="al-ic" aria-label={`Delete ${ruleName(r, looks)}`} title="Delete" onClick={() => { deleteRule(r.id); announce("Rule deleted."); }}><Icon name="x" size={11} /></button>
+              <button type="button" class="al-ic" aria-label={`Edit ${ruleName(r, looks)}`} title="Edit" onClick={() => setEditing(r.id)}><Icon name="edit" size={12} /></button>
+              <button type="button" class="al-ic" aria-label={`Delete ${ruleName(r, looks)}`} title="Delete" onClick={() => { deleteRule(r.id); announce("Rule deleted."); }}><Icon name="x" size={12} /></button>
             </li>
           ))}
         </ol>
       )}
       {editing === "new"
         ? <RuleEditor idPrefix={`${idPrefix}-new`} onDone={() => setEditing(null)} />
-        : <button type="button" class="al-btn add" disabled={full} title={full ? `You can keep ${AUTO_RULES_MAX} rules` : "Switch the Look by time, display, window width, focused app or workspace"} onClick={() => setEditing("new")}><Icon name="plus" size={11} />Add rule</button>}
+        : <button type="button" class="al-btn add" disabled={full} title={full ? `You can keep ${AUTO_RULES_MAX} rules` : "Switch the Look by time, display, window width, focused app or workspace"} onClick={() => setEditing("new")}><Icon name="plus" size={12} />Add rule</button>}
     </div>
   );
 }

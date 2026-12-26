@@ -3,6 +3,7 @@
 import { Button, Icon, IconButton, settle, SETTLE_SM } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ReadyApp, readyById } from "../core/ready";
+import { Glyph } from "./AppFace";
 import "./ReadyChoice.css";
 
 export const CHOICE_ID = "bd-ready-choice";
@@ -11,11 +12,13 @@ export interface ReadyChoiceProps {
   ready: ReadyApp;
   busy: boolean;
   onUse: () => void;
+  /** Opens it in the list of all of them, to try and to make one's own first. */
+  onTry: () => void;
   onDescribe: () => void;
   onClose: () => void;
 }
 
-export function ReadyChoice({ ready, busy, onUse, onDescribe, onClose }: ReadyChoiceProps) {
+export function ReadyChoice({ ready, busy, onUse, onTry, onDescribe, onClose }: ReadyChoiceProps) {
   const root = useRef<HTMLElement>(null);
   // The next step has the keyboard, for the first starter and for another one picked while this is open.
   useLayoutEffect(() => {
@@ -28,7 +31,7 @@ export function ReadyChoice({ ready, busy, onUse, onDescribe, onClose }: ReadyCh
     <section ref={root} id={CHOICE_ID} class="bd-ready" aria-labelledby="bd-ready-h"
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <div class="bd-ready-head">
-        <Icon name={ready.icon} size={16} />
+        <Glyph name={ready.icon} />
         <h3 id="bd-ready-h">{ready.name}</h3>
         <span class="muted small">Ready to use</span>
         <IconButton icon="x" size={14} label="Close" onClick={onClose} />
@@ -38,6 +41,7 @@ export function ReadyChoice({ ready, busy, onUse, onDescribe, onClose }: ReadyCh
       </ul>
       <div class="bd-ready-acts">
         <Button kind="primary" onClick={onUse} disabled={busy}>{busy ? "Opening" : "Use this app"}</Button>
+        <Button onClick={onTry} disabled={busy}>Try it first</Button>
         <Button onClick={onDescribe} disabled={busy}>Describe my own version</Button>
         <span class="muted small">Opens at once. You can change it afterwards.</span>
       </div>
@@ -46,7 +50,7 @@ export function ReadyChoice({ ready, busy, onUse, onDescribe, onClose }: ReadyCh
 }
 
 /** Which starter's choice is open. A starter that is no finished app, or a Builder that cannot open one, fills the box as before. */
-export function useReadyChoice(use: ((id: string) => Promise<void>) | undefined, fill: (text: string) => void) {
+export function useReadyChoice(use: ((id: string) => Promise<void>) | undefined, fill: (text: string) => void, look: (id: string) => void) {
   const [picked, setPicked] = useState<{ id: string; text: string; from: HTMLElement; chip: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const here = useRef(true);
@@ -63,6 +67,7 @@ export function useReadyChoice(use: ((id: string) => Promise<void>) | undefined,
     aria: (id: string) => (use ? { "aria-expanded": ready?.id === id, ...(ready?.id === id ? { "aria-controls": CHOICE_ID } : {}) } : {}),
     open: ready && picked && use ? {
       ready, busy, onClose: close,
+      onTry: () => { setPicked(null); look(ready.id); },
       onDescribe: () => { setPicked(null); fill(picked.text); },
       onUse: () => {
         setBusy(true);

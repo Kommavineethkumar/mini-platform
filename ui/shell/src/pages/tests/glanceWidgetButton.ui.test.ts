@@ -136,3 +136,15 @@ it("offers Undo in the button's place after one that can be taken back, even whe
   await vi.advanceTimersByTimeAsync(WIDGET_UNDO_MS);
   expect(row()).toMatchObject({ text: "3 open", button: { label: "Finish next" } });
 });
+
+it("reads and presses the widget as it is set, and its row names nothing of what was chosen", async () => {
+  const input = { project: "web" };
+  menubarPrefs.value = { ...EMPTY_MENUBAR, widgets: [{ app: APP, widget: "w", input }] };
+  // What it shows by itself is another widget's data now.
+  expect(row()?.text).toBe("");
+  widgetStates.value = { ...widgetStates.value, [instanceKey(APP, "w", input)]: { key: "k", appId: APP, widget: "w", status: "ok", data: data({ glance: { text: "1 open" }, chosen: { text: "Website" } } as never), updatedAt: 1, refreshSec: 60, effectiveRefreshSec: 60, throttled: false, visible: true } as never };
+  expect(row()).toEqual({ appId: APP, widget: "w", title: "My tasks", text: "1 open", button: { id: DONE.id, label: DONE.label } });
+  expect(JSON.stringify(glanceNow.value)).not.toMatch(/Website|"web"/);
+  expect(await press()).toEqual({ ok: true });
+  expect(api.widgetRead).toHaveBeenCalledWith(APP, "w", input, true);
+});

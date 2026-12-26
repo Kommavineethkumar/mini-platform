@@ -7,6 +7,11 @@ import type { BotHandoffRule, BotTrigger } from "../../core/types";
 import { copyText } from "../copy";
 import { triggerSnippet } from "./actions";
 
+/** Code or a long text as it is, in a box the keyboard can scroll. */
+export function CodeBox(p: { label?: string; children: string }) {
+  return <pre class="bs-state-json bsx-code" tabIndex={0} aria-label={p.label}>{p.children}</pre>;
+}
+
 const COMMON_ZONES = ["UTC", "America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York", "America/Sao_Paulo", "Europe/London", "Europe/Berlin", "Europe/Paris", "Africa/Johannesburg", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland"];
 
 /** The zones offered: the well-known ones, and the one already saved when it is another. */
@@ -74,7 +79,7 @@ export function TriggerSnippet({ botId, trigger }: { botId: string; trigger: Bot
         <Button size="sm" kind="ghost" icon="copy" label={`Copy agent.bot.trigger.v1 call: ${trigger.label}`} onClick={() => void copy()}>Copy trigger call</Button>
         {note && <span class="muted" role="status">{note}</span>}
       </div>
-      {open && <pre class="bs-state-json bsx-code" tabIndex={0} aria-label={`agent.bot.trigger.v1 call for ${trigger.label}`}>{text}</pre>}
+      {open && <CodeBox label={`agent.bot.trigger.v1 call for ${trigger.label}`}>{text}</CodeBox>}
     </div>
   );
 }

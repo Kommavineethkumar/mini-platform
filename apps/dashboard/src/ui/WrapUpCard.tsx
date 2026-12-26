@@ -1,13 +1,14 @@
 // Wrap up the day (Labs, `labsWrapup`): the card that closes the day, the small lines it leaves for the next morning, and the
 // folded state between them. App.tsx mounts it only while the lab is on and the dashboard is the person's own to look at. The
 // words and what they rest on are in core/ (wrapup.ts, finished.ts, settle.ts, closeDay.ts). While the card is open, or the morning says what
-// was carried over, the suggestion shelves wait (`wrapOpen`), and while the setup checklist shows this waits: one block at a time.
+// was carried over, and once the day is done, the suggestion shelves wait (`wrapOpen`), and while the setup checklist shows this waits: one block at a time.
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useListMotion } from "@mini/kit";
 import { planAgain, writeCheckin } from "../core/closeDay";
 import { finishedText, type FinishedLine } from "../core/finished";
 import { carryDays, choiceOf, dayIn, hintWords, morningOf, pressWords, settledWords, stepsOf, undoable, type CarryDay, type Choice, type SettleItem, type Step } from "../core/settle";
-import { HOURS, NOTE_MAX, buildWrap, dayAfter, dayOf, hourWord, notesDue, phaseOf, type Wrap, type WrapInput, type WrapLine, type WrapNote, type WrapSource } from "../core/wrapup";
+import { HOURS, NOTE_MAX, buildWrap, dayFor, dayOf, hourWord, notesDue, phaseOf, type Wrap, type WrapInput, type WrapLine, type WrapNote, type WrapSource } from "../core/wrapup";
 import type { OpenTarget } from "../core/types";
 import type { Store } from "../store";
 import { WrapUp } from "../wrapUpState";
@@ -15,8 +16,8 @@ import { audience, redact } from "./Redacted";
 import { wrapOpen } from "./ctx";
 
 const MENU_WIDTH = 220, PICK_WIDTH = 230;
-/** Rows shown before "Show more": what got done, and what is still open. */
-const DONE_ROWS = 6, OPEN_ROWS = 8, AGAIN_ROWS = 3;
+/** Rows shown before "Show more": what got done, the focus time beside it, and what is still open. */
+const DONE_ROWS = 6, FOCUS_ROWS = 3, OPEN_ROWS = 8, AGAIN_ROWS = 3;
 const AGAIN_TITLE = "Opens Schedule's form at the same time on that day. Nothing is saved until you save it there.";
 const full = (privacy: string | undefined) => redact({ kind: "list", items: [] }, privacy).level === "full";
 
@@ -26,21 +27,23 @@ function veiled(i: WrapInput): WrapInput {
   return { ...i, runs: veil(i.runs), focus: veil(i.focus), notes: veil(i.notes), board: veil(i.board), schedule: veil(i.schedule) };
 }
 
-export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean }) {
+export function WrapUpCard({ store, setupOn, behind = false, onAsk }: { store: Store; setupOn: boolean; /** Your week in review stands above it. */ behind?: boolean; onAsk?: () => void }) {
   const wrap = useMemo(() => new WrapUp(store), [store]);
   useEffect(() => () => wrap.dispose(), [wrap]);
   const [anyway, setAnyway] = useState(false); // opened by hand while the setup checklist shows
+  useEffect(() => { setAnyway(false); }, [behind]);
   void audience.value; // subscribe: `redact` reads the current audience
   const now = store.minute.value, scope = store.boardScope();
   const record = wrap.record.value;
   const seen = full("private");
   const phase = record ? phaseOf(record, now) : "not-yet";
-  const waits = setupOn && !anyway;
+  const waits = (setupOn || behind) && !anyway;
   const open = seen && phase === "open" && !waits;
   // The morning's line gives way to the evening's card: what is still open by then stands there again.
   const morning = record && seen && phase === "not-yet" && !setupOn ? morningOf(wrap.carried.value, wrap.morningBoard.value, now) : null;
   const carried = morning?.ids.length ? morning : null;
-  const holds = open || !!carried;
+  // "Done for today" is no moment for a new suggestion either: the shelves stay one press away until the next day.
+  const holds = open || !!carried || (seen && phase === "folded");
   useEffect(() => { wrapOpen.value = holds; return () => { wrapOpen.value = false; }; }, [holds]);
   useEffect(() => { wrap.rescope(); }, [scope, wrap]);
   const away = store.hiddenSince.value !== null;
@@ -56,7 +59,7 @@ export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean 
   return (
     <div ref={back} class="wu" data-mini-region="wrapup" data-mini-region-label="Wrap up the day">
       <Morning store={store} wrap={wrap} now={now} carried={carried} />
-      {phase === "open" && waits && <Button size="sm" kind="ghost" onClick={() => setAnyway(true)}>Wrap up the day</Button>}
+      {phase === "open" && waits && <Button size="sm" kind="ghost" onClick={() => { setAnyway(true); onAsk?.(); }}>Wrap up the day</Button>}
       {open && <Card store={store} wrap={wrap} now={now} from={record.from} onDone={() => fold(true)} />}
       {phase === "folded" && !waits && (
         <div class="wu-folded"><Icon name="check" size={13} /><span>Done for today</span>
@@ -73,14 +76,13 @@ function Morning({ store, wrap, now, carried }: { store: Store; wrap: WrapUp; no
   if (last && now <= last.at) due.push({ ...last, off: true });
   if (!due.length && !carried) return null;
   due.sort((a, b) => a.day.localeCompare(b.day));
-  const yesterday = (day: string) => dayAfter(new Date(`${day}T12:00`).getTime()) === dayOf(now);
   return (
     <div class="wu-morning">
       {due.length > 0 && (
         <ul class="wu-notes" aria-label="What you wrote for today">
           {due.map((n) => (
             <li key={n.day} data-off={n.off ? "" : undefined}>
-              <Checkbox checked={!!n.off} onChange={(v) => (v ? wrap.tick(n) : wrap.untick())} label={<><span class="wu-when">{n.off ? "Ticked off" : yesterday(n.day) ? "For today" : `Written ${new Date(`${n.day}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}`}</span>
+              <Checkbox checked={!!n.off} onChange={(v) => (v ? wrap.tick(n) : wrap.untick())} label={<><span class="wu-when">{n.off ? "Ticked off" : dayFor(n) === dayOf(now) ? "For today" : `Written ${new Date(`${n.day}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}`}</span>
                 <span class="wu-note-t" dir="auto">{n.text}</span></>} />
             </li>
           ))}
@@ -113,7 +115,12 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
   const words = typed ?? wrap.record.value?.notes.find((n) => n.day === today)?.text ?? "";
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const w = useMemo(() => (input ? buildWrap(veiled(wrap.whole(input)), now) : null), [input, carried, now, audience.value]);
-  const days = useMemo(() => carryDays(now), [today]);
+  const working = wrap.working.value;
+  const days = useMemo(() => carryDays(now, undefined, working), [today, working]);
+  // What is left open goes to the next day they work, and so does the line they write: one day for both. It is first in the list.
+  const [next] = days;
+  // Their own working days are known once they were read: until then nothing already kept is moved.
+  useEffect(() => { if (input) wrap.noteFor(next.day); }, [next.day, !!input]);
   const [chosen, setChosen] = useState<ReadonlyMap<string, Choice>>(() => new Map());
   const steps = w && input ? stepsOf(w.settle, chosen, days, today, input.canPick === true) : [];
   // One main button at a time: while there is something to settle, that is it.
@@ -134,7 +141,7 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
           <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="More for Wrap up the day" onClose={() => setMenu(null)}>
             <MenuItem icon="refresh" onClick={pick(() => void wrap.read(true))}>Check again</MenuItem>
             <MenuSep />
-            {HOURS.map((h) => <MenuItem key={h} check={h === from} onClick={pick(() => { wrap.from(h); if (new Date().getHours() < h) store.say(`It shows from ${hourWord(h)}.`); })}>{`Show from ${hourWord(h)}`}</MenuItem>)}
+            {HOURS.map((h) => <MenuItem key={h} icon="clock" check={h === from} onClick={pick(() => { wrap.from(h); if (new Date().getHours() < h) store.say(`It shows from ${hourWord(h)}.`); })}>{`Show from ${hourWord(h)}`}</MenuItem>)}
           </Popover>
         )}
       </div>
@@ -153,8 +160,8 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
           </div>
         )}
         <div class="wu-line-for">
-          <Field label="One thing for tomorrow" value={words} placeholder="Write one thing to start with"
-            hint="Kept on this device. It shows here from tomorrow until you tick it off." onInput={(v) => { const t = v.slice(0, NOTE_MAX); setTyped(t); wrap.note(t); }} />
+          <Field label={`One thing for ${next.to}`} value={words} placeholder="Write one thing to start with"
+            hint={`Kept on this device. It shows here from ${next.to} until you tick it off.`} onInput={(v) => { const t = v.slice(0, NOTE_MAX); setTyped(t); wrap.note(t, next.day); }} />
         </div>
         <span class="wu-end">
           {wrap.canCheckin.value && <Button kind="ghost" title="Open Check-ins with what you finished today picked. Nothing is posted until you post it." onClick={() => go(writeCheckin(Date.now()))}>Write a check-in</Button>}
@@ -172,10 +179,9 @@ function Lines({ lines, go, by }: { lines: WrapLine[]; go: Go; by: string }) {
     <ul class="wu-lines" aria-labelledby={by}>
       {lines.map((l) => (
         <li key={l.id}>
-          <button type="button" class="wu-line" onClick={() => go(l.open)}>
+          <button type="button" class="wu-line wu-fin" onClick={() => go(l.open)}>
             <span class="li-ic"><Icon name={l.icon} size={14} /></span>
-            <span class="wu-line-t" dir="auto">{l.text}</span>
-            {l.note && <span class="wu-when">{l.note}</span>}
+            <span class="wu-two"><span class="wu-line-t" dir="auto">{l.text}</span>{l.note && <span class="wu-when">{l.note}</span>}</span>
           </button>
         </li>
       ))}
@@ -189,29 +195,45 @@ function Finished({ store, w, now, go }: { store: Store; w: Wrap; now: number; g
   const lines: FinishedLine[] = all || w.finished.length <= DONE_ROWS + 1 ? w.finished : w.finished.slice(0, DONE_ROWS);
   const list = useRef<HTMLUListElement>(null);
   useListMotion(list, lines.map((l) => l.id), { layout: String(all) });
+  const some = w.finished.length > 0, time = w.focused.length > 0;
   const copy = async () => {
-    try { await navigator.clipboard.writeText(finishedText(w.finished, now)); store.say("Copied what you finished today."); }
+    try { await navigator.clipboard.writeText(finishedText(w, now)); store.say(some ? "Copied what you finished today." : "Copied your focus time."); }
     catch { store.say("Copy was blocked, so nothing was copied.", "warn"); }
   };
+  const press = <Button size="sm" kind="ghost" icon="copy" label={some ? "Copy what you finished today" : "Copy your focus time"} onClick={() => void copy()}>Copy</Button>;
   return (
     <div class="wu-part">
-      <div class="wu-part-head"><h3 class="wu-h" id="wu-h-done">Finished today</h3>
-        {w.finished.length > 0 && <Button size="sm" kind="ghost" icon="copy" label="Copy what you finished today" onClick={() => void copy()}>Copy</Button>}</div>
-      {w.finished.length ? (
-        <ul ref={list} class="wu-lines" aria-labelledby="wu-h-done">
-          {lines.map((l) => (
-            <li key={l.id} data-flip-key={l.id}>
-              <button type="button" class="wu-line wu-fin" onClick={() => go(l.open)}>
-                <span class="wu-check" aria-hidden="true"><Icon name="check" size={11} /></span>
-                <span class="wu-two"><span class="wu-line-t" dir="auto">{l.text}</span>{l.note && <span class="wu-when">{l.note}</span>}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : <p class="wu-none">{w.finishedEmpty}</p>}
-      {lines.length < w.finished.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${w.finished.length - lines.length} more`}</Button>}
+      {/* With focus time alone nothing is said about what was finished: that time is what the day has to show. */}
+      {(some || !time) && <>
+        <div class="wu-part-head"><h3 class="wu-h" id="wu-h-done">Finished today</h3>{some && press}</div>
+        {some ? (
+          <ul ref={list} class="wu-lines" aria-labelledby="wu-h-done">
+            {lines.map((l) => (
+              <li key={l.id} data-flip-key={l.id}>
+                <button type="button" class="wu-line wu-fin" onClick={() => go(l.open)}>
+                  <span class="wu-check" aria-hidden="true"><Icon name="check" size={11} /></span>
+                  <span class="wu-two"><span class="wu-line-t" dir="auto">{l.text}</span>{l.note && <span class="wu-when">{l.note}</span>}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p class="wu-none">{w.finishedEmpty}</p>}
+        {lines.length < w.finished.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${w.finished.length - lines.length} more`}</Button>}
+      </>}
+      {time && <Focused w={w} go={go} press={some ? null : press} />}
     </div>
   );
+}
+
+/** Time focused on what is not finished, or on several things at once: how long, and no tick. */
+function Focused({ w, go, press }: { w: Wrap; go: Go; press: ComponentChildren }) {
+  const [all, setAll] = useState(false);
+  const rows = all || w.focused.length <= FOCUS_ROWS + 1 ? w.focused : w.focused.slice(0, FOCUS_ROWS);
+  return <>
+    <div class="wu-part-head"><h3 class="wu-h" id="wu-h-focus">Focus time</h3>{press}</div>
+    <Lines lines={rows.map((l) => ({ ...l, icon: "clock" }))} go={go} by="wu-h-focus" />
+    {rows.length < w.focused.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${w.focused.length - rows.length} more`}</Button>}
+  </>;
 }
 
 /** The person's tasks that were for today, each with what becomes of it, one press for all of them, and one way back. */
@@ -236,7 +258,8 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
     const words = [told?.text || said, ...(told?.notes ?? [])].filter(Boolean).join(" ");
     if (words) store.announce.value = words;
   }, [running]);
-  const choose = (i: SettleItem, c: Choice) => setChosen((cur) => new Map(cur).set(i.id, c));
+  /** Null: what stands for it when nothing is chosen. */
+  const choose = (i: SettleItem, c: Choice | null) => setChosen((cur) => { const next = new Map(cur); if (c) next.set(i.id, c); else next.delete(i.id); return next; });
   const settle = () => { if (running) return; held.current = true; void wrap.settle(steps, today); };
   const undo = () => { if (running) return; held.current = true; setChosen(() => new Map()); void wrap.undo(today); };
   const closeMenu = (back: boolean) => { const at = menu?.at; setMenu(null); if (back) at?.focus(); };
@@ -253,7 +276,6 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
         </ul>
       )}
       {more > 0 && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${more} more`}</Button>}
-      {w.waits.length > 0 && <Lines lines={w.waits} go={go} by="wu-h-open" />}
       {!w.settle.length && !w.waits.length && !undone && <p class="wu-none">{w.openEmpty}</p>}
       {running ? (
         <div class="wu-settle">
@@ -274,17 +296,19 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
           {again.length > 0 && (
             <ul class="wu-times" aria-label="Had a time today">
               {again.map(({ m, p }) => <li key={m.id}><span class="wu-hint" dir="auto">{`${m.title} had a time today.`}</span>
-                <Button size="sm" kind="ghost" label={`Plan again: ${m.title}`} title={AGAIN_TITLE} onClick={() => go(planAgain(m, p, m.to, Date.now()))}>Plan again</Button></li>)}
+                <Button size="sm" kind="ghost" label={`Plan again: ${m.title}`} title={AGAIN_TITLE} onClick={() => go(planAgain(m, p, m.to, Date.now(), w.board?.project))}>Plan again</Button></li>)}
             </ul>
           )}
           {told && told.notes.length > 0 && <ul class="wu-left">{told.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
         </>
       )}
+      {/* Under the button, which settles only the rows above it. */}
+      {w.waits.length > 0 && <Lines lines={w.waits} go={go} by="wu-h-open" />}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={PICK_WIDTH} label={`What happens to ${menu.item.title}`} onClose={() => closeMenu(false)}>
           {(menu.item.canMove ? days : []).map((d) => <MenuItem key={d.id} check={choiceOf(menu.item, chosen, days) === d.id} sub={d.sub} onClick={() => { choose(menu.item, d.id); closeMenu(true); }}>{d.label}</MenuItem>)}
           <MenuItem check={choiceOf(menu.item, chosen, days) === "leave"} onClick={() => { choose(menu.item, "leave"); closeMenu(true); }}>Leave as it is</MenuItem>
-          {menu.item.passed && <><MenuSep /><MenuItem icon="cal" sub="in Schedule" onClick={() => { const { item } = menu; const c = choiceOf(item, chosen, days), day = days.find((d) => d.id === c) ?? days[0]; closeMenu(false); if (item.passed && day) go(planAgain(item, item.passed, day.day, Date.now())); }}>Plan again</MenuItem></>}
+          {menu.item.passed && <><MenuSep /><MenuItem sub="in Schedule" onClick={() => { const { item } = menu; const c = choiceOf(item, chosen, days), day = days.find((d) => d.id === c) ?? days[0]; closeMenu(false); if (item.passed && day) go(planAgain(item, item.passed, day.day, Date.now(), w.board?.project)); }}>Plan again</MenuItem></>}
           {menu.item.canDone && <><MenuSep /><MenuItem check={choiceOf(menu.item, chosen, days) === "done"} onClick={() => { choose(menu.item, "done"); closeMenu(true); }}>It is done</MenuItem></>}
         </Popover>
       )}
@@ -292,13 +316,13 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
   );
 }
 
-function Row({ i, choice, days, off, expanded, onOpen, onChoose, onMenu }: { i: SettleItem; choice: Choice; days: readonly CarryDay[]; off: boolean; expanded: boolean; onOpen: () => void; onChoose: (c: Choice) => void; onMenu: (e: MouseEvent) => void }) {
+function Row({ i, choice, days, off, expanded, onOpen, onChoose, onMenu }: { i: SettleItem; choice: Choice; days: readonly CarryDay[]; off: boolean; expanded: boolean; onOpen: () => void; onChoose: (c: Choice | null) => void; onMenu: (e: MouseEvent) => void }) {
   const word = choice === "done" ? "Done" : choice === "leave" ? "Leave it" : days.find((d) => d.id === choice)?.label ?? "";
   // Where nothing can be chosen (a board the person may only look at) the row only opens its task.
   const some = i.canMove || i.canDone || !!i.passed;
   return (
     <li class="wu-row" data-flip-key={i.id} data-choice={choice}>
-      {i.canDone ? <Checkbox checked={choice === "done"} disabled={off} onChange={(v) => onChoose(v ? "done" : i.canMove ? "next" : "leave")} label={<span class="sr">{`${i.title} is done`}</span>} /> : <span class="wu-dot" aria-hidden="true" />}
+      {i.canDone ? <Checkbox checked={choice === "done"} disabled={off} onChange={(v) => onChoose(v ? "done" : null)} label={<span class="sr">{`${i.title} is done`}</span>} /> : <span class="wu-dot" aria-hidden="true" />}
       <button type="button" class="wu-row-t" onClick={onOpen}>
         <span class="wu-title-t" dir="auto">{i.title}</span><span class="wu-when">{i.note}</span>
       </button>

@@ -28,18 +28,22 @@ vi.mock("@mini/sdk", async original => {
 
 const by = { id: "me", name: "Rico" };
 function fakeRoom() {
+  const told = new Set<() => void>();
   const entries = [{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } }];
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status: "live", readOnly: false,
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...entries], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
-    subscribe: () => () => {}, get: (id: string) => entries.find((e) => e.id === id), close: vi.fn(),
+    subscribe: (on: string, f: () => void) => { if (on === "change") told.add(f); return () => { told.delete(f); }; },
+    /** The cards that were added come back from the room, as they do live. */
+    arrive: (n: number) => { for (let i = 0; i < n; i++) entries.push({ id: `n${entries.length}`, value: { t: "card", text: `Card ${entries.length}`, lane: "ideas", by, at: 10 + entries.length } }); for (const f of told) f(); },
+    get: (id: string) => entries.find((e) => e.id === id), close: vi.fn(),
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
 }
 
 let root: HTMLDivElement;
-beforeEach(() => { root = document.body.appendChild(document.createElement("div")); });
+beforeEach(() => { localStorage.clear(); root = document.body.appendChild(document.createElement("div")); });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); for (const n of document.body.querySelectorAll("[role=menu]")) n.remove(); });
 
 async function open() {
@@ -311,6 +315,27 @@ it("adds a long pasted list a group at a time, in its own order, and loses none 
   expect(lane("Ideas").querySelector(".card-field-foot button")).toBeNull();
 });
 
+it("keeps the field in sight while more of a pasted list waits in it", async () => {
+  const seen = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+  try {
+    const room = await open();
+    await paste(addField(), ideas(57).join("\n"));
+    await act(() => { button(lane("Ideas"), "Add the first 25 of 57 cards")?.click(); });
+    seen.mockClear();
+    await act(async () => { room.arrive(25); await new Promise((r) => setTimeout(r, 30)); });
+    expect(lane("Ideas").querySelectorAll("[data-card]").length).toBe(26);
+    expect(seen.mock.contexts.some((c) => (c as HTMLElement).matches("form.lane-add"))).toBe(true);
+    // With room under it for the message about them.
+    expect(root.querySelectorAll("form.lane-add[data-waits]").length).toBe(1);
+    // Not the first card that was added, as after a single one: that would take the field away again.
+    expect(seen.mock.contexts.some((c) => (c as HTMLElement).matches("[data-card]"))).toBe(false);
+    // Once the keyboard is elsewhere the page is the person's own to scroll.
+    addField().blur(); seen.mockClear();
+    await act(async () => { room.arrive(3); await new Promise((r) => setTimeout(r, 30)); });
+    expect(seen.mock.contexts.some((c) => (c as HTMLElement).matches("form.lane-add"))).toBe(false);
+  } finally { seen.mockRestore(); }
+});
+
 it("adds the cards on Enter too when the list does not fit one card, rather than one card cut short", async () => {
   const room = await open();
   const field = addField();
@@ -469,4 +494,32 @@ it("re-fits the same card draft only when the editor width changes", async () =>
     if (host) { await act(() => { if (host) render(null, host); }); host.remove(); }
     vi.unstubAllGlobals();
   }
+});
+
+it("says how to start a new line until the first card is sent with it in sight, then never again", async () => {
+  await open();
+  const el = addField(), hint = () => lane("Ideas").querySelector(".field-hint")?.textContent;
+  act(() => { el.focus(); });
+  await type(el, "First");
+  expect(hint()).toBe("Shift+Enter for a new line");
+  key(el, "Enter", { shiftKey: true });
+  await type(el, "First\nand more");
+  expect(hint()).toBe("Shift+Enter for a new line");
+  key(el, "Enter");
+  await vi.waitFor(() => expect(el.value).toBe(""));
+  await type(el, "Second");
+  expect(hint()).toBeUndefined();
+});
+
+it("says that a pasted list can go in as cards, and that words left behind are kept", async () => {
+  await open();
+  const field = addField(), said = () => field.closest("form")?.querySelector('.lane-add-said[role="status"]')?.textContent;
+  expect(said()).toBe("");
+  await paste(field, "One\nTwo\nThree");
+  expect(said()).toBe("This is a list. Press Tab for “Add 3 cards”.");
+  await type(field, "Half a thought");
+  expect(said()).toBe("");
+  field.focus();
+  await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(said()).toBe("Kept as a draft");
 });

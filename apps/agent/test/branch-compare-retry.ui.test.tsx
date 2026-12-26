@@ -33,7 +33,7 @@ it("never substitutes a same-titled fork when the selected comparison disappears
     expect(loadBranchCompare.mock.calls).toEqual([["chat:one"]]);
     await draw([decoy]);
     expect(loadBranchCompare.mock.calls).toEqual([["chat:one"]]);
-    expect(root.querySelector('[role="alert"]')?.textContent).toContain("The selected branch or fork is no longer available");
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("The selected direction or fork is no longer available");
     await act(() => { finish(result("chat:one")); });
     expect(root.querySelector('[aria-label="Exact saved thread"], [aria-label="Other saved thread"]')).toBeNull();
     const select = root.querySelector<HTMLSelectElement>('select[aria-label="Compare with"]');

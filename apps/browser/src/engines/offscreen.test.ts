@@ -5,13 +5,13 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
-const handlers = new Map<string, (e: any) => void>();
+const handlers = new Map<string, (e: unknown) => void>();
 const pages = signal({ tab1: { adapter: "offscreen", wvId: "wv1" } });
 const tabs = signal({ tabs: [{ id: "tab1", title: "Tab" }] });
 vi.mock("../pages", () => ({ pages }));
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../ui/common", () => ({ titleOf: (tab: { title: string }) => tab.title }));
-vi.mock("../mini", () => ({ mini: { app: { id: "dev.mini.browser" }, on: (ev: string, fn: (e: any) => void) => { handlers.set(ev, fn); return () => handlers.delete(ev); } } }));
+vi.mock("../mini", () => ({ mini: { app: { id: "dev.mini.browser" }, on: (ev: string, fn: (e: unknown) => void) => { handlers.set(ev, fn); return () => handlers.delete(ev); } } }));
 vi.mock("../clipboard", () => ({ copyText: vi.fn(async () => true) }));
 vi.mock("../webview", () => ({ wv: { edit: vi.fn(async () => ({ text: "Selected text" })), frameAck: vi.fn(async () => ({})), input: vi.fn(async () => ({})) } }));
 
@@ -218,7 +218,7 @@ describe("surfaces", () => {
   it("ignores frames with no picture or no size", () => {
     O.openSurface("wv1", "tab1", { ack, input, decode });
     expect(O.onFrame(frame(1, { width: 0 }))).toBe(false);
-    expect(O.onFrame({ ...frame(1), data: undefined as any })).toBe(false);
+    expect(O.onFrame({ ...frame(1), data: undefined as never })).toBe(false);
   });
 
   it("paints the last frame when the canvas is mounted later (switching back to the tab)", async () => {
@@ -517,7 +517,7 @@ describe("native Chromium input regressions", () => {
     O.closeSurface(s.wvId);
   });
   it("never acknowledges a decode that finishes after the pane detached", async () => {
-    let finish!: (image: any) => void;
+    let finish!: (image: unknown) => void;
     const ack = vi.fn(), close = vi.fn();
     O.openSurface("detached", "a", { ack, input: () => {}, decode: () => new Promise((r) => { finish = r; }) });
     O.attachCanvas("detached", fakeCanvas().el);

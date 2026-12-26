@@ -57,6 +57,7 @@ describe("the layout picker with shareable layouts", () => {
     openPicker();
     expect(picker()!.querySelector('[aria-label="Share Mine"]')).toBeNull();
     expect(picker()!.textContent).not.toContain("Shared with me");
+    click([...picker()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("More…"))!);
     expect(picker()!.querySelector('[aria-label="Open a layout file"]')).not.toBeNull(); // the file lane needs no Portal
   });
 
@@ -108,7 +109,7 @@ describe("the layout picker with shareable layouts", () => {
     const review = $('[role="dialog"][aria-labelledby="sl-t"]')!;
     const publish = review.querySelector<HTMLButtonElement>("button.primary")!;
     const where = () => [...review.querySelectorAll<HTMLInputElement>('input[name="sl-where"]')];
-    const fixed = review.querySelectorAll<HTMLInputElement>('input[name="sl-mode"]')[1]!;
+    const fixed = review.querySelectorAll<HTMLInputElement>('input[name="sl-mode"]')[1];
     const included = review.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     expect(where()[1]?.parentElement?.textContent).toBe("PilotProject");
     expect(where()[1]?.checked).toBe(true);
@@ -126,7 +127,7 @@ describe("the layout picker with shareable layouts", () => {
     if (role === "admin") {
       // A new project with the same title is not selected on the user's behalf.
       expect(where()[1]?.parentElement?.textContent).toBe("PilotProject");
-      click(where()[0]!);
+      click(where()[0]);
       expect(where()[0]?.checked).toBe(true);
       expect(publish.disabled).toBe(false);
       expect(review.querySelector('[role="status"]')).toBeNull();

@@ -1,9 +1,10 @@
 import { Segmented } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Row, Weekly } from "./core";
+import { categoryName, type Row, type Weekly } from "./core";
 import { bestTimeOfDay, categoryShares, lastWeekCount, streakDays, streakLabel, vsLastWeekLabel, weekSummaryText } from "./patternsMath";
 import "./patterns-compare.css";
 import "./patterns.css";
+import { Shares, useShares } from "./projects/Shares";
 import { PlainSentences } from "./PlainSentences";
 import { sentenceRows, type Sentence } from "./sentences";
 import { NARROW_MAX_PX, NARROW_QUERY, readWordsView, saveWordsView, WORDS_VIEWS, wordsLayout, type WordsView } from "./wordsView";
@@ -28,9 +29,10 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-export function PatternsView({weekly, sentences, hours, onToday}: {weekly: Weekly; sentences?: Sentence[] | null; hours?: Row[]; /** Go to Today, where hours are planned and closed. */ onToday?: () => void}) {
+export function PatternsView({weekly, sentences, hours, onToday, onReview, onMonths, quiet, filter, byProject}: {/** Open the month and the year. */ onMonths?: () => void; /** Which project the page is about. */ filter?: preact.ComponentChildren; /** Say where the hours went by project. */ byProject?: boolean; /** Open the week review. */ onReview?: () => void; weekly: Weekly; /** Something else on the page has the main button. */ quiet?: boolean; sentences?: Sentence[] | null; hours?: Row[]; /** Go to Today, where hours are planned and closed. */ onToday?: () => void}) {
   // This week against the 7 days before it, read from every hour the App holds (absent: no comparison shown).
   const prev = hours && weekly.days.length ? lastWeekCount(hours, weekly.days[0].date) : null;
+  const projectLines = useShares(hours ?? [], byProject ? weekly.days[0]?.date ?? "" : "");
   const best = bestTimeOfDay(weekly.timeBands);
   const shares = categoryShares(weekly.categoryCounts);
   const streak = streakDays(weekly.days);
@@ -45,7 +47,7 @@ export function PatternsView({weekly, sentences, hours, onToday}: {weekly: Weekl
       copyTimer.current = setTimeout(() => setCopied(false), 1500);
     }, () => {});
   };
-  const copyButton = <><button type="button" class="pt-copy" onClick={copySummary}>{copied ? "Copied" : "Copy week summary"}</button><span class="sr-only" role="status">{copied ? "Week summary copied." : ""}</span></>;
+  const copyButton = <>{onMonths && <button type="button" class="pt-copy" onClick={onMonths}>Months and year</button>}{onReview && <button type="button" class="pt-copy" onClick={onReview}>Review the week</button>}<button type="button" class="pt-copy" onClick={copySummary}>{copied ? "Copied" : "Copy week summary"}</button><span class="sr-only" role="status">{copied ? "Week summary copied." : ""}</span></>;
   const dayMax = Math.max(1, ...weekly.days.map((d) => d.hours));
   // Capital in plain sentences: the rows lit by a pressed number (one) or a selected sentence (all it was built from).
   const [lit, setLit] = useState<string[]>([]);
@@ -91,9 +93,9 @@ export function PatternsView({weekly, sentences, hours, onToday}: {weekly: Weekl
   const numbers = nothing ? <div class="pt-empty">
     <p>No hours closed in the last 7 days.{prev ? ` In the 7 days before, ${prev} ${prev === 1 ? "was" : "were"}.` : ""}</p>
     <p class="quiet">When an hour is over, close it out on Today. This page then shows where your time went and what it was worth.</p>
-    {onToday && <button type="button" class="primary" onClick={onToday}>Go to Today</button>}
+    {onToday && <button type="button" class={quiet ? undefined : "primary"} onClick={onToday}>Go to Today</button>}
   </div> : <>
-    <p>{weekly.recommendation}</p>
+    {weekly.recommendation && <p>{weekly.recommendation}</p>}
     <dl class="kpis" aria-label="This week">
       <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd>{prev !== null && <dd class={`pt-vs${weekly.count > prev ? " pt-up" : weekly.count < prev ? " pt-down" : ""}`}>{vsLastWeekLabel(weekly.count, prev)}</dd>}</div>
       <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue != null ? <>{weekly.averageValue.toFixed(1)}{of("of 5")}</> : <><span aria-hidden="true">—</span><span class="sr-only">No value yet</span></>}</dd></div>
@@ -128,13 +130,14 @@ export function PatternsView({weekly, sentences, hours, onToday}: {weekly: Weekl
     <h3>Categories</h3>
     <ul class="pt-cats" aria-label="Closed hours by category">
       {shares.filter(s => s.hours > 0).map(({ name, hours, share }) => <li key={name} data-ref={`cat:${name}`} class={`cat${on(`cat:${name}`) ? " cw-lit" : ""}`}>
-        <span>{name}</span>
+        <span>{categoryName(name)}</span>
         <span class="pt-cat-nums"><span class="cat-n">{hours}</span><span class="pt-unit"> h</span><span class="pt-share">{share}%</span></span>
         <span class="pt-bar" aria-hidden="true"><span style={{ width: `${hours ? Math.max(share, 2) : 0}%` }} /></span>
       </li>)}
     </ul>
-    {unused.length > 0 && <p class="pt-rest">No closed hours in {unused.map(s => s.name).join(", ")}.</p>}
+    {unused.length > 0 && <p class="pt-rest">No closed hours in {unused.map(s => categoryName(s.name)).join(", ")}.</p>}
     </>}
+    <Shares lines={projectLines}/>
     {human + agent + oversight > 0 && <>
     <h3>Who did it</h3>
     <ul class="splits">{split("Me", human, "mode:human")}{split("Agent", agent, "mode:agent")}{split("Agent, and I checked it", oversight, "mode:oversight")}</ul>
@@ -147,7 +150,8 @@ export function PatternsView({weekly, sentences, hours, onToday}: {weekly: Weekl
   return <section class={`patterns${words && narrow ? " cw-narrow" : ""}`} ref={root}>
     {words
       ? <div class="cw-top"><h2>7-day patterns</h2><div class="cw-view">{copyButton}<Segmented<WordsView> kind="choice" label="Show" items={WORDS_VIEWS} value={view} onChange={setView} /></div></div>
-      : <div class="cw-top"><h2>7-day patterns</h2>{!nothing && copyButton}</div>}
+      : <div class="cw-top"><h2>7-day patterns</h2>{nothing ? onMonths && hours?.some((h) => h.status === "completed") && <div class="pt-acts"><button type="button" class="pt-copy" onClick={onMonths}>Months and year</button></div> : <div class="pt-acts">{copyButton}</div>}</div>}
+    {filter}
     {words && sentences && layout.sentences && <PlainSentences sentences={sentences} onShow={onShow}
       selected={selected} onSelect={layout.rowsReachable ? onSelect : undefined} />}
     {layout.numbers === "shown" && numbers}

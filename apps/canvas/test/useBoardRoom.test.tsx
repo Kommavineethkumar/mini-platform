@@ -37,7 +37,7 @@ const makeHost = (copyBoard: string | null): BoardRoomHost => ({
   store: { current: new Layout() }, mode: { current: { kind: "idle" } }, selRef: { current: [id(9)] }, history: { current: emptyHistory() },
   gesture: { current: true }, frameReq: { current: 0 },
   setRoom: vi.fn(), setRoomBoard: vi.fn(), setError: vi.fn(), setSelectionState: vi.fn(), setEditing: vi.fn(), setToast: vi.fn(),
-  retirePresentation: vi.fn(), invalidate: vi.fn(),
+  retirePresentation: vi.fn(), leaveTeamBoard: vi.fn(), invalidate: vi.fn(),
 });
 function Probe() { api = useBoardRoom(host); return null; }
 const mount = async (copyBoard: string | null = null) => { host = makeHost(copyBoard); await act(async () => { render(<Probe />, el); }); };

@@ -10,6 +10,8 @@ import { tabs } from "../state";
 import { copyAndToast } from "../tabActions";
 import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
+import { keepable } from "../keepDownload";
+import { KeepDownload } from "./KeepDownload";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
 import { ProjectOnlyRow, useProjectOnly } from "./ProjectOnly";
@@ -267,7 +269,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const days = groupByDay(visible, now);
   const dayOf = new Map(days.length > 1 ? days.map(g => [g.rows[0]?.id, g.day] as const) : []);
   return (
-    <Popup label="Downloads" x={x} y={y} width={360} onClose={close}>
+    // Its rows say where the keyboard goes when one leaves: on the next row, never on that row's own Remove.
+    <Popup label="Downloads" x={x} y={y} width={360} onClose={close} ownPlace>
       <div class="dl-head">
         <h2 ref={heading} tabIndex={-1}
           onBlur={() => { if (retryFocus.current?.atHeading) retryFocus.current = undefined; }}>Downloads</h2>
@@ -335,7 +338,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{size ?? statusLine(d, now)}{d.private ? " · Private" : ""}</div>
             {from && <div class="dl-sub dl-from" data-download-from="" title={from}>{from}</div>}
             {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}
-            {canOpenInReader(d) && <Button size="sm" kind="ghost" class="dl-do" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
+            {keepable(d) ? <KeepDownload d={d} sub="dl-sub dl-from" ok={() => live.current && !!reviewedDownload(d)} /> : canOpenInReader(d) && <Button size="sm" kind="ghost" class="dl-do" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
             {retryable && <Button size="sm" kind="ghost" class="dl-do" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
             {more === d.id && <div class="dl-more">
               {hasLocation(d) && <Button size="sm" kind="ghost" icon="copy" onClick={() => { closeMore(d.id); copyLocation(d); }}>Copy file location</Button>}

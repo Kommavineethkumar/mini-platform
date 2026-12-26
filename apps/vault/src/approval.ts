@@ -19,3 +19,9 @@ export function refusalMessage(error: unknown, fallback: string): string {
   if (refusal === "expired") return "Nobody answered in Mini in time. Try again and choose Allow when Mini asks.";
   return fallback;
 }
+
+/** Why Mini cannot open the vault's file at all: it is gone, or damaged. Nothing is saved until the person decides in Settings. */
+export function lostVault(error: unknown): "missing" | "damaged" | null {
+  const detail = typeof error === "object" && error !== null ? (error as { detail?: { reason?: unknown } | null }).detail : undefined;
+  return detail?.reason === "vault_missing" ? "missing" : detail?.reason === "vault_damaged" ? "damaged" : null;
+}

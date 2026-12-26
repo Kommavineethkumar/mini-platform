@@ -213,21 +213,19 @@ it("does not say the member has no assignments while refreshing an old empty res
   const work = () => [...root.querySelectorAll("section")].find(el => el.querySelector("h3")?.textContent === "Your work");
   try {
     await paint();
-    await vi.waitFor(() => expect(work()?.textContent).toContain("Nothing is assigned to you"));
+    // Nothing assigned: no heading over an empty list.
+    await vi.waitFor(() => expect(work()).toBeUndefined());
     await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
     await vi.waitFor(() => expect(fx.tasks).toHaveBeenCalledTimes(2));
-    expect(work()?.textContent, "A pending assignment check must not show confirmed zero").not.toContain("Nothing is assigned to you");
-    expect(work()?.textContent).not.toContain("0 open");
-    expect(work()?.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    // Checking again says nothing until there is something to say, so the page does not jump.
+    expect(work()).toBeUndefined();
     await act(() => fail(new Error("Fixture could not confirm assignments")));
     await vi.waitFor(() => expect(work()?.textContent).toContain("Fixture could not confirm assignments"));
-    expect(work()?.textContent).not.toContain("Nothing is assigned to you");
     expect(work()?.textContent).not.toContain("0 open");
     const retry = [...(work()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Try again");
     expect(retry).toBeDefined();
     await act(() => retry?.click());
-    await vi.waitFor(() => expect(work()?.textContent).toContain("Nothing is assigned to you"));
-    expect(work()?.textContent).not.toContain("0 open");
+    await vi.waitFor(() => expect(work()).toBeUndefined());
     expect(fx.tasks.mock.calls).toEqual(Array.from({ length: 3 }, () => ["fixture-org", { assignee: "me" }]));
     expect(fx.go).not.toHaveBeenCalled();
   } finally { fail(new Error("Finished fixture")); }

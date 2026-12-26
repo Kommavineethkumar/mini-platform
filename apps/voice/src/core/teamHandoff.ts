@@ -8,7 +8,7 @@ export interface HandoffContent {
   title: string;
   summary: string[];
   questions: { id: string; text: string }[];
-  tasks: { id: string; text: string; /** Who it was meant for, as a name. */ for?: string }[];
+  tasks: { id: string; text: string; /** Who it was meant for, as a name. */ for?: string; /** That person's id at the portal, when they were picked from the people there. */ forId?: string }[];
   /** Only when the person switched the transcript on. */
   transcript?: string;
 }
@@ -16,9 +16,19 @@ export interface HandoffContent {
 export interface Answer { key: string; by: string; mine: boolean; text: string; at: number; waiting: boolean }
 export interface HandoffQuestion { id: string; text: string; answers: Answer[]; open: boolean }
 export interface HandoffTask {
-  id: string; text: string; for?: string;
+  id: string; text: string; for?: string; forId?: string;
+  /** It was meant for me. */
+  forMe: boolean;
   /** Who has it. `doneAt` is there once they said that it is done, and is when they did. */
-  taken: { by: string; mine: boolean; waiting: boolean; doneAt?: number } | null;
+  taken: { by: string; mine: boolean; waiting: boolean; doneAt?: number; /** They put it on the team's Board, and who does it is settled there. */ onBoard?: OnBoard } | null;
+}
+export interface OnBoard {
+  /** The task there, or "" while it is being made. */
+  id: string;
+  /** Nobody finished making it, so somebody can go on with it. */
+  stuck?: true;
+  /** What the Board said when it was read last; neither is there while that is not known. */
+  done?: true; gone?: true;
 }
 export interface TeamHandoff {
   key: string; by: string; mine: boolean; at: number; title: string; summary: string[]; questions: HandoffQuestion[]; tasks: HandoffTask[]; transcript?: string;
@@ -73,9 +83,13 @@ export function plain(v: unknown, most: number): string {
 // m~<author>~<handoff>~<question>            the author's word that a question is settled, or open again
 // c~<author>~<handoff>~<task>                who took a task, and `done: true` once they finished it. In the same entry, so that only
 //                                            who has it can say so and letting go takes it back; an older Voice reads it as taken.
+//                                            `board` instead: it went to the team's Board, as the task of that id, "" while it is made.
+//                                            One entry for both, so a task somebody took and a task on the Board cannot be two people's.
 const PERSON = /^[^~]{1,96}$/;
 const PART = /^[A-Za-z0-9_-]{1,40}$/;
 export const isPerson = (id: string) => PERSON.test(id);
+/** The id of whoever something is for, as an entry holds it, or "". */
+export const idIn = (v: unknown): string => (typeof v === "string" && isPerson(v) ? v : "");
 
 export const handoffKey = (author: string, id: string) => `h~${author}~${id}`;
 const under = (handoff: string) => handoff.slice(2);
@@ -127,11 +141,18 @@ function cleaned(v: Record<string, unknown>): Content | null {
   const title = plain(v.title, TITLE_MOST);
   const summary = list(v.summary).map((x) => plain(x, LINE_MOST)).filter(Boolean);
   const questions = lines(v.questions).map(({ id, text }) => ({ id, text }));
-  const tasks = lines(v.tasks).map(({ id, text, raw }) => { const who = plain(raw.for, NAME_MOST); return { id, text, ...(who ? { for: who } : {}) }; });
+  const tasks = lines(v.tasks).map(({ id, text, raw }) => { const who = plain(raw.for, NAME_MOST), forId = who && idIn(raw.forId); return { id, text, ...(who ? { for: who } : {}), ...(forId ? { forId } : {}) }; });
   const transcript = plain(v.transcript, TRANSCRIPT_MOST);
   if (!title) return null;
   return { by: plain(v.by, NAME_MOST), title, summary, questions, tasks, ...(transcript ? { transcript } : {}) };
 }
+
+const BOARD_TASK = /^[A-Za-z0-9_-]{1,80}$/;
+/** How long a task stays kept for somebody whose Board never answered (they closed Mini in the middle of it). */
+export const MAKING_MS = 120_000;
+/** The Board task an entry about a task names, "" while it is being made, or null when it is not about the Board. */
+export const boardIn = (v: unknown): string | null => { const b = isRec(v) ? v.board : undefined; return b === "" || (typeof b === "string" && BOARD_TASK.test(b)) ? b : null; };
+export const isStuck = (e: Pick<RoomEntry, "value" | "at">, now: number): boolean => boardIn(e.value) === "" && now - e.at >= MAKING_MS;
 
 /** Why a room entry is refused, or null when it is one of ours. Run on what comes in and on what goes out. */
 export function entryProblem(id: string, v: unknown): string | null {
@@ -155,8 +176,8 @@ export function contentProblem(c: HandoffContent): string | null {
 
 // ------------------------------------------------------------------ the room, as handoffs
 
-/** The handoffs in a room, newest first, each with its answers and who took what. `now` stands in for the time of what still waits here. */
-export function readHandoffs(entries: readonly RoomEntry[], me: string, now: number): TeamHandoff[] {
+/** The handoffs in a room, newest first, each with its answers and who took what. `now` stands in for the time of what still waits here; `myName` is for tasks that hold only a name. */
+export function readHandoffs(entries: readonly RoomEntry[], me: string, now: number, myName = ""): TeamHandoff[] {
   const kept = new Map<string, { e: RoomEntry; content: Content }>();
   const parts: { k: Key; e: RoomEntry }[] = [];
   for (const e of entries) {
@@ -179,7 +200,10 @@ export function readHandoffs(entries: readonly RoomEntry[], me: string, now: num
       answers.set(id, all);
       lastAnswer.set(id, Math.max(lastAnswer.get(id) ?? 0, e.seq));
     } else if (k.kind === "m") marks.set(id, { settled: v.settled === true, seq: e.seq });
-    else taken.set(id, { by: name(e, v.by), mine: e.by === me, waiting: !!e.pending, ...(v.done === true ? { doneAt: at(e) } : {}) });
+    else {
+      const board = boardIn(v);
+      taken.set(id, { by: name(e, v.by), mine: e.by === me, waiting: !!e.pending, ...(board !== null ? { onBoard: { id: board, ...(isStuck(e, now) ? { stuck: true as const } : {}) } } : v.done === true ? { doneAt: at(e) } : {}) });
+    }
   }
   return [...kept].map(([key, { e, content }]): TeamHandoff => {
     const questions = content.questions.map((q): HandoffQuestion => {
@@ -188,14 +212,56 @@ export function readHandoffs(entries: readonly RoomEntry[], me: string, now: num
       const reopened = !!mark && !mark.settled && mark.seq >= (lastAnswer.get(id) ?? 0);
       return { ...q, answers: all, open: !mark?.settled && (all.length === 0 || reopened) };
     });
-    const tasks = content.tasks.map((t): HandoffTask => ({ ...t, taken: taken.get(`${key}~${t.id}`) ?? null }));
-    const open = questions.filter((q) => q.open).length, left = tasks.filter((t) => t.taken?.doneAt === undefined).length;
-    return {
+    const tasks = content.tasks.map((t): HandoffTask => ({ ...t, forMe: isForMe(t.for, t.forId, { id: me, name: myName }), taken: taken.get(`${key}~${t.id}`) ?? null }));
+    return counted({
       key, by: name(e, content.by), mine: e.by === me, at: at(e), title: content.title, summary: content.summary, questions, tasks,
       ...(content.transcript ? { transcript: content.transcript } : {}),
-      waiting: !!e.pending, open, left, finished: questions.length + tasks.length > 0 && open + left === 0,
-    };
+      waiting: !!e.pending,
+    });
   }).sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.at - a.at || a.key.localeCompare(b.key)); // what waits is the newest, whatever the two clocks say
+}
+
+const counted = (h: Omit<TeamHandoff, "open" | "left" | "finished">): TeamHandoff => {
+  const open = h.questions.filter((q) => q.open).length, left = h.tasks.filter((t) => !isDone(t)).length;
+  return { ...h, open, left, finished: h.questions.length + h.tasks.length > 0 && open + left === 0 };
+};
+
+// ------------------------------------------------------------------ on the team's Board
+
+export const isDone = (t: HandoffTask): boolean => t.taken?.doneAt !== undefined || !!t.taken?.onBoard?.done;
+/** This person took it, here. */
+const isMine = (t: HandoffTask): boolean => !!t.taken?.mine && !t.taken.onBoard;
+/** Whose a task is once it is on the Board: whoever took it, else the person it was meant for by id, else nobody. */
+export const ownerOf = (t: HandoffTask, me: string): string | undefined => (isMine(t) ? me : t.forId);
+/** What this person may put on the Board: what nobody has, and what they took themselves. */
+export const forBoard = (h: TeamHandoff): HandoffTask[] => h.tasks.filter((t) => !isDone(t) && (!t.taken || (isMine(t) && !t.taken.waiting) || !!t.taken.onBoard?.stuck));
+/** The tasks of the Board these handoffs name. */
+export const boardIds = (list: readonly TeamHandoff[]): string[] => list.flatMap((h) => h.tasks.flatMap((t) => t.taken?.onBoard?.id || []));
+
+/** What was read from the Board: whether each task is done there. `whole`: it is all of them. `asked`: the ids that were known before it was read, so that a task put there since is not called gone. */
+export interface BoardSays { done: ReadonlyMap<string, boolean>; whole: boolean; asked: ReadonlySet<string> }
+/** The handoffs with what the Board says of their tasks. */
+export function withBoard(list: TeamHandoff[], says: BoardSays | null): TeamHandoff[] {
+  if (!says) return list;
+  return list.map((h) => (!h.tasks.some((t) => t.taken?.onBoard?.id) ? h : counted({ ...h, tasks: h.tasks.map((t) => {
+    const id = t.taken?.onBoard?.id;
+    if (!t.taken || !id) return t;
+    const done = says.done.get(id);
+    return { ...t, taken: { ...t.taken, onBoard: { id, ...(done ? { done: true as const } : {}), ...(done === undefined && says.whole && says.asked.has(id) ? { gone: true as const } : {}) } } };
+  }) })));
+}
+
+/** The Board's limit on a title. */
+export const BOARD_TITLE = 200;
+export interface BoardTask { title: string; notes: string; /** Whose it is there: the person's id at the portal. */ forId?: string }
+/** What goes to the Board for one task, and all of it. The way back comes first in the notes: the Board's list cuts long ones, and a task is found again by it. */
+export function boardTask(h: Pick<TeamHandoff, "title">, t: HandoffTask, me: string, link: string | null): BoardTask {
+  const cut = t.text.length > BOARD_TITLE, forId = ownerOf(t, me);
+  return {
+    title: cut ? `${plain(t.text, BOARD_TITLE - 1)}…` : t.text,
+    notes: [`From the handoff “${h.title}”.`, link && `Open the handoff: ${link}`, !forId && t.for && `For ${t.for}.`, cut && t.text].filter(Boolean).join("\n\n"),
+    ...(forId ? { forId } : {}),
+  };
 }
 
 // ------------------------------------------------------------------ what is still open
@@ -204,7 +270,7 @@ export interface OpenPoint {
   handoff: string;
   /** The question or task in it, as `pointOf` names it. */
   point: string;
-  /** mine: I took it. forMe: it was meant for somebody of my name, and nobody took it. free: for anyone. question: no answer yet. */
+  /** mine: I took it. forMe: it was meant for me, and nobody took it. free: for anyone. question: no answer yet. */
   why: "mine" | "forMe" | "free" | "question";
   text: string;
   /** The handoff's title. */
@@ -213,25 +279,28 @@ export interface OpenPoint {
 }
 export const pointOf = (kind: "question" | "task", id: string) => `${kind}~${id}`;
 
-/** Whether a task "For Priya" may be meant for Priya Rao. It is a name somebody typed, so it only ever puts the task in front of her. */
+/** Whether something "For Priya" may be meant for Priya Rao, where only the name is known. It only ever puts it in front of her. */
 export function namesMe(who: string, me: string): boolean {
   const a = who.normalize("NFC").toLowerCase(), b = me.normalize("NFC").toLowerCase();
   return !!a && (a === b || a === b.split(" ")[0]);
 }
 
-/** What is still open in the handoffs and may be `me`'s to do: what I took first, then tasks to take, then questions. `others`: tasks that are not done and are somebody else's. */
-export function stillOpen(list: readonly TeamHandoff[], me: string): { points: OpenPoint[]; others: number } {
+/** Whether it is meant for `me`: by the id when one was picked, else by the name, as an older Voice does it. */
+export const isForMe = (who: string | undefined, id: string | undefined, me: { id: string; name: string }): boolean => !!who && (id ? id === me.id : namesMe(who, me.name));
+
+/** What is still open in the handoffs and may be mine to do: what I took and what is for me first, then tasks to take, then questions. */
+export function stillOpen(list: readonly TeamHandoff[]): OpenPoint[] {
   const by: Record<OpenPoint["why"], OpenPoint[]> = { mine: [], forMe: [], free: [], question: [] };
-  let others = 0;
   for (const h of list) {
     for (const t of h.tasks) {
-      if (t.taken?.doneAt !== undefined) continue;
-      const why = t.taken ? (t.taken.mine ? "mine" : null) : !t.for ? "free" : namesMe(t.for, me) ? "forMe" : null;
-      if (why) by[why].push({ handoff: h.key, point: pointOf("task", t.id), why, text: t.text, from: h.title, waiting: !!t.taken?.waiting }); else others++;
+      // What is on the Board is followed there.
+      if (t.taken?.doneAt !== undefined || t.taken?.onBoard) continue;
+      const why = t.taken ? (t.taken.mine ? "mine" : null) : t.forMe ? "forMe" : t.for ? null : "free";
+      if (why) by[why].push({ handoff: h.key, point: pointOf("task", t.id), why, text: t.text, from: h.title, waiting: !!t.taken?.waiting });
     }
     for (const q of h.questions) if (q.open) by.question.push({ handoff: h.key, point: pointOf("question", q.id), why: "question", text: q.text, from: h.title, waiting: false });
   }
-  return { points: [...by.mine, ...by.forMe, ...by.free, ...by.question], others };
+  return [...by.mine, ...by.forMe, ...by.free, ...by.question];
 }
 
 /** Everything in the room that hangs under a handoff: its answers, marks and who took its tasks. */

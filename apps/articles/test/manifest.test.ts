@@ -3,8 +3,8 @@ import { checkLauncherScreen, checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { WidgetData } from "@mini/types";
-import { launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
-import { describe, expect, it } from "vitest";
+import { launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import manifest from "../manifest.json";
 import { NEW_DAYS } from "../src/core/cadence";
 import { KEYS, LIMITS } from "../src/core/types";
@@ -24,7 +24,7 @@ describe("the manifest", () => {
     expect(manifest.capabilities[1]).toMatchObject({ hosts: ["*"], publicOnly: true });
   });
   it("is honest about what an action does", () => {
-    for (const id of ["articles.site.find.v1", "articles.site.follow.v1", "articles.refresh.v1", "articles.page.fetch.v1", "articles.picture.fetch.v1", "articles.line.write.v1"]) expect(sideOf(id), id).toBe("external");
+    for (const id of ["articles.site.find.v1", "articles.site.follow.v1", "articles.refresh.v1", "articles.page.fetch.v1", "articles.picture.fetch.v1", "articles.line.write.v1", "articles.copies.keep.v1", "articles.copies.check.v1"]) expect(sideOf(id), id).toBe("external");
     for (const id of ["articles.site.unfollow.v1", "articles.saved.remove.v1", "articles.highlight.remove.v1"]) expect(sideOf(id), id).toBe("destructive");
     // Undo runs its action from Mini's bar, which never offers one that reaches out of Mini.
     for (const id of ["articles.site.restore.v1", "articles.saved.restore.v1", "articles.highlight.restore.v1"]) expect(sideOf(id), id).toBe("local");
@@ -36,7 +36,7 @@ describe("the manifest", () => {
       const post = (await f.worker["articles.posts.list.v1"]({ scope: "new" }, f.ctx)).posts[0];
       const saved = (await f.worker["articles.saved.put.v1"]({ url: "https://a.example/", title: "x", blocks: [{ t: "p", spans: [{ text: "x" }] }] }, f.ctx)).page;
       const before = JSON.stringify([...f.store]), asked = f.asked.length;
-      await run[a.id]?.({ scope: "new", items: [{ siteId: site.id, id: post?.id }], siteId: site.id, id: a.id.includes("saved") ? saved.id : post?.id }, f.ctx);
+      await run[a.id]?.({ keys: [`mine:${saved.id}`], pages: [{ url: "https://a.example/", quotes: ["x"] }], scope: "new", items: [{ siteId: site.id, id: post?.id }], siteId: site.id, id: a.id.includes("saved") ? saved.id : post?.id }, f.ctx);
       expect([a.id, JSON.stringify([...f.store]) === before, f.asked.length]).toEqual([a.id, true, asked]);
     }
   });
@@ -56,7 +56,8 @@ describe("who may call", () => {
     expect(await refusedBy(id, { kind: "agent", runId: "run_1", appId: "dev.mini.agent" })).toBe(NO_AGENTS);
     expect(await refusedBy(id, { kind: "agent", runId: "run_1", appId: "dev.mini.articles" })).toBe(NO_AGENTS);
     expect(await refusedBy(id, { kind: "external", agentId: "a", name: "Helper" })).toBe(NO_AGENTS);
-    expect(await refusedBy(id, { kind: "app", appId: "dev.mini.recipes" })).toBe(NOT_THIS_APP);
+    // Recipes has three small ones of its own, behind the person's switch: recipes.test.ts.
+    if (!id.startsWith("articles.recipes.")) expect(await refusedBy(id, { kind: "app", appId: "dev.mini.recipes" })).toBe(NOT_THIS_APP);
     expect(await refusedBy(id, BROWSER)).toBe(FROM_BROWSER.includes(id) ? null : NOT_THIS_APP);
   });
   it("a refusal touches nothing", async () => {
@@ -128,11 +129,24 @@ describe("in Mini's launcher", () => {
     expect(JSON.stringify([manifest.launcher.commands.map((c) => [c.title, c.subtitle]), manifest.widgets, manifest.description, manifest.capabilities, manifest.intents])).not.toMatch(/\b(?:RSS|feeds?|atom|OPML|unread|cache)\b/i);
   });
   it("shows new posts by site, each of which opens", async () => {
+    // At noon: how often a site posts is counted by calendar day, and soon after midnight its last day has hardly begun.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 24, 12) });
+    onTestFinished(() => { vi.useRealTimers(); });
     const f = await setUp();
     const s = checked(await f.worker["articles.launcher.new.v1"]({}, f.ctx));
     expect(s.sections?.map((x) => x.title)).toEqual(["slow · About twice a month", "middle · About twice a week", "busy · About 20 a day"]);
     expect(s.items[0]).toMatchObject({ title: "slow 0", actions: [{ do: "open", view: "main", params: { site: expect.any(String), post: expect.any(String) } }, { do: "link" }, { do: "copy" }, { do: "run", action: "articles.posts.mark.v1" }] });
     expect(checked(await worker["articles.launcher.new.v1"]({}, fake().ctx)).empty.title).toBe("No sites yet");
+  });
+  it("finds a site and a saved page by name for the launcher's search, and Return opens them", async () => {
+    const f = await setUp();
+    await f.worker["articles.saved.put.v1"]({ url: "https://a.example/1", title: "Slow bread", blocks: [{ t: "p", spans: [{ text: "x" }] }] }, f.ctx);
+    expect(launcherSearchOf(manifest)?.action).toBe("articles.launcher.find.v1");
+    const { items } = checked(await f.worker["articles.launcher.find.v1"]({ query: "slow" }, f.ctx));
+    const { sites } = await f.worker["articles.sites.list.v1"]({}, f.ctx);
+    const first = (title: string) => items.find((i) => i.title === title)?.actions?.[0];
+    expect(first("slow")).toMatchObject({ do: "open", view: "main", params: { tab: "sites", site: sites.find((s) => s.title === "slow")?.id } });
+    expect(first("Slow bread")).toMatchObject({ do: "open", view: "main", params: { saved: expect.any(String) } });
   });
   it("searches saved pages", async () => {
     const f = fake();

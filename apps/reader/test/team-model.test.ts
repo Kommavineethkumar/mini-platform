@@ -1,6 +1,8 @@
 // What goes into the team's shared space, what is taken out of it, and what a device still has to send.
 import { describe, expect, it } from "vitest";
-import type { Excerpt } from "../src/study/model";
+import { shownName } from "../src/live/people";
+import { answerOp } from "../src/looks/model";
+import { addExcerpt, type Excerpt } from "../src/study/model";
 import {
   LIMITS, count, fits, freshOf, freshWords, keptKey, leftovers, markId, markValue, names, news, plan, readKept, readTeam, remember, replyId, replyValue, seenIds, shareId, sharedWords, shareValue, stopOps, toShare, wordsOf,
   type Entry, type Op,
@@ -46,6 +48,17 @@ describe("reading the space", () => {
 });
 
 describe("what this device sends", () => {
+  it("never sends half of a letter, which reaches teammates as a broken one", () => {
+    const half = /\\ud[89a-f]/i;
+    // A formula in mathematical letters, two units each, over the place where the words are cut; a word that ends right before one.
+    for (const quote of [`f${"𝑥".repeat(400)}`, `${"w".repeat(497)} 😀 and on`, "from the PDF \ud835 itself"]) {
+      const study = addExcerpt({ excerpts: [] }, { page: 1, quote, rects: [{ x: 0.1, y: 0.1, w: 0.5, h: 0.02 }], rot: 0, chapter: "", note: `${"n".repeat(1998)}😀😀` }, xid(1), 1);
+      const e = study.excerpts[0] as Excerpt, value = markValue(DOC, e);
+      expect(JSON.stringify([value, e, replyValue("x", quote, quote), shareValue(DOC, 1, quote, quote)])).not.toMatch(half);
+      if (quote.length > LIMITS.quote) expect(quote.startsWith(wordsOf(value.quote)) && !wordsOf(value.quote).endsWith("…")).toBe(true);
+    }
+    expect(JSON.stringify([shownName(`f${"𝑥".repeat(60)}`), answerOp([], { id: "me", name: "Me" }, "r1", 1, { hash: DOC, says: "changes", line: `f${"𝑥".repeat(400)}` })])).not.toMatch(half);
+  });
   it("sends the ones made since, then only what changed, and is done when the answer has its keys in another order", () => {
     const share0 = { since: 2, sent: [] as string[] }, list = [ex(1), ex(2), ex(3, { from: "Asha" })];
     const first = plan([share("me")], "me", DOC, list, share0);

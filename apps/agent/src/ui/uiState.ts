@@ -1,5 +1,8 @@
 // The Agent view's state, as the controller keeps it and the views read it: chats, runs, sessions, the Tasks view, the
 // memory sheet, the open bot's responsibilities. Types and pure helpers only (the controller re-exports them).
+import type { IdeasState } from "./controllerIdeas";
+import type { PromptFillState, PromptLibraryState } from "./controllerPrompts";
+import type { PromptMarks } from "../core/promptLibrary";
 import type { KeptAnswer } from "../core/kept-answers";
 import type { FollowUp, Queued, SessionState } from "../core/session";
 import type { BotVersion } from "../core/bot-history";
@@ -12,8 +15,12 @@ import type { TaskGraph } from "../core/task-graph";
 import type { IssueView } from "../core/run-health-view";
 import type { DigestDropped } from "../core/background-digest";
 import type { NoModelReason } from "../core/background-model";
+import type { LookOutcome } from "../core/bot-look-run";
+import type { BotJob } from "../core/bot-jobs";
+import type { BotUpdate } from "../core/bot-updates";
 import type { Diagnosis, DiagnoseSends, InstructionPatch } from "../core/diagnose";
 import type { BackgroundModelView } from "./backgroundWords";
+import type { PanelShown } from "./work/panelActions";
 import type { Setup } from "../core/setups";
 import type { CheckSide, CheckVerdict, NoCheck } from "../core/chat-test";
 import type { BotMatch, BotProposal } from "../core/bot-offer";
@@ -22,6 +29,7 @@ import type { SkillDraft } from "../core/skillDraft";
 import type { SkillInput } from "../core/skillSteps";
 import type { UsageAdvice } from "../core/usage-advice";
 import type { BotRoutine, BotStatus } from "./bot";
+import type { MarksState } from "./controllerMarks";
 import { OWNER_TIMEOUT_MS } from "../core/resume";
 
 export type { FollowUp, Queued, SessionState };
@@ -47,6 +55,28 @@ export interface WorkBotView { id: string; title: string; address?: string; /** 
 export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
 /** Run health's Issues as last read. `unread` is set only when the first read of the book failed: the tab then shows no list text. */
 export interface HealthViewState { loading: boolean; on: boolean; issues: IssueView[]; unread?: true }
+
+/** One bot's updates and its last look, as this view read them. */
+export interface BotLookView {
+  updates: BotUpdate[];
+  /** The longer jobs it carries, those still going first (core/bot-jobs.ts). */
+  jobs?: BotJob[];
+  state?: { day: string; looks: number; usd: number; lastAt: number; last: LookOutcome; why?: NoModelReason };
+}
+/** A model a bot may look with, and the most each of its two calls can cost. */
+export interface LookModel { key: string; label: string; askUsd: number; runUsd: number }
+export interface BotLooksView {
+  byId: Record<string, BotLookView>;
+  models: LookModel[];
+  /** The model a new Start offers. */
+  suggested?: string;
+  /** The day's limit all background AI shares, and what is used of it (absent: it could not be read). */
+  capUsd: number;
+  usedUsd?: number;
+  /** The bots looking now because the person asked in this view. */
+  looking: string[];
+  loaded?: boolean;
+}
 
 /** What the Issues tab shows of the digest a background read would send. */
 export type BackgroundPreview =
@@ -154,6 +184,9 @@ export interface SkillOfferUi {
   runIds: string[];
   phase: "offer" | "drafting" | "preview" | "saving" | "saved" | "meet" | "admitting";
   draft?: SkillDraft;
+  /** Written from this chat (`Controller.saveChatAsSkill`): its steps are open to read, and `leftOut` says what was kept out of them. */
+  fromChat?: boolean;
+  leftOut?: import("../core/skillFromChat").LeftOut[];
   error?: string;
   /** A bot that could do this on its own, or one of theirs that already does (core/bot-offer.ts). It exists only once admitted. */
   bot?: BotProposal | BotMatch;
@@ -380,6 +413,12 @@ export interface SkillsSheetState {
   edit?: SkillEditState;
   /** A starter skill's copy being put back: asked first, then `working`. */
   reset?: { name: string; phase: "confirm" | "working" };
+  /** One skill's words on screen, to read. `orders`: parts of them read like orders to an AI. */
+  read?: { id: string; name: string; skill?: import("../core/types").SkillBody; orders?: boolean; working?: boolean };
+  /** One of the person's own being removed: asked first, then `working`. */
+  remove?: { name: string; phase: "confirm" | "working" };
+  /** What Remove just took away, for Undo beside the notice. */
+  removed?: SkillDraft;
   /** A skill being added from a file: read, then shown for review (`controllerSkillAdd.ts`). */
   add?: SkillAddState;
   /** The skill a file just added, listed first so it can be tried at once. */
@@ -468,8 +507,10 @@ export interface UiState {
    * still on `to` with `items` items (no message sent, no other switch).
    */
   replayPeekBack?: { convId: string; from: string; fromLabel: string; to: string; toLabel: string; items: number; n: number };
-  /** AGT-22: the open chat's checkpoint picker is shown (its turns, "Rewind to here", "Add a checkpoint"). */
+  /** The list of the open chat's messages to go back to, and the points the person saved, is shown (ui/Checkpoints.tsx). */
   checkpointsOpen?: boolean;
+  /** Going back to before this message is being asked about (ui/GoBack.tsx); nothing has changed yet. */
+  goBack?: { convId: string; itemId: string; /** The saved point it was picked from. */ label?: string };
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
@@ -512,7 +553,7 @@ export interface UiState {
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
   /** When the person asked, from the palette or the key, to start or stop dictating (the message box acts on a fresh one only). */
   dictateAsk?: number;
-  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string; /** Words Mini put there for the same command before: these take their place when nobody touched them. */ instead?: string; /** Handed over to be sent, but there was no model: it is held in the box and goes once there is one (NoModel.tsx). */ send?: boolean };
+  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string; /** Words Mini put there for the same command before: these take their place when nobody touched them. */ instead?: string; /** Handed over to be sent, but there was no model: it is held in the box and goes once there is one (NoModel.tsx). */ send?: boolean; /** The person pressed Send on these words (a prompt they filled in): they go at once if the box holds nothing else. */ go?: boolean };
   /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
    *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
   takeBack?: { text: string; n: number; put?: string; tidy?: boolean };
@@ -561,12 +602,20 @@ export interface UiState {
   memory: MemorySheetState;
   /** The Skills sheet (command bar "Browse skills", the Agent's ⌘K): the skills to try, and the page a Try would hand over. */
   skillsSheet: SkillsSheetState;
+  /** What the Agent can do: the sheet, what fits today and what was put away (controllerIdeas.ts). */
+  ideas?: IdeasState;
   /** The saved setups (core/setups.ts), the one the open chat has, and the sheet that lists them. */
   setups: Setup[];
   setup?: Setup;
-  setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string };
-  /** The Automatic checks sheet is open (ui/Hooks.tsx). It reads its own lists. */
+  /** The work panel of the chat on screen (work/panelActions.ts), when its setup says how to work. */
+  workPanel?: PanelShown;
+  /** The project folder picked for the new chat on screen; a chat that exists has its own (`Conversation.projectFolder`). */
+  projectFolder?: string;
+  setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string; /** Setups that apps bring, or why one cannot be used. */ offers?: { app: string; name: string; setup: Setup | { error: string } }[] };
+  /** The Your rules sheet is open (ui/Hooks.tsx). It reads its own lists. */
   hooksOpen?: boolean;
+  /** Words brought into the box of Your rules from a message or a note; the sheet takes them when it opens. */
+  ruleDraft?: string;
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop
@@ -660,6 +709,8 @@ export interface UiState {
   suggestionDismissed?: string[];
   // ---- v2: modes, navigation, the queue behind a run, templates, Bot Studio
   /** What the next message does: act, plan first, or review (the open chat's, or the setting for a new chat). */
+  /** "Plan before big jobs" as chosen for the new chat, before it has a chat to keep it. Another new chat starts without. */
+  newChatPlan?: boolean;
   interactionMode: InteractionMode;
   /** The open chat's task graph (Prompt 23, `Conversation.activeGraphId`), and whether this window is running it. */
   taskGraph?: TaskGraph;
@@ -675,8 +726,16 @@ export interface UiState {
   agentFocus?: AgentFocus;
   /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
   worktreeDialog?: boolean;
-  /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */
-  branchCompare?: boolean;
+  /** The "Export…" window (takeout/ExportChat.tsx): the chat, and the answer it starts from. */
+  exportChat?: { id: string; item?: string } | undefined;
+  /** The "Import or export chats" window is open. */
+  importChats?: boolean;
+  /** The export it was opened with, from Mini's "Bring something in". */
+  broughtChats?: import("@mini/bring/drop").BroughtFile[];
+  /** Ask the chat view to open Compare directions for the open chat (the palette sets it); a string names what to compare with (run/compare.ts). */
+  branchCompare?: boolean | string;
+  /** The map of the open chat is on screen (map/ChatMap.tsx). */
+  chatMap?: boolean;
   studioOpen: boolean;
   /** The bot Bot Studio shows (absent: a new bot). */
   studioBotId?: string;
@@ -687,12 +746,22 @@ export interface UiState {
   queuedMessages: Record<string, QueuedMessage[]>;
   /** Prompt templates: the person's saved ones first, then the built-in ones. */
   templates: PromptTemplate[];
+  /** Which prompts are favourites and when each was used, the library while it is open, and the form of one with blanks (controllerPrompts.ts). */
+  promptMarks?: PromptMarks;
+  promptLibrary?: PromptLibraryState;
+  promptFill?: PromptFillState;
   /** The answers the person kept, newest first (core/kept-answers.ts). Absent until read. */
   keptAnswers?: KeptAnswer[];
   /** A kept answer the thread is to scroll to once its chat is on screen. */
-  keptOpen?: { chat: string; item: string };
+  keptOpen?: { chat: string; item: string; /** What the find bar opens with there. */ find?: string };
+  /** The search over everything said was asked for (controllerSaid.ts), counted so that asking again is heard. */
+  saidSearch?: { n: number; query: string };
+  /** Highlights in answers and pinned messages (controllerMarks.ts). Absent until they are read. */
+  marks?: MarksState;
+  /** Another page of the view was asked for from outside it: the palette, a highlight's menu, the chat list. */
+  goPage?: "highlights";
   /** What was just removed, with the way to put it back (UndoNote.tsx). */
-  undoNote?: { id: number; text: string; undo: () => Promise<void> };
+  undoNote?: { id: number; text: string; /** May answer with what to say after it. */ undo: () => Promise<string | void> };
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
   /** Why the last read of `deadLetters` failed, so a list that could not be read is not shown as an empty one. */
@@ -713,8 +782,13 @@ export interface UiState {
   health?: HealthViewState;
   /** The Background AI block of the Issues tab, as last read. Absent until the tab first asks. */
   background?: BackgroundViewState;
+  /** What the bots brought and when they looked (controllerLooks.ts); absent until it is first read. */
+  botLooks?: BotLooksView;
   /** The "Move to another model" sheet, while it is open. */
   modelCheck?: ModelCheckState;
+  /** "Compare answers": the sheet while it is open, and each chat's comparisons once read (controllerAnswerCompare.ts). */
+  answerPick?: import("./controllerAnswerCompare").AnswerPick;
+  answerCompares?: import("./controllerAnswerCompare").AnswerCompareView;
   /** The "What went wrong?" sheet, while it is open. */
   diagnose?: DiagnoseState;
   /** A suggested change to a bot's instructions on its way into Bot Studio's unsaved draft (bots/SuggestedFix.tsx takes it). */

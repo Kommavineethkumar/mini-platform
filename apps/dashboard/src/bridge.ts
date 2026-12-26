@@ -11,6 +11,8 @@ export interface Bridge {
   onViewParams(fn: Listener<unknown>): () => void;
   /** The shell's Suggested widgets (AK10): the cards to draw, sent after `init` and on every change. */
   onSuggestions(fn: Listener<unknown>): () => void;
+  /** The goals started here from first run or the command bar (sdk/types/startGoals.ts), sent with the cards. */
+  onStarted(fn: Listener<string[]>): () => void;
   /** Dashboard that writes itself (labs.dashwrite): `{on, hints}`, sent after `init` and on every change. */
   onDashWrite(fn: Listener<{ on?: unknown; hints?: unknown }>): () => void;
   /** The widgets of Library apps that are not installed (the catalog shows them; the Dashboard cannot read the catalogue itself). */
@@ -35,6 +37,8 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
   let token: string | null = null, hostUrl: string | null = null;
   const tokenL = new Set<Listener<string>>(), paramsL = new Set<Listener<unknown>>(), suggL = new Set<Listener<unknown>>(), libL = new Set<Listener<unknown>>();
   let lastLib: unknown, haveLib = false;
+  const startL = new Set<Listener<string[]>>();
+  let started: string[] = [];
   const dwL = new Set<Listener<{ on?: unknown; hints?: unknown }>>();
   let lastDw: { on?: unknown; hints?: unknown } | undefined;
   let lastCards: unknown, haveCards = false; // the shell sends cards at hello, often before the app subscribes: replay them
@@ -52,6 +56,8 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
       case "suggestions":
         lastCards = data.cards; haveCards = true;
         suggL.forEach((f) => f(data.cards));
+        started = Array.isArray(data.goals) ? data.goals.filter((g): g is string => typeof g === "string") : [];
+        for (const f of startL) f(started);
         break;
       case "dashwrite": {
         const dw = { on: data.on, hints: data.hints };
@@ -76,6 +82,7 @@ export function createBridge(env: Env = windowEnv(window)): Bridge {
     onToken: sub(tokenL),
     onViewParams: sub(paramsL),
     onSuggestions: (fn) => { const off = sub(suggL)(fn); if (haveCards) fn(lastCards); return off; },
+    onStarted: (fn) => { const off = sub(startL)(fn); fn(started); return off; },
     onDashWrite: (fn) => { const off = sub(dwL)(fn); if (lastDw) fn(lastDw); return off; },
     onLibrary: (fn) => { const off = sub(libL)(fn); if (haveLib) fn(lastLib); return off; },
     send: (type, payload) => { env.parent?.postMessage({ ...payload, mini: 1, type }, "*"); },
@@ -88,7 +95,7 @@ export function watchPortal(subscribe: (type: string, fn: () => void) => () => v
   let timer: ReturnType<typeof setTimeout> | undefined;
   return (visible: boolean) => {
     if (!visible) {
-      off.forEach((f) => f()); off = [];
+      for (const f of off) f(); off = [];
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
     } else if (!off.length) {

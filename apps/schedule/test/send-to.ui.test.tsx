@@ -4,13 +4,14 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, button, buttons, click, field, handOver, lab, me, need, press, root, row, setUp, tearDown, type } from "./labsHarness";
+import { FakeRoom, asha, button, buttons, click, field, handOver, lab, me, need, press, root, row, setUp, tearDown, type } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
 import { App } from "../src/App";
 import type { ScheduleEvent } from "../src/model";
 import { eventBack } from "../src/sendOut";
+import { readTaskLink } from "../../teamboard/src/taskLinks";
 
 // Thursday 24 December 2026.
 const on = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
@@ -218,6 +219,24 @@ it("sends an event on, with the way back to it and nobody's name", async () => {
   expect(dialog()).not.toBeNull();
 });
 
+it("adds an event to a task by its title and the way back alone, an Only me one too", async () => {
+  lab.shared.rows = [row("e1", { title: "Launch review", start: on(28, 10), end: on(28, 11), attendees: [asha], notes: "Bring the list" })];
+  lab.mine.rows = [row("p1", { title: "Dentist", start: on(29, 9), end: on(29, 10), notes: "Left side" })];
+  await start();
+  await press("Next week");
+  await pressEvent("Launch review");
+  await menuRow("Add to a task…");
+  expect(lab.sendIntent).toHaveBeenLastCalledWith({ intent: "task.link", data: { title: "Launch review", back: { view: "main", params: { eventId: "e1", day: "2026-12-28" } } } });
+  await press("Cancel");
+  await pressEvent("Dentist");
+  await menuRow("Add to a task…");
+  const link = lab.sendIntent.mock.calls.at(-1)?.[0] as object;
+  expect(JSON.stringify(link)).not.toMatch(/Left side|Asha/);
+  expect(readTaskLink({ ...link, from: "dev.mini.schedule" })).toMatchObject({ ok: true, work: { title: "Dentist", back: { params: { eventId: "p1", day: "2026-12-29" } } } });
+  // The dialog is still there: nothing of the event changed.
+  expect(dialog()).not.toBeNull();
+});
+
 it("the way back opens the event again, a single one also on the day it was moved to", async () => {
   const feb = (h: number) => new Date(2027, 1, 2, h).getTime();
   lab.shared.rows = [row("e1", { title: "Launch review", start: on(14, 10), end: on(14, 11), repeat: "weekly" })];
@@ -254,4 +273,57 @@ it("a deleted event that is brought back still says where it came from", async (
   await press("Delete");
   await press("Delete", need(document.querySelector(".mini-dialog"), "the question"));
   expect(lab.kv.get("schedule.origins.v1")).toHaveLength(1);
+});
+
+// ---- an event for everyone, from a shape on the team's own board (Canvas)
+const shape = (ws: string) => ({ view: "main", params: { go: "s:1", ws } });
+const forAll = { intent: "create.event", from: "dev.mini.canvas", data: { title: "Workshop", notes: "- Warm-up\n- Vote", start: "2026-12-28T10:00", end: "2026-12-28T12:00", everyone: true, back: shape("acc_rico/ws1") } };
+const teamOf = (account: string) => { lab.shared = new FakeRoom({ key: "team", kind: "workspace", workspaceId: `${account}/ws1`, label: { workspace: "Team" }, self: me }); lab.apps = [{ id: "dev.mini.canvas", name: "Canvas" }]; };
+
+it("made from a shape on the team's board, the event says so to everyone and leads each of them to it", async () => {
+  teamOf("acc_rico");
+  await start();
+  await handOver(forAll);
+  expect([field("Title").value, field("Date").value, field("Starts").value, field("Ends").value, field("Notes").value]).toEqual(["Workshop", "2026-12-28", "10:00", "12:00", "- Warm-up\n- Vote"]);
+  expect(origin()?.textContent).toBe("From Canvas");
+  expect(dialog()?.textContent).not.toContain("Only you see this line.");
+  expect(saved()).toEqual([]);
+  await press("Create event");
+  // A link with ids: not this computer's own account in it, and none of the shape's words.
+  expect(saved()[0]?.from).toEqual({ app: "dev.mini.canvas", title: "Canvas", back: shape("ws1"), everyone: true });
+  expect(lab.kv.has("schedule.origins.v1")).toBe(false);
+  const { rows } = lab.shared;
+  // A teammate's computer: another account in front of the same workspace.
+  await act(() => render(null, root));
+  teamOf("acc_asha");
+  lab.shared.rows = rows;
+  await start();
+  await press("Next week");
+  await pressEvent("Workshop");
+  await click(origin(), "the origin");
+  expect(lab.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.canvas", ...shape("acc_asha/ws1") });
+  await type("Title", "Design workshop");
+  expect(origin()?.textContent).toBe("From Canvas: Workshop");
+  await press("Save");
+  expect(lab.shared.update.mock.calls.at(-1)?.[1]).toMatchObject({ title: "Design workshop", from: { back: shape("ws1") } });
+  await pressEvent("Design workshop");
+  await press("Leave out where it came from");
+  await press("Save");
+  expect(lab.shared.update.mock.calls.at(-1)?.[1]).not.toHaveProperty("from");
+});
+
+it("a shape of another place, or a role that cannot add events, puts nothing of it on the schedule", async () => {
+  teamOf("acc_rico");
+  await start();
+  await handOver({ ...forAll, data: { ...forAll.data, back: shape("acc_rico/ws2") } });
+  expect(dialog()?.textContent).toContain("Only you see this line.");
+  await press("Create event");
+  expect(JSON.stringify(saved())).not.toMatch(/s:1|ws2/);
+  await act(() => render(null, root));
+  teamOf("acc_rico");
+  lab.shared.readOnly = true;
+  await start();
+  await handOver(forAll);
+  expect(dialog()).toBeNull();
+  expect(root.textContent).toContain("Your role cannot add events for everyone here, so nothing was added.");
 });

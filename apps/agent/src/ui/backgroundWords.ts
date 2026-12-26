@@ -56,7 +56,7 @@ export const noModelWords: Record<NoModelReason | "not_chosen", string> = {
 };
 
 export const SWITCH_TITLE = "Let Mini read finished runs with a cheaper model";
-export const SWITCH_NOTE = "Mini uses it only when you press What went wrong? on a run. Nothing is read or sent on its own.";
+export const SWITCH_NOTE = "Mini uses it only when you press What went wrong? on a run. Nothing is read or sent on its own. A bot you start has its own terms, and shares this daily limit.";
 
 export const consentText = (v: BackgroundModelView, capUsd: number): string =>
   `Mini would use ${v.label} at ${v.call}, and spend at most ${money(capUsd)} a day. It is used only when you press What went wrong? on a run. Turning it on sends nothing.`;

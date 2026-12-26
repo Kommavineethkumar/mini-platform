@@ -2,12 +2,11 @@
 // on the list over the Contents, and takes it off again; a row's × takes it off too, with a way to put it back.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { IconButton } from "@mini/kit";
+import { IconButton, useListMotion } from "@mini/kit";
 import { bookmarksOf, setBookmark, type Shelf } from "./bookmarks";
 import type { PlaceKv } from "./filePlace";
 import type { ReaderSession } from "./session";
-
-const PUT_BACK = "Put back";
+import { offerAction } from "./toastActions";
 
 export interface BookmarksDeps {
   session: ReaderSession;
@@ -54,12 +53,12 @@ export function useBookmarks(d: BookmarksDeps) {
     }
   }, []);
 
-  const removed = useRef<{ shelf: Shelf; page: number } | null>(null);
   const remove = useCallback(async (page: number) => {
     const shelf = now.current?.shelf;
     if (!shelf || !await put(page, false)) return;
-    removed.current = { shelf, page };
-    mini.ui.toast(`Removed the bookmark on page ${deps.current.label(page)}`, PUT_BACK);
+    offerAction(`Removed the bookmark on page ${deps.current.label(page)}`, "Put back", () => {
+      if (now.current?.shelf === shelf) void put(page, true).then((ok) => { if (ok) deps.current.say(`Page ${deps.current.label(page)} is bookmarked again`); });
+    });
   }, []);
   const toggle = useCallback(async () => {
     const page = deps.current.session.state.page, at = now.current;
@@ -67,16 +66,9 @@ export function useBookmarks(d: BookmarksDeps) {
     if (at.pages.includes(page)) return remove(page);
     if (await put(page, true)) mini.ui.toast(`Bookmarked page ${deps.current.label(page)}. It is at the top of Contents.`);
   }, []);
-  /** A press of a button on one of Mini's messages (`toast.action`). */
-  const pressed = useCallback((action: unknown) => {
-    const was = removed.current;
-    if (action !== PUT_BACK || !was) return;
-    removed.current = null;
-    if (now.current?.shelf === was.shelf) void put(was.page, true).then((ok) => { if (ok) deps.current.say(`Page ${deps.current.label(was.page)} is bookmarked again`); });
-  }, []);
 
   // A PDF that lost its last pages keeps those bookmarks, unseen: the pages may come back with the next version.
-  return { can: !!here, pages: here?.pages.filter((p) => p <= count) ?? [], toggle, remove, pressed };
+  return { can: !!here, pages: here?.pages.filter((p) => p <= count) ?? [], toggle, remove };
 }
 
 export interface BookmarkRow { page: number; label: string; words: string }
@@ -84,6 +76,7 @@ export interface BookmarkRow { page: number; label: string; words: string }
 /** The list over the Contents. Nothing without bookmarks. */
 export function BookmarkList({ rows, current, onPage, onRemove }: { rows: readonly BookmarkRow[]; current: number; onPage: (n: number) => void; onRemove: (n: number) => void }) {
   const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, rows.map((r) => String(r.page)));
   if (!rows.length) return null;
   const remove = (page: number, at: number) => {
     // The row goes with the button that was pressed: the keyboard moves to the next one, or on to the panel's tab.
@@ -96,7 +89,7 @@ export function BookmarkList({ rows, current, onPage, onRemove }: { rows: readon
       <h2>Your bookmarks</h2>
       <ul class="outline" ref={list}>
         {rows.map(({ page, label, words }, i) => (
-          <li key={page}>
+          <li key={page} data-flip-key={page}>
             <button type="button" class={`bm-go${page === current ? " cur" : ""}`} aria-current={page === current ? "page" : undefined} onClick={() => onPage(page)}><span class="t">{words || `Page ${label}`}</span><span class="n">{label}</span></button>
             <span class="bm-x"><IconButton icon="x" size={12} label={`Remove the bookmark on page ${label}`} title="Remove bookmark" onClick={() => remove(page, i)} /></span>
           </li>

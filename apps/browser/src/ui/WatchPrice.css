@@ -1,0 +1,23 @@
+/* A price in the form for a watch (WatchPrice.tsx). Tokens only. */
+.wd-choices { list-style-type: ""; margin: var(--sp-05) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.wd-choices button { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-height: var(--hit); padding: var(--sp-15) var(--sp-25); border: 0; border-radius: var(--r-sm); background: var(--fill); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.wd-choices button:hover { background: var(--fill2); }
+.wd-choices b { flex: none; font-weight: var(--fw-semibold); }
+.wd-choices span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.wd-price { display: flex; flex-direction: column; gap: var(--sp-2); }
+.wd-price p { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); }
+.wd-price b { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.wd-price .muted { font-size: var(--fs-sm); }
+/* Room at the end for the dot. */
+.wd-trail { position: relative; height: 72px; margin-inline-end: var(--sp-1); touch-action: pan-y; }
+.wd-trail svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.wd-trail path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+/* Sold out: the line is there, but nobody could pay it. */
+.wd-trail .out { stroke: var(--raised); stroke-dasharray: 3 5; stroke-linecap: butt; }
+.wd-trail .at { stroke-width: 4; }
+.wd-trail path.goal { stroke: var(--ctl-line); stroke-width: 1; stroke-dasharray: 3 4; }
+/* The price now: a point at the end of the line, with a ring of the ground around it. */
+.wd-trail .now { position: absolute; right: -4px; width: 8px; height: 8px; margin-top: -4px; border-radius: var(--r-round); background: var(--accent); box-shadow: 0 0 0 2px var(--raised); } /* style-ok: half the point, to stand on the end of the line */
+.wd-trail span.goal { position: absolute; left: 0; transform: translateY(-100%); font-size: var(--fs-meta); color: var(--muted); pointer-events: none; }
+.wd-trail span.goal[data-under] { transform: none; }
+@media (forced-colors: active) { .wd-trail path { stroke: CanvasText; } .wd-trail .out { stroke: Canvas; } .wd-trail .now { background: CanvasText; forced-color-adjust: none; } }

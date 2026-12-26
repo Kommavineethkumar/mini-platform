@@ -41,7 +41,7 @@ export function SignInPanel({ value, onChange, keys, onKeep }: { value: SignIn; 
       {picking && (
         <Dialog title="Use a key from Vault" sub="Tests sees only their names. Mini asks you before one is sent to a server." width={420} onClose={() => setPicking(null)} footer={<>{!("busy" in picking) && <Button kind="ghost" onClick={() => void pick(true)}>Look again</Button>}<Button onClick={() => setPicking(null)}>Cancel</Button></>}>
           {"busy" in picking ? <p class="ts-wait"><Spinner size={12} />Mini asks you first. Allow it to see your keys here by name.</p> : "error" in picking ? <ErrorNote error={picking.error} />
-            : fits.length ? <ul class="ts-keys">{fits.map((k) => <li key={k.id}><button type="button" onClick={() => { setPicking(null); set({ item: { id: k.id, label: k.label }, secret: "", user: "" }); }}><Icon name={k.kind === "login" ? "user" : "key"} size={15} /><span><strong>{k.label}</strong>{k.sub && <span>{k.sub}</span>}</span></button></li>)}</ul>
+            : fits.length ? <ul class="ts-keys">{fits.map((k) => <li key={k.id}><button type="button" onClick={() => { setPicking(null); set({ item: { id: k.id, label: k.label }, secret: "", user: "" }); }}><Icon name={k.kind === "login" ? "user" : "key"} size={16} /><span><strong>{k.label}</strong>{k.sub && <span>{k.sub}</span>}</span></button></li>)}</ul>
             : <Empty icon="key" title={picking.locked ? "Vault is locked" : value.as === "basic" ? "No logins in Vault yet" : "No keys in Vault yet"} sub={picking.locked ? "Unlock it in the Vault app, then try again." : "Type the key here, then press Keep it in Vault."} />}
         </Dialog>
       )}

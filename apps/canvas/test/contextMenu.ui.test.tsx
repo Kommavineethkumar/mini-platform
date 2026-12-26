@@ -109,32 +109,41 @@ const chooseMore = async (row: string) => { await choose("Selected shapes", "Mor
 const label = () => stage().getAttribute("aria-label");
 
 describe("the rows", () => {
-  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "tidyUp", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu", "flag"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
+  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "tidyUp", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "textSize", "centreLabel", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu", "flag"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
   const A = "a:1" as ShapeId, F = "a:2" as ShapeId, L = "a:3" as ShapeId;
   const doc: Doc = new Map([[A, rect()], [F, rect({ kind: "frame", fill: "ok", stroke: "ok" })], [L, connector()]] as [ShapeId, Shape][]);
   const names = (m: ContextMenu) => m.groups.flat().map((r) => r.label);
   const behind = (m: ContextMenu) => m.more.map((r) => r.label);
 
+  it("copy a look from one shape, and paste it only once there is one", () => {
+    const order = [...doc.keys()], looks = { ...acts, copyLook: vi.fn(), pasteLook: undefined } as ContextActs;
+    expect(behind(selectionRows({ doc, order, selection: [A], readOnly: false }, looks))).toContain("Copy look");
+    expect(behind(selectionRows({ doc, order, selection: [A, F], readOnly: false }, looks))).not.toContain("Copy look");
+    expect(behind(selectionRows({ doc, order, selection: [A], readOnly: false }, looks))).not.toContain("Paste look");
+    expect(behind(selectionRows({ doc, order, selection: [A, F], readOnly: false }, { ...looks, pasteLook: vi.fn() }))).toContain("Paste look");
+    expect(behind(selectionRows({ doc, order, selection: [A], readOnly: true }, { ...looks, pasteLook: vi.fn() }))).toEqual([]);
+  });
+
   it("stay within ten, and name what they act on", () => {
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false }, acts))).toEqual(["Edit text", "Cut", "Copy", "Paste here", "Duplicate", "Bring to front", "Send to back", "Copy link to selection", "Delete"]);
     // "More…" is the tenth.
-    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Change shape…", "Put in a new frame", "Lock in place", "Hide", "Zoom to selection"]);
+    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Put in a new frame", "Change shape…", "Lock in place", "Hide", "Zoom to selection"]);
     expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Put in a new frame", "Remove frame, keep shapes", "Lock in place", "Hide", "Zoom to selection"]);
     expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [L], readOnly: false }, acts))).toEqual(["Bring forward", "Send backward", "Lock in place", "Hide", "Zoom to selection"]);
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false }, acts))).toEqual(expect.arrayContaining(["Name this frame", "Copy link to this frame"]));
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [L], readOnly: false }, acts))[0]).toBe("Edit label");
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false }, acts))[0]).toBe("Cut");
-    // Time for the shape waits behind "More…", first there; a view-only board has no "More…", and it is in the open.
+    // Time for the shape waits behind "More…", last there; a view-only board has no "More…", and it is in the open.
     const time = { label: "Plan time…", run: () => {} }, task = { label: "Make a task", run: () => {} };
     const timed = selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false, task, time }, acts);
     expect(names(timed)).toHaveLength(9);
     expect(names(timed)).not.toContain("Plan time…");
-    expect(behind(timed).slice(0, 2)).toEqual(["Plan time…", "Copy link to selection"]);
+    expect(behind(timed).slice(-2)).toEqual(["Copy link to selection", "Plan time…"]);
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: true, time }, acts))[0]).toBe("Plan time…");
     // Two or more that can be put in rows: that comes first.
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false, loose: 2 }, acts))[0]).toBe("Tidy up");
     // One frame with shapes in it: they are what is tidied.
-    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false, loose: 2 }, acts))[0]).toBe("Tidy up this frame");
+    expect(behind(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false, loose: 2 }, acts))).toContain("Tidy up this frame");
     expect(names(boardRows({ count: 2, readOnly: false }, acts)).length).toBeLessThanOrEqual(10);
   });
 
@@ -143,16 +152,31 @@ describe("the rows", () => {
     const o = { doc, order: [...doc.keys()], selection: [A] };
     const all = selectionRows({ ...o, readOnly: false }, sending);
     expect(names(all).length + 1).toBeLessThanOrEqual(10);
-    expect(behind(all)[0]).toBe("Add to a task…");
+    expect(behind(all).at(-1)).toBe("Add to a task…");
     expect(names(selectionRows({ ...o, readOnly: true }, sending))).toEqual(["Copy", "Copy link to selection", "Add to a task…", "Zoom to selection"]);
   });
 
   it("offer to pick what is alike only while there is more of it, on a view-only board too", () => {
     const two: Doc = new Map([[A, rect({ kind: "sticky" })], [F, rect({ kind: "sticky", fill: "ok" })], [L, rect({ kind: "pill" })]] as [ShapeId, Shape][]);
     const rows = (selection: ShapeId[], readOnly = false) => selectionRows({ doc: two, order: [...two.keys()], selection, readOnly }, acts);
-    expect(behind(rows([A])).slice(-3)).toEqual(["Select all sticky notes", "Select all in this colour", "Zoom to selection"]);
-    expect(behind(rows([A, F, L])).slice(-4)).toEqual(["Put in a new frame", "Lock in place", "Hide", "Zoom to selection"]);
+    const row = rows([A]).more.at(-2);
+    expect(behind(rows([A])).slice(-2)).toEqual(["Select alike…", "Zoom to selection"]);
+    expect(row?.choices?.map((r) => r.label)).toEqual(["Select all sticky notes", "Select all in this colour"]);
+    expect(behind(rows([A, F, L])).slice(-4)).toEqual(["Change shape…", "Lock in place", "Hide", "Zoom to selection"]);
     expect(names(rows([F], true))).toEqual(["Copy", "Copy link to selection", "Select all sticky notes", "Zoom to selection"]);
+  });
+
+  it("never go past ten behind More…: the least used wait behind one more row, in the order they had", () => {
+    const row = (label: string) => ({ label, run: () => {} });
+    const words: Doc = new Map([[A, rect({ kind: "sticky", text: "One" })], [F, rect({ kind: "sticky", text: "Two" })]] as [ShapeId, Shape][]);
+    const team = { doc: words, order: [A, F], selection: [A], readOnly: false, task: row("Make a task"), time: row("Plan time…") };
+    const menu = selectionRows(team, { ...acts, addToTask: vi.fn() });
+    expect(behind(menu)).toEqual(["Put in a new frame", "Change shape…", "Text style…", "Lock in place", "Hide", "Select alike…", "Copy link to selection", "Add to a task…", "Plan time…", "Less used…"]);
+    expect(menu.more.at(-1)?.choices?.map((r) => r.label)).toEqual(["Bring forward", "Send backward", "Zoom to selection"]);
+    // The fullest one: a frame of a timeline on a team's board.
+    const full = selectionRows({ ...team, doc: new Map([...doc, [L, rect({ kind: "frame", fill: "ok" })]]) as Doc, order: [F, L], selection: [F], loose: 2, stand: row("Where it stands…"), dates: [row("Change the dates…")] }, { ...acts, addToTask: vi.fn() });
+    expect(full.more).toHaveLength(10);
+    expect(new Set([...behind(full), ...(full.more.at(-1)?.choices ?? []).map((r) => r.label)]).size).toBe(15);
   });
 
   it("offer a view-only board nothing that changes it, and an empty one nothing to select", () => {
@@ -189,6 +213,7 @@ describe("a right-click on the board", () => {
     expect(await front()).toBe(true);
     await rightClick(250, 50);
     await choose("Selected shapes", "More…");
+    await choose("Selected shapes", "Less used…");
     await choose("Selected shapes", "Send backward");
     expect(await front()).toBe(false);
     await key("}", { shiftKey: true });
@@ -291,7 +316,7 @@ describe("a right-click on the board", () => {
     await mount();
     await rightClick(250, 50);
     for (const label of ["More…", "Change shape…"]) await act(async () => { menuRows("Selected shapes").find((b) => rowLabel(b) === label)?.click(); });
-    expect(labels("Selected shapes")).toEqual(["Rectangle", "Ellipse", "Diamond", "Pill", "Hexagon", "Cylinder", "Sticky note"]);
+    expect(labels("Selected shapes").filter((l) => l !== "More shapes…")).toEqual(["Back", "Rectangle", "Ellipse", "Diamond", "Pill", "Hexagon", "Cylinder", "Sticky note"]);
     expect(menuRows("Selected shapes").filter((b) => b.getAttribute("aria-current") === "true").map(rowLabel)).toEqual(["Rectangle"]);
     expect(document.activeElement).toBe(menuRows("Selected shapes")[0]);
     await choose("Selected shapes", "Diamond");
@@ -299,15 +324,139 @@ describe("a right-click on the board", () => {
     expect(label()).toContain("1 selected");
   });
 
+  it("makes the words of everything selected large from More…, in one step that one Undo takes back", async () => {
+    await mount();
+    await key("a", { ctrlKey: true });
+    await rightClick(250, 50);
+    await choose("Selected shapes", "More…");
+    await choose("Selected shapes", "Text style…");
+    expect(labels("Selected shapes")).toEqual(["Back", "Bold", "Italic", "Underline", "Strikethrough", "Bulleted list", "Numbered list", "Text size…", "Place…", "Font…", "Text colour…"]);
+    await choose("Selected shapes", "Text size…");
+    // Back goes one step, to the row that opened these.
+    await choose("Selected shapes", "Back");
+    expect(rowLabel(document.activeElement as HTMLButtonElement)).toBe("Text size…");
+    await choose("Selected shapes", "Text size…");
+    expect(menuRows("Selected shapes").filter((b) => b.getAttribute("aria-current") === "true").map(rowLabel)).toEqual(["Normal"]);
+    await choose("Selected shapes", "Large");
+    const sizes = async () => [...(await shapes()).values()].map((s) => s.textSize);
+    // The one without words has nothing to draw larger.
+    await vi.waitFor(async () => expect(await sizes()).toEqual([undefined, "large"]));
+    expect(label()).toContain("2 selected");
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(async () => expect(await sizes()).toEqual([undefined, undefined]));
+  });
+
+  it("types in large words at their size", async () => {
+    const r = await room("canvas");
+    await r.batch([{ op: "set", id: "me1:2", value: rect({ x: 200, text: "Second", textSize: "large" }) }]);
+    r.close();
+    await mount();
+    await rightClick(250, 50);
+    await choose("Selected shapes", "Edit text");
+    expect(el.querySelector<HTMLTextAreaElement>("textarea.text-edit")?.style.fontSize).toBe("24px");
+  });
+
   it("picks every shape of a kind from More…, and leaves the row out when they all are", async () => {
     await mount();
     await rightClick(50, 50);
     await act(async () => { menuRows("Selected shapes").find((b) => rowLabel(b) === "More…")?.click(); });
+    if (!labels("Selected shapes").includes("Select all rectangles")) await choose("Selected shapes", "Select alike…");
     await choose("Selected shapes", "Select all rectangles");
     expect(label()).toContain("2 selected");
     await rightClick(50, 50);
     await act(async () => { menuRows("Selected shapes").find((b) => rowLabel(b) === "More…")?.click(); });
-    expect(labels("Selected shapes").filter((l) => l.startsWith("Select all"))).toEqual([]);
+    expect(labels("Selected shapes").filter((l) => l.startsWith("Select al"))).toEqual([]);
+  });
+
+  it("shows the rows behind More… in place of the first ones, under headings, with their keys on the right", async () => {
+    await mount();
+    await rightClick(250, 50);
+    await choose("Selected shapes", "More…");
+    expect(labels("Selected shapes")).toEqual(["Back", "Bring forward", "Put in a new frame", "Change shape…", "Text style…", "Copy look", "Lock in place", "Hide", "Select alike…", "Add to a task…", "Less used…"]);
+    expect([...(openMenu("Selected shapes")?.querySelectorAll('[role="group"]') ?? [])].map((g) => g.getAttribute("aria-label"))).toEqual(["Arrange", "Change", "Find", "Share and plan"]);
+    const rows = menuRows("Selected shapes");
+    expect(document.activeElement).toBe(rows[0]);
+    expect(rows.find((r) => rowLabel(r) === "Lock in place")?.querySelector(".mi-k")?.textContent).toMatch(/L$/);
+    expect(rows.find((r) => rowLabel(r) === "Hide")?.querySelector(".mi-k")?.textContent).toMatch(/H$/);
+  });
+
+  it("finds words on the board from the menu and with Mod+F, goes from one to the next, and Escape goes back to where it was", async () => {
+    const shared = await room("canvas");
+    await shared.batch([{ op: "set", id: "me1:3", value: rect({ x: 5000, y: 4000, text: "Second to last" }) }]);
+    shared.close();
+    await mount();
+    await rightClick(50, 300);
+    await choose("Board", "Find on the board");
+    const field = () => el.querySelector<HTMLInputElement>(".find-field"), count = () => el.querySelector(".find-count")?.textContent;
+    await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+    const press = async (k: string, o: KeyboardEventInit = {}) => { await act(async () => { field()?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); }); };
+    await act(async () => { const f = field(); if (f) { f.value = "second"; f.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+    await press("Enter");
+    await vi.waitFor(() => expect(count()).toBe("2 of 2"));
+    await press("Enter");
+    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+    await press("Enter", { shiftKey: true });
+    await vi.waitFor(() => expect(count()).toBe("2 of 2"));
+    // Mod+F while it is open is the same search, and Escape brings the first view back: a press there picks what stood there.
+    await key("f", { code: "KeyF", ctrlKey: true });
+    expect(field()?.value).toBe("second");
+    await press("Escape");
+    await vi.waitFor(() => expect(field()).toBeNull());
+    expect(document.activeElement).toBe(stage());
+    await vi.waitFor(async () => { await rightClick(250, 50); expect(labels("Selected shapes").length).toBeGreaterThan(0); });
+    await closeMenus();
+  });
+
+  it("goes back from the kinds to More… and from there to the first rows, with the focus on the row that was pressed", async () => {
+    await mount();
+    await rightClick(250, 50);
+    const first = labels("Selected shapes");
+    await choose("Selected shapes", "More…");
+    const more = labels("Selected shapes");
+    await choose("Selected shapes", "Change shape…");
+    await choose("Selected shapes", "Back");
+    expect(labels("Selected shapes")).toEqual(more);
+    expect(rowLabel(document.activeElement as Element)).toBe("Change shape…");
+    await choose("Selected shapes", "Back");
+    expect(labels("Selected shapes")).toEqual(first);
+    expect(rowLabel(document.activeElement as Element)).toBe("More…");
+    expect((await shapes()).get("me1:2")).toMatchObject({ kind: "rect" });
+  });
+
+  it("slides a line's label with the arrow keys, and More… puts it back in the middle", async () => {
+    const r = await room("canvas");
+    await r.batch([{ op: "set", id: "me1:2", value: rect({ x: 400, text: "Second" }) }, { op: "set", id: "me1:3", value: connector({ parent: { id: "root", pos: "Z" }, from: { shape: "me1:1", side: "right" }, to: { shape: "me1:2", side: "left" }, text: "yes" } as never) as unknown as Shape }]);
+    r.close();
+    await mount();
+    const at = async () => ((await shapes()).get("me1:3") as { labelAt?: number } | undefined)?.labelAt;
+    await rightClick(250, 50);
+    await choose("Selected shapes", "More…");
+    expect(labels("Selected shapes")).not.toContain("Put label in the middle");
+    await closeMenus();
+    stage().focus();
+    await key("ArrowRight", { shiftKey: true });
+    await vi.waitFor(async () => expect(await at()).toBeCloseTo(160 / 300, 4));
+    await rightClick(260, 50);
+    await chooseMore("Put label in the middle");
+    await vi.waitFor(async () => expect((await shapes()).get("me1:3")).not.toHaveProperty("labelAt"));
+    expect((await shapes()).get("me1:3")).toMatchObject({ text: "yes" });
+  });
+
+  it("locks with Shift+L and lets go with it, and hides with Shift+H", async () => {
+    await mount();
+    await key("a", { ctrlKey: true });
+    const flags = async (f: "locked" | "hidden") => [...(await shapes()).values()].map((s) => (s as unknown as Record<string, unknown>)[f] === true);
+    await key("L", { shiftKey: true });
+    await vi.waitFor(async () => expect(await flags("locked")).toEqual([true, true]));
+    await key("L", { shiftKey: true });
+    await vi.waitFor(async () => expect(await flags("locked")).toEqual([false, false]));
+    await key("H", { shiftKey: true });
+    await vi.waitFor(async () => expect(await flags("hidden")).toEqual([true, true]));
+    // With nothing selected they pick the tool, as L and H do.
+    expect(label()).not.toContain("selected");
+    await key("L", { shiftKey: true });
+    expect(await flags("locked")).toEqual([false, false]);
   });
 
   it("opens from Shift+F10 too, and not under a finger held on the board", async () => {
@@ -318,5 +467,23 @@ describe("a right-click on the board", () => {
     await closeMenus();
     expect(await rightClick(250, 50, "touch")).toBe(true);
     expect(openMenu("Selected shapes")).toBeNull();
+  });
+});
+
+describe("a look, for everyone", () => {
+  it("goes from one shape to another from the menu, in one undo step, and with its keys", async () => {
+    const r = await room("canvas");
+    await r.batch([{ op: "set", id: "me1:1", value: rect({ fill: "ok", stroke: "ok" }) }]);
+    r.close();
+    await mount();
+    await rightClick(50, 50);
+    await chooseMore("Copy look");
+    await rightClick(250, 50);
+    await chooseMore("Paste look");
+    await vi.waitFor(async () => expect((await shapes()).get("me1:2")).toMatchObject({ fill: "ok", stroke: "ok", text: "Second" }));
+    await key("z", { ctrlKey: true });
+    await vi.waitFor(async () => expect((await shapes()).get("me1:2")).toMatchObject({ fill: "accent" }));
+    expect(await key("√", { code: "KeyV", altKey: true, ctrlKey: true })).toBe(true);
+    await vi.waitFor(async () => expect((await shapes()).get("me1:2")).toMatchObject({ fill: "ok" }));
   });
 });

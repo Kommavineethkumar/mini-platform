@@ -11,7 +11,7 @@ import type { AgentRequest, Listing } from "./types";
 import { clearPortalGetCache, setAccount } from "./portal";
 
 const DAY = 86_400_000;
-const state = vi.hoisted(() => ({ mine: [] as any[], workspaces: [] as { id: string; name: string; role?: string }[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], agent: [] as AgentRequest[], failAgent: false, posts: [] as string[], postedAccounts: [] as string[], reads: 0, failAccess: false, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "denied" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
+const state = vi.hoisted(() => ({ mine: [] as any[], workspaces: [] as { id: string; name: string; role?: string }[], recentWithdrawals: [] as unknown[], devices: [] as unknown[], listings: [] as unknown[], agent: [] as AgentRequest[], failAgent: false, posts: [] as string[], postedAccounts: [] as string[], reads: 0, failAccess: false, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "denied" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
   hostStatus: async () => ({ portals: [] }),
@@ -68,7 +68,7 @@ describe("building the rows", () => {
     expect(d).toHaveLength(1);
     expect(d[0]).toMatchObject({ kind: "device", title: "New laptop", state: "approved", decider: "" });
     expect(d[0].withdraw).toBeUndefined();
-    expect(newestFirst([{ askedAt: 1 }, { askedAt: 3 }] as any).map((r: any) => r.askedAt)).toEqual([3, 1]);
+    expect(newestFirst([{ askedAt: 1 }, { askedAt: 3 }] as never).map((r: any) => r.askedAt)).toEqual([3, 1]);
     expect(eitherOf([])).toBe("");
     expect(eitherOf(["A", "B", "C"])).toBe("A, B or C");
   });
@@ -140,7 +140,7 @@ describe("All requests", () => {
     state.failAgent = mode === "unavailable";
     act(() => render(h(Harness, {}), root));
     await findText("No workspace, app or device requests");
-    const hint = "Your Agent requests are listed in the Agent requests tab.";
+    const hint = "What your agent asked for is under Asked by my agent.";
     if (mode === "confirmed own") {
       await findText("1 waiting on an admin");
       await findText(hint);
@@ -150,9 +150,9 @@ describe("All requests", () => {
     }
     expect(root.textContent).not.toContain("Approve reading the team brief");
     const reads = state.reads;
-    press("Agent requests");
+    press("Asked by my agent");
     if (mode === "confirmed own") await findText("Approve reading the team brief");
-    else await findText(mode === "unavailable" ? "Fixture Agent requests unavailable" : "No agent requests");
+    else await findText(mode === "unavailable" ? "Fixture Agent requests unavailable" : "Your agent has asked for nothing");
     expect(state.reads).toBe(reads);
     expect(state.posts).toEqual([]);
   });

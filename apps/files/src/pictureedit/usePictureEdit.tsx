@@ -11,6 +11,7 @@ import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
 import { wrote } from "../newhere/own";
 import { parentPath, pathSafety, WORKSPACE } from "../policy";
+import { noteMade } from "../story/note";
 
 export const PICTURE_EDIT_KEY = "labsPictureEdit";
 const Editor = lazyPanel(() => import("./Editor").then((m) => m.Editor));
@@ -46,6 +47,7 @@ export function usePictureEdit(needs: PictureEditNeeds): { rows: (path: string) 
       }, current, () => {});
       if (!added) { why = failed ? `Nothing was saved. ${failed.why}` : why; return; }
       why = undefined;
+      void noteMade("edit", [{ path: added.path, of: [path] }]);
       if (!current()) return;
       setOpen(undefined);
       now.current.saved(added, `Saved ${leaf(added.path)}, ${formatBytes(copy.size)}`);

@@ -106,6 +106,16 @@ describe("searching and filtering downloads", () => {
     expect(names()).toEqual(documents.map(d => d.name));
   });
 
+  it("a list's search says its count from a line that is there before the first letter", async () => {
+    const field = (value: string, count?: string) => act(() => render(<ListFilterField value={value} onInput={() => {}} label="Search Read later" placeholder="Search" count={count} />, root));
+    await field("");
+    const said = root.querySelector('[aria-live="polite"]');
+    expect(said?.textContent).toBe("");
+    await field("rust", "2 found");
+    expect(root.querySelector('[aria-live="polite"]')).toBe(said);
+    expect(said?.textContent).toBe("2 found");
+  });
+
   it.each([2, 4])("keeps / in foreground Downloads over a page filter with %s rows", async (n) => {
     live.downloads.value = Array.from({ length: n }, (_, i) => row(`fixture-${i}.pdf`, i));
     const close = vi.fn();

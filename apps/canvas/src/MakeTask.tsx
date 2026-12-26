@@ -1,7 +1,7 @@
 // Make a task from a sticky, a shape with words or a frame (boardTasks.ts): the small dialog, and everything the board needs for it
 // in one hook, `useBoardTasks`: the shared room of links, where their tasks stand, the marks (TaskMark.tsx), the menu row and the
 // two commands. It is there only on a team's own board where the Board app is installed; anywhere else nothing shows and nothing
-// is read. Someone who may only view the board sees the marks and can open the tasks, and is not offered to make one.
+// is read. The frames and shapes that were added to a task from here (linkedTasks.ts) have the same marks. Someone who may only view the board sees the marks and can open the tasks, and is not offered to make one.
 import type { RefObject } from "preact";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
@@ -11,11 +11,15 @@ import type { CanvasRoom } from "./collab";
 import { commands, type CommandContext } from "./commands";
 import { KIND_NAME } from "./kinds";
 import type { Doc, Rect, ShapeId } from "./model";
+import { besideBoard } from "./teamBoards";
 import type { Viewport } from "./tools";
 import {
-  boardNow, canBeTask, CREATE_TASK, linkProblem, linksOf, LIST_PEOPLE, makeShapeTask, MAKING_MS, NOTES_MAX, openTask, standing, taskPlace, TASKS_ROOM, taskWords, TITLE_MAX, useBoardReads,
-  type LinkRoom, type LinkValue, type NewTask, type Outcome, type ShapeTask,
+  boardNow, canBeTask, CREATE_TASK, linkProblem, linksOf, LIST_PEOPLE, madeFrom, makeShapeTask, MAKING_MS, NOTES_MAX, openTask, standing, taskPlace, TASKS_ROOM, taskWords, TITLE_MAX, useBoardReads,
+  type LinkRoom, type LinkValue, type NewTask, type Outcome, type ShapeTask, type TaskPlace,
 } from "./boardTasks";
+import { boardsHere } from "./sessionBoards";
+import { thingOf } from "./things";
+import { useLinkedTasks, withLinked } from "./linkedTasks";
 import { shownTasks, TaskMarks } from "./TaskMark";
 import "./taskMark.css";
 
@@ -97,7 +101,7 @@ export function MakeTaskDialog(p: MakeTaskProps) {
           <summary>Notes</summary>
           <TextArea ariaLabel="Notes" rows={3} value={fields.notes} maxLength={NOTES_MAX} disabled={busy} onInput={(v) => set({ notes: v })} />
         </details>
-        <p>Everyone in {p.where} can see it on the Board.{who && who.id !== p.me ? ` ${who.name} will be told it is theirs.` : ""}</p>
+        <p data-tells>Everyone in {p.where} can see it on the Board.{who && who.id !== p.me ? ` ${who.name} will be told it is theirs.` : ""}</p>
         {taken && <p role="status">{taken.state === "made" ? `${taken.mine ? "You" : taken.name} already made a task from this ${p.from}.` : `${taken.mine ? "You are" : `${taken.name} is`} making a task from this ${p.from} right now.`}</p>}
         {p.gone && !taken && <p role="status">This {p.from} is no longer on the board, so a task cannot be linked to it. Copy the words you want to keep.</p>}
         <ErrorNote error={problem} />
@@ -113,7 +117,7 @@ function useTaskRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null):
   useEffect(() => {
     if (!collab || !canvas) return;
     let live = true, opened: TaskRoom | null = null;
-    collab.room<LinkValue, never>(TASKS_ROOM, { validate: linkProblem, presenceMs: 0, notifySetConfirmation: true }).then((r) => {
+    collab.room<LinkValue, never>(besideBoard(TASKS_ROOM, canvas.name), { validate: linkProblem, presenceMs: 0, notifySetConfirmation: true }).then((r) => {
       if (live && r.scope.key === canvas.scope.key) { opened = r; setState({ canvas, room: r }); } else r.close();
     }, () => { /* the board works without its links */ });
     return () => { live = false; opened?.close(); };
@@ -129,6 +133,14 @@ export interface BoardTasks {
   row: ContextRow | null;
   /** The shapes that show a mark, for what else stands under them (PlanTime.tsx). */
   marked: ReadonlySet<ShapeId>;
+  /** Which shape became which task, for the list of what came of the board (useOutcomes.tsx). */
+  links: ReadonlyMap<ShapeId, ShapeTask>; place: TaskPlace | undefined;
+  /** The links are still being read. */
+  reading: boolean;
+  /** Makes one task without the dialog, for the list of what came of the board; null for someone who may not. */
+  makeOne: ((shape: ShapeId, input: NewTask, back: boolean) => Promise<Outcome>) | null;
+  /** Look at the Board again: something here changed a task. */
+  again(): void;
   marks: preact.ComponentChild;
   dialog: preact.ComponentChild;
 }
@@ -146,6 +158,7 @@ export function useBoardTasks(o: {
   const scope = canvas?.scope, place = useMemo(() => taskPlace(scope), [scope?.key, scope?.account]);
   const [seen, setSeen] = useState<readonly string[]>([]);
   const reads = useBoardReads(place, seen);
+  const linked = useLinkedTasks(place, canvas?.name);
   const room = useTaskRoom(o.collab, reads.installed && place ? canvas : null);
   const state = useCollabRoom<LinkValue, never>(room);
   const entries = room && state.room === room ? state.entries : [], ready = !!room && state.room === room && (state.status === "live" || state.status === "offline");
@@ -178,18 +191,20 @@ export function useBoardTasks(o: {
   shown.current = asking;
   const from = (id: ShapeId) => { const s = doc.get(id); return (s && s.kind in KIND_NAME ? KIND_NAME[s.kind as keyof typeof KIND_NAME] : "shape").toLowerCase(); };
   const make = (id: ShapeId) => { if (canvas) setAsking({ shape: id, from: from(id), canvas, start: kept.current.get(id) ?? { ...taskWords(doc.get(id)), who: "", due: "" } }); };
+  /** `back`: it is a shape, and the task leads back to it. An idea of a workshop (voteLeads.ts) is none. */
+  const makeOne = async (shape: ShapeId, input: NewTask, back: boolean): Promise<Outcome> => (!room || !place ? { is: "gone" } : makeShapeTask({
+    room: room as LinkRoom, shape, name: scope?.self?.name ?? "", input,
+    read: () => boardNow(place),
+    // Named here, so a switch of project in between cannot send the task to another board.
+    create: (task) => mini.call(CREATE_TASK, back ? { ...task, work: madeFrom(scope && boardsHere(scope).name, shape, canvas?.name) } : task, { context: { ...place }, timeoutMs: CREATE_MS }),
+    current: () => here.current.canvas === canvas && here.current.room === room,
+  }));
   const create = async (fields: TaskFields): Promise<Outcome> => {
     if (!asking || !room || !place) return { is: "gone" };
     const { shape } = asking;
     const input: NewTask = { title: fields.title, ...(fields.notes.trim() ? { notes: fields.notes.trim() } : {}), ...(fields.who ? { assignee: `user:${fields.who}` } : {}), ...(fields.due ? { due: fields.due } : {}) };
     kept.current.set(shape, fields);
-    const out = await makeShapeTask({
-      room: room as LinkRoom, shape, name: scope?.self?.name ?? "", input,
-      read: () => boardNow(place),
-      // Named here, so a switch of project in between cannot send the task to another board.
-      create: (task) => mini.call(CREATE_TASK, task, { context: { ...place }, timeoutMs: CREATE_MS }),
-      current: () => here.current.canvas === canvas && here.current.room === room,
-    });
+    const out = await makeOne(shape, input, true);
     const still = shown.current === asking;
     if (out.is === "made") {
       kept.current.delete(shape);
@@ -217,11 +232,14 @@ export function useBoardTasks(o: {
   // Marks that are there when the board opens do not move: they wait for the first look at the Board, and arrive only after it.
   const looked = useRef<TaskRoom | null>(null);
   if (ready && doc.size > 0 && wanted.every(reads.tried)) looked.current = room;
-  const tasks = ready && looked.current === room ? shownTasks(links, (id) => doc.has(id), (task) => (reads.tried(task) ? standing(reads.read, task) : undefined)) : null;
+  const mayShow = (id: ShapeId) => doc.has(id) && !thingOf(doc.get(id), false);
+  const made = ready && looked.current === room ? shownTasks(links, mayShow, (task) => (reads.tried(task) ? standing(reads.read, task) : undefined)) : null;
+  // What was put on a task that was there already has the same mark (linkedTasks.ts).
+  const tasks = withLinked(made, linked, mayShow);
   const askingHere = asking && asking.canvas === canvas ? asking : null;
   return {
-    row,
     marked: new Set((tasks ?? []).map((t) => t.shape)),
+    row, links, place, reading: reads.installed && !!place && !ready, makeOne: ready && !o.readOnly && !state.readOnly ? makeOne : null, again: reads.again,
     marks: <TaskMarks tasks={tasks} layer={o.layer} place={o.place} stage={o.stage} vp={o.vp} bounds={o.bounds} open={(t) => open(t.task)} />,
     dialog: askingHere && place && <MakeTaskDialog key={askingHere.shape} from={askingHere.from} start={askingHere.start} me={me}
       where={scope?.label.project ?? scope?.label.workspace ?? "this workspace"} taken={taskOf(askingHere.shape)} gone={!doc.has(askingHere.shape)}

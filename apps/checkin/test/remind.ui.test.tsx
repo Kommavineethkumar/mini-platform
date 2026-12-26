@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buttonId, CARD_ID } from "../src/remind";
 import { bookKey } from "../src/remindRun";
-import { body, box, button, cap, click, LOCAL, mount, must, post, reset, root, saveLocal, settle, SHARED, state } from "./labsHarness";
+import { body, box, button, cap, click, LOCAL, mount, must, post, reset, root, saveLocal, settle, SHARED, state, type } from "./labsHarness";
 
 const h = vi.hoisted(() => ({ calls: [] as unknown[][], opened: [] as unknown[], said: [] as string[], action: new Set<(e: { id: string; action: string }) => unknown>(), answer: { place: null } as unknown }));
 vi.mock("@mini/sdk", async original => {
@@ -22,12 +22,17 @@ const { App } = await import("../src/App"), { listenForCard } = await import("..
 const book = (value: unknown, workspace = LOCAL.workspace) => state.store.set(bookKey({ workspace }), value);
 const reminder = (place: object, id = "own") => ({ id, place: { name: "", ...place }, days: [1, 2, 3, 4, 5], time: "17:30", offset: -new Date().getTimezoneOffset() || 0 });
 const menu = async () => { await click("More"); return must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(m => m.textContent?.startsWith("Remind me to check in")), "the menu row"); };
+// Posting takes a line: a blank form is not posted.
+const write = async () => { await type("Completed", "- Wrote it"); await click("Post check-in"); };
+const mine = { id: "me1", name: "Me" };
 const press = async (action: string) => { await act(async () => { for (const fn of h.action) expect(fn({ id: CARD_ID, action })).toBeUndefined(); }); await settle(); };
 beforeEach(() => { h.calls.length = h.opened.length = h.said.length = 0; h.answer = { place: null }; });
 afterEach(reset);
 
 describe("setting it", () => {
+  // In a workspace of one's own the reminder is the line under Recent check-ins (own-reminder.ui.test.tsx): this one is a project's.
   it("says the choice in words, needs a day, and sets exactly that", async () => {
+    state.context = SHARED;
     await mount(App);
     const row = await menu();
     await act(async () => { row.click(); });
@@ -47,38 +52,50 @@ describe("setting it", () => {
     expect(root.textContent).toMatch(/Reminder set on Mondays at /);
   });
   it("shows what is set on its menu row", async () => {
-    book({ list: [reminder(LOCAL)] });
+    state.context = SHARED;
+    book({ list: [reminder(SHARED, "p1")] }, SHARED.workspace);
     await mount(App);
     expect((await menu()).textContent).toMatch(/Weekdays at /);
+  });
+  it("in a workspace of one's own, only the line under Recent check-ins offers it", async () => {
+    saveLocal([post("c", Date.now() - 86_400_000, body("- C", "", "")), post("b", Date.now() - 2 * 86_400_000, body("- B", "", "")), post("a", Date.now() - 3 * 86_400_000, body("- A", "", ""))]);
+    await mount(App);
+    await click("More");
+    expect([...document.querySelectorAll('[role="menuitem"]')].some(m => m.textContent?.startsWith("Remind me to check in"))).toBe(false);
+    await click("More");
+    await write();
+    expect(root.textContent).toContain("Check-in posted.");
+    expect(button("Pick a time")).toBeUndefined();
   });
 });
 
 describe("the offer", () => {
   const three = () => saveLocal([post("b", Date.now() - 2 * 86_400_000, body("- B", "", "")), post("a", Date.now() - 3 * 86_400_000, body("- A", "", ""))]);
   it("comes once, after the third check-in, and stays away once declined", async () => {
-    three();
+    state.context = SHARED;
+    state.updates = [post("b", Date.now() - 2 * 86_400_000, body("- B", "", ""), mine), post("a", Date.now() - 3 * 86_400_000, body("- A", "", ""), mine)];
     await mount(App);
     expect(button("Pick a time")).toBeUndefined();
-    await click("Post check-in");
+    await write();
     expect(root.textContent).toContain("Mini can remind you to check in");
     await click("No reminder");
     expect(button("Pick a time")).toBeUndefined();
-    expect(state.store.get(bookKey(LOCAL))).toMatchObject({ offered: true });
-    await click("Post check-in");
+    expect(state.store.get(bookKey(SHARED))).toMatchObject({ offered: true });
+    await write();
     expect(button("Pick a time")).toBeUndefined();
   });
   it("counts only the person's own in a shared project, and never comes when one is set", async () => {
     state.context = SHARED;
     state.updates = [post("b", Date.now() - 1e8, body("- B", "", ""), { id: "other", name: "Ben" }), post("a", Date.now() - 2e8, body("- A", "", ""), { id: "other", name: "Ben" })];
     await mount(App);
-    await click("Post check-in");
+    await write();
     expect(root.textContent).toContain("Check-in posted.");
     expect(button("Pick a time")).toBeUndefined();
     await reset();
     three();
     book({ list: [reminder(LOCAL)] });
     await mount(App);
-    await click("Post check-in");
+    await write();
     expect(button("Pick a time")).toBeUndefined();
     expect(h.calls.at(-1)).toEqual(["checkin.remind.answer.v1", { answer: "posted" }]);
   });

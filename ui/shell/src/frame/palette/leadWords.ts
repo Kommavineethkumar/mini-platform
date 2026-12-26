@@ -5,7 +5,7 @@ import { calmRows } from "../../state/calmRows";
 import type { CrossHit } from "../../state/crossSearch";
 import { groupByKind, heldBy, isOtherWord, pinCommandTitleMatch, prepareTokens, rankItems, titleMatch, type PaletteItem, type PaletteKind, type Scope, type UsageCounts } from "../../state/rank";
 import { fold, hasWords } from "../../state/words";
-import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY } from "../picker/rows";
+import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, NAMED_GROUP_KEY } from "../picker/rows";
 import { liftNamed } from "../picker/named";
 import type { PaletteGroup } from "./bar";
 import { WORDS_GROUP_KEY } from "./barWords";
@@ -35,10 +35,10 @@ const VERBS: readonly (readonly [RegExp, Lead["verb"]])[] = [
 ];
 
 const KIND_WORDS: readonly (readonly [string, readonly PaletteKind[]])[] = [
-  ["note", ["note", "notebook"]], ["task card ticket", ["task", "capital"]], ["file", ["file", "recent", "document"]],
+  ["note", ["note", "notebook"]], ["task card ticket", ["task", "capital"]], ["file", ["file", "recent", "document"]], ["folder", ["folder"]],
   ["doc document", ["document", "file", "recent", "note", "notebook"]], ["pdf", ["document", "file"]], ["event meeting appointment", ["event"]],
-  ["bookmark", ["bookmark"]], ["tab", ["tab"]], ["site website", ["tab", "bookmark", "history"]], ["chat conversation", ["chat"]], ["recipe", ["recipe"]],
-  ["routine", ["routine"]], ["session", ["live", "session"]], ["bot", ["bot"]], ["app", ["app", "sysapp"]], ["setting", ["setting"]], ["page", ["notebook", "view", "setting", "tab"]],
+  ["bookmark", ["bookmark"]], ["tab", ["tab"]], ["site website", ["tab", "bookmark", "teampage", "history"]], ["chat conversation", ["chat"]], ["recipe", ["recipe"]],
+  ["routine", ["routine"]], ["session", ["live", "session"]], ["bot", ["bot"]], ["app", ["app", "sysapp"]], ["setting", ["setting"]], ["page", ["notebook", "view", "setting", "tab", "teampage"]],
 ];
 const KINDS = new Map(KIND_WORDS.flatMap(([words, kinds]) => words.split(" ").flatMap((w) => [[w, kinds], [`${w}s`, kinds]] as const)));
 
@@ -154,7 +154,7 @@ function capped(rows: PaletteItem[], found: PaletteItem[], by: string): PaletteG
 // ---------------------------------------------------------------- where they stand
 
 /** Groups that stand for exactly what was typed. */
-const FIRST: ReadonlySet<string> = new Set([ALIAS_GROUP_KEY, ASKED_GROUP_KEY, LINK_GROUP_KEY, PASTED_GROUP_KEY, WORDS_GROUP_KEY, PINNED_GROUP_KEY, "address"]);
+const FIRST: ReadonlySet<string> = new Set([ALIAS_GROUP_KEY, ASKED_GROUP_KEY, NAMED_GROUP_KEY, LINK_GROUP_KEY, PASTED_GROUP_KEY, WORDS_GROUP_KEY, PINNED_GROUP_KEY, "address"]);
 const isFirst = (g: PaletteGroup): boolean => g.kind === "calc" || g.kind === "quicklink" || FIRST.has(g.key ?? "");
 /** Rows that are always offered, whatever was typed. */
 const OFFERED: ReadonlySet<string> = new Set(["verb", "agent", "web"]);

@@ -8,10 +8,12 @@ export interface RecentFile { path: string; size: number; mtime: number }
 const CHECKPOINT_MOST = 900_000;
 
 const nameOf = (path: string) => path.split("/").at(-1) || path;
+/** A row's id is at most 300 characters (CONTRACT § 3.7), or the whole widget is refused. The end of a path tells two apart. */
+const rowId = (path: string) => path.slice(-300);
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 /** Where a file is, short enough for a row: a deep folder keeps its last two names. */
 export function folderShown(path: string): string {
-  const parts = folderOf(path).split("/").filter(Boolean);
+  const parts = folderOf(path).split("/").filter(Boolean).map((p) => (p.length > 60 ? `${p.slice(0, 59)}…` : p));
   return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : parts.join("/");
 }
 const MD = /\.(md|markdown|txt|rtf|docx?|odt)$/i;
@@ -24,6 +26,9 @@ export interface FilesWidget {
   items?: { id: string; title: string; subtitle?: string; icon: string; time: number; open: { app: string; view: string; params: { path: string; checkpoints?: true } } }[];
   empty?: { text: string };
   actions?: { id: string; label: string; icon: string; input: { path: string; label: string }; done: string }[];
+  footer?: { text: string; open: { app: string; view: string; params: { folder: string } } };
+  /** The folder it was chosen to show, by its name, or that this folder is gone. */
+  chosen?: { text?: string; gone?: string };
 }
 
 export function recentFilesWidget(records: readonly RecentFile[], limit = 5, now = Date.now()): FilesWidget {
@@ -33,10 +38,40 @@ export function recentFilesWidget(records: readonly RecentFile[], limit = 5, now
   return {
     kind: "list", title, updatedAt: now, value: n, subtitle: n === 1 ? "file" : "files", glance: { text: `${n} recent file${n === 1 ? "" : "s"}`, icon: "file" },
     items: records.slice(0, limit).map((r) => ({
-      id: r.path, title: nameOf(r.path), subtitle: [folderShown(r.path), formatBytes(r.size)].filter(Boolean).join(" · "),
+      id: rowId(r.path), title: nameOf(r.path), subtitle: [folderShown(r.path), formatBytes(r.size)].filter(Boolean).join(" · "),
       icon: iconOf(r.path), time: r.mtime, open: { app: APP, view: "main", params: { path: r.path } },
     })),
   };
+}
+
+/** The workspace folder itself, as a choice: "" is what the widget shows by itself. */
+export const ROOT_CHOICE = ".";
+/** The same widget, set to one folder: its newest files, whoever put them there (a scan, a download, an agent). */
+export function folderFilesWidget(folder: string, files: readonly RecentFile[], limit = 5, now = Date.now()): FilesWidget {
+  const base = { title: "Recent files", updatedAt: now, chosen: { text: nameOf(folder) || "Workspace folder" }, footer: { text: "Open folder", open: { app: APP, view: "main", params: { folder } } } };
+  const n = files.length;
+  if (!n) return { ...base, kind: "empty", glance: { text: "No files yet", icon: "folder" }, empty: { text: "No files in this folder yet. New ones show up here." } };
+  return {
+    ...base, kind: "list", value: n, subtitle: n === 1 ? "file" : "files", glance: { text: `${n > 9999 ? "9999+" : n} file${n === 1 ? "" : "s"}`, icon: "folder" },
+    items: [...files].sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path)).slice(0, limit).map((r) => ({
+      id: rowId(r.path), title: nameOf(r.path), subtitle: formatBytes(r.size), icon: iconOf(r.path), time: r.mtime, open: { app: APP, view: "main", params: { path: r.path } },
+    })),
+  };
+}
+
+/** What there is to choose: the workspace folder, the bookmarked folders, the ones files were opened from lately, then the rest at the top. */
+export function folderChoices({ bookmarks, recent, top, chosen }: { bookmarks: readonly string[]; recent: readonly RecentFile[]; top: readonly string[]; chosen?: string }): { value: string; label: string; hint?: string }[] {
+  const all = new Map<string, string>();
+  const add = (path: string, hint: string) => { if (path && !all.has(path)) all.set(path, hint); };
+  for (const p of bookmarks) add(p, "Bookmarked");
+  for (const r of recent) add(folderOf(r.path), "Used lately");
+  for (const p of top) add(p, "");
+  if (chosen) add(chosen, "");
+  return [{ value: ROOT_CHOICE, label: "Workspace folder" }, ...[...all].map(([path, hint]) => {
+    const inside = folderOf(path);
+    const said = [inside ? `in ${folderShown(path)}` : "", hint].filter(Boolean).join(" · ");
+    return { value: path, label: nameOf(path), ...(said ? { hint: said } : {}) };
+  })];
 }
 
 /** The recent files a checkpoint could be kept of, newest first: text of a size storage takes. */

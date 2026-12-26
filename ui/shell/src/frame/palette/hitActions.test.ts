@@ -77,7 +77,7 @@ describe("a note", () => {
 });
 
 describe("a web page", () => {
-  const page = (kind: "tab" | "bookmark" | "history", over: Partial<CrossHit> = {}) => hit(kind, { url: "https://a.dev/x_(y)?q=1", title: "A [draft] page", ...over });
+  const page = (kind: "tab" | "bookmark" | "teampage" | "history", over: Partial<CrossHit> = {}) => hit(kind, { url: "https://a.dev/x_(y)?q=1", title: "A [draft] page", ...over });
   it("open in a tab: copied, bookmarked, and closed last", () => {
     const rows = hitVerbs(page("tab"), ctx());
     expect(rows.map((v) => v.title)).toEqual(["Copy its address", "Bookmark it", "Copy as a Markdown link", "Close it"]);
@@ -97,6 +97,7 @@ describe("a web page", () => {
     expect(does(page("history"), "note", "run").input).toEqual({ text: "A [draft] page", url: "https://a.dev/x_(y)?q=1", sourceTitle: "A [draft] page", expectedWorkspace: "w1" });
     expect(titles(page("bookmark", { ref: undefined }))).toEqual(["Copy its address", "Save it as a note"]);
     expect(titles(page("bookmark", { facts: { private: true } }))).toEqual(["Copy its address"]);
+    expect(titles(page("teampage", { ref: undefined }))).toEqual(["Copy its address", "Save it as a note", "Bookmark it"]);
   });
 });
 

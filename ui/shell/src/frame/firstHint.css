@@ -3,7 +3,7 @@
   position: fixed; left: 0; top: 0; z-index: 62; /* style-ok: above the palette (61) whose button it can be about, below menus (70) and toasts (80) */
   display: inline-flex; align-items: center; gap: var(--sp-2); max-width: min(360px, calc(100vw - var(--sp-4)));
   padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-25); border-radius: var(--r-lg);
-  background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); line-height: 1.35;
+  background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); line-height: var(--lh);
   visibility: hidden; -webkit-app-region: no-drag;
 }
 .first-hint[data-placed] { visibility: visible; animation: first-hint-in var(--dur-enter) var(--ease); }
@@ -27,3 +27,4 @@
 .first-hint.moment[data-in="sidebar"] > svg { margin-top: var(--sp-05); }
 .first-hint.moment[data-in="sidebar"] .btn { grid-column: 2; justify-self: start; max-width: 100%; }
 .first-hint.moment[data-in="sidebar"] .first-hint-close { grid-column: 3; grid-row: 1; margin: calc(-1 * var(--sp-1)); }
+@media (forced-colors: active) { .first-hint { border: 1px solid CanvasText; } }

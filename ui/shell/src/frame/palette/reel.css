@@ -16,6 +16,9 @@
   overflow: visible;
 }
 
+/* Room for the neighbours above and below the word: they touched the bar's edge and the tabs under the field. */
+.palette .pal-head:has(> .pal-reel) { padding-top: var(--sp-5); row-gap: var(--sp-5); }
+
 .pal-reel:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 
 .pal-reel-win {
@@ -72,6 +75,13 @@
   color: var(--muted);
   background: color-mix(in srgb, var(--ink) 6%, transparent);
   animation: pal-reel-pill-in 200ms ease-out;
+}
+
+/* In a narrow bar what the search says stands at the end of the tabs' line: beside the field there is no room, and on a line of
+   its own it pushed the rows down as you typed. */
+@container pal-root (max-width: 40em) {
+  .pal-head > .pal-reel-pill { order: 4; }
+  .pal-head:has(> .pal-reel-pill) > .scopes { flex-basis: 50%; }
 }
 
 .pal-reel-pill.searching {

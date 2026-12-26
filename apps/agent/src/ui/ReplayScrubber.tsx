@@ -25,6 +25,7 @@ import { turnInverseIds } from "../core/replay-turn-apps";
 import type { Conversation } from "../core/types";
 import type { Controller } from "./controller";
 import { inverseLine } from "./ReplayInverse";
+import { PathName } from "./PathName";
 import { ReplayWorld } from "./ReplayWorld";
 import type { UiState } from "./uiState";
 import { shownMasked } from "./numbersShown";
@@ -79,7 +80,12 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
   const total = turns.length;
   const turnNow = useRef(focus?.turn ?? total);
   const [turn, setTurn] = useState(turnNow.current);
-  const selectTurn = (next: number) => { turnNow.current = next; setTurn(next); };
+  const selectionRevision = useRef(0);
+  const selectTurn = (next: number) => {
+    if (turnNow.current !== next) selectionRevision.current++;
+    turnNow.current = next;
+    setTurn(next);
+  };
   const [busy, setBusy] = useState(false);
   const action = useRef<"ready" | "rewinding" | "closed">("ready");
   useLayoutEffect(() => () => { action.current = "closed"; }, []);
@@ -184,8 +190,20 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
     setError("");
     selectTurn(Math.max(1, Math.min(total, focus.turn)));
     if (!focus.rewind) return;
+    const box = root.current;
+    const doc = box?.ownerDocument;
+    const owner = doc?.activeElement;
+    const revision = selectionRevision.current;
+    let current = true;
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
-    raf(() => [...(root.current?.querySelectorAll<HTMLButtonElement>(".mk-rewind button") ?? [])].find((b) => !b.disabled && b.textContent?.trim() === "Rewind to here")?.focus());
+    raf(() => {
+      // A newer turn is a newer choice even when focus stayed on the same slider.
+      if (!current || action.current !== "ready" || selectionRevision.current !== revision ||
+          !box?.isConnected || root.current !== box || !owner || doc?.activeElement !== owner) return;
+      [...box.querySelectorAll<HTMLButtonElement>(".mk-rewind button")]
+        .find((b) => !b.disabled && b.textContent?.trim() === "Rewind to here")?.focus();
+    });
+    return () => { current = false; };
   }, [focus?.n]);
   // The kit's value text adds a relative time; the turn and its message are what a screen reader should hear.
   useLayoutEffect(() => { root.current?.querySelector('[role="slider"]')?.setAttribute("aria-valuetext", value); });
@@ -258,10 +276,10 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
     : "This is the chat as it is now. Move back to preview an earlier turn.";
   return (
     <div ref={root} class="ag-replay-scrub" role="region" aria-label="Replay this chat" onKeyDown={onKeyDown}
-      style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-3)", padding: "var(--sp-2) var(--sp-4)", borderBottom: "var(--bw) solid var(--hair)" }}>
+      style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, max(240px, 40%)), 1fr))" /* two columns at most: the full-width section below holds every track open */, gap: "var(--sp-3)", padding: "var(--sp-2) var(--sp-4)", borderBottom: "var(--bw) solid var(--hair)" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
-        <RewindScrubber items={items} value={cur!.itemId} label="Turns of this chat" restoreLabel={busy ? "Rewinding…" : "Rewind to here"}
+        <RewindScrubber items={items} value={cur.itemId} label="Turns of this chat" restoreLabel={busy ? "Rewinding…" : "Rewind to here"}
           onChange={(id) => pick(turns.findIndex((t) => t.itemId === id))} onRestore={() => void rewind()} />
         <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{status}</div>
         {point.rewindItemId && changing.length + takingBack > 0 && <div class="muted" data-leash-before style={{ fontSize: "var(--fs-sm)" }}>{LEASH_BEFORE}</div>}
@@ -275,7 +293,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
         {point.files.length ? (
           <ul aria-label="Files as they were" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
             {point.files.slice(0, FILES_SHOWN).map((f) => {
-              const text = <span style={{ fontSize: "var(--fs-sm)" }}><span class="p">{shownMasked(f.label)}</span> — {shownMasked(f.summary)}</span>;
+              const text = <span style={{ fontSize: "var(--fs-sm)" }}><PathName class="p" path={shownMasked(f.label)} /><span class="visually-hidden"> — </span><span class="ag-row-sub muted">{shownMasked(f.summary)}</span></span>;
               if (f.changedIn === undefined) return <li key={f.label} class="muted">{text}</li>;
               const back = !keep.has(f.label);
               return (
@@ -313,7 +331,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
         )}
         {outside.length > 0 && (
           <div role="note" class="ag-replay-outside" style={{ padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--warn-wash)", color: "var(--warn-ink)" }}>
-            <Icon name="warn" size={13} /> <b>Can't be taken back after this point:</b> {outside.slice(0, OUTSIDE_SHOWN).map(shownMasked).join(", ")}{outside.length > OUTSIDE_SHOWN ? `, and ${outside.length - OUTSIDE_SHOWN} more` : ""}.
+            <Icon name="warn" size={14} /> <b>Can't be taken back after this point:</b> {outside.slice(0, OUTSIDE_SHOWN).map(shownMasked).join(", ")}{outside.length > OUTSIDE_SHOWN ? `, and ${outside.length - OUTSIDE_SHOWN} more` : ""}.
           </div>
         )}
       </aside>

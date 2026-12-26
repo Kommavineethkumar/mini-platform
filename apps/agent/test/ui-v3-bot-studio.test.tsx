@@ -15,13 +15,13 @@ import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
 import { action, done, text, tool } from "./fake";
 
-type Invoke = (action: string, input: any) => any;
+type Invoke = (action: string, input: unknown) => unknown;
 const ACTIONS = [action("notes.create.v1", "local"), action("notes.list.v1")];
 
 function stub(o: { invoke?: Invoke; script?: ModelChunk[][] } = {}) {
   const data = new Map<string, unknown>();
-  const invoked: { action: string; input: any }[] = [];
-  const caps: { cap: string; op: string; arg: any }[] = [];
+  const invoked: { action: string; input: unknown }[] = [];
+  const caps: { cap: string; op: string; arg: unknown }[] = [];
   const script = [...(o.script ?? [])];
   const mini = {
     context: { workspace: "test" }, settings: {}, on: () => () => {},
@@ -42,7 +42,7 @@ function stub(o: { invoke?: Invoke; script?: ModelChunk[][] } = {}) {
     actions: { list: async () => ACTIONS },
     activity: { list: async () => [] },
     ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
-    invoke: async (a: string, input: any) => { invoked.push({ action: a, input }); return o.invoke ? o.invoke(a, input) : { status: "ok", output: {} }; },
+    invoke: async (a: string, input: unknown) => { invoked.push({ action: a, input }); return o.invoke ? o.invoke(a, input) : { status: "ok", output: {} }; },
   };
   return { mini, data, invoked, caps };
 }
@@ -125,7 +125,7 @@ describe("Bot Studio 2.0: Fleet Home", () => {
   it("adds a ready-made bot through the create flow, with its triggers, test cases and starter memory", async () => {
     const { c, data } = await setup();
     await open(c, undefined);
-    const a = BOT_ARCHETYPES[0]!;
+    const a = BOT_ARCHETYPES[0];
     await click(`Add ${a.title}`, root, 60);
     // Add opens the flow on that ready-made bot; nothing exists until Create
     expect(root.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("data-template")).toBe(`archetype:${a.slug}`);
@@ -137,7 +137,7 @@ describe("Bot Studio 2.0: Fleet Home", () => {
     const conv = stored(data, botId);
     expect(conv).toMatchObject({ bot: true, title: a.title });
     expect(conv.botTriggers).toHaveLength(a.triggers!.length);
-    expect(conv.botTriggers[0]).toMatchObject({ kind: a.triggers![0]!.kind, label: a.triggers![0]!.label });
+    expect(conv.botTriggers[0]).toMatchObject({ kind: a.triggers![0].kind, label: a.triggers![0].label });
     expect(conv.botTestCases).toHaveLength(a.testCases!.length);
     expect(Object.keys(mem(data, botId).keys).length).toBeGreaterThan(0);
     expect(c.state.convs.some((x) => x.id === botId && x.bot)).toBe(true);
@@ -170,8 +170,8 @@ describe("Bot Studio 2.0: packs", () => {
     await click("Preview import");
     const rows = [...root.querySelectorAll<HTMLElement>(".bsx-plan-row")];
     expect(rows.map((r) => [r.dataset.slug, r.dataset.action])).toEqual([["scout", "update"], ["night-owl", "create"]]);
-    expect(rows[0]!.textContent).toContain("files.*");
-    expect(rows[1]!.textContent).toContain("notes.*");
+    expect(rows[0].textContent).toContain("files.*");
+    expect(rows[1].textContent).toContain("notes.*");
     expect(stored(data, id).botRole).toBe("Researcher");
     expect(c.state.convs.filter((x) => x.bot)).toHaveLength(2);
     await click("Apply import (2)", root, 120);
@@ -323,7 +323,7 @@ describe("Bot Studio 2.0: workflow", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     await open(c, id, "triggers");
     await click("Copy agent.bot.trigger.v1 call: Deploys");
-    const copied = JSON.parse(writeText.mock.calls[0]![0]);
+    const copied = JSON.parse(writeText.mock.calls[0][0]);
     expect(copied).toMatchObject({ action: "agent.bot.trigger.v1", input: { botId: id, triggerId: "t_dep", event: "deploy.finished", payload: { status: "fail" } } });
     await click("Show trigger call: Deploys", root, 10);
     expect(root.querySelector(".bsx-snippet pre")!.textContent).toContain("agent.bot.trigger.v1");
@@ -340,7 +340,7 @@ describe("Bot Studio 2.0: workflow", () => {
     await click("Save automation", root, 120);
     expect(stored(data, id).botHandoffs).toEqual([expect.objectContaining({ targetBotId: relay, on: "always", whenContains: ["needs-review", "failing"], whenJson: { verdict: "REQUEST_CHANGES" }, template: "Look at {{output}} from {{bot.title}}" })]);
     await settle();
-    const row = root.querySelector(".bs-handoff-row")!.textContent!;
+    const row = root.querySelector(".bs-handoff-row")!.textContent;
     expect(row).toContain("output contains “needs-review” and “failing”");
     expect(row).toContain("verdict=REQUEST_CHANGES");
     expect(row).toContain("custom prompt template");

@@ -1,0 +1,37 @@
+/* Where you want your hours to go (Labs): one line for each category. All bars share one scale, so a longer one is more hours. */
+.hour-targets > p { margin: 0 0 var(--sp-3); }
+.hour-targets > .card-head { margin-bottom: var(--sp-1); }
+.ht-list { display: grid; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.ht-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-15) var(--sp-3); align-items: baseline; }
+.ht-name { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.ht-nums { font-variant-numeric: tabular-nums; color: var(--ink2); }
+.ht-bar { position: relative; grid-column: 1 / -1; display: block; height: var(--sp-2); }
+.ht-bar > span { position: absolute; inset-block: 0; inset-inline-start: 0; transition: width var(--t-swap, 0ms), inset-inline-start var(--t-swap, 0ms); }
+.ht-bar > .ht-want { background: var(--fill2); border-start-end-radius: var(--r-xs); border-end-end-radius: var(--r-xs); }
+.ht-bar > .ht-went { background: var(--ink2); border-start-end-radius: var(--r-xs); border-end-end-radius: var(--r-xs); }
+/* Still to come: the same colour, lighter, a hair apart from what went. */
+.ht-bar > .ht-plan { background: color-mix(in srgb, var(--ink2) 38%, transparent); border-start-end-radius: var(--r-xs); border-end-end-radius: var(--r-xs); }
+.ht-bar > .ht-after { box-shadow: inset 2px 0 0 var(--raised); } /* style-ok: the gap between two parts of a bar */
+.ht-bar > .ht-mark { inset-block: calc(-1 * var(--sp-05)); width: 2px; margin-inline-start: -2px; background: var(--ink); box-shadow: 0 0 0 2px var(--raised); } /* style-ok: a mark as wide as its own gap on the bar */
+.ht-diff { grid-column: 1 / -1; font-size: var(--fs-sm); color: var(--muted); }
+.hour-targets > .ht-key { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-35); margin: var(--sp-4) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.ht-key > span { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.ht-key > span::before { content: ""; width: var(--sp-3); height: var(--sp-2); border-radius: var(--r-xs); background: var(--ink2); }
+.ht-key > .ht-k-plan::before { background: color-mix(in srgb, var(--ink2) 38%, transparent); }
+.ht-key > .ht-k-want::before { width: 2px; height: var(--sp-3); background: var(--ink); }
+.hour-targets > .pt-rest { margin: var(--sp-2) 0 0; }
+.hour-targets > .ht-saved { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
+.ht-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.ht-empty > p { flex: 1 1 300px; margin: 0; color: var(--ink2); } /* style-ok: the least that reads as a sentence beside its button */
+.ht-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); } /* style-ok: three to a line where there is room, so six fill two lines */
+.ht-form > :is(p, .form-acts) { grid-column: 1 / -1; margin: 0; }
+.ht-form > .quiet { font-size: var(--fs-sm); }
+.ht-total { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) {
+  .ht-bar > .ht-want { outline: 1px solid CanvasText; }
+  .ht-bar > :is(.ht-went, .ht-mark), .ht-key > span::before { forced-color-adjust: none; background: CanvasText; }
+  .ht-bar > .ht-plan, .ht-key > .ht-k-plan::before { forced-color-adjust: none; background: GrayText; }
+}
+
+/* The first thing offered when planning: its reason stands beside it. */
+.intent-chip > .quiet { font-weight: var(--fw-regular); }

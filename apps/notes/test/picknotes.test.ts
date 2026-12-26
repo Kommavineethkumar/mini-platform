@@ -49,8 +49,8 @@ describe("tags in the words", () => {
     expect(putTagOn("x".repeat(MAX_TEXT), "home")).toHaveProperty("why");
   });
   it("reads what is typed as Notes reads a tag, and refuses what it would not", () => {
-    expect(["#Kitchen", " summer menu ", "work/Q3", "a-"].map(cleanTag)).toEqual(["kitchen", "summer-menu", "work/q3", "a"]);
-    expect(["", "#", "2026", "küche", "a!b", "x".repeat(81)].map(cleanTag)).toEqual(["", "", "", "", "", ""]);
+    expect(["#Kitchen", " summer menu ", "work/Q3", "a-", "Küche", "अम्मा का घर"].map(cleanTag)).toEqual(["kitchen", "summer-menu", "work/q3", "a", "küche", "अम्मा-का-घर"]);
+    expect(["", "#", "2026", "a!b", "x".repeat(81)].map(cleanTag)).toEqual(["", "", "", "", ""]);
   });
   it("adds and takes off together, and counts who has what", () => {
     const change = { add: ["spring"], off: ["old"] };
@@ -213,4 +213,9 @@ describe("joining as a job", () => {
     expect(resultWords(back)).toBe("Put back 1 of 2 notes.");
     expect(lib.db.get("n_new")?.trashedAt).toBeUndefined();
   });
+});
+
+it("a picked note's file says nothing of where a PDF it quotes is on this computer", () => {
+  const [file] = noteFiles([{ text: "T\n\n> a\n\n> — Source: Tides · private/tides.pdf, page 2 · via Reader", createdAt: 1, updatedAt: 1 }]);
+  expect(file?.text).toContain("> — Source: Tides · page 2 · via Reader"); expect(file?.text).not.toContain("private");
 });

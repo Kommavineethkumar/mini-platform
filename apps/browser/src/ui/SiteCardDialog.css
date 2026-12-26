@@ -6,10 +6,11 @@
 .sc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 .sc-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .sc-parts { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.sc-parts > legend { padding: 0; }
 .sc-part { display: flex; align-items: center; gap: var(--sp-1); width: 100%; }
 .sc-part > div:first-child { flex: 1; min-width: 0; }
-.sc-note { display: flex; align-items: center; gap: var(--sp-15); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
-.sc-note svg { flex: none; }
+.sc-note { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.sc-note svg { flex: none; margin-top: var(--sp-05); }
 .sc-more summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
 .sc-more summary:hover { color: var(--ink); }
 .sc-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
@@ -17,7 +18,7 @@
 .sc-line { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); }
 .sc-line > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-line span { color: var(--muted); font-size: var(--fs-meta); }
-.sc-ask { flex: 1; align-self: center; font-size: var(--fs-sm); }
+.sc-ask { flex: 1 1 14rem; align-self: center; font-size: var(--fs-sm); }
 .sc-want { display: flex; align-items: flex-end; gap: var(--sp-2); }
 .sc-want > :first-child { flex: 1; min-width: 0; }
 .sc-preview[data-wide] { width: 328px; }

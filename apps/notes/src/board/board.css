@@ -1,6 +1,6 @@
 /* "Add to Board" from a note: its to-dos and decisions as tasks to check, then the ones Board has already. The names begin with
    nb-, because tb- is the tables' (@mini/tables), which are drawn in Notes too. */
-.nb-say, .nb-hint, .nb-said { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.nb-say, .nb-hint, .nb-said { margin: 0; line-height: var(--lh); overflow-wrap: anywhere; }
 .nb-say { font-size: var(--fs-body); }
 .nb-hint, .nb-said { font-size: var(--fs-sm); color: var(--muted); }
 .nb-said { flex: 1; min-width: 0; }
@@ -17,7 +17,7 @@
 .nb-row[data-off] .inp { color: var(--muted); }
 .nb-parts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .nb-parts > .btn.ghost:first-child { margin-left: calc(-1 * var(--sp-2)); }
-.nb-t { font-size: var(--fs-body); line-height: 1.5; overflow-wrap: anywhere; }
+.nb-t { font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
 /* As wide as a tick box with its own gap, so titles line up in both lists. */
 .nb-mark { flex: none; width: calc(16px + var(--sp-2)); box-sizing: border-box; padding-left: 1px; padding-top: var(--sp-05); color: var(--muted); }
 .nb-mark[data-done], .nb-is-added .nb-mark { color: var(--ok-ink); }

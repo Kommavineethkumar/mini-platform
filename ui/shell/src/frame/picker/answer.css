@@ -6,13 +6,13 @@
 .la-turn { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; max-width: 72ch; }
 .la-turn + .la-turn { padding-top: var(--sp-4); border-top: var(--bw) solid var(--hair); }
 .la-turn h2, .la-turn p { margin: 0; }
-.la-turn h2 { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
-.la-turn .la-words { padding: 0; border: 0; font-size: var(--fs-body); line-height: 1.55; }
+.la-turn h2 { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh); overflow-wrap: anywhere; white-space: pre-wrap; }
+.la-turn .la-words { padding: 0; border: 0; font-size: var(--fs-body); line-height: var(--lh-loose); }
 .la-sel { display: flex; align-items: baseline; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .la-sel > :first-child { flex: none; translate: 0 2px; }
 .la-by { color: var(--muted); font-size: var(--fs-sm); }
 .la-going { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); min-height: var(--hit); }
-.la-problem { display: flex; flex-direction: column; gap: var(--sp-25); font-size: var(--fs-body); line-height: 1.45; }
+.la-problem { display: flex; flex-direction: column; gap: var(--sp-25); font-size: var(--fs-body); line-height: var(--lh); }
 .la-problem p { display: flex; align-items: flex-start; gap: var(--sp-2); overflow-wrap: anywhere; }
 .la-problem p > :first-child { flex: none; margin-top: var(--sp-05); color: var(--warn-ink); }
 .la-row { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-2); }

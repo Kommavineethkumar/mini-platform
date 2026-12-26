@@ -65,7 +65,7 @@ function Row({ m, r, x, live }: { m: Tests; r: Req; x?: Compared; live: boolean 
         {state === "differs" ? <span class="ts-mark ts-mark-differs" aria-hidden="true">≠</span> : <Mark tone={state === "same" ? "ok" : state === "not" ? "skip" : "none"} size={20} />}
         <span class="ts-step-name ell" title={labelOf(r)}>{labelOf(r)}</span>
         <span class="ts-step-facts"><span>{r.page ? "Page check" : r.method}</span><span class="ts-step-word">{word}</span></span>
-        <Icon name="right" size={13} />
+        <Icon name="right" size={14} />
       </button>
       {x?.not && <p class="ts-cmp-note">{x.not}.</p>}
       {diffs.length > 0 && <ul class="ts-diffs">{diffs.map((d) => <DiffRow key={d.key} d={d} onIgnore={() => { pressed.current = true; m.compare.ignore(r.id, d.key); }} />)}</ul>}

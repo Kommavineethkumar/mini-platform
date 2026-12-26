@@ -203,9 +203,13 @@ export function jumpTo(root: HTMLElement | null, id: string): boolean {
 
 const short = (text: string, n = 80) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 
+/** Thoughts that were being written when their page went out of sight, by page and passage: the box is there again with the page.
+ *  Kept in memory while Mini is open, and never for a private page. */
+const begun = new Map<string, { text: string; original?: string }>();
+
 /** The thought beside a highlight, read, or written in place: Enter saves, Shift+Enter starts a new line, Escape keeps it as it was. */
-export function Thought({ note, editing, onSave, onCancel, label = "Your thought on this passage", save = "Save thought" }: { note?: string; editing: boolean; onSave(text: string): Promise<boolean>; onCancel(): void; label?: string; save?: string }) {
-  const [text, setText] = useState(note ?? "");
+export function Thought({ note, editing, start, onText, onSave, onCancel, label = "Your thought on this passage", save = "Save thought" }: { note?: string; editing: boolean; /** What was written before the page went out of sight. */ start?: string; onText?(text: string): void; onSave(text: string): Promise<boolean>; onCancel(): void; label?: string; save?: string }) {
+  const [text, setText] = useState(start ?? note ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const retired = useRef(false);
@@ -219,7 +223,8 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
     conflict.current = false;
     retired.current = !editing;
     setWorking(false); setSaveFailed(false);
-    if (editing) { setText(note ?? ""); box.current?.focus(); }
+    // Back on the page, the keyboard stays where the person put it.
+    if (editing) { setText(start ?? note ?? ""); if (start === undefined) box.current?.focus(); }
   }, [editing]);
   const submit = async () => {
     if (retired.current || composing.current || !box.current) return;
@@ -252,7 +257,7 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
     <div class="hl-note-edit">
       <textarea ref={box} aria-label={label} readOnly={!!working} maxLength={LIMITS.note} rows={3} value={text}
         placeholder="Why it matters, what it reminds you of. #tags work in Notes."
-        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+        onInput={(e) => { const now = (e.target as HTMLTextAreaElement).value; setText(now); onText?.(now); }}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={(e) => {
@@ -355,7 +360,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   };
   const [view, setView] = useState<"page" | "all">("page");
   const [q, setQ] = useState("");
-  const [editing, paintEditing] = useState<{ id: string; original?: string; row: HTMLLIElement | null; scope: symbol } | null>(null);
+  const [editing, paintEditing] = useState<{ id: string; original?: string; row: HTMLLIElement | null; scope: symbol; start?: string } | null>(null);
   const activeEdit = useRef<typeof editing>(null);
   const [blockedEdit, setBlockedEdit] = useState<"view" | "thought">();
   const setEditing = (review: typeof editing) => {
@@ -401,6 +406,13 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     activeRailScope.current = railScope;
     return () => { activeRailScope.current = undefined; };
   }, [railScope]);
+  const begunKey = (id: string): string => JSON.stringify([workspace, here, id]);
+  // A thought that was being written when this page went out of sight goes on where it was.
+  useEffect(() => {
+    if (page.private || activeEdit.current) return;
+    const h = items.find((x) => begun.has(begunKey(x.id))), was = h && begun.get(begunKey(h.id));
+    if (h && was) setEditing({ id: h.id, original: was.original, row: null, scope: railScope, start: was.text });
+  }, [items, railScope]);
   const restoreThought = useRef<{ row: HTMLLIElement; scope: symbol }>();
   useLayoutEffect(() => {
     const restore = restoreThought.current;
@@ -464,6 +476,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         (thoughtOwnsFocus(review) || (wasFocused && document.activeElement === document.body))) {
       restoreThought.current = { row: review.row, scope: review.scope };
     }
+    begun.delete(begunKey(review.id));
     setEditing(null);
   };
   const saveNote = async (review: typeof editing, text: string) => {
@@ -580,7 +593,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                 {quoteOf(h)}
               </button>
               {!h.found && <div class="hl-lost">No longer on this page</div>}
-              <Thought note={h.note} editing={editing?.id === h.id} onSave={(t) => saveNote(editing, t)} onCancel={() => finishThought(editing)} />
+              <Thought note={h.note} editing={editing?.id === h.id} start={editing?.start} onText={(text) => { if (!editing || page.private) return; if (text === (editing.original ?? "")) begun.delete(begunKey(editing.id)); else begun.set(begunKey(editing.id), { text, original: editing.original }); }} onSave={(t) => saveNote(editing, t)} onCancel={() => finishThought(editing)} />
               {editing?.id === h.id && editing.scope === railScope &&
                 <div class="hl-thought-blocked" aria-live="polite" aria-atomic="true">
                   {blockedEdit === "thought" && <p class="hl-empty">Save or cancel your thought before editing another.</p>}

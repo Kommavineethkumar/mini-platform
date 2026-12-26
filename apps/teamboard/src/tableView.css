@@ -1,0 +1,131 @@
+/* The table as a place to work in (TableView.tsx, TableBar.tsx, TableEditors.tsx). The look of a plain table (.tv) is in styles.css:
+   a project's portfolio has it too, so what is here is only for the board's own (.tv-g). */
+
+/* ---- the line over it */
+.tv-bar { display: flex; align-items: center; gap: var(--sp-1); flex: none; min-height: var(--hit); padding: var(--sp-1) var(--sp-4) 0; }
+.tv-bar > .muted { font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-panel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
+.tv-panel > p { margin: 0; font-size: var(--fs-sm); }
+.tv-panel > .btn { align-self: flex-start; }
+.tv-sorts, .tv-cols { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.tv-sorts { gap: var(--sp-1); }
+.tv-sorts > li, .tv-cols > li { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); min-width: 0; }
+.tv-sorts-n { flex: none; width: 34px; color: var(--muted); font-size: var(--fs-sm); }
+.tv-cols { max-height: min(420px, 60vh); overflow-y: auto; }
+.tv-cols > li > .mini-check { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---- columns: each as wide as it is set to be, the title with the room that is left */
+/* What lies over what: the titles over the cells that go by, headings and totals over the titles, a cell being changed over them all. */
+.tv-g { table-layout: fixed; --z-title: 1; --z-head: 2; --z-corner: 3; --z-open: 4; }
+.tv-g :is(.tv-c-title, .tv-c-ms, .tv-c-assignee) { width: auto; min-width: 0; max-width: none; }
+.tv-g :is(.tv-c-ms, .tv-c-assignee, .tv-c-field) { display: table-cell; }
+.tv-g td { position: relative; overflow: hidden; }
+.tv-g td .ell { min-width: 0; }
+.tv-g .tv-status { min-width: 0; width: 100%; }
+/* A status is read far more often than it is changed: its column's colour and its name, and the field it is under the pointer or the keyboard. */
+.tv-g .tv-st { --hue: var(--faint); position: relative; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.tv-g .tv-st[data-dot="1"] { --hue: var(--progress); }
+.tv-g .tv-st[data-dot="2"] { --hue: var(--private); }
+.tv-g .tv-st[data-dot="3"] { --hue: var(--agent); }
+.tv-g .tv-st[data-dot="4"] { --hue: var(--warn); }
+.tv-g .tv-st[data-dot="done"] { --hue: var(--ok); }
+.tv-g .tv-st > i { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--hue); pointer-events: none; }
+.tv-g .tv-st > i:has(+ .tv-status) { position: absolute; left: 0; }
+.tv-g .tv-st > .tv-status { padding-left: calc(var(--sp-2) * 3); margin-left: calc(-1 * var(--sp-2)); width: calc(100% + var(--sp-2)); font-size: var(--fs-body); }
+.tv-narrow .tv-st > .tv-status { margin-left: 0; width: 100%; padding-left: calc(var(--sp-2) * 2 + var(--sp-25)); }
+.tv-narrow .tv-st > i:has(+ .tv-status) { left: var(--sp-25); }
+.tv-g:not(.tv-narrow) .tv-st > .tv-status:not(:hover, :focus) { border-color: transparent; background-color: transparent; background-image: none; box-shadow: none; }
+.tv-g .tv-c-due { text-overflow: ellipsis; }
+.tv-g .tv-c-num { text-align: right; }
+.tv-g .tv-c-num .tv-sort { flex-direction: row-reverse; }
+.tv-g .tv-c-field { white-space: nowrap; text-overflow: ellipsis; }
+.tv-g .tv-c-field :is(.chips, .tags), .tv-row { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-1); overflow: hidden; }
+.tv-g .tv-c-field .pre { white-space: nowrap; }
+.tv-g .tv-c-field a { color: var(--ink); text-underline-offset: 3px; }
+.tv-narrow .col-column { width: 148px; }
+@media (max-width: 400px) { .tv-narrow .col-column { width: 120px; } }
+
+/* The titles stay while the other columns go by under them, and so do the headings and the totals. */
+/* No room under the totals or left of the titles: what goes by would show there. */
+.tv-room { scroll-padding: 40px var(--sp-4) 40px; }
+.tv-room:has(tfoot) { padding-bottom: 0; }
+.tv-g:not(.tv-narrow) .tv-c-title { position: sticky; left: 0; z-index: var(--z-title); background: var(--ground); box-shadow: calc(-1 * var(--sp-4)) 0 0 var(--ground); } /* style-ok: covers the margin beside the title, no elevation */
+.tv-g:not(.tv-narrow) thead .tv-c-title { z-index: var(--z-corner); }
+.tv-g thead :is(th, td) { z-index: var(--z-head); }
+.tv-g:not(.tv-narrow) tbody tr.sel .tv-c-title, .tv-g:not(.tv-narrow).can-pick tr[data-picked] > .tv-c-title { background: linear-gradient(var(--c-row-sel-c, var(--sel)), var(--c-row-sel-c, var(--sel))), var(--ground); }
+.tv-g:not(.tv-narrow) tbody tr:not(.sel):hover .tv-c-title { background: linear-gradient(var(--c-row-hov-c, var(--hover)), var(--c-row-hov-c, var(--hover))), var(--ground); }
+
+/* ---- headings */
+.tv-g .tv-sort { max-width: calc(100% + 4px); min-width: 0; }
+.tv-nth { font-size: var(--fs-micro); color: var(--muted); }
+.tv-grip { position: absolute; top: 0; bottom: 0; right: 0; width: 9px; cursor: col-resize; touch-action: none; }
+.tv-grip::after { content: ""; position: absolute; top: 7px; bottom: 7px; right: 0; width: 1px; background: var(--hair); }
+.tv-grip:hover::after, .tv-grip:active::after { top: 0; bottom: 0; width: 2px; background: var(--focus-ring); }
+.tv-g th.moving { opacity: .55; }
+.tv-g th.drop { border-left: 2px solid var(--a-drop-edge); background: linear-gradient(var(--a-drop), var(--a-drop)), var(--ground); }
+
+/* ---- cells */
+.tv-edit tbody tr[data-kind="task"] > td:not(.tv-c-title) { cursor: cell; user-select: none; -webkit-user-select: none; }
+.tv-g td[data-c]:focus-visible, .tv-edit td.at:focus { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tv-g td.open:not(.tv-c-title) { outline: 2px solid var(--focus-ring); outline-offset: -2px; overflow: visible; z-index: var(--z-open); }
+.tv-g tbody tr[data-kind] > td.in { background: linear-gradient(var(--sel), var(--sel)), var(--ground); box-shadow: inset 0 0 0 1px var(--hair); }
+.tv-g td.in.at { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tv-g tr[data-saving] > td:not(.tv-c-title) { color: var(--muted); }
+.tv-name { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.tv-name > .tv-open { min-width: 0; }
+.tv-pen { flex: none; visibility: hidden; margin-block: calc(-1 * var(--sp-1)); color: var(--muted); }
+.tv-g tr:hover .tv-pen { visibility: visible; }
+@media (hover: none) { .tv-pen { visibility: visible; } }
+.tv-tick { border: 0; padding: var(--sp-1); margin-left: calc(-1 * var(--sp-1)); background: transparent; }
+.tv-tick .box { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
+
+.tv-in { box-sizing: border-box; width: 100%; height: 100%; min-height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: 0; background: var(--field); color: var(--ink); font: inherit; }
+td.open > .tv-in { position: absolute; inset: 0; }
+td.open > .tv-in { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+td.open.tv-c-title > .tv-in { position: static; height: auto; margin-inline: calc(-1 * var(--sp-2)); width: calc(100% + 2 * var(--sp-2)); padding-inline: var(--sp-2); font-weight: var(--fw-medium); border-radius: var(--r-xs); }
+.tv-c-num > .tv-in { text-align: right; }
+td.open > .tv-in-long { height: auto; min-height: 110px; bottom: auto; min-width: 260px; padding-block: var(--sp-2); resize: vertical; white-space: pre-wrap; }
+td.open > .tv-in[aria-invalid] { outline-color: var(--danger-ink); }
+.tv-why { position: absolute; top: 100%; left: 0; z-index: var(--z-open); width: max-content; max-width: 280px; padding: var(--sp-1) var(--sp-2); background: var(--field); box-shadow: 0 0 0 1px var(--hair); border-radius: 0 0 var(--r-xs) var(--r-xs); color: var(--danger-ink); font-size: var(--fs-sm); text-align: left; white-space: normal; }
+td.tv-c-title.open { overflow: visible; }
+td.tv-c-title .tv-why { position: static; display: block; box-shadow: none; padding-inline: 0; }
+
+.tv-day, .tv-chips { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
+.tv-day-quick { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline: calc(-1 * var(--sp-1)); }
+.tv-chips > .btn { align-self: flex-end; }
+
+/* ---- groups */
+.tv-g .tv-group > td, .tv-g:not(.tv-narrow) .tv-group > .tv-c-title { height: 36px; background: linear-gradient(var(--fill2), var(--fill2)), var(--ground); vertical-align: middle; }
+.tv-g tbody .tv-group:not(.sel):hover > td, .tv-g:not(.tv-narrow) tbody .tv-group:not(.sel):hover > .tv-c-title { background: linear-gradient(var(--hover), var(--hover)), linear-gradient(var(--fill2), var(--fill2)), var(--ground); }
+.tv-fold { display: flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-height: var(--hit); padding: 0 var(--sp-2) 0 0; border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-align: left; cursor: pointer; }
+.tv-chev { flex: none; display: inline-flex; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
+.tv-fold[aria-expanded="false"] .tv-chev { transform: rotate(-90deg); }
+.tv-n { color: var(--muted); font-weight: var(--fw-regular); font-size: var(--fs-sm); }
+.tv-sum { color: var(--ink2); font-size: var(--fs-sm); }
+@media (prefers-reduced-motion: reduce) { .tv-chev { transition: none; } }
+:root[data-motion="reduced"] .tv-chev { transition: none; }
+
+/* ---- a task at the end of a group */
+.tv-g .tv-add-row > td { background: transparent; }
+.tv-g tbody .tv-add-row:hover > td.tv-c-title { background: transparent; }
+.tv-plus { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); padding: 0 var(--sp-2) 0 0; border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.tv-plus:hover { color: var(--ink); }
+.tv-line { display: flex; align-items: center; gap: var(--sp-15); max-width: 640px; color: var(--muted); }
+.tv-line > .tv-in { flex: 1; min-width: 0; padding: 0 var(--sp-2); border-radius: var(--r-xs); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tv-hint { flex: none; font-size: var(--fs-sm); }
+
+/* ---- totals */
+.tv-g tfoot td { position: sticky; bottom: 0; z-index: var(--z-head); height: 34px; background: var(--ground); border-top: 1px solid var(--hair); border-bottom: 0; font-size: var(--fs-sm); }
+.tv-g:not(.tv-narrow) tfoot .tv-c-title { z-index: var(--z-corner); }
+.tv-total { max-width: 100%; min-height: var(--hit); padding: 0 var(--sp-1); margin-right: calc(-1 * var(--sp-1)); border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--ink); font: inherit; font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.tv-total:hover { background: var(--hover); }
+.tv-how { color: var(--muted); font-weight: var(--fw-regular); }
+
+@media (max-width: 640px) { .tv-bar { padding-inline: var(--sp-3); } .tv-hint { display: none; } }
+@media (pointer: coarse) { .tv-fold, .tv-plus, .tv-total { min-height: 44px; } }
+@media (forced-colors: active) { .tv-g td.in { outline: 1px solid Highlight; outline-offset: -1px; } }
+
+/* Liquid Glass has no ground of its own to stand on: what stays in place there would lie over what goes by, so nothing stays. */
+:root[data-material="liquid"] .tv-g:not(.tv-narrow) :is(tbody, thead, tfoot) .tv-c-title { position: relative; left: auto; }
+:root[data-material="liquid"] .tv-g thead th.tv-c-title { position: sticky; left: auto; }
+:root[data-material="liquid"] .tv-g tfoot td { position: static; }

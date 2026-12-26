@@ -17,7 +17,7 @@ const asked = { prompt: "Tidy my notes", send: true, source: "palette", conversa
 const app = { id: appId, version: "1.0.0", enabled: true, manifest: { name: "Agent", entry: { ui: "ui/index.html" }, views: [{ id: "main", slots: ["pane"] }], capabilities: [], actions: [] } } as unknown as InstalledApp;
 let root: HTMLElement, posted: { type?: string; view?: { params?: unknown } }[];
 const inits = () => posted.filter((m) => m.type === "init").map((m) => m.view?.params);
-const now = () => layout.value.items[0]!;
+const now = () => layout.value.items[0];
 const draw = () => act(async () => { render(h(AppFrame, { item: now(), app: app as never }), root); });
 const hello = (doc: string) => act(async () => { frameById("a1")!.handler({ type: "hello", doc } as never); await new Promise((r) => setTimeout(r, 5)); });
 

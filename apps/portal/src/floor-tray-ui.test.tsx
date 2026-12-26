@@ -167,7 +167,7 @@ describe("the keyboard way: pick a team from a list", () => {
     await act(async () => { must(buttonByText(/^Dry-run on /), "Dry-run").click(); });
     await flush();
     expect(evaluate).not.toHaveBeenCalled();
-    expect(must(tray()?.querySelector('[role="alert"]'), "alert").textContent).toBe("Every rule needs an action, for example terminal.run git push.");
+    expect(must(tray()?.querySelector('.floor-trayproblem'), "problem").textContent).toBe("Every rule needs an action, for example terminal.run git push.");
   });
 
   it("pressing a rule's chip picks it and moves to the team list; with two rules the rule list chooses which runs", async () => {

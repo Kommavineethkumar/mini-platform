@@ -6,7 +6,7 @@ import { parseReply } from "../src/core/app/format";
 import { reviveApp, undo } from "../src/core/app/history";
 import type { PromptMessage } from "../src/core/app/prompt";
 import { artIn } from "../src/core/draw/pictureArt";
-import { readIcon } from "../src/core/draw/iconArt";
+import { readIcon } from "@mini/draw";
 import { faceOf, faceSvg } from "../src/core/appIcon";
 import { applyPlan, planFromPrompt } from "../src/core/scaffold";
 import { lookOf, movedTo, named } from "../src/core/naming";

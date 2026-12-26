@@ -10,7 +10,10 @@ try {
   const { page, frame } = await t.open("dev.mini.recipes", );
   const titles = () => frame.locator(".rc-card .title").allTextContents();
   const card = (title) => frame.locator(".rc-card", { has: frame.locator(".title", { hasText: title }) }).first();
-  const hoverBtn = async (title, name) => { const c = card(title); await c.hover(); await c.locator(`button:has-text("${name}")`).click(); };
+  // The card is the button that opens a recipe; its sheet has the steps, the inputs, Run and the menu.
+  const openRecipe = async (title) => { await card(title).click(); await frame.waitForSelector(`aside h2:text-is("${title}")`); };
+  const tab = (name) => frame.getByRole("tab", { name }).click();
+  const newRecipe = async () => { await frame.getByRole("button", { name: "New", exact: true }).click(); await frame.waitForSelector("aside >> text=New recipe"); };
   const invoke = async (action, input) => {
     const r = await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input }) });
     return { status: r.status, body: await r.json().catch(() => undefined) };
@@ -39,25 +42,34 @@ try {
   });
 
   await check("preview shows the steps and a recipe missing its app is told so", async () => {
-    await hoverBtn("Board standup", "Preview");
-    await frame.waitForSelector("aside >> text=Board standup");
-    assert.ok((await frame.locator("aside").textContent()).includes("Install"));
+    // Board is not installed, so its recipes stand folded away under their chore: the fold says so, and opens them.
+    const fold = frame.locator("section", { has: frame.locator('h2:text-is("Plan and share")') }).locator(".rc-foldb", { hasText: "need other apps, such as Board" });
+    await fold.click();
+    await openRecipe("Board standup");
+    const said = await frame.locator("aside").innerText();
+    assert.match(said, /What it does\s+1\s+Collect activity/);
+    assert.ok(said.includes("It needs Board, which is not ready here."), said);
+    assert.equal(await frame.locator('aside button:has-text("Get Board")').count(), 1);
     await frame.click("aside button[aria-label=Close]");
     await frame.waitForSelector("aside", { state: "detached" });
+    await fold.click();
   });
 
   await check("creating a recipe validates the title, then saves and lists it", async () => {
-    await frame.click('button:has-text("New")');
-    await frame.waitForSelector("aside >> text=New recipe");
+    await newRecipe();
     await frame.click('aside button:has-text("Save")');
     await frame.waitForSelector("aside >> text=Give the recipe a title.");
-    await frame.fill('aside input[placeholder="Summarise this page into a note"]', "E2E recipe");
-    await frame.fill('aside input[placeholder="One line on what it does"]', "Made by the e2e");
+    await frame.getByLabel("Title", { exact: true }).fill("E2E recipe");
+    await frame.getByLabel("Description", { exact: true }).fill("Made by the e2e");
     await frame.click('aside button:has-text("Save")');
-    await frame.waitForSelector("aside >> text=needs a prompt for the agent, steps, or both");
+    await frame.waitForSelector('aside [role=alert]:has-text("Add a step, or write below what the agent should do.")');
     await frame.fill("aside textarea", "Say hello to {{name}}");
-    await frame.click('aside button:has-text("Add input")');
-    await frame.getByLabel("Name", { exact: true }).fill("name");
+    // Inputs are questions, under "More options"; the name a prompt uses is made from the question.
+    await frame.click('aside summary:has-text("More options")');
+    await frame.click('aside button:has-text("Add a question")');
+    await frame.getByLabel("What should it ask you?", { exact: true }).fill("Name");
+    await frame.click('aside summary:text-is("Advanced")');
+    assert.equal(await frame.getByLabel("Name", { exact: true }).inputValue(), "name");
     await frame.click('aside button:has-text("Save")');
     // Saving opens the new recipe's detail.
     await frame.waitForSelector("aside >> text=Made by the e2e");
@@ -72,10 +84,9 @@ try {
     const f2 = again.frame;
     await f2.waitForFunction(() => [...document.querySelectorAll(".rc-card .title")].some((e) => e.textContent === "E2E recipe"));
     const c = f2.locator(".rc-card", { has: f2.locator(".title", { hasText: "E2E recipe" }) });
-    await c.hover();
-    await c.locator('button:has-text("Preview")').click();
+    await c.click();
     await f2.click('aside button[aria-label="More for this recipe"]'); await f2.click('[role="menuitem"]:has-text("Edit")');
-    await f2.fill('aside input[placeholder="One line on what it does"]', "Edited by the e2e");
+    await f2.getByLabel("Description", { exact: true }).fill("Edited by the e2e");
     await f2.click('aside button:has-text("Save")');
     await f2.waitForSelector("text=Edited by the e2e");
     await again.page.close();
@@ -88,10 +99,18 @@ try {
   });
 
   await check("running a recipe shows its steps done", async () => {
-    await hoverBtn("Daily standup note", "Use");
-    await frame.waitForSelector('aside button:has-text("Run")');
-    await frame.click('aside button:has-text("Run")');
-    await frame.waitForSelector("aside >> text=2/2 steps done", { timeout: 20000 });
+    await openRecipe("Daily standup note");
+    // Today's activity: the apps were installed today, so there is something for every step to do.
+    await frame.getByLabel("Activity from").selectOption("today");
+    await frame.click('aside button:text-is("Run")');
+    await frame.waitForSelector('aside [role=status] >> text=Every step worked', { timeout: 20000 });
+    // What each step did stands under it: the note it wrote, and the steps that read.
+    const did = frame.getByRole("region", { name: "What this run did" });
+    assert.match(await did.innerText(), /Write the note Standup, /);
+    await did.locator('summary:has-text("Read 2 things")').click();
+    assert.deepEqual(await did.locator(".rdid-read li").allTextContents(), ["Collect activity", "Put it together"]);
+    const notes = (await invoke("notes.list.v1", {})).body.output.notes;
+    assert.equal(notes.filter((n) => n.title.startsWith("Standup, ")).length, 1, JSON.stringify(notes));
     await snap(page, "recipes-run");
   });
 
@@ -100,21 +119,29 @@ try {
     await frame.waitForSelector("aside >> text=New routine");
     await frame.click('aside button:has-text("Save")');
     await frame.waitForSelector("aside", { state: "detached" });
-    await frame.click('button:has-text("Routines")');
-    await frame.waitForSelector('button[aria-label="Pause Daily standup note"]');
-    await frame.click('button[aria-label="Pause Daily standup note"]');
-    await frame.waitForSelector('button[aria-label="Resume Daily standup note"]');
-    await frame.click('button[aria-label="Resume Daily standup note"]');
-    await frame.waitForSelector('button[aria-label="Pause Daily standup note"]');
-    await frame.click('button:has-text("Run now")');
+    await tab("Routines");
+    // Pause and resume are the switch on the routine's row, which shows with the pointer over it.
+    const row = frame.locator(".rc-row", { hasText: "Daily standup note" });
+    const onIs = (v) => frame.waitForSelector(`button[role=switch][aria-label="Run Daily standup note on its schedule"][aria-checked="${v}"]`);
+    await onIs(true);
+    await row.hover();
+    await row.getByRole("switch").click();
+    await onIs(false);
+    await row.locator('text=Paused').first().waitFor();
+    await row.hover();
+    await row.getByRole("switch").click();
+    await onIs(true);
+    await row.locator("text=/Next run/").waitFor();
+    await row.hover();
+    await row.locator('button:has-text("Run now")').click();
     await frame.waitForSelector("text=1 run", { timeout: 20000 });
     await snap(page, "recipes-routines");
   });
 
   await check("deleting your own recipe asks first, pauses its routine and removes it; built-ins cannot be deleted", async () => {
-    await frame.click('button:has-text("Recipes")');
-    await frame.click('button:has-text("New")');
-    await frame.fill('aside input[placeholder="One line on what it does"]', "Goes away");
+    await tab("Recipes");
+    await newRecipe();
+    await frame.getByLabel("Description", { exact: true }).fill("Goes away");
     await frame.getByLabel("Title", { exact: true }).fill("Doomed");
     await frame.fill("aside textarea", "Say goodbye");
     await frame.click('aside button:has-text("Save")');
@@ -123,8 +150,8 @@ try {
     await frame.waitForSelector("aside >> text=New routine");
     await frame.click('aside button:has-text("Save")');
     await frame.waitForSelector("aside", { state: "detached" });
-    await frame.click('button:has-text("Recipes")');
-    await hoverBtn("Doomed", "Preview");
+    await tab("Recipes");
+    await openRecipe("Doomed");
     await frame.click('aside button[aria-label="More for this recipe"]'); await frame.click('[role="menuitem"]:has-text("Edit")');
     // Cancel keeps it.
     await frame.click('aside button:has-text("Delete recipe")');
@@ -139,11 +166,11 @@ try {
     await frame.waitForFunction(() => ![...document.querySelectorAll(".rc-card .title")].some((e) => e.textContent === "Doomed"));
     const list = (await invoke("recipes.list.v1", {})).body.output.recipes;
     assert.ok(!list.some((x) => x.title === "Doomed"));
-    await frame.click('button:has-text("Routines")');
+    await tab("Routines");
     await frame.waitForSelector("text=was deleted");
     // A built-in has nothing to delete.
-    await frame.click('button:has-text("Recipes")');
-    await hoverBtn("Daily standup note", "Preview");
+    await tab("Recipes");
+    await openRecipe("Daily standup note");
     await frame.click('aside button[aria-label="More for this recipe"]'); await frame.click('[role="menuitem"]:has-text("Edit")');
     await frame.waitForSelector('aside button:has-text("Save")');
     assert.equal(await frame.locator('aside button:has-text("Delete recipe")').count(), 0);
@@ -203,19 +230,22 @@ try {
 } finally {
   await t.close();
 }
-done(t.errors);
 
 // Without the Agent app, the routine sheet says Bots cannot be listed and logs no failed request.
 const bare = await setup();
 try {
-  const { frame } = await bare.open("dev.mini.recipes");
-  await frame.waitForSelector(".rc-card");
-  await frame.click('button:has-text("Recipes")');
-  await frame.hover(".rc-card");
-  await frame.locator('.rc-card button:has-text("Use")').first().click();
-  await frame.click('aside button:has-text("Make it a routine")');
-  await frame.waitForSelector("aside >> text=The Agent app isn't available", { timeout: 15000 });
+  await check("without the Agent app, the routine sheet says that it is not available", async () => {
+    const { frame } = await bare.open("dev.mini.recipes");
+    // Nothing else is installed, so every recipe waits behind the line that says which apps it needs.
+    await frame.locator("section", { has: frame.locator('h2:text-is("Look back")') }).locator(".rc-foldb").click();
+    await frame.locator(".rc-card", { hasText: "Daily standup note" }).click();
+    await frame.click('aside button:has-text("Make it a routine")');
+    await frame.waitForSelector("aside >> text=New routine");
+    await frame.click('aside summary:has-text("More options"), aside button:has-text("More options")');
+    await frame.waitForSelector("aside >> text=The Agent app isn't available", { timeout: 15000 });
+  });
 } finally {
   await bare.close();
 }
-done(bare.errors);
+// Once, at the very end: done() exits.
+done([...t.errors, ...bare.errors]);

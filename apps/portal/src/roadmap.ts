@@ -50,7 +50,7 @@ export interface Roadmap {
 /** Days since 1970-01-01 for a `YYYY-MM-DD` (calendar days, no time zone). */
 export function dayNum(day: string): number {
   const [y, m, d] = day.split("-").map(Number);
-  return Math.round(Date.UTC(y!, m! - 1, d!) / 86_400_000);
+  return Math.round(Date.UTC(y, m - 1, d) / 86_400_000);
 }
 export function dayOf(n: number): string {
   return new Date(n * 86_400_000).toISOString().slice(0, 10);
@@ -58,7 +58,7 @@ export function dayOf(n: number): string {
 const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
 function nextMonth(day: string): string {
   const [y, m] = day.split("-").map(Number);
-  return m === 12 ? `${y! + 1}-01-01` : `${y}-${String(m! + 1).padStart(2, "0")}-01`;
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
 }
 
 /** Position of a day across the window, 0–100. */
@@ -93,10 +93,10 @@ export function buildRoadmap(rows: ProjectRow[], milestones: Map<string, Milesto
     if (!marks.length) { unplaced.push(row); continue; }
     marks.sort((a, b) => a.day.localeCompare(b.day) || (a.kind === "target" ? 1 : -1));
     for (const m of marks) { const n = dayNum(m.day); lo = Math.min(lo, n); hi = Math.max(hi, n); }
-    const bar = row.targetDate ? { from: Math.min(dayNum(today), dayNum(marks[0]!.day)), to: dayNum(row.targetDate) } : null;
+    const bar = row.targetDate ? { from: Math.min(dayNum(today), dayNum(marks[0].day)), to: dayNum(row.targetDate) } : null;
     lanes.push({ row, tone, marks, bar, undated });
   }
-  let startDay = monthStart(dayOf(lo - 14));
+  const startDay = monthStart(dayOf(lo - 14));
   let endDay = nextMonth(nextMonth(monthStart(dayOf(hi))));
   while (dayNum(endDay) - dayNum(startDay) < 90) endDay = nextMonth(endDay);
   const start = dayNum(startDay), end = dayNum(endDay);
@@ -159,7 +159,7 @@ export function moveFocus(r: Roadmap, at: { lane: number; mark: number }, key: s
     if (!to) return null;
     const day = dayNum(lane.marks[at.mark]?.day ?? dayOf(r.today));
     let best = 0;
-    to.marks.forEach((m, i) => { if (Math.abs(dayNum(m.day) - day) < Math.abs(dayNum(to.marks[best]!.day) - day)) best = i; });
+    to.marks.forEach((m, i) => { if (Math.abs(dayNum(m.day) - day) < Math.abs(dayNum(to.marks[best].day) - day)) best = i; });
     return { lane: next, mark: best };
   }
   return null;

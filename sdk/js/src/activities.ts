@@ -35,11 +35,15 @@ export interface ActivityAction {
   action?: string;
   /** The action's input, an object. */
   input?: unknown;
+  /** Said once the button's `action` worked ("5 minutes added"), at most 80 characters. Without it, a press says nothing unless it can be undone. */
+  done?: string;
   /** Set when the shell shows the card with its actions switched off (the screen is locked, or someone else may be looking). */
   disabled?: boolean;
 }
 export interface ActivityCompact { icon?: string; text?: string; tint?: ActivityTint }
 export interface ActivityExpanded { body?: string; rows?: { label: string; value: string }[] }
+/** Work of known steps: `total` of them (2 to 12), `done` finished, so step `done + 1` is the one going on. */
+export interface ActivitySteps { total: number; done: number; /** What each step is called, one for every step, at most 40 characters each. */ labels?: string[] }
 
 /** What `start` takes. Only `id`, `kind` and `title` are required. */
 export interface ActivitySpec {
@@ -69,6 +73,8 @@ export interface ActivitySpec {
   compact?: ActivityCompact;
   /** The card shown when the person opens it: a body (≤ 300) and up to 4 label/value rows. */
   expanded?: ActivityExpanded;
+  /** Drawn as a row of steps. An older Mini drops it, so send `progress` or a `subtitle` ("Step 2 of 4") beside it. */
+  steps?: ActivitySteps;
 }
 /** What `update` takes: any of the fields above except `id` and `kind`; `null` clears an optional one. */
 export type ActivityPatch = { [K in Exclude<keyof ActivitySpec, "id" | "kind">]?: ActivitySpec[K] | null };
@@ -93,15 +99,15 @@ export interface ProactiveInfo { activity: string; trigger: string; privacy: Pro
 
 // ---------------------------------------------------------------- validation (mirrors crates/mini-caps notify.rs)
 
-const FIELDS = ["op", "id", "kind", "title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded", "final", "dismissAfterMs"];
-const SHARED = ["title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded"];
-const LIMIT = { id: 64, title: 80, subtitle: 120, actions: 3, actionLabel: 24, actionName: 128, compactText: 24, body: 300, rows: 4, rowLabel: 32, rowValue: 80, bytes: 4096, time: 4_102_444_800_000, dismiss: 30_000 };
+const FIELDS = ["op", "id", "kind", "title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded", "steps", "final", "dismissAfterMs"];
+const SHARED = ["title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded", "steps"];
+const LIMIT = { id: 64, title: 80, subtitle: 120, actions: 3, actionLabel: 24, actionName: 128, actionDone: 80, compactText: 24, body: 300, rows: 4, rowLabel: 32, rowValue: 80, stepsMin: 2, steps: 12, stepLabel: 40, bytes: 4096, time: 4_102_444_800_000, dismiss: 30_000 };
 export const DISMISS_DEFAULT_MS = 5000;
-const ID = /^[A-Za-z0-9._:\-]{1,64}$/;
+const ID = /^[A-Za-z0-9._:-]{1,64}$/;
 const ACTION_ID = /^[a-z0-9._-]{1,64}$/;
 const ICON = /^[a-z0-9-]{1,40}$/;
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const CONTROL = /\p{Cc}/u;
 
 class Bad extends Error {}
 const bad = (m: string): never => { throw new Bad(m); };
@@ -127,6 +133,7 @@ function actions(v: unknown): ActivityAction[] {
       if (typeof o.action !== "string" || !o.action || [...o.action].length > LIMIT.actionName) bad("an action's `action` must name one of the app's own actions");
       one.action = o.action as string;
       if (o.input != null) one.input = isRecord(o.input) ? o.input : bad("an action's `input` must be an object");
+      if (o.done != null) { const done = text(o.done, "done", LIMIT.actionDone); if (done) one.done = done; }
     }
     out.push(one);
   }
@@ -153,6 +160,14 @@ function expanded(v: unknown): ActivityExpanded {
   }
   return out;
 }
+function steps(v: unknown): ActivitySteps {
+  const o = isRecord(v) ? v : {}, whole = (n: unknown, min: number, max: number): n is number => typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
+  const { total, done } = o;
+  if (!whole(total, LIMIT.stepsMin, LIMIT.steps) || !whole(done, 0, total)) return bad(`\`steps\` must be {total, done, labels?}: ${LIMIT.stepsMin} to ${LIMIT.steps} steps, \`done\` at most \`total\``);
+  if (o.labels == null) return { total, done };
+  if (!Array.isArray(o.labels) || o.labels.length !== total) bad("`steps.labels` must name every step, in order");
+  return { total, done, labels: (o.labels as unknown[]).map((l) => text(l, "steps.labels", LIMIT.stepLabel) ?? bad("every step needs a name in `steps.labels`")) };
+}
 
 function fields(args: Record<string, unknown>, keys: string[], clearable: boolean): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -171,6 +186,7 @@ function fields(args: Record<string, unknown>, keys: string[], clearable: boolea
       case "tint": out.tint = choice(v, "tint", ACTIVITY_TINTS); break;
       case "compact": out.compact = compact(v); break;
       case "expanded": out.expanded = expanded(v); break;
+      case "steps": out.steps = steps(v); break;
     }
   }
   if (typeof out.startedAt === "number" && typeof out.endsAt === "number" && out.endsAt < out.startedAt) bad("`endsAt` cannot be before `startedAt`");
@@ -245,6 +261,8 @@ export interface LiveActivity extends Activity {
   dismissAt?: number;
   /** `legacy`: made from an old `notify/island` call. */
   source: "api" | "legacy";
+  /** When Mini came back up, for an entry kept from before that nothing has been heard of since. Its app's next word clears it. */
+  resumedAt?: number;
   /** Legacy only: what the old state word was, and the request an old "needs you" entry opens. */
   legacy?: { state: string; requestId?: string };
 }
@@ -288,7 +306,7 @@ export function applyActivityEvent(st: ActivityState, appId: string, ev: Activit
     }
     case "update": {
       if (!cur || cur.endedAt || st.dismissed[key]) return st;
-      return { ...st, items: { ...st.items, [key]: { ...applyPatch(cur, ev.patch), updatedAt: now } } };
+      return { ...st, items: { ...st.items, [key]: { ...applyPatch(cur, ev.patch), resumedAt: undefined, updatedAt: now } } };
     }
     case "end": {
       if (st.dismissed[key]) { const { [key]: _gone, ...dismissed } = st.dismissed; return { ...st, dismissed }; }
@@ -296,7 +314,7 @@ export function applyActivityEvent(st: ActivityState, appId: string, ev: Activit
       if (ev.dismissAfterMs === 0) { const { [key]: _gone, ...items } = st.items; return { ...st, items }; }
       const ended = applyPatch(cur, ev.final);
       if (typeof ev.final.progress !== "number" && cur.kind !== "timer") delete (ended as Partial<LiveActivity>).progress;
-      return { ...st, items: { ...st.items, [key]: { ...ended, actions: undefined, endedAt: now, dismissAt: now + ev.dismissAfterMs, updatedAt: now } } };
+      return { ...st, items: { ...st.items, [key]: { ...ended, actions: undefined, resumedAt: undefined, endedAt: now, dismissAt: now + ev.dismissAfterMs, updatedAt: now } } };
     }
   }
 }
@@ -336,7 +354,28 @@ export function selectVisible<T extends LiveActivity>(list: readonly T[], max = 
   return { shown: ordered.slice(0, n), more: Math.max(0, ordered.length - n) };
 }
 
-export const isStale = (a: Pick<LiveActivity, "staleAt" | "endedAt">, now: number) => !a.endedAt && a.staleAt !== undefined && now >= a.staleAt;
+type Timed = Pick<LiveActivity, "staleAt" | "endedAt"> & Partial<Pick<LiveActivity, "kind" | "progress" | "steps" | "resumedAt" | "endsAt" | "expiresAt">>;
+/** Somebody has to be at work for it to be true (a copy, a run), unlike a countdown or a notice, which stand by themselves. */
+export const isWork = (a: Partial<Pick<LiveActivity, "kind" | "progress" | "steps">>): boolean =>
+  a.kind === "progress" || a.kind === "agent" || a.kind === "download" || (a.kind !== "timer" && (a.progress !== undefined || a.steps !== undefined));
+/** Work from before Mini was started again that its app has not spoken of since: nobody may be at it any more. */
+export const isUnsure = (a: Timed): boolean => !a.endedAt && a.resumedAt !== undefined && isWork(a);
+export const isStale = (a: Timed, now: number) => !a.endedAt && (isUnsure(a) || (a.staleAt !== undefined && now >= a.staleAt));
+
+/** An out-of-date entry nobody brings up to date is over after this long. */
+export const LOST_AFTER_MS = 30 * 60_000;
+/** The same for a countdown that ran out after Mini was started again, with nobody to say so. */
+export const TIME_UP_MS = 2 * 60_000;
+/** When an entry its app no longer speaks of is over (mirrors crates/mini-caps notify_live.rs), or undefined. An alert has its own end. */
+export function lostAt(a: Timed): number | undefined {
+  if (a.endedAt || a.expiresAt !== undefined) return undefined;
+  const at = [
+    ...(a.staleAt !== undefined ? [a.staleAt + LOST_AFTER_MS] : []),
+    ...(isUnsure(a) && a.resumedAt !== undefined ? [a.resumedAt + LOST_AFTER_MS] : []),
+    ...(a.resumedAt !== undefined && a.endsAt !== undefined && !isWork(a) ? [a.endsAt + TIME_UP_MS] : []),
+  ];
+  return at.length ? Math.min(...at) : undefined;
+}
 
 /** `m:ss` or `h:mm:ss` for a countdown (never negative). */
 export function formatRemaining(ms: number): string {
@@ -473,7 +512,7 @@ export function makeActivities(c: CapCaller, handle: Handle): MiniActivities {
   const api: MiniActivities = {
     get support() { return support; },
     async trigger(name, data, fallback) {
-      if (typeof name !== "string" || !/^[A-Za-z0-9._:\-]{1,64}$/.test(name)) throw new MiniApiError("invalid_input", "`name` is 1 to 64 characters of letters, digits and . _ : -");
+      if (typeof name !== "string" || !/^[A-Za-z0-9._:-]{1,64}$/.test(name)) throw new MiniApiError("invalid_input", "`name` is 1 to 64 characters of letters, digits and . _ : -");
       if (proactive !== "no") {
         try {
           await c.request("POST", "/api/v1/app-events", data ? { name, data } : { name });

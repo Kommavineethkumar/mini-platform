@@ -1,4 +1,4 @@
-// Mark up a page (Labs, `labsMarkup`): the picture, its marks and the pointer. Marks are drawn as SVG from the same shapes the sent picture
+// Mark up a page (`labsMarkup`): the picture, its marks and the pointer. Marks are drawn as SVG from the same shapes the sent picture
 // is drawn from (model.ts), each one a control the keyboard can reach. Places are page pixels everywhere; only this file turns them into
 // screen pixels.
 import { forwardRef } from "preact/compat";
@@ -140,7 +140,7 @@ export const Stage = forwardRef<StageHandle, Props>(function Stage({ shot, doc, 
           {drawn && line(drawn, "draft")}
           {tool !== "cut" && [...hidden.map((h) => h.c as Mark), ...list.map((l) => l.mark as Mark)].map((m) => (
             // biome-ignore lint/a11y/useSemanticElements: a mark in a drawing cannot be an HTML button
-            <g key={m.id} data-mark={m.id} class="mkp-mark" role="button" tabIndex={still ? -1 : 0} aria-label={named(m)} aria-pressed={picked === m.id} onFocus={() => { if (!drag.current) onPick(m.id); }}>
+            <g key={m.id} data-mark={m.id} class="mkp-mark" role="button" tabindex={still ? -1 : 0} aria-label={named(m)} aria-pressed={picked === m.id} onFocus={() => { if (!drag.current) onPick(m.id); }}>
               {grip(m)}
               {numbers && isNoted(m) && (() => {
                 const p = places.get(m.id), n = list.find((l) => l.mark.id === m.id)?.n;

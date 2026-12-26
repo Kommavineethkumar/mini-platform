@@ -42,7 +42,7 @@ it("says one quiet line and keeps the rest behind Details", async () => {
   expect(marker()?.textContent).toContain("Noticed: a tool failed 3 times in this run.");
   expect(details()?.getAttribute("aria-expanded")).toBe("false");
   expect(root.textContent).not.toContain("What happened");
-  expect(root.textContent).not.toContain("It ran on its fallback model.");
+  expect(root.textContent).not.toContain("It ran on its backup model.");
 });
 
 it("names its Details button for what it opens", async () => {
@@ -58,7 +58,7 @@ it("opens Details to What happened and Also, and closes them again", async () =>
   await show(run(), fake());
   await click(details());
   expect(details()?.getAttribute("aria-expanded")).toBe("true");
-  for (const s of ["What happened", "A tool failed 3 times in this run.", `${TOOL}: 3 steps failed`, "Also", "It ran on its fallback model."]) expect(root.textContent).toContain(s);
+  for (const s of ["What happened", "A tool failed 3 times in this run.", `${TOOL}: 3 steps failed`, "Also", "It ran on its backup model."]) expect(root.textContent).toContain(s);
   await click(details());
   expect(root.textContent).not.toContain("What happened");
   await show(run(), fake({ state: "notice", notice: notice({ also: [] }) }));
@@ -82,6 +82,16 @@ it("renders an empty container when there is nothing to say", async () => {
   await show(run(), fake({ state: "none" }));
   expect(marker()).toBeNull();
   expect(details()).toBeUndefined();
+});
+
+it("does not call a stop at the person's own spending or token limit a problem, unless something else went wrong too", async () => {
+  const at = (limit: string, more: { id: "repeated_tool_error" }[] = []) => fake({ state: "notice", notice: notice({ bad: [{ id: "stopped_by_limit" }, ...more], limit, also: [], errorsByTool: [] }) });
+  for (const limit of ["cost_budget", "budget"]) {
+    await show(run({ status: "stopped", reason: limit as never }), at(limit));
+    expect(marker(), limit).toBeNull();
+  }
+  await show(run({ status: "stopped", reason: "cost_budget" }), at("cost_budget", [{ id: "repeated_tool_error" }]));
+  expect(marker()?.textContent).toContain("Noticed: it reached its spending limit (and 1 more).");
 });
 
 it("is not asked when it should not be", async () => {
@@ -149,12 +159,12 @@ it("does not show the first run's late answer for the run that replaced it", asy
   expect(marker()).toBeNull();
 });
 
-it("sits after the reply actions and before the footer in the thread, and not in compact or live runs", async () => {
+it("sits before the one line of the reply actions and the footer in the thread, and not in compact or live runs", async () => {
   await show(run(), fake());
   const m = marker();
   const actions = root.querySelector(".msg-actions");
   const footer = root.querySelector(".run-footer");
-  expect(m && actions && actions.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(m && actions && m.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   if (footer) expect(m && m.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const compact = fake();
   await show(run(), compact, true);

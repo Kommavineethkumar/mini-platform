@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { moment } from "./freshAsks";
 import type { Ctx } from "../src/core";
 import { personalApi } from "../src/personal";
 
@@ -46,7 +47,7 @@ it("opens Focus with the task ready, and says no time while there is none", asyn
   await mount(); await openTask(t.id);
   await vi.waitFor(() => expect(button("Focus on this")).toBeTruthy());
   expect(h.invoke.mock.calls.filter(([a]) => a === "focus.task.time.v1")).toEqual([["focus.task.time.v1", { task: t.id }]]);
-  expect(row()).toBe("Focus on this");
+  expect(row()).toBeNull();
   await act(async () => button("Focus on this")?.click());
   expect(h.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.focus", view: "main", params: { task: { id: t.id, title: "Write the launch post", place: { workspace: "local:ws_1" } }, at: expect.any(Number) } });
 });
@@ -56,7 +57,7 @@ it("says the time focused so far, and reads it again when the person comes back"
   await mount(); await openTask(t.id);
   h.invoke.mockResolvedValue({ status: "ok", output: { minutes: 25, last: Date.now() } });
   await tell("visibility", true);
-  await vi.waitFor(() => expect(row()).toBe("Focus on this25 min focused, last today"));
+  await vi.waitFor(() => expect(row()).toBe("25 min focused, last today"));
 });
 
 it("keeps the time of a done task but not the button, and is not there without Focus or when it refuses", async () => {
@@ -68,7 +69,7 @@ it("keeps the time of a done task but not the button, and is not there without F
   h.invoke.mockResolvedValue({ status: "denied", error: { code: "denied_by_rule", message: "No" } });
   await tell("visibility", true);
   await vi.waitFor(() => expect(row()).toBeNull());
-  h.actions = []; h.invoke.mockClear();
+  h.actions = []; h.invoke.mockClear(); moment();
   await tell("visibility", true);
   expect(row()).toBeNull();
   expect(h.invoke).not.toHaveBeenCalled();

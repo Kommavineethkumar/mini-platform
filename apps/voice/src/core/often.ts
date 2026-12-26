@@ -1,6 +1,7 @@
 // "Ask often": requests the person keeps so that one press asks them again, without saying them. Only what they choose to keep, one
 // `storage.kv` key, `voice.often`, sealed at rest, until they take it out. It is read by Voice alone and goes nowhere by itself. Pure,
 // apart from `changeOften`, which takes the store it writes to.
+import { oddRows } from "./unread";
 import type { FixStore } from "./wordFixes";
 
 export const OFTEN_KEY = "voice.often";
@@ -44,8 +45,9 @@ export const withoutOften = (list: readonly string[], text: string): string[] =>
 
 /** Changes the list from what is kept now. Rejects when that failed; answers false when `change` had nothing to do. */
 export async function changeOften(store: FixStore, change: (list: string[]) => string[] | null): Promise<boolean> {
-  const next = change(readOften(await store.get(OFTEN_KEY)));
+  const stored = await store.get(OFTEN_KEY), next = change(readOften(stored));
   if (!next) return false;
-  await (next.length ? store.set(OFTEN_KEY, next) : store.delete(OFTEN_KEY));
+  const all = [...next, ...oddRows(stored, (row) => readOften([row]).length > 0, "What you ask often")];
+  await (all.length ? store.set(OFTEN_KEY, all) : store.delete(OFTEN_KEY));
   return true;
 }

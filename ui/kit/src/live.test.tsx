@@ -242,8 +242,8 @@ describe("LiveBar", () => {
     mount(<LiveBar session={s.session} now={T0} />);
     const items = [...root.querySelectorAll(".live-burst")];
     expect(items.map((li) => li.textContent)).toEqual(["👏Nova: Applause", "❤️You: Love"]);
-    expect(items[0]!.getAttribute("data-peer-hue")).toBe("0");
-    expect(items[1]!.hasAttribute("data-peer-hue")).toBe(false);
+    expect(items[0].getAttribute("data-peer-hue")).toBe("0");
+    expect(items[1].hasAttribute("data-peer-hue")).toBe(false);
   });
 
   it("counts a countdown down and says when time is up", () => {
@@ -395,13 +395,13 @@ describe("LivePeople", () => {
     expect(list.getAttribute("aria-label")).toBe("People in this session");
     const rows = [...list.querySelectorAll(":scope > li")];
     expect(rows.map((li) => li.querySelector(".live-person-name")!.textContent)).toEqual(["Nova", "Amy", "Rico (you)"]);
-    expect(rows[0]!.textContent).toContain("Host");
-    expect(rows[1]!.textContent).toContain("Hand up");
-    expect(rows[1]!.textContent).toContain("Looking at Quiet week");
-    expect(rows[1]!.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("Agree");
-    expect(rows[2]!.getAttribute("data-me")).toBe("true");
-    expect(rows[2]!.querySelector(".peer-glyph")).toBeNull();
-    expect(rows[0]!.querySelector(".peer-chip")!.getAttribute("data-peer-hue")).toBe("0");
+    expect(rows[0].textContent).toContain("Host");
+    expect(rows[1].textContent).toContain("Hand up");
+    expect(rows[1].textContent).toContain("Looking at Quiet week");
+    expect(rows[1].querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("Agree");
+    expect(rows[2].getAttribute("data-me")).toBe("true");
+    expect(rows[2].querySelector(".peer-glyph")).toBeNull();
+    expect(rows[0].querySelector(".peer-chip")!.getAttribute("data-peer-hue")).toBe("0");
     expect(root.querySelector("button")).toBeNull();
   });
 
@@ -410,7 +410,7 @@ describe("LivePeople", () => {
     mount(<LivePeople session={s.session} />);
     const rows = [...root.querySelectorAll(".live-people > li")];
     expect(rows.map((li) => li.querySelector(".live-person-name")!.textContent)).toEqual(["You", "Someone"]);
-    expect(rows[0]!.querySelector(".peer-chip")!.textContent).not.toBe("");
+    expect(rows[0].querySelector(".peer-chip")!.textContent).not.toBe("");
     expect(root.querySelector("button")!.getAttribute("aria-label")).toBe("Make Someone the host");
   });
 

@@ -30,7 +30,7 @@ export function WeekGoal({ lab, usual, say }: { lab: WeekGoalLab; usual: number;
   const undo = <p class="goal-said"><span role="status">{before?.said}</span>{before && <LinkButton size="inline" onClick={() => { goTo.current = "head"; setDraft(undefined); void lab.undo(); }}>Undo</LinkButton>}</p>;
   return <section ref={box} class="week-goal" aria-label="Goal for the week" data-mini-region="week-goal" data-mini-region-label="Goal for the week">
     <Disclosure class="goal-fold" open={lab.open} onToggle={toggle}
-      title={<span class="goal-line" data-none={goal ? undefined : ""}>{line?.reached && <Icon name="check" size={13} />}<span>{line?.done ?? (goal ? `Your goal is ${say(goal.minutes)} this week` : "Set a goal for the week")}</span></span>} sub={line?.pace}>
+      title={<span class="goal-line" data-none={goal ? undefined : ""}>{line?.reached && <Icon name="check" size={14} />}<span>{line?.done ?? (goal ? `Your goal is ${say(goal.minutes)} this week` : "Set a goal for the week")}</span></span>} sub={line?.pace}>
       {lab.open && <div class="goal-body">
         {undo}
         {lab.problem && <p role="alert" class="goal-problem">{lab.problem}</p>}
@@ -98,10 +98,10 @@ function GoalForm(props: { draft: GoalDraft; spent: { key: string; title: string
       <legend>Hours for up to three things (optional)</legend>
       {draft.things.map((t) => <div key={t.key} class="goal-thing">
         <span class="goal-thing-t" title={t.title}>{t.title}</span>
-        <NumberField ariaLabel={`Hours for ${t.title}`} value={t.hours} min={THING_MIN} max={HOURS_MAX} step={0.5} steppers onInput={(hours) => change({ ...draft, things: draft.things.map((x) => (x.key === t.key ? { ...x, hours } : x)) })} {...(wrong?.field === t.key ? { invalid: true } : {})} />
-        <IconButton icon="x" label={`Take ${t.title} off`} size={13} onClick={() => { change({ ...draft, things: draft.things.filter((x) => x.key !== t.key) }); things.current?.closest("form")?.querySelector<HTMLElement>("input")?.focus(); }} />
+        <NumberField ariaLabel={`Hours for ${t.title}`} value={t.hours} min={THING_MIN} max={HOURS_MAX} step={0.5} steppers onInput={(hours) => change({ ...draft, things: draft.things.map((x) => (x.key === t.key ? { ...x, hours } : x)) })} {...(wrong?.field === t.key ? { invalid: true, describedBy: "goal-wrong" } : {})} />
+        <IconButton icon="x" label={`Take ${t.title} off`} size={14} onClick={() => { change({ ...draft, things: draft.things.filter((x) => x.key !== t.key) }); things.current?.closest("form")?.querySelector<HTMLElement>("input")?.focus(); }} />
       </div>)}
-      {wrong && wrong.field !== "hours" && <p role="alert" class="goal-problem">{wrong.problem}</p>}
+      {wrong && wrong.field !== "hours" && <p id="goal-wrong" role="alert" class="goal-problem">{wrong.problem}</p>}
       {over && <p>{over}</p>}
       {!full && props.spent.length > 0 && <ChipGroup label="What you did lately">
         {props.spent.map((s) => <Chip key={s.key} size="sm" icon="plus" title={s.title} label={`Add ${s.title}`} onClick={() => { added.current = s.key; change({ ...draft, things: [...draft.things, { ...s, hours: 1 }] }); }}>{s.title}</Chip>)}

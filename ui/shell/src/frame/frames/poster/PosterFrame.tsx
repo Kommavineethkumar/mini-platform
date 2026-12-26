@@ -21,7 +21,7 @@ import { useIndicator } from "../indicator";
 import { frameApps, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import { useNarrow } from "../narrow";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { AGENT_APP, appStatusLabel, entryHint, paneKind, SCROLL_MARGIN, SplitButton, TabCloseButton, useDismissLayer, useFrameLists } from "../shared";
+import { AGENT_APP, appStatusLabel, entryHint, paneKind, SCROLL_MARGIN, RowRun, SplitButton, TabCloseButton, useDismissLayer, useFrameLists } from "../shared";
 import { pairOf, positionOf, twoDigit } from "./pairs";
 import { InboxButton } from "../../Inbox";
 
@@ -66,6 +66,7 @@ function Row({ e, n, current, onPick }: { e: SbEntry; n: number; current: boolea
       <button type="button" class="po-pick" aria-label={hint} title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <b aria-hidden="true">{twoDigit(n)}</b>
         <span>{e.title}</span>
+        <RowRun e={e} />
       </button>
       <TabCloseButton entry={e} class="po-x" size={14} stroke={2.4} />
     </li>
@@ -101,6 +102,7 @@ function Field() {
   const nav = useRef<HTMLElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const run = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLUListElement>(null);
   const noMark = useRef<HTMLElement>(null);
   const bodyId = useId();
   const shut = narrow && !open;
@@ -114,6 +116,8 @@ function Field() {
 
   // No sliding mark (the current row is inverted); the hook only scrolls the current row into view when it changes.
   useIndicator(run, noMark, '.po-pick[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
+
+  useIndicator(dock, noMark, '.po-blk[aria-current="true"]', appId, { axis: "y", scrollMargin: 0 });
 
   const MORE_MIN = 26; // the "More" label's own height, px
   // Rows hidden below the list's end mark the list (data-more), so poster.css can say "More" instead of cutting a row silently.
@@ -175,13 +179,13 @@ function Field() {
       <div class="po-head">
         {/* --po-len lets the narrow band fit the name to its box (poster.css): the mock's clamp alone cut "Dashboard" to "Dashb…". */}
         {/* With nothing open there is no name: the box stays (the band's height) but is no heading, so no empty heading is announced. */}
-        <Name class="po-name" style={{ "--po-len": String([...appName].length) }}><span class="po-nm" data-cut-tip="">{appName}</span></Name>
+        <Name class="po-name" style={{ "--po-len": String([...appName].length), "--po-word": String(Math.max(1, ...appName.split(/\s+/).map((w) => [...w].length))) }}><span class="po-nm" data-cut-tip="">{appName}</span></Name>
         <button ref={btn} type="button" class="po-lbtn" aria-expanded={narrow ? open : undefined} aria-controls={bodyId}
           aria-label={open ? "Close the lists" : "Open the lists"} onClick={() => send({ type: "toggle" })}>
           {open ? "Close" : "Lists"}
         </button>
       </div>
-      <ul class="po-dock" aria-label="Apps">
+      <ul ref={dock} class="po-dock" aria-label="Apps">
         {apps.map((a, i) => <Block key={a.app.id} entry={a} n={i + 1} focusedApp={a.app.id === appId} />)}
       </ul>
       <div id={bodyId} class="po-body" inert={shut}>

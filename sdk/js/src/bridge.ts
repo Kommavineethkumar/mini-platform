@@ -1,5 +1,5 @@
 import { MiniApiError } from "./errors";
-import { Envelope, InitInfo, PROTOCOL, isEnvelope, parseInit } from "./protocol";
+import { type Envelope, type InitInfo, PROTOCOL, isEnvelope, parseInit } from "./protocol";
 
 /** The two things the bridge needs from its surroundings; swapped for fakes in tests. */
 export interface BridgeEnv {
@@ -126,7 +126,7 @@ export class Bridge {
 
   on(type: string, cb: Handler): () => void {
     let set = this.handlers.get(type);
-    if (!set) this.handlers.set(type, (set = new Set()));
+    if (!set) { set = new Set(); this.handlers.set(type, set); }
     set.add(cb);
     return () => set!.delete(cb);
   }

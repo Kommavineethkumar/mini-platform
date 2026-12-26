@@ -6,15 +6,19 @@ import { Button, DateField, Dialog, ErrorNote, Field, LinkButton, Select } from 
 import { userAddress } from "@mini/types";
 import * as api from "../portal";
 import { boardAt } from "../fromMessage";
-import { ASK_MAX, arrived, boardValue, frontFirst, giveProblem, worksIn, type Boards, type GiveDraft } from "../giveTask";
+import { ASK_MAX, arrived, boardValue, boardsFor, frontFirst, giveProblem, worksIn, type Boards, type GiveDraft } from "../giveTask";
 import { isForbidden, mini, toPortalError } from "../host";
 import { ErrorState, LoadingRows, toast, useResource } from "../kitx";
 import { isoDay } from "../projects";
 import { useSession } from "../session";
+import type { Named } from "../timeAway";
 import { inTurn, type NamedPlace } from "../teamItems";
 import type { OrgTask, Person } from "../types";
 import { bare } from "../util";
+import { meOf } from "./answerParts";
 import { openBoard } from "./Projects";
+import { AwayNote } from "./AwayNote";
+import { StatusSays } from "./StatusSays";
 
 /** Member lists read at the same time. */
 const AT_ONCE = 4;
@@ -29,14 +33,25 @@ async function askProjects(person: Person, ask: readonly NamedPlace[]): Promise<
   return { on: said.filter((v): v is string => !!v), failed: said.includes(null) };
 }
 
-export function GiveTask({ person, boards, tasks, draft, onDraft, onClose, onGiven }: {
+interface GiveProps {
   person: Person; boards: Boards;
   /** What the list has now, so that a task whose answer was lost can be told from one that was there before. */
   tasks: readonly OrgTask[] | undefined;
   /** Kept by the sheet: closing the box, or a try that failed, loses nothing that was typed. */
   draft: GiveDraft; onDraft: (next: GiveDraft) => void;
   onClose: () => void; onGiven: () => void;
-}) {
+}
+
+/** For this person, or, once the reader presses it, for whoever covers while they are away: the same box with what was typed in it. */
+export function GiveTask({ people, ...props }: GiveProps & { /** The Portal's people, to know where whoever covers can work. */ people?: readonly Person[] }) {
+  const s = useSession(), [instead, setInstead] = useState<Person>(), me = { ...meOf(s), workspaces: s.org.workspaces };
+  const find = (to: Named) => people?.find((p) => bare(p.userId) === bare(to.userId)), at = (p: Person) => boardsFor(me, p);
+  const may = (to: Named) => { const p = find(to), b = p && at(p); return !!b && b.both.length + b.ask.length > 0; };
+  return instead ? <GiveBox key={instead.userId} {...props} person={instead} boards={at(instead)} />
+    : <GiveBox {...props} may={may} onInstead={(to) => setInstead(find(to))} />;
+}
+
+function GiveBox({ person, boards, tasks, draft, onDraft, onClose, onGiven, may, onInstead }: GiveProps & { may?: (to: Named) => boolean; onInstead?: (to: Named) => void }) {
   const s = useSession(), org = bare(s.org.id), to = userAddress(bare(person.userId));
   const front = { workspace: mini.context?.workspace, project: mini.context?.project };
   const ask = frontFirst(boards.ask, front).slice(0, ASK_MAX);
@@ -100,6 +115,8 @@ export function GiveTask({ person, boards, tasks, draft, onDraft, onClose, onGiv
     <Dialog title={`Give ${person.name} a task`} width={440} onClose={close}
       footer={form ? <><Button disabled={busy} onClick={close}>Cancel</Button>
         <Button kind="primary" disabled={busy || waiting} busy={busy} onClick={() => void give()}>{busy ? "Giving…" : "Give task"}</Button></> : <Button onClick={close}>Close</Button>}>
+      <StatusSays s={s} id={person.userId} name={person.name} place={chosen && boardAt(boardValue(chosen), s.org.workspaces)?.workspace} />
+      <AwayNote s={s} id={person.userId} name={person.name} due={draft.due} {...(onInstead && !busy ? { onGive: onInstead, may } : {})} />
       {none && !failed && <p style={{ margin: 0 }}>There is no board yet where you and {person.name} both work. Once they can work in one of your projects, you can give them a task there.</p>}
       {none && failed && <ErrorState error="Could not read who is in your projects" onRetry={() => void read.reload()} read />}
       {form && <Field label="Title" value={draft.title} onInput={(title) => edit({ title })} onEnter={() => void give()} disabled={busy} autoFocus placeholder="What needs doing" />}

@@ -1,28 +1,12 @@
 // "Join in Mini": a live event is held as a session in the Creative app. This is the one place that opens it.
 import { mini } from "@mini/sdk";
-import { dayKey, type ScheduleEvent } from "./model";
+import type { ScheduleEvent } from "./model";
+import { CREATIVE_APP, sessionId } from "./sessionId";
 
-export const CREATIVE_APP = "dev.mini.creative";
+export { CREATIVE_APP, sessionId };
+
 /** The host's list of the apps installed in the workspace the person is in. */
 export const APPS_PATH = "/api/v1/apps?context=current";
-
-/** What a session id has to look like for Creative. */
-const SESSION_ID = /^[a-z0-9][a-z0-9._-]{0,60}$/;
-
-/**
- * The id of the live session of one occurrence: the event's id for a single event, `<id>.<yyyymmdd>` for a series, so
- * every day of a series is its own session and the same occurrence is always the same session. Ids made by another
- * client are folded into what Creative accepts (lower case, `-` for anything else); they stay distinct enough because
- * the day is appended after the cut.
- */
-export function sessionId(eventId: string, repeating: boolean, occurrenceStart: number): string {
-  const day = dayKey(occurrenceStart).replace(/-/g, "");
-  const room = repeating ? day.length + 1 : 0;
-  const folded = eventId.toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 61 - room) || "event";
-  const id = repeating ? `${folded}.${day}` : folded;
-  // Unreachable with the folding above; kept so a change to it cannot hand Creative an id it refuses.
-  return SESSION_ID.test(id) ? id : `event.${day}`;
-}
 
 export interface LiveParams {
   session: string; title: string; kind: ScheduleEvent["kind"]; starts: number; ends: number;

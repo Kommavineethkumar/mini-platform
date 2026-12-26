@@ -1,7 +1,7 @@
 // What waits for this approver, read in one place, so the nav, Home, the Overview, the island and the Approvals page all
 // say the same number. A kind that cannot be read is left out, as it is on the Approvals page.
 import * as api from "./portal";
-import { jointTitle, jointToDecide, listingTitle, oldestFirst, pendingDevices, totalWaiting, type QueueCounts, type QueueKind } from "./approvalsQueue";
+import { jointTitle, jointToDecide, listingTitle, oldestFirst, pendingDevices, requesterName, totalWaiting, type QueueCounts, type QueueKind } from "./approvalsQueue";
 import { can } from "./perms";
 import type { JointRun } from "./jointRun";
 import type { AgentRequest, Device, Listing } from "./types";
@@ -34,7 +34,7 @@ export const waitingTotal = (w: WaitingApprovals): number => totalWaiting(waitin
 export function waitingLines(w: WaitingApprovals, nameOf: (id: string) => string): string[] {
   const rows: { at?: number | null; text: string }[] = [
     ...w.agent.map((r) => ({ at: r.createdAt, text: `${r.user?.name ?? nameOf(r.userId)}'s agent: ${r.summary}` })),
-    ...w.listings.map((l) => ({ at: l.requestedAt, text: `${l.requestedByName ?? nameOf(l.requestedBy)} wants to add ${listingTitle(l)} to the catalog` })),
+    ...w.listings.map((l) => ({ at: l.requestedAt, text: `${requesterName(l, nameOf)} wants to add ${listingTitle(l)} to the catalog` })),
     ...w.devices.map((d) => ({ at: d.createdAt, text: `${d.ownerName ?? nameOf(d.userId)} wants to use a new device, ${d.name}` })),
     ...w.project.map((r) => ({ at: r.createdAt, text: `${r.requester} wants back into ${r.projectName}` })),
     ...w.joint.map((r) => ({ text: `A run with partners: ${jointTitle(r)}` })),

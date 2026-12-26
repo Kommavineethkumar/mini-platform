@@ -5,8 +5,9 @@ import { readPrefix } from "./store";
 
 const key = (id: string) => `tool:${id}`;
 
+/** The tools, by title. One that cannot be read is left out and stays as it is stored: it must not cost the others. */
 export async function listTools(store: Store): Promise<Tool[]> {
-  const tools = await readPrefix<Tool>(store, "tool:");
+  const tools = (await readPrefix<Tool>(store, "tool:")).filter((t) => typeof t.id === "string" && typeof t.title === "string" && typeof t.source === "string");
   return tools.sort((a, b) => a.title.localeCompare(b.title));
 }
 

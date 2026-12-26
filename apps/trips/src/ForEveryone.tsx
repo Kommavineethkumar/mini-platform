@@ -1,6 +1,6 @@
 // The things that one person brings for everyone on a shared trip: who brings each, and what still needs somebody. Each person ticks
 // off what they bring themselves.
-import { Avatar, BusyButton, Button, Checkbox, Dialog, ErrorNote, Field, IconButton, MenuItem, MenuSep, NumberField, Popover, Select, useListMotion } from "@mini/kit";
+import { Avatar, BusyButton, Button, Checkbox, Dialog, ErrorNote, Field, IconButton, MenuItem, MenuSep, NumberField, Popover, Select, useListMotion, textPx } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { AMOUNT_MAX, plural } from "./core";
 import { AddSection, useSaving, useTicks, type Ticks } from "./parts";
@@ -13,16 +13,16 @@ const MENU = 200;
 export const WhoField = ({ label, people, value, onChange }: { label: string; people: readonly Someone[]; value: string; onChange: (id: string) => void }) =>
   <Select label={label} value={value} onChange={onChange} options={[...people.map((p) => ({ value: p.id, label: p.you ? "You" : p.name })), { value: "", label: "Nobody yet" }]} />;
 
-function BringForm({ item, people, onSave, onClose }: { item: BringOut; people: readonly Someone[]; onSave: (f: { name: string; amount: number; who?: string }) => Promise<void>; onClose: () => void }) {
+export function BringForm({ item, people, onSave, onClose }: { item: BringOut; people: readonly Someone[]; onSave: (f: { name: string; amount: number; who?: string }) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(item.name);
   const [amount, setAmount] = useState<number | null>(item.amount);
   const was = item.who ?? "", [who, setWho] = useState(was);
   const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ name, amount: amount ?? 1, ...(who === was ? {} : { who }) }));
   return (
-    <Dialog title="Edit thing for everyone" width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
+    <Dialog title="Edit thing for everyone" width={420} typed={[name, amount, who]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
       <div class="tr-form">
         <Field label="What" {...wrong(name)} value={name} onInput={setName} onEnter={save} autoFocus />
-        <div class="tr-num"><NumberField label="How many" value={amount} onInput={setAmount} min={1} max={AMOUNT_MAX} steppers width={110} /></div>
+        <div class="tr-num"><NumberField label="How many" value={amount} onInput={setAmount} min={1} max={AMOUNT_MAX} steppers width={textPx(110)} /></div>
         <WhoField label="Who brings it" people={people} value={who} onChange={setWho} />
         <ErrorNote id={errorId} error={error} />
       </div>
@@ -75,7 +75,7 @@ export function BringList({ data, desk, ticks }: { data: TripOut; desk: Desk; ti
       <AddSection title="For everyone" add="Add for everyone" placeholder="First-aid kit" onAdd={fixed ? undefined : add}
         aside={items.length > 0 && <span class="tr-aside num">{free ? `${plural(free, "thing")} without anyone` : "All taken care of"}</span>}>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-        {items.length > 0 ? <ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{items.map(row)}</ul>
+        {items.length > 0 ? <ul role="list" class="tr-card mini-home-list tr-pack" onKeyDown={moveRows}>{items.map(row)}</ul>
           : <p class="tr-tip">{fixed ? "Nothing here yet." : "Add what only one of you needs to bring, like a first-aid kit. Then somebody says they bring it."}</p>}
       </AddSection>
     </div>

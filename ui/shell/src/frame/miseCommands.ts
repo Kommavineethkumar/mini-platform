@@ -24,7 +24,7 @@ export function misePaletteCommands(): Row[] {
     keywords: ["desk", "set the desk", "set the desk for", "set up", "mise en place", "prepare", "arrange", "panes", "meeting", "next thing", "suggestion", "labs", ...words(p.name)],
     available: () => labMise.value,
   }));
-  if (canPutBack.value) rows.push({ name: MISE_PUT_BACK, title: "Put the panes back", sub: "Undo what Mini set up, back to the panes you had", keywords: ["put back", "undo", "desk", "mise en place", "restore", "panes"], icon: "refresh", available: () => canPutBack.value });
+  if (canPutBack.value) rows.push({ name: MISE_PUT_BACK, title: "Put the panes back", sub: "Undo what Mini set up, back to the panes you had", keywords: ["put back", "undo", "desk", "mise en place", "restore", "panes"], icon: "undo", available: () => canPutBack.value });
   return rows;
 }
 

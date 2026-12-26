@@ -3,25 +3,30 @@
 // With the Hyper key lab on: a Hyper chord per action, Caps Lock as Hyper inside this window, and the Hyper map.
 // A row of the launcher can have a key too: the person's own commands and the rows they gave an alias or a pin are listed first,
 // under "Launcher", and "Set a keyboard shortcut" in a row's Actions menu opens this page recording one for it.
+// The keys of the apps' own (@mini/types/appKeys) are listed under each app and change the same way; they work in that app only.
+// The keyboard above the list (KeyboardMap.tsx) shows which keys are used and which are free.
 // Gestures (Gestures.tsx) sit above the list: they run the same actions.
 // The keys and the dispatch live in state/shortcuts.ts; the rules in state/shortcutsModel.ts.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, ChipGroup, Field, Kbd, Segmented, Toggle, } from "@mini/kit";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Banner, Button, Chip, ChipGroup, Field, Kbd, Segmented, Select, Toggle, personActed, settle } from "@mini/kit";
 import { labHyper } from "../../state/labs";
+import * as MINI from "@mini/types/appIds";
 import { launcherApps } from "../../state/launcher";
 import {
   activeBindings, mapButtonHeld, mapKeepLit, recordingChord, rowWantsKey, saveShortcutPrefs, shortcutOs, shortcutPrefs,
 } from "../../state/shortcuts";
 import {
-  assign, bindingOf, bindings, buildCatalog, canonical, checkChord, chordFromEvent, chordKeys, conflicts, defaultKeyOf, eventKey, findActions, formatChord, groupCatalog,
-  hyperKeys, isModifierKey, resetTo, spokenChord, type BindOpts, type CatalogEntry, type Check, type Os, type Overrides, type Slot,
+  appBindings, appEntries, appKeysOn, assign, bindingOf, bindings, buildCatalog, canonical, checkChord, chordFromEvent, chordKeys, conflicts, defaultKeyOf, eventKey, findActions, formatChord, freeChords, groupCatalog,
+  hyperKeys, isAppKey, isModifierKey, resetTo, spokenChord, type BindOpts, type CatalogEntry, type Check, type Os, type Overrides, type Slot,
 } from "../../state/shortcutsModel";
 import { keyForms, looksLikeKeys } from "../../state/shortcutsSheetModel";
 import { loadCommands } from "../../frame/commandsLoader";
 import { LAUNCHER_GROUP, cmdForRow, rowEntries } from "../../frame/picker/rowKeys";
 import { launcherSettings, wireLauncherSettings } from "../../state/launcherSettings";
 import { isTab } from "../common/rowKeys";
+import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
+import { KeyboardMap } from "./KeyboardMap";
 import { MoreOptions, RowMenu, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
 import { Gestures } from "./Gestures";
 import { useLauncherTitles } from "./launcherTitles";
@@ -101,12 +106,30 @@ export function putBackText(cmd: string, os: Os, own: Overrides[string] = {}): s
   return def ? `Put back ${formatChord(canonical(def, os) ?? def, os)}` : "Put back to no key";
 }
 
-function Keys({ chord, os }: { chord: string | null; os: Os }) {
-  if (!chord) return <span class="muted sc-none">No key</span>;
-  return <span class="sc-keys" aria-label={spokenChord(chord, os)}>{chordKeys(chord, os).map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span>;
+/** The key each row showed last, by action and slot: the caps go while a new key is recorded, and come back with it. */
+type Shown = Map<string, string | null>;
+
+function Keys({ chord, os, id, shown }: { chord: string | null; os: Os; /** Which key of which action this is, to see that it is another one than before. */ id?: string; shown?: Shown }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  // A key that a press just gave, took away or put back lands in its place, so the eye finds it when the recording box has gone.
+  useLayoutEffect(() => {
+    if (!id || !shown) return;
+    const was = shown.get(id);
+    shown.set(id, chord);
+    if (was !== undefined && was !== chord && ref.current && personActed()) settle(ref.current, { scale: 0.85 });
+  }, [id, chord]);
+  if (!chord) return <span ref={ref} class="muted sc-none">No key</span>;
+  return <span ref={ref} class="sc-keys" aria-label={spokenChord(chord, os)}>{chordKeys(chord, os).map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span>;
 }
 
-interface Recording { cmd: string; slot: Slot; message?: string; taken?: Extract<Check, { kind: "taken" }> }
+const EVERYWHERE = "";
+const MINI_ONLY = "mini";
+/** Whether the keyboard is drawn above the list, kept on this device. */
+const BOARD_KEY = "mini.shortcuts.keyboard";
+const readBoard = (): boolean => { try { return localStorage.getItem(BOARD_KEY) !== "off"; } catch { return true; } };
+const keepBoard = (on: boolean): void => { try { localStorage.setItem(BOARD_KEY, on ? "on" : "off"); } catch { /* not kept */ } };
+
+interface Recording { cmd: string; slot: Slot; message?: string; /** The chord that could not be had, for offering free ones near it. */ wanted?: string; taken?: Extract<Check, { kind: "taken" }> }
 
 export function Shortcuts(props: PageProps) {
   const os = shortcutOs;
@@ -118,6 +141,9 @@ export function Shortcuts(props: PageProps) {
   const [q, setQ] = useState("");
   const hyperAsked = useWanted("hyper-lab", "hyper-key", "hyper-caps", "hyper-hold", "hyper-lit");
   const [only, setOnly] = useState<ShowOnly>("all");
+  // Which part the list shows: everything, Mini's own actions, or one app's keys.
+  const [where, setWhere] = useState(EVERYWHERE);
+  const [board, setBoard] = useState(() => readBoard());
   const [rec, setRec] = useState<Recording | null>(null);
   // Find by key: waiting for a press, then the chord that was pressed.
   const [looking, setLooking] = useState(false);
@@ -131,14 +157,18 @@ export function Shortcuts(props: PageProps) {
   useEffect(() => {
     let live = true;
     void loadCommands().then((m) => {
-      if (live) setCatalog(buildCatalog(m.PALETTE_COMMANDS, (n) => Object.prototype.hasOwnProperty.call(m.COMMANDS, n), launcherApps.peek().map((a) => ({ id: a.id, name: a.manifest.name }))));
+      if (live) setCatalog(buildCatalog(m.PALETTE_COMMANDS, (n) => Object.hasOwn(m.COMMANDS, n), launcherApps.peek().map((a) => ({ id: a.id, name: a.manifest.name }))));
     }, () => { if (live) setCatalog(buildCatalog([], () => true, [])); });
     return () => { live = false; };
   }, []);
   useEffect(() => { wireLauncherSettings(); }, []);
   const entries = (names: ReadonlyMap<string, string>) => (actions ? rowEntries(launcherSettings.value, prefs.overrides, asked, actions, names) : []);
   const titles = useLauncherTitles(entries(new Map()).length > 0);
-  const catalog = actions && [...entries(titles), ...actions];
+  // An app's own keys stand with "Open <app>", under its name.
+  const own = appEntries(launcherApps.value.map((a) => ({ id: a.id, name: a.manifest.name })));
+  const everything = actions && [...entries(titles), ...actions.flatMap((e) => (e.cmd.startsWith("open:") ? [e, ...own.filter((k) => `open:${k.app}` === e.cmd)] : [e]))];
+  const inPart = (e: CatalogEntry) => !where || (where === MINI_ONLY ? !e.app && !e.cmd.startsWith("open:") : e.app === where || e.cmd === `open:${where}`);
+  const catalog = everything && (where ? everything.filter(inPart) : everything);
   // A row's Actions menu asked for a key: list the row and record one, a moment later, once the launcher has closed and given the
   // keyboard back.
   const wanted = rowWantsKey.value;
@@ -148,7 +178,7 @@ export function Shortcuts(props: PageProps) {
     if (!wanted || !actions) return;
     rowWantsKey.value = null;
     setAsked((l) => (l.includes(wanted) ? l : [...l, wanted]));
-    setQ(""); setOnly("all"); setRec(null); setLooking(false); setPressed(null);
+    setQ(""); setOnly("all"); setWhere(EVERYWHERE); setRec(null); setLooking(false); setPressed(null);
     const cmd = cmdForRow(wanted, (c) => actions.some((e) => e.cmd === c));
     clearTimeout(recordSoon.current);
     recordSoon.current = setTimeout(() => { setRec({ cmd, slot: "key" }); say("Press the new shortcut. Esc cancels."); }, 80);
@@ -181,8 +211,10 @@ export function Shortcuts(props: PageProps) {
   }, [looking]);
 
   const opts = { os, hyper };
-  const titleOf = (cmd: string) => catalog?.find((e) => e.cmd === cmd)?.title ?? cmd;
-  const chordsOf = (cmd: string) => [bindingOf(prefs.overrides, cmd, "key", opts), bindingOf(prefs.overrides, cmd, "hyper", opts)].filter((c): c is string => !!c);
+  const appChords = useMemo(() => new Map([...new Set(own.map((e) => e.app!))].flatMap((id) => appBindings(prefs.overrides, id, os)).map((b): [string, string[]] => [b.cmd, [b.chord]])), [prefs.overrides, own.length, os]);
+  const nameOf = (e: CatalogEntry) => (e.app ? `${e.title} in ${e.group}` : e.title);
+  const titleOf = (cmd: string) => { const e = everything?.find((x) => x.cmd === cmd); return e ? nameOf(e) : cmd; };
+  const chordsOf = (cmd: string) => isAppKey(cmd) ? appChords.get(cmd) ?? [] : [bindingOf(prefs.overrides, cmd, "key", opts), bindingOf(prefs.overrides, cmd, "hyper", opts)].filter((c): c is string => !!c);
   const keyText = (cmd: string) => chordsOf(cmd).map((c) => formatChord(c, os)).join(" ");
   const say = (text: string) => setStatus(text);
 
@@ -198,7 +230,10 @@ export function Shortcuts(props: PageProps) {
     const next = assign(before, r.cmd, r.slot, chord, opts, moveFrom);
     setRec(null);
     const moved = moveFrom ? ` ${titleOf(moveFrom.cmd)} has no key now.` : "";
-    void save(next, `${titleOf(r.cmd)} is now ${formatChord(chord, os)}.${moved}`, moveFrom ? before : undefined);
+    // One of Mini's keys that an app has too: there the press stays the app's.
+    const theirs = isAppKey(r.cmd) ? [] : [...new Set(appKeysOn(chord, next, os).map((b) => everything?.find((e) => e.cmd === b.cmd)?.group).filter((g): g is string => !!g))];
+    const inside = theirs.length ? ` In ${theirs.length > 2 ? `${theirs[0]} and ${theirs.length - 1} other apps` : theirs.join(" and ")} it keeps doing what it does there.` : "";
+    void save(next, `${titleOf(r.cmd)} is now ${formatChord(chord, os)}.${moved}${inside}`, before);
   };
 
   /** The key asked for goes here, and the action that had it takes this one's old key, so neither is left without. */
@@ -221,13 +256,16 @@ export function Shortcuts(props: PageProps) {
     const c = checkChord(chord, rec.cmd, rec.slot, shortcutPrefs.peek().overrides, opts);
     if (c.kind === "ok") finish(rec, c.chord);
     else if (c.kind === "same") { setRec(null); say(`${formatChord(c.chord, os)} is already its key.`); }
-    else if (c.kind === "invalid") { setRec({ ...rec, message: c.reason, taken: undefined }); say(c.reason); }
+    else if (c.kind === "invalid") { setRec({ ...rec, message: c.reason, taken: undefined, wanted: chord }); say(c.reason); }
     else if (c.kind === "reserved") {
       const m = `${formatChord(c.chord, os)} belongs to ${c.owner}. ${c.note} Press another.`;
-      setRec({ ...rec, message: m, taken: undefined }); say(m);
+      setRec({ ...rec, message: m, taken: undefined, wanted: c.chord }); say(m);
+    } else if (c.kept) {
+      const m = `${formatChord(c.chord, os)} is ${titleOf(c.by.cmd)}${isAppKey(c.by.cmd) ? ", which cannot be changed" : ", which works inside apps too"}. Press another.`;
+      setRec({ ...rec, message: m, taken: undefined, wanted: c.chord }); say(m);
     } else {
       const m = `${formatChord(c.chord, os)} is set for ${titleOf(c.by.cmd)}.`;
-      setRec({ ...rec, message: m, taken: c }); say(`${m} Move it here${c.by.slot === rec.slot && bindingOf(shortcutPrefs.peek().overrides, rec.cmd, rec.slot, opts) ? ", swap the two" : ""}, or pick another.`);
+      setRec({ ...rec, message: m, taken: c, wanted: c.chord }); say(`${m} Move it here${c.by.slot === rec.slot && bindingOf(shortcutPrefs.peek().overrides, rec.cmd, rec.slot, opts) ? ", swap the two" : ""}, or pick another.`);
     }
   };
 
@@ -254,23 +292,34 @@ export function Shortcuts(props: PageProps) {
     const before = prefs.overrides, next = resetTo(before, cmd);
     // Its default may be someone else's key by now: said at once, and listed under Conflicts, where it can be put right.
     const key = bindingOf(next, cmd, "key", opts);
-    const also = key ? bindings(next, opts).find((b) => b.chord === key && b.cmd !== cmd) : undefined;
+    const at = everything?.find((e) => e.cmd === cmd)?.app;
+    const also = key ? (at ? appBindings(next, at, os) : bindings(next, opts)).find((b) => b.chord === key && b.cmd !== cmd) : undefined;
     void save(next, `${titleOf(cmd)} is back to its default key.${also ? ` ${titleOf(also.cmd)} uses it too: see Conflicts.` : ""}`, before);
   };
   const resetAll = () => { const before = prefs.overrides; void save(resetTo(before), "Every key is back to its default.", before); };
 
-  const clash = conflicts(list);
+  // Two keys of one app clash; the same key in two apps does not.
+  const clash = [...conflicts(list), ...[...new Set(own.map((e) => e.app!))].flatMap((id) => conflicts(appBindings(prefs.overrides, id, os)))];
+  const usesOf = useMemo(() => {
+    const m = new Map<string, CatalogEntry[]>();
+    for (const e of catalog ?? []) for (const c of chordsOf(e.cmd)) m.set(c, [...(m.get(c) ?? []), e]);
+    return m;
+  }, [prefs.overrides, everything?.length, where, hyper, appChords]);
+  /** Mini's own action on a chord: it works in every app, so an app cannot have the key. */
+  const miniOn = (chord: string) => { const b = list.find((x) => x.chord === chord); return b && titleOf(b.cmd); };
   const runsOf = (chord: string) => (catalog ?? []).filter((e) => chordsOf(e.cmd).includes(chord));
-  const saidOf = (chord: string) => lookText(chord, runsOf(chord).map((e) => e.title), checkChord(chord, "", "key", prefs.overrides, opts), titleOf, os);
+  const saidOf = (chord: string) => lookText(chord, runsOf(chord).map(nameOf), checkChord(chord, "", "key", prefs.overrides, opts), titleOf, os);
   const byWords = new Set(catalog ? findActions(catalog, q, keyText) : []);
   const found = pressed ? runsOf(pressed) : (catalog ?? []).filter((e) => byWords.has(e) || keysMatch(q, chordsOf(e.cmd), os));
-  const facts = (e: CatalogEntry) => ({ changed: !!prefs.overrides[e.cmd], hasKey: !!bindingOf(prefs.overrides, e.cmd, "key", opts) });
+  const facts = (e: CatalogEntry) => ({ changed: !!prefs.overrides[e.cmd], hasKey: e.fixed || !!bindingOf(prefs.overrides, e.cmd, "key", opts) });
   const tally = countShowOnly(found.map(facts));
   const shown = found.filter((e) => keepFor(only, facts(e)));
   const groups = groupCatalog(shown);
   // A chip picked settles the list; a key removed or reset under Changed or No key takes its row out of what is shown.
   const rowsBox = useRef<HTMLDivElement>(null);
-  useRowMotion(rowsBox, catalog ? groups.flatMap(([, rows]) => rows.map((e) => e.cmd)) : undefined, { view: `${only}|${q}|${pressed ?? ""}` });
+  const lastKeys = useRef<Shown>(new Map());
+  useRowStops(() => rowsBox.current, ".sc-row", shown.length > STOPS_FROM);
+  useRowMotion(rowsBox, catalog ? groups.flatMap(([, rows]) => rows.map((e) => e.cmd)) : undefined, { view: `${only}|${q}|${pressed ?? ""}`, layout: rec ? `${rec.cmd}|${rec.slot}|${rec.message ?? ""}` : "" });
 
   // A plain-text sheet of what the list shows, by app, to paste in a note or send to someone.
   const copyList = async () => {
@@ -296,16 +345,17 @@ export function Shortcuts(props: PageProps) {
   );
 
   const row = (e: CatalogEntry) => {
-    const key = bindingOf(prefs.overrides, e.cmd, "key", opts);
+    const key = e.fixed ? chordsOf(e.cmd)[0] ?? null : bindingOf(prefs.overrides, e.cmd, "key", opts);
     const hk = bindingOf(prefs.overrides, e.cmd, "hyper", opts);
-    const changed = !!prefs.overrides[e.cmd];
+    const changed = !!prefs.overrides[e.cmd], hyperHere = hyper && !e.app;
     const lost = clash.find((x) => x.others.some((o) => o.cmd === e.cmd));
+    const alt = rec?.cmd === e.cmd && rec.slot === "key" && rec.wanted ? freeChords(e.cmd, e.title, rec.wanted, prefs.overrides, opts) : [];
     const recHere = rec?.cmd === e.cmd ? rec : null;
     const had = recHere?.slot === "hyper" ? hk : key;
     return (
       <div key={e.cmd} class="set-row sc-row" data-flip-key={e.cmd} data-cmd={e.cmd} data-setting={`key.${e.cmd}`} data-recording={recHere ? "" : undefined}>
         <div class="tx">
-          <div class="ti">{e.title}{changed && <span class="sc-mark">Changed</span>}</div>
+          <div class="ti">{e.title}{changed && <span class="set-changed sc-changed" title="Changed from default"><span class="sr-only"> Changed from default</span></span>}</div>
           {lost ? <div class="su sc-warn">Also set for {titleOf(lost.winner.cmd)}, which wins. Record a new key.</div> : e.sub && <div class="su">{e.sub}</div>}
           {recHere?.message && <div class="su sc-msg" id="sc-rec-help">{recHere.message}</div>}
           {recHere && !recHere.message && <div class="su sc-msg" id="sc-rec-help">{recHere.slot === "hyper" ? "Press a key; Hyper is added for you. Esc cancels." : "Press the new shortcut. Esc cancels."}</div>}
@@ -319,20 +369,29 @@ export function Shortcuts(props: PageProps) {
               <Button size="sm" onClick={() => setRec({ cmd: recHere.cmd, slot: recHere.slot })}>Pick another</Button>
             </div>
           )}
+          {recHere && alt.length > 0 && (
+            <div class="sc-free" role="group" aria-label="Free keys you could use">
+              <span class="muted">Free:</span>
+              {alt.map((c) => <button key={c} type="button" class="sc-free-key" aria-label={`Use ${spokenChord(c, os)}`} onMouseDown={(ev) => ev.preventDefault()} onClick={() => finish(recHere, c)}>{chordKeys(c, os).map((k, i) => <Kbd key={i} silent>{k}</Kbd>)}</button>)}
+            </div>
+          )}
         </div>
         {recHere && !recHere.taken ? recorder(recHere) : (
           <div class="sc-ctl">
-            <span class="sc-col"><Keys chord={key} os={os} /></span>
-            {hyper && <span class="sc-col sc-hcol"><Keys chord={hk} os={os} /></span>}
+            <span class="sc-col"><Keys chord={key} os={os} id={`${e.cmd}:key`} shown={lastKeys.current} /></span>
+            {e.fixed && <span class="sc-fixed muted" title={e.app === MINI.browser ? "It works on web pages too, so it stays as it is" : "Every app has this key, so it stays as it is"}>Fixed</span>}
+            {!e.fixed && <>
+            {hyper && <span class="sc-col sc-hcol"><Keys chord={hk} os={os} id={`${e.cmd}:hyper`} shown={lastKeys.current} /></span>}
             <Button size="sm" label={`Record a key for ${e.title}`} onClick={() => startRecord(e.cmd, "key")}>Record</Button>
             {/* One button per row: the Hyper shortcut is recorded from More, and More leaves out "Record a key", which the button already is. */}
-            {(hyper || !!key || changed) && <RowMenu label={`More for ${e.title}`} items={[
-              ...(hyper ? [{ text: "Record a Hyper shortcut", icon: "plus", run: () => startRecord(e.cmd, "hyper") }] : []),
+            {(hyperHere || !!key || changed) && <RowMenu label={`More for ${e.title}`} items={[
+              ...(hyperHere ? [{ text: "Record a Hyper shortcut", icon: "plus", run: () => startRecord(e.cmd, "hyper") }] : []),
               ...(key ? [{ text: "Remove key", icon: "x", run: () => removeKey(e.cmd, "key") }] : []),
               ...(hyper && hk ? [{ text: "Remove Hyper shortcut", icon: "x", run: () => removeKey(e.cmd, "hyper") }] : []),
               ...(changed ? [{ text: putBackText(e.cmd, os, prefs.overrides[e.cmd]), icon: "refresh", run: () => resetOne(e.cmd) }] : []),
             ]} />}
-            {!(hyper || !!key || changed) && <span class="sc-menu-gap" aria-hidden="true" />}
+            {!(hyperHere || !!key || changed) && <span class="sc-menu-gap" aria-hidden="true" />}
+            </>}
           </div>
         )}
       </div>
@@ -341,7 +400,7 @@ export function Shortcuts(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Shortcuts" sub="Everything Mini can do from the keyboard. Find an action and change its key." />
+      <SectionHead title="Shortcuts" sub="Everything Mini and its apps can do from the keyboard. Find an action and change its key." />
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{status}</span>
       {clash.length > 0 && (
         <SettingGroup id="shortcut-conflicts" title="Conflicts" sub="The same keys do more than one thing. The one you set wins.">
@@ -349,10 +408,10 @@ export function Shortcuts(props: PageProps) {
             // One at a time: with this one settled, the next is offered.
             const lost = c.others[0];
             return (
-              <div key={c.chord} class="set-row">
+              <div key={`${c.chord}|${c.winner.cmd}`} class="set-row">
                 <div class="tx"><div class="ti"><Keys chord={c.chord} os={os} /></div><div class="su">{titleOf(c.winner.cmd)} wins over {c.others.map((o) => titleOf(o.cmd)).join(", ")}.</div></div>
                 {lost && <div class="set-acts">
-                  <Button size="sm" onClick={() => { setQ(""); setOnly("all"); setPressed(null); startRecord(lost.cmd, lost.slot); }}>Record a new key for {titleOf(lost.cmd)}</Button>
+                  <Button size="sm" onClick={() => { setQ(""); setOnly("all"); setWhere(EVERYWHERE); setPressed(null); startRecord(lost.cmd, lost.slot); }}>Record a new key for {titleOf(lost.cmd)}</Button>
                   <Button size="sm" kind="ghost" label={`Clear the key of ${titleOf(lost.cmd)}`} onClick={() => removeKey(lost.cmd, lost.slot)}>Clear it</Button>
                 </div>}
               </div>
@@ -390,10 +449,10 @@ export function Shortcuts(props: PageProps) {
         )}
       </SettingGroup>}
 
-      <Gestures catalog={catalog} toast={(text) => props.toast(text)} />
+      <Gestures catalog={actions && [...entries(titles), ...actions]} toast={(text) => props.toast(text)} />
 
       <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Press Record, then the keys you want.">
-        <div class="sc-find" data-setting="find-action" ref={findBox}
+        <div role="search" class="sc-find" data-setting="find-action" ref={findBox}
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;
             if (looking) { e.preventDefault(); e.stopPropagation(); stopLooking(); }
@@ -410,8 +469,13 @@ export function Shortcuts(props: PageProps) {
                 trailing={q ? undefined : <span class="sc-slash" title="Press / to find an action" aria-hidden="true"><Kbd>/</Kbd></span>} />
             )}
           </div>
+          {own.length > 0 && !looking && <Select ariaLabel="Show the keys of" width={220} value={where} onChange={(v) => { setWhere(v); setPressed(null); setRec(null); }}
+            options={[{ value: EVERYWHERE, label: "Everywhere" }, { value: MINI_ONLY, label: "Mini itself" }, ...[...new Map(own.map((e) => [e.app!, e.group]))].map(([value, label]) => ({ value, label }))]} />}
           <Button class="sc-look-btn" title="Press a key to see what it does" onClick={toggleLook}>{looking ? "Cancel" : "Find by key"}</Button>
         </div>
+        {catalog && board && <KeyboardMap os={os} uses={(c) => (usesOf.get(c) ?? []).map((e) => (where ? e.title : nameOf(e)))} mini={where && where !== MINI_ONLY ? miniOn : undefined}
+          picked={pressed} quiet={!!rec || looking}
+          onPick={(c) => { setRec(null); setLooking(false); setQ(""); setOnly("all"); if (c === pressed) { setPressed(null); say("Showing every action."); } else { setPressed(c); say(saidOf(c)); } }} />}
         {pressed && catalog && (
           <div class="sc-look">
             <Chip onRemove={() => { setPressed(null); say("Showing every action."); }} removeLabel="Show every action">{formatChord(pressed, os)}</Chip>
@@ -428,6 +492,7 @@ export function Shortcuts(props: PageProps) {
               </ChipGroup>
             )}
             <div class={`sc-count muted${q.trim() || only !== "all" ? "" : " sr-only"}`} aria-live="polite">{countText(shown.length, catalog.length, q, only !== "all")}</div>
+            <Button size="sm" kind="ghost" icon="keyboard" expanded={board} onClick={() => { keepBoard(!board); setBoard(!board); }}>{board ? "Hide keyboard" : "Show keyboard"}</Button>
             {shown.length > 0 && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyList()}>{q.trim() || only !== "all" ? "Copy these" : "Copy list"}</Button>}
           </div>
         )}
@@ -437,6 +502,7 @@ export function Shortcuts(props: PageProps) {
           <ul>
             <li>The standard keys for jumping to a workspace, making a group and full screen work inside an app or a page too.</li>
             <li>A workspace, group or sidebar key you change works inside an app and on a web page too.</li>
+            <li>An app's own keys work in that app, wherever it is open. A key you change there works at once.</li>
             <li>Other keys you change work while the sidebar or Mini's own window has the keyboard.</li>
           </ul>
         </details>
@@ -448,7 +514,7 @@ export function Shortcuts(props: PageProps) {
         {groups.map(([g, rows]) => (
           <div key={g} class="sc-group" role="group" aria-label={g}>
             <h3 class="sc-gt">{g}</h3>
-            {g === LAUNCHER_GROUP && <div class="muted sc-pad">Rows you made or changed. A key opens the launcher and picks the row.</div>}
+            {g === LAUNCHER_GROUP && <div class="muted sc-pad">Rows you made or changed. A key opens the command bar and picks the row.</div>}
             {rows.map(row)}
           </div>
         ))}

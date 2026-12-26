@@ -16,12 +16,12 @@ export function IdeasDialog({ have, sharedIn, onAdd, onClose }: { have: readonly
     try { await onAdd(groups.flatMap((g) => g.ideas).filter((i) => picked.includes(i.name))); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return (
-    <Dialog title="Ideas" sub={sharedIn ? `Pick what you do together. Everyone in ${sharedIn} sees them and can change them later.` : "Pick what fits your home. You can change each one later."} width={600} onClose={onClose}
+    <Dialog title="Ideas" sub={sharedIn ? `Pick what you do together. Everyone in ${sharedIn} sees them and can change them later.` : "Pick what fits your home. You can change each one later."} width={600} typed={[...picked].sort()} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!picked.length} onClick={() => void add()}>{picked.length ? `Add ${picked.length} ${picked.length === 1 ? "chore" : "chores"}` : "Add chores"}</BusyButton></>}>
       <div class="ch-ideas">
         {groups.map((g) => (
           <fieldset key={g.place} class="ch-field">
-            <legend class="ch-group">{g.place}</legend>
+            <legend class="ch-group mini-home-label">{g.place}</legend>
             {g.ideas.map((i) => {
               const has = there.has(i.name.toLowerCase());
               return <Checkbox key={i.name} label={i.name} sub={has ? (sharedIn ? "On the shared list" : "In your list") : capital(i.rhythm)} checked={has || picked.includes(i.name)} disabled={has}

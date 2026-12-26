@@ -171,6 +171,20 @@ it("adds up the chosen cells of one column at the foot, and shows all of a long 
   expect(root.querySelector(".tb-foot-all")?.textContent).toBe("Soup");
 });
 
+it("offers what belongs to the row the person is on, such as its file, and nothing for several cells", () => {
+  const onOpen = vi.fn(), rowLink = vi.fn((row: number) => (row === 0 ? { label: "Open march.pdf", onOpen } : undefined));
+  const button = () => [...root.querySelectorAll<HTMLButtonElement>(".tb-foot button")].find((b) => b.textContent === "Open march.pdf");
+  show({ rowLink });
+  expect(button()).toBeUndefined();
+  start();
+  act(() => button()?.click());
+  expect(onOpen).toHaveBeenCalledOnce();
+  key("ArrowRight", { shiftKey: true });
+  expect(button()).toBeUndefined();
+  key("ArrowDown");
+  expect(button()).toBeUndefined();
+});
+
 it("puts many pasted cells in at once, and leaves cells with a formula out", () => {
   const onEdits = vi.fn();
   show({ onEdit: () => {}, onEdits, onAddRow: () => {} });
@@ -249,6 +263,26 @@ it("begins with the widths the person gave, and says the new ones", () => {
   expect(onWidths.mock.lastCall?.[0][1]).toBe(238);
 });
 
+it("tells the keys that change a column's width, and says the new width", () => {
+  show({ widths: [undefined, 222] });
+  expect(document.getElementById(grid().getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/(Alt|Option) with the left or right arrow changes the width of a column\./);
+  start(); key("ArrowRight"); key("ArrowRight", { altKey: true });
+  const said = () => root.querySelector('.sr-only[role="status"]')?.textContent;
+  expect(said()).toBe("Category, 238 pixels wide");
+  key("ArrowDown");
+  expect(said()).toBe("");
+});
+
+it("reaches Add a column with the arrows, from the last heading and back", () => {
+  show({ onEdit: vi.fn(), onAddColumn: vi.fn() });
+  start(); key("ArrowUp"); key("End");
+  const plus = () => root.querySelector('[aria-label="Add a column"]') as HTMLElement;
+  key("ArrowRight");
+  expect(document.activeElement).toBe(plus());
+  key("ArrowLeft", {}, plus());
+  expect([document.activeElement === grid(), grid().getAttribute("aria-activedescendant")?.endsWith(`--1-${spending().columns.length - 1}`)]).toEqual([true, true]);
+});
+
 it("says that a formula has no result in the file, rather than showing an empty cell", () => {
   const sheet = spending(), blank = { ...sheet, formula: (r: number, c: number) => (r === 4 && c === 4 ? "D6/10" : null), formulas: true };
   show({ sheet: blank });
@@ -309,7 +343,7 @@ it("opens a menu for the rows that are selected, or for the one that was pressed
   expect(onRows.mock.lastCall?.slice(0, 2)).toEqual([[1, 2], 2]);
   const at = (v: number) => root.querySelector(`[data-v="${v}"] [data-c="0"]`) as HTMLElement;
   act(() => { at(4).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 6 })); });
-  expect(onRows.mock.lastCall).toEqual([[4], 4, { x: 5, y: 6 }]);
+  expect(onRows.mock.lastCall).toEqual([[4], 4, { x: 5, y: 6 }, { columns: 5 }]);
   act(() => { root.querySelector<HTMLElement>("[data-rows]")?.click(); });
   expect(onRows.mock.lastCall?.[0]).toEqual([4]);
 });
@@ -328,4 +362,100 @@ it("offers one more column after the last, and hands over what is pasted past it
   expect(onEdits.mock.lastCall?.[0]).toEqual([{ row: 2, col: last, text: "a" }, { row: 2, col: last + 1, text: "b" }]);
   act(() => root.querySelector<HTMLElement>('[aria-label="Add a column"]')?.click());
   expect(onAddColumn).toHaveBeenCalledTimes(1);
+});
+
+const put = (text: string) => { const e = new Event("paste", { bubbles: true, cancelable: true }); Object.assign(e, { clipboardData: { getData: () => text } }); act(() => { grid().dispatchEvent(e); }); };
+const foot = () => root.querySelector(".tb-foot")?.textContent ?? "";
+const pointer = (type: string, on: Element, at: PointerEventInit = {}) => act(() => { on.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, buttons: 1, ...at })); });
+
+it("cuts what is selected: it is on the clipboard, and its cells are empty, but for the ones a formula works out", () => {
+  const onEdits = vi.fn(), onEdit = vi.fn(), got: Record<string, string> = {};
+  const cut = () => { const e = new Event("cut", { bubbles: true, cancelable: true }); Object.assign(e, { clipboardData: { setData: (k: string, v: string) => { got[k] = v; } } }); act(() => { grid().dispatchEvent(e); }); return e; };
+  show({ onEdit, onEdits });
+  start();
+  key("End"); key("ArrowLeft", { shiftKey: true }); key("ArrowDown", { shiftKey: true });
+  expect(cut().defaultPrevented).toBe(true);
+  expect(got["text/plain"]).toBe("$4.00\t$0.40\n$30.00\t$3.00");
+  expect(onEdits).toHaveBeenCalledWith([{ row: 0, col: 3, text: "" }, { row: 1, col: 3, text: "" }]);
+  act(() => render(null, root));
+  show();
+  start(); cut();
+  expect([got["text/plain"], onEdits.mock.calls.length, onEdit.mock.calls.length]).toEqual(["Bread", 1, 0]); // read only: a copy
+});
+
+it("puts one copied value into every selected cell, repeats rows that fit, and leaves what came selected", () => {
+  const onEdits = vi.fn();
+  show({ onEdit: vi.fn(), onEdits });
+  start();
+  key("ArrowRight"); key("ArrowDown", { shiftKey: true }); key("ArrowDown", { shiftKey: true });
+  put("Fun");
+  expect(onEdits.mock.lastCall?.[0]).toEqual([0, 1, 2].map((row) => ({ row, col: 1, text: "Fun" })));
+  expect(foot()).toContain("3 cells");
+  key("Home", { ctrlKey: true }); key("End", { ctrlKey: true, shiftKey: true }); key("Home", { shiftKey: true }); key("ArrowUp", { shiftKey: true }); key("ArrowUp", { shiftKey: true });
+  put("a\nb");
+  expect(onEdits.mock.lastCall?.[0].map((c: { text: string }) => c.text)).toEqual(["a", "b", "a", "b"]);
+  // Two rows do not fit into three some whole number of times: they go in once.
+  key("Home", { ctrlKey: true }); key("ArrowDown", { shiftKey: true }); key("ArrowDown", { shiftKey: true });
+  put("c\nd");
+  expect(onEdits.mock.lastCall?.[0]).toHaveLength(2);
+  expect(foot()).toContain("2 cells");
+});
+
+it("copies the top cell down with the keys and from the menu of the rows, or the one above into a single row", () => {
+  const onEdits = vi.fn(), onRows = vi.fn();
+  show({ onEdit: vi.fn(), onEdits, onRows });
+  start();
+  key("ArrowRight"); key("ArrowDown", { shiftKey: true }); key("ArrowDown", { shiftKey: true });
+  expect(key("d", { ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(onEdits.mock.lastCall?.[0]).toEqual([{ row: 1, col: 1, text: "Food" }, { row: 2, col: 1, text: "Food" }]);
+  key("F10", { shiftKey: true });
+  onEdits.mockClear();
+  act(() => onRows.mock.lastCall?.[3].onDown());
+  expect(onEdits.mock.lastCall?.[0]).toHaveLength(2);
+  key("End", { ctrlKey: true }); key("Home");
+  key("F10", { shiftKey: true });
+  expect(onRows.mock.lastCall?.[3]).toEqual({ columns: 1 });
+});
+
+it("fills one cell from the one above it", () => {
+  const onEdit = vi.fn();
+  show({ onEdit, onEdits: vi.fn() });
+  start();
+  key("ArrowDown"); key("d", { metaKey: true });
+  expect(onEdit).toHaveBeenCalledWith(1, 0, "Bread");
+});
+
+it("chooses rows by dragging down their numbers, and goes on while the pointer is held past the edge", () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 900, bottom: 400, width: 900, height: 400, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
+    show({ sheet: huge(500, 5), onEdit: vi.fn(), onEdits: vi.fn() });
+    pointer("pointerdown", root.querySelectorAll(".tb-num")[1] as Element, { clientX: 10, clientY: 32 + 28 + 5 });
+    pointer("pointermove", grid(), { clientX: 10, clientY: 32 + 3 * 28 + 5 });
+    expect(foot()).toContain("3 rows by 5 columns");
+    pointer("pointermove", grid(), { clientX: 10, clientY: 420 });
+    const chosen = () => Number(/(\d+) rows/.exec(foot())?.[1]), first = chosen();
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(chosen()).toBeGreaterThan(first + 5);
+    const then = chosen();
+    pointer("pointerup", grid());
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(chosen()).toBe(then);
+  } finally { vi.useRealTimers(); }
+});
+
+it("leaves the person at their place when several rows come or go, and reads other rows from the top", () => {
+  const sheet = huge(400, 3), onEdits = vi.fn();
+  const now = (rows: number[], which: string) => show({ sheet, rows, which, onEdit: vi.fn(), onEdits });
+  now(all(400), "");
+  start();
+  for (let i = 0; i < 12; i++) key("PageDown");
+  const at = Number(root.querySelector(".tb-row .on")?.closest("[data-v]")?.getAttribute("data-v")), top = grid().scrollTop;
+  expect(at).toBeGreaterThan(100);
+  now(all(395), "");
+  expect(Number(root.querySelector(".tb-row .on")?.closest("[data-v]")?.getAttribute("data-v"))).toBe(at);
+  expect(grid().scrollTop).toBe(top);
+  now(all(395).slice(0, 200), "other");
+  act(() => { grid().dispatchEvent(new Event("scroll")); });
+  expect([root.querySelector(".tb-row .on")?.closest("[data-v]")?.getAttribute("data-v"), grid().scrollTop]).toEqual(["0", 0]);
 });

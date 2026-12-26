@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, contexts, layout, paletteOpen, toasts } from "../state/store";
+import { apps, contexts, layout, paletteOpen, toasts, winW } from "../state/store";
 import { dispatchPalettePayload, paletteSession } from "../state/desktopBridge";
 import { handlePaletteDispatch } from "./commands";
 import { Palette } from "./Palette";
@@ -115,6 +115,57 @@ describe("walking", () => {
   it("the floating launcher hands the folder to the main window", async () => {
     await open("/pla", true); await key("Enter");
     expect(dispatchPalettePayload).toHaveBeenCalledWith({ kind: "view", appId: FILES, params: { folder: "plans" } });
+  });
+});
+
+describe("a full path pasted from elsewhere", () => {
+  beforeEach(() => { contexts.value = { active: { workspace: "ws" }, local: [{ id: "ws", name: "Work", folder: "/Users/pat/work" }], accounts: [], orgs: [] } as never; });
+  it("offers that file, whatever line it names, and Return opens it", async () => {
+    DISK.plans?.push(e("plans/old-budget.md"));
+    await open("/Users/pat/work/plans/budget.md:12:3");
+    expect(rows()).toEqual(["budget.md"]);
+    await type("file:///Users/pat/work/plans");
+    expect(rows()).toEqual(["plans"]);
+    await type("~/work/plans/budget.md"); await key("Enter");
+    expect(opened()).toEqual([[EDITOR, { path: "plans/budget.md" }]]);
+    DISK.plans?.pop();
+  });
+  it("asks for nothing outside the workspace", async () => {
+    await open("/Users/pat/other/plans/budget.md");
+    expect(group()).toBeNull();
+    await type("/Users/pat/work/../other/a");
+    expect(group()).toBeNull();
+    expect(calls.filter((c) => c.action === "files.list.v1").every((c) => !("path" in c.input))).toBe(true);
+  });
+});
+
+describe("a folder named in a sentence", () => {
+  it("is found wherever it is, and Return opens it in Files", async () => {
+    await open("open the 2027 folder"); await flush(300);
+    expect(root.querySelector('[data-group="led:folder"] .a')?.textContent).toBe("2027");
+    expect(selected()).toBe("2027");
+    await key("Enter");
+    expect(opened()).toEqual([[FILES, { folder: "plans/2027" }]]);
+  });
+  it("forgives a slip, and is not looked for when no folder was asked for", async () => {
+    await open("open the palns folder"); await flush(300);
+    expect(root.querySelector('[data-group="led:folder"] .a')?.textContent).toBe("plans");
+    calls.length = 0;
+    await type("open the plans"); await flush(300);
+    expect(calls.filter((c) => c.action === "files.list.v1")).toEqual([]);
+  });
+});
+
+describe("several folders at once", () => {
+  it("are picked with Shift and an arrow, and opened side by side", async () => {
+    winW.value = 1600;
+    await open("/");
+    await key("ArrowDown", { shiftKey: true });
+    expect([...root.querySelectorAll('#pal-list [aria-selected="true"] .a')].map((x) => x.textContent)).toEqual(["Docs", "plans"]);
+    await key("k", { ctrlKey: true });
+    expect(menu()[0]).toBe("Open all 2");
+    await key("Enter");
+    await vi.waitFor(() => expect(opened()).toEqual([[FILES, { folder: "Docs" }], [FILES, { folder: "plans" }]]));
   });
 });
 

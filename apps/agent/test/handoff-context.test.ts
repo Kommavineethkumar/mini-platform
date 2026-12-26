@@ -120,8 +120,8 @@ it("keeps the list of apps out of the conversation so the bot response stays las
   const last = p.requests[2].messages;
   expect(last.at(-1)?.content).toEqual([expect.objectContaining({ type: "tool_result", content: expect.stringContaining("CYPRESS-814") })]);
   expect(last[0].content).toBe(prompt);
-  expect(p.requests[2].system).toContain("Additional tool namespaces:");
-  expect(JSON.stringify(turn.conversation.history)).not.toContain("Additional tool namespaces:");
+  expect(p.requests[2].system).toContain("activate_tools with app names");
+  expect(JSON.stringify(turn.conversation.history)).not.toContain("activate_tools with app names");
 });
 
 it("keeps recovered tool results ahead of the new request", async () => {

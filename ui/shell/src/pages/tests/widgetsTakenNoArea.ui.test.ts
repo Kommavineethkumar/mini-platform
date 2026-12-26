@@ -27,6 +27,10 @@ import {
 } from "../../state/widgetsTaken";
 import { SidebarWidgets } from "../../frame/sidebar/Widgets";
 import { tellAccess } from "../../frame/touchTold";
+import { clock } from "../common/format";
+
+/** A time of day as this computer writes it: "3:32 PM" or "15:32". */
+const hm = (h: number, m: number): string => clock(new Date(2026, 0, 5, h, m).getTime());
 
 vi.mock("../../frame/voice/IslandHost", () => ({ IslandHost: () => null }));
 
@@ -154,6 +158,11 @@ describe("which refusals name no area, and which area it must have been", () => 
 
   it("gives plain words only with the switch on, and only for a refusal that names no area", () => {
     expect(plainRefusal({ text: NO_AREA })).toBe("Mini can't read this widget's data right now.");
+    // Today's host says it in words, with no id: which area it was is found from the grants, and the card keeps the host's sentence.
+    const said = "System Monitor is not allowed to see Mini's own resource use. You can allow it on System Monitor's page in the Library.";
+    expect(refusedWithoutArea({ text: said })).toBe(true);
+    expect(refusedWithoutArea({ text: said, code: "capability_not_granted", detail: { capability: "host.metrics" } })).toBe(false);
+    expect(plainRefusal({ text: said })).toBeUndefined();
     expect(plainRefusal({ text: "System Monitor has not been allowed to use host.metrics." })).toBeUndefined();
     expect(plainRefusal({ text: "That took too long and was stopped." })).toBeUndefined();
     labTouch.value = false;
@@ -168,7 +177,7 @@ describe("which refusals name no area, and which area it must have been", () => 
 
   it("words several areas not held in plain names, at most three", () => {
     const two = { cap: "host.metrics", at: 0, noWord: true as const, among: ["host.fs", "host.metrics"] };
-    expect(takenWidgetText(two, "Desk", updatedAt, updatedAt)).toBe("This widget stopped: Mini no longer has access to Files or Mini's resource use for it. Not updated since 15:31.");
+    expect(takenWidgetText(two, "Desk", updatedAt, updatedAt)).toBe(`This widget stopped: Mini no longer has access to Files or Mini's resource use for it. Not updated since ${hm(15, 31)}.`);
     const three = { ...two, among: ["host.fs", "host.git", "net.fetch"] };
     expect(takenWidgetText(three, "Desk", null)).toBe("This widget stopped: Mini no longer has access to Files, Git or Network for it.");
     const five = { ...two, among: ["host.fs", "host.git", "net.fetch", "host.metrics", "collab.messages"] };
@@ -206,7 +215,7 @@ describe("a widget refused with words that name no area", () => {
     expect(keys(lastWatch("sidebar"))).toEqual([`${NOTES.id}/recent`]);
     const card = must(root.querySelector<HTMLElement>(`[data-widget="${SYS.id}/summary"]`), "the System use card");
     const line = must(card.querySelector<HTMLElement>("[data-widget-taken]"), "the taken line");
-    expect(line.textContent).toContain("Mini's resource use was taken back from System Monitor earlier, so this widget stopped asking. Not updated since 15:31.");
+    expect(line.textContent).toContain(`Mini's resource use was taken back from System Monitor earlier, so this widget stopped asking. Not updated since ${hm(15, 31)}.`);
     expect(root.textContent).not.toContain("Could not refresh");
     expect(root.textContent).not.toContain("not allowed");
     expect(button(card, "Retry")).toBeUndefined();
@@ -263,7 +272,7 @@ describe("a widget refused with words that name no area", () => {
     expect(keys(lastWatch("sidebar"))).toEqual([`${NOTES.id}/recent`]);
     const card = must(root.querySelector<HTMLElement>(`[data-widget="${FEEDS.id}/both"]`), "the card");
     const line = must(card.querySelector<HTMLElement>("[data-widget-taken]"), "the taken line");
-    expect(line.textContent).toContain("This widget stopped: Mini no longer has access to Network or Mini's resource use for it. Not updated since 15:31.");
+    expect(line.textContent).toContain(`This widget stopped: Mini no longer has access to Network or Mini's resource use for it. Not updated since ${hm(15, 31)}.`);
     expect(card.textContent).not.toContain("Could not refresh");
     expect(card.textContent).not.toContain(NO_AREA);
     expect(button(card, "Retry")).toBeUndefined();

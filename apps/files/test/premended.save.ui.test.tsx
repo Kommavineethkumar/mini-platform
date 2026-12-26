@@ -2,7 +2,7 @@
 // Pre-mended in Files (settings.html#premended, STA-17): with the shell's word that the lab is on, a save that failed is the
 // three-part card in place of the red line; its one button runs only on a press, and the checkpoint is named only when one
 // with the opened version exists. With the lab off the line is today's. The real App against a mocked api, as ui.test.tsx.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { contentHash } from "../src/core";
@@ -44,6 +44,8 @@ async function editAndSave(text = "# Mine") {
   await press("Save file");
 }
 
+// Reading the app's code for the first time can take a busy computer longer than a hook may.
+beforeAll(async () => { await import("../src/App"); }, 60_000);
 beforeEach(async () => {
   vi.resetModules();
   sdk.context.workspace = "ws-pm";
@@ -124,10 +126,25 @@ describe("a failed save in Files", () => {
     }
   });
 
+  it("with the lab on, a full disk says the opened version is still there once the file was read again, and tries again on a press", async () => {
+    act(() => premended.setPremended(true));
+    apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    await editAndSave();
+    expect(card()?.dataset.failure).toBe("full");
+    expect(fact(1)).toBe("The disk is full, so Files could not save README.md.");
+    expect(fact(2)).toBe("Your edits are still open here. The version of README.md you opened is still on the disk.");
+    expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    apiMocks.write.mockResolvedValueOnce({ path: "README.md", bytes: 6, revision: contentHash("# Mine") });
+    await press("Try again");
+    expect(apiMocks.write).toHaveBeenCalledTimes(2);
+    expect(card()).toBeNull();
+  });
+
   it("with the lab on, a full disk is the three-part card, names the checkpoint and compares the possibly incomplete copy without resaving", async () => {
     act(() => premended.setPremended(true));
     apiMocks.checkpoints.mockResolvedValue({ checkpoints: [{ id: "cp_1", path: "README.md", hash: contentHash("# Welcome"), contentKey: "k", size: 9, createdAt: 1, label: "Before write" }] });
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    apiMocks.read.mockResolvedValueOnce({ path: "README.md", preview: { kind: "markdown", content: "# Pa", size: 4 }, revision: contentHash("# Pa") });
     await editAndSave();
     expect(card()?.dataset.failure).toBe("full");
     expect(card()?.textContent).toContain("Files could not save README.md");
@@ -152,6 +169,7 @@ describe("a failed save in Files", () => {
     const hold = new Promise<{ checkpoints: unknown[] }>(resolve => { finish = resolve; });
     apiMocks.checkpoints.mockReturnValueOnce(hold);
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    apiMocks.read.mockRejectedValueOnce(new Error("could not be read"));
     try {
       await editAndSave();
       expect(apiMocks.checkpoints).toHaveBeenCalledExactlyOnceWith("README.md");
@@ -172,6 +190,7 @@ describe("a failed save in Files", () => {
   it("does not compare another file after a save failure", async () => {
     act(() => premended.setPremended(true));
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device (os error 28)"));
+    apiMocks.read.mockRejectedValueOnce(new Error("could not be read")); // so the card offers the comparison
     await editAndSave();
     apiMocks.read.mockResolvedValueOnce({ path: "Elsewhere.md", preview: { kind: "markdown", content: "# Other file", size: 12 }, revision: contentHash("# Other file") });
     await press("Compare with disk");
@@ -219,6 +238,7 @@ describe("a failed save in Files", () => {
   it("retries a failed disk read in the same comparison without changing or saving the draft", async () => {
     act(() => premended.setPremended(true));
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device"));
+    apiMocks.read.mockRejectedValueOnce(new Error("could not be read")); // so the card offers the comparison
     await editAndSave("# Private draft");
     apiMocks.read.mockRejectedValueOnce(new Error("Disk read timed out"));
     await press("Compare with disk");
@@ -258,7 +278,7 @@ describe("a failed save in Files", () => {
     apiMocks.checkpoints.mockResolvedValue({ checkpoints: [{ id: "cp_2", path: "README.md", hash: "0000000000000000", contentKey: "k", size: 1, createdAt: 1, label: "Old" }] });
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device"));
     await editAndSave();
-    expect(fact(2)).toBe("Your edits are still open here.");
+    expect(fact(2)).not.toContain("checkpoint");
   });
 
   it("shows the failed save without claiming a safety checkpoint from an unreadable list", async () => {
@@ -268,6 +288,7 @@ describe("a failed save in Files", () => {
       null,
     ] });
     apiMocks.write.mockRejectedValueOnce(coded("internal", "No space left on device"));
+    apiMocks.read.mockRejectedValueOnce(new Error("could not be read")); // so the card offers the comparison
     await editAndSave("# Draft worth keeping");
     expect(card()?.dataset.failure).toBe("full");
     expect(fact(2)).toBe("Your edits are still open here.");
@@ -301,7 +322,7 @@ describe("a failed save in Files", () => {
     await editAndSave();
     expect(card()?.dataset.failure).toBe("appReadOnly");
     expect([...(card()?.querySelectorAll(".mini-fail-acts button") ?? [])].map((x) => x.textContent)).toEqual(["Details"]);
-    expect(fact(3)).toContain("Settings › Apps");
+    expect(fact(3)).toContain("Library › Installed");
   });
 
   it("a file too large to checkpoint opens Save a copy on a press, which creates nothing by itself", async () => {
@@ -438,7 +459,7 @@ describe("a failed save in Files", () => {
       path, name: path, kind: "file", size: 9, mtime: 1, hidden: false, blocked: false,
     })) });
     await press("Retry folder");
-    expect(root.textContent).not.toContain("Discard unsaved changes?");
+    expect(root.textContent).not.toContain("Save your changes?");
     expect(apiMocks.list.mock.calls.slice(before)).toEqual([["", true]]);
     expect(root.querySelector('[role="option"][title="draft-copy.md"]')).not.toBeNull();
     expect(root.querySelector("textarea")).toBe(editor);

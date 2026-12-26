@@ -63,18 +63,8 @@ export async function chatFile(c: ChatFileSource, id?: string, o: ExportOptions 
     if (it.kind !== "run" || runs[it.runId]) continue;
     runs[it.runId] = c.state.runs[it.runId] ?? (await c.store.getRun(it.runId, { readOnly: true }).catch(() => undefined));
   }
-  const has = conv.items.some((it) => it.kind === "user" || (it.kind === "run" && !!runs[it.runId]));
+  const has = !!conv.brought?.turns.length || conv.items.some((it) => it.kind === "user" || (it.kind === "run" && !!runs[it.runId]));
   return { title: conv.title, name: exportFileName(conv.title), markdown: has ? chatMarkdown(conv, runs, o) : "" };
-}
-
-/** The chat's menu's "Export as Markdown": any chat of the list, open or not, into a `.md` file. Says how it went in a toast. */
-export async function exportChatFromList(c: ChatFileSource & Pick<Controller, "mini">, cv: { id: string; title: string }): Promise<void> {
-  const name = `“${cv.title}”`;
-  const file = await chatFile(c, cv.id).catch(() => undefined);
-  if (!file) return toastError(c, `Could not read ${name} to export it.`);
-  if (!file.markdown) return toastError(c, `${name} has no messages to export yet.`);
-  if (downloadText(file.name, file.markdown)) toast(c, `Saved ${name} as ${file.name}`);
-  else toastError(c, `Could not save ${name} as a file here. Use “Copy this chat as Markdown” in Search instead.`);
 }
 
 /** "Copy link": the chat's own address (core/chatLink.ts) on the clipboard. It opens the chat for a person who has it, and says nothing of what is in it. */

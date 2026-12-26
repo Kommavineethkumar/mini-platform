@@ -91,6 +91,17 @@ describe("sharing in a team's project", () => {
     expect($(".pj-team-row")?.textContent).toContain("You");
   });
 
+  it("offers nothing to a guest of the organisation, whom the Portal takes no share from", async () => {
+    await team1();
+    act(() => { const t = structuredClone(contexts.value) as unknown as { accounts: { orgs: { role?: string }[] }[] }; for (const o of t.accounts.flatMap((x) => x.orgs)) o.role = "guest"; contexts.value = t as never; });
+    act(() => { addToProject("team:a1/p1", [page]); });
+    await settle();
+    act(() => { root.querySelector(`.pj-list [data-entry="${keyOf(page)}"]`)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    const rows = [...document.querySelectorAll("[role=menuitem]")].map((x) => x.textContent ?? "");
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.some((x) => /with the team/.test(x))).toBe(false);
+  });
+
   it("offers nothing for a chat, which only its owner can open", async () => {
     await team1();
     act(() => { addToProject("team:a1/p1", [chat]); });
@@ -105,6 +116,7 @@ describe("sharing in a team's project", () => {
     await settle();
     await share(note);
     expect($(".pj-give-text")?.textContent).toBe("Launch list\n- posters");
+    expect([$(".pj-give-text")?.getAttribute("tabindex"), $(".pj-give-text")?.getAttribute("aria-label")]).toEqual(["0", "What is shared"]);
     await press(button("Share"));
     expect(server.map((s) => s.content)).toEqual(["Launch list\n- posters"]);
     vi.mocked(api.invoke).mockResolvedValue({ status: "ok", output: { note: { id: "n", title: "Launch list", text: "Launch list\n- flyers" } }, invocation: "i" } as never);
@@ -129,6 +141,7 @@ describe("sharing in a team's project", () => {
     expect(openUrl).toHaveBeenCalledWith("https://venue.test/", B);
     await press(minutes?.querySelector(".sb-r"));
     expect($(".pj-read-sheet pre")?.textContent).toBe("<b>We agreed</b>");
+    expect([$(".pj-read-sheet pre")?.getAttribute("tabindex"), $(".pj-read-sheet pre")?.getAttribute("aria-label")]).toEqual(["0", "Minutes"]);
     await press(venue?.querySelector('[aria-label^="Keep Venue"]'));
     expect(currentProject.value?.items.map((i) => i.url)).toEqual(["https://venue.test/"]);
     expect(sent()).toEqual([]);

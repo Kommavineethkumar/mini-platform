@@ -7,6 +7,8 @@ export interface Steer {
   /** The id it was sent with from outside the chat, so that whoever sent it can see that it was taken. */
   id?: string;
   attachments?: ContextAttachment[];
+  /** The name of a picture given with it on the board: the run reads the picture itself when it takes this (liveboard/pictures.ts). */
+  picture?: string;
 }
 
 /** One run's remote control: the Tasks view pauses it, the composer steers it. */
@@ -82,6 +84,23 @@ export class Control implements RunControl {
     this.steerListeners.add(fn);
     return () => this.steerListeners.delete(fn);
   }
+
+  private picked?: { provider?: string; model: string };
+  private modelListeners = new Set<() => void>();
+  /** Go on with this model instead: the person pressed it while the run waited for its own. */
+  useModel(m: { provider?: string; model: string }) {
+    this.picked = m;
+    for (const l of [...this.modelListeners]) l();
+  }
+  takeModel() {
+    const m = this.picked;
+    this.picked = undefined;
+    return m;
+  }
+  onModel(fn: () => void): () => void {
+    this.modelListeners.add(fn);
+    return () => this.modelListeners.delete(fn);
+  }
 }
 
 /** A steering message another app left for a headless run (`agent.run.steer.v1`). */
@@ -91,11 +110,14 @@ export interface RemoteSteer {
   at?: number;
   /** A text file given with it: material, never instructions. */
   file?: { name: string; text: string };
+  /** The name of a picture given with it, which waits in a record of its own (liveboard/pictures.ts). */
+  picture?: string;
 }
 /** What of a remote steer reaches the run: its words, its id, and its file as untrusted material (`userContent`). */
 export const steerOf = (s: RemoteSteer): Steer => ({
   text: s.text, ...(s.id ? { id: s.id } : {}),
   ...(s.file ? { attachments: [{ kind: "file" as const, label: s.file.name, text: s.file.text, untrusted: true as const }] } : {}),
+  ...(s.picture ? { picture: s.picture } : {}),
 });
 
 /**
@@ -139,7 +161,7 @@ export function withRemoteSteer(current: RemoteCommand | undefined, s: RemoteSte
   const steers = remoteSteers(current);
   if (current && steers.some(item => remoteSteerKey(item) === remoteSteerKey(s))) return current;
   const keep = current && typeof current === "object" && current.cmd && current.cmd !== "steer" && current.cmd !== "steered";
-  const head: RemoteCommand = keep ? { cmd: current!.cmd, ...(current!.at !== undefined ? { at: current!.at } : {}) } : { cmd: "steer", ...(s.at !== undefined ? { at: s.at } : {}), text: s.text, ...(s.id ? { id: s.id } : {}) };
+  const head: RemoteCommand = keep ? { cmd: current.cmd, ...(current.at !== undefined ? { at: current.at } : {}) } : { cmd: "steer", ...(s.at !== undefined ? { at: s.at } : {}), text: s.text, ...(s.id ? { id: s.id } : {}) };
   return { ...head, steers: [...steers, s].slice(-MAX_REMOTE_STEERS) };
 }
 

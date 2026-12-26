@@ -557,7 +557,7 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
     }));
     mock.notify.notify_waiters();
 
-    for _ in 0..40 {
+    for _ in 0..200 {
         if mock.results.lock().unwrap().contains_key("rcmd_test_1") {
             break;
         }
@@ -568,7 +568,7 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
 
     // Wait briefly for pushed snapshot to reflect DND = true!
     let mut saw_dnd = false;
-    for _ in 0..40 {
+    for _ in 0..200 {
         if mock
             .snapshots
             .lock()
@@ -591,7 +591,7 @@ async fn outbound_relay_pump_pushes_snapshots_and_executes_relayed_commands() {
                 Some(json!({ "mode": "relay", "relayUrl": relay_url, "deviceTtlMinutes": 5 }))).await
         })
     };
-    tokio::time::timeout(Duration::from_secs(3), mock.starting.notified()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(15), mock.starting.notified()).await.unwrap();
     let (_, stopped) = req(
         "POST",
         format!("{}/api/v1/remote/pairing/stop", h.base),

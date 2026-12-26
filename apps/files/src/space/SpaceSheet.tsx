@@ -2,13 +2,14 @@
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, Button, Icon, IconButton, Sheet, Spinner } from "@mini/kit";
+import { Banner, Button, Icon, IconButton, Sheet, Spinner, useListMotion, Waiting } from "@mini/kit";
 import { api, explain } from "../api";
 import { MoreMenu } from "../MoreMenu";
 import { fileIcon, formatBytes } from "../core";
 import { parentPath, WORKSPACE } from "../policy";
 import { biggestOf, endedWords, leftOutWords, nameOf, partsOf, plural, sameWithout, shareWords, sizeWords, totalWords, trailTo, without, type Part } from "./tally";
 import { findSame, SAME_LIMITS, walk, type Same, type Walked } from "./walk";
+import { noteDay, withoutParts } from "../overtime/keep";
 import "./space.css";
 
 const ROWS = 10, BIGGEST = 5, SETS = 5;
@@ -25,6 +26,8 @@ export interface SpaceHost {
   busy: boolean;
   /** Go through every copy at once (Labs: Clear out copies). */
   copies?: (folder: string) => void;
+  /** How the whole workspace changed (Labs: overtime/). */
+  overTime?: () => void;
 }
 
 export function SpaceSheet({ folder, host, onClose }: { folder: string; host: SpaceHost; onClose: () => void }) {
@@ -49,10 +52,12 @@ export function SpaceSheet({ folder, host, onClose }: { folder: string; host: Sp
     let live = true;
     stop.current = false;
     setFound(undefined); setTwice(undefined); setGone([]); setSeen(0); setFailed("");
+    const workspace = mini.context?.workspace;
     (async () => {
       const all = await walk(folder, { list: (path) => api.list(path, true), stopped: () => !live || stop.current, progress: (n) => { if (live) setSeen(n); } });
       if (!live) return;
       setFound(all);
+      if (!folder && all.ended === "all") void noteDay(workspace, withoutParts(all.files, all.folders), Date.now(), all.failed > 0);
       const copies = await findSame(all.files, { read: (path) => mini.fs.read(`${WORKSPACE}/${path}`, { encoding: "base64" }), stopped: () => !live });
       if (live) setTwice(copies);
     })().catch((e) => { if (live) setFailed(explain(e)); });
@@ -74,6 +79,12 @@ export function SpaceSheet({ folder, host, onClose }: { folder: string; host: Sp
   const sets = allSets ? setsHere : setsHere.slice(0, SETS);
   // A folder with no folders in it has just listed its biggest files.
   const deeper = parts.some((part) => part.kind === "dir");
+
+  // An item moved to Trash leaves its lists, an Undo brings it back, and what is under it follows. Another folder is another page.
+  const inside = useRef<HTMLUListElement>(null), big = useRef<HTMLUListElement>(null), copies = useRef<HTMLElement>(null);
+  useListMotion(inside, shown.map((part) => part.path), { view: at });
+  useListMotion(big, biggest.map((file) => file.path), { view: at });
+  useListMotion(copies, sets.flatMap((set) => set.paths), { view: at });
 
   const trash = (path: string) => {
     setWrong("");
@@ -100,7 +111,7 @@ export function SpaceSheet({ folder, host, onClose }: { folder: string; host: Sp
   ]]} />;
   const bar = (part: Part) => {
     const share = shareWords(part.size, whole);
-    return <li key={part.path} class="space-row">
+    return <li key={part.path} data-flip-key={part.path} class="space-row">
       <button type="button" class="space-main" title={part.path} aria-label={`${part.kind === "dir" ? "Go into" : "Open"} ${part.name}, ${sizeWords(part)}${share ? `, ${share} of ${placeName(at)}` : ""}`}
         onClick={() => { if (part.kind === "dir") go(part.path); else host.open(part.path, "file"); }}>
         <Icon name={fileIcon(part)} size={14} />
@@ -119,37 +130,38 @@ export function SpaceSheet({ folder, host, onClose }: { folder: string; host: Sp
     <Button size="sm" disabled={host.busy} onClick={undo}>Undo</Button><IconButton icon="x" label="Dismiss" onClick={() => setTrashed(undefined)} /></div>}>
     <span class="sr-only" role="status">{said || (walked ? `${totalWords(parts)} in ${placeName(at)}` : "")}</span>
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
-    {!walked && !failed && <div class="space-wait">
+    {!walked && !failed && <Waiting class="space-wait">
       <Spinner /><p>Looking through {placeName(folder)}…{seen > 0 && <span class="muted"> {plural(seen, "item")} so far</span>}</p>
       <Button size="sm" onClick={() => { stop.current = true; }}>Stop and show what was found</Button>
-    </div>}
+    </Waiting>}
     {wrong && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setWrong("")}>{wrong}</Banner>}
     {walked && <>
       <section aria-label={`What is in ${placeName(at)}`}>
         {trail.length > 1 && <nav class="space-trail" aria-label="Path"><IconButton icon="left" label={`Back to ${placeName(parentPath(at))}`} onClick={() => go(parentPath(at))} />
           {trail.slice(0, -1).map((path) => <Fragment key={path}><button type="button" onClick={() => go(path)}>{placeName(path)}</button><span aria-hidden="true">/</span></Fragment>)}</nav>}
         <h3 ref={heading} tabIndex={-1} class="space-h">{placeName(at)}<span>{totalWords(parts)}</span></h3>
+        {host.overTime && at === folder && <Button size="sm" icon="history" class="space-over" onClick={host.overTime}>How the workspace changed over time</Button>}
         {ended && <p class="space-note warn"><Icon name="warn" size={13} /> {ended}</p>}
-        {parts.length ? <ul class="space-list">{shown.map(bar)}</ul> : <p class="space-note">{walked.unread.includes(at) ? "This folder was not looked into." : "Nothing to show in this folder."}</p>}
+        {parts.length ? <ul ref={inside} class="space-list">{shown.map(bar)}</ul> : <p class="space-note">{walked.unread.includes(at) ? "This folder was not looked into." : "Nothing to show in this folder."}</p>}
         {parts.length > ROWS && <Button size="sm" expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : `Show ${parts.length - ROWS} more`}</Button>}
         {leftOut && <p class="space-note">{leftOut}</p>}
       </section>
       {deeper && biggest.length > 0 && <section aria-label="Biggest files">
         <h3 class="space-h">Biggest files</h3>
-        <ul class="space-list">{biggest.map((file) => <li key={file.path} class="space-row">
+        <ul ref={big} class="space-list">{biggest.map((file) => <li key={file.path} data-flip-key={file.path} class="space-row">
           <button type="button" class="space-main two" title={file.path} onClick={() => host.open(file.path, "file")}>
             <Icon name={fileIcon({ kind: "file", name: nameOf(file.path) })} size={14} /><span class="space-name">{nameOf(file.path)}</span><span class="space-size">{formatBytes(file.size)}</span>
             <span class="space-where">{whereWords(file.path)}</span>
           </button>{rowMenu(file.path, "file")}
         </li>)}</ul>
       </section>}
-      <section aria-label="The same file more than once">
+      <section ref={copies} aria-label="The same file more than once">
         <h3 class="space-h">The same file more than once{host.copies && setsHere.length > 0 && <Button size="sm" disabled={host.busy} onClick={() => host.copies?.(at)}>Clear out copies…</Button>}</h3>
         {!same && <p class="space-note" role="status"><Spinner /> Comparing files of the same size…</p>}
         {same && !setsHere.length && <p class="space-note">No copies found. Files under 1 KB are not compared.</p>}
         {sets.map((set) => <div key={set.paths.join("\n")} class="space-same">
           <p><strong>{nameOf(set.paths[0] ?? "")}</strong><span>{plural(set.paths.length, "copy", "copies")}, {formatBytes(set.size)} each</span></p>
-          <ul class="space-list">{set.paths.map((path) => <li key={path} class="space-row">
+          <ul class="space-list">{set.paths.map((path) => <li key={path} data-flip-key={path} class="space-row">
             <button type="button" class="space-main" title={path} onClick={() => host.open(path, "file")}><Icon name={fileIcon({ kind: "file", name: nameOf(path) })} size={14} /><span class="space-name path">{path}</span></button>
             {rowMenu(path, "file")}
           </li>)}</ul>

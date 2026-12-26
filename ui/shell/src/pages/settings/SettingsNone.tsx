@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { Icon } from "@mini/kit";
 import "./settingsPages.css";
 
-export function SettingsNone({ icon, title, sub }: { icon: string; title: ComponentChildren; sub?: ComponentChildren }) {
+export function SettingsNone({ icon, title, sub, action }: { icon: string; title: ComponentChildren; sub?: ComponentChildren; /** Only where the way to add one is not in the row above. */ action?: ComponentChildren }) {
   return (
     <div class="set-none">
       <span class="set-none-i" aria-hidden="true"><Icon name={icon} size={16} /></span>
@@ -12,6 +12,7 @@ export function SettingsNone({ icon, title, sub }: { icon: string; title: Compon
         <div class="set-none-t">{title}</div>
         {sub && <div class="set-none-s">{sub}</div>}
       </div>
+      {action && <div class="set-none-do">{action}</div>}
     </div>
   );
 }

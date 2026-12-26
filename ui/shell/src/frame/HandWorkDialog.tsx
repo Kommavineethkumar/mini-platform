@@ -11,6 +11,7 @@ import { STARTER_APPS } from "../state/starterApps";
 import { placeName, placeWord, starterAppHere } from "../state/starters";
 import { dayFromKey } from "../state/starterSets";
 import { toast } from "../state/store";
+import { StatusHint } from "./StatusHint";
 import "./handWork.css";
 
 export function HandWorkDialog() {
@@ -83,6 +84,7 @@ function Hand({ scope, me, whose }: { scope: CollabScope; me: Who; whose: string
         ) : <>
           <Select label="Who takes it on" value={to?.id ?? ""} disabled={busy} onChange={(v) => { setTo(v); setError(undefined); }}
             options={[...(to ? [] : [{ value: "", label: "Choose a teammate" }]), ...takers.map((p) => ({ value: p.id, label: p.id === me.id ? `${p.name || "Me"} (you)` : p.name }))]} />
+          <StatusHint scope={scope} people={to && !self ? [{ id: to.id, name: to.name }] : []} />
           {GROUPS.map((g) => {
             const list = all.filter((p) => p.kind === g.kind), on = list.filter((p) => !off.has(p.key)).length;
             return !!list.length && (

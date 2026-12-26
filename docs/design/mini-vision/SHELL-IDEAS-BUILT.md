@@ -225,16 +225,24 @@ shell test suite.
   `text/plain`, and `application/x-mini-download` with name and location), never the address it came from. Every drag has
   buttons: Open (PDFs only, through the existing `open.file` intent to Reader, only on a press), Copy location, Put on the
   shelf. Nothing is ever opened or run on its own.
+- One press takes a finished download into the person's work: a copy goes in the workspace's folder (in the folder of the
+  project the page belongs to, else in `downloads`, or `PDFs` for a PDF as Reader has it, said under the button before the press; another folder can be typed) and
+  opens in the app for it: a table in Tables, a PDF in Reader, text or code in Editor, anything else shown in Files. A file
+  that can run is only shown. The next press opens the same copy. The download itself stays where it was saved. The same
+  button is on the rows of the Downloads list. A PDF link opens in Reader by itself as before (Settings › Browser › PDF links),
+  from this copy. An older Mini, without `keepDownload`, keeps the buttons it had.
 - The shelf: recent finished downloads (7 days, at most 8), opened from the strip or from Shelf in the Downloads list.
   Taking one off the shelf keeps it in the Downloads list and the file where it was saved; only its id is stored
   (`browser.downloadShelf`, never for private downloads).
-- Missing: filing into a folder (the Browser has no file-system access and Files takes no drops yet, so "file it" is
-  Copy location or a drag into an app that accepts a path), dragging to Finder or the system file manager as a real file
+- Missing: a list to pick the folder from (the Browser may not list the workspace's folder, so its path is typed), the
+  project's folder while the sidebar is not in that project (the shell tells the Browser of the project it is in only),
+  dragging to Finder or the system file manager as a real file
   (needs an OS drag from the host), pinning a card "beside its link" in the page, and handing a file to the Agent inbox.
   Not yet tried in a running Mini, where a drop onto another app's pane depends on the engine passing HTML drags between
   frames.
 - Code: apps/browser/src/core/landing.ts (rules), landing.ts (live state), ui/Landing.tsx (strip and cards), the Shelf
-  button in ui/Downloads.tsx, `downloadChanges` and `openDownloadInReader` in live.ts; Labs entry in ui/shell/src/state/labs.ts.
+  button in ui/Downloads.tsx, `downloadChanges` and `openDownloadInReader` in live.ts; core/keepDownload.ts, keepDownload.ts and ui/KeepDownload.tsx
+  (the copy), `keepDownload` in crates/mini-host/src/engines/kept_downloads.rs and crates/mini-caps/src/keep.rs; Labs entry in ui/shell/src/state/labs.ts.
 
 ## Seasons (`start.html#seasons`)
 - Switch: Settings › Labs › Seasons (`labs.seasons`), off by default.
@@ -354,23 +362,23 @@ shell test suite.
 ## Ambient rim (`command.html#ambient`)
 - Switch: Settings › Labs › Ambient rim (`labs.rim`), off by default. Display only: it reads state the shell already has and changes
   nothing the Agent may do; nothing is sent.
-- A soft light on the edge of the pane where something is happening, so you can tell which pane is busy without reading. One colour,
-  pace and glyph per kind: working (the agent's orange, slow breath, the agent mark), waiting on you (blue, steady, a hand), listening
-  (green, quick breath, a microphone). The word also joins the pane's accessible name ("Browser, Waiting on you"). When a pane has
+- A thin, still line in the header of the pane where something is happening, so you can tell which pane is busy without reading. One
+  colour and glyph per kind: working (the agent's orange, the agent mark), waiting on you (blue, a hand), listening (green, a microphone). The word also joins the pane's accessible name ("Browser, Waiting on you"). When a pane has
   several, waiting on you wins, then listening, then working. The focused pane of several is dimmed.
 - What lights which pane (state/rim.ts `rimByPane`): an app's island state (needs, listening, working) lights every pane of that app;
   live activities of kind agent, progress and download light it as working, recording as listening (ended ones, timers, media and
   calls do not); the Browser pane whose tab the Agent holds (`toolbar.state.agent`, Visible hands' pane) is working; each pending
   request lights one pane, the app it is about (for the Agent's own requests, the Browser tab its hands are in), else the asker's;
   the app the microphone bridge records for, and the Agent pane Voice's words go to (Talk and point's target) while Voice listens.
-- Drawn in shell chrome only: a ring on the pane box under the frame layer (z 1), so it shows along the pane header's top edge and
-  corners and never lands on a page, native or not. A view alone on the stage has no header, so the top bar's bottom edge carries its
-  light, drawn inside the bar, with the glyph beside the view's name.
+- Drawn in shell chrome only: a flat line along the bottom edge of the pane's own header, so it is whole at any width and never lands on a
+  page, native or not, with the glyph after the header's words (in a theme frame's own head the glyph stands on the line). A view alone
+  on the stage has no header, so the top bar's bottom edge carries its line, with the glyph beside the view's name. Until December 24,
+  2026 it was a pulsing ring with an inner glow; the page covered all of it but the header, so a split showed a glowing half frame.
 - Only ever quieter: out while Mini is locked, Presenting is on, Glance-safe says sharing or away, or Voice holds the whole stage;
   someone beside you gets Whisper whatever you chose. Strength is Whisper (default) or Clear, from the palette ("Ambient rim: clear"),
-  kept in `localStorage["mini.rim.v1"]`. Reduced motion draws it still; forced colours draw a solid system-colour ring with the glyph.
+  kept in `localStorage["mini.rim.v1"]`. Nothing moves; forced colours draw a solid system-colour line with the glyph.
 - Missing: the light does not reach the pane body (the frame layer and native pages sit above the shell, and the seams are 1 px), so
-  a very short header shows little; click-the-glow-to-jump is the header's usual press (it focuses the pane), with no own target;
+  the header is all there is to draw on; the Agent's side column has the app's own header, which says Working itself, and no line; click-the-glow-to-jump is the header's usual press (it focuses the pane), with no own target;
   window full screen does not put it out (the hub lists it as a trade-off; it would hide the feature for people who live in full
   screen); the strength has no Settings row, only the palette; two panes of one app both light for an app-level state, because the
   island says only which app; the Tide's ranking is not shared yet (CRITIQUE.md asks for one glance model). Not yet looked at in a
@@ -1166,7 +1174,27 @@ sentence and keeps every number one press away.
   (`deskScene`, `deskBreak`, `takeBreak`, `wireDeskHour`, wired in frame/Frame.tsx), frame/DeskHour.tsx, frame/deskHour.css, drawn
   by frame/Home.tsx. Tests: state/deskHour.test.ts, frame/deskHour.ui.test.ts, frame/deskHourObjects.ui.test.ts.
 
-## Say it, see it (`command.html#chips`)
+## Spoken commands (was the lab "Say it, see it"; `command.html#chips`)
+- **Out of Labs, on for everyone with the Voice app.** Settings › General › Spoken commands turns it off; the key is still
+  `labs.sayit`, so whoever had turned the lab off keeps it off. Open it with ⌥⌘Y (Ctrl+Alt+Y), the microphone in the command bar, or
+  "Say a command". Where the older notes below differ, these come first.
+- **Every app's actions.** An action's fields are read from its input schema (`state/sayItFields.ts`): text, day, clock time, moment,
+  number, yes or no, one of a list, and a thing with an id, which is found by name with the same app's own list action. A part that is
+  missing is asked for; an action whose required input is a list or an object opens the command bar's form. Apps also open by the
+  everyday words of `state/appWords.ts` ("my calendar") or with a letter wrong, and Mini's pages and settings by name.
+- **Sentences** (`state/sayItRead.ts`): up to five steps ("… and then …"), with words Mini did not understand named; two or three close
+  readings are listed to press or pick by "the second one"; "make it Friday" and "change the title to …" change a part; "what can I
+  say" lists examples for the apps installed; the heard words can be edited or typed.
+- **What runs when** (`state/sayItStore.ts`): opening an app or page, or an action that only reads, runs after 1.6 s with Wait, if every
+  word was heard surely. A local change waits for a yes: "do it" in a later turn, Return or the button.
+- **What asks first** (`state/sayItRisk.ts`): anything declared external or destructive, or with a card, `asks` or sealed data that says
+  so, and anything whose id, title, preview or description reads like deleting, sending, sharing, inviting, publishing, paying or
+  approving, whatever it declares; also Mini's own commands that throw away, share or end the session. No spoken yes and no Return runs
+  it. A yes shows a question in the bar with every value the action will be given, who gets it first; only a press on its button goes
+  ahead, half a second after it came up at the earliest, and exactly what it showed runs. Each such step of several asks for itself, and
+  the host's own approval still follows. `state/sayItGate.test.ts` holds this for every action of every app.
+
+### The first version
 - Switch: Settings › Labs › Say it, see it (`labs.sayit`), off by default. Core, because the words land in the command bar; it needs
   the Voice app and builds on it rather than beside it: Voice still holds the microphone and recognises speech exactly as before
   (Web Speech, or a recording sent to the speech provider the person already chose). Nothing new is sent anywhere.
@@ -2391,6 +2419,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   frame/sidebar/rooms.drift.ui.test.ts, state/labs.ui.test.ts.
 
 ## The extension-shaped hole (`browse.html#extensions`, v1 only; PRODUCT.md BRW-19: "no extension engine in v1, but ship the designed v1 answer")
+- Retired on 2026-12-24 (the owner's choice): the dashed piece, its panel and the switch `labsExtHole` are gone. The Extensions page keeps the list.
 - Switch: Browser app setting `labsExtHole` (Settings › Labs › The extension-shaped hole), off by default. It lives entirely in the
   Browser; no host change, no new capability. Mini still runs no extension code: nothing is installed, loaded or run, and v2 (an
   extension as a guest under the four-cell card) is not built.
@@ -3884,48 +3913,42 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   back gets a new id, so what other stores keep under the old id (its journal, for one) does not follow it, and apps that were installed only for it are not reinstalled. The kept copies live in this window's
   storage, so a Relay browser or another device does not see them. Not looked at in a running Mini window.
 
-## Flow AGT-22: Checkpoint and rewind, the turn picker (`agent.html#flow=AGT-22`; on by default, no Labs entry)
+## Flow AGT-22: Go back in a chat, and undo what the agent changed (`agent.html#flow=AGT-22`; on by default, no Labs entry)
 
-- Already on main: the per-run "Rewind files" panel under a run (preview, conflict handling, "Overwrite the files changed
-  since"), the Inspector's Checkpoints list, and, only behind the Replay lab (`labsReplay`, off), a message's "Rewind to
-  here", the scrubber and the "Undo rewind" toast. Missing for the flow: a turn picker, a manual checkpoint, and an Undo
-  that works without the lab.
-- Built, the picker: a flag button in the chat header (or "Rewind to a turn…" in the palette) opens a panel under the
-  header, "Rewind · Pick a turn to go back to". It lists the chat's turns ("Turn 2 · Fix q3.csv"), each with the files its
-  runs wrote from the kept run checkpoints ("Changed q3.csv, budgets.md and 2 more", or that some changes have no kept
-  copy), and the newest marked "Now". "Rewind to here" on a turn marks the later turns "Later" and shows Replay's own check
-  under the list, files only: each file that goes back (Restore / Remove, with a box to keep it as it is now), each file
-  changed since the run and left alone, how many turns are set aside, and what was done outside Mini that stays done.
-  Nothing changes until "Rewind and restore N files": the later turns are set aside as a kept branch ("Rewound") and the
-  files go back through the conflict-checked restore (core/rewind-files.ts). The picker then says what happened ("Rewound;
-  put back 2 files. q3.csv was changed since and left as it is.").
-- Built, "Add a checkpoint": names the point the chat is at now (the name box suggests "After turn 3"); it is kept with the
-  chat (`Conversation.marks`, on this device, nothing else changes), listed under its turn in the picker with its own
-  "Rewind to here" ("You're here" at the newest point) and a Forget button, and in the Inspector's timeline. A second one at
-  the same point renames it; a chat keeps at most 50. A checkpoint on another branch is hidden, not dropped; Start fresh
-  clears them.
-- Built, "Undo rewind": the picker's rewind keeps the same undo record as Replay's, marked `via: "picker"`, so "Undo rewind"
-  shows in the picker and in the toast with the Replay lab off, until the next message is sent and after a reload. It
-  switches back to the set-aside turns and writes each file again only while it is still as the rewind left it. Replay's
-  own rewinds keep their Undo behind the lab, as before.
-- On by default: it fully works inside the Agent, needs nothing from the Rust host, sends nothing off the device and gives
-  the agent nothing new. It reuses the rewind that is already on for single runs: the picker path (`rewindToTurn`,
-  `previewTurnRewind`) acts only on files the runs wrote, never takes a step back through its app (Replay's app take-backs
-  stay in the lab), and is refused while a run goes.
-- Code: apps/agent/src/core/checkpoints.ts (`checkpointPicker`, `addMark`, `removeMark`, `visibleMarks`), ui/Checkpoints.tsx
-  (`CheckpointPicker`, `CheckpointsControl`), ui/replayModel.ts (`previewReplay` and `rewindToMessage` with `files`,
-  `undoOffered`), ui/Replay.tsx (`ReplayPanel` with `turn`, `ReplayUndoToast` with `lab`, `undoneLine`), ui/controller.ts
-  (`toggleCheckpoints`, `previewTurnRewind`, `rewindToTurn`, `addCheckpoint`, `forgetCheckpoint`), ui/CommandPalette.tsx,
-  ui/timeline.ts, ui/Chat.tsx, core/types.ts (`ChatMark`, `ReplayUndoRecord.via`), core/store.ts (Start fresh), ui/agent.css.
-  Tests: apps/agent/test/checkpoints.test.ts (turns, files, where checkpoints sit, add/rename/cap/forget, timeline) and
-  test/checkpoints-ui.test.tsx (picker with the lab off, Later, preview then rewind then Undo, a file changed since, locked
-  while running, files only, Undo after a reload, Add a checkpoint, rewinding to a named checkpoint, the palette).
-- Left: tab restore. The Agent counts the tabs a run opened but keeps no record of which tabs were open at a turn and has no
-  path to reopen a closed one, so a rewind restores files only. The picker's rewind has no "Overwrite the files changed
-  since" box: a file changed after its run is left alone and named, because Undo could not then give back that newer edit
-  (the per-run "Rewind files" panel still has the box). The mock's "Add a checkpoint" in Files and an automatic checkpoint
-  "before the agent edits" are not built; the Agent keeps its run checkpoints as before. Not looked at in a running Mini
-  window.
+One way for everyone since Agent 1.55.0. It replaces the "Checkpoints" panel, which was files only and spoke of rewinding,
+turns and checkpoints; the Replay lab keeps its scrubber and world view, over the same path. Words people see: Undo, Redo, Go
+back, Saved point. Never rewind, turn, checkpoint or run.
+
+- Undo what one reply changed: under a reply, "2 files and 1 note · Undo · Review". Undo asks once. Then the line reads
+  "Undone · Redo", also after a reload. Review lists what goes back, what is removed and what stays, and can replace a file
+  changed since when its box is ticked. The run details ("Changes you can undo") use the same control.
+- Go back to an earlier point: "Go back to before this…" in the menu of any message of the person's, **More > Go back** in the chat
+  (their messages, newest first, each with what its reply changed), or the command bar ("Go back in this chat…"). All open one
+  window (`ui/GoBack.tsx`), which only reads until Go back is pressed. In this order: what changes, each with a ticked box
+  (files, notes, and changes their app can undo itself, in that app's words); what was changed again later, which stays unless
+  ticked; what stays and why; what can't be undone (sent or posted, commands that ran, work another assistant did by itself,
+  done on websites, changes in Mini with no undo).
+- Going back can be undone: the note over the message box and the list have Undo until the next message is sent, also after a
+  reload. The messages that left are kept as another version of the chat, and the words of the message gone back to return to
+  an empty message box.
+- The person's own edits: every file is read again and compared with what the agent left. One changed since is left alone and
+  named. If they choose to replace it, their version is kept first (`FileSnapshot.mineRef`) and Undo or Redo brings it back;
+  when it can't be kept (over 256 KB) it is not replaced.
+- Whose press it is: these changes go out as the Agent app's own call, with no `task` (`byThePerson` in `core/going-back.ts`),
+  because the person pressed a button after seeing the list. With a task the host took them for the agent's work and asked about
+  each file, and an approval given later never ran the change. A rule with `actorKind: "any"` or an app rule still decides; one that
+  asks is waited for. One Undo, Redo or Go back runs at a time in a chat.
+- What is kept: the last 20 replies that changed something (a reply that changed nothing gives way first), at most 40 copies a
+  reply. Over that the versions in between go first, so a file never goes back to the middle of a reply; then whole files, which
+  the window names. Files written with the Files app count as the Editor's do. A file the agent made goes to Trash through
+  Files, a note through Notes; undoing brings the note back out of Trash and writes the file again.
+- "Save this point" names where the chat is now (`Conversation.marks`, at most 50, on this device), and the list goes back to it.
+- Left: the tabs that were open at a point are not brought back. What an outside assistant (Claude Code, Codex) changes by itself
+  and what a command changed have no copy and are listed as staying. A part of a chat that was summarised can't be gone back into.
+- Code: apps/agent/src/core/{going-back,snapshots,rewind-files,replay,replay-to-step-apps,checkpoints,branch}.ts,
+  ui/{GoBack,Checkpoints,Replay,RunReceipt}.tsx, ui/replayModel.ts, ui/controller.ts. Tests: apps/agent/test/going-back.test.ts,
+  checkpoints.test.ts, checkpoints-ui.test.tsx, replay.test.tsx, replay-turn-apps.test.tsx. Looked at in a running Mini window on
+  Linux.
 
 ## Flows TAB-25 and TAB-22: the Sites fold, and agent presence in the sidebar (`sidebar.html#flow=TAB-25`, `#flow=TAB-22`; on by default, no Labs entry)
 
@@ -3947,6 +3970,11 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   run and its chat to the top of a flat list and `tree` lifts a node that waits to the top of its list and of its siblings,
   stable, everything else in its order. Kit tokens only (`--agent`, `--agent-ink`, `--agent-wash`, `--agent-line`,
   `--dur-loop-slow`).
+- Changed on 2026-12-24, at the person's ask (the sign took too much room): the second line, the wash and ring round a waiting
+  row, the Agent's badge on the icon and the run card above the footer are gone. A run is one 16 px mark at the end of its
+  chat's row (frame/sidebar/RunMark.tsx): a turning ring, a raised hand, or a warning sign for one that was interrupted or
+  failed out of sight. The step is in the row's tooltip and spoken name, and in the top bar's activity. Lists that do not nest
+  (Tabs, Day, Groups, To do, Rooms) no longer give the run a row beside its chat (`presentFlat`).
 - On by default: it reads only what apps already publish, needs nothing from the Rust host, sends nothing and gives the
   agent nothing new.
 - Code: ui/shell/src/state/agentRow.ts (`isLiveRun`, `isWaitingRun`, `liveRunOf`, `runAlone`, `liveLineOf`, `waitsOnYou`,
@@ -5225,18 +5253,22 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
 - Tests: pages/tests/packageDrop.ui.test.ts, developerInstallFile.ui.test.ts.
 - Left: a signature check. Packages carry no signature Mini can verify, so the preview says so rather than showing one.
 
-### SET-39: "This site does not allow embedding" (behind the new Browser lab of that name, off)
-- What: when the Browser shows pages in a frame (Mini opened in a web browser by `mini serve`, or preview mode), a site that refuses
-  to be embedded gets a note in place of the blank frame, naming the site, with Open in a new tab (a new tab of the browser Mini is
-  shown in, `noopener`). After a frame loads, the Browser reads only the frame's own address; nothing is fetched or sent.
-- Why a lab: a refusal can be seen only where the refused frame stays readable (WebKit, Firefox). Chromium's error page for it can't
-  be read, so there the note never shows; the flow does not fully work everywhere.
-- Code: apps/browser/src/core/frameRefused.ts (rules), frameRefused.ts (switch, per-tab state), ui/FrameRefusedNote.tsx, pages.ts
-  (`onFrameLoad`), ui/Main.tsx; setting `labsFrameRefused` (manifest.json, core/types.ts, state.ts); the lab is last in
-  ui/shell/src/state/labs.ts with its Settings search words.
-- Tests: apps/browser/src/core/frameRefused.test.ts, settings.frameRefused.test.ts, ui/FrameRefusedNote.ui.test.ts;
-  ui/shell/src/state/labs.ui.test.ts.
-- Left: Chromium detection (it needs the host to say a frame was refused); the once-printed token link of `mini serve` (not looked at).
+### SET-39: "This site can't be shown here" (on by default; out of the Browser lab "This site does not allow embedding")
+- What: when the Browser shows pages in a frame (Mini opened in a web browser by `mini serve`), a site that refuses to be shown inside
+  another page gets a note in place of the blank frame, naming the site, with Open in a new tab and, where the host has one, the engine
+  that shows it here (Switch to Chromium, Download Chromium). The refusal is the site's own and is never worked around.
+- How it knows: a refused frame can't be read in Mini's panes. Once the frame has loaded, the Browser asks that address for its headers
+  through the host (`net.fetch`: `HEAD`, no cookies, public addresses only) and reads `X-Frame-Options` and `frame-ancestors` as a browser
+  does for an ancestor with an opaque origin (Chromium refuses `frame-ancestors *` there too). It keeps to the organisation's blocked sites at
+  every address it is sent on to, and never asks for a private or an agent's tab. Only yes, no or unsure is kept, in memory. No clear answer claims nothing: the banner under
+  the page then offers Open in a new tab.
+- Open in a new tab goes through the shell (`open.outside`, CONTRACT § 5), so the new tab is free of the pane's sandbox.
+- Code: apps/browser/src/core/frameRefused.ts (rules), frameRefused.ts (per-tab state, the question), ui/FrameRefusedNote.tsx, pages.ts
+  (`onFrameLoad`), ui/Main.tsx; ui/shell/src/state/openOutside.ts; setting `labsFrameRefused`, whose key stays, so off stays off.
+- Tests: apps/browser/src/core/frameRefused.test.ts, frameRefused.test.ts, ui/FrameRefusedNote.ui.test.ts, ui/Main.toolbar.test.ts;
+  ui/shell/src/state/openOutside.ui.test.ts; sdk/js/test/openOutside.test.ts; tools/e2e/browser-frame-refused.e2e.mjs.
+- Left: a link followed inside the frame to a site that refuses (nobody knows its address), sites on the person's own network, and the
+  once-printed token link of `mini serve` (not looked at).
 
 ### SYN-09: "· on <environment>" in the pane header (on by default)
 - What: in a window bound to a remote environment, each pane header carries "· on studio-mac" with a link glyph, in the warning tone

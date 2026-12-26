@@ -70,6 +70,7 @@ describe("the start sheet", () => {
     for (const k of ["App", "Add-on", "Theme", "Widget"]) expect(text()).toContain(k);
     await act(async () => { ([...document.querySelectorAll(".kind")].find((b) => b.textContent?.startsWith("App")) as HTMLElement).click(); });
     expect(text()).toContain("Name your app");
+    expect(document.activeElement).toBe(document.querySelector(".mini-sheet input"));
     await press("Create");
     expect(onCreate).not.toHaveBeenCalled();
     expect(text()).toContain("Give it a name.");
@@ -80,6 +81,17 @@ describe("the start sheet", () => {
     expect(next.name).toBe("Focus timer");
     expect(next.projectId).toBeTruthy();
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("offers the templates by name, and starts from the one picked", async () => {
+    const { onCreate } = await mount();
+    await act(async () => { [...document.querySelectorAll<HTMLElement>(".kind")].find((b) => b.textContent?.startsWith("App"))?.click(); });
+    const pick = document.querySelector<HTMLSelectElement>('[role="dialog"] select');
+    expect([...(pick?.options ?? [])].map((o) => o.text)).toEqual(["Focus timer and notes", "Saved snippets", "Website checker", "Task ranking", "Checklist", "Team bot"]);
+    await act(async () => { if (pick) { pick.value = "live"; pick.dispatchEvent(new Event("change", { bubbles: true })); } });
+    await typeName("Packing");
+    await press("Create");
+    expect(onCreate.mock.calls[0]).toEqual([expect.objectContaining({ blueprint: "live", name: "Packing" }), expect.anything()]);
   });
 
   it("an add-on shows the command and no Create; a theme opens the theme maker", async () => {

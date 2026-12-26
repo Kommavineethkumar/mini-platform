@@ -178,6 +178,7 @@ describe("the list", () => {
   });
   it("sums up in one line, with what comes next when nothing is due", () => {
     expect(summaryText(rows, T)).toBe("3 due, 1 soon");
+    expect([1, 2, 3].map((n) => summaryText(rows, T, n))).toEqual(["3 due, 1 is your turn, 1 soon", "3 due, 2 are your turn, 1 soon", "3 due, all your turn, 1 soon"]);
     expect(summaryText(rows.filter((r) => r.status !== "due"), T)).toBe("Nothing due. Next: Near, in 4 days");
     expect(summaryText(rows.filter((r) => r.name === "Ahead"), T)).toBe("Nothing due. Next: Ahead, on 20 Mar");
     expect(summaryText(rows.filter((r) => r.name === "Resting"), T)).toBe("Nothing due.");

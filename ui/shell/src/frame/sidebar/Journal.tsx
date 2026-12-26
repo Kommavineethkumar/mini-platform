@@ -55,7 +55,7 @@ export function JournalList() {
       </header>
       <div class="jr-ctl">
         <button type="button" class="jr-tgl" aria-pressed={prefs.keepAll} onClick={() => setKeepMyEntries(!prefs.keepAll)}>
-          <Icon name="check" size={11} />Keep my entries
+          <Icon name="check" size={12} />Keep my entries
         </button>
         <label class="jr-ret">Kept entries last
           <select value={String(prefs.keepFor)} onChange={(ev) => setKeptFor(Number((ev.currentTarget as HTMLSelectElement).value) as KeepDays)}>
@@ -64,7 +64,7 @@ export function JournalList() {
         </label>
         <button type="button" class="jr-tgl" aria-pressed={every} onClick={() => setEvery(!every)}
           title="Every tab and note in your entries as plain rows">
-          <Icon name="list" size={11} />Everything
+          <Icon name="list" size={12} />Everything
         </button>
       </div>
 
@@ -140,10 +140,10 @@ function Entry({ e, now, lit, keepFor }: { e: JournalEntry; now: number; lit: bo
         <p>{e.sentence}</p>
         {links.length > 0 && <div class="jr-chips">{links.map((p) => <Chip key={`${p.app}:${p.address}`} p={p} />)}</div>}
         <div class="jr-acts" role="group" aria-label={label}>
-          <button type="button" class="jr-b" onClick={() => reopenEntry(e.id)} title={e.roomName ? `Put ${e.roomName} back` : "Put this arrangement back"}><Icon name="columns" size={11} />Reopen</button>
-          <button type="button" class="jr-b" aria-expanded={!!asking} onClick={() => setAsking(asking ? null : asItWasFor(e.id))} title="See what would open as it was at this moment"><Icon name="history" size={11} />As it was</button>
-          <button type="button" class="jr-b" onClick={() => redoEntry(e.id)} title="Repeat the step"><Icon name="refresh" size={11} />Redo</button>
-          <button type="button" class="jr-b" onClick={() => void entryIntoNote(e.id)} title="Quote it with its links"><Icon name="note" size={11} />Into a note</button>
+          <button type="button" class="jr-b" onClick={() => reopenEntry(e.id)} title={e.roomName ? `Put ${e.roomName} back` : "Put this arrangement back"}><Icon name="columns" size={12} />Reopen</button>
+          <button type="button" class="jr-b" aria-expanded={!!asking} onClick={() => setAsking(asking ? null : asItWasFor(e.id))} title="See what would open as it was at this moment"><Icon name="history" size={12} />As it was</button>
+          <button type="button" class="jr-b" onClick={() => redoEntry(e.id)} title="Repeat the step"><Icon name="redo" size={12} />Redo</button>
+          <button type="button" class="jr-b" onClick={() => void entryIntoNote(e.id)} title="Quote it with its links"><Icon name="note" size={12} />Into a note</button>
           {!kept && <button type="button" class="jr-b acc" onClick={() => keepJournalEntry(e.id)}>Keep</button>}
           <button type="button" class="jr-b" onClick={() => notThisEntry(e.id)} title={e.roomName ? `Remove, and stop drafting about ${e.roomName}` : "Remove, and stop drafting about this arrangement"}>Not this</button>
         </div>

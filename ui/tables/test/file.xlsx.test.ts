@@ -34,6 +34,14 @@ describe("reading a workbook", () => {
     expect(await f.sheet(0)).toBe(s);
   });
 
+  it("says which columns the file hides, as it says it of rows, and counts no empty one", async () => {
+    const rows = rowsXml([["Name", "Town", "Pay"], ["Anu", "Pune", 10], ["Bo", "Oslo", 20]]);
+    const said = async (cols: string) => { const s = await only(book(rows, { head: `<cols>${cols}</cols>` })); return [s.columns.length, s.notes.join(" ")]; };
+    expect(await said('<col min="3" max="3" width="0" hidden="1"/>')).toEqual([3, "One column that is hidden in the file is shown here."]);
+    expect(await said('<col min="2" max="16384" hidden="true"/>')).toEqual([3, "2 columns that are hidden in the file are shown here."]);
+    expect(await said('<col min="1" max="3" width="12" hidden="0"/><col min="4" max="16384" hidden="1"/>')).toEqual([3, ""]);
+  });
+
   it("reads a sheet made by LibreOffice, with the results of its formulas", async () => {
     const s = await (await open(fixture("stock.xlsx"))).sheet(0);
     expect(row(s, 1)).toEqual(["Coffee", "7", "€ 12.25", "€ 85.75", "29.03.2026"]);

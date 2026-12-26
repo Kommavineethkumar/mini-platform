@@ -136,7 +136,8 @@ export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:document|window|self|globalThis|navigator|parent|top)\s*[.[]/, "the page (document, window)"],
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
-  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|onOpen|people|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|show|watch|onOpen|people|comments|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*web(?![\w$])/, 'mini.web, which keeps a page up to date (read it once with await mini.webRead("<id>", {}))'],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   // What the worker's own `Intl` (crates/mini-runtime/src/intl.js) refuses. The preview's browser has all of it, so only this says so.
   [/\b(?:currencyDisplay|notation|compactDisplay|signDisplay|currencySign|unitDisplay|trailingZeroDisplay|(?:minimum|maximum)SignificantDigits|fractionalSecondDigits|dayPeriod)\s*:/, "an Intl option Mini has only in the page: currencyDisplay, notation, signDisplay, unitDisplay or significant digits (leave it out; style, currency and fraction digits work)"],
@@ -271,7 +272,7 @@ export function jobNotes(html: string): string[] {
 export const jobActionId = (ns: string, id: string): string => `${ns}.job-${id}.v1`;
 
 const uses = (body: string, call: string) => new RegExp(`(?<![\\w$.])mini\\s*\\.\\s*${call}(?![\\w$])`).test(body);
-const isSlow = (body: string) => uses(body, "fetch") || uses(body, "ask") || uses(body, "use");
+const isSlow = (body: string) => uses(body, "fetch") || uses(body, "ask") || uses(body, "use") || uses(body, "webRead") || uses(body, "webCall");
 /** `mini.fetch` with a method of its own may change something on a website. */
 const sends = (body: string) => uses(body, "fetch") && /\bmethod\s*:/.test(body);
 
@@ -304,6 +305,8 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
   const wanted = new Set(["storage.kv"]);
   for (const j of jobs) {
     if (uses(j.body, "use")) wanted.add("actions.invoke");
+    if (uses(j.body, "webRead")) wanted.add("web.data");
+    if (uses(j.body, "webCall")) wanted.add("web.api");
     if (uses(j.body, "notify")) wanted.add("notify");
     if (uses(j.body, "fetch")) wanted.add("net.fetch");
     if (uses(j.body, "ask")) wanted.add("model");
@@ -334,8 +337,8 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
       ];
     }),
     budget: { timeMs: Math.max(...jobs.map(timeOf)), cpuMs: JOB_LIMITS.cpuMs, memoryMb: jobs.some((j) => TABLE_USE.test(j.body)) ? JOB_LIMITS.tablesMb : JOB_LIMITS.memoryMb },
-    // `caps` leaves out `actions.invoke`, which the manifest gains from the actions the code names (crossApp.ts).
-    capabilities: ["storage.kv", "notify", "net.fetch", "model", "actions.invoke"].filter((c) => wanted.has(c) && (c === "actions.invoke" || caps.includes(c))),
+    // `caps` leaves out `actions.invoke`, `web.data` and `web.api`, which the manifest gains from the ids the code names (crossApp.ts, webData.ts).
+    capabilities: ["storage.kv", "notify", "net.fetch", "model", "actions.invoke", "web.data", "web.api"].filter((c) => wanted.has(c) && (c === "actions.invoke" || c === "web.data" || c === "web.api" || caps.includes(c))),
   };
 }
 
@@ -483,7 +486,6 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
   const rows = new Map(tables.map((t) => [t.name, new Map((saved.get(t.name) ?? []).map((r) => [r.id, r] as const))] as const));
   const changed = new Map<string, { table: string; id: string; record: AppRecord | null; fresh: boolean }>();
   const rowsOf = (name: string) => tools.over(rows.get(name) ?? new Map<string, AppRecord>());
-  const copy = tools.copy;
   const held = new Map(tables.map((t) => [t.name, tools.holder(t, () => rows.get(t.name) as Map<string, AppRecord>)] as const));
   /** The time of the last record made, per table, once one is added. */
   const made = new Map<string, number>();
@@ -498,6 +500,7 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
     const t = tables.find((x) => x.name === String(name).toLowerCase());
     const own = t && rows.get(t.name);
     if (!t || !own) throw new Error(`This app has no table called "${String(name)}".`);
+    const copy = (r: AppRecord) => tools.copy(r, t);
     return Object.freeze({
       all: () => Array.from(own.values()).sort(tools.order).map(copy),
       get: (id: unknown) => {
@@ -575,13 +578,13 @@ export interface WorkerCtx {
 }
 
 /** An expression that gives the jobs' part of the worker's action table, or null when the app has no job. */
-export function jobWorkerSource(ns: string, name: string, html: string, ls: string, sites: readonly string[]): string | null {
+export function jobWorkerSource(ns: string, name: string, html: string, ls: string, sites: readonly string[], mini = pagelessMini.toString()): string | null {
   const jobs = jobsOf(html);
   if (jobs.length === 0) return null;
   const tables = tablesFor(jobs, html);
   const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, atPrefix: JOB_AT_PREFIX, sites, tell: jobs.some((j) => uses(j.body, "notify")), jobs: jobs.map((j) => ({ id: j.id, title: j.title, action: jobActionId(ns, j.id), when: j.when })) };
   const bodies = jobs.map((j) => `${JSON.stringify(j.id)}:${jobFunction(j.body)}`).join(",\n");
-  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)},(${pagelessMini.toString()}))`;
+  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)},(${mini}))`;
 }
 
 /**
@@ -712,8 +715,9 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
         await ctx.cap("storage.kv", "set", { key, value: kit.addRun(state, { at: now, ok: false, text, ...asked }) });
         // Once for each time it stops working, not at every try until it works again.
         if (cfg.tell && why && state.runs[0]?.ok !== false) await ctx.cap("notify", "toast", { text: `${cfg.name}: "${job.title}" did not work. ${text}`, deliver: true }).catch(() => undefined);
-        // Waiting for a person is no fault: five of those in a row would have Mini pause the app's other jobs too.
-        if (held && why) return { ok: false, text };
+        // Waiting for a person is no fault, and neither is what they chose the app may read (sources.ts): five of those in a row
+        // would have Mini pause the app's other jobs too.
+        if ((held || (err as { chosen?: unknown } | null)?.chosen === true) && why) return { ok: false, text };
         throw err instanceof Error ? err : new Error(text);
       }
     };
@@ -878,7 +882,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         const rows = new Map<string, AppRecord[]>();
         if (records) for (const t of cfg.tables) rows.set(t.name, pageTable(t.name).all().filter((r) => r.demo !== true));
         const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
-        const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
+        const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use, webRead: mini.webRead, webCall: (mini as { webCall?: unknown }).webCall });
         const text = kit.clean(await body(over.storage, calls));
         // By time, everyone's Mini runs it: each would add its own copy. When a person asks, it is their change.
         if (how?.due !== undefined && records && tables?.changes().length && (await records.store(host as Parameters<typeof kvRecordStore>[0], "").shared())) throw new Error(kit.sharedText(""));
@@ -1057,7 +1061,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       }
       box.append(list);
       if (preview || waiting) {
-        box.append(make("p", "sub", preview ? "It runs at its times once the app is added to Mini." : "Mini is not running this while the app is closed. Turn on this app's background work, or resume it, in Mini's Settings, under Background tasks."));
+        box.append(make("p", "sub", preview ? "It runs at its times once the app is added to Mini." : "Mini is not running this while the app is closed. Turn on this app's background work, or resume it, in Mini's Settings › Advanced › Background tasks."));
       }
       panel.replaceChildren(box);
     }

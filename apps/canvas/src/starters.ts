@@ -1,14 +1,16 @@
-// Starter layouts (docs/dev/SIMPLE_FIRST.md, rule 7): a few ready-made arrangements a person can drop onto a board to
-// start from, instead of a blank page. Each is built from the ordinary kinds (text, sticky notes, frames, flowchart boxes
-// and connectors), written as plain create ops, so it is one undo step, syncs like anything drawn by hand and can be
-// changed afterwards like any shape. Nothing here reads the screen: App.tsx says where the layout goes and commits it.
+// Layouts to start a board from (docs/dev/SIMPLE_FIRST.md, rule 7): ready-made arrangements a person can drop onto a board instead
+// of a blank page. What each one is made of is in starterSet.ts; this file finds them, and puts one on the board from the ordinary
+// kinds as plain create ops, so it is one undo step, syncs like anything drawn by hand and can be changed afterwards like any
+// shape. Nothing here reads the screen: App.tsx says where the layout goes and commits it.
+import type { CopiedShapes } from "./boardClipboard";
 import { between } from "./fractional";
 import { DEFAULT_FILL } from "./kinds";
 import {
-  CONNECTOR_STROKE, edgePos, type BoxKind, type BoxShape, type Connector, type Doc, type DocOp, type Fill, type ParentId, type Rect, type ShapeId, type Side, type Tree,
+  buildTree, CONNECTOR_STROKE, edgePos, type BoxShape, type Connector, type Doc, type DocOp, type ParentId, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
+import { SET, STARTER_GROUPS, type Part, type StarterGroup, type StarterId } from "./starterSet";
 
-export type StarterId = "brainstorm" | "retro" | "flow" | "journey";
+export { STARTER_GROUPS, type StarterGroup, type StarterId };
 
 export interface Starter {
   id: StarterId;
@@ -16,19 +18,31 @@ export interface Starter {
   label: string;
   /** One short line under the label. */
   blurb: string;
-  /** Words people may type in the command menu to find it. */
+  group: StarterGroup;
+  /** Words people may type to find it. */
   keywords: readonly string[];
 }
 
-/** The layouts, in the order the empty board and the picker show them. */
-export const STARTERS: readonly Starter[] = [
-  { id: "brainstorm", label: "Brainstorm", blurb: "A title and six sticky notes", keywords: ["ideas", "sticky", "notes", "grid", "template"] },
-  { id: "retro", label: "Retro", blurb: "Went well, to improve, next steps", keywords: ["retrospective", "review", "columns", "template"] },
-  { id: "flow", label: "Flow", blurb: "A short flowchart to edit", keywords: ["flowchart", "process", "steps", "diagram", "template"] },
-  { id: "journey", label: "User journey", blurb: "Stages across, lanes down", keywords: ["customer", "map", "lanes", "swimlanes", "template"] },
-];
+/** The layouts, in the order the gallery shows them. */
+export const STARTERS: readonly Starter[] = (Object.keys(SET) as StarterId[]).map((id) => { const { make: _, keywords, ...s } = SET[id]; return { id, ...s, keywords: [...keywords, "template"] }; });
+/** The few an empty board shows. */
+export const FIRST_STARTERS: readonly StarterId[] = ["brainstorm", "retro", "flow", "journey"];
 
 export const starterById = (id: string): Starter | undefined => STARTERS.find((s) => s.id === id);
+
+const plain = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** The layouts of a group (all without one) that every word of `query` is found in: the name first, then other words for it. */
+export function findStarters(query: string, group: StarterGroup | null = null): Starter[] {
+  const words = plain(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const score = (s: Starter): number => {
+    const name = ` ${plain(s.label)}`, rest = ` ${plain([s.blurb, ...s.keywords, STARTER_GROUPS.find(([g]) => g === s.group)?.[1] ?? ""].join(" "))}`;
+    let sum = 0;
+    for (const w of words) { const at = name.includes(` ${w}`) ? 4 : rest.includes(` ${w}`) ? 2 : name.includes(w) || rest.includes(w) ? 1 : 0; if (!at) return 0; sum += at; }
+    return sum;
+  };
+  const all = STARTERS.filter((s) => !group || s.group === group);
+  return words.length ? all.map((s) => ({ s, n: score(s) })).filter((x) => x.n).sort((a, b) => b.n - a.n).map((x) => x.s) : all;
+}
 
 /** Where a layout goes: the board as it is now, the point its middle sits on, and the ids to give its shapes. */
 export interface StarterTarget {
@@ -47,56 +61,9 @@ export interface StarterResult {
   bounds: Rect;
 }
 
-/** One box of a layout, in the layout's own space; `in` names the frame (by its index in the list) it sits inside. */
-interface Part { kind: BoxKind; x: number; y: number; w: number; h: number; text?: string; fill?: Fill; in?: number }
-/** One connector of a layout, between two boxes by index, leaving and entering by the given sides. */
-interface Link { from: number; to: number; sides: [Side, Side]; text?: string }
-
-const STICKY = 160;
-const GAP = 24;
-
-function brainstorm(): { parts: Part[]; links: Link[] } {
-  const parts: Part[] = [{ kind: "text", x: 0, y: 0, w: 3 * STICKY + 2 * GAP, h: 40, text: "Brainstorm" }];
-  for (let i = 0; i < 6; i++) parts.push({ kind: "sticky", x: (i % 3) * (STICKY + GAP), y: 64 + Math.floor(i / 3) * (STICKY + GAP), w: STICKY, h: STICKY });
-  return { parts, links: [] };
-}
-
-function retro(): { parts: Part[]; links: Link[] } {
-  const cols: [string, Fill][] = [["Went well", "ok"], ["To improve", "progress"], ["Next steps", "private"]];
-  const w = STICKY + 2 * GAP + 40, h = 2 * STICKY + 3 * GAP + 40;
-  const parts: Part[] = [];
-  cols.forEach(([title], i) => { parts.push({ kind: "frame", x: i * (w + 32), y: 0, w, h, text: title }); });
-  cols.forEach(([, fill], i) => {
-    for (let r = 0; r < 2; r++) parts.push({ kind: "sticky", x: (w - STICKY) / 2, y: GAP + r * (STICKY + GAP), w: STICKY, h: STICKY, fill, in: i });
-  });
-  return { parts, links: [] };
-}
-
-function flow(): { parts: Part[]; links: Link[] } {
-  const row = 140, gap = 72, mid = 50;
-  const steps: [BoxKind, string, number][] = [["pill", "Start", 56], ["rect", "First step", 80], ["diamond", "Decision", 100], ["rect", "Next step", 80], ["pill", "Done", 56]];
-  const parts: Part[] = steps.map(([kind, text, h], i) => ({ kind, x: i * (row + gap), y: mid - h / 2, w: row, h, text }));
-  const links: Link[] = steps.slice(1).map((_, i) => ({ from: i, to: i + 1, sides: ["right", "left"] as [Side, Side] }));
-  return { parts, links };
-}
-
-function journey(): { parts: Part[]; links: Link[] } {
-  const stages = ["Discover", "Try", "Buy", "Use"], lanes = ["Doing", "Thinking", "Feeling"];
-  const cell = 140, cellH = 100, laneW = stages.length * (cell + GAP) + GAP, laneH = cellH + 2 * GAP, top = 80;
-  const parts: Part[] = stages.map((text, i) => ({ kind: "text" as BoxKind, x: GAP + i * (cell + GAP), y: 0, w: cell, h: 40, text }));
-  const first = parts.length;
-  lanes.forEach((text, l) => { parts.push({ kind: "frame", x: 0, y: top + l * (laneH + 32), w: laneW, h: laneH, text }); });
-  lanes.forEach((_, l) => {
-    for (let i = 0; i < stages.length; i++) parts.push({ kind: "sticky", x: GAP + i * (cell + GAP), y: GAP, w: cell, h: cellH, in: first + l });
-  });
-  return { parts, links: [] };
-}
-
-const LAYOUTS: Record<StarterId, () => { parts: Part[]; links: Link[] }> = { brainstorm, retro, flow, journey };
-
 /** How many shapes and connectors a layout adds, for the board's limit. */
 export function starterSize(id: StarterId): number {
-  const { parts, links } = LAYOUTS[id]();
+  const { parts, links } = SET[id].make();
   return parts.length + links.length;
 }
 
@@ -105,7 +72,7 @@ export const STARTER_GAP = 64;
 
 /** How much room a layout takes. */
 export function starterRoom(id: StarterId): { w: number; h: number } {
-  const { parts } = LAYOUTS[id](), top = parts.filter((p) => p.in === undefined);
+  const { parts } = SET[id].make(), top = parts.filter((p) => p.in === undefined);
   const x0 = Math.min(...top.map((p) => p.x)), y0 = Math.min(...top.map((p) => p.y));
   return { w: Math.max(...top.map((p) => p.x + p.w)) - x0, h: Math.max(...top.map((p) => p.y + p.h)) - y0 };
 }
@@ -128,12 +95,17 @@ export function clearMiddle(at: { x: number; y: number }, { w, h }: { w: number;
   return sides.reduce((best, c) => (far(c) < far(best) ? c : best));
 }
 
+/** What a part says about its words and cells, as a shape keeps it. */
+function look({ textSize, textMarks, textAlign, textPlace, textFont, table, corners }: Part): Partial<BoxShape> {
+  return { ...(textSize ? { textSize } : {}), ...(textMarks ? { textMarks } : {}), ...(textAlign ? { textAlign } : {}), ...(textPlace ? { textPlace } : {}), ...(textFont ? { textFont } : {}), ...(table ? { table } : {}), ...(corners ? { corners } : {}) };
+}
+
 /**
  * The create ops that put a layout on the board, centred on `anchor`, in front of everything at the top level. Frames
  * come before what they hold, and a shape inside a frame is placed relative to it, as anywhere else on the board.
  */
 export function starterOps(id: StarterId, target: StarterTarget): StarterResult {
-  const { parts, links } = LAYOUTS[id]();
+  const { parts, links } = SET[id].make();
   const abs = (p: Part): { x: number; y: number } => {
     const f = p.in === undefined ? undefined : parts[p.in];
     return f ? { x: f.x + p.x, y: f.y + p.y } : { x: p.x, y: p.y };
@@ -158,9 +130,9 @@ export function starterOps(id: StarterId, target: StarterTarget): StarterResult 
   for (const { p, id } of order) {
     const inside = p.in === undefined ? undefined : items[p.in]?.id;
     const parent: ParentId = inside ?? "root";
-    const fills = p.fill ? { fill: p.fill, stroke: p.kind === "sticky" ? DEFAULT_FILL.sticky.stroke : p.fill } : DEFAULT_FILL[p.kind];
+    const fills = p.fill ? { fill: p.fill, stroke: p.stroke ?? (p.kind === "sticky" ? DEFAULT_FILL.sticky.stroke : p.fill) } : DEFAULT_FILL[p.kind];
     const shape: BoxShape = {
-      kind: p.kind, parent: { id: parent, pos: pos(parent) },
+      ...look(p), kind: p.kind, parent: { id: parent, pos: pos(parent) },
       x: inside ? p.x : p.x + dx, y: inside ? p.y : p.y + dy, w: p.w, h: p.h, rot: 0,
       fill: fills.fill, stroke: fills.stroke,
       ...(p.text ? { text: p.text } : {}),
@@ -175,11 +147,26 @@ export function starterOps(id: StarterId, target: StarterTarget): StarterResult 
     const line: Connector = {
       kind: "connector", parent: { id: "root", pos: pos("root") },
       from: { shape: from, side: l.sides[0] }, to: { shape: to, side: l.sides[1] },
-      route: "elbow", fromHead: "none", toHead: "arrow", stroke: CONNECTOR_STROKE,
+      route: "elbow", fromHead: "none", toHead: l.plain ? "none" : "arrow", stroke: CONNECTOR_STROKE,
+      ...(l.line ? { line: l.line } : {}),
       ...(l.text ? { text: l.text } : {}),
     };
     ops.push({ op: "create", id, shape: line });
     top.push(id);
   }
   return { ops, top, bounds: { x: x0 + dx, y: y0 + dy, w, h } };
+}
+
+const drawn = new Map<StarterId, CopiedShapes>();
+/** A layout by itself, as shapes: what its picture is drawn from. */
+export function starterDrawing(id: StarterId): CopiedShapes {
+  const had = drawn.get(id);
+  if (had) return had;
+  const none: Doc = new Map(), doc = new Map<ShapeId, Shape>();
+  let n = 0;
+  const { ops, top } = starterOps(id, { doc: none, tree: buildTree(none), anchor: { x: 0, y: 0 }, nextId: () => `starter:${++n}` as ShapeId });
+  for (const op of ops) if (op.op === "create") doc.set(op.id, op.shape);
+  const out = { doc, top };
+  drawn.set(id, out);
+  return out;
 }

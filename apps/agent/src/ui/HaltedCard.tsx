@@ -50,7 +50,7 @@ export function HaltedCard({ run, masked, view = "full", primary, actions }: {
   return (
     <section class={`halted-card${h.unsure.length ? " unsure" : ""}${view === "older" ? " older" : ""}`} aria-labelledby={label}>
       <div class="halted-head">
-        <span class="halted-icon"><Icon name={run.status === "stopped" ? "stop" : "pause"} size={13} /></span>
+        <span class="halted-icon"><Icon name={run.status === "stopped" ? "stop" : "pause"} size={14} /></span>
         <b id={label}>{h.title}</b>
         <span class="muted halted-lead">{h.lead}</span>
       </div>
@@ -59,7 +59,7 @@ export function HaltedCard({ run, masked, view = "full", primary, actions }: {
         <div class="halted-acts">
           {view === "latest" && primary}
           <details class="halted-more">
-            <summary class="halted-toggle"><span class="halted-chev" aria-hidden="true"><Icon name="right" size={10} /></span>{view === "latest" ? "More" : "Details"}</summary>
+            <summary class="halted-toggle"><span class="halted-chev" aria-hidden="true"><Icon name="right" size={12} /></span>{view === "latest" ? "More" : "Details"}</summary>
             <div class="halted-more-body">
               {(actions || (view === "older" && primary)) && <div class="halted-acts">{view === "older" && primary}{actions}</div>}
               {facts}

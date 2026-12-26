@@ -22,7 +22,7 @@ let lines: Line[] = [], tasks: { id: string; title: string; due?: string; column
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const start = async () => { await act(async () => render(<App />, root)); await vi.waitFor(() => expect(button("Week")).toBeTruthy()); await settle(); };
 const panel = () => root.querySelector<HTMLElement>(".fit-panel");
-const open = async () => { await press("More"); await click([...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((x) => x.textContent === "Fit my tasks"), "the row in More"); await settle(); };
+const open = async () => { const line = root.querySelector<HTMLElement>(".fit-line"); if (line) { await press("Fit my tasks", line); await settle(); return; } await press("More"); await click([...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((x) => x.textContent === "Fit my tasks"), "the row in More"); await settle(); };
 const rows = () => [...need(panel(), "the panel").querySelectorAll<HTMLElement>("[data-task]")];
 const titles = () => rows().map((r) => r.querySelector(".fit-title")?.textContent);
 const rowOf = (title: string) => need(rows().find((r) => r.querySelector(".fit-title")?.textContent === title), title);
@@ -73,6 +73,15 @@ beforeEach(() => {
 });
 afterEach(async () => { await tearDown(); vi.useRealTimers(); });
 
+it("counts on its line what the panel ticks, once the calendar shows the to-dos of Notes", async () => {
+  lab.settings = { labsFitTasks: true, labsNoteTodos: true };
+  lab.apps = [{ id: "dev.mini.notes" }, { id: "dev.mini.teamboard" }];
+  await start();
+  await vi.waitFor(() => expect(root.querySelector(".fit-line")?.textContent).toContain("4 tasks due this week or earlier have no time set aside."));
+  await open();
+  expect(rows().filter((r) => r.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked)).toHaveLength(4);
+});
+
 it("asks Notes nothing until the panel is open, and nothing at all with the switch off", async () => {
   lab.settings = {};
   lab.mine.rows = [block("b1", ["Call the florist"], on(8, 9))];
@@ -86,7 +95,7 @@ it("asks Notes nothing until the panel is open, and nothing at all with the swit
   await setLabs({ labsFitTasks: true });
   await settle();
   // The line above the days speaks for the Board, which is read all along.
-  expect(root.querySelector(".fit-line")?.textContent).toContain("1 task due this week has no time set aside.");
+  expect(root.querySelector(".fit-line")?.textContent).toContain("1 Board task due this week has no time set aside.");
   expect(asked(DATED)).toEqual([]);
   await open();
   expect(asked(DATED)).toHaveLength(1);
@@ -265,7 +274,17 @@ it("lists the Board's tasks without Notes, with one quiet line", async () => {
   await start();
   await open();
   expect(titles()).toEqual(["Write the launch note"]);
-  expect(panel()?.textContent).toContain("Notes is not installed here, so only Board tasks are listed.");
+  expect(panel()?.textContent).toContain("Notes is not installed or is turned off, so only Board tasks are listed.");
+});
+
+it("offers no note to open from a block while Notes is not here", async () => {
+  lab.actions = [{ id: TASKS }];
+  lab.mine.rows = [block("b1", ["Call the florist", "Pay the deposit"], on(8, 9))];
+  await start();
+  await openBlock("b1");
+  expect([...dialog().querySelectorAll(".todo-title")].map((t) => t.textContent)).toEqual(["Call the florist", "Pay the deposit"]);
+  expect(dialog().textContent).not.toContain("Open note");
+  expect(dialog().textContent).toContain("Notes is not installed or is turned off");
 });
 
 it("lists the to-dos without the Board", async () => {
@@ -274,7 +293,7 @@ it("lists the to-dos without the Board", async () => {
   await start();
   await open();
   expect(titles()).toEqual(["Call the florist"]);
-  expect(panel()?.textContent).toContain("Board is not installed here");
+  expect(panel()?.textContent).toContain("Board is not installed or is turned off");
   await press("Find times");
   expect(times()).toEqual(["Wed 9:15 – 9:30 AM"]);
 });

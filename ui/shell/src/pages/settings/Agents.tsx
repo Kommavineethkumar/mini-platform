@@ -1,17 +1,17 @@
 // Connected agents: external agents (MCP, CLI) with a detail panel and revoke, and how to connect one, per client.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
 import { Button, KV, Pill, Sheet, Table, Tabs, ago } from "@mini/kit";
 import { SettingsNone } from "./SettingsNone";
 import { configPath } from "../../state/typedPath";
 import { api, hostUrl, type ExternalAgent } from "../../api/client";
-import { useAction, useLoad } from "../common/hooks";
+import { useAction, useLoad, useSettleSm } from "../common/hooks";
 import { fullTime } from "../common/format";
 import { Code, ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { CORE_TOOLS, MCP_CLIENTS, clientForRow, mcpHelp, type McpClient } from "./mcp";
 import { WEEK_MS, WEEK_READ_LIMIT, agentTools, callsWord, isActive, paneScopes, tokenWords, weekCalls } from "./connectedAgentModel";
-import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { CellName, MoreOptions, SectionHead, Setting, SettingGroup, focusSettingSoon } from "./SettingsUi";
 import { PlatformTools } from "./PlatformTools";
 
 const statusPill = (a: ExternalAgent) => (
@@ -30,6 +30,9 @@ export function Agents(props: PageProps) {
   const [client, setClient] = useState<McpClient>(() => clientForRow(row) ?? "claude");
   // A settings search for "codex" or "streamable http" lands on its row, which lives in that client's tab.
   useEffect(() => { const c = clientForRow(row); if (c) setClient(c); }, [row]);
+  // Another client is another tab: its steps settle where the last one's stood.
+  const steps = useRef<HTMLDivElement>(null);
+  useSettleSm(steps, client);
   const open = agents.data?.find((a) => a.id === openId);
   const tools = agentTools(catalog.data ?? []);
   const askRevoke = (a: ExternalAgent) => { act.setError(undefined); setRevoking(a); };
@@ -44,12 +47,13 @@ export function Agents(props: PageProps) {
             : agents.loading && !agents.data ? <Loading rows={2} />
             : (
               <Table<ExternalAgent> rows={agents.data ?? []} label="Connected agents" onRowClick={(a) => setOpenId(a.id)} selected={(a) => a.id === openId}
-                empty={<SettingsNone icon="link" title="No outside agents connected" sub="Open “Set up another agent” below to connect Claude Code, Codex, Cursor or another assistant." />}
+                empty={<SettingsNone icon="link" title="No outside agents connected" sub="Let Claude Code, Codex, Cursor or another assistant use Mini."
+                  action={<Button onClick={() => focusSettingSoon("connect-agent", document, { focus: true })}>Set up an agent</Button>} />}
                 columns={[
                   { key: "n", title: "Agent", render: (a) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b> },
                   { key: "k", title: "Kind", render: (a) => a.kind },
                   { key: "s", title: "Status", render: statusPill },
-                  { key: "l", title: "Last seen", render: (a) => (a.lastSeenAt ? ago(a.lastSeenAt) : "Never") },
+                  { key: "l", title: "Last seen", render: (a) => <><CellName>Last seen</CellName>{a.lastSeenAt ? ago(a.lastSeenAt) : "Never"}</> },
                   { key: "x", title: "", align: "right", width: 90, render: (a) => <Button size="sm" kind="ghost" onClick={(e) => { e.stopPropagation(); askRevoke(a); }}>Disconnect</Button> },
                 ]} />
             )}
@@ -60,41 +64,43 @@ export function Agents(props: PageProps) {
 
       {/* Simple first: the copy-and-paste instructions are needed once per agent, so they wait under one disclosure. A search
           hit or a link to one of its rows opens it (focusSetting), and so does arriving with that row named. */}
-      <MoreOptions groups name="connect-more" summary="Set up another agent · Claude Code, Codex, Cursor and others" open={!!clientForRow(row) || row === "connect-agent" || row === "connect-agent-tools"}>
+      <MoreOptions groups name="connect-more" summary={`${agents.data?.length ? "Set up another agent" : "Set up an agent"} · Claude Code, Codex, Cursor and others`} open={!!clientForRow(row) || row === "connect-agent" || row === "connect-agent-tools"}>
       <SettingGroup id="connect-agent" title="Connect an agent" sub="Runs on this computer. Nothing leaves it.">
-        <div style={{ padding: "var(--sp-1) 0 var(--sp-2)" }}>
+        <div class="set-client-tabs">
           <Tabs<McpClient> label="Client" value={client} onChange={setClient} items={MCP_CLIENTS} />
         </div>
+        <div ref={steps}>
         {client === "claude" && <>
           <Setting id="connect-claude-code" title="Claude Code" sub="Run this once in a terminal."
             help="The first call from a new agent creates a request here. Connect it once and it gets its own token, and it lists apps only until you allow each pane. Disconnect it any time." />
-          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCode}</Code></div>
+          <div class="set-code" style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCode}</Code></div>
           <Setting id="connect-claude-code-http" title="By web address instead" sub="Put the agent's own token where the placeholder is." help="Mini never shows a token here. Connect the agent once with the command above, and its token is saved on this computer for its owner only." />
-          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCodeHttp}</Code></div>
+          <div class="set-code" style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCodeHttp}</Code></div>
         </>}
         {client === "codex" && <>
           <Setting id="connect-codex" title="Codex" sub={<>Add this to <span class="mono">{configPath("~/.codex/config.toml")}</span>.</>}
             help="Codex starts the server itself. The first time, Mini asks you in Requests." />
-          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.codex}</Code></div>
+          <div class="set-code" style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.codex}</Code></div>
         </>}
         {client === "cursor" && <>
           <Setting id="connect-cursor" title="Cursor" sub={<>Add this to <span class="mono">{configPath("~/.cursor/mcp.json")}</span>, or <span class="mono">{configPath(".cursor/mcp.json")}</span> in a project.</>}
             help="Cursor starts the server itself. The first time, Mini asks you in Requests." />
-          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.cursor}</Code></div>
+          <div class="set-code" style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.cursor}</Code></div>
         </>}
         {client === "any" && <>
           <Setting id="connect-mcp-stdio" title="Any other assistant" sub={<>For one that speaks MCP: the command <span class="mono">{help.stdio}</span>, or this JSON config.</>} />
-          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.json}</Code></div>
+          <div class="set-code" style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.json}</Code></div>
           <Setting id="connect-mcp-http" title="By web address instead" sub="For one that connects over HTTP, with its own token as a Bearer header." help="The address works while Mini is running. Mini never shows a token here." />
-          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.http}</Code></div>
+          <div class="set-code" style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.http}</Code></div>
         </>}
+        </div>
         <Setting id="connect-agent-tools" title="What it can use once you connect it"
           sub={catalog.loading && !catalog.data ? "Reading the actions you can call here…" : `${tools.core.length} core tools, and ${tools.actions.length === 1 ? "1 tool" : `${tools.actions.length} tools`} for the actions you may call here.`}
-          help="Until you connect it, it gets the core tools only. Your rules, Ask/Full/Read mode and your organisation's policy still decide each call." />
+          help="Until you connect it, it gets the core tools only. Your rules, what the agent may do on its own and your organisation's policy still decide each call." />
         <div style={{ padding: "0 0 var(--sp-35)" }} data-testid="connect-tools">
           <details>
             <summary>Show the tool list</summary>
-            <ul style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>
+            <ul class="set-terms">
               {CORE_TOOLS.map((t) => <li><span class="mono">{t.name}</span> <span class="muted">{t.what}</span></li>)}
               {tools.actions.map((t) => <li><span class="mono">{t.tool}</span> <span class="muted">{t.app} · {t.title}</span></li>)}
             </ul>

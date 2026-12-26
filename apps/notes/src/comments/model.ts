@@ -9,10 +9,14 @@
 // was decided (`how`). A Mini from before suggestions leaves both unread: it shows a comment ("Suggested a change") that can
 // be answered and resolved, so what is added here must stay something its check lets through.
 //
+// Words that their writer changed say when (`edited`) and whom they name now and did not before (`added`), and keep the time they
+// were first written in `at`. An older Mini leaves both unread and shows the new words.
+//
 // They are kept in a room of their own beside the team's notes (the room "notes" holds notes and nothing else), so the text
 // of a note, its merging and every older version of Notes know nothing of them. Each entry is only ever written by the
 // person it names, so one whose last writer (stamped by the portal) is somebody else is not shown.
 import { encodeMentions, segments, type Person } from "@mini/sdk/conversations";
+import { userAddress } from "@mini/types";
 import { MAX_QUOTE, NEAR, type Anchor, type Place } from "./anchor";
 import type { Fit } from "./suggest";
 
@@ -28,8 +32,10 @@ const MAX_TO = 20;
 export const OLD_MS = 30 * 86_400_000;
 
 export interface Author { id: string; name: string }
-export interface ThreadValue { t: "thread"; v: 1; note: string; /** The words of the note it is about. */ about: Anchor; text: string; /** The teammates `text` names. */ to?: Author[]; by: Author; at: number; /** Its writer took the words back while there were replies. */ gone?: true; /** What to put in place of the words: a suggested change. "" takes them out. */ suggest?: string }
-export interface ReplyValue { t: "reply"; on: string; text: string; to?: Author[]; by: Author; at: number; /** Written with a decision on the suggestion, which its writer is told of anyway. */ deciding?: true }
+/** On words their writer changed: when, and the people the change named for the first time. */
+interface Changed { edited?: number; added?: Author[] }
+export interface ThreadValue extends Changed { t: "thread"; v: 1; note: string; /** The words of the note it is about. */ about: Anchor; text: string; /** The teammates `text` names. */ to?: Author[]; by: Author; at: number; /** Its writer took the words back while there were replies. */ gone?: true; /** What to put in place of the words: a suggested change. "" takes them out. */ suggest?: string }
+export interface ReplyValue extends Changed { t: "reply"; on: string; text: string; to?: Author[]; by: Author; at: number; /** Written with a decision on the suggestion, which its writer is told of anyway. */ deciding?: true }
 /** `accepting`: decided, and the words are on their way into the note. It is said to be accepted once they are there. */
 export type How = "accepting" | "accepted" | "declined";
 export interface StateValue { t: "state"; on: string; resolved: boolean; by: Author; at: number; how?: How }
@@ -48,6 +54,7 @@ export const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Ar
 const isRec = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isTime = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x > 0 && x < 8.64e15;
 const isAuthor = (x: unknown): x is Author => isRec(x) && typeof x.id === "string" && x.id.length > 0 && x.id.length <= 256 && typeof x.name === "string" && x.name.length <= 400;
+const isPeople = (x: unknown): x is Author[] => Array.isArray(x) && x.length <= MAX_TO && x.every(isAuthor);
 const isWords = (x: unknown): x is string => typeof x === "string" && x.length <= MAX_TEXT && x.trim().length > 0;
 const isNear = (x: unknown): x is string => typeof x === "string" && x.length <= NEAR;
 
@@ -57,7 +64,8 @@ export function problemWith(id: string, value: unknown): string | null {
   const [kind, on, reply, ...more] = id.split(".");
   if (!on || !ID.test(on) || more.length || (kind === "r") !== (reply !== undefined) || (reply !== undefined && !ID.test(reply))) return "not a comment's name";
   if (!isAuthor(value.by) || !isTime(value.at)) return "no author or time";
-  if (value.to !== undefined && !(Array.isArray(value.to) && value.to.length <= MAX_TO && value.to.every(isAuthor))) return "not the people it names";
+  if ((value.to !== undefined && !isPeople(value.to)) || (value.added !== undefined && !isPeople(value.added))) return "not the people it names";
+  if (value.edited !== undefined && !isTime(value.edited)) return "not when it was changed";
   // How it was decided may be said in a word a newer Mini has: it is resolved all the same.
   if (kind === "s") return value.t === "state" && value.on === on && typeof value.resolved === "boolean" && (value.how === undefined || (typeof value.how === "string" && value.how.length <= 20)) ? null : "not a state";
   if (kind === "r") return value.t === "reply" && value.on === on && isWords(value.text) ? null : "not a reply";
@@ -80,7 +88,7 @@ export const shortQuote = (quote: string, most = 90): string => { const q = draw
 
 // ---------------------------------------------------------------- threads
 
-export interface Note { /** The entry it is kept in. */ key: string; text: string; to: Author[]; by: Author; at: number; mine: boolean; /** Written here and not sent yet. */ pending: boolean }
+export interface Note { /** The entry it is kept in. */ key: string; text: string; to: Author[]; by: Author; at: number; /** When its writer last changed the words. */ edited?: number; mine: boolean; /** Written here and not sent yet. */ pending: boolean }
 export interface Thread {
   id: string;
   note: string;
@@ -96,15 +104,15 @@ export interface Thread {
   last: number;
 }
 
-/** When it was written, by the portal's clock once it is there, so a wrong clock here does not put it out of order. */
-const timeOf = (value: { at: number }, e: Entry): number => (e.pending || !isTime(e.at) ? value.at : e.at);
+/** When it was written, by the portal's clock once it is there, so a wrong clock here does not put it out of order. Words changed since keep that time in `at`: the entry's own is when they were changed. */
+const timeOf = (value: { at: number; edited?: number }, e: Entry): number => (e.pending || !isTime(e.at) ? value.at : value.edited ? Math.min(value.at, e.at) : e.at);
 
 const HOW: readonly How[] = ["accepting", "accepted", "declined"];
 /** The threads in `entries`, oldest first; `me` is the person here. What cannot be read, or is not by whom it says, is left out. */
 export function threadsOf(entries: readonly Entry[], me: string): Thread[] {
   const threads = new Map<string, Thread>(), replies: [string, Note][] = [];
   const read = entries.flatMap((e) => (problemWith(e.id, e.value) === null && (!e.by || e.by === (e.value as Value).by.id) ? [{ e, v: e.value as Value }] : []));
-  const note = (e: Entry, v: ThreadValue | ReplyValue): Note => ({ key: e.id, text: v.text, to: v.to ?? [], by: v.by, at: timeOf(v, e), mine: v.by.id === me, pending: !!e.pending });
+  const note = (e: Entry, v: ThreadValue | ReplyValue): Note => ({ key: e.id, text: v.text, to: v.to ?? [], by: v.by, at: timeOf(v, e), ...(v.edited ? { edited: v.edited } : {}), mine: v.by.id === me, pending: !!e.pending });
   for (const { e, v } of read) {
     if (v.t === "thread") {
       // Once its words are gone the entry's own time is when that was done.
@@ -145,6 +153,28 @@ export function toSend(d: Draft): { text: string; to?: Author[] } {
   const text = encodeMentions(d.text.trim(), d.picked), named = new Set(segments(text).flatMap((s) => ("mention" in s ? [s.mention as string] : [])));
   const to = d.picked.filter((p, i) => named.has(p.address) && d.picked.findIndex((x) => x.address === p.address) === i).slice(0, MAX_TO).map((p) => ({ id: p.address.slice("user:".length), name: p.name }));
   return { text, ...(to.length ? { to } : {}) };
+}
+/** The words of `n` as they are put back in the box, to change them. */
+export function draftOf(n: Pick<Note, "text" | "to">): Draft {
+  const picked: Person[] = [];
+  const text = segments(n.text).map((s) => {
+    if ("text" in s) return s.text;
+    const name = nameOf(n.to.find((p) => userAddress(p.id) === s.mention) ?? { name: "" });
+    if (!picked.some((p) => p.address === s.mention)) picked.push({ address: s.mention, name });
+    return `@${name}`;
+  }).join("");
+  return { text, picked };
+}
+/** `was` with the words of `d` in place of its own; null when that changes nothing. `at`: when it was first written, by the portal's clock. `waiting`: the words there were have not been sent yet. */
+export function reworded<V extends ThreadValue | ReplyValue>(was: V, d: Draft, at: number, now: number, waiting = false): V | null {
+  const sent = d.text.trim() ? toSend(d) : was.t === "thread" && was.suggest !== undefined ? { text: ONLY_SUGGESTED } : null;
+  if (!sent || sent.text === was.text) return null;
+  const { to = [], added: before, edited, ...rest } = was;
+  // Nobody has read them, so the words are simply what is sent.
+  if (waiting && !edited) return { ...rest, ...sent } as V;
+  const told = waiting ? to.filter((p) => !before?.some((x) => x.id === p.id)) : to;
+  const added = (sent.to ?? []).filter((p) => p.id !== was.by.id && !told.some((x) => x.id === p.id));
+  return { ...rest, ...sent, at, edited: now, ...(added.length ? { added } : {}) } as V;
 }
 /** Letters left before it is too long to send; the way a person is named counts, not only what shows. */
 export const roomLeft = (d: Draft): number => MAX_TEXT - toSend(d).text.length;

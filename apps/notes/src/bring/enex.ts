@@ -1,16 +1,20 @@
 // Evernote's export (.enex): XML with one `<note>` after another, each with its page as text and its attachments in base64 inside.
 // The file can be hundreds of megabytes of attachments, so its bytes are walked and the attachments passed by: only the rest
 // of each note is ever text. The parser never sees the file's head, so what a DOCTYPE declares is never read.
+// With pictures coming along, each note also says where its attachments are, and one is read at a time.
 // The shape is written from memory of Evernote's export format 4 and of files of version 10; nothing here was fetched.
+import { unescapeHtml } from "@mini/bring/html";
 import { safeUrl } from "../core";
 import { enmlText, PAGE_MOST } from "./html";
 import type { Mentions } from "./links";
+import { md5 } from "./md5";
+import { fromBase64, PICTURE_BYTES, pictureFrom, type FoundPicture } from "./pictures";
 
 export interface EvernoteNote { title: string; text: string; tags: string[]; createdAt?: number; updatedAt?: number; reminder: boolean }
 export type EvernotePiece = { note: EvernoteNote } | { left: string; reason: "damaged" | "long" | "empty" };
 
 const ascii = (s: string): number[] => [...s].map((c) => c.charCodeAt(0));
-const NOTE = ascii("<note>"), NOTE_ATTR = ascii("<note "), END = ascii("</note>"), RES = ascii("<resource>"), RES_ATTR = ascii("<resource "), RES_END = ascii("</resource>"), CDATA = ascii("<![CDATA["), ENTITY = ascii("<!ENTITY");
+const NOTE = ascii("<note>"), NOTE_ATTR = ascii("<note "), END = ascii("</note>"), RES = ascii("<resource>"), RES_ATTR = ascii("<resource "), RES_END = ascii("</resource>"), DATA = ascii("<data"), CDATA = ascii("<![CDATA["), ENTITY = ascii("<!ENTITY");
 const LT = 0x3c, CLOSE = 0x5d, GT = 0x3e;
 
 const at = (b: Uint8Array, i: number, word: number[]): boolean => {
@@ -31,11 +35,15 @@ export function declaresEntities(b: Uint8Array): boolean {
   return false;
 }
 
+/** One note of the file. `attached`: where each of its attachments begins and ends. */
+export interface NotePart { xml: string; page: string; cut: boolean; attached: [from: number, to: number][] }
+
 /** Each note's own XML, its attachments left out and its page taken apart from it. */
-export function* noteParts(b: Uint8Array): Generator<{ xml: string; page: string; cut: boolean }> {
+export function* noteParts(b: Uint8Array): Generator<NotePart> {
   const text = new TextDecoder();
   for (let i = b.indexOf(LT); i >= 0; i = b.indexOf(LT, i + 1)) {
     if (!at(b, i, NOTE) && !at(b, i, NOTE_ATTR)) continue;
+    const attached: NotePart["attached"] = [];
     let xml = "", page = "", from = i, p = b.indexOf(LT, i + 1), cut = true;
     while (p >= 0) {
       if (at(b, p, END)) { xml += text.decode(b.subarray(from, p + END.length)); cut = false; break; }
@@ -56,15 +64,39 @@ export function* noteParts(b: Uint8Array): Generator<{ xml: string; page: string
         while (q >= 0 && !at(b, q, RES_END)) q = at(b, q, CDATA) ? pastCdata(b, q) : b.indexOf(LT, q + 1);
         if (q < 0) { p = -1; break; }
         from = q + RES_END.length;
+        attached.push([p, from]);
         p = b.indexOf(LT, from);
         continue;
       }
       p = b.indexOf(LT, p + 1);
     }
-    yield { xml, page, cut };
+    yield { xml, page, cut, attached };
     if (cut) return;
     i = p;
   }
+}
+
+/** The pictures among a note's attachments by the mark its page has for each, and one that is too large to look into, if any. */
+export function notePictures(b: Uint8Array, attached: NotePart["attached"]): { own: Map<string, FoundPicture>; large?: FoundPicture } {
+  const own = new Map<string, FoundPicture>(), text = new TextDecoder();
+  let large: FoundPicture | undefined;
+  for (const [from, to] of attached) {
+    let open = b.indexOf(LT, from + 1);
+    while (open >= 0 && open < to && !at(b, open, DATA)) open = b.indexOf(LT, open + 1);
+    const start = b.indexOf(GT, open) + 1, end = start ? b.indexOf(LT, start) : -1;
+    if (open < 0 || open >= to || end < 0 || end >= to) continue;
+    // What the file is follows its bytes. Its recognised words can be long, and its name comes after them.
+    const said = `${text.decode(b.subarray(end, Math.min(to, end + 4_000)))}\n${text.decode(b.subarray(Math.max(end, to - 4_000), to))}`;
+    const mime = /<mime>\s*(image\/[^<\s]+)\s*<\/mime>/i.exec(said)?.[1];
+    if (!mime) continue;
+    const name = unescapeHtml(/<file-name>([^<]*)<\/file-name>/i.exec(said)?.[1] ?? "").trim(), size = Math.floor(((end - start) * 3) / 4);
+    const bytes = (): Uint8Array => fromBase64(b.subarray(start, end));
+    // A line break in every 76 letters is counted in, so one just under the limit is still looked into.
+    if (size > PICTURE_BYTES * 1.05) { large ??= { name, ext: "", size, stays: "large", bytes: () => Promise.reject(new Error("too large")) }; continue; }
+    const now = bytes();
+    own.set(md5(now), pictureFrom(name, mime, now, async () => bytes()));
+  }
+  return { own, ...(large ? { large } : {}) };
 }
 
 /** `20260131T093000Z`. */
@@ -75,7 +107,7 @@ export function evernoteTime(raw: string): number | undefined {
   return Date.UTC(y ?? 0, (mo ?? 1) - 1, d, h, mi, s);
 }
 
-export function readEvernote(part: { xml: string; page: string; cut: boolean }, seen: Mentions & { locked: number }): EvernotePiece {
+export function readEvernote(part: Pick<NotePart, "xml" | "page" | "cut">, seen: Mentions & { locked: number }): EvernotePiece {
   if (part.cut) return { left: "The last note", reason: "damaged" };
   const doc = new DOMParser().parseFromString(part.xml, "text/xml"), root = doc.documentElement;
   if (root?.localName !== "note" || doc.getElementsByTagName("parsererror").length) return { left: "A note", reason: "damaged" };

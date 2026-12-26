@@ -1,7 +1,7 @@
 // The line typed in the Up next widget (schedule.event.type.v1): what becomes an event, what is refused and with which words, where it
 // is written, and the notice with its Undo. Plain functions with a fake room: no screen, no Mini.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addTyped, bindCreator, createAsked, takeBackTyped, type AskDeps, type AskRoom } from "../src/askedEvent";
+import { addTyped, bindCreator, createAsked, takeBackTyped, type AskDeps, type AskRoom, withWayBack } from "../src/askedEvent";
 import type { Person, ScheduleEvent } from "../src/model";
 import { TypedLine, addedWords, eventFromLine } from "../src/typedAsk";
 import { undoOffered } from "../src/whoseUndo";
@@ -29,9 +29,17 @@ describe("eventFromLine", () => {
     expect(refused("   ")).toMatch(/Type what and when/);
     expect(refused("Lunch with Sam")).toMatch(/Add a time/);
     expect(refused("Lunch tomorrow")).toMatch(/Add a time/);
+    expect(refused("Dentist 5/3 10:00")).toBe("Write the day with its month in words, like 5 March.");
+    // It would repeat for good, with the end only in its name.
+    expect(refused("Football every tue 6pm until march")).toBe("Say which day it ends, like until 31 March, or until the end of March.");
+    expect(value("Football every tue 6pm until the end of march")).toMatchObject({ title: "Football", until: "2024-03-31" });
+    expect(refused("Wait until Sam calls 3pm")).toBeNull();
     expect(refused("tomorrow 1pm")).toMatch(/Say what it is too/);
     expect(refused("Workshop Mon-Wed 9am")).toMatch(/one day at a time/);
     expect(refused("Breakfast today 8am")).toBe("That time has already passed.");
+    expect(refused("Call Ana 31 Feb 3pm")).toBe("That day could not be read. Write it like 5 March, or use New event in Schedule.");
+    expect(refused("Call Ana 25/12 3pm")).toBe("Write the day with its month in words, like 5 March.");
+    expect(value("Call Ana on the 30th 3pm").start).toBe(new Date(2024, 2, 30, 15).getTime());
     expect(refused("Reunion 2026-03-01 3pm")).toBe("Pick a day within the next year.");
     expect(refused(`${"x".repeat(121)} 3pm`)).toBe("Keep the title under 120 characters.");
   });
@@ -60,7 +68,7 @@ describe("the widget's box", () => {
     me, now: NOW, remindersOn: true, inScope: () => true, newId: () => "new-1", roomFor: (isPrivate) => (isPrivate ? room() : null),
     plan: { hasPrivate: true, privateReadOnly: false, scopeKind: "workspace", roomReadOnly: false }, ...o,
   });
-  const add = (line: string) => addTyped(new TypedLine(line), (e) => addedWords(e, NOW, true), say, 60, 5);
+  const add = (line: string) => addTyped(new TypedLine(line), (e, others) => addedWords(e, NOW, true, others), say, 60, 5);
   beforeEach(() => {
     kept = new Map(); seq = 1; said.length = 0;
     vi.spyOn(Date, "now").mockReturnValue(NOW);
@@ -76,6 +84,36 @@ describe("the widget's box", () => {
     expect(kept.size).toBe(0);
     await takeBackTyped(say);
     expect(said.map(([t]) => t).slice(1)).toEqual(["Taken off your schedule"]);
+  });
+
+  it("adds an event on several weekdays on each of them, says so, and one Undo takes them all off", async () => {
+    const made = await add("Class every Tue and Thu 5pm until 29 February");
+    expect([...kept].map(([id, v]) => [id, v.title, v.start, v.repeat, v.until])).toEqual([["new-1", "Class", at(6, 17), "weekly", "2024-02-29"], ["new-1-th", "Class", at(8, 17), "weekly", "2024-02-29"]]);
+    expect(said).toEqual([[expect.stringMatching(/, 5 – 6 PM, every Tue and Thu until .*29.*\. Only you see it\.$/), true]]);
+    // The phone's Undo knows one event: it is not offered half of this one.
+    expect(withWayBack(made, true)).not.toHaveProperty("version");
+    await expect(add("Class every Mon and Thu 5pm until 29 February")).rejects.toThrow("One of those days is already on your schedule.");
+    await takeBackTyped(say);
+    expect(kept.size).toBe(0);
+  });
+
+  it("adds none of the days when one is refused, and Undo leaves them all when one was changed since", async () => {
+    let n = 0;
+    bindCreator((input) => createAsked(input, deps({ roomFor: () => ({ ...room(), update: async (id, v) => { if (++n === 2) throw new Error("full"); return room().update(id, v, { ifSeq: 0 }); } }) })));
+    await expect(add("Class every Tue and Thu 5pm")).rejects.toThrow("Could not add that event. Try again.");
+    expect(kept.size).toBe(0);
+    await add("Class every Tue and Thu 5pm");
+    seq = 2;
+    await takeBackTyped(say);
+    expect(kept.size).toBe(2);
+    expect(said.at(-1)?.[0]).toMatch(/changed since/);
+  });
+
+  it("tells the person how to take it back: the version for a typed line, the whole undo for any other", async () => {
+    const made = await add(EXAMPLE), undo = { action: "schedule.event.undo.v1", input: { id: made.id, version: 1 }, title: "Take it off your schedule" };
+    expect(withWayBack(made, true)).toEqual({ ...made, version: 1 });
+    expect(withWayBack(made)).toEqual({ ...made, version: 1, undo });
+    expect(withWayBack({ created: true, id: "another" })).toEqual({ created: true, id: "another" });
   });
 
   it("takes back only what its own notice was about", async () => {

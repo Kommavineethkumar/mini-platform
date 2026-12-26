@@ -35,7 +35,7 @@ export function tilesOf(layout: Layout | undefined, names: Record<string, { name
   if (!layout) return [];
   const mk = (appId: string, viewId: string, slot: string, key: string): ViewTile => {
     // Mini's own pages are kept under the app id "core", which is no name for a person.
-    if (appId === "core") return { key, appId, viewId, slot, app: "Mini", title: page(viewId.split("/")[0]!) };
+    if (appId === "core") return { key, appId, viewId, slot, app: "Mini", title: page(viewId.split("/")[0]) };
     const n = names[appId];
     const app = n?.name ?? humanizeId(appId);
     const title = n?.views[viewId] ?? (viewId === "main" ? "" : humanizeId(viewId));
@@ -62,9 +62,9 @@ export function pictureOf(layout: Layout | undefined, tiles: ViewTile[]): Pictur
   // The dock stands under the first pane, or under all of them when the person spread it.
   const under = (i: number) => (dock && (l.dockSpan === "all" || i === 0) ? 1 - DOCK : 1);
   let x = x0;
-  panes.forEach((v, i) => { const w = ((1 - x0) * share[i]!) / total; put(v, x, 0, w, under(i)); x += w; });
+  panes.forEach((v, i) => { const w = ((1 - x0) * share[i]) / total; put(v, x, 0, w, under(i)); x += w; });
   if (side) put(side, 0, 0, SIDE, 1);
-  if (dock) put(dock, x0, panes.length ? 1 - DOCK : 0, l.dockSpan === "all" || !panes.length ? 1 - x0 : ((1 - x0) * share[0]!) / total, panes.length ? DOCK : 1);
+  if (dock) put(dock, x0, panes.length ? 1 - DOCK : 0, l.dockSpan === "all" || !panes.length ? 1 - x0 : ((1 - x0) * share[0]) / total, panes.length ? DOCK : 1);
   return out;
 }
 

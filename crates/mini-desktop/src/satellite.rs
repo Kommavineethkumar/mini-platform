@@ -509,6 +509,8 @@ fn launch(_launch: Launch) -> anyhow::Result<()> {
 fn launch(l: Launch) -> anyhow::Result<()> {
     imp::launch(l)
 }
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+pub(crate) use imp::message_box;
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod imp {
@@ -897,9 +899,9 @@ mod imp {
                 ok
             })
             .with_new_window_req_handler(move |url, _features| {
-                // `target="_blank"` links open in the system browser; nothing opens a window here.
+                // `target="_blank"` links open outside; nothing opens a window here.
                 if !url.starts_with(&ext_origin) {
-                    if let Err(e) = crate::ipc::open_external(&url) {
+                    if let Err(e) = crate::ipc::open_pressed_link(&url) {
                         tracing::debug!("not opening a link from the standalone shell: {}", e.message);
                     }
                 }
@@ -924,6 +926,7 @@ mod imp {
             let vbox = window.default_vbox().ok_or_else(|| anyhow::anyhow!("the window has no GTK container"))?;
             let view = builder.build_gtk(vbox)?;
             crate::gtk_compositing::guard(&view);
+            crate::gtk_window::free_when_closed(&view);
             crate::gtk_window::enable_spell_checking(&view);
             view
         };
@@ -1079,7 +1082,7 @@ mod imp {
     }
 
     /// A plain native message, for when there is no window to show one in. Always printed too.
-    pub(super) fn message_box(title: &str, text: &str) {
+    pub(crate) fn message_box(title: &str, text: &str) {
         eprintln!("mini: {text}");
         #[cfg(windows)]
         super::win_identity::message_box(title, text);

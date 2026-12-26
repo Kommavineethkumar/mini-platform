@@ -60,7 +60,7 @@ const find = (selector: string, at: string[] = []) => {
 const one = (d: Map<string, string[]>, name: string) => d.get(name)?.at(-1);
 
 const TARGETS = ["--hit", "--hit-sm", "--hit-lg", "--icon-hit", "--row", "--field-h", "--menu-row", "--seg-h"];
-const fine = all.filter((r) => r.selector === ":root" && !r.at.length && r.decls.has("--hit"))[0]!.decls;
+const fine = all.filter((r) => r.selector === ":root" && !r.at.length && r.decls.has("--hit"))[0].decls;
 const coarseMedia = find(':root:not([data-pointer="fine"])', ["@media (pointer: coarse)"]);
 const coarseAttr = find(':root[data-pointer="coarse"]');
 
@@ -123,10 +123,10 @@ describe("the viewport (NU5)", () => {
     expect(one(find(".mini-menu"), "max-height")).toBe("calc(var(--vvh) - 16px)");
     const dialog = find(".mini-dialog");
     expect(one(dialog, "top")).toBe("var(--dlg-top)");
-    expect(one(dialog, "max-height")).toBe("min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)))");
+    expect(one(dialog, "max-height")).toBe("min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)), calc(100% - var(--dlg-top) - 12px - var(--bottom-inset)))");
     const phone = find(".mini-dialog", ["@media (max-width: 560px)"]);
     expect(one(phone, "--dlg-top")).toBe("max(calc(var(--safe-top) + 12px), calc(8 * var(--dvh)), var(--traffic-clear))");
-    expect(one(phone, "max-height")).toBe("calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))");
+    expect(one(phone, "max-height")).toBe("min(calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)), calc(100% - var(--dlg-top) - 12px - var(--bottom-inset)))");
     expect(one(find(".mini-sheet"), "bottom")).toBe("max(10px, var(--kb))");
     expect(one(find(".mini-sheet", ["@media (max-width: 560px)"]), "padding-bottom")).toBe("var(--bottom-inset)");
     expect(one(find(".mini-toasts"), "margin-bottom")).toBe("var(--bottom-inset)");

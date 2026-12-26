@@ -13,7 +13,9 @@ export type Must =
   | { is: "value"; target: Target; text: string }
   | { is: "ticked"; target: Target; on: boolean }
   | { is: "count"; target: Target; tag: string; n: number }
-  | { is: "url"; text: string };
+  | { is: "url"; text: string }
+  /** Nothing the page asked a server for since the run began may have failed. */
+  | { is: "calls" };
 
 export type Step = { id: string } & (
   | { do: "open"; url: string }
@@ -194,6 +196,7 @@ export function mustLine(m: Must): string {
     case "ticked": return `Check that ${nameFor(m.target)} is ${m.on ? "ticked" : "not ticked"}`;
     case "count": return `Check that there ${m.n === 1 ? "is 1 row" : `are ${m.n} rows`}${m.target.name && m.target.name.length < 40 && m.target.role !== "table" && m.target.role !== "list" ? ` in ${nameFor(m.target)}` : ""}`;
     case "url": return `Check that the address contains ${valueSaid(m.text)}`;
+    case "calls": return "Check that no call to a server failed";
   }
 }
 /** A step as a sentence: Click “Sign in”. */
@@ -213,6 +216,9 @@ export function stepLine(s: Step): string {
   }
 }
 export const isCheck = (s: Step): boolean => s.do === "check";
+/** "No call may fail", which holds for the whole run and so comes last. */
+export const isCallsRule = (s: Step): boolean => s.do === "check" && s.must.is === "calls";
+export function callsRule(steps: readonly Step[]): Step { let n = steps.length + 1; while (steps.some((s) => s.id === `s${n}`)) n++; return { id: `s${n}`, do: "check", must: { is: "calls" } }; }
 /** Steps a person sees counted: everything but the ones a run passes over. */
 export const countSteps = (steps: readonly Step[]): number => steps.filter((s) => s.do !== "blind").length;
 
@@ -288,6 +294,7 @@ export function cleanStep(raw: unknown, id: string): Step | null {
     case "check": {
       const m = r.must as Record<string, unknown> | null;
       if (!m || typeof m !== "object") return null;
+      if (m.is === "calls") return { id, do: "check", must: { is: "calls" } };
       if (m.is === "url") { const t = text(m.text); return t ? { id, do: "check", must: { is: "url", text: clean(t, 300) } } : null; }
       const on = cleanTarget(m.target);
       if (!on) return null;

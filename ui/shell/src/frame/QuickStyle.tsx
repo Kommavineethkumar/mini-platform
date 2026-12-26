@@ -61,7 +61,7 @@ function RadioRow<T extends string>({ label, value, items, onChange, render, cla
     const n = k === "Home" ? 0 : k === "End" ? items.length - 1 : k === "ArrowRight" || k === "ArrowDown" ? (i + 1) % items.length : k === "ArrowLeft" || k === "ArrowUp" ? (i - 1 + items.length) % items.length : -1;
     if (n < 0) return;
     e.preventDefault();
-    onChange(items[n]!.value);
+    onChange(items[n].value);
     requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus());
   };
   const any = items.some((it) => it.value === value);
@@ -154,7 +154,7 @@ function LooksRow() {
             {!isBuiltinLook(l.id) && <button type="button" class="qs-look-x" aria-label={`Delete the Look ${l.name}`} title="Delete" onClick={() => { deleteLook(l.id); announce(`Deleted the Look ${l.name}.`); }}><Icon name="x" size={10} /></button>}
           </span>
         ))}
-        {!naming && <button ref={addLook} type="button" class="qs-look-b add" onClick={() => setNaming(true)} disabled={full} title={full ? `You can keep ${LOOKS_MAX} Looks` : "Save what is on screen as a Look"}><Icon name="plus" size={11} />Save current as Look…</button>}
+        {!naming && <button ref={addLook} type="button" class="qs-look-b add" onClick={() => setNaming(true)} disabled={full} title={full ? `You can keep ${LOOKS_MAX} Looks` : "Save what is on screen as a Look"}><Icon name="plus" size={12} />Save current as Look…</button>}
       </div>
       {naming && (
         <form class="qs-save" aria-label="Save current as Look" onSubmit={(e) => { e.preventDefault(); save(); }}>
@@ -255,7 +255,7 @@ export function QuickStylePanel() {
       off?.("blur" as never); // "blur": the manager leaves focus alone
       if (why === "blur" || why === "hidden") return;
       const a = document.activeElement;
-      if (prev && prev.isConnected && (!a || a === document.body || el?.contains(a) || !a.isConnected)) prev.focus({ preventScroll: true });
+      if (prev?.isConnected && (!a || a === document.body || el?.contains(a) || !a.isConnected)) prev.focus({ preventScroll: true });
     };
   }, []);
   useFocusScope(ref, {
@@ -320,7 +320,7 @@ export function QuickStylePanel() {
             <Row label="Motion"><Segmented<MotionPref> label="Motion" value={pref} onChange={chooseMotion} items={[{ value: "system", label: "System" }, { value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }, { value: "off", label: "Off" }]} /></Row>
             <div class="qs-switches" role="group" aria-label="Switches">
               <Switch label="Reduce motion" on={pref === "reduced" || pref === "off"} onChange={(v) => chooseMotion(v ? "reduced" : "system")} />
-              <Switch label="Reduce transparency" on={transparencyPref.value === "reduced"} onChange={setReduceTransparency} hint="Menus, the palette and the sidebar turn solid" />
+              <Switch label="Reduce transparency" on={transparencyPref.value === "reduced"} onChange={setReduceTransparency} hint="Menus, the command bar and the sidebar turn solid" />
               <Switch label="Increase contrast" on={contrastPref.value === "more"} onChange={(v) => setContrast(v ? "more" : "system")} hint="Stronger borders and secondary text, solid surfaces" />
             </div>
           </Section>
@@ -347,7 +347,7 @@ export function QuickStylePanel() {
         </div>
         <div class="qs-foot">
           {!isRuntimeWindow && <button type="button" class="qs-btn" onClick={editLayout}><Icon name="edit" size={12} />Edit layout…<span class="qs-k">{formatShortcut("Mod+Shift+E")}</span></button>}
-          {canRevert && <button type="button" class="qs-btn" onClick={() => { void revertToOriginal(); }}><Icon name="refresh" size={12} />Revert layout to original</button>}
+          {canRevert && <button type="button" class="qs-btn" onClick={() => { void revertToOriginal(); }}><Icon name="history" size={12} />Revert layout to original</button>}
           <button type="button" class="qs-btn" onClick={() => { resetAppearance(); announce("Appearance reset."); }}><Icon name="refresh" size={12} />Reset appearance</button>
           <button type="button" class="qs-btn" onClick={() => { closeQuickStyle(); openCore("settings", "appearance"); }}><Icon name="gear" size={12} />All settings…</button>
         </div>

@@ -23,28 +23,25 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { InstalledApp } from "@mini/types";
 import { Button, ErrorNote } from "@mini/kit";
 import { api } from "../../api/client";
-import { CapabilityMap } from "../common/CapabilityMap";
+import { ALLOW_AGAIN, CapabilityMap } from "../common/CapabilityMap";
 import { capabilityInfo } from "../common/capabilities";
 import { clock, humanizeId } from "../common/format";
 import { useAction, useLoad, useRowMotion } from "../common/hooks";
 import {
-  TOUCH_UNDO_MS, USE_WINDOW_DAYS, acrossApps, agentUse, acrossSummary, andList, holdText, holderUndoable, revokeFromMap, tileName, touchAreas, undoRefusal,
-  type AcrossApp, type AgentUse, type Holder, type MapRevoke, type RevokeApi,
+  TOUCH_UNDO_MS, USE_WINDOW_DAYS, acrossApps, agentUse, acrossSummary, andList, holdText, holderUndoable, tileName, touchAreas, undoRefusal,
+  type AcrossApp, type AgentUse, type Holder, type RevokeApi,
 } from "../common/touchMap";
 import { ErrorState, Loading } from "../common/ui";
 import {
   ASK_FIRST_UNDO_MS, agentHolds, agentNames, agentRestoredText, agentRevokedText, agentSummary, askFirstLabel, askFirstPlan, askFirstRestoredText,
   askFirstStayText, askFirstStruckText, holdNotes, holdWhat, unusedLabel, unusedNote, unusedPlan, unusedText, withAgentLines, type AgentHold,
 } from "../common/touchAgents";
-import { keepPutBack, putBack, putBacksFor, type PutBack } from "../common/touchPutBack";
-import { noteTaken, takenAcross, takenAcrossText, takenText, takenToldText, type Taken } from "../common/touchTaken";
-import { tellAccess, withTold } from "../../frame/touchTold";
+import { useTouchRevoke, type Notify, type Recent } from "../common/touchRevoke";
+import { takenAcross, takenAcrossText, takenText, takenToldText, type Taken } from "../common/touchTaken";
 import { hostLedgerLines, restoreRefusal } from "./trustLogic";
 import { labTouch } from "../../state/labs";
 import { apps as appsSignal, toast } from "../../state";
 import { SettingGroup } from "./SettingsUi";
-
-type Notify = (text: string, o?: { action?: string; onAction?: () => void; ttl?: number }) => void;
 
 /** The installed apps as the across map reads them. */
 export const acrossAppsOf = (apps: readonly InstalledApp[]): AcrossApp[] =>
@@ -54,14 +51,6 @@ export function TouchSection(props: { navigate?: (page: string, params?: Record<
   if (!labTouch.value) return null;
   return <TouchAcross navigate={props.navigate} />;
 }
-
-/**
- * A revoke a moment ago, shown in the list. One Mini can put back comes from the window's put-backs and lasts 10 minutes
- * (`until`), with its Undo; one it can't stays here for 10 seconds with a note.
- */
-interface Recent { appId: string; name: string; cap: string; r: MapRevoke; undoing?: boolean; until?: number }
-
-const recentOf = (p: PutBack): Recent => ({ appId: p.appId, name: p.appName, cap: p.cap, r: p.r, undoing: p.undoing, until: p.until });
 
 /** What a revoked row says while it can still be put back, and when that ends. */
 export const putBackRowText = (until?: number): string =>
@@ -97,16 +86,13 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
     return { apps, grants, trust, use };
   }, [appsSignal.value]);
   const [picked, setPicked] = useState<string>();
-  const [recent, setRecent] = useState<Recent[]>([]);
   const [recentAgents, setRecentAgents] = useState<RecentAgent[]>([]);
   const spentLines = useRef(new Set<string>());
   const [askedFirst, setAskedFirst] = useState<AskedFirst>();
-  // The grants as last read, for a put-back pressed from the toast after the page redrew.
-  const live = useRef(data.data);
-  live.current = data.data;
   // The lines the last "Ask me first" press struck and its Undo has not put back yet: an Undo restores only these, once.
   const askStruck = useRef(new Set<string>());
   const act = useAction();
+  const { kept, shown, revoke, undo } = useTouchRevoke({ client, notify, act, grants: data.data?.grants, reload: data.reload });
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => () => { for (const t of timers.current) clearTimeout(t); }, []);
 
@@ -125,8 +111,6 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
   for (const c of Object.values(across.byCap)) if (c.holders.length) holders[c.id] = c.holders.map((h) => h.name);
   for (const [id, hs] of Object.entries(holds)) holders[id] = [...(holders[id] ?? []), ...agentNames(hs)];
   const cap = picked ? across.byCap[picked] : undefined;
-  // Revokes that can still be put back, from here or from an app's own page, in this context (touchPutBack.ts).
-  const kept = putBacksFor(undefined, data.data.grants).map(recentOf);
   // Round one hundred and three: what was taken back from each app, by area, while the area stays out of that app's reach.
   const byCap = across.byCap;
   const takenBy = takenAcross(data.data.apps.map((a) => a.id), data.data.grants,
@@ -134,7 +118,6 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
   const takenTiles: Record<string, string> = {};
   for (const [id, ts] of Object.entries(takenBy)) { const said = takenAcrossText(ts); if (said) takenTiles[id] = said; }
   const takenOf = (appId: string, id: string) => takenBy[id]?.find((t) => t.appId === appId);
-  const shown = [...recent.filter((x) => !kept.some((k) => k.appId === x.appId && k.cap === x.cap)), ...kept];
 
   const dropAgent = (lineId: string) => setRecentAgents((cur) => cur.filter((x) => x.hold.line.id !== lineId));
   const undoAgent = async (x: RecentAgent) => {
@@ -214,46 +197,6 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
     void data.reload();
   };
 
-  const drop = (r: MapRevoke) => setRecent((cur) => cur.filter((x) => x.r !== r));
-  // Put back exactly what one press took, from a row here, the toast or the app's own page: once, whichever is first.
-  // Held again by a newer yes of that app, nothing is restored (putBack reads the app's own grants as this page has them).
-  const undo = async (x: Pick<Recent, "appId" | "name" | "r">) => {
-    act.setError(undefined);
-    const own = (live.current?.grants ?? []).filter((g) => g.appId === x.appId);
-    const out = await putBack(client, { appName: x.name, r: x.r }, own);
-    if (!out) return;
-    if ("said" in out) {
-      // Round sixty-nine: the app's open views hear that it can reach the area again (frame/touchTold.ts).
-      const tell = out.back ? tellAccess(x.appId, [], [out.back]) : undefined;
-      notify(withTold(out.said, x.name, tell ? await tell : false));
-    } else act.setError(out.error);
-    void data.reload();
-  };
-  const revoke = async (id: string, h: Holder) => {
-    const r = await act.run(() => revokeFromMap(client, h.grants, id));
-    // A revoke that failed may still have taken something; show what the host holds now, not what it held before.
-    if (!r) { void data.reload(); return; }
-    const x: Recent = { appId: h.appId, name: h.name, cap: id, r };
-    setRecent((cur) => cur.filter((y) => !(y.appId === h.appId && y.cap === id)));
-    const said = `${h.name} can no longer reach ${tileName(id)}`;
-    // Round sixty-nine: that app's open views are told at once (frame/touchTold.ts); the toast, once they answered, says so.
-    const tell = tellAccess(h.appId, [id]);
-    // Round one hundred: the app's own map keeps a record of when it was taken back and whether it heard (touchTaken.ts).
-    noteTaken({ appId: h.appId, appName: h.name, r }, tell);
-    if (r.undoable) {
-      // Kept for 10 minutes in the window's put-backs, here and on the app's own Library page; the toast's Undo is 10 seconds.
-      keepPutBack({ appId: h.appId, appName: h.name, r });
-      notify(withTold(said, h.name, tell ? await tell : false), { action: "Undo", onAction: () => { void undo(x); }, ttl: TOUCH_UNDO_MS });
-    } else {
-      setRecent((cur) => [...cur, x]);
-      const t = setTimeout(() => { timers.current.delete(t); drop(r); }, TOUCH_UNDO_MS);
-      timers.current.add(t);
-      const why = h.how === "install" ? "Allowed when it was installed, so there is no undo here" : "There is no undo here";
-      notify(withTold(`${said}. ${why}.`, h.name, tell ? await tell : false));
-    }
-    void data.reload();
-  };
-
   return (
     <SettingGroup id="touch-across" title="What your apps can touch" sub="Every app installed here, on one map. Press a lit area to see which apps can reach it." data-testid="touch-across">
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
@@ -285,7 +228,7 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
  * "Revoked in the last 10 minutes": every app revoke that can still be put back, made here or on an app's own Library page,
  * each with its Undo, which puts back exactly what that press took. The picked tile's own revokes are in its list instead.
  */
-function PutBacks(props: { kept: readonly Recent[]; takenOf?: (appId: string, cap: string) => Taken | undefined; onUndo: (x: Recent) => void }) {
+export function PutBacks(props: { kept: readonly Recent[]; takenOf?: (appId: string, cap: string) => Taken | undefined; onUndo: (x: Recent) => void }) {
   const list = useRef<HTMLUListElement>(null);
   useRowMotion(list, props.kept.map((x) => `${x.appId}-${x.cap}`));
   if (!props.kept.length) return null;
@@ -419,7 +362,7 @@ function Picked(props: {
             <li key={`gone-${x.appId}`} data-flip-key={x.appId} data-testid="touch-revoked" data-app={x.appId} style={{ alignItems: "center" }}>
               <span class="cmap-says-text muted" style={{ flex: 1 }}>
                 <span>{x.name}</span>
-                <span class="cmap-says-notes">{[x.r.undoable ? putBackRowText(x.until) : "Revoked. There is no undo here.", t ? takenToldText(t) : ""].filter(Boolean).join(" ")}</span>
+                <span class="cmap-says-notes">{[x.r.undoable ? putBackRowText(x.until) : `Revoked. ${ALLOW_AGAIN}.`, t ? takenToldText(t) : ""].filter(Boolean).join(" ")}</span>
               </span>
               {x.r.undoable && <Button size="sm" disabled={x.undoing} onClick={() => props.onUndo(x)} label={`Undo: allow ${name} for ${x.name} again`}>{x.undoing ? "Undoing…" : "Undo"}</Button>}
             </li>

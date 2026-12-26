@@ -72,3 +72,31 @@ export function runWords(run: LastRun, now: number): string {
   const how = run.exit === 0 ? "finished" : run.exit === null || run.exit === 130 ? "was stopped" : "failed";
   return `${how} ${when}${run.took !== undefined && run.took >= 1000 ? `, after ${took(run.took)}` : ""}`;
 }
+
+/** Words that say nothing about what a pane was for: moving about, tidying the screen, the start of a loop. */
+const SAYS_NOTHING = new Set(["cd", "pushd", "popd", "pwd", "clear", "cls", "reset", "history", "for", "while", "until", "if", "case", "function"]);
+const NAME_MAX = 24;
+
+/** The program and what it was told to do, as a tab has room for: "git log", "npm run dev", "cat notes.txt". "" when it says nothing. */
+export function commandName(command: string | undefined): string {
+  const words = (command ?? "").trim().split(/\s+/).filter(Boolean);
+  while (words[0] && (/^[A-Za-z_]\w*=/.test(words[0]) || words[0] === "sudo")) words.shift();
+  const program = words.shift()?.replace(/^.*[\\/]/, "") ?? "";
+  if (!/^[\w.+-]+$/.test(program) || SAYS_NOTHING.has(program)) return "";
+  let name = program;
+  for (const w of words.slice(0, 2)) {
+    if (!/^[A-Za-z][\w:.-]*$/.test(w) || `${name} ${w}`.length > NAME_MAX) break;
+    name += ` ${w}`;
+  }
+  return name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1)}…` : name;
+}
+
+/**
+ * What a tab is called once its shell is gone: the name it was given, else its folder and what was run there last, so a row of
+ * them after a restart is told apart by more than a number.
+ */
+export function endedName(place: { name?: string; cwd?: string } | undefined, folder: string, run: LastRun | undefined): string {
+  if (place?.name) return place.name;
+  const ran = commandName(run?.command);
+  return ran ? `${folder || "shell"} · ${ran}` : folder || "shell";
+}

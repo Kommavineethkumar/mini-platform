@@ -86,7 +86,7 @@ export async function readPortfolioSchedule(
   if (!range) return { kind: "choices", portfolios };
   const { portfolioId, weekStart } = range;
   if (!portfolios.some(choice => choice.id === portfolioId)) {
-    throw Object.assign(new Error("That Portfolio is not available in this organization."), { code: "forbidden" });
+    throw Object.assign(new Error("That Portfolio is not available in this organisation."), { code: "forbidden" });
   }
   return { kind: "week", portfolioId, weekStart, milestones: sharedMilestones(await api.read(portfolioId), range) };
 }

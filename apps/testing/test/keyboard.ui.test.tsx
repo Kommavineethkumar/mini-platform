@@ -54,3 +54,25 @@ it("takes the keyboard along when a narrow pane turns from the list to a request
   await v.press(v.button("All tests"));
   expect(document.activeElement?.textContent).toContain("Order some tea");
 });
+
+it("takes the keyboard along when the first tests take the page that offered them, and when the last of them goes", async () => {
+  v = await draw();
+  await v.press(v.button(/^Try it on a tea shop/));
+  expect(document.activeElement).toBe(v.button(/^See the teas/));
+  await v.press(v.button("More for Tea shop"));
+  await v.press(must(v.all('[role="menuitem"]').find((x) => v.named(x) === "Delete collection")));
+  await new Promise((r) => setTimeout(r, 40));
+  expect(document.activeElement).toBe(v.field("Address, or a curl command"));
+});
+
+it("keeps the keyboard in place when Check turns itself off, and when a kept value goes", async () => {
+  v = await one();
+  await v.send();
+  await v.press(v.button(/^200 OK/));
+  expect(document.activeElement).toBe(v.button(/ms ?Check$|sCheck$/));
+  await v.press(v.value("name"));
+  await v.press(must(v.all('[role="menuitem"]').find((x) => v.named(x) === "Keep this value…")));
+  await v.press(v.button("Keep value"));
+  await v.press(v.button("Stop keeping name"));
+  expect(document.activeElement?.closest(".ts-checks")).not.toBeNull();
+});

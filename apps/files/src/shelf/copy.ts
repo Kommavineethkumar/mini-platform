@@ -9,7 +9,7 @@ export interface CopyRoom {
   readonly scope: { key: string };
   entries(): Row[];
   get(id: string): Row | undefined;
-  batch(ops: ({ op: "set"; id: string; value: unknown } | { op: "del"; id: string })[], options?: { onApplied?: (index: number, seq: number) => void }): Promise<void>;
+  batch(ops: ({ op: "set"; id: string; value: unknown } | { op: "del"; id: string; ifSeq?: number })[], options?: { onApplied?: (index: number, seq: number) => void }): Promise<void>;
   subscribe(type: "change" | "status", cb: () => void): () => void;
   close(): void;
 }

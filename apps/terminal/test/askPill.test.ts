@@ -53,7 +53,7 @@ describe("AskPill", () => {
     pill.render({ x: 5, y: 6, above: false });
     const b = host.querySelector<HTMLButtonElement>("button.askpill");
     if (!b) throw new Error("the pill was not drawn");
-    expect(b.textContent).toBe("Ask the agent");
+    expect(b.textContent).toBe("Ask the Agent");
     expect(b.style.left).toBe("5px");
     const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
     b.dispatchEvent(down);
@@ -164,6 +164,23 @@ describe("the pill in a live pane", () => {
     t.session.term.select(0, 2, 5);
     t.session.refreshAskPill();
     expect(t.pill()).toBeNull();
+    t.session.dispose();
+  });
+
+  it("a search begins at what is on screen and goes up from there", async () => {
+    const t = await setup(), { term } = t.session, how = { caseSensitive: false, regex: false };
+    await new Promise<void>((done) => term.write(Array.from({ length: 200 }, (_, i) => `\r\nrow ${i} here`).join(""), done));
+    const at = () => { const row = term.getSelectionPosition()?.start.y ?? -1; return term.buffer.active.getLine(row)?.translateToString(true); };
+    await t.session.find("row", how, -1, true); expect(at()).toBe("row 199 here");
+    await t.session.find("row", how, -1); expect(at()).toBe("row 198 here"); // Enter
+    await t.session.find("row", how, 1); expect(at()).toBe("row 199 here"); // Shift+Enter
+    t.session.clearFind();
+    term.scrollToLine(50);
+    const top = term.buffer.active.viewportY;
+    await t.session.find("here", how, -1, true);
+    expect(term.buffer.active.viewportY).toBe(top); // nothing moved: the match was in sight
+    const row = term.getSelectionPosition()?.start.y ?? -1;
+    expect(row).toBeGreaterThanOrEqual(top); expect(row).toBeLessThanOrEqual(top + term.rows);
     t.session.dispose();
   });
 

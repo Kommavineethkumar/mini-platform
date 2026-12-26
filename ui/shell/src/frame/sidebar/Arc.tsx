@@ -2,7 +2,7 @@
 // that are not open have published: tabs (folders, lineage, "Earlier today"), Tasks, Sessions, Chats and runs and each app's
 // items. Sections show only when they have entries.
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { Icon, useBump, useHoverCard } from "@mini/kit";
+import { Icon, RollingTally, useBump, useHoverCard } from "@mini/kit";
 import { buildArc, flatten, keyOf, rowsByApp, type ArcModel, type Folder, type Node, type SbEntry, type Section } from "../../state/sidebarModel";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, now, rowShow, toggleFold } from "../../state/sidebar";
 import { closedToday } from "../../state/sidebarHistory";
@@ -10,8 +10,9 @@ import { ClosedToday } from "./ClosedTabs";
 import { AllRow, EarlierFold, EntryIcon, EntryRow, SectionHead, tileLabel, useOpen, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { GroupMenuHost } from "./GroupMenu";
+import { topPhase, withoutCarriedRuns } from "../../state/agentRow";
 import { openRows } from "../../state/openApps";
-import { OPEN_SECTION, OpenAppRows, type AppItems } from "./OpenApps";
+import { OPEN_SECTION, OpenAppRows, OpenAppsHead, type AppItems } from "./OpenApps";
 import { dropOnFolder, dropOnPin, endDrag, leave, overFolder, overPin, pinKeyMove, restoreRowFocus, sbDrag, sbDragAll, sbDrop, startDrag } from "./dnd";
 import { isRowMenuKey } from "../palette/pins";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
@@ -42,10 +43,10 @@ function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
         <div class="sb-item sb-folder" data-drop={sbDrop.value?.key === dropKey ? "into" : undefined} {...menu}
           onDragOver={(ev) => overFolder(appId, f.id, ev)} onDragLeave={(ev) => leave(dropKey, ev)} onDrop={(ev) => dropOnFolder(appId, f.id, f.title, ev)}>
           <button type="button" class="sb-r" aria-expanded={open} onClick={() => toggleFold(key)} aria-label={`${f.title}, group, ${f.count} ${f.count === 1 ? "tab" : "tabs"}`}>
-            <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
+            <span class="sb-disc in"><Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
             <span style={{ display: "flex", color: folderInk(TAG[f.color?.toLowerCase() ?? ""] ?? f.color) }}><Icon name="folder" size={15} /></span>
             <span class="t">{f.title}</span>
-            <span class="sb-right"><span class="sb-meta num">{f.count}</span></span>
+            <span class="sb-right"><RollingTally class="sb-meta num" value={f.count} /></span>
           </button>
         </div>
       )}</GroupMenuHost>
@@ -79,14 +80,17 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const gone = allClosed.filter((e) => e.appId === appId);
     const live = [...mine.tabs.flatMap((r) => (r.type === "tab" ? flatten([r.node]) : flatten(r.folder.nodes))), ...flatten(mine.earlier), ...mine.sections.flatMap((s) => [...flatten(s.nodes), ...flatten(s.earlier)])];
     if (!live.length && !gone.length) return undefined;
-    const kinds = new Set(live.map((e) => e.kind));
-    const noun = kinds.size === 1 ? NOUN[live[0]!.kind] : "item";
+    // A run is the mark of its chat's row, not one more thing in the list.
+    const listed = withoutCarriedRuns(live);
+    const kinds = new Set(listed.map((e) => e.kind));
+    const noun = kinds.size === 1 ? NOUN[listed[0].kind] : "item";
     return {
-      count: live.length, selected: live.some((e) => e.selected), calls: live.some((e) => e.state?.unread || e.state?.asks), noun,
+      count: listed.length, run: topPhase(live), selected: live.some((e) => e.selected), calls: live.some((e) => e.state?.unread || e.state?.asks), noun,
       body: () => (
         <>
-          <ArcTabs m={mine} closed={gone} onMenu={onMenu} />
+          {/* An app with tabs lists its other rows first (the Browser's watched pages that changed): below, a long list of tabs hides them. */}
           {mine.sections.map((s) => <ArcSection key={s.id} s={s} onMenu={onMenu} bare={mine.sections.length === 1} />)}
+          <ArcTabs m={mine} closed={gone} onMenu={onMenu} />
         </>
       ),
     };
@@ -98,7 +102,7 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       <PlacesSection />
       {open.length > 0 && (
         <>
-          <SectionHead id={OPEN_SECTION} title="Open apps" count={sectionOpen ? undefined : open.length} />
+          <OpenAppsHead count={sectionOpen ? undefined : open.length} />
           {sectionOpen && <OpenAppRows itemsOf={itemsOf} />}
         </>
       )}

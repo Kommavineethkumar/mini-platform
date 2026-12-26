@@ -1,5 +1,5 @@
 // "/" to search, on the new tab page: one key from anywhere on the page puts the caret in the start page's search pill, and a
-// quiet line at the foot of the page says so. Typing "/" into a field, or with a modifier held, is left alone.
+// quiet key at the end of the empty field says so while the caret is somewhere else. Typing "/" into a field, or with a modifier held, is left alone.
 import { useEffect, useRef } from "preact/hooks";
 import { Kbd } from "@mini/kit";
 
@@ -12,9 +12,9 @@ export function slashJumps(e: KeyboardEvent): boolean {
   return !(t instanceof Element && t.closest(EDITABLE));
 }
 
-/** The hint line, and the key that it names, for the start page that holds it. */
+/** The key in the search field, and the press that it names, for the start page that holds it. */
 export function StartSlash() {
-  const hint = useRef<HTMLParagraphElement>(null);
+  const hint = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const doc = hint.current?.ownerDocument;
     if (!doc) return;
@@ -35,5 +35,5 @@ export function StartSlash() {
     doc.addEventListener("keydown", jump);
     return () => doc.removeEventListener("keydown", jump);
   }, []);
-  return <p ref={hint} class="start-hint"><Kbd>/</Kbd> to search</p>;
+  return <span ref={hint} class="start-hint" title="Press / to search"><Kbd>/</Kbd><span class="sr-only"> to search</span></span>;
 }

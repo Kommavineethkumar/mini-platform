@@ -108,7 +108,7 @@ fn shareable(tx: &mut Tx<'_>, user: &User, org: &Org, snapshot_id: &str) -> Mini
         return Err(MiniError::not_found("Snapshot not found."));
     }
     if s.created_by != user.id && !perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))? {
-        return Err(MiniError::forbidden("Only the person who made this snapshot or an org admin can share it outside the organization."));
+        return Err(MiniError::forbidden("Only the person who made this snapshot or an org admin can share it outside the organisation."));
     }
     if s.revoked_at.is_some() || s.expires_at <= now_ms() {
         return Err(MiniError::invalid("This snapshot is revoked or expired."));
@@ -208,10 +208,10 @@ fn plan(tx: &mut Tx<'_>, user: &User, org_key: &str, input: &ShareIn, fed: &FedC
     let body = message_body(&by, &snapshot.title, note.as_deref(), &reference(&me, &share_id));
     let mut blockers = Vec::new();
     if !pilot_enabled(tx, &org.id)? {
-        blockers.push(json!({"code": "share_pilot_off", "message": "Partner review is off for this organization."}));
+        blockers.push(json!({"code": "share_pilot_off", "message": "Partner review is off for this organisation."}));
     }
     if !org_policy(tx, &org.id)?.reaches(&Peer::Remote(host.clone()), None) {
-        blockers.push(json!({"code": "federation_denied", "message": format!("This organization does not exchange mail with {host}.")}));
+        blockers.push(json!({"code": "federation_denied", "message": format!("This organisation does not exchange mail with {host}.")}));
     }
     if tx.fed_shares_for_org(&org.id)?.iter().any(|s| s.snapshot_id == snapshot.id && s.revoked_at.is_none()) {
         blockers.push(json!({"code": "share_exists", "message": "This snapshot already has a live partner share. Revoke it first."}));
@@ -232,7 +232,7 @@ pub fn preview(tx: &mut Tx<'_>, user: &User, org_key: &str, input: ShareIn, fed:
             "title": p.snapshot.title, "kind": p.snapshot.kind, "content": p.snapshot.content,
             "bytes": p.snapshot.content.len(), "sharedBy": by,
         },
-        "staysHome": ["The project, its workspace and every other artifact", "Who else is in the organization", "Any Agent, run or tool"],
+        "staysHome": ["The project, its workspace and every other artifact", "Who else is in the organisation", "Any Agent, run or tool"],
         "cannotRecall": CANNOT_RECALL,
     }))
 }
@@ -384,7 +384,7 @@ fn unavailable() -> MiniError {
 }
 
 fn stopped() -> MiniError {
-    coded(MiniError::forbidden("The sender's organization has stopped access to this share."), "share_revoked", json!({}))
+    coded(MiniError::forbidden("The sender's organisation has stopped access to this share."), "share_revoked", json!({}))
 }
 
 /// Whether `signer`, opening for `recipient`, may read share `id` now. Wrong host, wrong person and an unknown id answer

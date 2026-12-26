@@ -105,7 +105,7 @@ describe("EmptyPanel: kinds", () => {
   });
 
   it("loading shows the kit spinner hidden from screen readers, is never aria-busy, and drops actions and footer", () => {
-    show(<EmptyPanel kind="loading" title="Loading tasks" action={{ label: "Add", onClick: () => {} }} secondary={{ label: "Clear", onClick: () => {} }} actions={<button>X</button>}><p class="foot">Hint</p></EmptyPanel>);
+    show(<EmptyPanel kind="loading" title="Loading tasks" action={{ label: "Add", onClick: () => {} }} secondary={{ label: "Clear", onClick: () => {} }} actions={<button type="button">X</button>}><p class="foot">Hint</p></EmptyPanel>);
     expect(q(".mini-empty-panel-art[data-spinner] .mini-spin")).toBeTruthy();
     expect(q(".mini-empty-panel-art")!.getAttribute("aria-hidden")).toBe("true");
     expect(root.querySelector("[aria-busy]")).toBeNull();
@@ -274,7 +274,7 @@ describe("emptyState.css", () => {
   /** Every declaration as [property, value]. */
   const decls = [...css.matchAll(/([a-z-]+)\s*:\s*([^;{}]+);/g)].map((m) => [m[1], m[2].trim()] as const);
   /** The value with every var(...) removed, nested ones included. */
-  const unvar = (v: string) => { let s = v, prev; do { prev = s; s = s.replace(/var\([^()]*\)/g, ""); } while (s !== prev); return s; };
+  const unvar = (v: string) => { let s = v, prev: string; do { prev = s; s = s.replace(/var\([^()]*\)/g, ""); } while (s !== prev); return s; };
 
   it("is parsed into declarations", () => {
     expect(decls.length).toBeGreaterThan(40);

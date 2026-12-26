@@ -17,7 +17,8 @@ desktop = ["dep:mini-desktop"]
 
 [dependencies]
 mini-assets = { workspace = true }
-# `mini app try` holds itself to the project (src/apptry.rs); mini-host links it already.
+# `mini app try` holds itself to the project (src/apptry.rs), and `mini backup --force` and `mini export` replace a file as
+# `host.fs` does (src/datacmd.rs); mini-host links it already.
 mini-caps = { workspace = true }
 mini-contract = { workspace = true }
 mini-host = { workspace = true }

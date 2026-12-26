@@ -4,6 +4,7 @@
 pub mod access;
 pub mod access_reviews;
 pub mod admin;
+pub mod announcements;
 pub mod blocked_escalation;
 pub mod bots;
 pub mod check_digests;
@@ -20,9 +21,15 @@ pub mod handoffs;
 pub mod agent_progress;
 pub mod gateway_log;
 pub mod joint_run;
+pub mod message_questions;
 pub mod message_search;
 pub mod message_changes;
+pub mod message_later;
 pub mod message_marks;
+pub mod message_pins;
+pub mod message_polls;
+pub mod message_saved;
+pub mod thanks;
 pub mod messages;
 pub mod network;
 pub mod idp;
@@ -44,6 +51,7 @@ pub mod knowledge_read;
 pub mod release_decision;
 pub mod rollouts;
 pub mod restore_proof;
+pub mod time_away;
 pub mod skills;
 pub mod snapshots;
 pub mod playbooks;
@@ -56,7 +64,9 @@ pub mod shared_action_fixture;
 pub mod work_orders;
 pub mod p107_fixture_dispatch;
 pub mod workspace_access;
+pub mod profiles;
 pub mod project_access_request;
+pub mod vibe;
 
 pub use crate::crypto::hmac_sha256;
 
@@ -117,7 +127,7 @@ impl Caller {
     /// `403 forbidden` with `detail.code = "device_pending"`: what a pending device gets from every
     /// endpoint except the ones that let it show "waiting for approval".
     pub fn pending_error(&self) -> MiniError {
-        MiniError::forbidden("This device is waiting for approval by an administrator of your organization.")
+        MiniError::forbidden("This device is waiting for approval by an administrator of your organisation.")
             .with_detail(json!({"code": "device_pending", "reason": "device_pending", "deviceId": self.device_id}))
     }
 }
@@ -224,13 +234,78 @@ pub fn conflict(msg: impl Into<String>) -> MiniError {
     MiniError::new(ErrorCode::Conflict, msg)
 }
 
+/// A change to somebody's access that names the role it was made from (`from`, null for nobody) is refused when that is not their role
+/// any more: a teammate changed it in the meantime, and the list the change was made on is old.
+pub fn still_their_role(from: Option<Option<&str>>, now: Option<&str>) -> MiniResult<()> {
+    if from.is_none_or(|was| was == now) {
+        return Ok(());
+    }
+    Err(conflict("Someone else changed their access in the meantime.").with_detail(json!({"code": "access_changed", "role": now})))
+}
+
+/// One field of a settings form: its key, what the form asks for (`None` when it leaves the field alone), and what it is now.
+pub type FormField<'a> = (&'a str, Option<Value>, Value);
+
+/// A settings form sends `base`: the values it showed for the fields it changes. A field that has something else in it by now, and not what
+/// the form asks for, is refused with what it has (`detail.current`; every such field in `detail.conflicts`), so a teammate's change is never
+/// lost unseen. A field that `base` does not name is not checked, and without `base` nothing is: older windows do not send it.
+pub fn still_as_shown<'a>(base: Option<&Value>, what: &str, fields: impl IntoIterator<Item = FormField<'a>>) -> MiniResult<()> {
+    let Some(base) = base.and_then(Value::as_object) else { return Ok(()) };
+    let mut first: Option<(String, Value)> = None;
+    let mut all = serde_json::Map::new();
+    for (key, wanted, current) in fields {
+        let (Some(wanted), Some(shown)) = (wanted, base.get(key)) else { continue };
+        if same_value(shown, &current) || same_value(&wanted, &current) {
+            continue;
+        }
+        first.get_or_insert_with(|| (key.to_string(), current.clone()));
+        all.insert(key.to_string(), current);
+    }
+    let Some((field, current)) = first else { return Ok(()) };
+    Err(conflict(format!("A teammate changed {what} while you had it open, so nothing was saved. Look at the latest before you save again."))
+        .with_detail(json!({"reason": "field_conflict", "field": field, "current": current, "conflicts": all})))
+}
+
+/// A longer text that two people changed in different lines keeps both changes, as a task's notes do: `wanted` becomes both, and nothing is
+/// left to check. Otherwise what [`still_as_shown`] is to judge.
+pub fn merge_text(base: Option<&Value>, key: &str, wanted: &mut Option<String>, current: &str) -> Option<Value> {
+    let mine = json!(wanted.as_ref()?.trim());
+    let shown = base.and_then(|b| b[key].as_str()).filter(|shown| *shown != current);
+    if let Some(Value::String(both)) = shown.and_then(|shown| collab::merge_value(&json!(shown), &mine, &json!(current))) {
+        *wanted = Some(both);
+        return None;
+    }
+    Some(mine)
+}
+
+/// The same for settings that are saved whole: the writer names the time of the version it changed (0 when there was none).
+pub fn still_that_version(seen: i64, now: Option<i64>, what: &str, field: &str, current: impl FnOnce() -> Value) -> MiniResult<()> {
+    if seen == now.unwrap_or(0) {
+        return Ok(());
+    }
+    Err(conflict(format!("A teammate changed {what} while you had it open, so nothing was saved. Look at the latest before you save again."))
+        .with_detail(json!({"reason": "field_conflict", "field": field, "current": current()})))
+}
+
+/// Equal as a window sees them: `1` and `1.0` are one number, a text box has its own line ends, and an empty text is the same as none.
+fn same_value(a: &Value, b: &Value) -> bool {
+    let empty = |v: &Value| v.is_null() || v.as_str() == Some("");
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x == y || x.as_f64() == y.as_f64(),
+        (Value::String(x), Value::String(y)) => x == y || x.replace("\r\n", "\n") == y.replace("\r\n", "\n"),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_value(x, y)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w))),
+        _ => a == b || (empty(a) && empty(b)),
+    }
+}
+
 /// Org by id or slug.
 pub fn find_org(tx: &mut Tx<'_>, key: &str) -> MiniResult<Org> {
     if let Some(o) = tx.org_by_id(key)? {
         return Ok(o);
     }
     tx.org_by_slug(key)?
-        .ok_or_else(|| MiniError::not_found("Organization not found."))
+        .ok_or_else(|| MiniError::not_found("Organisation not found."))
 }
 
 pub fn find_user(tx: &mut Tx<'_>, id: &str) -> MiniResult<User> {

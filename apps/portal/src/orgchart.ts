@@ -22,7 +22,7 @@ export function managerLinks(people: Person[]): Map<string, string> {
     const path: string[] = [];
     for (let at: string | undefined = p.userId; at !== undefined; at = up.get(at)) {
       const i = path.indexOf(at);
-      if (i >= 0) { up.delete([...path.slice(i)].sort()[0]!); break; }
+      if (i >= 0) { up.delete([...path.slice(i)].sort()[0]); break; }
       path.push(at);
     }
   }

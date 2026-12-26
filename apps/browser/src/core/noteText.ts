@@ -1,5 +1,6 @@
 // What the Browser's reading actions say in words, ready to save as a note: `text` beside today's `bookmarks`, `entries` and
 // `markdown`. Pure. Links are made by `markdownLink` (tabsMarkdown.ts), so a page's title stays one clean, escaped line.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { historyUrlKey } from "./history";
 import { EXPORT_CHARS_AGENT, markdownLink } from "./tabsMarkdown";
 import type { HistoryEntry } from "./types";
@@ -26,9 +27,8 @@ export function isSignInPage(url: string): boolean {
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "Thu 24 Dec", by hand: the worker's runtime ignores the options of `toLocaleDateString`. */
-const dayOf = (at: number): string => { const d = new Date(at); return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+/** "Thu 24 Dec", "Thu, Dec 24". */
+const dayOf = (at: number): string => { const d = new Date(at); return sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "", undefined, WEEKDAYS[d.getDay()]); };
 
 /**
  * Pages by the day they were last opened, newest first, one line for each address. Search results, sign-in pages and what is

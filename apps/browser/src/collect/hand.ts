@@ -1,4 +1,4 @@
-// Save what's on this page (Labs, `labsCollect`): the hand in the page. The page itself asks its site for a file it links to, as it does when
+// Save what's on this page (`labsCollect`): the hand in the page. The page itself asks its site for a file it links to, as it does when
 // the person presses the link: with the person's own sign-in there, and under the site's own rules. What a page may not read (a file kept
 // on another site that does not share it, one its rules close, one drawn in pieces) stays out of reach, and nothing here goes around that.
 // Bytes come out in parts, and no more than a few parts wait in the page. Its answers are untrusted. Pure: strings and readers.

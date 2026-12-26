@@ -7,8 +7,8 @@ import { announce } from "../state/announce";
 import { canUndoLayoutChange, focusView, focused, layout, layoutIsDefault, restoreDefaultArrangement, toast, undoLayoutStep } from "../state/store";
 import { arrange, arrangeOps } from "./Panes";
 import { labPair } from "../state/labSignals";
-import { canRestorePair, restorePair } from "../state/pair";
-import { focusFrontView } from "./focusReturn";
+import { canRestorePair, pair, pairShape, restorePair } from "../state/pair";
+import { focusBeforeOverlay, focusFrontView, focusOrigin } from "./focusReturn";
 
 type Dir = "left" | "right" | "up" | "down";
 
@@ -53,7 +53,7 @@ export const PANE_COMMANDS: PaneCommand[] = [
       return { kind: "attachBeside", side: "right" };
     } },
   { name: "pane.dock", title: "Dock pane", sub: "Stack the focused pane under the columns", keywords: ["dock", "bottom", "stack", "pane", "layout"], icon: "dock", action: () => ({ kind: "split", axis: "row" }) },
-  { name: "pane.popOut", title: "Pop pane out to its own window", sub: "Tear the focused pane off", keywords: ["pop out", "window", "detach", "tear off", "pane"], icon: "popout", action: () => ({ kind: "detach" }) },
+  { name: "pane.popOut", title: "Open this pane in a new window", sub: "It leaves this window", keywords: ["pop out", "window", "detach", "tear off", "pane"], icon: "popout", action: () => ({ kind: "detach" }) },
 ];
 
 /** Window commands (name → run) and palette entries for `PANE_COMMANDS`. */
@@ -101,7 +101,17 @@ export const canUndoLayout = () => canUndoLayoutChange.value;
 
 /** "Restore Pair split" (Pair lab): the two views a Pair drag put side by side, after a tap gave one the whole window. */
 export function restorePairCommand(): void {
+  const origin = focusOrigin();
+  const opener = origin?.closest(".palette") ? focusBeforeOverlay() : null;
   if (!labPair.value || !restorePair()) { announce("There is no Pair split to restore."); return; }
-  focusFrontView();
+  const restored = pair.peek();
+  const target = focused.peek()?.id;
+  if (!restored || !target) return;
+  // The restored frame may arrive later. A closed/reshaped Pair or a newer keyboard owner retires this wait.
+  focusFrontView(1000, () => {
+    const active = focusOrigin();
+    return labPair.peek() && pair.peek() === restored && pairShape(layout.peek(), restored) === "split" &&
+      focused.peek()?.id === target && (!active || active === origin || active === opener);
+  });
 }
 export const canRestorePairSplit = () => labPair.value && canRestorePair();

@@ -9,24 +9,32 @@
 // decision of its own, and the next steps. Afterwards it opens on those, with the rest of the points behind one button.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, CollabError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Button, Checkbox, ErrorNote, Icon, TextArea, useCollabRoom, useListMotion } from "@mini/kit";
-import type { Person, ScheduleEvent, Stored } from "./model";
+import { Button, Checkbox, ErrorNote, Icon, TextArea, useCollabRoom, useListMotion, actionsHere } from "@mini/kit";
+import type { EventKind, Person, ScheduleEvent, Stored } from "./model";
+import { useParts } from "./partsMotion";
 import {
-  LINE_MAX, STEPS_MAX, DECISIONS_MAX, isEmpty, isLeftId, leftNews, leftProblem, looseOf, outcomeId, pointOf, readLeft, staleLeft, stepId, summaryText, taskId, NOTHING,
-  type Decided, type Left, type LeftOp, type LeftValue, type NextStep, type Outcome, type Step,
+  LINE_MAX, STEPS_MAX, DECISIONS_MAX, isEmpty, isLeftId, leftNews, leftProblem, looseOf, outcomeId, pointOf, readLeft, staleLeft, stepId, summaryText, taskId, doneId, NOTHING,
+  type Decided, type Left, type LeftOp, type LeftValue, type NextStep, type Outcome, type Step, type StepTask,
 } from "./cameOfIt";
 import { DecisionRow, OutcomeLine, RowMenu, StepForm, StepRow, type RowItem, type StepDraft } from "./OutcomeRows";
-import { copyText } from "./copyText";
-import { earlierTimes, type Earlier } from "./earlier";
+import { copyText } from "@mini/kit/src/copyText";
+import { carriedSteps, earlierTimes, isHere, type Carried, type Earlier } from "./earlier";
 import { EditLine, OWN_ESCAPE } from "./EditLine";
+import { stepsOf, type StepOf } from "./nextSteps";
+import { PointSets } from "./StartFrom";
+import { allSaid, type Said } from "./saidFound";
+import { useStands } from "./stepStands";
+import { addSharedSaid, addSharedTip, stepsFrom } from "./sharedTodos";
+import { useSharedTodos } from "./useSharedTodos";
 import { LIST_TASKS, MAKE_TASK, makeTask, taskInput, type Made, type StepRoom } from "./stepTask";
 import {
   AGENDA_MAX, BATCH_MAX, DAY, KEEP_LEFT_DAYS, NAME_MAX, PASTE_MAX, POINT_MAX, TALK_ROOM, addOps, cut, homesOf, lastTime, linesOf, linesProblem, linkId, moveOps, newsOf, oneLine, placeId, pointsSaid, readTalk,
   removeOps, staleTalk, talkProblem, tickId, type LastTime, type Link, type Meeting, type Place, type Point, type TalkEntry, type TalkOp, type TalkPoint, type TalkValue,
 } from "./talk";
+import { begunProblem, isBegunId, staleBegun, type Begun } from "./begun";
 import { countedLinks, isTurnsId, readTurns, staleTurns, turnsProblem, type TurnsValue } from "./turns";
 
-type Kept = TalkValue | LeftValue | TurnsValue;
+type Kept = TalkValue | LeftValue | TurnsValue | Begun;
 export type TalkRoom = CollabRoom<Kept, never>;
 type EventRoom = CollabRoom<ScheduleEvent, never>;
 const NO_WRITE = "Your role can see the points here, but not change them.";
@@ -34,7 +42,7 @@ const CHANGED = "This schedule changed. Open the event again.";
 const GONE = "That point was removed a moment ago.";
 const NONE: readonly TalkEntry[] = [];
 /** One room holds all of it; each kind of entry is checked by the module that knows it. */
-const keptProblem = (id: string, value: unknown): string | null => (isLeftId(id) ? leftProblem(id, value) : isTurnsId(id) ? turnsProblem(id, value) : talkProblem(id, value));
+const keptProblem = (id: string, value: unknown): string | null => (isLeftId(id) ? leftProblem(id, value) : isTurnsId(id) ? turnsProblem(id, value) : isBegunId(id) ? begunProblem(id, value) : talkProblem(id, value));
 /** A task is given up before its place is free for someone else, so an approval that comes late makes no second one. */
 const CREATE_MS = 150_000;
 /** Somebody else wrote an outcome first: whose words are there now, so the person can choose. */
@@ -67,6 +75,8 @@ export interface TalkRoomView {
   last: (m: Meeting) => LastTime | null;
   /** The earlier times of a repeating event that left something, the latest first (earlier.ts). */
   earlier: (m: Pick<Meeting, "event" | "start">) => Earlier[];
+  /** The next steps they left open, for the time that comes next (earlier.ts). */
+  carried: (m: Meeting) => Carried[];
   /** Adds what fits of `lines`, in one go, once the room is open. Answers how many that were. */
   add: (m: Meeting, lines: readonly string[]) => Promise<number>;
   edit: (p: TalkPoint, text: string) => Promise<void>;
@@ -84,7 +94,15 @@ export interface TalkRoomView {
   /** Answers what puts it back. */
   undecide: (d: Decided) => Promise<() => Promise<void>>;
   addStep: (m: Meeting, step: StepDraft) => Promise<void>;
+  /** Adds several in one go. `fresh` picks them from what the meeting lists right then. Answers how many, and what takes them back. */
+  addSteps: (m: Meeting, fresh: (has: readonly string[], room: number) => readonly StepDraft[]) => Promise<{ count: number; undo: () => Promise<void> }>;
   editStep: (s: NextStep, step: StepDraft) => Promise<void>;
+  /** Says that a step is done, or not after all. */
+  finishStep: (s: NextStep, done: boolean) => Promise<void>;
+  /** Every next step in the room with the time of the event it comes from. */
+  steps: () => StepOf[];
+  /** Everything written down in the room's meetings, to search through (saidFound.ts). */
+  said: () => Said[];
   /** Answers what puts it back, when it was this person's own. */
   removeStep: (s: NextStep) => Promise<(() => Promise<void>) | null>;
   /** The Board can take a task here. False until it was asked (`lookForBoard`). */
@@ -105,8 +123,8 @@ export interface TalkRoomView {
 }
 
 /** `room`: the shared schedule, and `read` whether it was. `owns`: the page is still in the workspace the room belongs to. */
-export function useTalk({ room, read, stored, known, now, owns }: {
-  room: EventRoom | null; read: boolean; stored: Stored[]; known: Person[]; now: number; owns: () => boolean;
+export function useTalk({ room, read, stored, known, now, owns, shown }: {
+  room: EventRoom | null; read: boolean; stored: Stored[]; known: Person[]; now: number; owns: () => boolean; /** Next steps may be on screen, so how their tasks stand is asked. */ shown: boolean;
 }): TalkRoomView {
   const [opened, setOpened] = useState<{ of: EventRoom; room: TalkRoom } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -145,7 +163,9 @@ export function useTalk({ room, read, stored, known, now, owns }: {
   const events = useMemo(() => new Map(stored.filter((s) => !s.private).map((s) => [s.id, s.value])), [stored]);
   const names = useMemo(() => new Map(known.filter((p) => !p.id.startsWith("name:")).map((p) => [p.id, p.name])), [known]);
   const talk = useMemo(() => readTalk(ready ? rs.entries as TalkEntry[] : [], events, names), [ready, rs.entries, events, names]);
-  const left = useMemo(() => { const all = ready ? rs.entries as TalkEntry[] : []; return readLeft(all, homesOf(all, events), names, now); }, [ready, rs.entries, events, names, now]);
+  const tasks = useMemo(() => (ready ? (rs.entries as TalkEntry[]).filter((e) => e.id.startsWith("k~") && (e.value as StepTask).state === "made").length : 0), [ready, rs.entries]);
+  const stands = useStands(room?.scope.key ?? null, tasks, shown);
+  const left = useMemo(() => { const all = ready ? rs.entries as TalkEntry[] : []; return readLeft(all, homesOf(all, events), names, now, stands); }, [ready, rs.entries, events, names, now, stands]);
   // Which board and whether there is one is the workspace's: asked once for each, when there is first a step to make a task of.
   const [board, setBoard] = useState<{ of: EventRoom; here: boolean } | null>(null);
   const looking = useRef<EventRoom | null>(null);
@@ -158,7 +178,7 @@ export function useTalk({ room, read, stored, known, now, owns }: {
     pruned.current.add(mine);
     const all = mine.entries() as TalkEntry[], exists = (id: string) => room.get(id) !== undefined;
     const turns = readTurns(all, events, { now: Date.now() }), counted = countedLinks(all, turns);
-    const ids = [...staleTalk(all, self.id, Date.now(), events, exists).filter((id) => !counted.has(id)), ...staleLeft(all, self.id, Date.now(), homesOf(all, events), exists), ...staleTurns(all, self.id, Date.now(), turns, exists)].slice(0, BATCH_MAX);
+    const ids = [...staleTalk(all, self.id, Date.now(), events, exists).filter((id) => !counted.has(id)), ...staleLeft(all, self.id, Date.now(), homesOf(all, events), exists), ...staleTurns(all, self.id, Date.now(), turns, exists), ...staleBegun(all, self.id, Date.now(), exists)].slice(0, BATCH_MAX);
     if (ids.length > 0) mine.batch(ids.map((id) => ({ op: "del" as const, id }))).catch(() => { /* they go another time */ });
   }, [mine, room, self?.id, rs.status, rs.readOnly, settled]);
 
@@ -179,11 +199,13 @@ export function useTalk({ room, read, stored, known, now, owns }: {
   current.current = here;
   const opening = () => (isReady.current ? Promise.resolve() : new Promise<void>((go, stop) => { waiting.current.push({ go, stop }); }));
   const write = (r: TalkRoom, ops: (TalkOp | LeftOp)[]): Promise<void> => (ops.length > 0 ? r.batch(ops) : Promise.resolve());
-  /** Back only into the room it was taken from, and never over what somebody wrote there since. */
+  /** Where somebody wrote first, theirs stays and the rest is written. */
+  const writeWhereFree = (r: TalkRoom, ops: (TalkOp | LeftOp)[]) => write(r, ops).catch((e) => { if (!(e instanceof CollabConflictError)) throw e; });
+  /** Back only into the room it was taken from, and never over what somebody wrote there since, also when that is still on its way here. */
   const putBack = (from: TalkRoom, was: { op: "set"; id: string; value: Kept }[]) => async () => {
     const back = current.current();
     if (back.mine !== from) throw new Error(CHANGED);
-    await write(back.mine, was.filter((o) => !back.mine.get(o.id)) as (TalkOp | LeftOp)[]);
+    await writeWhereFree(back.mine, was.filter((o) => !back.mine.get(o.id)).map((o) => ({ ...o, ifSeq: 0 })) as (TalkOp | LeftOp)[]);
   };
   const still = (r: TalkRoom, p: TalkPoint) => { const e = r.get(p.id); if (!e || e.by !== p.by) throw new Error(GONE); return e; };
   const placeOf = (m: Pick<Meeting, "event" | "start">): Place => {
@@ -201,6 +223,7 @@ export function useTalk({ room, read, stored, known, now, owns }: {
     open: (event, day) => talk.of(event, day).filter((p) => !p.done).length,
     last: (m) => (ready ? lastTime(talk, m, events, now) : null),
     earlier: (m) => (ready ? earlierTimes({ talk, left, events, meeting: m }) : []),
+    carried: (m) => (ready ? carriedSteps({ talk, left, events, meeting: m, now }) : []),
     add: async (m, lines) => {
       await opening();
       const at = current.current(), points = at.now.of(m.event, m.day);
@@ -234,23 +257,22 @@ export function useTalk({ room, read, stored, known, now, owns }: {
       const was = ops.map((o) => ({ op: "set" as const, id: o.id, value: at.mine.get(o.id)?.value as Kept }));
       await write(at.mine, ops);
       // Only its author's own word makes a point, so what the host took away the host cannot write again.
-      return p.by !== at.self.id ? null : async () => {
-        const back = current.current();
-        if (back.mine !== at.mine) throw new Error(CHANGED);
-        if (!back.mine.get(p.id)) await write(back.mine, was as (TalkOp | LeftOp)[]);
-      };
+      return p.by !== at.self.id ? null : async () => { if (!at.mine.get(p.id)) await putBack(at.mine, was)(); };
     },
     bring: async (m, from) => {
       const at = here(), place = placeOf(m), room = AGENDA_MAX - at.now.of(m.event, m.day).length;
       // Another window may have been first: what is ticked, gone or here already stays as it is.
       const left = from.points.filter((p) => at.now.all.some((q) => q.id === p.id && !q.done && q.home.event === p.home.event && q.home.day === p.home.day)).slice(0, Math.max(0, Math.min(room, BATCH_MAX)));
       const undo = left.map((p): TalkOp => { const id = placeId(p.id), was = at.mine.get(id)?.value as Place | undefined; return was ? { op: "set", id, value: was } : { op: "del", id }; });
-      await write(at.mine, left.map((p) => ({ op: "set" as const, id: placeId(p.id), value: place })));
-      return { count: left.length, undo: async () => {
+      const seen = (id: string) => { const e = at.mine.get(id); return e?.pending ? {} : { ifSeq: e?.seq ?? 0 }; };
+      // Somebody else can bring them at the same moment, here or to another meeting: then theirs stands, and an Undo leaves it.
+      await writeWhereFree(at.mine, left.map((p) => ({ op: "set" as const, id: placeId(p.id), value: place, ...seen(placeId(p.id)) })));
+      const isHere = (r: TalkRoom, id: string) => { const v = r.get(id)?.value as Place | undefined; return v?.event === place.event && v.start === place.start; };
+      return { count: left.filter((p) => isHere(at.mine, placeId(p.id))).length, undo: async () => {
         const back = current.current();
         if (back.mine !== at.mine) throw new Error(CHANGED);
         // One that somebody brought further since, or removed, is left.
-        await write(back.mine, undo.filter((o) => { const v = back.mine.get(o.id)?.value as Place | undefined; return v?.event === place.event && v.start === place.start; }));
+        await writeWhereFree(back.mine, undo.filter((o) => isHere(back.mine, o.id) && back.mine.get(o.id)?.by === at.self.id).map((o) => ({ ...o, ...seen(o.id) })));
       } };
     },
     left: (m) => left(m.event, m.day),
@@ -281,14 +303,33 @@ export function useTalk({ room, read, stored, known, now, owns }: {
       const value: Step = { ...placeOf(m), text: step.text, who: step.who, ...(step.due ? { due: step.due } : {}), at: Date.now(), name: cut(at.self.name, NAME_MAX) };
       await write(at.mine, [{ op: "set", id: stepId(crypto.randomUUID(), at.self.id), value }]);
     },
+    addSteps: async (m, fresh) => {
+      const at = here(), has = at.left(m.event, m.day).steps, now = Date.now(), name = cut(at.self.name, NAME_MAX), place = placeOf(m);
+      const ops = fresh(has.map((s) => s.text), Math.max(0, STEPS_MAX - has.length)).slice(0, BATCH_MAX).map((step, i) => ({ op: "set" as const, id: stepId(crypto.randomUUID(), at.self.id),
+        value: { ...place, text: step.text, who: step.who, ...(step.due ? { due: step.due } : {}), at: now + i, name } satisfies Step }));
+      await write(at.mine, ops);
+      return { count: ops.length, undo: async () => {
+        const back = current.current();
+        if (back.mine !== at.mine) throw new Error(CHANGED);
+        // One that has a task or was ticked off since is somebody's work by now.
+        await write(back.mine, ops.filter((o) => back.mine.get(o.id) && !back.mine.get(taskId(o.id)) && !back.mine.get(doneId(o.id))).map((o) => ({ op: "del", id: o.id })));
+      } };
+    },
     editStep: async (s, step) => {
       const at = here(), entry = at.mine.get(s.id);
       if (!entry) throw new Error("That step was removed a moment ago.");
       const { due: _due, ...rest } = entry.value as Step;
       await write(at.mine, [{ op: "set", id: s.id, value: { ...rest, text: step.text, who: step.who, ...(step.due ? { due: step.due } : {}) }, ...(s.pending ? {} : { ifSeq: s.seq }) }]);
     },
+    finishStep: async (s, done) => {
+      const at = here(), id = doneId(s.id);
+      if (!at.mine.get(s.id)) throw new Error("That step was removed a moment ago.");
+      await write(at.mine, done ? [{ op: "set", id, value: { done: true, at: Date.now(), name: cut(at.self.name, NAME_MAX) } }] : at.mine.get(id) ? [{ op: "del", id }] : []);
+    },
+    steps: () => stepsOf(left, events),
+    said: () => (ready ? allSaid(talk, left, events) : []),
     removeStep: async (s) => {
-      const at = here(), ids = [s.id, taskId(s.id)].filter((id) => at.mine.get(id));
+      const at = here(), ids = [s.id, taskId(s.id), doneId(s.id)].filter((id) => at.mine.get(id));
       if (!ids.includes(s.id)) return null;
       const was = ids.map((id) => ({ op: "set" as const, id, value: at.mine.get(id)?.value as Kept }));
       await write(at.mine, ids.map((id) => ({ op: "del", id })));
@@ -299,7 +340,7 @@ export function useTalk({ room, read, stored, known, now, owns }: {
       if (!room || looking.current === room) return;
       looking.current = room;
       const seen = (here: boolean) => { if (looking.current === room) setBoard({ of: room, here }); };
-      mini.cap<{ actions?: { id?: string }[] } | null>("actions.invoke", "list", {})
+      actionsHere<{ actions?: { id?: string }[] } | null>(mini)
         .then((list) => seen(!!list?.actions?.some((a) => a.id === MAKE_TASK)), () => { looking.current = null; });
     },
     makeTask: async (s, meeting) => {
@@ -358,19 +399,31 @@ export interface TalkAboutProps {
   known: readonly Person[];
   now: number;
   openTask: (task: string) => void;
+  /** The meeting as Notes knows it: open to-dos of its shared notes are offered as next steps (sharedTodos.ts). */
+  notesKey?: string | undefined;
+  /** Next steps can be ticked off here (Labs, nextSteps.ts). */
+  ticksSteps?: boolean | undefined;
+  /** Offers points to start from, for this kind of event (Labs, pointSets.ts). */
+  startsFrom?: EventKind | undefined;
+  /** Words another app opened this meeting with, and what tells that they were dealt with. */
+  start?: string | undefined;
+  onStart?: (() => void) | undefined;
 }
 
 const ROWS = ".talk-row, .talk-step";
+/** How many steps of earlier times show before "Show more". */
+const CARRIED_SHOWN = 3;
 
 /** What is being written about the outcome of a point (`about`), or a decision (`was`, or neither for a new one). */
 interface Deciding { about: TalkPoint | null; was: Decided | null; text: string; again?: true | undefined }
 
-export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask }: TalkAboutProps) {
+export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask, notesKey, ticksSteps, startsFrom, start, onStart }: TalkAboutProps) {
   const heading = useId();
   const root = useRef<HTMLElement>(null);
   const draftKey = `${meeting.event}@${meeting.day}`;
   const points = talk.points(meeting), me = talk.me?.id ?? "";
   const canWrite = !talk.readOnly, full = points.length >= AGENDA_MAX;
+  const carried = talk.carried(meeting);
   const left = talk.left(meeting), loose = looseOf(left.outcomes, points), outcomeOf = new Map(left.outcomes.map((d) => [d.point, d]));
   // Before it begins there is nothing to write down, and what is written long after goes away again.
   const canKeep = canWrite && talk.state === "ready" && meeting.start <= now && now < meeting.end + (KEEP_LEFT_DAYS - 1) * DAY;
@@ -392,7 +445,9 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const stepKey = `${draftKey}/step`;
-  const [stepping, setStepping] = useState<{ step: NextStep | null } | null>(() => (talk.drafts.get(stepKey) ? { step: null } : null));
+  const [stepping, setStepping] = useState<{ step: NextStep | null; /** What was being typed over a step that is gone. */ again?: StepDraft } | null>(() => (talk.drafts.get(stepKey) ? { step: null } : null));
+  /** What is typed in the line, and over the step, that is open; null when nothing was changed yet. */
+  const typing = useRef<string | null>(null), stepTyping = useRef<string | null>(null);
   const [making, setMaking] = useState<ReadonlySet<string>>(new Set());
   /** The point that was ticked off last in this window: what it came to is asked under it. */
   const [ticked, setTicked] = useState<string | null>(null);
@@ -404,12 +459,25 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   const shownPoints = folded.length > 0 ? points.filter((p) => outcomeOf.has(p.id)) : points;
   // One quiet question at a time, under the point it is about; any other point has it in its menu.
   const asksFor = !canKeep || folded.length > 0 ? null : (points.find((p) => p.id === ticked && p.done && !outcomeOf.has(p.id)) ?? points.find((p) => p.done && !outcomeOf.has(p.id)) ?? points.find((p) => !outcomeOf.has(p.id)))?.id ?? null;
+  const [allCarried, setAllCarried] = useState(false), carriedNow = allCarried ? carried : carried.slice(0, CARRIED_SHOWN);
   const doers = useMemo(() => {
     const all = [...(talk.me ? [talk.me] : []), ...people, ...known.filter((p) => !p.id.startsWith("name:"))].map((p) => ({ id: p.id, name: cut(p.name, NAME_MAX) }));
     return all.filter((p, i) => p.name && p.id.length <= 200 && all.findIndex((q) => q.id === p.id) === i);
   }, [talk.me?.id, people, known]);
-  useEffect(() => { if (canWrite && left.steps.some((s) => !s.task)) talk.lookForBoard(); });
-  useListMotion(root, [...shownPoints, ...loose, ...left.steps].map((p) => p.id), { ready: talk.state === "ready" });
+  // Open to-dos of the notes this team shares for it, that are no step here yet.
+  const todos = useSharedTodos(canKeep && notesKey ? notesKey : null), self = talk.me;
+  const freshSteps = (has: readonly string[], room: number) => (self ? stepsFrom(todos, { people: doers, me: { id: self.id, name: cut(self.name, NAME_MAX) }, has: [...has, ...carried.map((c) => c.step.text)], room }) : []);
+  const offered = freshSteps(left.steps.map((s) => s.text), STEPS_MAX - left.steps.length);
+  useEffect(() => { if (canWrite && [...left.steps, ...carried.map((c) => c.step)].some((s) => !s.task)) talk.lookForBoard(); });
+  // Lines that did not fit stay in sight, full or not, and so do those of someone who may only read from now on, to be copied.
+  const field = adding && (canAdd || (!closed && !!draft));
+  // A point goes to its place in the list; the box to write one in, and what is said about the last press, come in where they stand.
+  const read = talk.state === "ready";
+  useListMotion(root, [...shownPoints, ...loose, ...carriedNow.map((c) => c.step), ...left.steps].map((p) => p.id), { ready: read, layout: editing?.id ?? "" });
+  useParts(root, {
+    head: (points.length > 0 || adding) && ":scope > .who-head", field: field && ":scope > .talk-add", quiet: canAdd && folded.length === 0 && (!adding || !!last) && ":scope > .talk-quiet",
+    [`edit/${editing?.id}`]: !!editing && ".talk-edit", [`said/${said?.text}`]: !!said?.shown && ":scope > .talk-said",
+  }, read);
 
   // What the others do to the list while it is open.
   const before = useRef<readonly TalkPoint[]>(), leftBefore = useRef<Left>(NOTHING);
@@ -430,6 +498,17 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   const rowOf = (id: string) => rows().find((r) => r.dataset.flipKey === id);
   const boxOf = (row: HTMLElement | undefined) => row?.querySelector<HTMLElement>('input[type="checkbox"]') ?? row?.querySelector<HTMLElement>("button");
   const adder = () => root.current?.querySelector<HTMLElement>(".talk-add textarea, .talk-quiet button");
+  // What another app brought stands in the field as if it were typed, and only the person adds it. What is typed there already
+  // stays, with the new words on a line of their own; what is on the list already is not said twice.
+  useEffect(() => {
+    if (!start || talk.state !== "ready") return;
+    onStart?.();
+    if (!canAdd || isHere(start, points)) return;
+    const typed = draftNow.current;
+    if (!isHere(start, linesOf(typed).map((text) => ({ text })))) setDraft(typed.trim() ? `${typed}${typed.endsWith("\n") ? "" : "\n"}${start}` : start);
+    setAdding(true);
+    wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea");
+  }, [start, talk.state]);
   useEffect(() => {
     const letGo = () => { had.current = null; };
     document.addEventListener("pointerdown", letGo, true);
@@ -482,7 +561,30 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
     const undo = await talk.remove(p);
     if (alive.current) setSaid({ text: `Removed “${cut(p.text, 60)}”.`, shown: true, ...(undo ? { undo } : {}) });
   }, "The point was not removed.");
+  // Somebody else can take away what a line is about while it is being written. The words stay, where they go when saving finds it gone.
+  useEffect(() => {
+    if (talk.state !== "ready" || !canWrite) return;
+    const words = typing.current ?? (deciding?.again ? deciding.text : ""), text = words.trim() ? words : null, change = stepping?.step;
+    if (editing && !points.some((p) => p.id === editing.id)) {
+      typing.current = null;
+      setEditing((now) => (now === editing ? null : now));
+      if (text && canAdd) { setAdding(true); setDraft([draftNow.current, text].filter(Boolean).join("\n")); setProblem(GONE); wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea"); }
+    }
+    if (deciding && (deciding.about ? !points.some((p) => p.id === deciding.about?.id) : deciding.was && !left.outcomes.some((d) => d.id === deciding.was?.id))) {
+      typing.current = null;
+      const gone = new GoneError(deciding.about ? "point" : "outcome");
+      setDeciding((now) => (now !== deciding ? now : text && canKeep ? { ...wordsBack(gone, deciding), text, again: true } : null));
+      if (text && canKeep) setProblem(gone.message);
+    }
+    if (change && !left.steps.some((s) => s.id === change.id)) {
+      const text = stepTyping.current?.trim() ? stepTyping.current : null;
+      stepTyping.current = null;
+      setStepping((now) => (now !== stepping ? now : text && canKeep ? { step: null, again: { text, who: change.who, due: change.due ?? "" } } : null));
+      if (text && canKeep) setProblem("That step was removed a moment ago. Add it to keep your words as a new one.");
+    }
+  }, [points, left, talk.state, canWrite, canKeep, editing, deciding, stepping]);
   const save = (p: TalkPoint, words: string, left: boolean) => {
+    typing.current = null;
     if (!left) wanted.current = () => boxOf(rowOf(p.id));
     setEditing(null);
     const [text] = linesOf(words.replace(/[\r\n]+/g, " "));
@@ -504,6 +606,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   };
   const decide = (d: Deciding, words: string, leaving: boolean) => {
     const text = oneLine(words);
+    typing.current = null;
     if (!leaving) wanted.current = () => (d.about ? boxOf(rowOf(d.about.id)) : d.was ? boxOf(rowOf(d.was.id)) : root.current?.querySelector<HTMLElement>(".talk-decide"));
     setDeciding(null);
     void run(async () => {
@@ -538,12 +641,20 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
       if (!change && oneLine(talk.drafts.get(stepKey) ?? "") === step.text) talk.drafts.delete(stepKey);
       if (!alive.current) return;
       setSaid({ text: change ? "Changed." : "Added a next step." });
-      if (change) { wanted.current = () => boxOf(rowOf(change.id)); setStepping(null); }
+      if (change) { stepTyping.current = null; wanted.current = () => boxOf(rowOf(change.id)); setStepping(null); }
     }, change ? "Your change was not saved." : "The next step was not added.");
     return kept;
   };
+  const addShared = () => void run(async () => {
+    const { count, undo } = await talk.addSteps(meeting, freshSteps);
+    if (!alive.current || count === 0) return;
+    // The button goes with what it offered.
+    wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-next");
+    setSaid({ text: count === 1 ? "Added a next step from the shared notes." : `Added ${count} next steps from the shared notes.`, shown: true, undo });
+  }, "The next steps were not added.");
   const closeStep = () => {
     const change = stepping?.step;
+    stepTyping.current = null;
     wanted.current = () => (change ? boxOf(rowOf(change.id)) : root.current?.querySelector<HTMLElement>(".talk-next"));
     setStepping(null);
   };
@@ -551,8 +662,12 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
     const undo = await talk.removeStep(s);
     if (alive.current) setSaid({ text: `Removed “${cut(s.text, 60)}”.`, shown: true, ...(undo ? { undo } : {}) });
   }, "The step was not removed.");
+  const finish = (s: NextStep) => void run(async () => {
+    await talk.finishStep(s, true);
+    if (alive.current) setSaid({ text: `“${cut(s.text, 60)}” is done.`, shown: true, undo: () => talk.finishStep(s, false) });
+  }, "That was not saved.");
   const when = dayOf(meeting.start);
-  const make = (s: NextStep) => {
+  const make = (s: NextStep, when = dayOf(meeting.start)) => {
     if (making.has(s.id)) return;
     setMaking((m) => new Set(m).add(s.id));
     // The button goes; what comes in its place takes the focus.
@@ -578,27 +693,37 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   };
   const closeAdding = () => { wanted.current = adder; setAdding(false); };
 
+  /** Fills the box with points to start from: the person reads them, changes them and adds them. */
+  const startFrom = (from: string[]) => {
+    wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea");
+    setSaid(null);
+    setProblem(null);
+    setAdding(true);
+    setDraft([...linesOf(draftNow.current), ...from].join("\n"));
+  };
+
   if (talk.state === "off") return null;
   if (talk.state === "failed") return <div class="who who-failed"><p class="who-say" role="status">What to talk about could not be loaded.</p><Button size="sm" onClick={talk.retry}>Try again</Button></div>;
-  if (points.length === 0 && isEmpty(left) && !canAdd && !canKeep) return null;
-  // Lines that did not fit stay in sight, full or not.
-  const field = adding && (canAdd || (canWrite && full && !!draft));
+  if (points.length + carried.length === 0 && isEmpty(left) && !canAdd && !canKeep && !field && !stepping && !deciding) return null;
   const lines = linesOf(draft);
-  const offer = last && <Button size="sm" kind="ghost" icon="down" title={`From ${dayOf(last.start)}`} onClick={() => bring(last)}>Bring {pointsSaid(last.points.length)} from last time</Button>;
+  const offer = last && <Button size="sm" kind="ghost" icon="history" title={`From ${dayOf(last.start)}`} onClick={() => bring(last)}>Bring {pointsSaid(last.points.length)} from last time</Button>;
   const headed = points.length > 0 || adding || !isEmpty(left) || !!stepping || !!deciding;
   // Before and during it, what there is to talk about; afterwards, or with nothing but results, what came of it.
   const name = (over && !isEmpty(left)) || (headed && points.length === 0 && !adding) ? "What came of it" : "What to talk about";
   const ownDecision = canKeep && !canAdd && !deciding && loose.filter((d) => !d.about).length < DECISIONS_MAX;
   const line = (d: Deciding, group: string) => (
-    <EditLine key={`${d.about?.id ?? d.was?.id ?? "new"}${d.again ? "/again" : ""}/${d.was?.seq ?? 0}`} text={d.text} again={d.again} max={LINE_MAX} label="What came of it" group={group} placeholder="What was decided"
+    <EditLine key={`${d.about?.id ?? d.was?.id ?? "new"}${d.again ? "/again" : ""}/${d.was?.seq ?? 0}`} text={d.text} again={d.again} max={LINE_MAX} label="What came of it" group={group} placeholder="What was decided" onType={(text) => { typing.current = text; }}
       onSave={(text, leaving) => decide(d, text, leaving)}
-      onCancel={() => { wanted.current = () => (d.about ? boxOf(rowOf(d.about.id)) : d.was ? boxOf(rowOf(d.was.id)) : root.current?.querySelector<HTMLElement>(".talk-decide")); setDeciding(null); }} />
+      onCancel={() => { wanted.current = () => (d.about ? boxOf(rowOf(d.about.id)) : d.was ? boxOf(rowOf(d.was.id)) : root.current?.querySelector<HTMLElement>(".talk-decide")); typing.current = null; setDeciding(null); }} />
   );
-  const stepForm = (step: NextStep | null) => (
-    <StepForm key={step?.id ?? "new"} me={me} people={step && !doers.some((p) => p.id === step.who.id) ? [step.who, ...doers] : doers} onSave={saveStep} onClose={closeStep}
-      start={step ? { text: step.text, who: step.who, due: step.due ?? "" } : { text: talk.drafts.get(stepKey) ?? "", who: talk.me ?? { id: me, name: "" }, due: "" }}
-      onDraft={step ? undefined : (text) => { if (text) talk.drafts.set(stepKey, text); else talk.drafts.delete(stepKey); }} />
-  );
+  const stepForm = (step: NextStep | null) => {
+    const from = step ?? stepping?.again;
+    return (
+      <StepForm key={step?.id ?? (from ? "again" : "new")} me={me} people={from && !doers.some((p) => p.id === from.who.id) ? [from.who, ...doers] : doers} onSave={saveStep} onClose={closeStep}
+        start={from ? { text: from.text, who: from.who, due: from.due ?? "" } : { text: talk.drafts.get(stepKey) ?? "", who: talk.me ?? { id: me, name: "" }, due: "" }}
+        {...(step ? { onType: (text: string) => { stepTyping.current = text; } } : { onDraft: (text: string) => { if (text) talk.drafts.set(stepKey, text); else talk.drafts.delete(stepKey); } })} />
+    );
+  };
   return (
     <section ref={root} class="who talk" aria-labelledby={headed ? heading : undefined} aria-label={headed ? undefined : name}
       onFocusCapture={(e) => {
@@ -619,7 +744,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
                   e.preventDefault();
                   move(p, (at) => at + (e.key === "ArrowUp" ? -1 : 1));
                 }}>
-                {editing?.id === p.id ? <EditLine text={editing.text} label="Your point" group="Change your point" noun="a point" max={POINT_MAX} onSave={(text, left) => save(editing, text, left)} onCancel={() => { wanted.current = () => boxOf(rowOf(p.id)); setEditing(null); }} /> : <>
+                {editing?.id === p.id ? <EditLine text={editing.text} label="Your point" group="Change your point" noun="a point" max={POINT_MAX} onType={(text) => { typing.current = text; }} onSave={(text, left) => save(editing, text, left)} onCancel={() => { wanted.current = () => boxOf(rowOf(p.id)); typing.current = null; setEditing(null); }} /> : <>
                   <div class="talk-point">{canWrite
                     ? <Checkbox checked={p.done} onChange={(done) => { setTicked(done ? p.id : null); void run(() => talk.tick(p, done), "The tick was not saved."); }} label={words} />
                     : <p class="talk-read"><span class="talk-mark" aria-hidden="true">{p.done && <Icon name="check" size={14} />}</span><span>{p.done && <span class="sr-only">Talked about: </span>}{words}</span></p>}
@@ -654,9 +779,23 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
           <TextArea ariaLabel="A point to talk about" value={draft} onInput={(text) => { setProblem(null); setDraft(text); }} rows={Math.min(6, draft.split("\n").length)} placeholder="One line for each point" />
           <div class="talk-foot">
             <Button size="sm" disabled={!canAdd || lines.length === 0} onClick={() => { wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea"); add(); }}>{lines.length > 1 ? `Add ${pointsSaid(lines.length)}` : "Add"}</Button>
-            <span class="who-say">Everyone here sees it, with your name.</span>
+            <span class="who-say">{canWrite ? "Everyone here sees it, with your name." : `${NO_WRITE} Copy your words if you still need them.`}</span>
           </div>
         </fieldset>
+      )}
+      {carried.length > 0 && (
+        <div class="talk-steps">
+          <h4 class="talk-sub" id={`${heading}-open`}>Still open from {new Set(carried.map((c) => c.start)).size === 1 ? dayOf(carried[0]?.start ?? 0) : "earlier times"}</h4>
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
+          <ul role="list" class="talk-list" aria-labelledby={`${heading}-open`}>
+            {carriedNow.map(({ step: s, start }) => (
+              <li key={s.id} data-flip-key={s.id} class="talk-step">
+                <StepRow step={s} me={me} canWrite={canWrite} host={hosts} board={talk.board} making={making.has(s.id)} onMake={() => make(s, dayOf(start))} onOpen={openTask} onFinish={() => finish(s)} />
+              </li>
+            ))}
+          </ul>
+          {carriedNow.length < carried.length && <div class="talk-quiet"><Button size="sm" kind="ghost" icon="down" onClick={() => { const next = carried[CARRIED_SHOWN]?.step.id ?? ""; wanted.current = () => boxOf(rowOf(next)); setAllCarried(true); }}>Show {carried.length - carriedNow.length} more</Button></div>}
+        </div>
       )}
       {(left.steps.length > 0 || stepping) && (
         <div class="talk-steps">
@@ -667,7 +806,8 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
               {left.steps.map((s) => (
                 <li key={s.id} data-flip-key={s.id} class="talk-step">
                   {stepping?.step?.id === s.id ? stepForm(stepping.step)
-                    : <StepRow step={s} me={me} canWrite={canWrite} host={hosts} board={talk.board} making={making.has(s.id)} onMake={() => make(s)} onOpen={openTask} onEdit={() => setStepping({ step: s })} onRemove={() => removeStep(s)} />}
+                    : <StepRow step={s} me={me} canWrite={canWrite} host={hosts} board={talk.board} making={making.has(s.id)} onMake={() => make(s)} onOpen={openTask} onEdit={() => setStepping({ step: s })} onRemove={() => removeStep(s)}
+                      onFinish={ticksSteps || s.done ? (done) => void run(() => talk.finishStep(s, done), "That was not saved.") : undefined} />}
                 </li>
               ))}
             </ul>
@@ -675,12 +815,15 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
           {stepping && !stepping.step && stepForm(null)}
         </div>
       )}
-      {((canAdd && (!adding || offer)) || canKeep || !isEmpty(left)) && (
+      {((canAdd && (!adding || offer || startsFrom)) || canKeep || !isEmpty(left)) && (
         <div class="talk-quiet">
           {canAdd && !adding && <Button size="sm" kind="ghost" icon="plus" onClick={() => { wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea"); setAdding(true); }}>{points.length > 0 ? "Add a point" : "Add something to talk about"}</Button>}
           {offer}
+          {startsFrom && talk.state === "ready" && canAdd && <PointSets kind={startsFrom} people={new Set(people.map((p) => p.id)).size} title={title} points={points.map((p) => p.text)} typed={lines}
+            onUse={startFrom} onSaid={(s) => { if (alive.current) setSaid({ ...s, shown: true }); }} onProblem={(why) => { if (alive.current) setProblem(why); }} />}
           {ownDecision && <Button size="sm" kind="ghost" icon="plus" class="talk-decide" onClick={() => setDeciding({ about: null, was: null, text: "" })}>Add a decision</Button>}
           {canKeep && !stepping && left.steps.length < STEPS_MAX && <Button size="sm" kind="ghost" icon="plus" class="talk-next" onClick={() => setStepping({ step: null })}>Add a next step</Button>}
+          {canKeep && !stepping && offered.length > 0 && <Button size="sm" kind="ghost" icon="note" class="talk-shared" title={addSharedTip(offered, me)} onClick={addShared}>{addSharedSaid(offered)}</Button>}
           {!isEmpty(left) && <Button size="sm" kind="ghost" icon="copy" onClick={copy}>Copy as text</Button>}
         </div>
       )}

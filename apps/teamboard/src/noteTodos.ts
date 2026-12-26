@@ -1,6 +1,6 @@
 // To-dos from notes in Plan today (Labs, on a personal board): the open checkboxes in Notes whose line names a date that is today
 // or has passed, to pick beside the board's tasks. Pure: what Notes answered, what is kept of one that is picked, and how it
-// stands now. useNoteTodos.ts asks Notes, PlanToday.tsx draws them.
+// stands now. useNoteTodos.ts asks Notes for the board and worker.ts for the Today's tasks widget; PlanToday.tsx draws them.
 //
 // A to-do never becomes a task of the board. It is known by its note and its words, not by its line, since lines move; a line
 // that reads differently is another to-do. What is kept of a picked one stays on this device with the other picks.
@@ -81,6 +81,30 @@ export function readDated(out: unknown, day: string): Pick<NotesSaid, "open" | "
 export function readTicked(out: unknown, picked: readonly { id: string; todo?: PickedTodo }[]): Set<string> {
   const list = rec(out).todos, ticked = new Set((Array.isArray(list) ? list : []).map((x) => `${rec(x).noteId}\n${line(rec(x).text, 200)}`));
   return new Set(picked.flatMap((p) => (p.todo && ticked.has(`${p.todo.noteId}\n${p.todo.title}`) ? [p.id] : [])));
+}
+
+/** What Notes says of to-dos, and whether one can be ticked from here. */
+export interface NotesRead { said: NotesSaid; canTick: boolean }
+/**
+ * Asks Notes for today's to-dos. "none": it is not here. Null: it gave no answer, or `still` said that nobody waits for it any more.
+ * Which actions are here is asked first, so without Notes there is no failed request.
+ */
+export async function askNotes(o: { list: () => Promise<unknown>; call: (action: string, input: unknown) => Promise<unknown>; day: string; picks: () => readonly { id: string; todo?: PickedTodo }[]; still?: () => boolean }): Promise<NotesRead | "none" | null> {
+  const still = o.still ?? (() => true), { actions } = rec(await o.list().catch(() => null));
+  if (!still() || !Array.isArray(actions)) return null;
+  const have = new Set(actions.map((a) => String(rec(a).id)));
+  if (!have.has(DATED)) return "none";
+  const dated = readDated(await o.call(DATED, datedAsk(o.day)).catch(() => null), o.day);
+  if (!still() || !dated) return null;
+  // Asked only when a picked one is not open any more and was not ticked from here.
+  const missing = o.picks().filter((p) => p.todo && !p.todo.done && !dated.open.has(p.id));
+  const ticked = missing.length && have.has(TICKED) ? await o.call(TICKED, { since: new Date(`${o.day}T00:00`).getTime() }).catch(() => null) : null;
+  return still() ? { said: { ...dated, ticked: readTicked(ticked, missing) }, canTick: have.has(TICK) } : null;
+}
+/** What Notes is given to tick a to-do's line, or to open it again. Null for one whose line cannot be told. */
+export function tickInput(t: PickedTodo, done: boolean, workspace: string | undefined) {
+  const place = lineOf(t.at);
+  return place && { id: t.noteId, line: place.line, text: place.text, done, expectedWorkspace: workspace };
 }
 
 /**

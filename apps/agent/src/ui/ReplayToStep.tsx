@@ -278,7 +278,7 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
           <ReplayAlert text={phase.result.errors.map(toStepWords).join(" ")} />
           <div style={row}>
             {canUndo(phase.result, phase.apps) && (
-              <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "undoing"} onClick={() => void undo()}
+              <Button size="sm" kind="ghost" icon="undo" disabled={phase.at === "undoing"} onClick={() => void undo()}
                 title="Put these back as the chat left them, if nothing changed them since">
                 {phase.at === "undoing" ? "Undoing…" : "Undo"}
               </Button>

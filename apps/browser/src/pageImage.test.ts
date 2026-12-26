@@ -14,7 +14,7 @@ vi.mock("./state", async () => {
   return { tabs: signal({ activeId: "", tabs: [] }) };
 });
 
-const { addPageImageToChat, copyPageImage, savePageImage, readPageImage } = await import("./pageImage");
+const { addPageImageToChat, sendPageImage, copyPageImage, savePageImage, readPageImage } = await import("./pageImage");
 import type { PageImage } from "./core/pageImage";
 import type { Rect, RegionAsk } from "./core/regionLasso";
 type Deps = NonNullable<Parameters<typeof copyPageImage>[3]>;
@@ -37,6 +37,7 @@ const deps = {
   copy: vi.fn(async (_picture: PageImage) => true),
   save: vi.fn((_name: string, _bytes: Uint8Array<ArrayBuffer>, _mime: string) => true),
   ask: vi.fn(async (_data: RegionAsk): Promise<{ ok: boolean; status?: string; error?: { message?: string } }> => ({ ok: true })),
+  send: vi.fn(async (_picture: PageImage, _about: { url: string; title: string }): Promise<boolean | null> => true),
   note: vi.fn(), fail: vi.fn(),
 } satisfies Deps;
 
@@ -181,6 +182,28 @@ describe("save image", () => {
     await savePageImage("t1", hit, point, deps);
     expect(deps.save).not.toHaveBeenCalled();
     expect(deps.fail).toHaveBeenCalledWith(expect.stringContaining("too large"));
+  });
+});
+
+describe("send image to an app", () => {
+  it("send_gives_the_picture_and_the_page_it_is_on", async () => {
+    await sendPageImage("t1", hit, point, deps);
+    expect(deps.send).toHaveBeenCalledExactlyOnceWith({ mediaType: "image/png", data: PNG }, { url: "https://harbourline.example/news", title: "Harbour news" });
+    expect(deps.fail).not.toHaveBeenCalled();
+  });
+  it("send_refuses_private_and_agent_tabs_and_reads_nothing", async () => {
+    for (const extra of [{ private: true }, { private: false, agent: true }]) { change(extra); await sendPageImage("t1", hit, point, deps); }
+    expect(deps.read).not.toHaveBeenCalled();
+    expect(deps.send).not.toHaveBeenCalled();
+    expect(deps.note).toHaveBeenCalledTimes(2);
+  });
+  it("send_sends_nothing_when_the_tab_moved_on_and_says_when_the_picture_cannot_be_drawn", async () => {
+    deps.read.mockImplementationOnce(async () => { change({ url: "https://harbourline.example/other" }); return answer(); });
+    await sendPageImage("t1", hit, point, deps);
+    expect(deps.send).not.toHaveBeenCalled();
+    deps.send.mockResolvedValueOnce(null);
+    await sendPageImage("t1", hit, point, deps);
+    expect(deps.fail).toHaveBeenCalledExactlyOnceWith("The image could not be opened to send it.");
   });
 });
 

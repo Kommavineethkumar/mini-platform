@@ -36,8 +36,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use zeroize::{Zeroize, Zeroizing};
 
+mod bin;
+mod order;
+pub use order::Organise;
+pub(crate) use order::tag_of;
+pub use bin::{DeletedMeta, EarlierMeta, EarlierPassword, KEEP_DAYS, MAX_EARLIER};
+
 const FILE_NAME: &str = "vault.json.enc";
 const KEY_FILE: &str = "master.key";
+/// The vault with the items of a backup in it, until what else that backup holds is written ([`Vault::import_items`]).
+const NEXT_NAME: &str = "vault.json.enc.next";
 /// The Keychain item older versions kept the master key in (read and deleted by the migration only).
 const KEYCHAIN_SERVICE: &str = "mini.vault";
 const MAX_FIELD: usize = 16 * 1024;
@@ -202,6 +210,21 @@ pub struct VaultItem {
     pub name: String,
     pub created_at: i64,
     pub updated_at: i64,
+    /// A login's password is at least this old: when it was put there, or for one saved by an older Mini, the last change of anything
+    /// on the item before Mini wrote this down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_changed_at: Option<i64>,
+    /// The passwords a login had before, the oldest first (vault/bin.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<EarlierPassword>,
+    /// Set while the item is in Recently deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<i64>,
+    /// How the person keeps order among their items (vault/order.rs). No change of the item itself: `updated_at` stays.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub favourite: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     #[serde(flatten)]
     pub data: VaultData,
 }
@@ -251,10 +274,31 @@ pub struct VaultItemMeta {
     pub has_totp: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    /// [`VaultItem::password_changed_at`]. Absent while only `updated_at` is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_changed_at: Option<i64>,
+    /// How many earlier passwords are kept with it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub earlier_passwords: usize,
+    /// A login has notes. Their words are a secret like its password.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub has_notes: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub favourite: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl VaultItem {
-    fn meta(&self) -> VaultItemMeta {
+    pub(crate) fn meta(&self) -> VaultItemMeta {
         VaultItemMeta {
             id: self.id.clone(),
             kind: self.data.kind().to_string(),
@@ -267,6 +311,11 @@ impl VaultItem {
             has_totp: matches!(&self.data, VaultData::Login { totp_secret: Some(t), .. } if !t.is_empty()),
             created_at: self.created_at,
             updated_at: self.updated_at,
+            password_changed_at: self.password_changed_at,
+            earlier_passwords: self.earlier.len(),
+            has_notes: matches!(&self.data, VaultData::Login { notes: Some(n), .. } if !n.trim().is_empty()),
+            favourite: self.favourite,
+            tags: self.tags.clone(),
         }
     }
 }
@@ -298,6 +347,28 @@ pub trait VaultKeySource: Send + Sync {
     }
     /// The vault moved to its own passphrase: forget anything stored for it (the file source removes `master.key`).
     fn release(&self) {}
+    /// How many of the person's things the vault had when [`holds`](Self::holds) was last told. The vault's own file cannot
+    /// say that it is gone, so this is kept somewhere else.
+    fn held(&self) -> usize {
+        0
+    }
+    /// The vault has `things` of the person's now (what Mini keeps there for itself is not counted). Told when it changes.
+    fn holds(&self, _things: usize) {}
+}
+
+/// The file is gone although it had something in it (`detail.reason` of the error).
+pub const MISSING: &str = "vault_missing";
+/// The file is there and is not a vault (`detail.reason` of the error).
+pub const DAMAGED: &str = "vault_damaged";
+
+fn missing() -> MiniError {
+    MiniError::new(ErrorCode::Conflict, "the file with your saved passwords and keys is missing").with_detail(serde_json::json!({ "reason": MISSING }))
+}
+
+/// An item Mini made to sign in to its own workspace on this computer (`PERSONAL_EMAIL` in mini-host's portal.rs), or the token
+/// that keeps it signed in to a server. The same rule as `isMinis` in apps/vault/src/minis.ts.
+pub(crate) fn minis_own(kind: &str, username: Option<&str>) -> bool {
+    kind == "portal_token" || (kind == "login" && username == Some("owner@personal.mini"))
 }
 
 fn sources() -> &'static Mutex<HashMap<PathBuf, Arc<dyn VaultKeySource>>> {
@@ -423,6 +494,9 @@ struct VaultFile {
     #[serde(rename = "wrappedKey")]
     wrapped_key: Option<Sealed>,
     items: Vec<EncItem>,
+    /// Recently deleted (vault/bin.rs). A Mini from before it leaves these out when it writes the file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    deleted: Vec<EncItem>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -445,7 +519,7 @@ fn mode_of(f: &VaultFile) -> Mode {
 }
 
 fn new_file(mode: &str) -> VaultFile {
-    VaultFile { version: 2, cipher: "xchacha20poly1305".into(), mode: Some(mode.into()), kdf: None, wrapped_key: None, items: vec![] }
+    VaultFile { version: 2, cipher: "xchacha20poly1305".into(), mode: Some(mode.into()), kdf: None, wrapped_key: None, items: vec![], deleted: vec![] }
 }
 
 type Key = Zeroizing<[u8; 32]>;
@@ -462,6 +536,10 @@ struct Inner {
     /// A version 1 vault that could not be migrated (key missing): why.
     stuck: Option<String>,
     cleaned: bool,
+    /// What [`VaultKeySource::holds`] was told last.
+    told: Option<usize>,
+    /// When the first deleted item goes for good.
+    purge_at: Option<i64>,
 }
 
 struct Shared {
@@ -553,12 +631,20 @@ fn derive(passphrase: &str, kdf: &KdfParams) -> MiniResult<Key> {
 fn new_kdf() -> KdfParams {
     let mut salt = [0u8; 16];
     rand::fill(&mut salt[..]);
+    #[cfg(debug_assertions)]
+    let (m, t, p) = if std::env::var_os("MINI_PORTAL_TEST_FAST_KDF").is_some() {
+        (64, 1, 1)
+    } else {
+        (ARGON_M_KIB, ARGON_T, ARGON_P)
+    };
+    #[cfg(not(debug_assertions))]
+    let (m, t, p) = (ARGON_M_KIB, ARGON_T, ARGON_P);
     KdfParams {
         alg: "argon2id".into(),
         salt: b64(&salt),
-        m: ARGON_M_KIB,
-        t: ARGON_T,
-        p: ARGON_P,
+        m,
+        t,
+        p,
     }
 }
 
@@ -648,6 +734,41 @@ fn write_private(path: &Path, data: &[u8]) -> MiniResult<()> {
     res.map_err(|e| MiniError::internal(format!("could not write the vault: {e}")))
 }
 
+fn mark_of(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(bytes))
+}
+
+/// Give a finished file the vault's name. Needs no room on the disk.
+fn take_place(next: &Path, path: &Path) -> MiniResult<()> {
+    std::fs::rename(next, path).map_err(|e| {
+        let _ = std::fs::remove_file(next);
+        MiniError::internal(format!("could not write the vault: {e}"))
+    })?;
+    if let Some(dir) = path.parent().and_then(|dir| std::fs::File::open(dir).ok()) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+/// Finish or drop an [`Vault::import_items`] that a stop cut off. `mark` is the one kept with what was written elsewhere:
+/// with it the items follow, without it nothing was written and they go. Call before the vault of this profile is opened.
+pub fn finish_import(profile_dir: &Path, mark: Option<&str>) -> MiniResult<bool> {
+    let dir = vault_dir(profile_dir);
+    let next = dir.join(NEXT_NAME);
+    let bytes = match std::fs::read(&next) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(MiniError::internal(format!("could not read the vault: {e}"))),
+    };
+    if mark != Some(mark_of(&bytes).as_str()) {
+        let _ = std::fs::remove_file(&next);
+        return Ok(false);
+    }
+    take_place(&next, &dir.join(FILE_NAME))?;
+    Ok(true)
+}
+
 fn load_legacy_key(dir: &Path) -> MiniResult<Key> {
     let mut found: Option<Zeroizing<String>> = None;
     if keychain_enabled() {
@@ -708,11 +829,7 @@ impl Inner {
         self.dir.join(FILE_NAME)
     }
 
-    fn save(&self) -> MiniResult<()> {
-        let file = self
-            .file
-            .as_ref()
-            .ok_or_else(|| MiniError::internal("vault not initialized"))?;
+    fn make_dir(&self) -> MiniResult<()> {
         std::fs::create_dir_all(&self.dir)
             .map_err(|e| MiniError::internal(format!("could not create the vault folder: {e}")))?;
         #[cfg(unix)]
@@ -720,6 +837,15 @@ impl Inner {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700));
         }
+        Ok(())
+    }
+
+    fn save(&self) -> MiniResult<()> {
+        let file = self
+            .file
+            .as_ref()
+            .ok_or_else(|| MiniError::internal("vault not initialized"))?;
+        self.make_dir()?;
         let data =
             serde_json::to_vec(file).map_err(|e| MiniError::internal(e.to_string()))?;
         write_private(&self.path(), &data)
@@ -744,10 +870,13 @@ impl Inner {
         Ok(EncItem { id: item.id.clone(), sealed: Some(sealed), nonce: String::new(), ct: String::new() })
     }
 
-    /// Every item opened with `from` and sealed again with `to` (the active key of `to`).
-    fn reseal_items(&self, from: &Arc<dyn Sealer>, to: &Arc<dyn Sealer>) -> MiniResult<Vec<EncItem>> {
+    /// Every item opened with `from` and sealed again with `to` (the active key of `to`): the vault's own, and the deleted ones.
+    /// A deleted one that does not open is left out: it could never be brought back, and nobody can see it to take it away.
+    fn reseal_items(&self, from: &Arc<dyn Sealer>, to: &Arc<dyn Sealer>) -> MiniResult<(Vec<EncItem>, Vec<EncItem>)> {
         let file = self.file.as_ref().ok_or_else(|| MiniError::internal("vault not initialized"))?;
-        file.items.iter().map(|e| self.seal_item(to, &self.open_item(from, e)?)).collect()
+        let items = file.items.iter().map(|e| self.seal_item(to, &self.open_item(from, e)?)).collect::<MiniResult<_>>()?;
+        let deleted = file.deleted.iter().filter_map(|e| self.open_item(from, e).ok()).map(|item| self.seal_item(to, &item)).collect::<MiniResult<_>>()?;
+        Ok((items, deleted))
     }
 
     fn rebuild_meta(&mut self, s: &Arc<dyn Sealer>) {
@@ -770,6 +899,19 @@ impl Inner {
         });
         self.meta = meta;
         self.meta_ready = true;
+        self.plan_purge(s);
+        self.tell();
+    }
+
+    /// Say how many of the person's things are here, when that changed. Only with the list read: a locked vault does not know.
+    fn tell(&mut self) {
+        // One that does not open counts too: it is something the person saved.
+        let minis = self.meta.iter().filter(|m| minis_own(&m.kind, m.username.as_deref())).count();
+        let things = self.file.as_ref().map_or(0, |f| f.items.len()).saturating_sub(minis);
+        if self.meta_ready && self.told != Some(things) {
+            source_for(&self.dir).holds(things);
+            self.told = Some(things);
+        }
     }
 
     /// The sealer that is usable right now, if any (no migration here).
@@ -810,6 +952,7 @@ impl Inner {
         if !self.meta_ready {
             self.rebuild_meta(&cur);
         }
+        self.purge_due(&cur);
         if !self.cleaned && self.file.as_ref().is_some_and(|f| mode_of(f) == Mode::Keyring) && !source_for(&self.dir).is_file() {
             // A `master.key` or Keychain item next to a vault that no longer uses it is a leftover of an interrupted migration.
             // Almost always there is nothing to remove, so the Keychain half runs off the caller's path.
@@ -853,6 +996,10 @@ impl Inner {
                 }
                 None => dropped += 1,
             }
+        }
+        if items.is_empty() && dropped > 0 {
+            // Not one opens: the key does not fit. Going on would write an empty vault over them and remove the key.
+            return Err(MiniError::internal("the vault's master key does not open anything in it, so the vault was left as it is"));
         }
         let mut nf = file;
         nf.version = 2;
@@ -945,11 +1092,45 @@ fn matches_filter(m: &VaultItemMeta, filter: &str) -> bool {
 }
 
 
+/// `detail.reason` of an error from here.
+pub fn reason(e: &MiniError) -> Option<&str> {
+    e.detail.as_ref()?["reason"].as_str()
+}
+
 // ------------------------------------------------------------------ public API
 
 impl Vault {
-    /// Open (or prepare) the vault in `<profile_dir>/vault/`. Nothing is created on disk until first use.
+    /// Open (or prepare) the vault in `<profile_dir>/vault/`. Nothing is created on disk until first use. A vault that had
+    /// something in it and whose file is gone does not open as an empty one: the error's reason is [`MISSING`].
     pub fn open(profile_dir: &Path) -> MiniResult<Vault> {
+        Self::open_in(profile_dir, false)
+    }
+
+    /// Open an empty vault where there is none, or none that can be opened, because the person asked for it or a backup is
+    /// about to fill it. A file that cannot be read is kept beside it, under a name with `damaged` in it.
+    pub fn open_empty(profile_dir: &Path) -> MiniResult<Vault> {
+        match Self::open(profile_dir) {
+            Err(e) if reason(&e) == Some(DAMAGED) => {
+                let path = vault_dir(profile_dir).join(FILE_NAME);
+                std::fs::rename(&path, path.with_file_name(format!("{FILE_NAME}.damaged-{}", now_ms())))
+                    .map_err(|e| MiniError::internal(format!("could not keep the damaged vault: {e}")))?;
+            }
+            Err(e) if reason(&e) == Some(MISSING) => {}
+            other => return other,
+        }
+        Self::open_in(profile_dir, true)
+    }
+
+    /// [`Self::open_empty`] for good: the person knows that what was here is gone, so nothing says it again.
+    pub fn start_empty(profile_dir: &Path) -> MiniResult<Vault> {
+        let vault = Self::open_empty(profile_dir)?;
+        if !vault.status().initialized {
+            source_for(&vault_dir(profile_dir)).holds(0);
+        }
+        Ok(vault)
+    }
+
+    fn open_in(profile_dir: &Path, empty: bool) -> MiniResult<Vault> {
         let dir = vault_dir(profile_dir);
         let mut reg = lock(registry());
         reg.retain(|_, w| w.strong_count() > 0);
@@ -960,7 +1141,7 @@ impl Vault {
         let file: Option<VaultFile> = match std::fs::read(&path) {
             Ok(bytes) => {
                 let f: VaultFile = serde_json::from_slice(&bytes)
-                    .map_err(|_| MiniError::internal("the vault file is damaged"))?;
+                    .map_err(|_| MiniError::internal("the vault file is damaged").with_detail(serde_json::json!({ "reason": DAMAGED })))?;
                 if f.version != 1 && f.version != 2 {
                     return Err(MiniError::internal(
                         "the vault file was made by a newer version of Mini",
@@ -968,7 +1149,12 @@ impl Vault {
                 }
                 Some(f)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !empty && source_for(&dir).held() > 0 {
+                    return Err(missing());
+                }
+                None
+            }
             Err(e) => {
                 return Err(MiniError::internal(format!(
                     "could not read the vault: {e}"
@@ -984,6 +1170,8 @@ impl Vault {
             meta_ready: false,
             stuck: None,
             cleaned: false,
+            told: None,
+            purge_at: None,
         };
         inner.sync();
         let shared = Arc::new(Shared {
@@ -1143,12 +1331,13 @@ impl Vault {
                 let k = random_key();
                 let new_sealer = single_sealer(&k);
                 let wrapped = seal(&dk[..], &wrap_aad(&kdf), &k[..])?;
-                let items = i.reseal_items(&cur, &new_sealer)?;
+                let (items, deleted) = i.reseal_items(&cur, &new_sealer)?;
                 let f = i.file.as_mut().expect("checked");
                 f.mode = Some("passphrase".into());
                 f.kdf = Some(kdf);
                 f.wrapped_key = Some(wrapped);
                 f.items = items;
+                f.deleted = deleted;
                 if let Err(e) = i.save() {
                     i.file = Some(old);
                     return Err(e);
@@ -1162,12 +1351,13 @@ impl Vault {
                     return Ok(());
                 }
                 let to = source_for(&i.dir).new_sealer().map_err(key_error)?;
-                let items = i.reseal_items(&cur, &to)?;
+                let (items, deleted) = i.reseal_items(&cur, &to)?;
                 let f = i.file.as_mut().expect("checked");
                 f.mode = Some("keyring".into());
                 f.kdf = None;
                 f.wrapped_key = None;
                 f.items = items;
+                f.deleted = deleted;
                 if let Err(e) = i.save() {
                     i.file = Some(old);
                     return Err(e);
@@ -1192,10 +1382,12 @@ impl Vault {
             Some(Mode::Keyring) => source_for(&i.dir).sealer().map_err(key_error)?,
             _ => i.sealer()?,
         };
-        let items = i.reseal_items(&s, &s)?;
+        let (items, deleted) = i.reseal_items(&s, &s)?;
         let n = items.len();
         let old = i.file.clone().expect("checked");
-        i.file.as_mut().expect("checked").items = items;
+        let f = i.file.as_mut().expect("checked");
+        f.items = items;
+        f.deleted = deleted;
         if let Err(e) = i.save() {
             i.file = Some(old);
             return Err(e);
@@ -1258,6 +1450,11 @@ impl Vault {
             name,
             created_at: now,
             updated_at: now,
+            password_changed_at: matches!(item.data, VaultData::Login { .. }).then_some(now),
+            earlier: vec![],
+            deleted_at: None,
+            favourite: false,
+            tags: vec![],
             data: item.data,
         };
         let enc = i.seal_item(&s, &full)?;
@@ -1274,12 +1471,19 @@ impl Vault {
                 .cmp(&b.name.to_lowercase())
                 .then(a.id.cmp(&b.id))
         });
+        i.tell();
         Ok(meta)
     }
 
     pub fn update(&self, id: &str, patch: VaultItemPatch) -> MiniResult<VaultItemMeta> {
+        self.update_if(id, patch, |_| Ok(()))
+    }
+
+    /// [`Vault::update`] when `may` has nothing against the item as it is now.
+    pub(crate) fn update_if(&self, id: &str, patch: VaultItemPatch, may: impl FnOnce(&VaultItem) -> MiniResult<()>) -> MiniResult<VaultItemMeta> {
         let mut i = self.inner();
-        let (idx, item) = i.find(id)?;
+        let (idx, mut item) = i.find(id)?;
+        may(&item)?;
         let s = i.sealer()?;
         let mut fields = patch.fields;
         for banned in ["kind", "id", "createdAt", "updatedAt"] {
@@ -1308,13 +1512,19 @@ impl Vault {
             Some(n) => n.trim().to_string(),
             None => item.name.clone(),
         };
-        let updated = VaultItem {
+        let mut updated = VaultItem {
             id: item.id.clone(),
             name,
             created_at: item.created_at,
             updated_at: now_ms().max(item.updated_at),
+            password_changed_at: item.password_changed_at,
+            earlier: std::mem::take(&mut item.earlier),
+            deleted_at: None,
+            favourite: item.favourite,
+            tags: std::mem::take(&mut item.tags),
             data,
         };
+        bin::keep_earlier(&mut updated, &item);
         let enc = i.seal_item(&s, &updated)?;
         let prev = std::mem::replace(&mut i.file.as_mut().expect("initialized").items[idx], enc);
         if let Err(e) = i.save() {
@@ -1327,6 +1537,7 @@ impl Vault {
         Ok(meta)
     }
 
+    /// Take an item away for good. For what Mini keeps for itself; a person's delete is [`Vault::trash`].
     pub fn delete(&self, id: &str) -> MiniResult<()> {
         let mut i = self.inner();
         let (idx, _) = i.find(id)?;
@@ -1340,6 +1551,7 @@ impl Vault {
             return Err(e);
         }
         i.meta.retain(|m| m.id != id);
+        i.tell();
         Ok(())
     }
 
@@ -1362,26 +1574,55 @@ impl Vault {
     /// Add an item from a backup, keeping its id and times. An id that is already here is left alone (`false`).
     pub fn import_item(&self, item: VaultItem) -> MiniResult<bool> {
         item.data.validate()?;
+        self.import_items(vec![item], &mut |_| Ok(())).map(|added| added == 1)
+    }
+
+    /// Add items from a backup, keeping their ids and times, all of them together with what `write` writes elsewhere (the
+    /// rest of the backup, in the database): both, or neither. The new vault file is on disk before `write` runs, so a full
+    /// disk stops everything, and only takes the vault's place after it. `write` gets a mark to keep with what it writes: if
+    /// Mini stops between the two, [`finish_import`] knows by it that the vault still has to follow.
+    ///
+    /// An id that is already here, an item that is damaged, and one too many are left out; returns how many were added.
+    pub fn import_items(&self, items: Vec<VaultItem>, write: &mut dyn FnMut(&str) -> MiniResult<()>) -> MiniResult<usize> {
         let mut i = self.inner();
-        if i.file.is_none() {
-            i.ensure_initialized()?;
+        // A vault that is not there yet is made with its items or not at all: an empty one would pass for all there was.
+        let (s, mut file) = match i.file.clone() {
+            Some(file) => (i.sealer()?, file),
+            None => (source_for(&i.dir).new_sealer().map_err(key_error)?, new_file("keyring")),
+        };
+        let before = file.items.len();
+        for item in items {
+            if item.data.validate().is_err() || file.items.len() >= MAX_ITEMS || file.items.iter().any(|e| e.id == item.id) {
+                continue;
+            }
+            let mut item = item;
+            item.deleted_at = None;
+            bin::trim(&mut item.earlier);
+            order::tidy(&mut item.tags);
+            // It is back: the one in Recently deleted would be the same thing twice.
+            file.deleted.retain(|e| e.id != item.id);
+            file.items.push(i.seal_item(&s, &item)?);
         }
-        let s = i.sealer()?;
-        if i.file.as_ref().is_some_and(|f| f.items.iter().any(|e| e.id == item.id)) {
-            return Ok(false);
+        let added = file.items.len() - before;
+        if added == 0 {
+            write("")?;
+            return Ok(0);
         }
-        if i.file.as_ref().map(|f| f.items.len()).unwrap_or(0) >= MAX_ITEMS {
-            return Err(MiniError::new(ErrorCode::Conflict, "the vault is full"));
-        }
-        let enc = i.seal_item(&s, &item)?;
-        i.file.as_mut().expect("initialized").items.push(enc);
-        if let Err(e) = i.save() {
-            i.file.as_mut().expect("initialized").items.pop();
+        let bytes = serde_json::to_vec(&file).map_err(|e| MiniError::internal(e.to_string()))?;
+        let next = i.dir.join(NEXT_NAME);
+        i.make_dir()?;
+        write_private(&next, &bytes)?;
+        if let Err(e) = write(&mark_of(&bytes)) {
+            let _ = std::fs::remove_file(&next);
             return Err(e);
+        }
+        take_place(&next, &i.path())?;
+        if i.file.replace(file).is_none() {
+            i.manual_lock = false;
         }
         i.meta_ready = false;
         i.sync();
-        Ok(true)
+        Ok(added)
     }
 
     /// One field of an item (`password`, `username`, `key`, `token`, `totpSecret`, `notes`, `text`, `site`, …).

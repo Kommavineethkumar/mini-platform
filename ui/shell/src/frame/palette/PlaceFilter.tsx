@@ -35,6 +35,8 @@ export function usePlaceFilter({ on, scope, actions, setScope, setQ }: {
     /** The place whose apps are asked; one with a tab of its own is that tab. */
     only: place?.kinds ? place : null,
     places: place || scope !== "all" ? NONE : places,
+    /** Every place that can be looked in now, whatever is on. */
+    here: places,
     known,
     take,
     /** Look everywhere again, for `left`: what is still in the field. */
@@ -55,7 +57,7 @@ export function PlaceChip({ place, onOff }: { place: TypedPlace; onOff: () => vo
     <span class="pal-seed pal-place" id="pal-place">
       <Icon name={place.icon} size={12} />
       <span class="pal-seed-text">{onlyIn(place)}</span>
-      <button type="button" class="pal-seed-x" aria-label={`Search everywhere, not only in ${place.label}`} onMouseDown={(e) => e.preventDefault()} onClick={onOff}><Icon name="x" size={11} /></button>
+      <button type="button" class="pal-seed-x" aria-label={`Search everywhere, not only in ${place.label}`} title={`Search everywhere, not only in ${place.label}`} onMouseDown={(e) => e.preventDefault()} onClick={onOff}><Icon name="x" size={12} /></button>
     </span>
   );
 }

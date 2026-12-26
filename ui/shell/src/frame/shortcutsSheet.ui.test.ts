@@ -29,7 +29,7 @@ const find = async (q: string) => {
   if (!input) throw new Error("no Find field");
   await act(() => { input.value = q; input.dispatchEvent(new Event("input", { bubbles: true })); });
 };
-const grid = () => [...document.querySelectorAll(".sc-grid > :not(dl), .sc-grid > dl > *")].map((e) => e.textContent ?? "");
+const grid = () => [...document.querySelectorAll(".sc-grid h4, .sc-grid dt, .sc-grid dd")].map((e) => e.textContent ?? "");
 const keyOf = (name: string) => { const cells = grid(); const i = cells.indexOf(name); return i < 0 ? undefined : cells[i + 1]; };
 
 beforeEach(() => {
@@ -43,10 +43,10 @@ describe("the shortcuts sheet", () => {
   it("draws the registry's groups and keeps the hand-written ones no command carries", async () => {
     await act(() => { render(h(ShortcutsSheet, {}), root); });
     await flush();
-    const heads = [...document.querySelectorAll(".sc-grid > h4")].map((e) => e.textContent);
+    const heads = [...document.querySelectorAll(".sc-grid h4")].map((e) => e.textContent);
     expect(heads.slice(0, 4)).toEqual(["The bar and Mini", "Palette", "Layout", "Panes"]);
     expect(heads).toEqual(expect.arrayContaining(["Arrange", "Workspaces"]));
-    expect(keyOf("Command palette")).toBe(formatChord("Mod+K", shortcutOs));
+    expect(keyOf("Command bar")).toBe(formatChord("Mod+K", shortcutOs));
     // A palette command whose own key is not available now (a lab's) is not listed.
     expect(grid()).not.toContain("Show running work beside the pointer");
   });
@@ -55,11 +55,11 @@ describe("the shortcuts sheet", () => {
     await act(() => { render(h(ShortcutsSheet, {}), root); });
     await find(formatChord("Mod+Shift+L", shortcutOs));
     expect(grid()).toContain("Appearance & layout");
-    expect(grid()).not.toContain("Command palette");
+    expect(grid()).not.toContain("Command bar");
     await find("palette");
-    expect(grid()).toContain("Command palette");
+    expect(grid()).toContain("Command bar");
     await find("zzz");
-    expect(document.querySelector('[role="status"]')?.textContent).toContain("No binding matches");
+    expect(document.querySelector('.km-none[role="status"]')?.textContent).toContain("No binding matches");
   });
 
   it("lists a key the person gave a command, and a moved key where it is now", async () => {

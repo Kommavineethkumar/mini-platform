@@ -1,6 +1,7 @@
 // A copy for Read later, and "Follow this site": the Browser's way into the Articles app (docs/design/articles.md), which is
-// optional. The row shows and copies are made only while Articles is installed and turned on here, learned from the same list of actions every app
-// can read (`mini.actions.list`), and only on an ordinary web page.
+// optional. Copies are made only while Articles is installed and turned on here, learned from the same list of actions every app
+// can read (`mini.actions.list`), and only on an ordinary web page. Without it "Follow this site" is the Browser's own: a watch for new
+// posts (docs/design/new-posts.md), whose form opens filled in. Nothing leaves the Browser then.
 //
 // This is a place the Browser sends tab data out (docs/design/cross-app-flow.md), so it follows the rule of every other exit: a
 // private tab is refused before anything of it is read, and a page that changed while it was being read is not handed over. The page
@@ -12,11 +13,13 @@ import { evalIn, pages } from "./pages";
 import { tabs } from "./state";
 import { quietToast } from "./live";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, type PageActionSource } from "./integrations";
-import { TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScript, figuresWanted, readFigures, withFigures } from "./core/reader";
+import { type Article, TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScript, figuresWanted, readFigures, withFigures } from "./core/reader";
 import { articleBlocks } from "./core/articleBlocks";
 import { FEED_LINKS_SCRIPT, likelyHasFeed, siteFeed } from "./core/articleFeed";
 import { urlLooksSecret } from "./core/share";
 import { hostOf, isWebUrl } from "./core/url";
+import { NEW_POSTS } from "./watch/posts/words";
+import { askWatch, canWatch, watchesOf } from "./watchPages";
 
 export const ARTICLES_APP = "dev.mini.articles";
 export const FOLLOW_SITE_LABEL = "Follow this site";
@@ -49,7 +52,7 @@ export async function lookForArticles(maxAge = FRESH_MS): Promise<void> {
   const mine = { at: Date.now(), workspace };
   asked = mine;
   try {
-    const found = articlesIn(await mini.actions.list());
+    const found = articlesIn(await mini.actions.list({ apps: [ARTICLES_APP] }));
     if (mine === asked) here.value = { workspace, ...found };
   } catch { if (mine === asked) asked = undefined; /* no list: the rows stay as they were, and the next menu asks again */ }
 }
@@ -92,12 +95,14 @@ const namedBy = (tabId: string) => {
   return n && n.source.tabId === tabId && isCurrentPageActionSource(n.source) ? n : null;
 };
 
-/** Is Articles on in this workspace, and may this tab's page go to it? Never a private tab, or a page that is not on the web. */
+/** Is it known what this workspace has, and may this tab's page be followed? Never a private tab, or a page that is not on the web. */
 const mayGo = (tab: RowTab | null | undefined): tab is RowTab => !!tab && !tab.private && isWebUrl(tab.url) && here.value.workspace === workspaceNow();
 
 /** Does a tab's menu offer to follow its site? */
 export function canFollow(tab: RowTab | null | undefined): boolean {
-  if (!mayGo(tab) || !here.value.follow) return false;
+  if (!mayGo(tab)) return false;
+  // Without Articles no page is asked for its feed, so the address alone says whether there may be posts.
+  if (!here.value.follow) return likelyHasFeed(tab.url) && canWatch({ ...tab, title: tab.title ?? "" });
   // Compared by address only: a menu is drawn from this, and must not be drawn again on every page event. `followSite` checks fully.
   const n = named.value;
   return likelyHasFeed(tab.url) || (!!n?.feed && n.source.tabId === tab.id && n.source.url === tab.url);
@@ -139,14 +144,23 @@ const samePage = (a: string, b: string) => a.split("#")[0] === b.split("#")[0];
 /** Fewer words than this is a sign-in form or a menu, not something to read. */
 const WORDS_MIN = 40;
 
-/** Read the page in front of the person. A string says why it could not be read. */
-async function readPage(tabId: string, source: PageActionSource) {
+/** The article of the page in front, as Reader has it: no menus, no footers. A string says why there is none. */
+export async function readArticle(tabId: string, source: PageActionSource): Promise<{ article: Article; url: string } | "changed" | "unread" | "empty"> {
   const read = await evalIn<{ url?: unknown; html?: unknown } | null>(tabId, TYPESET_FETCH_SCRIPT).catch(() => null);
-  if (!isCurrentPageActionSource(source)) return pageActionChanged;
-  if (typeof read?.html !== "string" || !read.html || typeof read.url !== "string") return "Browser couldn’t read this page, so it wasn’t saved. Try again after it loads.";
-  if (!samePage(read.url, source.url)) return pageActionChanged;
+  if (!isCurrentPageActionSource(source)) return "changed";
+  if (typeof read?.html !== "string" || !read.html || typeof read.url !== "string") return "unread";
+  if (!samePage(read.url, source.url)) return "changed";
   const article = extractFromHtml(read.html, { typeset: true, tables: true, links: read.url });
-  if (article.words < WORDS_MIN) return "There is nothing to read on this page, so it wasn’t saved.";
+  return article.words < WORDS_MIN ? "empty" : { article, url: read.url };
+}
+
+/** The same, with its pictures, ready to be kept. A string says why it could not be read. */
+async function readPage(tabId: string, source: PageActionSource) {
+  const read = await readArticle(tabId, source);
+  if (read === "changed") return pageActionChanged;
+  if (read === "unread") return "Browser couldn’t read this page, so it wasn’t saved. Try again after it loads.";
+  if (read === "empty") return "There is nothing to read on this page, so it wasn’t saved.";
+  const { article } = read;
   const want = figuresWanted(article);
   // As in Reader: the pictures are drawn from the ones the page already shows. One it will not give up keeps its address and caption.
   const drawn = want.length ? readFigures(await evalIn<unknown>(tabId, figuresScript(want)).catch(() => null), new Set(want.map((w) => w.i))) : new Map<number, string>();
@@ -191,10 +205,16 @@ function siteAddress(url: string): string {
   } catch { return url; }
 }
 
-/** Open Articles' Add with this site filled in. Nothing is followed here. */
+/** Open Articles' Add with this site filled in, or without Articles the watch form with new posts. Nothing is followed here. */
 export async function followSite(tabId: string, captured?: PageActionSource): Promise<void> {
   const begun = start(tabId, captured);
   if (!begun) return;
+  await lookForArticles();
+  if (!here.peek().follow) {
+    const { url, title } = begun.tab, have = watchesOf(url).find((w) => w.rule.kind === "posts");
+    askWatch({ url, title, tabId, ...(have ? { watch: have } : { ask: NEW_POSTS }) });
+    return;
+  }
   try {
     const known = namedBy(tabId);
     const feed = known ? known.feed : await readFeed(begun.source);

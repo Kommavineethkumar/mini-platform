@@ -20,6 +20,7 @@ vi.mock("@mini/sdk", async () => ({
     ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: sdk.toastError, openView: sdk.openView }, request: sdk.request,
   },
 }));
+import { formatShortcut } from "@mini/kit";
 import { App } from "../src/App";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -47,16 +48,37 @@ describe("the note editor's More menu", () => {
     expect(host.querySelector(".collaboration")).toBeNull();
   });
 
-  it("lists Change kind…, where to send it, the ways to copy and export it, what agents may do and Delete note, in groups", async () => {
+  it("lists what most people do with a note, keeps the rest behind More…, and ends with Delete note", async () => {
     await mount();
     await open();
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Add from your sources…", "Copy with formatting", "Copy as Markdown", "Send to…", "Add to a task…", "Agents can only read", "More…", "Delete note"]);
+    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Add a drawing…", "Add from your sources…", "Writing mode", "Copy with formatting", "Make a copy", "Make a page for someone…", "Send to…", "Add to a task…", "More…", "Delete note"]);
     const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
     const kids = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((e) => e.getAttribute("role"));
-    expect(kids.map((r) => (r === "separator" ? "-" : "o")).join("")).toBe("oooooooo-o");
+    expect(kids.map((r) => (r === "separator" ? "-" : "o")).join("")).toBe("ooooooooo-o");
     // Simple first: a menu stays within about ten rows.
     expect(rows().length).toBeLessThanOrEqual(10);
+    // Nothing went away: the rest opens in place.
+    await act(async () => { must(row("More…")).click(); });
+    for (const name of ["Present as slides", "Change kind…", "Copy as Markdown", "Agents can only read", "Export as Markdown", "Import notes…"]) expect(row(name)).toBeDefined();
+  });
+
+  it("Keyboard shortcuts lists the keys that move a line, finds them by other words, and gives the keyboard back", async () => {
+    await mount();
+    await openAll();
+    await act(async () => { must(row("Keyboard shortcuts")).click(); });
+    await tick();
+    const dialog = must(document.querySelector<HTMLElement>('[role="dialog"]'));
+    const keysOf = (does: string) => [...must([...dialog.querySelectorAll("dt")].find((d) => d.firstChild?.textContent?.startsWith(does))).nextElementSibling?.querySelectorAll(".kbd") ?? []].map((k) => k.textContent);
+    expect(keysOf("Move a line")).toEqual([formatShortcut("Alt+Shift+ArrowUp")]);
+    expect(keysOf("Move it down")).toEqual([formatShortcut("Alt+Shift+ArrowDown")]);
+    expect(dialog.textContent).not.toContain("Strikethrough");
+    const box = must(dialog.querySelector("input"));
+    await act(async () => { box.value = "indent"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...dialog.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Set a list item in, or back out"]);
+    await act(async () => { must(dialog.querySelector<HTMLButtonElement>('[aria-label="Close"]')).click(); });
+    await tick();
+    expect(document.activeElement).toBe(more());
   });
 
   it("closes on Escape and gives the keyboard back to More", async () => {
@@ -93,7 +115,7 @@ describe("the note editor's More menu", () => {
 
   it("Change kind… opens the kind picker in its place, and focus comes back to More when it closes", async () => {
     await mount();
-    await open();
+    await openAll();
     await act(async () => { must(row("Change kind…")).click(); });
     await tick();
     expect(rows()).toEqual([]);
@@ -130,18 +152,66 @@ describe("the note editor's More menu", () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     await mount();
-    await open();
+    await openAll();
     await act(async () => { must(row("Copy as Markdown")).click(); });
     await tick();
     expect(writeText).toHaveBeenCalledWith(NOTE.text);
     expect(sdk.toast).toHaveBeenCalledWith("Copied");
   });
 
+  it("Make a copy opens a new note with the same words, its title chosen to be typed over", async () => {
+    vi.useFakeTimers();
+    try {
+      apiMocks.create.mockImplementation(async (text: string) => ({ id: "n_2", note: { ...NOTE, id: "n_2", text, title: "Copy of Plan" } }));
+      await mount();
+      await open();
+      await act(async () => { must(row("Make a copy")).click(); await vi.advanceTimersByTimeAsync(1000); });
+      expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("# Copy of Plan\nnow text", false, "local:ws_1");
+      const ta = must(host.querySelector<HTMLTextAreaElement>("textarea.body"));
+      expect(ta.value.slice(ta.selectionStart, ta.selectionEnd)).toBe("Copy of Plan");
+      expect(document.activeElement).toBe(ta);
+      expect(apiMocks.update).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("Copy a link to this note writes what another note needs, and is not offered for a title that cannot be linked", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    await mount();
+    await openAll();
+    await act(async () => { must(row("Copy a link to this note")).click(); });
+    await tick();
+    expect(writeText).toHaveBeenCalledWith("[[Plan]]");
+    render(null, host);
+    apiMocks.list.mockResolvedValue([{ ...NOTE, text: "# Plan [old]\nx", title: "Plan [old]" }]);
+    await act(async () => { render(<App />, host); });
+    await tick(); await openAll();
+    expect(row("Make a copy")).toBeDefined();
+    expect(row("Copy a link to this note")).toBeUndefined();
+  });
+
+  it("Make a checklist turns the lines under the title into to-dos, with an Undo", async () => {
+    apiMocks.update.mockImplementation(async (_id: string, patch: { text?: string }) => ({ ...NOTE, ...patch }));
+    await mount();
+    await openAll();
+    expect(row("Make a checklist")).toBeUndefined();
+    render(null, host);
+    apiMocks.list.mockResolvedValue([{ ...NOTE, text: "# Plan\nmilk\n- tea" }]);
+    await act(async () => { render(<App />, host); });
+    await tick(); await openAll();
+    await act(async () => { must(row("Make a checklist")).click(); });
+    await tick();
+    expect(must(host.querySelector<HTMLTextAreaElement>("textarea.body")).value).toBe("# Plan\n- [ ] milk\n- [ ] tea");
+    expect(sdk.toast).toHaveBeenCalledWith("Made 2 to-dos", "Undo");
+    await openAll();
+    expect(row("Make a checklist")).toBeUndefined();
+  });
+
   it("Agents can only read marks the note, says so beside it, and the same row takes the mark off", async () => {
     apiMocks.update.mockImplementation(async (_id: string, patch: { agentAccess?: string }) => ({ ...NOTE, ...(patch.agentAccess === "read" ? { agentAccess: "read" } : {}) }));
     await mount();
     expect(host.querySelector(".agents-read")).toBeNull();
-    await open();
+    await openAll();
     expect(must(row("Agents can only read")).getAttribute("aria-current")).toBeNull();
     await act(async () => { must(row("Agents can only read")).click(); });
     await tick();
@@ -150,6 +220,7 @@ describe("the note editor's More menu", () => {
     expect(host.querySelector('.item [role="img"][aria-label="Agents can only read"]')).toBeTruthy();
     // The person still writes in it.
     expect(must(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]')).readOnly).toBe(false);
+    // While it is on it is in sight, not behind More….
     await open();
     expect(must(row("Agents can only read")).getAttribute("aria-current")).toBe("true");
     await act(async () => { must(row("Agents can only read")).click(); });

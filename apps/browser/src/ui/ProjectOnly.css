@@ -2,7 +2,7 @@
 .project-only { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .project-only > .mini-seg { flex: 0 1 auto; min-width: 0; }
 .project-only > .mini-seg > button { min-width: 0; }
-.project-only > .mini-seg > button:last-of-type { flex: none; }
+.project-only > .mini-seg > button:not(:first-of-type) { flex: none; }
 .project-only-name { min-width: 0; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
 .project-only-count { flex: none; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .bm-manager .project-only { margin-bottom: var(--sp-2); }

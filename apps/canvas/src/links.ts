@@ -180,9 +180,11 @@ export function resolveLink(target: LinkTarget, doc: Doc): Resolved {
 }
 
 /** The words for a link whose target is not there any more. */
-export const LINK_GONE = "That link's target was deleted. The board is open as usual.";
+export const LINK_GONE = "What you opened was deleted from this board. The board is open as usual.";
 /** The words for a link to a copy board that is not on this device. */
 export const LINK_NO_BOARD = "That link is for a copy of a board that is not on this device. The board is open as usual.";
+/** The words for a link to a team board that this workspace does not have. */
+export const LINK_NO_TEAM_BOARD = "That team board is not in this workspace. The board you had open is unchanged.";
 /** The words for a link that reached a Canvas open in another workspace than the one it names. */
 export const LINK_ELSEWHERE = "That link is for another workspace. The board is open as usual.";
 /** The words while a link waits for a dialog to close. */

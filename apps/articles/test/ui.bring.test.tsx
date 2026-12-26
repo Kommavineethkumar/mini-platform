@@ -50,7 +50,7 @@ it("follows them quietly, passes over the ones that do not answer, says why, and
   expect(followed()).toHaveLength(9);
   expect(followed().every((c) => c.quiet === true)).toBe(true);
   expect(followed()[0]).toEqual({ feed: "https://fernandink.example/feed.xml", title: "Fern & Ink", home: "https://fernandink.example/", quiet: true });
-  expect(document.querySelector(".bring-end .mini-banner-body")?.textContent).toBe("You follow 7 more sites now. 2 could not be followed.");
+  expect(document.querySelector(".bring-end .mini-banner-body")?.textContent).toBe("You follow 7 more sites now. Their folders are topics now. 2 could not be followed.");
   expect(all('[data-row^="site:"]')).toHaveLength(before + 7);
   await press("See why");
   expect(dialog().textContent).toContain("2 sites could not be followed");
@@ -156,4 +156,12 @@ it("takes the sites along in a file that comes back in", async () => {
   await start({ change: (s) => { s.sites = []; } });
   await press("More");
   expect(all('[role="menuitem"]').some((m) => m.textContent === "Take your sites with you")).toBe(false);
+});
+
+it("puts the keyboard in the box when its text is to be pasted", async () => {
+  await start();
+  await open();
+  await press("Paste its text instead");
+  await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(undefined))); });
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("The text of the file");
 });

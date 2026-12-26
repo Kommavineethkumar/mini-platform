@@ -1,6 +1,7 @@
 // A note for today (labs): which note is a day's note, the neighbours to walk to, and moving the open to-dos of an earlier
 // day into today's note. Pure logic over text and dates; reading and saving are in useToday.tsx.
 import { TASK_LINE, extractActionItemLines, scanLines, titleOf, type Note } from "../core";
+import { unread } from "../unread";
 
 /** What is kept per workspace (kv `DAY_KEY`): each day's note by its date, and the day "Not now" was pressed on. */
 export const DAY_KEY = "today.notes";
@@ -13,6 +14,12 @@ export function dayBook(stored: unknown): DayBook {
   const notes: Record<string, string> = {};
   if (s.notes && typeof s.notes === "object") for (const [day, id] of Object.entries(s.notes)) if (DAY.test(day) && typeof id === "string" && id) notes[day] = id;
   return { notes, ...(typeof s.later === "string" && DAY.test(s.later) ? { later: s.later } : {}) };
+}
+/** What to store in place of `stored`: a day whose note cannot be read stays among the others. */
+export function dayBookOver(stored: unknown, next: DayBook): DayBook {
+  const s = (stored ?? {}) as { notes?: unknown; later?: unknown }, had = s.notes ?? {};
+  if (typeof s !== "object" || typeof had !== "object" || Array.isArray(had) || (stored && s.notes === undefined && s.later === undefined)) throw unread("The notes of your days");
+  return { ...next, notes: { ...(had as Record<string, string>), ...next.notes } };
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -45,16 +52,45 @@ export function dayWord(day: string, today: string, locale?: string): string {
 
 export interface DayNote { day: string; id: string }
 
+/** The ways of writing a date that a title is looked at in: the person's own now, then the ones a note from before may have. */
+const ORDERS = [undefined, "en-GB", "en-US", "en-CA"];
+/** The day a title names, when it is a whole date and nothing else: as Notes writes one, or 2026-12-24. */
+export function dayOfTitle(title: string, locale?: string): string | null {
+  if (DAY.test(title)) return dayOf(dateOf(title)) === title ? title : null;
+  const year = title.match(/(?<!\d)\d{4}(?!\d)/)?.[0], date = title.match(/(?<!\d)\d{1,2}(?!\d)/)?.[0];
+  if (!year || !date || title.length > 60) return null;
+  const key = `${locale ?? ""}|${title}`, had = titleDays.get(key);
+  if (had !== undefined) return had;
+  const day = findDay(title, year, date, locale);
+  titleDays.set(key, day);
+  return day;
+}
+const titleDays = new Map<string, string | null>();
+function findDay(title: string, year: string, date: string, locale?: string): string | null {
+  for (const l of locale ? [locale] : ORDERS) for (let m = 1; m <= 12; m++) {
+    const day = `${year}-${pad(m)}-${pad(Number(date))}`;
+    if (dayOf(dateOf(day)) === day && dayTitle(day, l) === title) return day;
+  }
+  return null;
+}
+
 /**
- * The days' notes, oldest first: those the book names, and any note still titled with the day it was made on (a book that was
- * lost, or a note brought in from elsewhere). `gone` says a note the book names is not here any more.
+ * The days' notes, oldest first: those the book names, and any note still titled with a day (a book that was lost, or a note
+ * brought in from elsewhere). Of two with one title, the one made on that day is the day's. `gone` says a note the book names
+ * is not here any more. A note the book names for a day is that day's alone, whatever its title says now.
  */
 export function dayNotes(book: DayBook, notes: readonly Pick<Note, "id" | "text" | "createdAt">[], gone: (id: string) => boolean, locale?: string): DayNote[] {
-  const by = new Map<string, string>();
+  const by = new Map<string, string>(), late = new Map<string, string>(), named = new Set(Object.values(book.notes)), titles = new Map<string, string>();
   for (const n of notes) {
-    const day = dayOf(new Date(n.createdAt));
-    if (!by.has(day) && titleOf(n.text) === titleOf(dayTitle(day, locale))) by.set(day, n.id);
+    if (named.has(n.id)) continue;
+    const made = dayOf(new Date(n.createdAt)), title = titleOf(n.text);
+    let own = titles.get(made);
+    if (own === undefined) { own = titleOf(dayTitle(made, locale)); titles.set(made, own); }
+    if (title === own) { if (!by.has(made)) by.set(made, n.id); continue; }
+    const day = dayOfTitle(title, locale);
+    if (day && !late.has(day)) late.set(day, n.id);
   }
+  for (const [day, id] of late) if (!by.has(day)) by.set(day, id);
   for (const [day, id] of Object.entries(book.notes)) if (!gone(id)) by.set(day, id);
   return [...by].map(([day, id]) => ({ day, id })).sort((a, b) => a.day.localeCompare(b.day));
 }

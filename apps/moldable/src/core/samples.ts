@@ -5,8 +5,8 @@ import type { Page, Snippet } from "./notebook";
 const lines = (...l: string[]): string => l.join("\n");
 
 export const FIRST_SCRIPT = lines(
-  "// Welcome! Press Run and inspect: the last expression opens on the right.",
-  "// Then click the tabs above it (Table, Items, Raw...): every object has views.",
+  "// Press Run and inspect: the last line, orders, opens beside this script.",
+  "// Then press the tabs above it (Table, Items, Raw): each shows the same data in another way.",
   "const orders = [",
   '  { id: 1, customer: "Ada", status: "open", total: 120 },',
   '  { id: 2, customer: "Grace", status: "shipped", total: 80 },',
@@ -20,19 +20,23 @@ export const FIRST_SCRIPT = lines(
   "orders",
 );
 
-export const ADD_VIEW_SNIPPET = lines(
-  "// None of the tabs shows orders by status, so write one. Run it, then run `orders` again: there is a new tab.",
+/** One press of "Open an example view" (Coach.tsx): data, a view that answers a question about it, and one word to change. */
+export const EXAMPLE_TITLE = "Order totals";
+export const EXAMPLE_VIEW = lines(
+  "// A view: a chart of what these orders add up to.",
   "defineView({",
-  '  title: "By status",',
+  `  title: "${EXAMPLE_TITLE}",`,
   "  priority: 5,",
   "  when: (v) => Array.isArray(v) && v.length > 0 && v[0].status !== undefined,",
-  "  build: (v) => bars(",
-  "    Object.entries(v.reduce((m, o) => { m[o.status] = (m[o.status] || 0) + 1; return m; }, {})),",
-  "    (e) => e[1],",
-  "    (e) => e[0]",
-  "  ),",
+  "  build: (v) => {",
+  '    const by = "status"; // change "status" to "customer", then press Run and inspect',
+  "    const sum = {};",
+  "    for (const order of v) sum[order[by]] = (sum[order[by]] || 0) + order.total;",
+  "    return bars(Object.entries(sum), (e) => e[1], (e) => e[0]);",
+  "  },",
   "});",
-  "orders",
+  "",
+  ...FIRST_SCRIPT.split("\n").slice(FIRST_SCRIPT.split("\n").indexOf("const orders = [")),
 );
 
 export const TOOL_TEMPLATES: { id: string; title: string; hint: string; source: string }[] = [
@@ -110,6 +114,60 @@ export const TOOL_TEMPLATES: { id: string; title: string; hint: string; source: 
       "  priority: 5,",
       "  when: (v) => Array.isArray(v) && v.length > 0 && typeof v[0].size === \"number\",",
       "  build: (v) => treemap(v, (x) => x.size, (x) => x.name ?? x.id),",
+      "});",
+    ),
+  },
+];
+
+/** Views to use together (core/together.ts): drawn from what the team put in, and changed only by a press. For a team workspace. */
+export const TOGETHER_TEMPLATES: typeof TOOL_TEMPLATES = [
+  {
+    id: "poll", title: "Quick poll", hint: "Use together: one choice for each person.",
+    source: lines(
+      "// Write your question and choices, save, then share the view and tick “Use it together”.",
+      'const question = "When shall we meet?";',
+      'const choices = ["Monday", "Wednesday", "Friday"];',
+      "",
+      "defineView({",
+      '  title: "Quick poll",',
+      "  together: (team) => ({",
+      "    say: question,",
+      "    picks: choices.map((choice) => {",
+      "      const who = team.people().filter((p) => p.value === choice);",
+      "      const mine = who.some((p) => p.mine);",
+      "      return {",
+      "        label: choice,",
+      '        detail: who.length ? who.length + ": " + who.map((p) => p.by).join(", ") : "",',
+      "        on: mine,",
+      "        press: (team) => team.setMine(mine ? null : choice),",
+      "      };",
+      "    }),",
+      "  }),",
+      "});",
+    ),
+  },
+  {
+    id: "bring", title: "Who brings what", hint: "Use together: a list where each person takes a thing.",
+    source: lines(
+      "// Save, then share the view and tick “Use it together”.",
+      "defineView({",
+      '  title: "Who brings what",',
+      "  together: (team) => ({",
+      '    say: "Press a thing to bring it. Press it again if you cannot.",',
+      '    picks: team.all().filter((row) => typeof row.value?.what === "string").map((row) => {',
+      "      const { what, taken } = row.value;",
+      "      const mine = taken && row.mine;",
+      "      const free = !taken || mine;",
+      "      return {",
+      "        label: what,",
+      '        detail: mine ? "You bring it" : taken ? row.by + " brings it" : "Nobody yet",',
+      "        on: mine,",
+      "        press: free ? (team) => team.set(row.key, { what, taken: !mine }) : undefined,",
+      "        remove: free ? (team) => team.set(row.key, null) : undefined,",
+      "      };",
+      "    }),",
+      '    ask: { label: "What is needed?", button: "Add", press: (team, what) => team.add({ what, taken: false }) },',
+      "  }),",
       "});",
     ),
   },

@@ -140,7 +140,10 @@ test("getPrefix reads the whole store when the prefix is left out or is not a st
 
 test("getPrefix returns 500 rows by default and clamps a limit to 1–2000", async () => {
   const bulk = Array.from({ length: 2003 }, (_, i) => `bulk/${String(i).padStart(4, "0")}`);
-  for (let i = 0; i < bulk.length; i += 100) await Promise.all(bulk.slice(i, i + 100).map((key, j) => set(ALPHA, key, i + j)));
+  for (let i = 0; i < bulk.length; i += 500) {
+    const entries = Object.fromEntries(bulk.slice(i, i + 500).map((key, j) => [key, i + j]));
+    assert.deepEqual(await ok(ALPHA, "compareExchangeMany", { checks: {}, entries }), { swapped: true });
+  }
   const first = (n) => bulk.slice(0, n);
   const read = async (limit) => keysOf(await ok(ALPHA, "getPrefix", { prefix: "bulk/", ...(limit === undefined ? {} : { limit }) }));
 

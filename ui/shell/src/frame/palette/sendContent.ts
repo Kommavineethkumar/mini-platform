@@ -7,11 +7,17 @@
 // read a private chat. When any of that cannot be checked, nothing is sent.
 import type { ActionInfo, Context, IntentBack, InvokeRequest, InvokeResponse } from "@mini/types";
 import { hitTarget, type CrossHit, type CrossKind } from "../../state/crossSearch";
+import { TEAM_PAGES, stillShared } from "../../state/teamPageHits";
+import { EVENTS_LIST } from "../../state/crossSources";
+import { dateWords } from "../../state/dateWords";
 import type { PaletteItem } from "../../state/rank";
 import type { ClipboardEntry } from "../../state/desktopBridge";
 import { selectionUrl, type BarSelection } from "./barRows";
 import { shortAddress } from "./plainWords";
 import { textToSend } from "./textToolRows";
+
+/** Free in the launcher. Outside it, away from a Mac, it groups the picked tabs, which means nothing while the launcher has the keyboard. */
+export const SEND_TO_KEY = "Mod+Shift+S";
 
 /** What "Send to…" sends for a row: something an app holds, or words the person typed, copied or selected. */
 export type SendSource =
@@ -20,8 +26,8 @@ export type SendSource =
 
 /** The read-only action each kind of row is read with. */
 const READS: Partial<Record<CrossKind, string>> = {
-  tab: "browser.tabs.list.v1", bookmark: "browser.kept.about.v1", history: "browser.history.search.v1",
-  note: "notes.get.v1", file: "files.read.v1", recent: "editor.read.v1", chat: "agent.conversations.read.v1", task: "teamboard.tasks.list.v1",
+  tab: "browser.tabs.list.v1", bookmark: "browser.kept.about.v1", teampage: TEAM_PAGES, history: "browser.history.search.v1",
+  note: "notes.get.v1", file: "files.read.v1", recent: "editor.read.v1", chat: "agent.conversations.read.v1", task: "teamboard.tasks.list.v1", event: EVENTS_LIST,
 };
 
 type Reader = Pick<ActionInfo, "id" | "appId" | "sideEffect">;
@@ -35,6 +41,8 @@ export function sendSource(it: PaletteItem | undefined, words: { typed: string; 
   if (!it) return null;
   if (it.kind in READS) {
     const hit = it.data as CrossHit | undefined;
+    // An event that is only for the person stays with them.
+    if (hit?.kind === "event" && hit.facts?.private) return null;
     return hit?.appId && canRead(actions, hit.appId, READS[hit.kind]) ? { kind: "hit", hit } : null;
   }
   if (it.kind === "clipboard") {
@@ -46,7 +54,7 @@ export function sendSource(it: PaletteItem | undefined, words: { typed: string; 
   const sel = words.selection;
   if (it.id.startsWith("sel:")) return sel?.text.trim() ? { kind: "words", text: sel.text, label: "Send the selected text to…", from: sel.from, ...(sel.appId ? { appId: sel.appId } : {}) } : null;
   const typed = words.typed.trim();
-  return typed && (it.kind === "typed" || TYPED_ROWS.has(it.id)) ? { kind: "words", text: typed, label: "Send what you typed to…", from: "the launcher" } : null;
+  return typed && (it.kind === "typed" || TYPED_ROWS.has(it.id)) ? { kind: "words", text: typed, label: "Send what you typed to…", from: "the command bar" } : null;
 }
 
 // ---------------------------------------------------------------- reading it
@@ -103,7 +111,7 @@ function previewText(preview: unknown): string | null {
   const p = preview as { kind?: unknown; content?: unknown; source?: unknown } | null;
   switch (p?.kind) {
     case "text": case "code": case "markdown": return typeof p.content === "string" ? p.content : null;
-    case "json": case "html": return typeof p.source === "string" ? p.source : null;
+    case "json": case "html": case "csv": return typeof p.source === "string" ? p.source : null;
     default: return null;
   }
 }
@@ -133,8 +141,17 @@ export async function gatherHit(h: CrossHit, deps: GatherDeps): Promise<Gathered
 
 /** What opens the row again in its own app (CONTRACT § 3.8, `back`), as choosing the row does: for a thing with an id of its own there. */
 function wayBack(h: CrossHit): IntentBack | null {
-  const to = h.ref && (h.kind === "note" || h.kind === "task" || h.kind === "chat") ? hitTarget(h, () => false) : null;
+  const to = h.ref && (h.kind === "note" || h.kind === "task" || h.kind === "chat" || h.kind === "event") ? hitTarget(h, () => false) : null;
   return to ? { view: "main", params: to.params } : null;
+}
+
+const daySaid = dateWords({ weekday: "long", day: "numeric", month: "long", year: "numeric" }), clockSaid = dateWords({ hour: "numeric", minute: "2-digit" }, true);
+/** "Friday 25 December 2026, 09:30 to 10:00". */
+function eventWhen(start: string, end: string): string {
+  const from = Date.parse(start), to = Date.parse(end);
+  if (!Number.isFinite(from)) return "";
+  const until = !(to > from) ? "" : daySaid(to) === daySaid(from) ? ` to ${clockSaid(to)}` : ` to ${daySaid(to)}, ${clockSaid(to)}`;
+  return `${daySaid(from)}, ${clockSaid(from)}${until}`;
 }
 
 async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown>) => Promise<unknown>, ws: string): Promise<Gathered> {
@@ -153,6 +170,8 @@ async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown
       const mine = h.id.slice(`bookmark:${h.appId}:`.length);
       return list(page?.items).some((x) => x.id === mine) ? pageData(h.url ?? "", h.title) : no("The Browser does not share that bookmark with other apps. It may be from a private tab.");
     }
+    // Read again: whoever shared it may have taken it back.
+    case "teampage": return stillShared(await ask(id, {}), h.url ?? "") ? pageData(h.url ?? "", h.title) : no(`“${titled(h.title)}” is no longer on the team’s list, so it was not sent.`);
     // Private tabs are never recorded in the history.
     case "history": return pageData(h.url ?? "", h.title);
     case "note": {
@@ -161,7 +180,7 @@ async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown
       return textData(str(n.text), str(n.title));
     }
     case "file": {
-      const r = await ask(id, { path: ref, maxBytes: FILE_TEXT_MAX, trackRecent: false }) as { preview?: unknown } | null;
+      const r = await ask(id, { path: ref, maxBytes: FILE_TEXT_MAX, trackRecent: false, source: true }) as { preview?: unknown } | null;
       const text = previewText(r?.preview);
       return textData(text?.trim() ? text : ref, h.title);
     }
@@ -180,6 +199,15 @@ async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown
       if (!t) return no("That task is no longer on the board.");
       const notes = str(t.notes).trim(), due = str(t.due);
       return textData([str(t.title), notes, due && `Due ${due}`].filter(Boolean).join("\n\n"), str(t.title));
+    }
+    case "event": {
+      // The day it was found on, as Schedule lists it: a repeating event is sent as it is that day. Who is on it and its call stay.
+      const day = str(h.params?.day);
+      const e = list((await ask(id, { from: day, to: day, limit: 100 }) as { events?: unknown } | null)?.events).find((x) => x.id === ref);
+      if (!e) return no("That event is no longer in your calendar.");
+      if (e.private === true || e.busy === true || e.redacted === true) return no("That event is private, so it stays in your calendar.");
+      const title = str(e.title) || h.title;
+      return textData([title, eventWhen(str(e.start), str(e.end)), str(e.notes).trim()].filter(Boolean).join("\n\n"), title);
     }
     default: return no("That cannot be sent to another app.");
   }

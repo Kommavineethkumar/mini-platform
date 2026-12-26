@@ -4,6 +4,7 @@ import { aboutDate, asideBlock, asideDraft, asideFor, asideTimes, dateAsked, dat
 import { eventProblem, type ScheduleEvent, type Stored } from "../src/model";
 import { readOrigin } from "../src/origin";
 import type { OverlayItem } from "../src/overlays";
+import { COMMON } from "../src/workHours";
 
 const at = (d: number, h: number, m = 0) => new Date(2024, 1, d, h, m).getTime();
 const me = { id: "u1", name: "Rico" };
@@ -23,6 +24,12 @@ it("offers open hours up to the date, around what is there, and never after a bo
   expect(asideTimes(trip({ day: "2024-02-05", start: at(5, 9), end: at(5, 10) }), [], NOW).map((s) => s.start)).toEqual([at(5, 8)]);
   // Today, with the working day over.
   expect(asideTimes(trip({ day: "2024-02-05" }), [], at(5, 20))).toEqual([]);
+});
+
+it("offers them in the person's own working hours, on the days they work and outside lunch", () => {
+  const late = { from: 11 * 60, to: 13 * 60 }; // Monday off; lunch takes the second hour of each day.
+  const hours = { days: COMMON.days.map((d, i) => (i === 1 ? null : d && late)), lunch: { from: 12 * 60, to: 13 * 60 } };
+  expect(asideTimes(trip(), [], NOW, hours).map((s) => s.start)).toEqual([at(6, 11), at(7, 11), at(8, 11)]);
 });
 
 it("makes an event only the person sees, that opens the trip and knows its day", () => {

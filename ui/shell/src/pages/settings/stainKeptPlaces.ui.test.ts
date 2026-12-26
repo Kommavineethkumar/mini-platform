@@ -214,7 +214,7 @@ describe("where the sheet opens", () => {
   const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
   const agentOn = (on: boolean) => vi.spyOn(api, "settings").mockImplementation(async (id: string) => (id === AGENT_APP ? { labsStain: on } : {}) as never);
 
-  it("from Settings › Labs asks the Agent with the lab on, and a press goes through the shell's own open", async () => {
+  it("from Settings › Advanced › Labs asks the Agent with the lab on, and a press goes through the shell's own open", async () => {
     vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
     agentOn(true);
     const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: { places: [{ value: "Pay@HarbourFerries.example", origin: SITE, spots: [NOTE] }] }, invocation: "i1" });
@@ -233,7 +233,7 @@ describe("where the sheet opens", () => {
     expect(document.querySelector('[aria-label="What Mini kept from web pages"]')).not.toBeNull();
   });
 
-  it("from Settings › Labs with the lab off asks nothing", async () => {
+  it("from Settings › Advanced › Labs with the lab off asks nothing", async () => {
     vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
     agentOn(false);
     const invoke = vi.spyOn(api, "invoke");

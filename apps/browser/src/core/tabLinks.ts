@@ -15,11 +15,30 @@ const hex = (n: number) => `\\u{${n.toString(16)}}`;
 // Built from code points (as core/tabsMarkdown.ts does) so no control character is written into a pattern.
 const UNSAFE = new RegExp(`[\\s${UNSAFE_RANGES.map(([a, b]) => hex(a) + (b === undefined ? "" : `-${hex(b)}`)).join("")}]`, "u");
 
+/** Fast zero-regex check for clean printable ASCII http(s) URLs (0x21..0x7e contains no whitespace or UNSAFE code points). */
+function isSafeAsciiWebUrl(s: string): boolean {
+  const len = s.length;
+  if (len < 8) return false;
+  if (s.charCodeAt(0) === 104 && s.charCodeAt(1) === 116 && s.charCodeAt(2) === 116 && s.charCodeAt(3) === 112) {
+    let i: number;
+    if (s.charCodeAt(4) === 115 && s.charCodeAt(5) === 58 && s.charCodeAt(6) === 47 && s.charCodeAt(7) === 47) i = 8;
+    else if (s.charCodeAt(4) === 58 && s.charCodeAt(5) === 47 && s.charCodeAt(6) === 47) i = 7;
+    else return false;
+    for (; i < len; i++) {
+      const c = s.charCodeAt(i);
+      if (c < 0x21 || c > 0x7e) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
 /** The clean web address of a tab that may be listed, or "" for any other. Private, agent, peek and snoozed tabs are never listed; a sleeping tab is. */
 export function shareable(t: Tab): string {
   if (t.private || t.agent || t.peek || t.snoozedUntil) return "";
   const raw: unknown = t.url;
   if (typeof raw !== "string" || raw.length > ADDRESS_MAX) return "";
+  if (isSafeAsciiWebUrl(raw)) return raw;
   const url = raw.trim();
   return isWebUrl(url) && !UNSAFE.test(url) ? url : "";
 }
@@ -75,12 +94,14 @@ export function copyLinkFlags(s: Pick<TabsState, "tabs">): CopyLinkFlags {
   let all = false;
   const groupFirst = new Map<string, string>();
   const groups = new Set<string>();
-  for (const t of s.tabs) {
+  for (let i = 0; i < s.tabs.length; i++) {
+    const t = s.tabs[i];
+    if (all && (!t.group || groups.has(t.group))) continue;
     const url = shareable(t);
     if (!url) continue;
     if (first === undefined) first = url;
     else if (first !== url) all = true;
-    if (!t.group) continue;
+    if (!t.group || groups.has(t.group)) continue;
     const at = groupFirst.get(t.group);
     if (at === undefined) groupFirst.set(t.group, url);
     else if (at !== url) groups.add(t.group);

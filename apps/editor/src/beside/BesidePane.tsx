@@ -10,7 +10,8 @@ import { type RenderOptions, renderMarkdown } from "../markdown";
 import type { StainMark } from "../stainMarks";
 import { tickIn } from "../usePreviewLinks";
 import { Divider } from "./Divider";
-import { heightOfLine, lineAtHeight, placeInSource, readingPoint, type Scroller, scrollFor, type Spot, spotsOf, wordAt } from "./model";
+import { measureOf, spotsIn, textHeightOf, textLineAt } from "./measure";
+import { heightOfLine, lineAtHeight, placeInSource, readingPoint, scrollFor, type Spot, wordAt } from "./model";
 import type { Beside } from "./useBeside";
 
 /** The page follows the text at most this often, and never takes more than about a third of the time. */
@@ -19,22 +20,6 @@ const FOLLOW_MS = 110;
 const LEAD_MS = 180;
 
 type Side = "text" | "page";
-const measureOf = (el: HTMLElement): Scroller => ({ top: el.scrollTop, view: el.clientHeight, all: el.scrollHeight });
-
-/** The line (with its part) at a height of the text's scroller, wrapped and folded lines as they are drawn. */
-function textLineAt(v: EditorView, y: number): number {
-  const b = v.lineBlockAtHeight(y - v.documentPadding.top), doc = v.state.doc;
-  const first = doc.lineAt(b.from).number, last = doc.lineAt(b.to).number;
-  const part = b.height > 0 ? Math.min(1, Math.max(0, (y - v.documentPadding.top - b.top) / b.height)) : 0;
-  return first + part * (last + 1 - first);
-}
-function textHeightOf(v: EditorView, line: number): number {
-  const doc = v.state.doc;
-  if (line >= doc.lines + 1) return v.scrollDOM.scrollHeight;
-  const n = Math.min(doc.lines, Math.max(1, Math.floor(line))), b = v.lineBlockAt(doc.line(n).from);
-  const first = doc.lineAt(b.from).number, last = doc.lineAt(b.to).number;
-  return v.documentPadding.top + b.top + ((line - first) / (last + 1 - first)) * b.height;
-}
 
 /** Where in `el`'s own words the point is, when the browser can say. */
 function pressedIn(el: Element, x: number, y: number): ReturnType<typeof wordAt> {
@@ -75,12 +60,7 @@ export function BesidePane({ name, view, beside, onLink, onFile, stain, block }:
     if (s.spots) return s.spots;
     const el = page.current;
     if (!el) return [];
-    const zero = el.getBoundingClientRect().top - el.scrollTop;
-    const rows = [...el.querySelectorAll<HTMLElement>("[data-line]")].map((b) => {
-      const r = b.getBoundingClientRect();
-      return { line: Number(b.dataset.line), end: Number(b.dataset.end), top: r.top - zero, bottom: r.bottom - zero };
-    });
-    s.spots = spotsOf(rows, view()?.state.doc.lines ?? 1, el.scrollHeight);
+    s.spots = spotsIn(el, view()?.state.doc.lines ?? 1);
     return s.spots;
   };
   const place = (side: Side, el: HTMLElement, top: number) => { el.scrollTop = top; s.put[side] = el.scrollTop; };

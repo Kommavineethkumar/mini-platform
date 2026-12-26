@@ -52,7 +52,7 @@ describe("Details", () => {
       [{ id: TOOL, title: "Fetch page" }]);
     expect(t.what).toEqual(["A tool failed 3 times in this run."]);
     expect(t.tools).toEqual(["Fetch page: 3 steps failed", "a tool: 1 step failed"]);
-    expect(t.also).toEqual(["It ran on its fallback model.", "It escalated to its primary model."]);
+    expect(t.also).toEqual(["It ran on its backup model.", "It escalated to its primary model."]);
   });
 });
 

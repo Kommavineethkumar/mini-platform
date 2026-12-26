@@ -26,7 +26,9 @@ impl Native {
         overlay.show();
         let view = builder.build_gtk(&overlay)?;
         crate::gtk_compositing::guard(&view);
+        crate::gtk_window::free_when_closed(&view);
         crate::gtk_window::enable_spell_checking(&view);
+        crate::tips_gtk::install(&view.webview());
         // Diagnostics: MINI_WEBVIEW_CONSOLE=1 prints the shell's and app frames' console to stdout.
         if std::env::var("MINI_WEBVIEW_CONSOLE").is_ok_and(|v| v == "1") {
             use webkit2gtk::SettingsExt as _;
@@ -145,7 +147,7 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
         }
     })
     .with_new_window_req_handler(move |url, _features| {
-        // `target="_blank"` links in the shell open in the system browser.
+        // `target="_blank"` links in the shell open outside: the system browser, or the mail, phone or messages app.
         if !desktop_services || url.starts_with(&ext_host) {
             return NewWindowResponse::Deny;
         }
@@ -153,7 +155,7 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
             tracing::debug!("a remote environment's shell asked to open a link it may not");
             return NewWindowResponse::Deny;
         }
-        if let Err(e) = crate::ipc::open_external(&url) {
+        if let Err(e) = crate::ipc::open_pressed_link(&url) {
             tracing::debug!("not opening a link from the shell: {}", e.message);
         }
         NewWindowResponse::Deny
@@ -173,9 +175,9 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
     // with no page left to ask for anything, so native is told and loads the shell again ([`NativeNote::ShellGone`]).
     #[cfg(target_os = "macos")]
     let builder = builder.with_on_web_content_process_terminate_handler(move || gone_note(NativeNote::ShellGone { win: gone_win.clone() }));
-    // An app frame saves a file with a Blob and `<a download>`. With no handler, WebKit cancels the download while the
-    // app believes it saved, so it goes to Downloads under a name no file there has yet (as pages' downloads do).
-    #[cfg(target_os = "macos")]
+    // An app frame saves a file with a Blob and `<a download>`. With no handler, WebKit (macOS and Linux) saves nothing while
+    // the app believes it did, so it goes to Downloads under a name no file there has yet (as pages' downloads do).
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let builder = if desktop_services {
         builder
             .with_download_started_handler(|_url, path| match downloads_dir() {

@@ -207,7 +207,7 @@ describe("words for the Agent", () => {
     const s = addMinute(sheet3(), { id: "m1", cue: "c3", text: "Ship Gold." }, 5);
     const p = draftPrompt(s, must(s.cues[2]), 3, s.minutes);
     expect(p).toContain("Only read. Do not create, change, send or post anything.");
-    expect(p).toContain("[1] Team board card: Pricing copy");
+    expect(p).toContain("[1] Board card: Pricing copy");
     expect(p).toContain("- Ship Gold.");
   });
 });
@@ -236,22 +236,22 @@ describe("storage", () => {
 });
 
 describe("looking ahead at a step", () => {
-  const NAMES: Record<string, string> = { [CANVAS_APP]: "Canvas", [TEAMBOARD_APP]: "Team board", [NOTES_APP]: "Notes", [CHECKIN_APP]: "Check-ins", "dev.mini.browser": "Browser", core: "Settings" };
+  const NAMES: Record<string, string> = { [CANVAS_APP]: "Canvas", [TEAMBOARD_APP]: "Board", [NOTES_APP]: "Notes", [CHECKIN_APP]: "Check-ins", "dev.mini.browser": "Browser", core: "Settings" };
   const opts = (over: Partial<Parameters<typeof cuePreview>[2]> = {}) => ({ available: () => true, name: (a: string) => NAMES[a] ?? a, maxCols: 3, core: "core", ...over });
   const on = (...apps: string[]) => apps.map((appId, i) => ({ id: `v${i}`, appId, viewId: "main" }));
 
   it("says which panes would open, which already on the desk stay, and what would be parked", () => {
     const p = cuePreview(desk("vote", CANVAS_APP, TEAMBOARD_APP), on("dev.mini.browser", TEAMBOARD_APP), opts());
-    expect(p).toEqual({ panes: [{ where: 0, appId: CANVAS_APP, name: "Canvas", fate: "opens" }, { where: 1, appId: TEAMBOARD_APP, name: "Team board", fate: "stays" }], parks: ["Browser"] });
-    expect(previewWords(p)).toBe("Opens Canvas, keeps Team board, parks Browser.");
+    expect(p).toEqual({ panes: [{ where: 0, appId: CANVAS_APP, name: "Canvas", fate: "opens" }, { where: 1, appId: TEAMBOARD_APP, name: "Board", fate: "stays" }], parks: ["Browser"] });
+    expect(previewWords(p)).toBe("Opens Canvas, keeps Board, parks Browser.");
   });
 
   it("leaves out an app that is not installed, keeps to the columns that fit, and counts the dock", () => {
     const d: SavedLayout = { ...desk("three", CANVAS_APP, NOTES_APP, CHECKIN_APP), dock: { size: 0.3, span: "first", appId: TEAMBOARD_APP, viewId: "main" } };
     const p = cuePreview(d, on(TEAMBOARD_APP), opts({ available: (a) => a !== NOTES_APP, maxCols: 2 }));
-    expect(p.panes.map((x) => [x.where, x.name, x.fate])).toEqual([[0, "Canvas", "opens"], [1, "Notes", "missing"], ["dock", "Team board", "stays"]]);
+    expect(p.panes.map((x) => [x.where, x.name, x.fate])).toEqual([[0, "Canvas", "opens"], [1, "Notes", "missing"], ["dock", "Board", "stays"]]);
     expect(p.parks).toEqual([]);
-    expect(previewWords(p)).toBe("Opens Canvas, keeps Team board. Not installed here: Notes.");
+    expect(previewWords(p)).toBe("Opens Canvas, keeps Board. Not installed here: Notes.");
   });
 
   it("matches one view on the desk once, and a shell page is always there", () => {

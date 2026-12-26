@@ -222,7 +222,7 @@ function SiteForm({ draft, onCancel, onList, onSaved }: { draft: Draft; onCancel
       hint={known ? "%s is where your words go." : "Search the site for anything, then copy that page’s address here. Mini finds where the words go."} />
   );
   return (
-    <Dialog title={title} width={480} onClose={onCancel} class="ss-dialog"
+    <Dialog title={title} width={480} typed={[name, ownWord.current && word, address]} onClose={onCancel} class="ss-dialog"
       sub={template ? `Searches ${displayHost(template)}` : undefined}
       footer={<>
         {onList && <Button kind="ghost" onClick={onList}>All sites</Button>}

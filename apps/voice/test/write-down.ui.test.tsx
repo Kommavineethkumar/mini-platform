@@ -4,7 +4,9 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { emptyVoiceSession } from "@mini/sdk/voice-session";
 import type { AskResult } from "../src/core/ownCalls";
+import { make, UNTAUGHT } from "../src/words/made";
 
 const h = vi.hoisted(() => ({ sent: [] as { intent: string; data: Record<string, unknown> }[], answer: { ok: true } as Record<string, unknown> }));
 vi.mock("@mini/sdk", async (real) => ({ ...(await real<typeof import("@mini/sdk")>()), mini: { intents: { send: async (r: never) => { h.sent.push(r); return h.answer; } } } }));
@@ -77,4 +79,42 @@ it("keeps something that was said, all of it, with what it reads like first", as
   expect(buttons()).toEqual([]); expect(root.textContent).toContain("Made a task from it.");
   await show(<KeepAs text="Something else" />);
   expect(buttons()).toEqual(["Note", "Task", "Event"]);
+});
+
+it("can be spoken into: the words are read and fixed first, and what is long goes to a note, a copy or another app", async () => {
+  const long = `${"The window on the second floor is too low. ".repeat(5)}Send a new one before Wednesday.`;
+  let state = emptyVoiceSession(), on: boolean[] = [];
+  const calls: string[] = [], call = async (name: string) => { calls.push(name); return name === "dictate" ? { n: 1 } : name === "dictated" ? { text: long } : undefined; };
+  function Spoken() {
+    const [d, set] = useState({ text: "Hi Marta.", last: "ask" as const } as Parameters<typeof WriteDown>[0]["draft"]);
+    return <WriteDown draft={d} setDraft={set} agent who="the Agent" ask={async () => result} speech={{ state, call }} onSpeaking={(x) => { on = [...on, x]; }} />;
+  }
+  await show(<Spoken />); await press("Speak more into this box");
+  state = { ...state, n: 1, phase: "listening" }; await show(<Spoken />);
+  expect(on.at(-1)).toBe(true); expect(buttons()).toEqual([]);
+  // Nothing goes out while words are still coming.
+  await key("Enter"); expect(h.sent).toEqual([]); expect(asked).toEqual([]);
+  state = { ...state, phase: "off" }; await show(<Spoken />);
+  expect(calls).toEqual(["dictate", "dictated"]); expect(box().value).toBe(`Hi Marta. ${long}`); expect(on.at(-1)).toBe(false);
+  expect(root.querySelector(".wd-hint")?.textContent).toContain("Enter makes a note");
+  await press("Send to…"); expect(h.sent.at(-1)).toMatchObject({ intent: "share.text", choose: true, data: { text: box().value } });
+  expect(box().value).not.toBe("");
+});
+
+it("writes what was said in the style of the place it goes to, until the person changes it, and goes back to the exact words", async () => {
+  const said = "um, tell pria about the leak.", made = make(said, { ...UNTAUGHT, fixes: [{ from: "Pria", to: "Priya" }], styles: { agent: "said", notes: "tidy", board: "short", messages: "tidy" } }, "en");
+  let state = emptyVoiceSession();
+  const call = async (name: string) => (name === "dictate" ? { n: 1 } : name === "dictated" ? { text: made.plain.text, made } : undefined);
+  function Spoken() {
+    const [d, set] = useState({ text: "", last: "ask" as const } as Parameters<typeof WriteDown>[0]["draft"]);
+    return <WriteDown draft={d} setDraft={set} agent who="the Agent" ask={async (t) => { asked.push(t); return result; }} speech={{ state, call }} onSpeaking={() => {}} />;
+  }
+  const speak = async () => { state = emptyVoiceSession(); await show(<Spoken />); await press("Speak"); state = { ...state, n: 1, phase: "listening" }; await show(<Spoken />); state = { ...state, phase: "off" }; await show(<Spoken />); };
+  await speak();
+  expect(box().value).toBe("um, tell Priya about the leak.");
+  await press("Task"); expect(h.sent.at(-1)).toMatchObject({ intent: "create.task", data: { title: "Tell Priya about the leak" } });
+  await speak(); await press("Undo"); expect(box().value).toBe(said);
+  await press("Note"); expect(JSON.stringify(h.sent.at(-1)?.data)).toContain("um, tell pria");
+  await speak(); await type("Something else"); expect(root.querySelector(".wx-line")).toBeNull();
+  await press("Task"); expect(h.sent.at(-1)).toMatchObject({ data: { title: "Something else" } });
 });

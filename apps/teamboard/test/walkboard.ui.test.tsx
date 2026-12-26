@@ -153,7 +153,7 @@ it("keeps its place when a refresh adds someone before, empties the person shown
   tasks = [task("b1", "bea"), ...tasks.filter((t) => t.assigneeLabel !== "zoe")];
   await refresh();
   expect(who()).toBe("Zoe");
-  expect(view()?.textContent).toContain("Nothing to go over on this board right now.");
+  expect(view()?.textContent).toContain("Nothing to go over on this board right now");
   expect(view()?.querySelector(".wb-guide")?.textContent).toContain("3 of 4");
   failing = true; await refresh();
   expect(who()).toBe("Zoe");
@@ -196,6 +196,7 @@ it("moves on when the person shown is marked away, and shows the text when copyi
   await press(nextButton()); await press(nextButton()); await press(nextButton());
   await press(byText("Copy summary"));
   expect(view()?.querySelector("textarea")?.value).toContain("Stand-up, Team · Launch");
+  expect(view()?.querySelector('[role="alert"]')?.textContent).toContain("Copying is not available here.");
 });
 
 it("remembers the guide on this device, reads it forgivingly, and says when time is past it without alarm", async () => {
@@ -235,6 +236,6 @@ it("does not send the keyboard to a card behind it when the task it was on goes 
   tasks = tasks.filter((t) => t.id !== "a-next");
   await refresh();
   expect(view()?.querySelector('[data-lab-task="a-next"]')).toBeNull();
-  // Nothing outside the walk has it: the next Tab comes back into the walk.
-  expect(document.activeElement).toBe(document.body);
+  // Nothing outside the walk has it: it is on what is nearest to the task in the walk itself.
+  expect(view()?.contains(document.activeElement)).toBe(true);
 });

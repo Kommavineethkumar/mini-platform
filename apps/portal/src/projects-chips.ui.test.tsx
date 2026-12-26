@@ -26,6 +26,8 @@ const project = (id: string, name: string, o: Partial<Project> = {}): Project =>
 const late = (id: string, projectId: string) => ({ id, workspaceId: "ws_1", projectId, title: id, due: "2020-01-01" });
 const chips = () => [...root.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Show"] button')];
 const cards = () => [...root.querySelectorAll('ul[aria-label="Projects"] article')].map((a) => a.getAttribute("aria-label"));
+/** What the page's lines for a screen reader hold. */
+const said = () => [...root.querySelectorAll('.sr-only[role="status"]')].map((x) => x.textContent);
 const open = async () => {
   await act(async () => { render(<Projects />, root); });
   await vi.waitFor(() => expect(root.querySelector('article[aria-label="Payments"]')?.textContent).toContain("Off track"));
@@ -35,10 +37,12 @@ it("filters from chips that say how many projects each one shows", async () => {
   world.tasks = [late("t1", "p1"), late("t2", "p3")];
   world.projects = [project("p1", "Payments"), project("p2", "Search"), project("p3", "Old site", { status: "archived", targetDate: "2020-01-01" })];
   await open();
+  expect(said()).toEqual([""]);
   expect(chips().map((c) => c.textContent)).toEqual(["All3", "Yours1", "Needs attention1", "With overdue tasks1"]);
   await act(async () => { chips()[2]?.click(); });
   expect(chips()[2]?.getAttribute("aria-pressed")).toBe("true");
   expect(cards()).toEqual(["Payments"]);
+  await vi.waitFor(() => expect(said()).toContain("1 project found"));
   await act(async () => { chips()[0]?.click(); });
   expect(cards()).toEqual(["Payments", "Search"]);
 });
@@ -84,4 +88,27 @@ it("keeps a completed project's leftover tasks out of the red number, and says t
   expect(root.querySelector('article[aria-label="Search"] [role="img"]')?.getAttribute("aria-label")).toBe("0 of 2 done");
   expect([...root.querySelectorAll(".portal-stats > .card")].map((c) => c.textContent)).toEqual(["1Open tasks", "1Overdue"]);
   expect(chips().map((c) => c.textContent)).toContain("With overdue tasks1");
+});
+
+const card = (name: string) => root.querySelector<HTMLElement>(`article[aria-label="${name}"]`);
+
+it("a target date that went by says so on the card, and one a long way off is only a date", async () => {
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  world.tasks = [late("t1", "p1")];
+  world.projects = [project("p1", "Payments", { targetDate: "2020-01-01" }), project("p2", "Search", { targetDate: day(90) })];
+  await open();
+  await vi.waitFor(() => expect(card("Payments")?.textContent).toMatch(/Target .*2020, \d+ days ago/));
+  expect(card("Search")?.textContent).toContain("Target ");
+  expect(card("Search")?.textContent).not.toMatch(/ago|in \d+ days/);
+});
+
+it("finished projects stand after the ones still going on, and one with no tasks draws no empty bar", async () => {
+  world.tasks = [late("t1", "p1")];
+  world.projects = [project("p1", "Payments", { status: "completed" }), project("p2", "Search"), project("p3", "Old site", { status: "archived" })];
+  await act(async () => { render(<Projects />, root); });
+  await vi.waitFor(() => expect(card("Payments")?.textContent).toContain("Completed"));
+  expect(cards()).toEqual(["Search", "Payments"]);
+  expect(card("Search")?.textContent).toContain("No tasks yet");
+  expect(card("Search")?.querySelector('[role="img"]')).toBeNull();
+  expect(card("Payments")?.querySelector('[role="img"]')).toBeTruthy();
 });

@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", () => {
   const on = (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
     app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, ui: { setTitle: shell.setTitle, openView: shell.openView }, typed: () => ({ call }), call, on,
-    onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
+    activities: { onOpen: () => () => {} }, onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
@@ -92,7 +92,7 @@ it("the days are second headings, said in full, and what stands on them are list
   expect(root.querySelector("ul")?.getAttribute("role")).toBe("list");
   expect(nameOf(root.querySelector("li button"))).toBe("Hotel GiottoBooking, Code HX7K2P");
   await press("Bookings");
-  expect(headings()).toEqual(["1 Tuscany", "2 Hotel Giotto"]);
+  expect(headings()).toEqual(["1 Tuscany", "2 Still to book", "2 Hotel Giotto"]);
   expect(root.querySelector("ul")?.getAttribute("role")).toBe("list");
 });
 

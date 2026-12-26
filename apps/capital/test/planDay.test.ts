@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categories, type Row } from "../src/core";
+import { type Row, USUAL_CATEGORY } from "../src/core";
 import { toMinutes } from "../src/dayTime";
 import { actionIds, backlogIdeas, dueNote, dueTasks, hoursToPlan, type Idea, inOrder, lastCategory, layOut, notYetToday, openStarts, pickedTasks, type Placed, planDayOn, sameAs, shift, shiftChoices } from "../src/planDay";
 
@@ -34,6 +34,12 @@ describe("what the day can be made of", () => {
     expect(dueTasks(null, today, true)).toBeNull();
     expect(dueNote("2026-12-25", today)).toBe("Due tomorrow");
   });
+  it("says the date of a picked task that is due after the next week, never a weekday that reads as this week's", () => {
+    const answer = { tasks: [{ id: "1", title: "Tax return", due: "2027-01-15", done: false }] }; // a Friday, three weeks on
+    expect(pickedTasks(answer, today)?.[0]?.note).toBe(`Due ${new Date(2027, 0, 15).toLocaleDateString([], { month: "short", day: "numeric" })}`);
+    expect(dueNote("2026-12-31", today)).toBe("Due Thu");
+    expect(dueNote("2027-01-01", today)).not.toMatch(/Fri/);
+  });
   it("takes the open backlog, the newest first, with its category", () => {
     const rows = [{ id: "a", title: "Read", category: "Learning", status: "open", minutes: 45, createdAt: "2026-12-01" }, { id: "b", title: "Post", category: "Unheard of", status: "open", createdAt: "2026-12-02" }, { id: "c", title: "Done", status: "completed" }] as Row[];
     expect(backlogIdeas(rows)).toMatchObject([{ key: "backlog:b", title: "Post", category: undefined }, { key: "backlog:a", category: "Learning", note: "45 minutes" }]);
@@ -47,7 +53,7 @@ describe("what the day can be made of", () => {
   });
   it("leaves out what already has an hour today, and guesses with the last category used", () => {
     expect(notYetToday([idea("Hour A"), idea("New")], [hour("a", "09:00")], today).map(i => i.title)).toEqual(["New"]);
-    expect(lastCategory([])).toBe(categories[0]);
+    expect(lastCategory([])).toBe(USUAL_CATEGORY);
     expect(lastCategory([hour("a", "09:00", { createdAt: "2026-12-02", category: "Reflection & Optimization" }), hour("b", "10:00", { createdAt: "2026-12-01" })])).toBe("Reflection & Optimization");
   });
 });
@@ -60,6 +66,18 @@ describe("laying the day out", () => {
   it("gives an hour from another day its own time when that is free, else the first free one", () => {
     const list = put(idea("mail", { prefer: m("09:00") }), idea("call", { prefer: m("14:00") }), idea("late", { prefer: m("20:00") }));
     expect(day(layOut(list, [], today, m("10:13")))).toEqual(["mail 11", "late 12", "call 14"]);
+  });
+  it("keeps to the person's own hours, never over lunch, and has no place on a day off", () => {
+    const work = [{ start: m("10:00"), end: m("13:00") }, { start: m("13:30"), end: m("19:00") }];
+    expect(day(layOut(put(idea("a"), idea("b"), idea("c"), idea("d")), [], today, m("08:10"), [], work))).toEqual(["a 10", "b 11", "c 12", "d 13.5"]);
+    expect(day(layOut(put(idea("early", { prefer: m("09:00") }), idea("lunch", { prefer: m("12:30") }), idea("late", { prefer: m("18:00") })), [], today, m("08:10"), [], work))).toEqual(["early 10", "lunch 11", "late 18"]);
+    expect(openStarts([], today, m("17:20"), [], work)).toEqual([m("18:00")]);
+    expect(openStarts([], today, m("08:00"), [], [])).toEqual([]);
+    // Around an event as well.
+    expect(openStarts([], today, m("08:00"), [{ start: m("10:00"), end: m("10:45"), title: "" }], work).slice(0, 3)).toEqual([m("11:00"), m("12:00"), m("13:30")]);
+    expect(shiftChoices(layOut(put(idea("a")), [], today, m("16:00"), [], work), "a", [], today, m("16:00"), [], work)).toEqual([m("16:00"), m("17:00"), m("18:00")]);
+    // Laid out before the hours were known: what is not worked after all is placed again.
+    expect(day(layOut(layOut(put(idea("a")), [], today, m("08:00")), [], today, m("08:00"), [], work))).toEqual(["a 10"]);
   });
   it("says what does not fit instead of planning into the evening", () => {
     const list = layOut(put(idea("a"), idea("b")), [], today, m("16:20"));

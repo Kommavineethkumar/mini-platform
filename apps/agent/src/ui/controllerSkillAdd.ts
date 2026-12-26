@@ -14,6 +14,8 @@ export const SKILL_ADD_WORDS = {
   here: "Skills cannot be saved here.",
   org: "Skills are saved in your personal workspace. Switch to it, then add this file again.",
   noFile: "No skill was found there. Drop a SKILL.md file, the folder it is in, or a .skill package.",
+  /** Linux windows are told that a file is dragged, and not given it. */
+  notHanded: "A file can't be dropped here on this computer. Press Add a skill, then pick it.",
   name: "Use lowercase letters, digits and hyphens for the name.",
 } as const;
 

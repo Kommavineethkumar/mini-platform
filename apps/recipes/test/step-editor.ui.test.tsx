@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import { BUILTIN, type Recipe, validateRecipe } from "../src/core";
+import { QUESTION } from "../src/question";
 import { type ActionInfo, api } from "../src/ui/api";
 import { Editor, type RecipeForm } from "../src/ui/Editor";
 
@@ -49,7 +50,7 @@ const all = <T extends HTMLElement>(sel: string) => [...document.querySelectorAl
 const card = (n: number) => { const c = all("[data-step]")[n - 1]; if (!c) throw new Error(`no step ${n}`); return c; };
 const field = <T extends HTMLElement = HTMLTextAreaElement>(n: number, label: string): T => {
   const id = [...card(n).querySelectorAll("label")].find((l) => l.textContent === label)?.htmlFor;
-  const el = id && document.getElementById(id);
+  const el = id ? document.getElementById(id) : card(n).querySelector(`[aria-label="${label}"]`);
   if (!el) throw new Error(`no field ${label} in step ${n}`);
   return el as T;
 };
@@ -66,6 +67,7 @@ const press = async (label: string) => {
   await act(() => { b.focus(); b.click(); });
   await settle();
 };
+const openStep = (n: number) => act(() => { const h = card(n).querySelector<HTMLElement>(".rc-step-h"); if (h?.getAttribute("aria-expanded") === "false") h.click(); });
 const saved = () => save.mock.calls[0]?.[0];
 
 describe("a recipe left as it was", () => {
@@ -104,13 +106,13 @@ describe("filling in a step", () => {
   it("shows a built-in recipe in words, and an edit of the words keeps the templates", async () => {
     const standup = BUILTIN.find((r) => r.id === "daily-standup") as Recipe;
     await open(standup);
-    expect(field<HTMLSelectElement>(1, "Day").selectedOptions[0]?.textContent).toBe("Use “Activity from”");
-    const note = field(2, "Text (required)");
-    expect(note.value).toBe("Standup [Today’s date]\n\nDone ([Activity from]):\n[Result of step 1: Collect activity]\n\nToday:\n[Today I'll focus on]");
+    expect(field<HTMLSelectElement>(1, "Which day").selectedOptions[0]?.textContent).toBe("Use “Activity from”");
+    const note = field(3, "Text (required)");
+    expect(note.value).toBe("Standup, [Today’s date in words]\n\n[Result of step 2: Put it together]");
     note.focus();
-    await type(note, note.value.replace("Today:", "Next:"));
+    await type(note, note.value.replace("Standup,", "Morning,"));
     await press("Save");
-    expect(saved()?.steps[1]?.input).toEqual({ text: String(standup.steps[1]?.input?.text).replace("Today:", "Next:") });
+    expect(saved()?.steps[2]?.input).toEqual({ text: String(standup.steps[2]?.input?.text).replace("Standup,", "Morning,") });
   });
 
   it("takes every kind of value, shows it in the text, and reads a change made there", async () => {
@@ -158,9 +160,50 @@ describe("filling in a step", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it("reads what is wrong with a list of choices together with the field", async () => {
+    const PICK: ActionInfo = { ...TEST, id: "fixture.pick.v1", title: "Pick it", input: { type: "object", required: ["title", "size"], properties: { title: { type: "string" }, size: { type: "string", enum: ["small", "large"] } } } };
+    await open(recipe([{ action: PICK.id, input: { title: "a" } }]), undefined, [PICK]);
+    await type(field(1, "Title (required)"), "b");
+    await press("Save");
+    const size = field<HTMLSelectElement>(1, "Size (required)");
+    expect(size.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(size.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/\S/);
+    expect(document.getElementById(size.getAttribute("aria-describedby") ?? "")?.querySelector(".rc-err")).not.toBeNull();
+    await pick(size, "Large");
+    expect(size.getAttribute("aria-invalid")).toBeNull();
+    expect(document.querySelector("[data-step] .rc-err")).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("reads that a question has no list to choose from together with that choice", async () => {
+    await open(recipe([{ action: QUESTION, input: { question: "Which one?", kind: "list" } }]));
+    await type(field(1, "What to ask you (required)"), "Which note?");
+    await press("Save");
+    const from = field<HTMLSelectElement>(1, "Choose from");
+    expect(from.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(from.getAttribute("aria-describedby") ?? "")?.querySelector(".rc-err")?.textContent).toMatch(/\S/);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("reads what is wrong with a list of texts together with the list", async () => {
+    const TAG: ActionInfo = { ...TEST, id: "fixture.tag.v1", title: "Tag it", input: { type: "object", required: ["title", "tags"], properties: { title: { type: "string" }, tags: { type: "array", items: { type: "string" }, minItems: 1 } } } };
+    await open(recipe([{ action: TAG.id, input: { title: "a" } }]), undefined, [TAG]);
+    await type(field(1, "Title (required)"), "b");
+    await press("Save");
+    const list = card(1).querySelector<HTMLElement>('[data-field="tags"] fieldset');
+    const said = document.getElementById(list?.getAttribute("aria-describedby") ?? "");
+    expect(said?.matches(".rc-err")).toBe(true);
+    expect(said?.textContent).toMatch(/Tags/);
+    expect(list?.contains(document.activeElement)).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("goes to a step just added, and asks for what it needs", async () => {
     await open(recipe([{ action: "fixture.do.v1", input: { title: "a", count: 1 } }]));
-    await press("Add step");
+    await press("Another step…");
+    await press("Show everything the apps can do");
+    await act(() => { all<HTMLButtonElement>(".pk-row").find((r) => r.textContent?.startsWith("Do it"))?.click(); });
+    await settle();
     expect(document.activeElement).toBe(field(2, "Step 2"));
     await press("Save");
     expect(all('[role="alert"]').at(-1)?.textContent).toBe("Step 2, Do it: fill in “Title”.");
@@ -169,7 +212,7 @@ describe("filling in a step", () => {
 
   it("brings back what an action was given when it is picked again", async () => {
     await open(recipe([{ action: "fixture.do.v1", input: { title: "a", count: 1 } }], { actions: ["fixture.do.v1", "notes.create.v1"] }));
-    await pick(field<HTMLSelectElement>(1, "Step 1"), "Create a note");
+    await pick(field<HTMLSelectElement>(1, "Step 1"), "Write a new note");
     expect(JSON.parse(text(1))).toEqual({});
     await pick(field<HTMLSelectElement>(1, "Step 1"), "Do it");
     expect(JSON.parse(text(1))).toEqual({ title: "a", count: 1 });
@@ -197,10 +240,12 @@ describe("the order of steps", () => {
 
   it("duplicates a step after itself, and says what lost its step when one is removed", async () => {
     await open(two);
+    await openStep(1);
     await press("Duplicate step 1");
     expect(all("[data-step]")).toHaveLength(3);
     expect(card(2).contains(document.activeElement)).toBe(true);
     expect(field(3, "Title (required)").value).toBe("[Result of step 1: Collect]");
+    await openStep(1);
     await press("Remove step 1");
     expect(card(2).textContent).toContain("“Title” uses the result of a step that was removed.");
     expect(document.body.textContent).toContain("The text for the agent uses the result of a step that was removed.");

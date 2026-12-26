@@ -58,7 +58,7 @@ export function ReviewNotes({ notes, sendDisabled, running, onEdit, onRemove, on
   const orphan = removedDraft(editing);
   const from = orphan ? editor.current : null;
   // The removed row will unmount this textarea. Carry only its currently owned focus to the copyable draft.
-  const owned = from && from.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from ? from : null;
+  const owned = from?.ownerDocument.hasFocus() && from.ownerDocument.activeElement === from ? from : null;
   useLayoutEffect(() => {
     const target = recovered.current;
     if (!owned || owned.isConnected || !target?.isConnected || !orphan || activeEdit.current?.token !== orphan.token) return;

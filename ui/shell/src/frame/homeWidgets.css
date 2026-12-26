@@ -1,0 +1,17 @@
+/* The widgets kept on Home (frame/HomeWidgets.tsx): one to three cards across by the room there is, all of one height. The card, its head
+   and the band in the app's colour are homeProject.css's `.home-card`. Larger text gets fewer across. */
+.hkw-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--sp-12) * 3 * var(--text-scale, 1))), 1fr)); grid-auto-rows: 1fr; gap: var(--sp-3); }
+.hkw { position: relative; }
+.hkw .home-card-head { padding-inline-end: var(--sp-2); }
+.hkw .home-card-name { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.hkw .home-card-n { flex: 0 1 auto; }
+/* The whole card is the title's button: it lies under what the widget draws, whose own buttons and boxes are pressed as they are. */
+.hkw-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.hkw-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-xl); }
+.hkw-open:hover::after { background: var(--hover); }
+.hkw-open:active::after { background: var(--press); }
+.hkw-open:focus-visible { outline: none; }
+.hkw-open:focus-visible::after { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: calc(var(--bw-strong) * -1); }
+.hkw .hk-more { position: relative; padding: 0; }
+.hkw-body { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-4) var(--sp-1); pointer-events: none; }
+.hkw-body :is(button, input, a, .wv-li[data-etc]) { pointer-events: auto; }

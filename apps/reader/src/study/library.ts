@@ -53,8 +53,21 @@ export async function loadStudies(kv: Store, workspace: string): Promise<PdfExce
   return newestFirst(out);
 }
 
-const latest = (d: PdfExcerpts): number => d.excerpts.reduce((n, e) => Math.max(n, e.at), 0);
-const newestFirst = (list: PdfExcerpts[]): PdfExcerpts[] => list.sort((a, b) => latest(b) - latest(a) || a.title.localeCompare(b.title));
+const latest = (d: PdfExcerpts): number => {
+  let n = 0;
+  for (let i = 0; i < d.excerpts.length; i++) {
+    const at = d.excerpts[i].at;
+    if (at > n) n = at;
+  }
+  return n;
+};
+const newestFirst = (list: PdfExcerpts[]): PdfExcerpts[] => {
+  if (list.length < 2) return list;
+  const keyed = list.map((d) => ({ d, at: latest(d) }));
+  keyed.sort((a, b) => b.at - a.at || a.d.title.localeCompare(b.d.title));
+  for (let i = 0; i < keyed.length; i++) list[i] = keyed[i].d;
+  return list;
+};
 
 /** The list with the open PDF's excerpts as they are on screen now, which storage may be a moment behind. */
 export function withOpen(list: readonly PdfExcerpts[], open: PdfExcerpts | null): PdfExcerpts[] {
@@ -63,12 +76,39 @@ export function withOpen(list: readonly PdfExcerpts[], open: PdfExcerpts | null)
   return newestFirst(open.excerpts.length ? [...others, { ...open, excerpts: [...open.excerpts].sort(byReading) }] : others);
 }
 
+const NON_ASCII = /[^\x00-\x7f]/;
+const foldStudyText = (s: string): string =>
+  NON_ASCII.test(s) ? s.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase() : s.toLowerCase();
+
 /** The excerpts whose words, own words or PDF hold every word of `query`, and only the PDFs left with one. */
 export function searchStudies(list: readonly PdfExcerpts[], query: string): PdfExcerpts[] {
-  const fold = (s: string) => s.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
-  const words = fold(query).split(/\s+/).filter(Boolean);
+  const words = foldStudyText(query).split(/\s+/).filter(Boolean);
   if (!words.length) return [...list];
-  return list.map((d) => ({ ...d, excerpts: d.excerpts.filter((e) => { const hay = fold(`${e.quote} ${e.note} ${d.title}`); return words.every((w) => hay.includes(w)); }) })).filter((d) => d.excerpts.length > 0);
+  const out: PdfExcerpts[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const d = list[i];
+    const titleFolded = foldStudyText(d.title);
+    const missingFromTitle: string[] = [];
+    for (let w = 0; w < words.length; w++) {
+      if (!titleFolded.includes(words[w])) missingFromTitle.push(words[w]);
+    }
+    if (!missingFromTitle.length) {
+      if (d.excerpts.length > 0) out.push({ ...d, excerpts: [...d.excerpts] });
+      continue;
+    }
+    const matched: Excerpt[] = [];
+    for (let j = 0; j < d.excerpts.length; j++) {
+      const e = d.excerpts[j];
+      const hay = foldStudyText(`${e.quote} ${e.note} `) + titleFolded;
+      let ok = true;
+      for (let w = 0; w < missingFromTitle.length; w++) {
+        if (!hay.includes(missingFromTitle[w])) { ok = false; break; }
+      }
+      if (ok) matched.push(e);
+    }
+    if (matched.length > 0) out.push({ ...d, excerpts: matched });
+  }
+  return out;
 }
 
 /** One excerpt among all PDFs. */

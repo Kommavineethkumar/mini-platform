@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ActionInfo } from "@mini/types";
 import { exactFirst } from "./calmRows";
 import type { CrossResult } from "./crossSearch";
-import { correctionFor, searchFound, slipReader } from "./foundSlips";
+import { askOnce, correctionFor, searchFound, slipReader } from "./foundSlips";
 import type { PaletteItem } from "./rank";
 
 const items: PaletteItem[] = [{ id: "app:s", kind: "app", title: "Schedule", keywords: ["calendar"] }, { id: "app:n", kind: "app", title: "Notes" }];
@@ -29,6 +29,25 @@ describe("correctionFor", () => {
     expect(correctionFor("setings calen", known)).toBe("settings calen");
     expect(correctionFor("calendar", known)).toBeNull();
     expect(correctionFor("zebra", known)).toBeNull();
+  });
+});
+
+describe("the same question to an app", () => {
+  it("is asked once in a search and its answer shared, and a different one is asked", async () => {
+    const invoke = vi.fn(async (r: { action: string; input?: unknown }) => ({ status: "ok", output: r }) as never);
+    const ask = askOnce(invoke as never) as unknown as (r: { action: string; input?: unknown }) => Promise<unknown>;
+    const [a, b, c, d] = await Promise.all([ask({ action: "tabs", input: {} }), ask({ action: "tabs", input: {} }), ask({ action: "tabs", input: { q: "a" } }), ask({ action: "chats", input: {} })]);
+    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(b).toBe(a);
+    expect([c, d]).toEqual([{ status: "ok", output: { action: "tabs", input: { q: "a" } } }, { status: "ok", output: { action: "chats", input: {} } }]);
+  });
+  it("reaches an app that gives its whole list once for a sentence, and one that searches for each of its words", async () => {
+    const asked: string[] = [];
+    const actions = [...ACTIONS, { id: "browser.tabs.list.v1", appId: "dev.mini.browser", appName: "Browser", title: "Tabs", sideEffect: "none", input: {} }] as unknown as ActionInfo[];
+    const invoke = async (r: { action: string }) => { asked.push(r.action); return { status: "ok", invocation: "i", output: r.action.startsWith("browser") ? { tabs: [{ id: "t", title: "Budget", url: "https://a.example" }] } : { notes: [] } } as never; };
+    const r = await searchFound("open budget", actions, invoke as never, undefined, undefined, () => {}, undefined, { lead: "budget", meant: () => null });
+    expect(asked.sort()).toEqual(["browser.tabs.list.v1", "notes.search.v1", "notes.search.v1"]);
+    expect([r.hits.map((h) => h.title), r.led?.map((h) => h.title)]).toEqual([[], ["Budget"]]);
   });
 });
 

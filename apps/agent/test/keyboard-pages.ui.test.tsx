@@ -41,7 +41,7 @@ it("a button that turns itself off while it works has the keyboard again when it
 });
 
 describe("Skills", () => {
-  const skill = (n: string) => ({ id: `profile:${n}`, name: n, description: `Does ${n}`, source: "profile" });
+  const skill = (n: string) => ({ id: `profile:${n}`, name: n, description: `Does ${n}`, source: "profile", state: "on" });
   async function sheet(names: string[], skills: object[] = names.map(skill)) {
     let put: (o: object) => void = () => {};
     const state = { skillsSheet: { open: true, canEdit: true } as Record<string, unknown> };
@@ -57,18 +57,19 @@ describe("Skills", () => {
     return { put: (o: object) => act(async () => put(o)) };
   }
 
-  it("Edit goes into the skill's first box, and Cancel goes back to its Edit", async () => {
+  it("Edit goes into the skill's first box, and Cancel goes back to the menu it came from", async () => {
     await sheet(["triage", "summarize"]);
-    await press(button("Edit /summarize"));
+    await press(button("More for /summarize"));
+    await press(must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Edit"))));
     expect(at().id).toBe("skill-edit-description-summarize");
     await press(button("Cancel"));
-    expect(name(at())).toBe("Edit /summarize");
+    expect(name(at())).toBe("More for /summarize");
   });
 
   it("Show all goes on to the first skill it brought, and letting a new file go returns to Add a skill", async () => {
     const f = await sheet(Array.from({ length: 10 }, (_, i) => `s${i}`));
     await press(button("Show all 10"));
-    expect(name(at())).toBe("Edit /s8");
+    expect(name(at())).toBe("Try /s8");
     await f.put({ add: { phase: "preview", draft: { name: "new", description: "x", body: "y" } } });
     await settle();
     await press(button("Cancel"));

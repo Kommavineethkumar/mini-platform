@@ -33,7 +33,7 @@ it("says what a row and its place are, to mute", () => {
   expect(thingOf(about(), undefined, 3)).toEqual(mute({ kind: "task", id: "t_1", title: "Ship it", at: 3, in: { workspace: "ws_1", project: "p_1" } }));
   expect(thingOf(one({ kind: "app_shared", packageId: "x", listingId: "l", title: "X" }))).toBeNull();
   expect([said({ title: null }), said({ title: "comments:dev.mini.canvas:b1" })].map((it) => thingOf(it)?.title)).toEqual(["Messages with Ana", "a discussion in Canvas"]);
-  expect(["a discussion in Canvas", "an app", "about us"].map(listed)).toEqual(["A discussion in Canvas", "An app", "about us"]);
+  expect(["a discussion in Canvas", "an app", "the note “Plan”", "about us", "theme"].map(listed)).toEqual(["A discussion in Canvas", "An app", "The note “Plan”", "about us", "theme"]);
   expect(placeOf(tree, said(), 3)).toEqual(mute({ kind: "project", id: "p_1", title: "Launch", at: 3 }));
   expect(placeOf(tree, said({ projectId: null }), 3)).toEqual(mute({ kind: "workspace", id: "ws_1", title: "Design", at: 3 }));
   expect(placeOf(tree, said({ workspaceId: null, projectId: null }))).toBeNull();

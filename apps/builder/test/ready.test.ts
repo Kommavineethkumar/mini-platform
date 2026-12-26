@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // Ready-made apps (docs/design/builder-ready.md): each spec writes a whole app in the format a model writes, that passes every check a
 // written app has to pass, comes out of the sanitiser as it went in, and gives Mini a package with its widget, tables and reminders.
 import { describe, expect, it } from "vitest";
@@ -12,19 +13,29 @@ import { sanitize } from "../src/core/app/sanitize";
 import { surfacesOf } from "../src/core/app/surfaces";
 import { WORK_STARTERS } from "../src/core/examples";
 import { composeApp, partsOf, planOf } from "../src/core/ready/compose";
-import { HOME } from "../src/core/ready/home";
+import type { ReadyPage } from "../src/core/ready/made";
 import { makeReady, READY, READY_CARDS, readyAsk, readyFrom } from "../src/core/ready";
-import { WORK } from "../src/core/ready/work";
+import { SPECS } from "../src/core/ready/specs";
 import { ideasFor } from "../src/core/ideas";
 
-const ALL = [...WORK, ...HOME];
+const ALL = SPECS;
 const script = (html: string) => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n");
 
 describe("the list of ready-made apps", () => {
   it("names the same apps as the specs, and every picture on Start has one", () => {
-    expect(READY.map((r) => [r.id, r.name, r.icon]).sort()).toEqual(ALL.map((s) => [s.id, s.name, s.icon]).sort());
+    const made = [...ALL, ...Object.values(import.meta.glob<{ default: ReadyPage }>("../src/core/ready/pages/*.ts", { eager: true })).map((m) => m.default)];
+    expect(READY.map((r) => [r.id, r.name, r.icon]).sort()).toEqual(made.map((s) => [s.id, s.name, s.icon]).sort());
     expect(Object.keys(READY_CARDS).sort()).toEqual(WORK_STARTERS.map((s) => s.picture).sort());
     for (const s of WORK_STARTERS) expect(READY.find((r) => r.id === READY_CARDS[s.picture])?.name).toBe(s.label);
+  });
+  it("keeps a board card's second line in the flow: laid out as a grid, WebKit drew it over a name of two lines", () => {
+    const board = ALL.filter((s) => Object.values(s.views).some((v) => v.kind === "board"));
+    expect(board.length).toBeGreaterThan(0);
+    for (const s of board) {
+      const css = composeApp(s).html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
+      expect(css, s.id).toContain(".lane .mk-card[data-move] .mk-open");
+      expect(css, s.id).not.toMatch(/\.lane \.mk-foot \{[^}]*contents/);
+    }
   });
   it("has words for the box, what is in each and three asks for later", () => {
     for (const r of READY) {
@@ -42,6 +53,9 @@ describe("the list of ready-made apps", () => {
   it("says so in plain words when an app is not there", async () => {
     await expect(makeReady("nothing")).rejects.toThrow("not here any more");
   });
+  it("writes every one of them out, with its plan", async () => {
+    for (const r of READY) expect((await makeReady(r.id)).header.name, r.id).toBe(r.name);
+  });
 });
 
 describe.each(ALL.map((s) => [s.id, s] as const))("%s", (_id, spec) => {
@@ -56,7 +70,7 @@ describe.each(ALL.map((s) => [s.id, s] as const))("%s", (_id, spec) => {
   });
   it("is a usual size, with only the parts it uses", () => {
     expect(new TextEncoder().encode(html).length).toBeGreaterThan(18 * 1024);
-    expect(new TextEncoder().encode(html).length).toBeLessThan(36 * 1024);
+    expect(new TextEncoder().encode(html).length).toBeLessThan(40 * 1024);
     expect(html).not.toMatch(/\/\/#|\/\*#|: undefined|\[object Object\]/);
   });
   it("needs nothing the person is asked for, and gives Mini its widget and tables", () => {

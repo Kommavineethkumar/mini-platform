@@ -3,6 +3,7 @@
 import { COLUMNS_FROM, COLUMN_HEADS, columnRows } from "./columns";
 import { groupsOf } from "./groups";
 import { SPREAD_FROM, countsOf, spreadOf } from "./spread";
+import type { Running } from "./together";
 
 /** How a change made by talking (core/molds.ts) marks a row, item, bar or node; the `note` word always goes with the colour. */
 export type Tone = "danger" | "warn" | "ok";
@@ -48,6 +49,8 @@ export interface ViewDef {
   origin: "builtin" | "tool";
   when(v: unknown): boolean;
   build(v: unknown): ViewSpec | Promise<ViewSpec>;
+  /** Starts the part of a script's view that people use together (core/together.ts). Such a view fits no value, so it is no tab. */
+  together?(): Running;
 }
 
 // --- describing values ---------------------------------------------------------------------------------------------------
@@ -99,7 +102,8 @@ const sizeOf = (v: unknown): number | undefined =>
 
 // --- builders (also the functions scripts call) --------------------------------------------------------------------------
 type Fn<T> = (x: any) => T;
-const str = (x: unknown): string => (typeof x === "string" ? x : preview(x, 200));
+/** A value as a table or list cell. */
+export const str = (x: unknown): string => (typeof x === "string" ? x : preview(x, 200));
 
 export const text = (s: unknown): ViewSpec => ({ kind: "text", text: String(s) });
 export const code = (source: unknown, language?: string, line?: number): ViewSpec => ({ kind: "code", source: String(source), language, line });

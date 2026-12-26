@@ -108,7 +108,7 @@ export function CodeCallOpen({ code }: { code: string }) {
   const on = useCopyCall();
   if (!on || !inShell() || !isCallLine(code)) return null;
   return (
-    <IconSwapButton class="md-copy md-call-open" icon="term" activeIcon="check" size={13}
+    <IconSwapButton class="md-copy md-call-open" icon="term" activeIcon="check" size={14}
       label="Open this line in the bar. Nothing runs until you confirm there." activeLabel="Asked Mini to open it in the bar"
       onClick={() => { openInBar(code); }} />
   );

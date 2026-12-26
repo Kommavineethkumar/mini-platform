@@ -94,6 +94,16 @@ describe("before a block", () => {
     expect(line()).toBe(`Lunch starts at ${t(at(12, 30))}, in 1 hour 30 minutes.`);
   });
 
+  it("says what is on until when during a meeting, and offers no block over it until it ends", async () => {
+    schedule(event("Design review", "10:00", { end: "2026-06-03T10:45" }), event("Lunch", "11:30"));
+    await mount();
+    expect(line()).toBe(`Design review is on until ${t(at(10, 45))}.`);
+    expect(button("Focus until")).toBeUndefined();
+    await act(async () => { vi.advanceTimersByTime(28 * 60_000); host.tick(); }); await flush();
+    expect(line()).toBe(`Lunch starts at ${t(at(11, 30))}, in 45 minutes.`);
+    expect(button(`Focus until ${t(at(11, 25))}`)).toBeDefined();
+  });
+
   it("drops the answer of a workspace that was left", async () => {
     let answer: (v: unknown) => void = () => {};
     host.state.actions.set(LIST, () => new Promise((r) => { answer = r; }));
@@ -132,6 +142,22 @@ describe("while a block runs", () => {
     await press("Undo");
     expect(session()).toMatchObject({ startedAt, endsAt, durationMin: 50 });
     expect(button("End at")).toBeTruthy();
+  });
+
+  it("offers Schedule's rest of the day only for a block Schedule says it can move, and only opens it", async () => {
+    const day = (more = {}) => host.state.actions.set(DAY, () => ({ events: [{ title: "Budget sheet", start: "2026-06-03T11:00", end: "2026-06-03T12:00", mine: true, private: true, ...more }], now: "", truncated: false }));
+    day();
+    await mount();
+    await press("50m"); await press("Start 50m");
+    expect(line()).toBe(`Budget sheet starts at ${t(at(11))}, before this block ends.`);
+    expect(button("Move the rest of today")).toBeUndefined();
+    act(() => render(null, root));
+    day({ movable: true });
+    await mount();
+    const { endsAt } = session();
+    await press("Move the rest of today…");
+    expect(host.state.opened).toEqual([{ app: "dev.mini.schedule", view: "main", params: { restOfDay: true, at: Date.now() } }]);
+    expect(session().endsAt).toBe(endsAt);
   });
 
   it("does one thing for two presses, and says nothing while paused", async () => {

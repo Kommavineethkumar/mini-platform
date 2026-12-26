@@ -1,0 +1,6 @@
+/* Recently deleted, of what a team shares. */
+.past-deleted { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 34px; }
+.past-deleted > ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.past-deleted > p { margin: 0; }
+/* The way back is what this list is for: it is always in sight, not only under the pointer. */
+.past-deleted .mini-lr-actions { opacity: 1; }

@@ -78,7 +78,7 @@ fn io(what: &str) -> impl Fn(std::io::Error) -> MiniError + '_ {
     move |e| MiniError::new(ErrorCode::Conflict, format!("{what}: {e}")).with_detail(json!({ "reason": "data_copy_failed" }))
 }
 
-fn size(dir: &Path) -> u64 {
+pub(crate) fn size(dir: &Path) -> u64 {
     let list = std::fs::read_dir(dir).into_iter().flatten().flatten();
     list.map(|e| match e.metadata() {
         Ok(m) if m.is_dir() => size(&e.path()),

@@ -6,6 +6,7 @@
 // Both only read. Neither saves, publishes nor sends anything; the editor's own Save draft and Publish buttons are unchanged.
 import { useEffect, useState } from "preact/hooks";
 import { Button, Icon, Pill, Section } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini } from "../host";
 import { fmtTime, plural } from "../util";
 import type { PolicyArea, Values } from "../policy";
@@ -34,7 +35,7 @@ const META = { fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" } as const;
 function Line({ s, source, change, was }: { s: PolicySentence; source?: string; change?: Change; was?: string }) {
   return (
     <li class="portal-row" data-sentence={s.id} data-change={change} style={{ alignItems: "flex-start", gap: "var(--sp-25)", padding: "var(--sp-2) 0" }}>
-      <span aria-hidden="true" style={{ color: s.locks ? "var(--ink)" : "var(--muted)", paddingTop: "var(--sp-05)", flex: "none" }}><Icon name={s.locks ? "lock" : "info"} size={13} /></span>
+      <span aria-hidden="true" style={{ color: s.locks ? "var(--ink)" : "var(--muted)", paddingTop: "var(--sp-05)", flex: "none" }}><Icon name={s.locks ? "lock" : "info"} size={14} /></span>
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ ...TEXT, display: "block", color: s.isDefault && !change ? "var(--muted)" : undefined }}>{s.text}</span>
         {s.forYou && <span class="muted" style={{ ...META, display: "block" }}><b style={{ fontWeight: "var(--fw-medium)" }}>For you: </b>{s.forYou}</span>}
@@ -65,8 +66,9 @@ export function PolicyYouCanRead({ policies, orgName, failed = false, loading = 
     if (!failed) return null;
     return (
       <Section title="What your organisation sets">
-        <div role="alert" style={TEXT}>Portal could not load what {orgName} sets, so it is not shown here. The rules still apply.</div>
-        {onRetry && <div><Button size="sm" disabled={loading} onClick={onRetry}>{loading ? "Trying…" : "Try again"}</Button></div>}
+        <Failed error={`Portal could not load what ${orgName} sets, so it is not shown here. The rules still apply.`}>
+          {onRetry && <Button size="sm" disabled={loading} onClick={onRetry}>{loading ? "Trying…" : "Try again"}</Button>}
+        </Failed>
       </Section>
     );
   }

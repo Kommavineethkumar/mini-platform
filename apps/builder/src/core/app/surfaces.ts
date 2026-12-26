@@ -13,6 +13,8 @@
 //              `background` triggers for each.
 //   tables     the app declares its records and uses `mini.table(name)` (records.ts); the package gains, per table, actions
 //              that list, add, change and remove them, for the Agent and other apps.
+//   setup      the page holds a `<script type="application/json" data-mini-setup>` block (agentSetup.ts); the package gains one
+//              read-only action with it, for the Agent.
 //
 // The worker is one plain script with no imports (developer/kinds.md "A small service can be one plain script"), written
 // here as functions and serialised with `toString()`, like the page runtime: none of the serialised functions
@@ -21,12 +23,20 @@
 // it reaches a widget, a notification or the app's own callback.
 // Pure: no DOM at module level, no Preact.
 import type { AppDraft, Draft } from "../types";
+import { agentSetupAction, agentSetupNote, agentSetupOf, agentSetupWorkerSource } from "./agentSetup";
 import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
+import { opensLink } from "./press";
 import { openRecordBootSource, recordWords } from "./openRecord";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
+import { quickWords } from "./quickWords";
 import { SEND_USE } from "./sends";
+import { pagelessSource } from "./sources";
+import { SHOW_USE } from "./shows";
+import { WATCH_USE } from "./watch";
+import { pagelessSites } from "./siteCalls";
+import { pagelessWeb, WEB_USE } from "./webData";
 import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
@@ -78,10 +88,16 @@ export interface AppSurfaces {
   reminders: boolean;
   /** The tables the app keeps records in (records.ts). Absent when it has none. */
   tables?: TableSpec[];
-  /** The app opens websites with `mini.open` (links.ts). Absent when it does not. It adds nothing to the package's manifest. */
+  /** The app opens websites with `mini.open` (links.ts), itself or by a press given by hand (press.ts). Absent when it does not. It adds nothing to the package's manifest. */
   links?: true;
   /** The app hands things to other apps with `mini.send` (sends.ts). Absent when it does not. Nothing in the manifest either. */
   sends?: true;
+  /** The app opens a note, a task, an event or a file in its own app with `mini.show` (shows.ts). Absent when it does not. Nothing in the manifest either. */
+  shows?: true;
+  /** The app keeps other apps' data up to date with `mini.watch` (watch.ts). Absent when it does not. The manifest names what it reads (crossApp.ts). */
+  watches?: true;
+  /** The app shows website data the person saved, with `mini.web` or `mini.webRead` (webData.ts). Absent when it does not. */
+  web?: true;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -125,8 +141,11 @@ export function surfacesOf(html: string): AppSurfaces {
     inbox: INBOX_USE.test(script),
     reminders: (writes && REMINDERS_USE.test(script)) || REMINDERS_SAVE.test(script),
     ...(tables.length > 0 ? { tables } : {}),
-    ...(OPEN_USE.test(script) ? { links: true as const } : {}),
+    ...(OPEN_USE.test(script) || opensLink(html) ? { links: true as const } : {}),
     ...(SEND_USE.test(script) ? { sends: true as const } : {}),
+    ...(SHOW_USE.test(script) ? { shows: true as const } : {}),
+    ...(WATCH_USE.test(script) ? { watches: true as const } : {}),
+    ...(WEB_USE.test(script) ? { web: true as const } : {}),
   };
 }
 
@@ -455,7 +474,7 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
 // ---- the manifest ------------------------------------------------------------------------------------
 
 /** The ids of the actions a draft's worker answers. Action ids are global in Mini, so they start with the app's own id. */
-const namespaceOf = (appId: string) => appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
+export const namespaceOf = (appId: string) => appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
 export function surfaceActionIds(appId: string) {
   const ns = namespaceOf(appId);
   return { widget: `${ns}.widget.v1`, add: `${ns}.add.v1`, reminders: `${ns}.reminders.v1` };
@@ -479,9 +498,10 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   const name = d.name.trim() || "App";
   const jobs = jobManifest(namespaceOf(d.id), name, app.html, caps);
   const tools = toolManifestActions(namespaceOf(d.id), name, app.html);
-  if (!usesAnySurface(uses) && !jobs && tools.length === 0) return null;
+  const setup = agentSetupOf(app.html);
+  if (!usesAnySurface(uses) && !jobs && tools.length === 0 && !setup) return null;
   const ids = surfaceActionIds(d.id);
-  const out: SurfaceManifest = { actions: [...tools] };
+  const out: SurfaceManifest = { actions: [...tools, ...(setup ? [agentSetupAction(namespaceOf(d.id), name)] : [])] };
   const only = (wanted: string[]) => wanted.filter((c) => caps.includes(c));
   if (uses.widget) {
     out.actions.push({
@@ -529,7 +549,7 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables), ...(teamKeyFor(d, uses) ? sharedManifestActions(namespaceOf(d.id), name, uses.tables) : []));
   const launch = launcherManifest(namespaceOf(d.id), name, uses.tables ?? [], app.html);
   if (launch) {
-    out.actions.push(launch.action);
+    out.actions.push(...launch.actions);
     out.launcher = launch.launcher;
   }
   if (uses.reminders) {
@@ -572,10 +592,11 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   if (uses.widget) out.push("It has a widget you can put on the Dashboard or in the sidebar.");
   out.push(...recordNotes(uses.tables ?? []), ...launcherNote(uses.tables ?? []));
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
-  if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn it on in Settings, under Background tasks: Mini leaves background work off until you do.");
-  out.push(...toolNotes(app.html));
+  if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn them on: Mini offers it right after the app is added.");
+  out.push(...toolNotes(app.html), ...agentSetupNote(app.html));
   if (uses.links) out.push("It can open websites in your browser when you press a link.");
   if (uses.sends) out.push("It can hand a task, a note or an event to another app. Mini asks you each time.");
+  if (uses.shows) out.push("It can open a note, a task, an event or a file in its own app when you press it.");
   return out;
 }
 
@@ -597,9 +618,10 @@ interface WorkerCtx {
 /** The package's `worker.js` for the conventions `app` uses, or null when it uses none. One file, no imports. `sites` are the manifest's, for a job that reads from the internet. */
 export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: Pick<AppDraft, "html">, sites: readonly string[] = []): string | null {
   const uses = surfacesOf(app.html);
-  const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites);
-  const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites);
-  const extra = [jobs, tools].filter((s): s is string => s !== null);
+  const calls = pagelessSites(app.html, pagelessWeb(app.html, pagelessSource(app.html)));
+  const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
+  const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
+  const extra = [jobs, tools, agentSetupWorkerSource(namespaceOf(d.id), app.html)].filter((s): s is string => s !== null);
   if (!usesAnySurface(uses) && extra.length === 0) return null;
   const ids = surfaceActionIds(d.id);
   const config: WorkerConfig = {
@@ -627,7 +649,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   if (config.tables) {
     const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS };
     // The actions and the launcher's screens go by the same checks and read the same store.
-    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools))))((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()}))`;
+    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))))((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()}))`;
   }
   if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
   return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;

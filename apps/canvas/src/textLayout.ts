@@ -8,6 +8,11 @@ export const LINE = 1.3;
 /** The font size of text on the canvas, in canvas units: the one size the renderer, the export and the graph engines share. */
 export const TEXT_SIZE = 16;
 
+/** The sizes the words of a shape can have beside the usual one (textSize.ts), as the shape keeps them. */
+export type TextSize = "small" | "large";
+/** The font size of a shape's words: the usual one when it keeps no size, or one this build does not know. */
+export const textPx = (s: { textSize?: unknown } | undefined): number => (s?.textSize === "large" ? 24 : s?.textSize === "small" ? 12 : TEXT_SIZE);
+
 /** A frame's name, drawn above its top-left corner: the font size, the gap to the frame, and the name of an unnamed one. */
 // style-ok: canvas units of the board's own drawing, not the interface's spacing.
 export const FRAME_LABEL = { size: 12, gap: 4, fallback: "Frame" } as const;
@@ -60,7 +65,9 @@ function lettersIn(word: string, width: number, measure: (text: string) => numbe
  * are shares of the font size.
  */
 export interface TextMeasure {
-  width: (text: string, px: number) => number;
+  width: (text: string, px: number, face?: { bold?: boolean; italic?: boolean; font?: "serif" | "hand" | "mono" | undefined }) => number;
   ascent: number;
   descent: number;
+  /** `ascent` in another face (wordLayout.ts); the theme's when left out. */
+  ascentIn?: (font: "serif" | "hand" | "mono") => number;
 }

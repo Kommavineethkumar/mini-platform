@@ -17,7 +17,7 @@ export function OriginLine({ from }: { from: Origin }) {
   const words = originWords(from), back = from.back;
   if (!words) return null;
   const at = mini.hostUrl;
-  return <span class="arr-from">{at ? <AppIcon src={appIconAt(at, from.app)} size={14} fallback="link" /> : <Icon name="link" size={12} />}
+  return <span class="arr-from">{at ? <AppIcon src={appIconAt(at, from.app)} size={14} fallback="link" /> : <Icon name="link" size={14} />}
     {back ? <LinkButton size="inline" tone="muted" underline="always" onClick={() => { mini.ui.openView({ app: from.app, view: back.view, params: back.params }); }}>{words}</LinkButton> : <span>{words}</span>}</span>;
 }
 
@@ -150,7 +150,7 @@ export function AddArrived(p: AddArrivedProps) {
             <FieldControl def={d} value={values[d.id]} onChange={(v) => edit(() => setValues((x) => ({ ...x, [d.id]: v })))} people={p.people} agents={p.agents} meId={p.meId} id={id} disabled={busy} />
           </div>
         ); })}
-        <p class="arr-say muted">{p.shared ? `Everyone on ${p.shared} can read this task.` : "This task stays on your personal board, on this device."}{p.more > 0 && ` ${p.more} more ${p.more === 1 ? "is" : "are"} waiting after this one.`}</p>
+        <p class="arr-say muted" data-tells>{p.shared ? `Everyone on ${p.shared} can read this task.` : "This task stays on your personal board, on this device."}{p.more > 0 && ` ${p.more} more ${p.more === 1 ? "is" : "are"} waiting after this one.`}</p>
       </div>
     </Dialog>
   );

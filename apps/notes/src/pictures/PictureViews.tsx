@@ -4,22 +4,23 @@ import { mini } from "@mini/sdk";
 import { Button, Dialog, Icon, IconButton, Portal, Spinner } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { pictureName, rowsOf, shapeOf, type NotePicture } from "./model";
-import { useNear, usePicture } from "./shown";
+import { useNear, usePicture, useShade } from "./shown";
 import "./pictures.css";
 
 export type OpenPicture = (picture: NotePicture) => void;
 const nameOf = (p: NotePicture): string => p.label || pictureName(p.path);
 
 /** One picture in the note's text. Its frame holds its place, with its name, until it is read. */
-function Figure({ picture, open }: { picture: NotePicture; open: OpenPicture }) {
+function Figure({ picture, open }: { picture: NotePicture; open: OpenPicture | undefined }) {
   const box = useRef<HTMLSpanElement>(null);
-  const [shown, again] = usePicture(picture.path, useNear(box));
+  const [shown, again] = usePicture(picture.path, useNear(box)), src = useShade(shown);
   const name = nameOf(picture);
+  const says = shown.kind === "ready" && shown.drawing ? `Open the drawing ${name}` : `Show ${name} large`;
   const { ratio, widest } = shown.kind === "ready" ? shapeOf(shown.w, shown.h) : shapeOf(0, 0);
   return (
     <span ref={box} class={`md-pic ${shown.kind}`} style={{ "--ratio": String(ratio), "--widest": `${widest}px` }}>
-      {shown.kind === "ready" ? (
-        <button type="button" class="md-pic-open" title={name} aria-label={`Show ${name} large`} onClick={() => open(picture)}><img src={shown.url} alt={name} draggable={false} decoding="async" /></button>
+      {shown.kind === "ready" && !open ? <img src={src || undefined} alt={name} draggable={false} decoding="async" /> : shown.kind === "ready" && open ? (
+        <button type="button" class="md-pic-open" title={name} aria-label={says} onClick={() => open(picture)}><img src={src || undefined} style={src ? undefined : { aspectRatio: String(ratio) }} alt={name} draggable={false} decoding="async" /></button>
       ) : (
         <span class="md-pic-frame">
           <Icon name="image" size={16} />
@@ -32,8 +33,8 @@ function Figure({ picture, open }: { picture: NotePicture; open: OpenPicture }) 
   );
 }
 
-/** The pictures of neighbouring lines, as the text shows them. */
-export function PictureBlock({ pictures, line, open }: { pictures: NotePicture[]; line: number | undefined; open: OpenPicture }) {
+/** The pictures of neighbouring lines, as the text shows them. Without `open` they are only looked at: nothing to press. */
+export function PictureBlock({ pictures, line, open }: { pictures: NotePicture[]; line: number | undefined; open?: OpenPicture }) {
   return (
     <div class="md-pics" data-block-line={line}>
       {rowsOf(pictures).map((row, i) => <div key={i} class={`md-pics-row of-${row.length}`}>{row.map((p, k) => <Figure key={`${k}:${p.path}`} picture={p} open={open} />)}</div>)}
@@ -42,25 +43,26 @@ export function PictureBlock({ pictures, line, open }: { pictures: NotePicture[]
 }
 
 /** A picture among words (in a list, a table, a sentence): small, so the line stays a line. */
-export function PictureInLine({ picture, open }: { picture: NotePicture; open: OpenPicture }) {
+export function PictureInLine({ picture, open }: { picture: NotePicture; open?: OpenPicture }) {
   return <SmallPicture picture={picture} open={open} class="md-pic-small" />;
 }
 
-function SmallPicture({ picture, open, class: extra, lit }: { picture: NotePicture; open: OpenPicture; class: string; lit?: boolean }) {
-  const box = useRef<HTMLButtonElement>(null);
-  const [shown, again] = usePicture(picture.path, useNear(box));
+function SmallPicture({ picture, open, class: extra, lit }: { picture: NotePicture; open?: OpenPicture | undefined; class: string; lit?: boolean }) {
+  const box = useRef<HTMLButtonElement & HTMLSpanElement>(null);
+  const [shown, again] = usePicture(picture.path, useNear(box)), src = useShade(shown);
   const name = nameOf(picture), gone = shown.kind === "gone";
+  if (!open) return <span ref={box} class={`${extra} ${shown.kind}`}>{shown.kind === "ready" ? <img src={src || undefined} alt={name} draggable={false} decoding="async" /> : <><Icon name="image" size={14} /><span class="sr-only">{name}</span></>}</span>;
   // One that is not here has nothing larger to show: a press looks again, and its tip says what is wrong.
   return (
-    <button ref={box} type="button" class={`${extra} ${shown.kind}${lit ? " lit" : ""}`} title={gone ? `${name}. ${shown.words}` : name} aria-label={gone ? `${name}. ${shown.words}` : `Show ${name} large`}
+    <button ref={box} type="button" class={`${extra} ${shown.kind}${shown.kind === "ready" && shown.drawing ? " drawn" : ""}${lit ? " lit" : ""}`} title={gone ? `${name}. ${shown.words}` : name} aria-label={gone ? `${name}. ${shown.words}` : shown.kind === "ready" && shown.drawing ? `Open the drawing ${name}` : `Show ${name} large`}
       onClick={(e) => { e.preventDefault(); if (gone) again(); else open(picture); }}>
-      {shown.kind === "ready" ? <img src={shown.url} alt="" draggable={false} decoding="async" /> : <Icon name="image" size={14} />}
+      {shown.kind === "ready" ? <img src={src || undefined} alt="" draggable={false} decoding="async" /> : <Icon name="image" size={14} />}
     </button>
   );
 }
 
-/** A picture that is being kept, or was not. */
-export interface PictureJob { id: number; words: string; failed: boolean; action?: { label: string; run: () => void }; close?: () => void }
+/** A picture that is being kept, or was not; or a drawing that was not finished. */
+export interface PictureJob { id: number | string; words: string; failed: boolean; /** Nothing went wrong, and nothing is being done: it waits. */ waits?: boolean; action?: { label: string; run: () => void }; second?: { label: string; run: () => void }; close?: () => void }
 
 /** Under the text: the note's pictures while it is written (the text itself shows only their names), and what is being kept. */
 export function PictureStrip({ pictures, at, jobs, shared, open }: { pictures: readonly NotePicture[]; at: string | null; jobs: readonly PictureJob[]; shared: boolean; open: OpenPicture }) {
@@ -87,9 +89,10 @@ export function PictureStrip({ pictures, at, jobs, shared, open }: { pictures: r
       )}
       {jobs.map((j) => (
         <div key={j.id} class={`note-pics-job${j.failed ? " failed" : ""}`} role={j.failed ? "alert" : undefined}>
-          {j.failed ? <Icon name="warn" size={13} /> : <Spinner color="currentColor" />}
+          {j.waits ? <Icon name="edit" size={13} /> : j.failed ? <Icon name="warn" size={13} /> : <Spinner color="currentColor" />}
           <span class="note-pics-words">{j.words}</span>
           {j.action && <Button size="sm" onClick={j.action.run}>{j.action.label}</Button>}
+          {j.second && <Button size="sm" kind="ghost" onClick={j.second.run}>{j.second.label}</Button>}
           {j.close && <IconButton icon="x" size={13} label="Dismiss" onClick={j.close} />}
         </div>
       ))}
@@ -99,26 +102,28 @@ export function PictureStrip({ pictures, at, jobs, shared, open }: { pictures: r
 
 /** On the "Save to Notes" sheet: the picture that goes above the text, small. `show` false (the switch is off) names it only. */
 export function CapturedPicture({ picture, show }: { picture: NotePicture; show: boolean }) {
-  const [shown] = usePicture(picture.path, show);
+  const [shown] = usePicture(picture.path, show), src = useShade(shown);
   const name = nameOf(picture);
   return (
     <figure class={`capture-picture ${shown.kind}`}>
-      {show && shown.kind === "ready" ? <img src={shown.url} alt="" draggable={false} /> : <Icon name="image" size={16} />}
+      {show && shown.kind === "ready" ? <img src={src || undefined} alt="" draggable={false} /> : <Icon name="image" size={16} />}
       <figcaption><span>{name}</span>{show && shown.kind === "gone" ? <span class="muted">{shown.words}</span> : !show && <span class="muted">Goes into the note</span>}</figcaption>
     </figure>
   );
 }
 
 /** A picture on its own, as large as the window lets it be, or at its own size to read what is small in it. */
-export function LargePicture({ picture, among, onMove, onClose }: { picture: NotePicture; among: readonly NotePicture[]; onMove: OpenPicture; onClose: () => void }) {
-  const [shown, again] = usePicture(picture.path);
+export function LargePicture({ picture, among, onMove, onClose, onChange }: { picture: NotePicture; among: readonly NotePicture[]; onMove: OpenPicture; onClose: () => void; /** Change a drawing. Absent where the note cannot be changed. */ onChange?: ((p: NotePicture) => void) | undefined }) {
+  const [shown, again] = usePicture(picture.path), src = useShade(shown);
   const [full, setFull] = useState(false);
   const [larger, setLarger] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const press = useRef<{ x: number; y: number } | null>(null);
   const name = nameOf(picture), n = among.findIndex((p) => p.path === picture.path);
   const before = among[n - 1], after = n < 0 ? undefined : among[n + 1];
-  const move = (to: NotePicture | undefined) => { if (to) { setFull(false); onMove(to); } };
+  // The keyboard stays on the button (or the picture) it pressed, so the picture that came is said.
+  const [said, setSaid] = useState("");
+  const move = (to: NotePicture | undefined) => { if (to) { setFull(false); setSaid(`${nameOf(to)}, ${among.indexOf(to) + 1} of ${among.length}`); onMove(to); } };
 
   const natural = shown.kind === "ready" ? shown.w : 0;
   useLayoutEffect(() => {
@@ -148,15 +153,17 @@ export function LargePicture({ picture, among, onMove, onClose }: { picture: Not
       sub={among.length > 1 && n >= 0 ? `${n + 1} of ${among.length}` : undefined}
       footer={<>
         <Button kind="ghost" icon="folder" onClick={() => { onClose(); mini.ui.openView({ app: "dev.mini.files", view: "main", params: { path: picture.path } }); }}>Show in Files</Button>
+        {onChange && shown.kind === "ready" && shown.drawing && <Button icon="edit" onClick={() => onChange(picture)}>Change drawing</Button>}
         <span class="pic-large-space" />
         {larger && <Button onClick={() => setFull(!full)}>{full ? "Fit" : "Actual size"}</Button>}
         {among.length > 1 && <><IconButton icon="left" label="Previous picture" disabled={!before} onClick={() => move(before)} /><IconButton icon="right" label="Next picture" disabled={!after} onClick={() => move(after)} /></>}
       </>}>
+      <div class="sr-only" role="status">{said}</div>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a shortcut for the two buttons under the picture */}
       <div ref={stage} class={`pic-stage${full ? " full" : ""}${larger ? " larger" : ""}`} onKeyDown={onKeyDown} {...(full ? { tabIndex: 0, role: "group", "aria-label": `${name} at actual size` } : {})}>
         {shown.kind === "ready" ? (
           // biome-ignore lint/a11y/useKeyWithClickEvents: the button under it does the same from the keyboard
-          <img src={shown.url} alt={name} draggable={false} onClick={(e) => {
+          <img src={src || undefined} style={full && shown.drawing ? { width: shown.w } : undefined} alt={name} draggable={false} onClick={(e) => {
             if (!larger) return;
             const r = e.currentTarget.getBoundingClientRect();
             press.current = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, encodeQr, Icon, qrPath } from "@mini/kit";
 import { cardText, codeText, partsOf, pickCard, startWith, tooMuch } from "../core/card";
 import type { Contact } from "../types";
-import { copyText } from "./device";
+import { copyText } from "@mini/kit/src/copyText";
 import { shownName } from "./words";
 import "./card.css";
 
@@ -83,7 +83,7 @@ export function CardCode({ contact, mine, show, onShow, onSaveFile, onClose }: C
 export function IsThisYou({ onYes }: { onYes: () => void }) {
   return (
     <section class="pp-strip" aria-label="Your own card">
-      <span class="pp-strip-mark" aria-hidden="true"><Icon name="user" size={15} /></span>
+      <span class="pp-strip-mark" aria-hidden="true"><Icon name="user" size={16} /></span>
       <p class="pp-strip-text">Is this your own card?</p>
       <Button size="sm" onClick={onYes}>This is me</Button>
     </section>

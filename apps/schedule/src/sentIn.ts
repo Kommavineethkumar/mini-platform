@@ -2,14 +2,16 @@
 // opens. Pure. Everything that arrives is untrusted: only the fields named here are read, each is cut to a length, and nothing is
 // saved by reading it. The form opens filled in and the person presses Create event.
 import { ORIGIN_LIMITS, appId, cutTo, isRecord, oneLine, plainText, readBack, webAddress, type Origin } from "./origin";
-import { DAY_MINUTES, LIMITS, MINUTE, atMinute, dayFromKey, isJoinLink, minuteOfDay, startOfDay, type WeekStart } from "./model";
+import { DAY_MINUTES, LIMITS, MINUTE, atMinute, dayFromKey, dayKey, isJoinLink, minuteOfDay, startOfDay, type WeekStart } from "./model";
 import { minuteOfInput, type Draft } from "./form";
-import { daySaid, readLine, typedDraft, type Typed } from "./typeEvent";
+import { whereIn } from "./where";
+import { readStretch, stretchSaid } from "./stretch";
+import { readLine, typedDraft, type Typed } from "./typeEvent";
 
 export const SENT_INTENTS = ["create.event", "share.text", "share.url"] as const;
 
-/** When it is, as far as it was said: a day, minutes after midnight, minutes long. */
-export interface When { day: number | null; start: number | null; length: number | null }
+/** When it is, as far as it was said: a day, minutes after midnight, minutes long. A day without a time is whole, through `last`. */
+export interface When { day: number | null; start: number | null; length: number | null; last: number | null }
 
 export interface Sent {
   /** What the sender called it, one line. May be empty. */
@@ -25,6 +27,8 @@ export interface Sent {
   /** A day and a time may be read from `text`: not from the notes of an event (`create.event`). */
   reads: boolean;
   origin: Origin | null;
+  /** The sender means an event for everyone on this schedule, so it is not made as an Only me event instead. */
+  everyone?: true;
 }
 
 /** How much of what arrives is looked at, how much of that is read for a date, and in how many pieces. */
@@ -44,10 +48,11 @@ function moment(v: unknown): { day: number; minute: number | null } | null {
 function whenOf(start: unknown, end: unknown): When | null {
   const from = moment(start), to = moment(end);
   if (!from) return null;
-  if (from.minute === null || !to || to.minute === null) return { day: from.day, start: from.minute, length: null };
+  if (from.minute === null) return { day: from.day, start: null, length: null, last: to && to.day > from.day ? to.day : from.day };
+  if (!to || to.minute === null) return { day: from.day, start: from.minute, length: null, last: null };
   const minutes = Math.round((atMinute(to.day, to.minute) - atMinute(from.day, from.minute)) / MINUTE);
   // The form holds one end time, under a day after the start.
-  return { day: from.day, start: from.minute, length: minutes >= LIMITS.minMinutes && minutes < DAY_MINUTES ? minutes : null };
+  return { day: from.day, start: from.minute, length: minutes >= LIMITS.minMinutes && minutes < DAY_MINUTES ? minutes : null, last: null };
 }
 
 /** What was sent to Schedule in view params, or null when the view was opened for something else. Never throws. */
@@ -62,10 +67,12 @@ export function readSent(params: unknown): Sent | null {
   const title = oneLine(data.title, LIMITS.title);
   if (!title && !text && !url) return null;
   const app = appId(params.from), back = readBack(data.back);
+  const everyone = event && data.everyone === true ? { everyone: true as const } : {};
   const named = title || firstLine(text)?.words || hostOf(url) || "";
   return {
     title, text, url, words, card: words && !!text && typeof back?.params.card === "string", reads: !event, when: event ? whenOf(data.start, data.end) : null,
-    origin: app && named ? { app, title: cutTo(named, ORIGIN_LIMITS.title), ...(back ? { back } : {}), ...(url ? { url } : {}) } : null,
+    origin: app && named ? { app, title: cutTo(named, ORIGIN_LIMITS.title), ...(back ? { back } : {}), ...(url ? { url } : {}), ...everyone } : null,
+    ...everyone,
   };
 }
 
@@ -118,7 +125,11 @@ export const spokenTimes = (s: string): string => s.replace(/\b(\d{4}-\d\d-\d\d)
   return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
 });
 
-export interface Found { typed: Typed; /** The piece of text it was read from. */ from: string; /** A time zone named beside the time. */ zone: string | null }
+/** "Dec 29: Submit the report", "due Dec 29.": the mark after a date is no part of it, and the line reader takes one for a clock time. */
+const AFTER_DATE = /\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s+20\d\d)?)(?<=\d(?:st|nd|rd|th)?)[:.](?=\s|$)/gi;
+export const plainDates = (s: string): string => s.replace(AFTER_DATE, "$1,");
+
+export interface Found { typed: Typed; /** The last of several whole days that it names. */ last: number | null; /** The piece of text it was read from. */ from: string; /** A time zone named beside the time. */ zone: string | null }
 
 /**
  * The first day and time still ahead that the words name, read piece by piece (a line, or a sentence of a long one) with the same
@@ -133,10 +144,12 @@ export function findWhen(text: string, now: number, weekStart: WeekStart): Found
   const today = startOfDay(now);
   const read = (from: string): Found | null => {
     if (!DAY_WORDS.test(from) && !CLOCK_WORDS.test(from)) return null;
-    const typed = readLine(from, { now, weekStart, names: [] });
+    const several = readStretch(from, { now, weekStart, names: [] }), line = plainDates(from);
+    if (several) return { typed: several.typed, last: several.last, from, zone: null };
+    const typed = readLine(line, { now, weekStart, names: [] });
     if (typed.day === null || typed.day < today || (typed.start !== null && atMinute(typed.day, typed.start) <= now)) return null;
     if (typed.dayNamed ? typed.start === null && (typed.day === today || !DAY_WORDS.test(from)) : !CLOCK_WORDS.test(from)) return null;
-    return { typed, from, zone: typed.start === null ? null : ZONE.exec(from)?.[1] ?? null };
+    return { typed, last: null, from, zone: typed.start === null ? null : ZONE.exec(from)?.[1] ?? null };
   };
   let day: Found | null = null, time: Found | null = null;
   for (const [i, piece] of pieces.entries()) {
@@ -157,7 +170,7 @@ export function findWhen(text: string, now: number, weekStart: WeekStart): Found
 export function whenSaid(f: Found, now: number): string {
   const { day, start } = f.typed;
   if (day === null) return "";
-  return `${daySaid(day, now)}, read from “${cutTo(f.from, 90)}”.${start === null ? " No time was found, so check the hours." : f.zone ? ` It names a time zone (${f.zone}), so check the hours.` : ""}`;
+  return `${stretchSaid(day, f.last ?? day, now)}, read from “${cutTo(f.from, 90)}”.${f.last !== null ? "" : start === null ? " No time was found, so it takes the whole day." : f.zone ? ` It names a time zone (${f.zone}), so check the hours.` : ""}`;
 }
 
 /** Ends as a sentence that goes on ("The review is Monday"), or starts as one about something else ("We moved it to Monday"). */
@@ -165,13 +178,14 @@ const GOES_ON = /\b(?:a|an|the|and|or|but|is|are|was|be|by|on|in|at|to|of|for|fr
 const ABOUT_IT = /^(?:i|we|you|he|she|it|they|this|that|there|so|then|and|but|or)\b/i;
 /**
  * What the line the time was read from says happens then: "Call with Priya Tue 10am about the hall" is a call with Priya, whatever
- * the note it stands in is called. Null for a line that is no name by itself, so the title that was sent stays.
+ * the note it stands in is called. A day alone names it only when the line is all there is. Null for a line that is no name by itself,
+ * so the title that was sent stays.
  */
-function saidThen(f: Found | null): string | null {
-  if (!f?.typed.dayNamed || f.typed.start === null || f.typed.repeat !== "none") return null;
+function saidThen(f: Found | null, alone: boolean): string | null {
+  if (!f?.typed.dayNamed || (f.typed.start === null && f.last === null && !alone) || f.typed.repeat !== "none") return null;
   const name = f.typed.title.replace(/[\s,;:.–—-]+$/, "").replace(/^[\s,;:–—-]+/, "");
   const words = name.split(" ").length;
-  return words >= 2 && words <= 10 && name.length <= 70 && /\p{L}{2}/u.test(name) && !/https?:/i.test(name) && !LABEL.test(name) && !GOES_ON.test(name) && !ABOUT_IT.test(name) ? name : null;
+  return words >= (alone && f.typed.start === null ? 1 : 2) && words <= 10 && name.length <= 70 && /\p{L}{2}/u.test(name) && !/https?:/i.test(name) && !LABEL.test(name) && !GOES_ON.test(alone ? name.replace(/\s+due$/i, "") : name) && !ABOUT_IT.test(name) ? name : null;
 }
 
 // ------------------------------------------------------------------ the form
@@ -186,36 +200,37 @@ export interface SentDraft { draft: Draft; /** What was read from the words, or 
 /** The New event form for what was sent. `base` is the form a plain New event opens with: what was not said comes from it. */
 export function sentDraft(s: Sent, o: { base: Draft; now: number; weekStart: WeekStart }): SentDraft {
   // The notes of an event another app named itself are about it, and may speak of other days: there only the name is read.
-  const read = s.reads ? s.text : "";
+  // The place has a field of its own: the line that only said it goes.
+  const { where, rest: text } = whereIn(s.text, bare), read = s.reads ? text : "";
   const sent = s.card ? "" : s.title, found = s.when ? null : findWhen(sent ? `${sent}\n${read}` : read, o.now, o.weekStart);
-  let title = sent, notes = s.text;
+  let title = sent, notes = text;
   if (title) {
-    if (s.words) title = saidThen(found) ?? title;
+    if (s.words) title = saidThen(found, !text.trim().includes("\n")) ?? title;
     // A note often begins with its own title, which the form shows already.
     const first = firstLine(notes);
     if (first && first.words.toLowerCase() === s.title.toLowerCase()) notes = notes.split("\n").filter((_, i) => i !== first.at).join("\n");
   }
   if (!title) {
-    const first = firstLine(s.text);
+    const first = firstLine(text) ?? firstLine(s.text);
     if (first) {
       // "Lunch with Sam tomorrow at 1pm": the words the time was read from are not part of the name.
       const left = found && found.from === first.words && found.typed.repeat === "none" ? found.typed.title.replace(/[\s,;:–—-]+$/, "") : "";
       const name = /\p{L}{2}/u.test(left) && !LABEL.test(left) ? left : first.words;
       title = cutTo(name, LIMITS.title);
       // A long first line is a paragraph: it stays whole in the notes, and the title is its start.
-      if (name.length <= LIMITS.title) notes = s.text.split("\n").filter((_, i) => i !== first.at).join("\n");
+      if (name.length <= LIMITS.title) notes = text.split("\n").filter((_, i) => i !== first.at).join("\n");
     } else title = hostOf(s.url);
   }
   notes = notes.replace(/\n{3,}/g, "\n\n").trim();
   const link = s.url && isCall(s.url) ? s.url : callIn(s.text) ?? "";
   const page = s.url && s.url !== link && !notes.includes(s.url) ? s.url : "";
   notes = page ? [cutWell(notes, LIMITS.notes - page.length - 2), page].filter(Boolean).join("\n\n").slice(0, LIMITS.notes) : cutWell(notes, LIMITS.notes);
-  const when: When = s.when ?? (found ? found.typed : { day: null, start: null, length: null });
-  const typed: Typed = { title, day: when.day, dayNamed: when.day !== null, start: when.start, length: when.length, ends: false, people: [], repeat: "none", every: 1, until: "", notes: [] };
+  const when: When = s.when ?? (found ? { ...found.typed, last: found.typed.start === null ? found.last ?? found.typed.day : null } : { day: null, start: null, length: null, last: null });
+  const typed: Typed = { title, day: when.day, dayNamed: when.day !== null, start: when.start, opens: s.when ? undefined : found?.typed.opens, length: when.length, ends: false, people: [], repeat: "none", every: 1, until: "", notes: [] };
   return {
-    draft: { ...typedDraft(o.base, typed), notes, link, ...(s.origin ? { from: s.origin } : {}) },
+    draft: { ...typedDraft(o.base, typed), lastDay: when.last === null ? undefined : dayKey(when.last), ...(where ? { where } : {}), notes, link, ...(s.origin ? { from: s.origin } : {}) },
     said: found ? whenSaid(found, o.now) : "",
-    exact: when.length !== null,
+    exact: when.length !== null || when.last !== null,
   };
 }
 

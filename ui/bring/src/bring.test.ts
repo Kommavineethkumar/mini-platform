@@ -83,6 +83,11 @@ describe("csv", () => {
     expect(back).toEqual(rows);
     expect(toCsv([["=1+1", -5]])).toBe("\ufeff'=1+1,-5\r\n");
   });
+  it("reads a quoted cell that stands a space after the separator, as many tools write them", () => {
+    expect(parseCsv('Name, Note, Amount\nFlat, "Pay, 12, now", "1,200.00" \n, "", "5"\n').rows).toEqual([["Name", " Note", " Amount"], ["Flat", "Pay, 12, now", "1,200.00 "], ["", "", "5"]]);
+    // A quote that does not close its cell is a mark like any other: 5" is a length.
+    expect(parseCsv('a, "b" c, 5"\nx, "y\nz,1,2\n').rows).toEqual([["a", ' "b" c', ' 5"'], ["x", ' "y'], ["z", "1", "2"]]);
+  });
   it("finds columns whatever their case and marks", () => {
     const t = readTable("Due Date;Name\n2026-01-02;Post\n");
     expect(t.find("title", "due_date")).toBe(0);

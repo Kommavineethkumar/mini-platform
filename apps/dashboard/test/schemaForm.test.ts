@@ -37,7 +37,7 @@ describe("fieldsOf", () => {
   it("copes with no schema, a bad schema, odd property values", () => {
     expect(fieldsOf(undefined)).toEqual([]);
     expect(fieldsOf({ type: "object" })).toEqual([]);
-    expect(fieldsOf({ properties: { a: null as any, b: 5 as any } }).map((x) => x.kind)).toEqual(["json", "json"]);
+    expect(fieldsOf({ properties: { a: null as never, b: 5 as never } }).map((x) => x.kind)).toEqual(["json", "json"]);
   });
 });
 

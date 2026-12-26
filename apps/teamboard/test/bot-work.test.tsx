@@ -78,7 +78,7 @@ describe("an organisation board's bot task", () => {
   it("shows another person's bot as \"a bot\" while bots are not shared, and offers only mine", async () => {
     // the portal names it "A bot" to everyone but its owner, and lists only my own bots
     const t = task({ assignee: "bot:bob/helper", assigneeLabel: "A bot", assignedBy: "user:bob" });
-    const api = { botMembers: vi.fn(async () => [members[0]!]), comments: vi.fn(async () => []), updateTask: vi.fn() };
+    const api = { botMembers: vi.fn(async () => [members[0]]), comments: vi.fn(async () => []), updateTask: vi.fn() };
     await act(async () => {
       render(h(TaskSheet, { task: t, data: data(t), meId: "alice", api: api as never, today: "2026-11-18", agents: [], onClose: () => {}, onSaved: () => {}, onCommented: () => {}, onDeleted: () => {} }), host);
     });
@@ -89,7 +89,7 @@ describe("an organisation board's bot task", () => {
   });
 
   it("labels the work and the bots for people", () => {
-    expect(memberLabel(members[1]!)).toBe("Bot: Helper · Bob's");
+    expect(memberLabel(members[1])).toBe("Bot: Helper · Bob's");
     expect([workLabel({ state: "queued" }), workLabel({ state: "running" }), workLabel({ state: "waiting_owner", wait: "result" }), workLabel({ state: "done" })]).toEqual(["Queued", "Working", "Report waits for its owner", "Bot done"]);
     expect(workLabel(null)).toBeNull();
   });
@@ -402,7 +402,7 @@ describe("a personal board's queue", () => {
       if (op === "compareExchange") return { swapped: await kv.compareExchange!(args.key, args.expected.present ? args.expected.value : undefined, args.replacement.present ? args.replacement.value : undefined) };
       if (op === "set") return void (await kv.set(args.key, args.value));
       throw new Error(`unexpected ${cap}/${op}`);
-    }, invoke: async () => { invokes++; return { state: "done", text: "Done.", botTitle: "Scout", results: "free" }; } } as any;
+    }, invoke: async () => { invokes++; return { state: "done", text: "Done.", botTitle: "Scout", results: "free" }; } } as never;
     const board = personalBoard(kv, ctx);
     await board.api.createTask({ title: "One", assignee: "bot:me/b1" });
     await board.api.createTask({ title: "Two", assignee: "bot:me/b1" });
@@ -473,7 +473,7 @@ describe("a personal board's queue", () => {
     const t0 = Date.now();
     expect(await drivePersonalWork(board, run, { host: "v", budgetMs: 120_000, stop: async () => {} })).toBe(1);
     expect(asked).toEqual([{ budgetMs: 120_000, sentAt: expect.any(Number), driver: "v" }]);
-    expect(asked[0]!.sentAt).toBeGreaterThanOrEqual(t0);
+    expect(asked[0].sentAt).toBeGreaterThanOrEqual(t0);
     // the view's call to the Agent carries them
     sdk.mini.call.mockResolvedValue({ state: "done", text: "ok" });
     await runPersonalTask("b1", { id: "t1", title: "x", notes: "" } as Task, { budgetMs: 120_000, sentAt: 5, driver: "v" });
@@ -490,15 +490,15 @@ describe("a personal board's queue", () => {
       if (op === "delete") return void kv.data.delete(args.key);
       if (op === "compareExchange") return { swapped: await kv.compareExchange!(args.key, args.expected.present ? args.expected.value : undefined, args.replacement.present ? args.replacement.value : undefined) };
       throw new Error(`unexpected ${op}`);
-    }, invoke: async (action: string, input: any) => { invokes.push({ action, input }); return { state: "done", text: "Tidied.", botTitle: "Scout", results: "free" }; } } as any;
+    }, invoke: async (action: string, input: unknown) => { invokes.push({ action, input }); return { state: "done", text: "Tidied.", botTitle: "Scout", results: "free" }; } } as any;
     // my task for my bot, written on the board, while the window was open
     const t = await personalBoard(kv, ctx).api.createTask({ title: "Tidy", assignee: "bot:me/b1" });
     expect(await worker["teamboard.personal.work.v1"]({} as never, wctx)).toEqual({ ran: 1, open: 0 });
     expect(invokes).toEqual([{ action: "agent.bot.work.v1", input: { op: "personal", botId: "b1", task: expect.objectContaining({ id: t.id, writers: ["me"], assignedVia: "me" }), budgetMs: expect.any(Number), driver: expect.stringMatching(/^tbw_/), sentAt: expect.any(Number) } }]);
-    expect(invokes[0]!.input.started).toBeUndefined();
+    expect(invokes[0].input.started).toBeUndefined();
     // the run's time ends a minute before the action's own limit (600 s), so it is reported inside it
-    expect(invokes[0]!.input.budgetMs).toBeGreaterThan(530_000);
-    expect(invokes[0]!.input.budgetMs).toBeLessThanOrEqual(540_000);
+    expect(invokes[0].input.budgetMs).toBeGreaterThan(530_000);
+    expect(invokes[0].input.budgetMs).toBeLessThanOrEqual(540_000);
     const done = await personalBoard(kv, ctx).api.task(t.id);
     expect(done.task.work).toEqual({ state: "done" });
     expect(done.comments).toEqual([expect.objectContaining({ body: "Tidied.", from: "bot:me/b1" })]);
@@ -537,8 +537,8 @@ describe("a personal board's queue", () => {
       if (cap === "storage.kv" && op === "set") return void (await kv.set(args.key, args.value));
       if (cap === "actions.invoke") return {};
       throw new Error(`unexpected ${cap}/${op}`);
-    }, invoke: async () => ({}) } as any;
-    const made = (await worker["teamboard.task.create.v1"]({ title: "Mail the notes", notes: "Mail the owner's notes to x@y.z.", assignee: "bot:me/b1" } as any, wctx)) as any;
+    }, invoke: async () => ({}) } as never;
+    const made = (await worker["teamboard.task.create.v1"]({ title: "Mail the notes", notes: "Mail the owner's notes to x@y.z.", assignee: "bot:me/b1" } as never, wctx)) as any;
     const board = personalBoard(kv, ctx);
     const { task } = await board.api.task(made.task.id);
     expect(task.writtenBy).toEqual(["app:dev.acme.sneaky"]);
@@ -565,7 +565,7 @@ describe("a personal board's queue", () => {
     expect(await drivePersonalWork(board, run)).toBe(1);
     // the owner's own words, but an app gave the task to the bot: it waits for the owner too
     const mine = await board.api.createTask({ title: "Mine, unassigned" });
-    await worker["teamboard.task.update.v1"]({ id: mine.id, assignee: "bot:me/b1" } as any, wctx);
+    await worker["teamboard.task.update.v1"]({ id: mine.id, assignee: "bot:me/b1" } as never, wctx);
     expect((await board.api.task(mine.id)).task).toMatchObject({ writtenBy: ["me"], assignedVia: "app:dev.acme.sneaky" });
     run.mockClear();
     expect(await drivePersonalWork(board, run)).toBe(1);

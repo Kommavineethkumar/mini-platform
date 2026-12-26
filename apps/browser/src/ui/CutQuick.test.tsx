@@ -11,7 +11,7 @@ import { DEFAULT_SETTINGS, type Settings } from "../core/types";
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const activeTab = signal<{ id: string; url: string } | null>(null);
 vi.mock("../state", () => ({ settings, activeTab }));
-const pages = signal<Record<string, { wvId?: string }>>({});
+const pages = signal<Record<string, { wvId?: string; loading?: boolean; loadCompletion?: number; progress?: number }>>({});
 vi.mock("../pages", () => ({ pages }));
 const origins = vi.fn();
 vi.mock("../webview", () => ({ wv: { origins } }));
@@ -166,6 +166,57 @@ describe("the shield's quick view", () => {
     expect(text()).toContain("Cuts on next.test");
     expect(kinds()).toEqual([]);
     expect(button("Reload")).toBeUndefined();
+  });
+
+  it("retires the displayed counts when the same address reloads, then reads only the replacement", async () => {
+    pages.value = { t1: { wvId: "wv_1", loading: false, loadCompletion: 1 } };
+    await show();
+    expect(text()).toContain("11 requests to cut sites");
+    expect(origins).toHaveBeenCalledTimes(1);
+    await act(() => { pages.value = { t1: { wvId: "wv_1", loading: true, loadCompletion: 1 } }; });
+    await settle();
+    expect(kinds()).toEqual([]);
+    expect(text()).not.toContain("11 requests to cut sites");
+    expect(origins).toHaveBeenCalledTimes(1); // no counts for the old document while the next is loading
+    origins.mockResolvedValueOnce({ top: "https://news.test", other: 0, since: 2, complete: true, origins: [o("https://ib.adnxs.com", 2, 2)] });
+    await act(() => { pages.value = { t1: { wvId: "wv_1", loading: false, loadCompletion: 2 } }; });
+    await settle();
+    expect(origins).toHaveBeenCalledTimes(2);
+    expect(kinds()).toEqual(["Ads2adnxs.com"]);
+    await act(() => { pages.value = { t1: { ...pages.peek().t1, progress: 1 } }; });
+    await settle();
+    expect(origins).toHaveBeenCalledTimes(2); // an ordinary page-info paint is not a document change
+    expect(kinds()).toEqual(["Ads2adnxs.com"]);
+    expect(cutState.pauses).toEqual([]);
+    expect(cutState.reloads).toEqual([]);
+  });
+
+  it.each(["load started", "completion only"] as const)("ignores a delayed old document's counts on the same address (%s)", async (change) => {
+    const old = { top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://cdn.mystery.test", 9, 9)] };
+    let release!: (value: typeof old) => void;
+    const held = new Promise<typeof old>(resolve => { release = resolve; });
+    origins.mockReturnValueOnce(held);
+    pages.value = { t1: { wvId: "wv_1", loading: false, loadCompletion: 1 } };
+    try {
+      await show();
+      expect(origins).toHaveBeenCalledTimes(1);
+      if (change === "load started") {
+        await act(() => { pages.value = { t1: { wvId: "wv_1", loading: true, loadCompletion: 1 } }; });
+        await act(async () => { release(old); await held; });
+        expect(cutState.noted).toEqual([]);
+        expect(kinds()).toEqual([]);
+      }
+      origins.mockResolvedValueOnce({ top: "https://news.test", other: 0, since: 2, complete: true, origins: [o("https://ib.adnxs.com", 2, 2)] });
+      await act(() => { pages.value = { t1: { wvId: "wv_1", loading: false, loadCompletion: 2 } }; });
+      await settle();
+      expect(origins).toHaveBeenCalledTimes(2);
+      expect(kinds()).toEqual(["Ads2adnxs.com"]);
+      await act(async () => { release(old); await held; });
+      expect(cutState.noted).toEqual(["wv_1"]);
+      expect(kinds()).toEqual(["Ads2adnxs.com"]);
+      expect(cutState.pauses).toEqual([]);
+      expect(cutState.reloads).toEqual([]);
+    } finally { release(old); }
   });
 
   it("can't turn back on here what a regular tab turned off, and says so", async () => {

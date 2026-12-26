@@ -71,7 +71,7 @@ describe("host events the shell used to drop (PL-19)", () => {
     await settle(60);
     for (const s of spies) expect(s).toHaveBeenCalled();
     expect(fetchApps).toHaveBeenCalledExactlyOnceWith(new URLSearchParams({ workspace: personal.workspace }));
-    expect(ticks.map((t, i) => t.value - before[i]!)).toEqual(ticks.map(() => 1));
+    expect(ticks.map((t, i) => t.value - before[i])).toEqual(ticks.map(() => 1));
   });
 });
 
@@ -333,7 +333,7 @@ describe("shortcuts are written the platform's way", () => {
     await act(() => { input.value = "sidebar"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     const grid = document.querySelector(".sc-grid")?.textContent ?? "";
     expect(grid).toContain("Toggle sidebar");
-    expect(grid).not.toContain("Command palette");
+    expect(grid).not.toContain("Command bar");
     await act(() => { input.value = "zzz"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(document.querySelector('[role="status"]')?.textContent).toContain("No binding matches");
   });
@@ -354,7 +354,7 @@ describe("frame CSS for every platform", () => {
     expect(sidebar).toMatch(/\.sb-item \{[^}]*min-height: max\(36px, var\(--row, 28px\)\)/);
     for (const sel of [".sb-loose", ".search-pill"]) expect(sidebar).toMatch(new RegExp(`\\${sel} \\{[^}]*min-height: max\\(36px, var\\(--row, 28px\\)\\)`));
     // the loose-tabs label is a button: it takes the row's height, not its text's (15px at Text size Small)
-    expect(sidebar).toMatch(/\.sb-loose \.t \{[^}]*align-self: stretch/);
+    expect(sidebar).toMatch(/\.sb-loose button\.t \{[^}]*align-self: stretch/);
     expect(sidebar).not.toMatch(/@media \(pointer: coarse\)/);
     expect(sidebar).toMatch(/\.sidebar\.sheet \{ padding: 0; left: calc\(8px \+ var\(--safe-left\)\)/);
     expect(launcher).toMatch(/@media \(max-width: 720px\)[\s\S]*\.lc-panel \{[^}]*calc\(100 \* var\(--dvh\) - var\(--lc-top\) - 8px - var\(--bottom-inset\)\)/);

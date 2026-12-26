@@ -135,13 +135,26 @@ describe("Zoom keeps the fits up front", () => {
 });
 
 describe("More keeps the everyday rows and folds the rest behind More…", () => {
-  const ROWS = ["Print", "Present", "Save PDF to Notes", "Where you used this PDF", "Properties", "Keyboard shortcuts"];
+  const ROWS = ["Print", "Present", "Save PDF to Notes", "Where you used this PDF", "Add to a task…", "Properties", "Keyboard shortcuts"];
 
   it.each(ROWS)("%s: hidden at rest, two presses away", async (row) => {
     await press(must(host.querySelector<HTMLElement>('button[aria-label="More"]')));
     expect(byText(row)).toBeNull();
     await press(must(byText("More…")));
     expect(shown(byText(row))).toBe(true);
+  });
+});
+
+describe("a scan is not offered what needs its words", () => {
+  const ROWS = ["Ask the Agent about this page", "Save page to Notes"];
+  it("draws the two rows for a PDF with text, and none of them for a scan", async () => {
+    await press(must(host.querySelector<HTMLElement>('button[aria-label="More"]')));
+    for (const row of ROWS) expect(byText(row), row).not.toBeNull();
+    await act(() => { session().state = { ...session().state, textless: true }; session().observe(151); });
+    for (const row of ROWS) expect(byText(row), row).toBeNull();
+    expect(byText("Save a copy")).not.toBeNull();
+    // The session outlives a test: the next one reads a PDF with words again.
+    await act(() => { session().state = { ...session().state, textless: false }; session().observe(152); });
   });
 });
 

@@ -110,3 +110,28 @@ it("the footer is one line and the safety note is its title and the field's desc
   const shown = [...foot.childNodes].filter((n) => !(n instanceof HTMLElement && n.classList.contains("sr-only"))).map((n) => n.textContent).join("");
   expect(shown).toBe(`↑↓ move ${formatShortcut("Enter")} insert, not run esc close`);
 });
+
+it("takes a command out of the list with its × or Shift+Delete, and keeps the place", async () => {
+  document.body.append(root);
+  let lines = ["one", "two", "three", "four"];
+  const forget = vi.fn((c: string) => { lines = lines.filter((l) => l !== c); }), pick = vi.fn(), search = () => lines;
+  await act(() => render(<HistoryPicker search={search} ended={false} onPick={pick} onClose={() => {}} onForget={forget} />, root));
+  const input = root.querySelector<HTMLInputElement>("input"), on = () => root.querySelector('[aria-selected="true"] code')?.textContent;
+  const key = (k: string, more: KeyboardEventInit = {}) => act(() => { input?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); });
+  await key("ArrowDown"); expect(on()).toBe("two");
+  await key("Delete"); expect(forget).not.toHaveBeenCalled(); // that edits what is typed
+  await key("Delete", { shiftKey: true });
+  expect(forget).toHaveBeenLastCalledWith("two"); expect(on()).toBe("three");
+  await act(() => { root.querySelector<HTMLElement>('[aria-selected="true"] button')?.click(); });
+  expect(forget).toHaveBeenLastCalledWith("three"); expect(on()).toBe("four");
+  expect([document.activeElement === input, pick.mock.calls.length, root.querySelector(".histn")?.textContent]).toEqual([true, 0, "2 commands"]);
+});
+
+it("goes by pages in a long list", async () => {
+  document.body.append(root);
+  const search = () => Array.from({ length: 30 }, (_, i) => `cmd ${i}`), pick = vi.fn();
+  await act(() => render(<HistoryPicker search={search} ended={false} onPick={pick} onClose={() => {}} />, root));
+  await act(() => { for (const key of ["PageDown", "PageDown", "PageUp", "Enter"]) root.querySelector("input")?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  expect(pick).toHaveBeenCalledExactlyOnceWith("cmd 10");
+  expect(root.querySelector('[role="option"] button')).toBeNull();
+});

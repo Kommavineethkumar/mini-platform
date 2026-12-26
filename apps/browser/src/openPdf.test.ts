@@ -92,11 +92,11 @@ describe("a tab that shows a PDF", () => {
     expect(P.pdfInLink(t, PDF)).toBeNull();
   });
 
-  it("hands over nothing the organization does not allow", () => {
-    blockFor.mockReturnValue({ title: "example.org is blocked", text: "Your organization doesn't allow this site in the Browser." });
+  it("hands over nothing the organisation does not allow", () => {
+    blockFor.mockReturnValue({ title: "example.org is blocked", text: "Your organisation doesn't allow this site in the Browser." });
     P.openPdfInReader("a");
     expect(openView).not.toHaveBeenCalled();
-    expect(quietToast).toHaveBeenCalledWith("example.org is blocked. Your organization doesn't allow this site in the Browser.");
+    expect(quietToast).toHaveBeenCalledWith("example.org is blocked. Your organisation doesn't allow this site in the Browser.");
   });
 });
 

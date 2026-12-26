@@ -2,7 +2,8 @@
 // room (App.tsx), else in a sheet over it.
 import { Button, IconButton, Popover, MenuItem, MenuSep, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { belongings, copyText } from "./api";
+import { copyText } from "@mini/kit/src/copyText";
+import { belongings } from "./api";
 import { aheadText, dateText, daysBetween, fullDate } from "./days";
 import { toKept } from "./money";
 import { PhotoDialog, PhotoRow, PictureAdder } from "./Pictures";
@@ -12,13 +13,13 @@ import { usePhotos } from "./useThings";
 import { sayMoney } from "./viewMoney";
 
 const COPIED_MS = 2000;
-const MENU = 210;
+const MENU = 230;
 
 export interface ThingPageProps {
   row: ThingRow; today: string; version: number; currency: string; adding: boolean;
   /** The team in front, and what it sees of this thing when it is shared: "Ben has it since 3 Dec". Left out in a personal workspace. */
   team?: { name: string; can: boolean; sees?: string; onShare: () => void; onOpen: () => void };
-  onEdit: (row: ThingRow) => void; onLend: (row: ThingRow) => void; onBack: (row: ThingRow) => void; onGone: (row: ThingRow, gone: boolean) => void; onDelete: (row: ThingRow) => void;
+  onEdit: (row: ThingRow) => void; /** Writes down another one of the same. */ onLike: (row: ThingRow) => void; /** "Remind me": one reminder of Mini's own that opens this thing again. */ onRemind: (row: ThingRow) => void; onLend: (row: ThingRow) => void; onBack: (row: ThingRow) => void; onGone: (row: ThingRow, gone: boolean) => void; onDelete: (row: ThingRow) => void;
   onPictures: (row: ThingRow, files: File[]) => void; onFirst: (row: ThingRow, photo: string) => void; onRemovePhoto: (row: ThingRow, photo: string) => void; onSaved: (words: string) => void; onFail: (message: string) => void;
 }
 
@@ -40,13 +41,13 @@ function notes(r: ThingRow, today: string): string[] {
   const when = (day: string) => `${fullDate(day)}, ${aheadText(day, today)}`;
   if (r.gone) return [`Sold or gone since ${fullDate(r.gone)}`];
   return [
-    r.lent && `Lent to ${r.lent.to} since ${dateText(r.lent.since, today)}${r.lent.back ? `, back by ${dateText(r.lent.back, today)}` : ""}`,
+    r.lent && `Lent to ${r.lent.to} since ${dateText(r.lent.since, today)}${!r.lent.back ? "" : r.lent.back < today ? `, was due back ${dateText(r.lent.back, today)}` : r.lent.back === today ? ", due back today" : `, back by ${dateText(r.lent.back, today)}`}`,
     near(r.returnUntil, RETURN_DAYS) && `Return by ${when(r.returnUntil)}`,
     near(r.warrantyUntil, WARRANTY_DAYS) && `Warranty ends ${when(r.warrantyUntil)}`,
   ].filter((s): s is string => !!s);
 }
 
-export function ThingPage({ row, today, version, currency, adding, team, onEdit, onLend, onBack, onGone, onDelete, onPictures, onFirst, onRemovePhoto, onSaved, onFail }: ThingPageProps) {
+export function ThingPage({ row, today, version, currency, adding, team, onEdit, onLike, onRemind, onLend, onBack, onGone, onDelete, onPictures, onFirst, onRemovePhoto, onSaved, onFail }: ThingPageProps) {
   const { photos, lost } = usePhotos(row.id, row.photos, version);
   const [past, setPast] = useState<PastLoan[] | null>(null);
   const [large, setLarge] = useState<number | null>(null);
@@ -86,21 +87,23 @@ export function ThingPage({ row, today, version, currency, adding, team, onEdit,
       {facts.length > 0
         ? <dl class="bl-facts">{facts.map(([k, v]) => <div key={k as string} data-flip-key={k as string}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
         : <p class="muted">Only the name so far. Press Edit to add the place, warranty or serial number.</p>}
-      {row.notes && <section><h3 class="bl-group">Notes</h3><p class="bl-notes">{row.notes}</p></section>}
+      {row.notes && <section><h3 class="bl-group mini-home-label">Notes</h3><p class="bl-notes">{row.notes}</p></section>}
       <section>
-        <h3 class="bl-group">Photos</h3>
+        <h3 class="bl-group mini-home-label">Photos</h3>
         <PhotoRow name={row.name} count={row.photos} photos={photos} onOpen={setLarge} />
         {lost && <p class="hint">Some photos could not be read just now. Close this and open it again.</p>}
         <PictureAdder have={row.photos} busy={adding} onFiles={(files) => onPictures(row, files)} />
       </section>
       {loans.length > 0 && <section>
-        <h3 class="bl-group">Lent before</h3>
+        <h3 class="bl-group mini-home-label">Lent before</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul role="list" class="bl-past">{loans.map((l, i) => <li key={loanKey(loans.length - i)} data-flip-key={loanKey(loans.length - i)} class="bl-loan"><span>{l.to}</span><span class="muted">{l.since === l.returned ? fullDate(l.since) : `${dateText(l.since, l.returned)} to ${fullDate(l.returned)}`}</span></li>)}</ul>
       </section>}
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>
         {row.lent && !row.gone && <><MenuItem icon="edit" onClick={pick(() => onLend(row))}>Change the loan…</MenuItem><MenuSep /></>}
-        {team?.can && !team.sees && !row.gone && <><MenuItem icon="users" onClick={pick(team.onShare)}>{`Share with ${team.name}…`}</MenuItem><MenuSep /></>}
+        {team?.can && !team.sees && !row.gone && <><MenuItem icon="share" onClick={pick(team.onShare)}>{`Share with ${team.name}…`}</MenuItem><MenuSep /></>}
+        <MenuItem icon="plus" onClick={pick(() => onLike(row))}>Add another like this…</MenuItem>
+        {!row.gone && <MenuItem icon="bell" onClick={pick(() => onRemind(row))}>Remind me about it…</MenuItem>}
         {!row.gone && <MenuItem icon="box" onClick={pick(() => onGone(row, true))}>Sold or gone</MenuItem>}
         <MenuItem icon="trash" danger onClick={pick(() => onDelete(row))}>Delete</MenuItem>
       </Popover>}

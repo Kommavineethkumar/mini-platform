@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_FILL, defaultFillOf } from "../src/kinds";
 import { FIT_MS, fitEase } from "../src/motion";
 import { STICKY_COLOUR_KEY, recallStickyColour, rememberStickyColour } from "../src/stickyColour";
-import { caretAt, editorLayout, endGrow, grownFor, growTo, heightFor, labelPad, linesOf, setEditorField, shownHeight, sizeEditor } from "../src/textFit";
+import { caretAt, editorLayout, endGrow, grownFor, growTo, heightFor, labelPad, linesOf, setEditorField, shapeHeightFor, shownHeight, sizeEditor } from "../src/textFit";
 import { LINE, TEXT_SIZE } from "../src/textLayout";
 import type { ShapeId } from "../src/model";
+import { requireFixture } from "./fixtures/requireFixture";
 
 /** Every letter 10 units wide: easy to reason about. */
 const measure = (t: string) => t.length * 10;
@@ -31,8 +32,17 @@ describe("how tall a box must be to hold its words", () => {
     expect(heightFor("text", "a", 100, 300, measure)).toBe(300);
   });
 
-  it("leaves other shapes as they are", () => {
-    expect(heightFor("rect", "one two three four five six seven eight nine ten", 60, 50, measure)).toBe(50);
+  it("makes room for every line of a shape's label, by the same whole number over and under, and never less than it had", () => {
+    const words = "check the stock and say how long it takes", lines = linesOf("rect", words, 120, measure).length;
+    expect(lines).toBeGreaterThan(3);
+    const h = shapeHeightFor("rect", words, 120, 80, measure);
+    expect(h).toBeGreaterThanOrEqual(lines * STEP);
+    expect(h - lines * STEP).toBeLessThan(16);
+    expect(((h - 80) / 2) % 1).toBe(0);
+    for (const text of ["", "short", "two short"]) expect(shapeHeightFor("rect", text, 120, 80, measure)).toBe(80);
+    expect(shapeHeightFor("rect", words, 120, 400, measure)).toBe(400);
+    // A diamond is as wide as its words only near its middle, so it needs more.
+    expect(shapeHeightFor("diamond", words, 120, 80, measure)).toBeGreaterThanOrEqual(2 * lines * STEP);
   });
 });
 
@@ -77,7 +87,7 @@ describe("the box growing while it is typed into", () => {
 
   it("eases from its height to the new one over a short time", () => {
     expect(fitEase(100, 140, 0)).toBe(100);
-    const mid = fitEase(100, 140, FIT_MS / 2)!;
+    const mid = requireFixture(fitEase(100, 140, FIT_MS / 2), "fit midpoint");
     expect(mid).toBeGreaterThan(100);
     expect(mid).toBeLessThan(140);
     expect(fitEase(100, 140, FIT_MS)).toBeNull();
@@ -88,7 +98,7 @@ describe("the box growing while it is typed into", () => {
     growTo(ID, 160, 160, "a", 0, false);
     expect(shownHeight(ID, 0)).toEqual({ h: 160, easing: false });
     growTo(ID, 160, 200, "a longer text", 1000, false);
-    const mid = shownHeight(ID, 1000 + FIT_MS / 2)!;
+    const mid = requireFixture(shownHeight(ID, 1000 + FIT_MS / 2), "height midpoint");
     expect(mid.easing).toBe(true);
     expect(mid.h).toBeGreaterThan(160);
     expect(mid.h).toBeLessThan(200);
@@ -96,6 +106,13 @@ describe("the box growing while it is typed into", () => {
     expect(grownFor(ID, "a longer text")).toBe(200);
     expect(grownFor(ID, "other text")).toBeNull();
     expect(shownHeight("a:2" as ShapeId, 0)).toBeNull();
+  });
+
+  it("says how much higher a shape that grows from its middle starts", () => {
+    growTo(ID, 80, 80, "a", 0, true, true);
+    expect(shownHeight(ID, 0)).toEqual({ h: 80, up: 0, easing: false });
+    growTo(ID, 80, 120, "a few lines", 0, true, true);
+    expect(shownHeight(ID, 0)).toEqual({ h: 120, up: 20, easing: false });
   });
 
   it("is there at once with reduced motion", () => {
@@ -106,7 +123,7 @@ describe("the box growing while it is typed into", () => {
 
   it("keeps the words still while the box catches up: the field never scrolls a new line into view", () => {
     const field = document.createElement("textarea");
-    field.dataset["shape"] = ID;
+    field.dataset.shape = ID;
     document.body.append(field);
     setEditorField(field);
     try {

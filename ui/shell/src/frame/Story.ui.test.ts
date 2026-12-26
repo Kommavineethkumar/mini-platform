@@ -9,13 +9,13 @@ import { paletteCommands, runCommand } from "./commands";
 import { StoryDialog } from "./StoryDialog";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
-const portal = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, rooms: {} as Record<string, Record<string, unknown>>, down: new Set<string>(), asked: [] as string[] }));
+const portal = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, rooms: {} as Record<string, Record<string, unknown>>, down: new Set<string>(), asked: [] as string[], paths: [] as string[] }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const down = () => { throw new m.HostError(502, { code: "upstream_error", message: "down" } as never); };
   const req = async (method: string, path: string) => {
     await Promise.resolve();
-    portal.asked.push(method);
+    portal.asked.push(method); portal.paths.push(path);
     const u = new URL(path, "http://x"), room = u.pathname.split("/")[6] ?? "";
     if (portal.down.has(room)) down();
     return { head: 1, entries: Object.fromEntries(Object.entries(portal.rooms[room] ?? {}).map(([id, value], i) => [id, { value, seq: i + 1, by: "u_ben", at: 1 }])) };
@@ -36,7 +36,7 @@ const show = async (role = "member") => { contexts.value = tree(role); await act
 const WEEK = 7 * 864e5, ago = (weeks: number) => Date.now() - weeks * WEEK;
 
 beforeEach(() => {
-  Object.assign(portal, { down: new Set(), asked: [], rooms: { notes: { n1: { id: "n1", text: "Brief", createdAt: ago(1) } } }, answers: {
+  Object.assign(portal, { down: new Set(), asked: [], paths: [], rooms: { notes: { n1: { id: "n1", text: "Brief", createdAt: ago(1) } } }, answers: {
     board: { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "t1", title: "Book the room", column: "done", updatedAt: ago(1) }, { id: "t2", title: "Print", column: "todo", due: "2020-01-02" }] },
     updates: { updates: [{ id: "u", title: "Nearly there", body: "One thing left", health: "at_risk", createdAt: ago(0) - 1000, author: { name: "Ben" } }] },
     members: { members: [{ userId: "u_ben", name: "Ben", role: "member" }] },
@@ -106,5 +106,37 @@ describe("reading the story so far", () => {
     expect(there()).toBe(false);
     openStory();
     expect(storySheet.value).toBeNull();
+  });
+
+  describe("with Creative", () => {
+    const creative = (enabled: boolean) => { apps.value = [...apps.value, { id: "dev.mini.creative", enabled, scope: { kind: "local" }, manifest: { id: "dev.mini.creative", name: "Creative", capabilities: [], views: [{ id: "main", title: "Creative", slots: ["pane"] }] } }] as never; };
+    beforeEach(() => { portal.rooms.sessions = { c1: { title: "Pricing ideas", kind: "brainstorm", by: { id: "u_ben", name: "Ben" }, at: ago(1) } }; });
+
+    it("tells its sessions to a viewer too, only reads them, and opens one", async () => {
+      creative(true);
+      await show("viewer");
+      const row = must([...dialog().querySelectorAll<HTMLElement>(".mini-lr")].find((r) => r.textContent?.includes("Brainstorm: Pricing ideas")));
+      expect(portal.paths.filter((p) => p.includes("/sessions"))).toEqual([expect.stringMatching(/^\/api\/v1\/collab\/project\/acc%2Fp1\/sessions\?.*app_id=dev\.mini\.creative/)]);
+      expect(new Set(portal.asked)).toEqual(new Set(["GET"]));
+      await act(async () => { row.click(); });
+      expect(storySheet.value).toBeNull();
+      expect(JSON.stringify(layout.value)).toContain('"sharedItem":"c1"');
+    });
+
+    it("does not ask for them when Creative is turned off or not here", async () => {
+      await show();
+      creative(false);
+      await act(async () => { closeStory(); });
+      await show();
+      expect(portal.paths.some((p) => p.includes("/sessions"))).toBe(false);
+      expect(titles()).toEqual(["Print", "Book the room", "Brief"]);
+    });
+
+    it("says that they could not be read, and shows the rest", async () => {
+      creative(true); portal.down = new Set(["sessions"]);
+      await show();
+      expect(dialog().querySelector(".story-lost")?.textContent).toBe("Mini could not read the sessions, so this is not all of it.");
+      expect(titles()).toEqual(["Print", "Book the room", "Brief"]);
+    });
   });
 });

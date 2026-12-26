@@ -117,6 +117,8 @@ it("hands a typed line to the widget's own add with the rest of its input, and o
   invoke.mockResolvedValueOnce({ status: "denied", error: { message: "Board is read only." } });
   expect(await press({ kind: "widgetAdd", id: "b.add.v1", text: "Call Bo" })).toEqual({ ok: false, message: "Board is read only." });
   expect((await press({ kind: "widgetAdd", id: "b.done.v1", text: "Call Bo" })).ok).toBe(false);
+  // This box has no field for a day.
+  expect((await press({ kind: "widgetAdd", id: "b.add.v1", text: "Call Bo", day: "2026-12-25" })).ok).toBe(false);
   expect(invoke).toHaveBeenCalledTimes(2);
 });
 
@@ -155,4 +157,13 @@ it("opens the thing a row names, at the place the shell holds, also when the win
   vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
   expect((await go("a")).ok).toBe(false);
   expect(went).toHaveBeenCalledTimes(2);
+});
+
+it("puts a day read out of the words in the field the box names for it", async () => {
+  next = data({ add: { id: "b.add.v1", label: "Add a task", field: "title", day: "due", input: { list: "mine" }, done: "Task added" } });
+  hold(next);
+  await open();
+  expect(glanceNow.value.unfolded?.add).toMatchObject({ id: "b.add.v1", day: true });
+  expect(await press({ kind: "widgetAdd", id: "b.add.v1", text: "Pay rent", day: "2026-12-25" })).toEqual({ ok: true });
+  expect(invoke).toHaveBeenCalledExactlyOnceWith({ action: "b.add.v1", input: { list: "mine", title: "Pay rent", due: "2026-12-25" } });
 });

@@ -38,7 +38,7 @@ function host(over: Partial<HostApi> = {}) {
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 const tile = (id: string) => must(root.querySelector<HTMLElement>(`section[data-id="${id}"]`));
-const button = (el: HTMLElement, text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const button = (el: HTMLElement, text: string) => [...el.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent)?.trim() === text);
 
 async function mount(items: Doc["items"], h = host()) {
   const m = new Map<string, unknown>([[DOC_KEY, { v: 1, items, customs: {}, edited: true, seeded: [] } satisfies Doc]]);
@@ -59,9 +59,9 @@ describe("a tile whose area was taken back", () => {
     await act(async () => { s.access({ lost: [INVOKE_CAP], back: [] }); });
     const t = tile("a");
     expect(t.textContent).toContain("42");
-    expect(t.textContent).toContain("You took back other apps' actions from the Dashboard today at 15:32, so this widget stopped asking. Not updated since 15:31.");
+    expect(t.textContent).toContain("You took back the use of other apps from the Dashboard today at 15:32, so this widget stopped asking. Not updated since 15:31.");
     expect(t.textContent).not.toContain("Couldn't refresh");
-    expect(button(t, "Retry")).toBeUndefined();
+    expect(button(t, "Try again")).toBeUndefined();
     expect(t.querySelector('[role="alert"]')).toBeNull();
     await act(async () => { must(button(t, "Open in Library")).click(); });
     expect(h.openView).toHaveBeenCalledWith({ app: "core", view: "library", params: { appId: "dev.mini.dashboard", section: "granted", n: NOW } });
@@ -74,7 +74,7 @@ describe("a tile whose area was taken back", () => {
     const { s } = await mount([sysUse], h);
     await act(async () => { s.access({ lost: [INVOKE_CAP], back: [] }); });
     const t = tile("a");
-    expect(t.querySelector(".taken")?.textContent).toContain("You took back other apps' actions from the Dashboard today at 15:32, so this widget stopped asking.");
+    expect(t.querySelector(".taken")?.textContent).toContain("You took back the use of other apps from the Dashboard today at 15:32, so this widget stopped asking.");
     expect(t.textContent).not.toContain("Not updated since");
     expect(button(t, "Open in Library")).toBeDefined();
     s.dispose();

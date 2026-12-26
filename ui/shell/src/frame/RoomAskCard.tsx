@@ -7,6 +7,9 @@
 import { Button, Dialog } from "@mini/kit";
 import { roomAskCard } from "../state/roomAsk";
 
+/** A question this long can be taller than its box. */
+const SCROLLS_FROM = 400;
+
 export function RoomAskCardMount() {
   const card = roomAskCard.value;
   if (!card) return null;
@@ -25,7 +28,8 @@ export function RoomAskCardMount() {
           </div>
         : <div class="room-ask-card" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: "var(--fs-body)" }}>
             <div>The Agent wants to take this question to {card.roomName}. Mini will switch this window to that room and put it in the Agent's message box there. Nothing is sent until you send it.</div>
-            <blockquote data-testid="room-ask-question" aria-label="The question" style={{ margin: 0, background: "var(--wash)", boxShadow: "inset 0 0 0 var(--bw) var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-3)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 200, overflow: "auto" }}>{card.text}</blockquote>
+            {/* A long question scrolls in its box, and all of it has to be read before it goes: then the keyboard stops there. */}
+            <blockquote data-testid="room-ask-question" aria-label="The question" tabIndex={card.text.length > SCROLLS_FROM || card.text.split("\n").length > 8 ? 0 : undefined} style={{ margin: 0, background: "var(--wash)", boxShadow: "inset 0 0 0 var(--bw) var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-3)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 200, overflow: "auto" }}>{card.text}</blockquote>
             <div class="muted">Only these words go. What the Agent read here stays here.</div>
           </div>}
     </Dialog>

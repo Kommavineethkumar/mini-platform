@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@mini/types";
 import {
-  OPEN_MS, ROOM_KEEP, ROOM_MAX, answerIn, answerWords, askId, askValue, askedElsewhere, decidedLine, goneOps, myPicks, namesOf, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
+  OPEN_MS, ROOM_KEEP, ROOM_MAX, SHUT_MS, answerIn, answerWords, askId, askValue, askedElsewhere, closeChoices, closesWords, decidedLine, endChoices, endedOf, goneOps, myPicks, namesOf, openQuestionWords, outcomeWords, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
   questionBody, questionLine, readyQuestion, resultWords, tallyOf, tidyOps, waiting, winnerOf, withMine, type Question, type Slot,
 } from "./itemQuestionLogic";
 import { lineOf, shownDecisions } from "./itemThreadLogic";
@@ -45,6 +45,14 @@ describe("the message", () => {
 });
 
 describe("whose a pick is", () => {
+  it("says which agent picked for someone, until they pick themselves", () => {
+    const by = (via?: unknown) => tally([parsePickSlot({ id: pickId("msg_1", "me"), value: { ...pickValue(ask, [0]), via }, seq: 1, by: "me", at: AT })]);
+    expect(pickValue(ask, [0], "Claude")).toMatchObject({ picks: [0], via: "Claude" });
+    expect(by("Claude").via).toEqual({ me: "Claude" });
+    expect([by().via, by(7).via, by("").via]).toEqual([{}, {}, {}]);
+    expect(withMine(by("Claude"), "me", [1])).toMatchObject({ picked: [[], ["me"]], via: {} });
+  });
+
   it("goes by the Portal's stamp, not by the entry", () => {
     const forged = picked("leo", [0], { id: pickId("msg_1", "me") });
     expect(forged.kind).toBe("unusable");
@@ -72,7 +80,7 @@ describe("closing", () => {
     const early = picked("leo", [0]);
     expect(tally([early, asked("leo", 1)]).open).toBe(true);
     const end = asked("priya", 1);
-    expect(tally([early, end, picked("me", [1])])).toEqual({ open: false, people: 1, lost: false, picked: [["leo"], []] });
+    expect(tally([early, end, picked("me", [1])])).toEqual({ open: false, people: 1, lost: false, picked: [["leo"], []], via: {} });
   });
 
   it("happens by itself after 30 days", () => {
@@ -120,6 +128,7 @@ describe("picking", () => {
     expect(answerWords("Blue", ["priya", "leo"], namesOf(["priya", "leo"], "me", nameOf))).toBe("Blue, 2: Priya and Leo");
     expect(answerWords("Blue", [], "")).toBe("Blue, no one yet");
     expect(namesOf(["leo", "me"], "me", nameOf)).toBe("you and Leo");
+    expect(namesOf(["leo", "me"], "me", nameOf, { leo: "Claude" })).toBe("you and Leo via Claude");
     expect(namesOf(Array.from({ length: 14 }, (_, i) => `u${i}`), "me", nameOf)).toMatch(/, and 2 others$/);
   });
 });
@@ -142,6 +151,65 @@ describe("what waits, and looking for it", () => {
   });
 });
 
+describe("a question that closes by itself", () => {
+  const ends = (until: unknown, by = "priya", people?: number): Slot => parsePickSlot({ id: askId("msg_1"), value: { ...askValue(ask, people === undefined ? undefined : { people }), until }, seq: 1, by, at: AT });
+  it("is open until then, and what comes later does not count", () => {
+    const slots = [ends(AT + 100), picked("leo", [0], { at: AT + 99 }), picked("me", [1], { at: AT + 100 })];
+    expect(tally(slots, colour, ask, AT + 99)).toMatchObject({ open: true, until: AT + 100 });
+    expect(tally(slots, colour, ask, AT + 100)).toMatchObject({ open: false, people: 1, picked: [["leo"], []], lost: false });
+    expect(waiting([ask], [ends(AT + 100)], "me", AT + 99)).toHaveLength(1);
+    expect(waiting([ask], [ends(AT + 100)], "me", AT + 100)).toEqual([]);
+    expect([askedElsewhere("cnv_1", slots, () => false, AT + 99), askedElsewhere("cnv_1", slots, () => false, AT + 100)]).toEqual([[{ id: "msg_1", seq: 7 }], []]);
+    expect([openQuestionWords(slots, AT + 99).size, openQuestionWords(slots, AT + 100).size]).toEqual([1, 0]);
+  });
+  it("goes by whoever asked, and never past the 30 days", () => {
+    expect(tally([ends(AT + 1, "leo")])).toMatchObject({ open: true });
+    for (const until of [AT + OPEN_MS, AT + 9 * OPEN_MS, 0, -5, 1.5, "soon", null]) {
+      expect(tally([ends(until)]), String(until)).toMatchObject({ open: true });
+      expect(tally([ends(until)]), String(until)).not.toHaveProperty("until");
+      expect(tally([ends(until)], colour, ask, AT + OPEN_MS).open).toBe(false);
+    }
+    // Closed by hand before its time: the closing counts, and the time is kept for Undo.
+    expect(tally([ends(AT + 5000, "priya", 0)])).toMatchObject({ open: false, until: AT + 5000 });
+  });
+  it("tells whoever asked what came of it, for a week or until they closed it by hand", () => {
+    const slots = [ends(AT + 100), picked("leo", [0], { at: AT + 99 }), picked("me", [1], { at: AT + 100 })], of = (s: Slot[], me: string, now: number) => endedOf([ask], s, me, now).map((e) => outcomeWords(e.q, e.t));
+    expect([of(slots, "priya", AT + 99), of(slots, "priya", AT + 100), of(slots, "leo", AT + 100), of(slots, "priya", AT + 100 + 7 * 86_400_000)]).toEqual([[], ["Blue has the most: 1 of 1 person."], [], []]);
+    expect(of([ends(AT + 100, "priya", 1), ...slots.slice(1)], "priya", AT + 100)).toEqual([]);
+    expect(askedElsewhere("cnv_1", slots, () => false, AT + 100, "priya")).toEqual([{ id: "msg_1", seq: 7 }]);
+    const words = (me: string) => [...openQuestionWords([...slots, asked("leo", undefined, { ...ask, id: "msg_9" })], AT + 100, me).values()];
+    expect([words("priya"), words("leo")]).toEqual([["Your question closed, 1 answer"], ["1 open question, no answer yet"]]);
+  });
+  it("offers no end past the 30 days of a question, and none once those are over", () => {
+    const now = AT + OPEN_MS - 2 * 3_600_000, words = (at: number) => endChoices(ask, at).map((c) => c.label);
+    expect(words(AT)).toContain("Close in an hour");
+    expect(words(AT).at(-1)).toBe("Close it myself");
+    expect(endChoices(ask, now).every((c) => !c.until || c.until < AT + OPEN_MS)).toBe(true);
+    expect(words(AT + OPEN_MS)).toEqual([]);
+  });
+  it("offers each time once, and says when it is", () => {
+    const at = (day: number, h: number, min = 0) => new Date(2027, 0, day, h, min).getTime();
+    // A Wednesday, then a Friday and a Sunday, when tomorrow is the weekend or the next week.
+    expect(closeChoices(at(6, 10)).map((c) => c.id)).toEqual(["hour", "tonight", "tomorrow", "weekend", "nextweek"]);
+    expect(closeChoices(at(8, 10)).map((c) => c.id)).toEqual(["hour", "tonight", "tomorrow", "nextweek"]);
+    expect(closeChoices(at(10, 10)).map((c) => c.id)).toEqual(["hour", "tonight", "tomorrow", "weekend"]);
+    expect([at(6, 14, 5), at(6, 20), at(7, 9), at(7, 13, 30), at(9, 9), at(20, 9)].map((t) => closesWords(t, at(6, 10)).replace(/\s/g, " "))).toEqual([
+      "Closes today at 2:05 PM.", "Closes tonight at 8:00 PM.", "Closes tomorrow at 9:00 AM.", "Closes tomorrow at 1:30 PM.", "Closes Sat at 9:00 AM.", "Closes Jan 20 at 9:00 AM."]);
+  });
+});
+
+describe("what the list says of open questions", () => {
+  it("counts the answers of one, only counts several, and is quiet about closed and old ones", () => {
+    const b = message(colour, { id: "msg_2", conversation: "cnv_2" }), c = message(colour, { id: "msg_3", conversation: "cnv_2" }), d = message(colour, { id: "msg_4", conversation: "cnv_4" });
+    const words = (slots: Slot[], now = AT + 1) => Object.fromEntries(openQuestionWords(slots, now));
+    expect(words([asked(), asked("priya", undefined, b), asked("priya", undefined, c), asked("priya", 2, d), picked("leo", [0], { m: d })])).toEqual({ cnv_1: "1 open question, no answer yet", cnv_2: "2 open questions" });
+    // An answer that was taken back is none, and neither is one to an earlier question.
+    expect(words([asked(), picked("leo", [0]), picked("me", [])])).toEqual({ cnv_1: "1 open question, 1 answer" });
+    expect(words([asked(), picked("leo", [0]), picked("me", [1]), picked("ana", [1], { m: { ...ask, id: "msg_0" } })])).toEqual({ cnv_1: "1 open question, 2 answers" });
+    expect(words([asked()], AT + OPEN_MS)).toEqual({});
+  });
+});
+
 describe("tidying", () => {
   it("takes out what says nothing, and what is none of a closed question's answers", () => {
     const forged = picked("leo", [0], { id: pickId("msg_1", "me") }), empty = picked("me", []), wrong = picked("priya", [4]), good = picked("leo", [0]);
@@ -154,7 +222,9 @@ describe("tidying", () => {
     const of = (n: number, closed: boolean) => { const m = message(colour, { id: `m${n}` }); return [...Array.from({ length: 50 }, (_, i) => picked(`u${i}`, [0], { m })), asked("priya", closed ? 50 : undefined, m)]; };
     const all = [of(0, false), of(1, true), of(2, true), of(3, true), ...[4, 5, 6, 7].map((n) => of(n, false))].flat();
     expect(all.length).toBeGreaterThan(ROOM_MAX);
-    const out = tidyOps(all, AT + 1);
+    // One closed a moment ago stays, for whoever has yet to read what came of it.
+    expect(tidyOps(all, AT + 1)).toEqual([]);
+    const out = tidyOps(all, AT + SHUT_MS);
     expect(all.length - out.length).toBeLessThanOrEqual(ROOM_KEEP);
     expect([...new Set(out.map((o) => o.id.split(":")[1]))]).toEqual(["m1", "m2"]);
     expect(out[50].id).toBe("ask:m1");

@@ -86,7 +86,7 @@ export function FileDialog(props: { onClose: () => void; onInstall: (source: Fil
   return (
     <Dialog title="Install from file" sub="Add an app someone sent you, or one you built. Mini shows its permissions first." width={500} onClose={props.onClose}
       footer={<><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" disabled={waiting} onClick={() => go()}>Continue</Button></>}>
-      <div class={`pkg-drop lib-pkg${over ? " over" : ""}`} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => void onDrop(e)} data-testid="pkg-drop">
+      <div role="group" aria-label="App package" class={`pkg-drop lib-pkg${over ? " over" : ""}`} onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={(e) => void onDrop(e)} data-testid="pkg-drop">
         {!remote && <div class="pkg-zone">
           <Button icon="file" onClick={() => input.current?.click()}>Choose a file</Button>
           <span aria-hidden="true">{over ? "Drop to use this package" : "or drop a .minipkg here"}</span>

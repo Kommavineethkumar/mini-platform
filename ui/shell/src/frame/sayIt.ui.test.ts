@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-// Say it, see it (Labs), end to end in the shell: with the switch off the bar does not open and Voice is told nothing. On, opening it
+// Spoken commands, end to end in the shell: with the switch off the bar does not open and Voice is told nothing. On, opening it
 // asks Voice to keep the words for the bar and to listen; the words show as Voice publishes them and the plan forms under them; the
 // final words make a plan whose parts can be changed; nothing runs until "do it" (said in the next turn), Return or the button. A plan
-// that sends or needs input only opens the bar's review, Agent words only become a draft, and closing gives Voice its words back.
+// that sends only puts its question (state/sayItGate.test.ts), one only the bar's form can ask for opens that form, Agent words only become a draft, and closing gives Voice its words back.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { SAYIT_COMMAND } from "@mini/types/sayIt";
+import { SAYIT_COMMAND, SEND_COMMAND } from "@mini/types/sayIt";
 import { labSayIt } from "../state/labs";
 import type { SayCatalog, SayStep } from "../state/sayIt";
 import {
@@ -83,6 +83,24 @@ describe("Say it, see it: the store", () => {
     expect(told).toEqual([{ name: SAYIT_COMMAND, args: { on: true } }, { name: "voice.start", args: { source: "sayit" } }]);
   });
 
+  it("the key again, Return or Done talking ends the turn in a noisy room, and the words so far are kept", () => {
+    openSayIt();
+    mount();
+    act(() => { listening("", "server"); });
+    act(() => { runCommand(SAYIT_OPEN); });
+    expect(told.at(-1)).toEqual({ name: SEND_COMMAND, args: {} });
+    expect(told.filter((t) => t.name === "voice.start")).toHaveLength(1);
+    told = [];
+    act(() => { byText("Done talking")!.click(); });
+    expect(told).toEqual([{ name: SEND_COMMAND, args: {} }]);
+    told = [];
+    act(() => { document.querySelector(".si")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(told).toEqual([{ name: SEND_COMMAND, args: {} }]);
+    act(() => { heard("open notes"); });
+    expect(sayFinal.value).toBe(true);
+    expect(ran).toEqual([]);
+  });
+
   it("without the Voice app it says so and starts nothing", () => {
     voiceThere = false;
     expect(openSayIt()).toBe(false);
@@ -139,7 +157,7 @@ describe("Say it, see it: the store", () => {
     speak("send an email to sam");
     expect(sayPlan.value?.gate).toBe("review");
     act(() => { listening("do it"); heard("do it"); });
-    expect(ran).toEqual([{ kind: "review", action: "mail.send.v1", title: "Send an email" }]);
+    expect(ran).toEqual([{ kind: "review", action: "mail.send.v1", title: "Send an email", form: true }]);
   });
 
   it("words for the Agent only become a draft", () => {
@@ -195,7 +213,7 @@ describe("Say it, see it: the bar", () => {
     openSayIt();
     mount();
     act(() => { listening("send an email"); heard("send an email"); });
-    expect(byText("Review in the bar")).toBeTruthy();
+    expect(byText("Open the form")).toBeTruthy();
     expect(document.querySelector(".si-gate")?.textContent).toMatch(/never runs this/);
     act(() => { byText("Cancel")?.click(); });
     expect(ran).toEqual([]);

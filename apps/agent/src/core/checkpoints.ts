@@ -1,14 +1,16 @@
-// AGT-22 Checkpoint and rewind: the chat's turns as a picker, and the checkpoints the person adds by name. Pure: it reads
-// the chat (its items, the run checkpoints kept for its runs, the runs) and changes only the `marks` list it is handed.
+// The list to go back from (ui/Checkpoints.tsx): the chat's turns, and the points the person saved by name. Pure: it reads
+// the chat (its items, the copies its runs kept, the runs) and changes only the `marks` list it is handed.
 //
-// A turn is one of the person's messages and the replies up to their next one (core/replay.ts `replayTurns`). "Rewind to
-// here" on a turn keeps that turn and sets the later ones aside, putting back the files their runs wrote: the same path
-// as Replay's rewind (ui/replayModel.ts), to just before the next turn's message. A named checkpoint ("Add a checkpoint")
-// marks the point right after the thread's last item; it holds no files of its own, and rewinding to it is rewinding to
-// just before the first message sent after it. Nothing here acts on anything but files the runs themselves wrote.
+// A turn is one of the person's messages and the replies up to their next one (core/replay.ts `replayTurns`). Going back on
+// a turn goes to just before its message (ui/GoBack.tsx, ui/replayModel.ts). A saved point ("Save this point") marks the
+// place right after the thread's last item; it holds no files of its own, and going back to it is going back to just before
+// the first message sent after it.
 import { findCheckpointForItem } from "./branch";
-import { replayTurns, snapshotLabel, wroteLocally } from "./replay";
-import type { ChatMark, Conversation, Run } from "./types";
+import { keepsCopy } from "./files";
+import { changedFiles, isCommand } from "./going-back";
+import { replayTurns } from "./replay";
+import { appName } from "./replay-world";
+import type { ChatMark, Conversation, FileSnapshot, Run } from "./types";
 
 /** The most named checkpoints a chat keeps; adding one more drops the oldest. */
 export const MAX_MARKS = 50;
@@ -23,12 +25,16 @@ export interface PickerTurn {
   itemId: string;
   text: string;
   at: number;
-  /** The files and notes its runs wrote, as the rewind names them, from the run checkpoints still kept. */
+  /** The files and notes its runs wrote, as a person names them (a path, a note's title), from the copies still kept. */
   files: string[];
-  /** One of its runs wrote files whose copies are no longer kept: those stay as they are on a rewind. */
+  /** The apps its runs changed something in some other way (a task added, a page clicked). */
+  apps: string[];
+  /** One of its runs ran a command. */
+  ran: boolean;
+  /** One of its runs wrote files whose copies are no longer kept: those stay as they are. */
   untracked: boolean;
   /**
-   * The next turn's message: "Rewind to here" rewinds to just before it, so this turn is kept. Absent for the newest
+   * The next turn's message: going back to a point saved in this turn goes to just before it. Absent for the newest
    * turn, which is where the chat is now.
    */
   rewindItemId?: string;
@@ -44,6 +50,9 @@ export interface CheckpointPicker {
   firstItemId?: string;
 }
 
+const fileName = (f: FileSnapshot) => f.path ?? (f.title ? `“${f.title}”` : /^notes\./.test(f.action) ? "a note" : "an item");
+const CHANGED = new Set(["write_local", "destructive", "write_external", "send_publish"]);
+
 /** The chat's turns with the files each changed and the checkpoints added in them, oldest first. Reads only. */
 export function checkpointPicker(conv: Conversation, runs: Readonly<Record<string, Run | undefined>>): CheckpointPicker {
   const turns = replayTurns(conv);
@@ -52,19 +61,27 @@ export function checkpointPicker(conv: Conversation, runs: Readonly<Record<strin
   const before: ChatMark[] = [];
   const out: PickerTurn[] = turns.map((t, i) => {
     const files: string[] = [];
-    let untracked = false;
+    const apps: string[] = [];
+    let untracked = false, ran = false;
     for (const runId of t.runIds) {
       const cp = findCheckpointForItem(conv, runId);
       for (const f of [...(cp?.files ?? [])].sort((a, b) => a.at - b.at)) {
         if (!f.id && !f.path) continue;
-        const label = snapshotLabel(f);
+        const label = fileName(f);
         if (!files.includes(label)) files.push(label);
       }
       const run = runs[runId];
-      if (!cp && run && wroteLocally(run)) untracked = true;
+      if (!cp && run && changedFiles(run)) untracked = true;
+      if (run?.bgTasks?.length) ran = true;
+      for (const s of run?.steps ?? []) {
+        if (s.kind !== "tool" || s.status !== "ok" || s.simulated || !s.action || !s.risk || !CHANGED.has(s.risk) || keepsCopy(s.action)) continue;
+        if (isCommand(s.action)) { ran = true; continue; }
+        const app = appName(s.action.split(".")[0] ?? "");
+        if (!apps.includes(app)) apps.push(app);
+      }
     }
     const next = turns[i + 1];
-    return { turn: i + 1, itemId: t.itemId, text: t.text, at: t.at, files, untracked, ...(next ? { rewindItemId: next.itemId } : {}), marks: [] };
+    return { turn: i + 1, itemId: t.itemId, text: t.text, at: t.at, files, apps, ran, untracked, ...(next ? { rewindItemId: next.itemId } : {}), marks: [] };
   });
   for (const { m, at } of marks) {
     // The last turn that started at or before the mark's item holds it.
@@ -88,10 +105,12 @@ export function cleanMarkLabel(label: string | undefined): string {
   return t.length > MARK_LABEL_MAX ? `${t.slice(0, MARK_LABEL_MAX - 1).trimEnd()}…` : t;
 }
 
-/** The name a checkpoint gets when the person gives none: after the newest turn, or the start of the chat. */
+/** The name a saved point gets when the person gives none: after their newest message, by its words, or the start of the chat. */
 export function defaultMarkLabel(conv: Conversation): string {
-  const n = replayTurns(conv).length;
-  return n ? `After turn ${n}` : "Start of the chat";
+  const last = replayTurns(conv).at(-1);
+  if (!last) return "Start of the chat";
+  const words = last.text.replace(/\s+/g, " ").trim();
+  return words ? cleanMarkLabel(`After: ${words}`) : "After your last message";
 }
 
 export type AddMarkResult = { ok: true; mark: ChatMark; renamed: boolean } | { ok: false; reason: "empty" };

@@ -1,13 +1,18 @@
 // The person's own row in "Here now" (PeopleHere.tsx): what they say of how things are with them, for how long, and clearing it. The
-// same row as a teammate's, with one button until they press it. State is in state/teamStatus.ts, the rules in teamStatusLogic.ts.
+// same row as a teammate's, with one button until they press it. Once they have said that they are away, "Before you go" stands under it
+// (BeforeYouGo.tsx), when something waits on them. State is in state/teamStatus.ts, the rules in teamStatusLogic.ts.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Chip, ChipGroup, ErrorNote, Field, Select } from "@mini/kit";
 import { announce } from "../state/announce";
 import { openAway } from "../state/coverStore";
 import { showOpen } from "../state/peopleHere";
+import { activeTeamScope } from "../state/itemDiscussions";
 import { portalTarget } from "../state/sharedLayouts";
-import { canSay, clearStatus, myStatus, sayStatus, statusClock, statusForm, toldWho } from "../state/teamStatus";
-import { READY, STATUS_MAX, dayAfter, endOn, inAnHour, statusWords, tomorrow, type End } from "../state/teamStatusLogic";
+import { beforeGo, canSay, clearStatus, myStatus, sayStatus, statusClock, statusForm, toldWho } from "../state/teamStatus";
+import { READY, STATUS_MAX, dayAfter, endOn, inAnHour, isAway, statusWords, tomorrow, type End } from "../state/teamStatusLogic";
+import { lazyComponent } from "./lazy";
+
+const BeforeYouGo = lazyComponent(() => import("./BeforeYouGo").then((m) => m.BeforeYouGo));
 
 type Until = "hour" | "tomorrow" | "clear" | "day";
 const UNTIL: { value: Until; label: string }[] = [
@@ -30,7 +35,9 @@ export function MyStatus({ onClose }: { onClose: () => void }) {
     if (held) box.current?.querySelector<HTMLElement>(view === "form" ? "input" : "button")?.focus({ preventScroll: true });
   }, [view]);
   if (!canSay.value) return null;
+  const go = beforeGo.value;
   const clear = async () => {
+    beforeGo.value = null;
     setBusy(true);
     const why = await clearStatus();
     setBusy(false); setFailed(why && `Not cleared. ${why}`);
@@ -48,7 +55,7 @@ export function MyStatus({ onClose }: { onClose: () => void }) {
           <div class="inbox-actions">
             {mine ? (
               <>
-                <Button size="sm" kind="ghost" label="Change your status" onClick={() => { if (mine.cover) { onClose(); openAway(); } else statusForm.value = true; }}>Change</Button>
+                <Button size="sm" kind="ghost" label="Change your status" onClick={() => { if (mine.cover) { onClose(); openAway(); } else { beforeGo.value = null; statusForm.value = true; } }}>Change</Button>
                 <Button size="sm" kind="ghost" label="Clear your status" busy={busy} disabled={busy} onClick={() => void clear()}>Clear</Button>
               </>
             ) : <Button size="sm" kind="ghost" onClick={() => { statusForm.value = true; }}>Say how you are</Button>}
@@ -56,6 +63,7 @@ export function MyStatus({ onClose }: { onClose: () => void }) {
         </div>
       )}
       {!open && <ErrorNote error={failed} />}
+      {!open && mine && go && <BeforeYouGo key={go.scope.key} scope={go.scope} />}
     </section>
   );
 }
@@ -79,6 +87,8 @@ function Form({ onDone }: { onDone: () => void }) {
     setBusy(false);
     if (why) { setFailed(`Not saved. ${why}`); return; }
     announce(`Your status is ${words}.`, { key: "my-status" });
+    const at = activeTeamScope.peek();
+    beforeGo.value = isAway(end) && at?.self && at.capabilities.canWrite ? { scope: at, up: false } : null;
     onDone();
   };
   const save = () => {

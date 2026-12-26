@@ -8,7 +8,9 @@ import { must } from "../../testSupport";
 import { useLoad } from "../common/hooks";
 import { AcpRegistrations, DetectedAgents } from "./Models";
 import { assistantSteps, assistantSub } from "./modelsLogic";
+import { watchSignIn } from "../../state/signInWatch";
 
+vi.mock("../../state/signInWatch", () => ({ watchSignIn: vi.fn() }));
 vi.mock("../../api/client", async (orig) => {
   const m = await orig<typeof import("../../api/client")>();
   return { ...m, api: { ...m.api, acpRegistrations: vi.fn(), checkAcp: vi.fn(async () => ({})), signInAcp: vi.fn(), setAcpTurns: vi.fn(async () => ({})), removeAcp: vi.fn(async () => ({})), detected: vi.fn() } };
@@ -65,10 +67,10 @@ describe("the row", () => {
   it("shows one button and More, with the other steps in the menu and Remove last", async () => {
     await mount(h(Page, null));
     expect(buttons("acp_1")).toEqual(["Refresh", "More for Claude Code"]);
-    expect(buttons("acp_2")).toEqual(["Enable in Agent", "More for Pi"]);
+    expect(buttons("acp_2")).toEqual(["Turn on in Agent", "More for Pi"]);
     await press(named(row("acp_1"), "More for Claude Code"), "More");
-    expect(items().map((i) => i.textContent)).toEqual(["Disable in Agent", "Sign in", "Remove"]);
-    await press(items()[0], "Disable in Agent");
+    expect(items().map((i) => i.textContent)).toEqual(["Turn off in Agent", "Sign in", "Remove"]);
+    await press(items()[0], "Turn off in Agent");
     expect(api.setAcpTurns).toHaveBeenCalledWith("acp_1", false);
   });
 
@@ -78,6 +80,7 @@ describe("the row", () => {
     await press(named(row("acp_1"), "Sign in"), "Sign in");
     expect(openApp).toHaveBeenCalledWith("dev.mini.terminal", undefined, { sessionId: "s1" });
     expect(buttons("acp_1")[0]).toBe("Refresh");
+    expect(watchSignIn).toHaveBeenCalledWith({ id: "acp_1", sessionId: "s1", name: "Claude Code", used: true });
   });
 
   it("asks before removing one, naming what goes, and keeps the question up when it fails", async () => {

@@ -34,11 +34,14 @@ export async function showTarget(data: unknown, stat: FolderStat): Promise<ShowT
 /** The view was opened to show a file. */
 export const isShowFile = (params: unknown): boolean => (params as { intent?: unknown } | null | undefined)?.intent === SHOW_FILE;
 
-/** Hear every `show.file`, the one the view was opened with too. Only the newest is answered, and none after a workspace switch. */
-export function onShowFile(show: (target: ShowTarget) => void): () => void {
+/**
+ * Hear every `show.file`, the one the view was opened with too. Only the newest is answered, and none after a workspace switch.
+ * `others` gets every other intent from here: the SDK gives the one a view was opened with to its first listener only.
+ */
+export function onShowFile(show: (target: ShowTarget) => void, others?: (intent: unknown) => void): () => void {
   let asked = 0;
   const off = mini.on("intent", (i) => {
-    if (!isShowFile(i)) return;
+    if (!isShowFile(i)) { others?.(i); return; }
     const ask = ++asked, workspace = mini.context?.workspace;
     void showTarget(i.data, (path) => mini.fs.stat(path)).then((target) => { if (ask === asked && workspace === mini.context?.workspace) show(target); });
   });

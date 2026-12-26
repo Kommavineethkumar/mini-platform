@@ -5,10 +5,10 @@ import type { CrossHit, CrossKind } from "../../state/crossSearch";
 import type { PaletteItem } from "../../state/rank";
 import { FILE_TEXT_MAX, gatherHit, sendSource, wordsData } from "./sendContent";
 
-const APP: Partial<Record<CrossKind, string>> = { tab: "dev.mini.browser", bookmark: "dev.mini.browser", history: "dev.mini.browser", note: "dev.mini.notes", file: "dev.mini.files", recent: "dev.mini.editor", chat: "dev.mini.agent", task: "dev.mini.teamboard", bot: "dev.mini.agent", recipe: "dev.mini.recipes" };
+const APP: Partial<Record<CrossKind, string>> = { tab: "dev.mini.browser", bookmark: "dev.mini.browser", teampage: "dev.mini.browser", history: "dev.mini.browser", note: "dev.mini.notes", file: "dev.mini.files", recent: "dev.mini.editor", chat: "dev.mini.agent", task: "dev.mini.teamboard", bot: "dev.mini.agent", recipe: "dev.mini.recipes" };
 const A = (id: string, appId: string, sideEffect = "none") => ({ id, appId, sideEffect }) as ActionInfo;
 const ACTIONS = [
-  A("browser.tabs.list.v1", "dev.mini.browser"), A("browser.kept.about.v1", "dev.mini.browser"), A("browser.history.search.v1", "dev.mini.browser"), A("notes.get.v1", "dev.mini.notes"),
+  A("browser.tabs.list.v1", "dev.mini.browser"), A("browser.kept.about.v1", "dev.mini.browser"), A("browser.team.pages.v1", "dev.mini.browser"), A("browser.history.search.v1", "dev.mini.browser"), A("notes.get.v1", "dev.mini.notes"),
   A("files.read.v1", "dev.mini.files"), A("editor.read.v1", "dev.mini.editor"), A("agent.conversations.read.v1", "dev.mini.agent"), A("teamboard.tasks.list.v1", "dev.mini.teamboard"),
 ];
 const hit = (kind: CrossKind, more: Partial<CrossHit> = {}): CrossHit => ({ id: `${kind}:${APP[kind]}:x1`, kind, title: "Shown title", appId: APP[kind] ?? "", ref: "x1", workspace: "w1", ...more });
@@ -40,8 +40,12 @@ describe("the exact fields that leave", () => {
     const file = hit("file", { ref: "docs/a.md", title: "a.md" });
     const small = await gather(file, { path: "docs/a.md", size: 4, preview: { kind: "markdown", content: "# Hi", outline: ["Hi"] }, revision: "0" });
     expect(small.got).toEqual({ ok: true, intent: "share.text", data: { title: "a.md", text: "# Hi" } });
-    expect(small.calls[0]?.input).toEqual({ path: "docs/a.md", maxBytes: FILE_TEXT_MAX, trackRecent: false });
+    expect(small.calls[0]?.input).toEqual({ path: "docs/a.md", maxBytes: FILE_TEXT_MAX, trackRecent: false, source: true });
     expect((await gather(file, { preview: { kind: "json", source: '{"a":1}', content: "{\n}" } })).got).toMatchObject({ data: { text: '{"a":1}' } });
+    // A table is read as rows, which are no text: its text is asked for beside them, or only its name would go.
+    const table = await gather({ ...file, ref: "docs/b.csv", title: "b.csv" }, { preview: { kind: "csv", rows: [["day", "cost"]], source: "day,cost\n1,20" } });
+    expect(table.got).toMatchObject({ data: { title: "b.csv", text: "day,cost\n1,20" } });
+    expect(table.calls[0]?.input).toMatchObject({ source: true });
     for (const kind of ["oversize", "image", "pdf", "binary", "csv"]) expect((await gather(file, { preview: { kind, summary: "x" } })).got).toEqual({ ok: true, intent: "share.text", data: { title: "a.md", text: "docs/a.md" } });
   });
 
@@ -55,6 +59,18 @@ describe("the exact fields that leave", () => {
     const { got } = await gather(hit("chat"), { id: "x1", title: "T", text: "You: MY-WORDS", turns: [{ who: "mini", text: "First" }, { who: "you", text: "MY-WORDS" }, { who: "mini", text: "Last" }, { who: "you", text: "MY-WORDS" }] });
     expect(got).toEqual({ ok: true, intent: "share.text", data: { title: "Shown title", text: "Last", back: { view: "main", params: { conversationId: "x1" } } } });
     expect((await gather(hit("chat"), { turns: [{ who: "you", text: "MY-WORDS" }] })).got).toEqual({ ok: false, message: "That chat has no answer to send yet." });
+  });
+
+  it("an event: its title, when it is and its notes, on the day it was found, without who is on it or its call", async () => {
+    const actions = [A("schedule.events.list.v1", "dev.mini.schedule")];
+    const talk = hit("event", { appId: "dev.mini.schedule", title: "Talk", params: { eventId: "x1", day: "2026-12-28" } });
+    const e = { id: "x1", title: "Talk", start: "2026-12-28T10:00:00", end: "2026-12-28T11:00:00", notes: "Bring figures", people: ["SECRET-NAME"], host: "SECRET-HOST", link: "https://call.example/SECRET" };
+    const { got, calls } = await gather(talk, { events: [e] }, { actions });
+    expect(got).toMatchObject({ ok: true, intent: "share.text", data: { title: "Talk", text: expect.stringMatching(/^Talk\n\n.*2026.* to .*\n\nBring figures$/), back: { view: "main", params: { eventId: "x1", day: "2026-12-28" } } } });
+    expect(JSON.stringify(got)).not.toContain("SECRET");
+    expect(calls[0]?.input).toEqual({ from: "2026-12-28", to: "2026-12-28", limit: 100 });
+    expect((await gather(talk, { events: [{ ...e, private: true }] }, { actions })).got).toMatchObject({ ok: false });
+    expect(sendSource({ id: "e", kind: "event", title: "Talk", data: { ...talk, facts: { private: true } } }, { typed: "", selection: null }, actions)).toBeNull();
   });
 
   it("a board task: its title, notes and due day, without who it is for", async () => {
@@ -83,6 +99,12 @@ describe("what never leaves", () => {
     expect((await gather(hit("tab"), { tabs: [] })).got.ok).toBe(false);
   });
 
+  it("a page the team shares, unless it was taken off the list meanwhile", async () => {
+    const t = hit("teampage", { url: "https://a.example/t", title: "Tides" });
+    const there = await gather(t, { pages: [{ url: "https://a.example/t", title: "Tides" }] });
+    expect(there.got).toMatchObject({ ok: true });
+    expect((await gather(t, { pages: [] })).got).toEqual({ ok: false, message: "“Tides” is no longer on the team’s list, so it was not sent." });
+  });
   it("a bookmark the Browser does not share with other apps: one made in a private tab", async () => {
     const b = hit("bookmark", { url: "https://a.example/b", title: "Kept" });
     const shared = await gather(b, { sections: [{ id: "bookmark", items: [{ id: "x1" }] }] });
@@ -139,7 +161,7 @@ describe("which rows can be sent", () => {
   it("a copied entry, the selected text with the app it is from, and what was typed on the rows about it", () => {
     expect(sendSource(row("clip:1", "clipboard", { text: "copied" }), words, [])).toMatchObject({ text: "copied", from: "your clipboard" });
     expect(sendSource(row("sel:note", "verb"), words, [])).toMatchObject({ text: "Gate 4", from: "Browser", appId: "dev.mini.browser", label: "Send the selected text to…" });
-    expect(sendSource(row("agent:ask", "agent"), words, [])).toEqual({ kind: "words", text: "buy milk", from: "the launcher", label: "Send what you typed to…" });
+    expect(sendSource(row("agent:ask", "agent"), words, [])).toEqual({ kind: "words", text: "buy milk", from: "the command bar", label: "Send what you typed to…" });
     expect(sendSource(row("agent:ask", "agent"), { typed: " ", selection: null }, [])).toBeNull();
   });
 });

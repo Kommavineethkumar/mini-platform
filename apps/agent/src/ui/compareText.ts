@@ -14,13 +14,15 @@ export function passageOf(s: ComparedSource, cell: ComparedCell): SourceRef | nu
   return parseSource({ ...place, ...(place.kind === "document" && cell.page ? { page: cell.page } : {}), ...(cell.quote ? { quote: cell.quote } : {}) });
 }
 
-export const passageView = (ref: SourceRef) => sourceView(ref);
+export const passageView = (ref: SourceRef, here?: { workspace?: string; project?: string }) => sourceView(ref, here);
+
+const KIND_WORD: Partial<Record<SourceRef["kind"], string>> = { note: "Note", chat: "Chat", task: "Task", event: "Event", file: "File", board: "Board", session: "Session", app: "App" };
 
 /** The line under a source's title: its site, or that it is a PDF, a note or a chat. */
 export function sourcePlace(s: ComparedSource): string {
   if (s.source?.url) return siteOf(s.source.url);
   const ref = s.source?.ref;
-  return ref?.kind === "document" ? `PDF${ref.page ? `, p. ${ref.page}` : ""}` : ref?.kind === "note" ? "Note" : ref?.kind === "chat" ? "Chat" : "";
+  return ref?.kind === "document" ? `PDF${ref.page ? `, p. ${ref.page}` : ""}` : ref ? KIND_WORD[ref.kind] ?? "" : "";
 }
 
 /** How many of the quotes were found, in a sentence that claims no more than that. */

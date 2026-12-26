@@ -3,7 +3,7 @@
 // in one undo step and other text is left alone; "Import Mermaid" in the command menu opens a dialog that says what the
 // text would add and what it could not read; and "Copy as Mermaid" writes the board, or the selection, to the clipboard.
 // The rooms are the SDK's real personal ones over a fake kv, so every shape written has passed the room's validation.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
@@ -27,6 +27,10 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isConnector, validShape, type BoxShape as Shape, type Shape as AnyShape } from "../src/model";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -82,6 +86,7 @@ const typeInto = async (input: HTMLInputElement | HTMLTextAreaElement, text: str
   await tick(10);
 };
 const dialog = () => document.querySelector<HTMLElement>(".canvas-mermaid");
+const commandSearch = () => el.querySelector<HTMLInputElement>('input[aria-label="Search commands"]');
 const area = () => need(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mermaid text"]'), "the Mermaid field");
 const button = (label: string, within: ParentNode = document) => need([...within.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.textContent ?? "").trim() === label), `button "${label}"`);
 const click = async (b: HTMLElement) => { await act(async () => { b.click(); }); await tick(40); };
@@ -158,6 +163,31 @@ describe("pasting Mermaid onto the board", () => {
 });
 
 describe("the import dialog", () => {
+  it("keeps the command menu out of an editable Mermaid draft and restores its shortcut on cancel", async () => {
+    await mount();
+    expect(await paste(FLOW)).toBe(true);
+    const before = await shapes();
+    await openImport();
+    const field = area(), draft = "\nflowchart LR\n  draft[Unfinished plan]\n";
+    await typeInto(field, draft);
+    field.focus();
+    await key("j", { ctrlKey: true }, field);
+    expect(commandSearch()).toBeNull();
+    expect(field.value).toBe(draft);
+    expect(document.activeElement).toBe(field);
+    expect(await shapes()).toEqual(before);
+
+    await key("Escape", {}, field);
+    expect(dialog()).toBeNull();
+    const canvas = need(el.querySelector("canvas"), "the active canvas");
+    canvas.focus();
+    await key("j", { ctrlKey: true }, canvas);
+    const search = need(commandSearch(), "the command menu after cancel");
+    await key("j", { ctrlKey: true }, search);
+    expect(commandSearch()).toBeNull();
+    expect(await shapes()).toEqual(before);
+  });
+
   it("keeps the board's Undo and Redo out of the focused import dialog", async () => {
     await mount();
     expect(await paste(FLOW)).toBe(true);
@@ -208,6 +238,9 @@ describe("the import dialog", () => {
     expect(said).toContain("3 shapes");
     expect(said).toContain("2 connectors");
     expect(need(document.querySelector('ul[aria-label="Warnings"]'), "the warnings").textContent).toContain("Line 4");
+    expect(need(document.querySelector<HTMLElement>('ul[aria-label="Warnings"]'), "the warnings").tabIndex).toBe(0); // a long list scrolls
+    // Said where the count is read out, and only there: the list itself is further down.
+    expect(need(document.querySelector('.canvas-mermaid-count[role="status"]'), "the count").textContent).toMatch(/ 1 line was not read\.$/);
     expect(insert().disabled).toBe(false);
 
     await click(insert());
@@ -255,6 +288,12 @@ describe("the import dialog", () => {
       expect(area().readOnly).toBe(true);
       expect(added()).toBe(false);
       expect(insert.disabled).toBe(true);
+      // A native disabled Insert can leave no focus inside the dialog. The lock belongs to the modal, not the key target.
+      await key("j", { metaKey: true }, document.body);
+      expect(commandSearch()).toBeNull();
+      await key("Escape", {}, document.body);
+      expect(dialog()).not.toBeNull();
+      expect(area().value).toBe(source);
       await act(() => { insert.click(); });
       expect(writes).toBe(1);
       if (outcome === "for a departed board") {
@@ -276,6 +315,9 @@ describe("the import dialog", () => {
         expect(area().value).toBe(source);
         expect(area().readOnly).toBe(true);
         expect(added()).toBe(false);
+        await key("j", { ctrlKey: true }, area());
+        expect(commandSearch()).toBeNull();
+        expect(area().value).toBe(source);
         await act(() => { insert.click(); });
         expect(writes).toBe(1);
         await click(button("Close and check board", need(dialog(), "source recovery dialog")));

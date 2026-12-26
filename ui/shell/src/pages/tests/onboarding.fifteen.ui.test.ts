@@ -14,7 +14,7 @@ import { labFifteen, labSeasons } from "../../state/labSignals";
 import { FIFTEEN_KEY } from "../../state/fifteen";
 import { onboarded } from "../../state/store";
 
-const entry = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id === "teamboard" ? "Team Board" : id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: `${id} app`, category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
+const entry = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id === "teamboard" ? "Team Board" : id[0].toUpperCase() + id.slice(1), publisher: "Mini", description: `${id} app`, category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 const catalog = () => DEFAULT_APPS.map((id) => entry(id));
 
 let root: HTMLDivElement;

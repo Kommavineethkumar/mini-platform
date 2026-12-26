@@ -144,10 +144,10 @@ const DOMAIN = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0
 
 export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
   agent: [
-    { kind: "toggle", key: "allowAsk", title: "Ask mode", sub: "The agent asks before changing anything.", default: true },
-    { kind: "toggle", key: "allowFull", title: "Full mode", sub: "The agent works without asking, inside what it was given access to.", default: true },
-    { kind: "toggle", key: "allowRead", title: "Read mode", sub: "The agent may look at things but not change them.", default: true },
-    { kind: "toggle", key: "fullModeForGuests", title: "Full mode for guests", sub: "When off, an agent a guest uses always asks or only looks.", default: false },
+    { kind: "toggle", key: "allowAsk", title: "Ask first", sub: "The agent asks before changing anything.", default: true },
+    { kind: "toggle", key: "allowFull", title: "Make changes in Mini", sub: "The agent goes ahead inside Mini. It still asks before anything leaves Mini or is deleted.", default: true },
+    { kind: "toggle", key: "allowRead", title: "Look only", sub: "The agent may look at things but not change them.", default: true },
+    { kind: "toggle", key: "fullModeForGuests", title: "Make changes in Mini, for guests", sub: "When off, an agent a guest uses always asks or only looks.", default: false },
     { kind: "rules", key: "highRisk", title: "High-risk actions", sub: "Name an action, and who has to agree before an agent does it.", default: [] },
     { kind: "stain", key: "stain", title: "Text from web pages", sub: "Who agrees before an agent sends on text it read on a web page. If an admin does and nobody answers in time, the request ends.", default: DEFAULT_STAIN },
     { kind: "tags", key: "domains", title: "Domains the agent may act on", sub: "The only sites an agent may act on. Empty means any site. People can still open every site themselves.", placeholder: "*.example.com", default: [] },
@@ -258,12 +258,16 @@ export function jsonToForm(area: PolicyArea, json: unknown): FormState {
     delete obj[f.key];
     const bad = () => { if (raw !== undefined) warnings.push(`"${f.title}" had an unexpected value and was reset.`); values[f.key] = clone(f.default) as FieldValue; };
     switch (f.kind) {
-      case "toggle": typeof raw === "boolean" ? (values[f.key] = raw) : bad(); break;
-      case "number": typeof raw === "number" && Number.isFinite(raw) ? (values[f.key] = raw) : bad(); break;
-      case "text": typeof raw === "string" ? (values[f.key] = raw) : bad(); break;
-      case "select": typeof raw === "string" && f.options.some((o) => o.value === raw) ? (values[f.key] = raw) : bad(); break;
-      case "multi": Array.isArray(raw) && raw.every((x) => typeof x === "string") ? (values[f.key] = raw.filter((x) => f.options.some((o) => o.value === x))) : bad(); break;
-      case "tags": Array.isArray(raw) && raw.every((x) => typeof x === "string") ? (values[f.key] = [...new Set(raw.map((x) => x.trim()).filter(Boolean))]) : bad(); break;
+      case "toggle": if (typeof raw === "boolean") values[f.key] = raw; else bad(); break;
+      case "number": if (typeof raw === "number" && Number.isFinite(raw)) values[f.key] = raw; else bad(); break;
+      case "text": if (typeof raw === "string") values[f.key] = raw; else bad(); break;
+      case "select": if (typeof raw === "string" && f.options.some((o) => o.value === raw)) values[f.key] = raw; else bad(); break;
+      case "multi": if (Array.isArray(raw) && raw.every((x) => typeof x === "string")) values[f.key] = raw.filter((x) => f.options.some((o) => o.value === x)); else bad(); break;
+      case "tags":
+        // Of the agent's sites, what is no text is shown as it stands: Mini holds agents to that list all the same, so "any site" would be wrong.
+        if (Array.isArray(raw) && (f.key === "domains" || raw.every((x) => typeof x === "string"))) values[f.key] = [...new Set(raw.map((x) => (typeof x === "string" ? x.trim() : JSON.stringify(x))).filter(Boolean))];
+        else bad();
+        break;
       case "stain": {
         const { rule, known } = parseStain(raw);
         if (raw !== undefined && !known) warnings.push(`"${f.title}" had an unexpected value and was reset.`);
@@ -298,6 +302,28 @@ export function formToJson(area: PolicyArea, values: Values, extra: Record<strin
 }
 
 /** Field key -> message. Empty object means valid. */
+/** The first rule that cannot be saved: which one, which of its fields, and why. */
+export function ruleProblem(rules: readonly RiskRule[]): { index: number; field: "action" | "slaMinutes"; problem: string } | undefined {
+  const names = new Set<string>();
+  for (const [index, r] of rules.entries()) {
+    if (!r.action.trim()) return { index, field: "action", problem: "Every rule needs an action, for example terminal.run git push." };
+    if (names.has(r.action)) return { index, field: "action", problem: `"${r.action}" appears twice.` };
+    names.add(r.action);
+    if (r.decision === "admin" && !(r.slaMinutes >= 1 && r.slaMinutes <= 10_080)) return { index, field: "slaMinutes", problem: "The time to answer must be between 1 minute and 7 days." };
+  }
+}
+
+/** Each wrong setting by the name on the page, in the page's order; a rule in the high-risk table also by its number. */
+export function namedProblems(area: PolicyArea, values: Values): [name: string, problem: string][] {
+  const errors = validate(area, values);
+  return FIELDS[area].flatMap((f): [string, string][] => {
+    const problem = errors[f.key];
+    if (!problem) return [];
+    const at = f.kind === "rules" ? ruleProblem((values[f.key] as RiskRule[]) ?? []) : undefined;
+    return [[at ? `${f.title}, rule ${at.index + 1}` : f.title, problem]];
+  });
+}
+
 export function validate(area: PolicyArea, values: Values): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const f of FIELDS[area]) {
@@ -319,14 +345,8 @@ export function validate(area: PolicyArea, values: Values): Record<string, strin
       // A rule already in force is not held against a draft about something else; an edited one must be a wait this Mac keeps.
       if (r.decision === "admin" && !stainUntouched(r) && !(Number.isInteger(r.slaMinutes) && r.slaMinutes >= STAIN_SLA_MIN && r.slaMinutes <= STAIN_SLA_MAX)) errors[f.key] = STAIN_SLA_ERROR;
     } else if (f.kind === "rules") {
-      const rules = (v as RiskRule[]) ?? [];
-      const names = new Set<string>();
-      for (const r of rules) {
-        if (!r.action.trim()) { errors[f.key] = "Every rule needs an action, for example terminal.run git push."; break; }
-        if (names.has(r.action)) { errors[f.key] = `"${r.action}" appears twice.`; break; }
-        names.add(r.action);
-        if (r.decision === "admin" && !(r.slaMinutes >= 1 && r.slaMinutes <= 10_080)) { errors[f.key] = "The time to answer must be between 1 minute and 7 days."; break; }
-      }
+      const p = ruleProblem((v as RiskRule[]) ?? []);
+      if (p) errors[f.key] = p.problem;
     }
   }
   // Data: the default snapshot lifetime cannot be longer than the maximum (0 is "until deleted", which is longer than any maximum).
@@ -335,7 +355,7 @@ export function validate(area: PolicyArea, values: Values): Record<string, strin
     if (m > 0 && (d === 0 || d > m)) errors.defaultSnapshotRetentionDays = `Keep new snapshots for ${m} days or fewer, the maximum below.`;
   }
   // Agent: at least one mode must stay on.
-  if (area === "agent" && !values.allowAsk && !values.allowFull && !values.allowRead) errors.allowAsk = "Keep at least one agent mode on.";
+  if (area === "agent" && !values.allowAsk && !values.allowFull && !values.allowRead) errors.allowAsk = "Keep at least one of these on: Ask first, Make changes in Mini or Look only.";
   return errors;
 }
 
@@ -375,7 +395,7 @@ export function diffPolicy(area: PolicyArea, before: unknown, after: unknown): s
 }
 
 /** One setting that differs, in words: what it becomes and what it was. `was` is empty where there is only something added or taken away. */
-export interface PolicyDelta { key: string; title: string; next: string; was: string }
+export interface PolicyDelta { key: string; title: string; next: string; was: string; /** A high-risk rule that is added, changed or taken away: the page says it as a sentence (ruleWords.ts). */ rule?: { was?: RiskRule; now?: RiskRule } }
 
 /** What a change does, setting by setting, for people to read before it is saved or published. The same comparison as `diffPolicy`. */
 export function policyDelta(area: PolicyArea, before: unknown, after: unknown): PolicyDelta[] {
@@ -393,7 +413,7 @@ export function policyDelta(area: PolicyArea, before: unknown, after: unknown): 
       const xs = x as RiskRule[], ys = y as RiskRule[];
       return [...new Set([...ys, ...xs].map((r) => r.action))].flatMap((action) => {
         const old = xs.find((r) => r.action === action), now = ys.find((r) => r.action === action);
-        return JSON.stringify(old) === JSON.stringify(now) ? [] : [{ key: f.key, title: `Agents doing “${action}”`, next: says(now), was: says(old) }];
+        return JSON.stringify(old) === JSON.stringify(now) ? [] : [{ key: f.key, title: `Agents doing “${action}”`, next: says(now), was: says(old), rule: { was: old, now } }];
       });
     }
     const same = f.kind === "stain" ? JSON.stringify(stainCanon(x)) === JSON.stringify(stainCanon(y)) : JSON.stringify(x) === JSON.stringify(y);

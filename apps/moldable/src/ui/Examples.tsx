@@ -65,12 +65,12 @@ export function Examples(p: SurfaceProps & { onOpenSurface?(s: SurfaceId): void 
         {(failed.length > 0 || failedOnly) && <label class="sf-switch"><Toggle on={failedOnly} onChange={setFailedOnly} label="Failed only" /><span aria-hidden="true">Failed only</span></label>}
         <p role="status" class="sf-grow sf-summary">{summary}</p>
         <label class="sf-search">
-          <Icon name="search" size={13} />
+          <Icon name="search" size={14} />
           <input ref={search} type="search" value={query} placeholder="Find examples" aria-label="Find examples"
             onInput={(e) => setQuery(e.currentTarget.value)}
             onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }} />
-          {query ? <button type="button" class="sf-search-clear" aria-label="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><Icon name="x" size={11} /></button>
-            : <kbd aria-hidden="true">/</kbd>}
+          {query ? <button type="button" class="sf-search-clear" aria-label="Clear search" title="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><Icon name="x" size={12} /></button>
+            : <span aria-hidden="true"><kbd>/</kbd></span>}
         </label>
       </div>
       <div class="sf-scroll">
@@ -80,7 +80,7 @@ export function Examples(p: SurfaceProps & { onOpenSurface?(s: SurfaceId): void 
               {COLUMNS.map(([key, title]) => (
                 <th scope="col" aria-sort={sort?.key !== key ? "none" : sort.dir === 1 ? "ascending" : "descending"}>
                   <button type="button" class="sf-th" onClick={() => toggleSort(key)}>
-                    {title}{sort?.key === key && <Icon name={sort.dir === 1 ? "up" : "down"} size={11} />}
+                    {title}{sort?.key === key && <Icon name={sort.dir === 1 ? "up" : "down"} size={12} />}
                   </button>
                 </th>
               ))}
@@ -91,7 +91,7 @@ export function Examples(p: SurfaceProps & { onOpenSurface?(s: SurfaceId): void 
             {shown.map((r) => (
               <tr key={r.name} data-flip-key={r.name} aria-current={r.name === current ? "true" : undefined}>
                 <td><StatusPill status={r.status} /></td>
-                <td>{r.name}{r.error && <div class="sf-error-text">{r.error}</div>}</td>
+                <td>{r.name}{r.after.length > 0 && <div class="sf-after">Runs after {r.after.join(", ")}</div>}{r.error && <div class="sf-error-text">{r.error}</div>}</td>
                 <td class="sf-num">{r.ms === undefined ? "" : `${Math.round(r.ms)} ms`}</td>
                 <td>{r.after.join(", ")}</td>
                 <td>{pageOf.get(r.origin ?? "")}</td>

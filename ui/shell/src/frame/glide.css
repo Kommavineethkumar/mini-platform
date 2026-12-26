@@ -5,8 +5,8 @@
 .glide .gl-backdrop {
   position: absolute; inset: 0; opacity: var(--glide-p);
   /* A theme pack's own token `x-glide` (state/themePack.ts) colours the backdrop; else the theme's desk. */
-  background: color-mix(in srgb, var(--x-glide, var(--desk, var(--ink))) 34%, transparent);
-  backdrop-filter: blur(var(--blur)) saturate(1.2); -webkit-backdrop-filter: blur(var(--blur)) saturate(1.2);
+  background: color-mix(in srgb, var(--x-glide, var(--desk, var(--ink))) 60%, transparent);
+  backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
 }
 .glide .gl-canvas { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
 
@@ -22,7 +22,7 @@
   display: flex; align-items: center; gap: var(--sp-15); flex: none; padding: var(--sp-2) var(--sp-3);
   border-bottom: 1px solid var(--hair); font-size: var(--fs-body); color: var(--ink); white-space: nowrap; min-width: 0;
 }
-.glide .gl-app { font-weight: var(--fw-semibold); }
+.glide .gl-app { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
 .glide .gl-ttl { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .glide .gl-body {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3);
@@ -35,7 +35,7 @@
 .glide .gl-rail {
   position: absolute; translate: 0 -50%; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-15);
   border-radius: var(--r-2xl); background: color-mix(in srgb, var(--raised) 82%, transparent); box-shadow: var(--win-shadow);
-  backdrop-filter: blur(var(--blur)); -webkit-backdrop-filter: blur(var(--blur));
+  backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
   opacity: var(--glide-p); max-height: calc(80 * var(--dvh));
 }
 .glide .gl-tile {
@@ -48,7 +48,7 @@
   padding: var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--win-shadow);
   white-space: nowrap; pointer-events: none; max-width: 340px; animation: mini-fade var(--dur-fast) var(--ease);
 }
-.glide .gl-label-app { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.glide .gl-label-app { overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .glide .gl-label-ttl { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 
 /* The minimap: every view as a small block, and a frame for the part the camera shows. */

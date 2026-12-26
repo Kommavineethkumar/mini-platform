@@ -11,7 +11,7 @@
 // Nothing here acts on its own: every change is a press, and the Agent is only handed a brief as a draft or, on "Draft
 // minutes with the Agent", asked in read mode for lines that wait here to be kept, edited or dropped.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, Portal, useOverlayHold } from "@mini/kit";
+import { Icon, Portal, useOverlayHold, useExit } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
@@ -107,6 +107,7 @@ function CueSheetPanel() {
   const s = cueSheet.value;
   const roomName = cueRoom.value?.name ?? "";
   const wrap = useRef<HTMLDivElement>(null);
+  useExit(wrap);
   const opener = useRef<{ button: HTMLElement; room: Room }>();
   const [style, setStyle] = useState<Record<string, string>>(anchorStyle);
   useLayoutEffect(() => {
@@ -157,7 +158,7 @@ function CueSheetPanel() {
         <section class="cs-panel" role="dialog" aria-label={`Meeting plan for ${roomName}`}>
           <header class="cs-head">
             <span class="cs-title">Meeting plan · {roomName}</span>
-            <button type="button" class="cs-x" aria-label="Close the meeting plan" onClick={hide}><Icon name="x" size={12} /></button>
+            <button type="button" class="cs-x" aria-label="Close the meeting plan" title="Close the meeting plan" onClick={hide}><Icon name="x" size={12} /></button>
           </header>
           {!s?.cues.length ? <Empty /> : (
             <>
@@ -331,17 +332,17 @@ function CueDetail({ s, c }: { s: Sheet; c: Cue }) {
           <input value={title} maxLength={MAX_TITLE} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} onBlur={() => { if (title.trim() && title !== c.title) renameCue(c.id, title); }}
             onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur(); }} />
         </label>
-        {!live && <button type="button" class="cs-quiet" onClick={() => { goToCue(i); }}>Go to this step</button>}
+        {!live && <button type="button" class="cs-quiet" aria-label={`Go to this step: ${c.title}`} onClick={() => { goToCue(i); }}>Go to this step</button>}
       </div>
       <div class="cs-row">
         <div class="cs-mini"><Miniature room={asRoom(c.id, c.title, c.desk)} size="small" /></div>
         <div class="cs-grow">
           <p class="cs-note">Sets the desk to {deskWords(c)}.</p>
           <div class="cs-row">
-            <button type="button" class="cs-quiet" onClick={() => { setCueDesk(c.id); }}>Use the desk as it is now</button>
-            <button type="button" class="cs-quiet" aria-label={`Move ${c.title} up`} disabled={i === 0} onClick={() => moveCueBy(c.id, -1)}><Icon name="up" size={11} /></button>
-            <button type="button" class="cs-quiet" aria-label={`Move ${c.title} down`} disabled={i === s.cues.length - 1} onClick={() => moveCueBy(c.id, 1)}><Icon name="down" size={11} /></button>
-            <button type="button" class="cs-quiet" onClick={() => { removeCueWithUndo(c.id); }}>Remove</button>
+            <button type="button" class="cs-quiet" aria-label={`Use the desk as it is now for ${c.title}`} onClick={() => { setCueDesk(c.id); }}>Use the desk as it is now</button>
+            <button type="button" class="cs-quiet" aria-label={`Move ${c.title} up`} title="Move up" disabled={i === 0} onClick={() => moveCueBy(c.id, -1)}><Icon name="up" size={12} /></button>
+            <button type="button" class="cs-quiet" aria-label={`Move ${c.title} down`} title="Move down" disabled={i === s.cues.length - 1} onClick={() => moveCueBy(c.id, 1)}><Icon name="down" size={12} /></button>
+            <button type="button" class="cs-quiet" aria-label={`Remove ${c.title}`} onClick={() => { removeCueWithUndo(c.id); }}>Remove</button>
           </div>
         </div>
       </div>
@@ -371,7 +372,7 @@ function Objects({ c }: { c: Cue }) {
           {c.objects.map((o) => (
             <li key={`${o.kind}:${o.ref}`}>
               <button type="button" class="cs-src" onClick={() => { openSource(o); }}>{o.label}<SourceLine o={o} onOpen={false} /></button>
-              <button type="button" class="cs-quiet" aria-label={`Take ${o.label} off this step`} onClick={() => removeCueObject(c.id, o)}><Icon name="x" size={10} /></button>
+              <button type="button" class="cs-quiet" aria-label={`Take ${o.label} off this step`} title="Take off this step" onClick={() => removeCueObject(c.id, o)}><Icon name="x" size={12} /></button>
             </li>
           ))}
         </ul>
@@ -404,7 +405,7 @@ function FindCard({ c }: { c: Cue }) {
   }, [q]);
   return (
     <div class="cs-find">
-      <input type="search" aria-label="Find a Team board card or a note to put on this step" placeholder="Find a card or note…" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
+      <input type="search" aria-label="Find a Board card or a note to put on this step" placeholder="Find a card or note…" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
       {hits.length > 0 && (
         <ul class="cs-objs">
           {hits.map((h) => {
@@ -428,7 +429,7 @@ function FindCard({ c }: { c: Cue }) {
 function SourcePick({ c, value, onChange, label }: { c: Cue; value: CueObject | null | undefined; onChange: (o: CueObject | null) => void; label: string }) {
   const idx = value ? c.objects.findIndex((o) => sameObject(o, value)) : -1;
   return (
-    <select class="cs-pick" aria-label={label} value={String(idx)} onChange={(e) => { const k = Number((e.currentTarget as HTMLSelectElement).value); onChange(k >= 0 ? c.objects[k] ?? null : null); }}>
+    <select class="inp cs-pick" aria-label={label} value={String(idx)} onChange={(e) => { const k = Number((e.currentTarget as HTMLSelectElement).value); onChange(k >= 0 ? c.objects[k] ?? null : null); }}>
       <option value="-1">No source</option>
       {c.objects.map((o, k) => <option key={`${o.kind}:${o.ref}`} value={String(k)}>{o.label}</option>)}
       {value && idx < 0 && <option value="-2" disabled>{value.label}</option>}

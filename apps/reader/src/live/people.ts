@@ -28,7 +28,7 @@ export const roomName = (reviewHash: string): string => `review-${reviewHash.sli
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this removes
 const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
 export function shownName(name: unknown): string {
-  const n = typeof name === "string" ? name.replace(UNSEEN, " ").replace(/\s+/g, " ").trim().slice(0, 60).trim() : "";
+  const n = typeof name === "string" ? name.replace(UNSEEN, " ").replace(/\s+/g, " ").trim().slice(0, 60).replace(/\p{Surrogate}/gu, "").trim() : "";
   return n || "A teammate";
 }
 

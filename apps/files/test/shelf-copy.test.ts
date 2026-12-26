@@ -2,10 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type CopyRoom, fetchCopy, OFFLINE } from "../src/shelf/copy";
 import type { Device } from "../src/shelf/device";
-import { type Bytes, type Desk, FULL, type ListRoom, shareFile, shelfWords, stopSharing, sweep, updateCopy } from "../src/shelf/jobs";
+import { type Bytes, type Desk, dropNow, FULL, type ListRoom, putNow, shareFile, shelfWords, stopSharing, sweep, updateCopy } from "../src/shelf/jobs";
 import { checkFile, copyRoom, SHELF_ROOM, type SharedFile, shelfRows, talkRoom } from "../src/shelf/shelf";
 import { VERSIONS_ROOM } from "../src/shelf/versions";
-import { type FakeClient, FakeRooms } from "./fake-rooms";
+import { err, type FakeClient, FakeRooms } from "./fake-rooms";
 
 const text = (words: string): Bytes => ({ path: "docs/plan.md", name: "plan.md", bytes: new TextEncoder().encode(words), mtime: 5 });
 const long = (letter: string) => text(letter.repeat(400_000));
@@ -46,6 +46,20 @@ describe("sharing", () => {
     await shareFile(b, text("two"), "");
     expect(listed(a).map((f) => f.by.name).sort()).toEqual(["Amy", "Ben"]);
   });
+  it("lists a file once when this person shares it from two windows, and still a second time when they mean to", async () => {
+    const a = await deskOf(amy), other = { ...await deskOf(amy), device: a.device }, again = "You share this file already";
+    // The other window is done while this one still sends.
+    const both = await Promise.allSettled([shareFile(a, long("a"), "One"), shareFile(other, text("a"), "Two")]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(String((both.find((r) => r.status === "rejected") as PromiseRejectedResult).reason)).toContain(again);
+    await expect(shareFile(other, text("a"), "Three")).rejects.toThrow(again);
+    expect(listed(a)).toHaveLength(1);
+    await calm();
+    // The copy that was not listed is cleared.
+    expect(server.names().sort()).toEqual([SHELF_ROOM, copyRoom((listed(a)[0] as SharedFile).copy)].sort());
+    await shareFile(a, text("b"), "Meant", undefined, true);
+    expect(listed(a)).toHaveLength(2);
+  });
   it("shares nothing offline, and nothing goes out by itself later", async () => {
     const a = await deskOf(amy);
     amy.online = false;
@@ -77,6 +91,26 @@ describe("sharing", () => {
     const a = await deskOf(amy);
     await expect(shareFile(a, long("a"), "", () => stop.abort())).rejects.toThrow("workspace changed");
     expect(server.names().filter((n) => n === SHELF_ROOM)).toEqual([]);
+  });
+  it("still knows which file it came from when Files closes before the answer is back", async () => {
+    const a = await deskOf(amy);
+    // It arrives, and a teammate has it, while the page and its rooms go.
+    let closed = false;
+    const list = Object.assign(Object.create(a.list), { batch: async (ops: Parameters<ListRoom["batch"]>[0]) => { if (closed) throw new Error("closed"); await a.list.batch(ops); closed = true; } });
+    Object.defineProperty(list, "status", { get: () => closed ? "closed" : a.list.status });
+    await shareFile({ ...a, list }, text("one"), "").catch(() => {});
+    const [file] = listed(await deskOf(ben));
+    expect(a.device.all.mine).toEqual({ [file?.id ?? ""]: { path: "docs/plan.md", size: 3, mtime: 5 } });
+    // The next visit leaves the copy alone and can update it.
+    const again = await deskOf(amy);
+    await sweep({ ...again, device: a.device });
+    expect(await fetchCopy(opener(ben), copyRoom(file?.copy ?? ""), "ws1", file as SharedFile)).toEqual(text("one").bytes);
+  });
+  it("notes nothing about a file that was not shared", async () => {
+    const a = await deskOf(amy);
+    const full = Object.assign(Object.create(a.list), { batch: async () => { throw Object.assign(new Error("x"), { collabCode: "collab_too_large" }); } });
+    await shareFile({ ...a, list: full }, text("one"), "").catch(() => {});
+    expect(a.device.all.mine ?? {}).toEqual({});
   });
   it("refuses someone who can only look", async () => {
     const a = await deskOf(amy);
@@ -132,6 +166,26 @@ describe("updating", () => {
     expect(await fetchCopy(opener(ben), copyRoom(now.copy), "ws1", now)).toEqual(text("two").bytes);
     await sweep(a);
     expect(server.names()).toEqual([SHELF_ROOM, VERSIONS_ROOM, copyRoom(first.copy), copyRoom(now.copy)].sort());
+  });
+});
+
+describe("one entry, now or not at all", () => {
+  it("says offline only when nothing was sent, can't tell when the answer is lost, and hands a conflict on", async () => {
+    const room = await opener(amy)("shelf-groups", () => null) as ListRoom, real = room.writeNow?.bind(room);
+    server.put("ws1", "shelf-groups", "a", 1, "u-ben");
+    let sent = 0, after: string | undefined;
+    room.writeNow = async (op, current) => { sent++; const seq = await real?.(op, current) ?? 0; if (after) throw err(after); return seq; };
+    amy.setOnline(false);
+    await expect(putNow(room, "a", 2)).rejects.toThrow(OFFLINE);
+    await expect(dropNow(room, "a")).rejects.toThrow(OFFLINE);
+    expect(sent).toBe(0);
+    amy.setOnline(true);
+    for (after of ["collab_offline", "network_error", "timeout"]) await expect(putNow(room, "a", 2)).rejects.toThrow("can't tell");
+    expect(room.get("a")?.value).toBe(2);
+    after = undefined;
+    await expect(dropNow(room, "a", 1)).rejects.toMatchObject({ collabCode: "collab_conflict" });
+    after = "timeout";
+    await expect(dropNow(room, "a")).rejects.toThrow("can't tell");
   });
 });
 

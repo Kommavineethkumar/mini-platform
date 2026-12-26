@@ -7,22 +7,24 @@ import { type Outcome, list } from "../core/run";
 import { secretName } from "../core/secrets";
 import type { Blank, PageRef, Req } from "../core/types";
 import type { Tests } from "../model";
-import { Mark, More, Waiting } from "./parts";
+import { Mark, More, useCame, Waiting } from "./parts";
 import { RowBar } from "./Rows";
 
 export function PageView({ m, req, page, outcome, narrow }: { m: Tests; req: Req; page: PageRef; outcome?: Outcome; narrow: boolean }) {
   const sending = m.state.sending[req.id], live = m.state.pages?.find((p) => p.id === page.check), gone = !!m.state.pages?.length && !live;
+  const came = useCame(sending !== undefined, outcome?.page && outcome, outcome?.page ? headOf(outcome.state === "passed", outcome.page.steps) : "");
   const set = (name: string, value: string) => m.change(req.id, (r) => (r.page ? { ...r, page: { ...r.page, blanks: r.page.blanks.map((b) => (b.name === name ? { ...b, value } : b)) } } : r));
   return (
     <>
       <header class="ts-head">
         <input class="ts-title" value={req.name} placeholder="Page check" aria-label="Name" spellcheck={false} onInput={(e) => m.change(req.id, (r) => ({ ...r, name: e.currentTarget.value.slice(0, 120) }))} onKeyDown={(e) => { if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) e.currentTarget.blur(); }} />
         <More label="More for this page check">{(close) => <>
-          <MenuItem icon="popout" onClick={() => { close(); m.host.show("browser"); }}>Open the Browser</MenuItem>
+          <MenuItem icon="globe" onClick={() => { close(); m.host.show("browser"); }}>Open the Browser</MenuItem>
           <MenuItem icon="copy" onClick={() => { close(); m.duplicate(req.id); }}>Duplicate</MenuItem>
           <MenuSep />
           <MenuItem icon="trash" danger onClick={() => { close(); m.remove(req.id); }}>Take out of this collection</MenuItem>
         </>}</More>
+        <p class="sr-only" role="status">{came}</p>
       </header>
       <RowBar m={m} />
       <section class="ts-ask" aria-label="Page check">
@@ -63,30 +65,31 @@ function NotRun({ m, why }: { m: Tests; why: string }) {
         <Mark tone="skip" size={28} />
         <h2>Not run</h2>
         <p>{why.charAt(0).toUpperCase() + why.slice(1)}. {off ? "Turn on Page checks in Labs, then run it again." : "Nothing on the page was done."}</p>
-        <Button icon="popout" onClick={() => m.host.show(off ? "labs" : "browser")}>{off ? "Open Labs" : "Open the Browser"}</Button>
+        <Button icon={off ? "gear" : "globe"} onClick={() => m.host.show(off ? "labs" : "browser")}>{off ? "Open Labs" : "Open the Browser"}</Button>
       </div>
     </section>
   );
 }
 
+const headOf = (ok: boolean, steps: PageStep[]): string => { const at = steps.findIndex((s) => s.state === "failed"); return ok ? "Passed" : at >= 0 ? `Failed at step ${at + 1}` : "Failed"; };
 const STATE = { passed: "Passed", failed: "Failed", skipped: "Not run" } as const;
 function PageResult({ m, outcome, said, steps }: { m: Tests; outcome: Outcome; said: string; steps: PageStep[] }) {
-  const ok = outcome.state === "passed", n = steps.filter((s) => s.state === "passed").length, at = steps.findIndex((s) => s.state === "failed");
+  const ok = outcome.state === "passed", n = steps.filter((s) => s.state === "passed").length;
   // The heading has the step already: the sentence says the reason alone.
   const why = (said || outcome.why || "").replace(/^Failed at step \d+: (.)/, (_, c: string) => c.toUpperCase());
   return (
     <section class="ts-sheet" aria-label="Result">
       <header class="ts-verdict">
-        <span class="ts-status" data-tone={ok ? "ok" : "bad"}>{ok ? "Passed" : at >= 0 ? `Failed at step ${at + 1}` : "Failed"}</span>
+        <span class="ts-status" data-tone={ok ? "ok" : "bad"}>{headOf(ok, steps)}</span>
         {outcome.ms !== undefined && <span class="ts-fact num">{sayMs(outcome.ms)}</span>}
         {ok && n > 0 && <span class="ts-fact">{n === 1 ? "1 step" : `${n} steps`}</span>}
         <span class="ts-gap" />
-        <Button icon="popout" onClick={() => m.host.show("browser")}>Show in Browser</Button>
+        <Button icon="globe" onClick={() => m.host.show("browser")}>Show in Browser</Button>
       </header>
       {outcome.kept.length > 0 && (
         <section class="ts-checks ts-keeps" aria-label="Kept values">
           <h2>Kept for the next requests</h2>
-          <ul>{outcome.kept.map((k) => <li key={k.name}><Icon name="tag" size={13} /><span><code>{`{{${k.name}}}`}</code> <span class="muted">is</span> <b title={secretName(k.name) ? undefined : k.value}>{secretName(k.name) ? "kept" : k.value.slice(0, 60)}</b></span><IconButton icon="copy" size={13} label={`Copy {{${k.name}}} to write in a request`} onClick={() => void m.host.copy(`{{${k.name}}}`).then(() => m.say("Copied"), () => {})} /></li>)}</ul>
+          <ul>{outcome.kept.map((k) => <li key={k.name}><Icon name="tag" size={14} /><span><code>{`{{${k.name}}}`}</code> <span class="muted">is</span> <b title={secretName(k.name) ? undefined : k.value}>{secretName(k.name) ? "kept" : k.value.slice(0, 60)}</b></span><IconButton icon="copy" size={14} label={`Copy {{${k.name}}} to write in a request`} onClick={() => void m.host.copy(`{{${k.name}}}`).then(() => m.say("Copied"), () => {})} /></li>)}</ul>
         </section>
       )}
       <div class="ts-came">

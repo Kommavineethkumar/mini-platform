@@ -350,13 +350,20 @@ fn icon_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 40 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+/// Never part of a glance: control characters, the marks that turn the words after them the other way until they are closed (the
+/// glance stands beside other words, and its end may be cut off), and a byte order mark. The marks Arabic and Hebrew are written
+/// with stay.
+fn not_shown(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+}
+
 /// `WidgetData.glance` made safe: text without control characters, trimmed, cut to 24 characters (with an ellipsis), a known
 /// tint, a kit icon name. Anything else is dropped.
 pub fn glance_of(data: &Value) -> Value {
     let mut o = Map::new();
     if let Some(g) = data.get("glance").filter(|g| g.is_object()) {
         if let Some(t) = g.get("text").and_then(|t| t.as_str()) {
-            let clean: String = t.chars().filter(|c| !c.is_control()).collect();
+            let clean: String = t.chars().filter(|c| !not_shown(*c)).collect();
             let clean = clean.trim();
             let n = clean.chars().count();
             let text: String = if n > GLANCE_MAX { clean.chars().take(GLANCE_MAX - 1).collect::<String>() + "…" } else { clean.to_string() };
@@ -431,7 +438,9 @@ fn redact_data(data: &Value, whole: bool) -> Value {
             .iter()
             .map(|it| {
                 let mut r = Map::new();
-                if it.get("private").and_then(|p| p.as_bool()) == Some(true) {
+                let marked = it.get("private").and_then(|p| p.as_bool());
+                // `private: true` on the widget covers its rows; a row that may show says so itself.
+                if marked == Some(true) || (top_private && marked != Some(false)) {
                     r.insert("redacted".into(), json!(true));
                     for k in ["icon", "tint"] {
                         if let Some(v) = it.get(k) {

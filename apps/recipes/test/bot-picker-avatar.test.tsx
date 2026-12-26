@@ -75,13 +75,13 @@ it("draws the chosen bot's picture as an image when one was read", async () => {
 
 it("keeps the generated face when the picture read fails", async () => {
   const { root, face } = await pick([row("a", { look: { seed: "s1", hue: 210, picture: true } })], "a", { a: async () => { throw new Error("gone"); } });
-  expect(root.querySelector("img")).toBeNull();
+  expect(root.querySelector("img.mini-bot-pic")).toBeNull();
   expect(hueOf(face())).toBe("210");
 });
 
 it("keeps the generated face when the answer is not a picture", async () => {
   const { root, face } = await pick([row("a", { look: { seed: "s1", hue: 210, picture: true } })], "a", { a: async () => ({ picture: "https://example.com/x.png" }) });
-  expect(root.querySelector("img")).toBeNull();
+  expect(root.querySelector("img.mini-bot-pic")).toBeNull();
   expect(hueOf(face())).toBe("210");
 });
 

@@ -89,11 +89,12 @@ export interface ChapterTimes {
   leftAt(page: number): string;
 }
 
-export function chapterTimes(outline: readonly OutlineItem[], pages: readonly ModelPage[], left: readonly number[]): ChapterTimes | null {
+/** `slower`: the usual pace over the person's own, where that is known (sitting/pace.ts), as for the time left in the whole PDF. */
+export function chapterTimes(outline: readonly OutlineItem[], pages: readonly ModelPage[], left: readonly number[], slower = 1): ChapterTimes | null {
   const chapters = chaptersOf(outline, pages, left);
   if (!chapters.length) return null;
   const times = outline.map(() => ""), total = left[0] ?? 0;
-  for (const c of chapters) times[c.index] = readingTime(c.end - c.start);
+  for (const c of chapters) times[c.index] = readingTime((c.end - c.start) * slower);
   return {
     times,
     leftAt(page) {
@@ -101,7 +102,7 @@ export function chapterTimes(outline: readonly OutlineItem[], pages: readonly Mo
       // The one that starts last on this page or before it, as Contents marks it.
       const c = chapters.filter((x) => x.page <= page && x.end > x.start).at(-1);
       if (!c || c.end <= from || c.end >= total) return "";
-      const words = timeLeft(c.end - Math.max(from, c.start));
+      const words = timeLeft((c.end - Math.max(from, c.start)) * slower);
       return words && `${words} in this chapter`;
     },
   };

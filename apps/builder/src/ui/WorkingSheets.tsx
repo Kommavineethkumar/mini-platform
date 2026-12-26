@@ -26,6 +26,7 @@ export const KEYS: readonly { what: string; keys: string }[] = [
   { what: "Write a change", keys: "/" },
   { what: "Undo the last change", keys: "Mod+Z" },
   { what: "Redo", keys: "Shift+Mod+Z" },
+  { what: "Look at every version", keys: "H" },
   { what: "Keep the draft now", keys: "Mod+S" },
   { what: "Show these shortcuts", keys: "?" },
 ];
@@ -58,7 +59,7 @@ export function ChangesSheet({ app, index, onClose, onGoTo, onAnother }: { app: 
   const asked = splitPointed(turn.ask);
   const lines = changeLines(turnChanges(app, index));
   return (
-    <Sheet title="What changed" scrim width={420} onClose={onClose}
+    <Sheet title="What changed" scrim width={480} onClose={onClose}
       footer={(
         <>
           {onGoTo && <Button onClick={onGoTo}>Go back to this version</Button>}

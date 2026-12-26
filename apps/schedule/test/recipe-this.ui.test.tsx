@@ -4,8 +4,9 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { askAgain } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { RecipeThis, WHY_NOT } from "../src/RecipeThis";
+import { WHY_NOT, useRecipeThis } from "../src/useRecipeThis";
 
 let root: HTMLElement, settings: Record<string, unknown> = {}, actions: string[] = [];
 const openView = vi.fn();
@@ -18,7 +19,12 @@ beforeEach(() => {
   Object.defineProperty(mini, "ui", { configurable: true, value: { openView } });
   root = document.body.appendChild(document.createElement("div"));
 });
-afterEach(async () => { await act(() => render(null, root)); root.remove(); if (oldUi) Object.defineProperty(mini, "ui", oldUi); vi.restoreAllMocks(); });
+afterEach(async () => { askAgain(mini); await act(() => render(null, root)); root.remove(); if (oldUi) Object.defineProperty(mini, "ui", oldUi); vi.restoreAllMocks(); });
+/** The button as the More menu has it, and what is said once it was pressed. */
+function RecipeThis(event: { id: string; title: string; onlyMe: boolean }) {
+  const { here, refused, press } = useRecipeThis(event);
+  return here ? <><button type="button" onClick={press}>Run a recipe on this…</button>{refused && <p>{WHY_NOT}</p>}</> : null;
+}
 const show = async (onlyMe: boolean) => {
   await act(() => render(<RecipeThis id="me:e1@2026-12-24" title=" Design review " onlyMe={onlyMe} />, root));
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });

@@ -94,6 +94,8 @@
   border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); cursor: pointer;
   font: inherit; font-size: var(--fs-sm); transition: background-color var(--dur-fast) var(--ease);
 }
+/* As tall as a small button, so 24 px at least and a finger's size under one: they were 21 px. */
+.pour-chip, .pour-more, .pour-keep { min-height: var(--hit-sm); box-sizing: border-box; }
 .pour-chip:hover { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
 .pour-chip:active { background: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
 .pour-chip-quiet:hover { background: var(--hover); color: var(--ink); }

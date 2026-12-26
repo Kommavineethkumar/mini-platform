@@ -2,12 +2,22 @@
 .rem-field { display: flex; gap: var(--sp-2); }
 .rem-field > .inp { flex: 1; min-width: 0; }
 .rem-said { min-height: calc(18px * var(--text-scale)); margin-top: var(--sp-15); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rem-timers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rem-watch { padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); }
+.rem-watch-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.rem-watch-time { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.rem-watch-acts { display: flex; gap: var(--sp-15); }
+.rem-laps { margin: var(--sp-3) 0 0; padding: var(--sp-2) 0 0; border-top: 1px solid var(--hair); list-style: none; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
+.rem-watch > .btn { margin-top: var(--sp-2); }
+.rem-laps > li { display: flex; justify-content: space-between; gap: var(--sp-3); }
 .rem-examples { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .rem-groups { display: grid; gap: var(--sp-5); }
-.rem-groups h2 { margin: 0 0 var(--sp-1); }
+.rem-groups h2, .rem-shown h2 { margin: 0 0 var(--sp-1); }
 .rem-list { margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style: none; }
 .rem-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 48px; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); transition: background var(--dur-fast) var(--ease); }
 .rem-row:not([data-editing]):hover { background: var(--hover); }
+/* The one the launcher opened the page at. */
+.rem-row[data-here] { background: var(--sel); }
 .rem-icon { flex: none; display: grid; color: var(--muted); }
 .rem-icon[data-live] { color: var(--accent-text); }
 .rem-text { flex: 1; min-width: 0; display: grid; }
@@ -15,13 +25,40 @@
 .rem-when { font-size: var(--fs-sm); }
 .rem-left { flex: none; font-size: var(--fs-head); font-weight: var(--fw-medium); color: var(--ink); }
 .rem-acts { flex: none; display: flex; gap: var(--sp-05); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
-.rem-row:is(:hover, :focus-within) .rem-acts { opacity: 1; }
+.rem-row:is(:hover, :focus-within, [data-here]) .rem-acts,
+/* While its menu is open the keyboard is in the menu, not in the row. */
+.rem-acts:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none) { .rem-acts { opacity: 1; } }
+.rem-again { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
 .rem-edit { flex: 1; min-width: 0; display: grid; gap: var(--sp-2); padding: var(--sp-1) 0; }
 .rem-edit-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.rem-edit-when > .inp { flex: 0 1 164px; width: 164px; }
+.rem-edit-when > :is(.inp, .rem-day) { flex: 0 1 164px; width: 164px; }
 .rem-edit-when > .inp[type="time"] { flex-basis: 124px; width: 124px; }
 .rem-edit-when > .inp.rem-many { flex-basis: 76px; width: 76px; }
+/* One round button a day; the chosen ones are filled and heavier, so they are not told by their colour alone. */
+.rem-days { display: flex; gap: var(--sp-1); }
+.rem-days button { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-round); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-sm); }
+.rem-days button:hover { background: var(--fill3, var(--hover)); }
+.rem-days button[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); }
+.rem-days button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rem-edit-acts { display: flex; gap: var(--sp-2); margin-inline-start: auto; }
 .rem-wrong { font-size: var(--fs-sm); color: var(--danger-ink); }
 .rem-count { margin: 0; font-size: var(--fs-sm); }
+@media (forced-colors: active) { .rem-days button { border: 1px solid ButtonBorder; } .rem-days button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+/* How a typed line was understood, before it is saved: what and when, its next times, and whether it is kept until done. */
+.rem-preview { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--fill); }
+.rem-preview-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-round); background: var(--fill2); color: var(--muted); }
+.rem-preview-icon[data-ok] { background: var(--accent-wash, var(--sel)); color: var(--accent-text); }
+.rem-preview-text { display: grid; min-width: 0; }
+.rem-pre-what { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.rem-pre-when { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rem-preview-next, .rem-preview-keep { grid-column: 1 / -1; padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.rem-preview-next { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-15) var(--sp-3); }
+.rem-preview-next ul { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.rem-preview-next li { padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--bg, transparent); font-size: var(--fs-sm); white-space: nowrap; }
+.rem-hand { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); }
+.rem-tabs { margin-bottom: calc(-1 * var(--sp-2)); }
+.rem-icon[data-done] { color: var(--ok-ink, var(--accent-text)); }
+.rem-row[data-done] .rem-name { color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .rem-preview { animation: rem-in var(--dur-fast) var(--ease); } }
+@keyframes rem-in { from { opacity: 0; transform: translateY(-2px); } }

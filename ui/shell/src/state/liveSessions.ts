@@ -2,6 +2,7 @@
 // sidebar. The shell holds those rows, so the app is not asked: a session is found while its app is closed, and no action of the app
 // is needed for it (a read-only action would also be offered to the agent). A row's `about` says what the session came to, so it is
 // found by what it decided too. Pure; state/sidebar.ts `searchRows` gives the rows.
+import * as MINI from "@mini/types/appIds";
 import type { CrossHit } from "./crossSearch";
 import { MORE_PER_KIND, dayWords } from "./crossSources";
 import { titleMatch } from "./rank";
@@ -18,14 +19,15 @@ interface LiveApp {
 /** The apps whose rows (kind "item") are live sessions. One line for each. */
 const LIVE_APPS: Readonly<Record<string, LiveApp>> = {
   // What an invite link opens (apps/creative/src/invite.ts); `most` is MAX_ROWS in apps/creative/src/sideSessions.ts.
-  "dev.mini.creative": { params: (id) => ({ session: id }), most: 40 },
+  [MINI.creative]: { params: (id) => ({ session: id }), most: 60 },
 };
 const appOf = (appId: string): LiveApp | undefined => (Object.hasOwn(LIVE_APPS, appId) ? LIVE_APPS[appId] : undefined);
 
 /** Is an app that has live sessions on? With none, there are no rows worth reading. */
 export const liveAppOn = (on: (appId: string) => boolean): boolean => Object.keys(LIVE_APPS).some(on);
 
-const isSession = (e: SbEntry): boolean => e.kind === "item" && !!e.id && !!appOf(e.appId) && e.private !== true && e.redacted !== true;
+/** A row that stands for a live session, and is nobody's secret. */
+export const isSession = (e: SbEntry): boolean => e.kind === "item" && !!e.id && !!appOf(e.appId) && e.private !== true && e.redacted !== true;
 const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();
 
 /** The longest point in a second line, which goes on to say what kind and when. */
@@ -65,15 +67,15 @@ export function hitsFromLiveRows(entries: readonly SbEntry[], q: string, now: nu
   const rows = entries.filter(isSession).flatMap((e) => {
     const title = oneLine(e.title), kind = oneLine(e.subtitle ?? "");
     const line = oneLine(e.about?.line ?? ""), points = (e.about?.points ?? []).map(oneLine).filter(Boolean);
-    return title ? [{ e, title, kind, line, points, at: timesOf(e)?.start ?? e.lastActiveAt ?? e.openedAt ?? 0, ...orderOf(e, now) }] : [];
+    return title ? [{ e, title, kind, line, points, away: e.archived === true, at: timesOf(e)?.start ?? e.lastActiveAt ?? e.openedAt ?? 0, ...orderOf(e, now) }] : [];
   });
   return findKindly(rows, q, (r) => [r.title, r.kind, r.line, ...r.points], (r) => r.title)
     .map(({ x, close }) => ({ ...x, close, own: !!close || hasWords(q, [x.title, x.kind]), named: titleMatch(q, x.title) }))
-    .sort((a, b) => Number(b.own) - Number(a.own) || b.named - a.named || a.rank - b.rank || (a.rank === 1 && a.start !== b.start ? a.start - b.start : b.at - a.at))
+    .sort((a, b) => Number(b.own) - Number(a.own) || b.named - a.named || Number(a.away) - Number(b.away) || a.rank - b.rank || (a.rank === 1 && a.start !== b.start ? a.start - b.start : b.at - a.at))
     .slice(0, max)
-    .map(({ e, title, at, rank, kind, line, points, close }) => {
+    .map(({ e, title, at, rank, kind, line, points, close, away }) => {
       const t = timesOf(e), past = rank === 2 && at > 0 ? dayWords(at, now) : "", point = close ? "" : pointFor(q, [title, kind, line], points);
-      const says = (point ? [point, kind] : [kind, line]).filter(Boolean).join(" · ");
+      const says = [...(point ? [point, kind] : [kind, line]), away ? "Archived" : ""].filter(Boolean).join(" · ");
       return {
         ...(close ? { close } : {}), id: `live:${e.appId}:${e.id}`, kind: "live" as const, title,
         sub: [rowSubtitle({ ...e, subtitle: says }, { value: now }), past].filter(Boolean).join(" · ") || "Session", appId: e.appId, ref: e.id,

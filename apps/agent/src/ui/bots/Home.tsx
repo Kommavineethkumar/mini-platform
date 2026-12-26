@@ -8,6 +8,7 @@ import { BotFace, BotLookFace } from "../BotFace";
 import type { Controller, UiState } from "../controller";
 import { errText, loadBots } from "./actions";
 import { type BotTemplate, isEveryday, templateChoices, templateSeed } from "./draft";
+import { ForYou } from "./Looks";
 import { botRoster, recentBots } from "./roster";
 import { teamScope } from "../workScope";
 
@@ -110,6 +111,7 @@ export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; o
               <h2 class="bots-title">Bots</h2>
               {newBot}
             </div>
+            <ForYou c={c} s={s} bots={roster.map((b) => b.conv)} onOpen={onOpen} />
             <ul ref={cards} class="bots-roster" aria-label="Your bots">
               {roster.map((b) => (
                 <li key={b.id} data-flip-key={b.id} class="bots-card" data-bot={b.id} data-state={b.state}>

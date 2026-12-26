@@ -3,7 +3,7 @@
 // one after a confirmation (as one undoable change, the board as it was kept first), copies picked shapes back, and
 // for someone who can only view plays back without offering either. The rooms are the SDK's real personal ones over
 // a fake kv.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
@@ -35,7 +35,11 @@ import { HistoryMode } from "../src/HistoryMode";
 import { WayBar } from "../src/WayBar";
 import { validShape, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
 import { reach } from "./fixtures/boardMenus";
-import { historyRoomName, recordNow, requests, type HistoryRoom } from "../src/useBoardHistory";
+import { forgetPast, historyRoomName, recordNow, requests, type HistoryRoom } from "../src/useBoardHistory";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -163,7 +167,7 @@ describe("opening the history view", () => {
     expect(view()?.textContent).toContain("Opening this board's history");
     expect(button("Retry opening history")).toBeNull();
     await act(async () => { need(finishRetry, "pending history retry")(); });
-    await vi.waitFor(() => expect(status()).toContain("Moment 3 of 3"));
+    await vi.waitFor(() => expect(status()).toContain("Version 3 of 3"));
     expect(view()?.textContent).not.toContain("temporary history outage");
     expect(await ids()).toEqual([F1, F2, R]);
     expect((await moments()).moments).toHaveLength(3);
@@ -175,12 +179,12 @@ describe("opening the history view", () => {
     expect(view()).toBeNull();
     await click("Board history");
     expect(view()).not.toBeNull();
-    expect(status()).toContain("Moment 3 of 3");
+    expect(status()).toContain("Version 3 of 3");
     expect(status()).toContain("Asha");
     expect(status()).toContain("1 added");
     expect(pastCanvas().getAttribute("aria-label")).toContain("3 shapes");
     // The board is already as it was at the newest moment: there is nothing to restore.
-    expect(need(button("Restore this moment"), "restore").disabled).toBe(true);
+    expect(need(button("Restore this version"), "restore").disabled).toBe(true);
     await key("Escape");
     expect(view()).toBeNull();
     expect(await ids()).toEqual([F1, F2, R]);
@@ -221,7 +225,7 @@ describe("opening the history view", () => {
     await tick(10);
     await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
     await tick(30);
-    expect(status()).toContain("Moment 2 of 2");
+    expect(status()).toContain("Version 2 of 2");
   });
   it("keeps the command menu on both its keys, and offers nothing there that changes the board", async () => {
     await seed(THREE, [ONE, TWO, THREE]);
@@ -275,7 +279,7 @@ describe("opening the history view", () => {
     await mount();
     await click("Board history");
     expect(view()?.textContent).toContain("No history yet");
-    expect(button("Restore this moment")).toBeNull();
+    expect(button("Restore this version")).toBeNull();
     expect(view()?.querySelector('input[type="range"]')).toBeNull();
   });
   it("the board's own keys do not reach it underneath", async () => {
@@ -298,9 +302,9 @@ describe("scrubbing", () => {
     await click("Board history");
     const mixed = sequence === "Right then Later";
     await scrub(mixed ? 0 : 1);
-    expect(status()).toContain(`Moment ${mixed ? 1 : 2} of 3`);
+    expect(status()).toContain(`Version ${mixed ? 1 : 2} of 3`);
     const pane = need(view(), "history pane");
-    const advance = need(button("Later moment"), "later moment");
+    const advance = need(button("Later version"), "later moment");
     const cas = vi.spyOn(kv, "compareExchange");
     const set = vi.spyOn(kv, "set");
     const drop = vi.spyOn(kv, "delete");
@@ -311,8 +315,8 @@ describe("scrubbing", () => {
     });
     const expected = mixed ? 3 : 2;
     const scrubber = need(pane.querySelector<HTMLInputElement>('input[type="range"]'), "history scrubber");
-    expect(status()).toContain(`Moment ${expected} of 3`);
-    expect(scrubber.getAttribute("aria-valuetext")).toContain(`Moment ${expected} of 3`);
+    expect(status()).toContain(`Version ${expected} of 3`);
+    expect(scrubber.getAttribute("aria-valuetext")).toContain(`Version ${expected} of 3`);
     expect(pastCanvas().getAttribute("aria-label")).toContain(`${expected} shapes`);
     expect({ cas: cas.mock.calls, set: set.mock.calls, drop: drop.mock.calls }).toEqual({ cas: [], set: [], drop: [] });
   });
@@ -322,23 +326,23 @@ describe("scrubbing", () => {
     await mount();
     await click("Board history");
     await scrub(0);
-    expect(status()).toContain("Moment 1 of 3");
+    expect(status()).toContain("Version 1 of 3");
     expect(pastCanvas().getAttribute("aria-label")).toContain("1 shape");
-    expect(need(button("Earlier moment"), "earlier").disabled).toBe(true);
+    expect(need(button("Earlier version"), "earlier").disabled).toBe(true);
     await key("ArrowRight");
-    expect(status()).toContain("Moment 2 of 3");
+    expect(status()).toContain("Version 2 of 3");
     expect(pastCanvas().getAttribute("aria-label")).toContain("2 shapes");
-    await click("Later moment");
-    expect(status()).toContain("Moment 3 of 3");
-    expect(need(button("Later moment"), "later").disabled).toBe(true);
+    await click("Later version");
+    expect(status()).toContain("Version 3 of 3");
+    expect(need(button("Later version"), "later").disabled).toBe(true);
     await key("Home");
-    expect(status()).toContain("Moment 1 of 3");
+    expect(status()).toContain("Version 1 of 3");
     await key("End");
-    expect(status()).toContain("Moment 3 of 3");
+    expect(status()).toContain("Version 3 of 3");
     await key("ArrowLeft");
-    expect(status()).toContain("Moment 2 of 3");
+    expect(status()).toContain("Version 2 of 3");
     const input = need(view()?.querySelector<HTMLInputElement>('input[type="range"]'), "the scrubber");
-    expect(input.getAttribute("aria-valuetext")).toContain("Moment 2 of 3");
+    expect(input.getAttribute("aria-valuetext")).toContain("Version 2 of 3");
     // Looking is all it did.
     expect(await ids()).toEqual([F1, F2, R]);
     expect((await moments()).moments).toHaveLength(3);
@@ -352,8 +356,8 @@ describe("restoring", () => {
     await mount();
     await click("Board history");
     await scrub(0);
-    await click("Restore this moment");
-    expect(document.body.textContent).toContain("Restore this moment?");
+    await click("Restore this version");
+    expect(document.body.textContent).toContain("Restore this version?");
     // Nothing happens until it is confirmed.
     expect(await ids()).toEqual([F1, F2, R]);
     await click("Restore");
@@ -375,9 +379,9 @@ describe("restoring", () => {
     await mount();
     await click("Board history");
     await scrub(0);
-    await click("Restore this moment");
+    await click("Restore this version");
     await click("Cancel");
-    expect(document.body.textContent).not.toContain("Restore this moment?");
+    expect(document.body.textContent).not.toContain("Restore this version?");
     expect(view()).not.toBeNull();
     expect(await ids()).toEqual([F1, F2, R]);
     expect((await moments()).moments).toHaveLength(2);
@@ -390,7 +394,7 @@ describe("copying to the board", () => {
     await mount();
     await click("Board history");
     await scrub(0);
-    expect(need(button("Copy to board"), "copy").disabled).toBe(true);
+    expect([...document.body.querySelectorAll("button")].some((b) => b.textContent?.includes("to board"))).toBe(false);
     // The board's viewport starts at (-40, -40): the rectangle at 2000 is under 2090.
     const at = { clientX: 2090, clientY: 2090, button: 0, bubbles: true };
     await act(async () => { pastCanvas().dispatchEvent(new MouseEvent("pointerdown", at)); pastCanvas().dispatchEvent(new MouseEvent("pointerup", at)); });
@@ -404,6 +408,138 @@ describe("copying to the board", () => {
     await click("Undo");
     await tick(60);
     expect(await ids()).toEqual([F1, F2]);
+  });
+});
+
+describe("versions with names", () => {
+  const field = () => need(view()?.querySelector<HTMLInputElement>(".hv-name input"), "the name's field");
+  const write = async (text: string) => {
+    await act(async () => { field().value = text; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { need(view()?.querySelector("form.hv-name"), "the form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await tick(80);
+  };
+  const rows = () => [...need(view(), "history").querySelectorAll(".hv-row strong")].map((x) => x.textContent);
+
+  it("saves the board as it is now under a name, and finds it again when the history is opened later", async () => {
+    await seed(THREE, [ONE, TWO]);
+    await mount();
+    await click("Board history");
+    await click("Save this version");
+    await write("  Before the review ");
+    expect(rows()[0]).toBe("Before the review");
+    expect(view()?.textContent).toContain("Saved as “Before the review”");
+    expect(status()).toContain("Version 3 of 3");
+    expect((await moments()).moments).toHaveLength(3);
+    await key("Escape");
+    await click("Board history");
+    await tick(40);
+    expect(rows()[0]).toBe("Before the review");
+    // The board itself was only looked at.
+    expect(await ids()).toEqual([F1, F2, R]);
+  });
+  it("names, renames and takes the name off an earlier version, with Undo", async () => {
+    await seed(THREE, [ONE, TWO, THREE]);
+    await mount();
+    await click("Board history");
+    await scrub(0);
+    const name = need([...document.body.querySelectorAll<HTMLButtonElement>('button[aria-label^="Name the version"]')].at(-1), "name the oldest");
+    await act(async () => { name.click(); });
+    await write("First sketch");
+    expect(rows().at(-1)).toBe("First sketch");
+    expect(status()).toContain("“First sketch”");
+    await click("Rename First sketch");
+    await write("Kick off");
+    expect(rows().at(-1)).toBe("Kick off");
+    await click("Take the name off Kick off");
+    await tick(60);
+    expect(rows()).not.toContain("Kick off");
+    expect(rows()).toHaveLength(3);
+    await act(async () => { need(view()?.querySelector<HTMLButtonElement>(".hv-toast button"), "Undo in the notice").click(); });
+    await tick(60);
+    expect(rows().at(-1)).toBe("Kick off");
+    await click("Named only 1");
+    expect(rows()).toEqual(["Kick off"]);
+  });
+  it("the arrows go through the list, and end there", async () => {
+    await seed(THREE, [ONE, TWO, THREE]);
+    await mount();
+    await click("Board history");
+    const press = async (k: string) => {
+      const on = need(view()?.querySelector<HTMLElement>('.hv-pick[aria-current="true"]'), "the version on show");
+      on.focus();
+      await act(async () => { on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+      await tick(20);
+    };
+    const heard = vi.fn();
+    window.addEventListener("keydown", heard);
+    try {
+      await press("ArrowDown");
+      expect(status()).toContain("Version 2 of 3");
+      await press("End");
+      expect(status()).toContain("Version 1 of 3");
+      await press("ArrowRight");
+      expect(status()).toContain("Version 2 of 3");
+      await press("Home");
+      expect(status()).toContain("Version 3 of 3");
+      expect(heard).not.toHaveBeenCalled();
+    } finally { window.removeEventListener("keydown", heard); }
+  });
+  it("Escape in the name's field leaves the field, not the history", async () => {
+    await seed(ONE, [ONE]);
+    await mount();
+    await click("Board history");
+    await click("Save this version");
+    await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(view()).not.toBeNull();
+    expect(view()?.querySelector(".hv-name")).toBeNull();
+  });
+  it("the versions are all there when the names cannot be read, and a press asks again", async () => {
+    await seed(THREE, [ONE, THREE]);
+    const collab = mocks.collab as MiniCollab, openRoom = collab.room;
+    let down = true;
+    collab.room = (async (name: string, opts: CollabRoomOptions<unknown>) => { if (down && name === "canvas-saved") throw new Error("no answer"); return openRoom(name, opts); }) as MiniCollab["room"];
+    await mount();
+    await click("Board history");
+    await tick(30);
+    expect(view()?.textContent).toContain("Names could not be loaded");
+    expect(rows()).toHaveLength(2);
+    expect(button("Save this version")).toBeNull();
+    down = false;
+    await click("Try again");
+    await tick(40);
+    expect(view()?.textContent).not.toContain("Names could not be loaded");
+    expect(button("Save this version")).not.toBeNull();
+  });
+});
+
+describe("putting back only what was picked", () => {
+  it("brings one item back in its place, keeps what was added since, and one Undo takes it away", async () => {
+    const S = "s1:9" as ShapeId, now = docOf([[F1, { ...frame1, x: 50 }], [S, shape({ parent: { id: "root", pos: "x" }, y: 700 })]]);
+    await seed(now, [THREE, now]);
+    await mount();
+    await click("Board history");
+    await scrub(0);
+    await act(async () => { need([...need(view(), "history").querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.startsWith("Changes")), "changes").click(); });
+    await act(async () => { need([...need(view(), "history").querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "The board now"), "the board now").click(); });
+    await tick(10);
+    const boxes = [...need(view(), "history").querySelectorAll<HTMLInputElement>('.hv-change input[type="checkbox"]')];
+    // Two frames and shapes went, one moved, one came.
+    expect(boxes).toHaveLength(4);
+    const lost = need(boxes.find((b) => b.closest("li")?.textContent?.includes("Rectangle") && b.closest("section")?.getAttribute("aria-label") === "Removed since"), "the rectangle that went");
+    await act(async () => { lost.click(); });
+    await tick(10);
+    await click("Put back 1 item");
+    await tick(120);
+    expect(view()).toBeNull();
+    expect(await ids()).toEqual([R, S, F1].sort());
+    expect(document.body.textContent).toContain("Put back 1 item");
+    const r = await openBoard();
+    expect(r.get(R)?.value).toEqual(rect);
+    expect((r.get(F1)?.value as BoxShape).x).toBe(50);
+    r.close();
+    await click("Undo");
+    await tick(60);
+    expect(await ids()).toEqual([F1, S].sort());
   });
 });
 
@@ -446,12 +582,12 @@ describe("the view by itself", () => {
     const reviewed = need(timeline.moments[1], "the reviewed moment").id;
     const onRestore = vi.fn();
     await show({ timeline, onRestore });
-    await click("Restore this moment");
+    await click("Restore this version");
     expect(button("Restore")).not.toBeNull();
     const updated = timelineOf(change === "appends a moment" ? [ONE, TWO, THREE] : [ONE]);
     await show({ timeline: updated, onRestore });
     if (change === "appends a moment") {
-      expect(status()).toContain("Moment 3 of 3");
+      expect(status()).toContain("Version 3 of 3");
       await click("Restore");
       expect(onRestore).toHaveBeenCalledExactlyOnceWith(reviewed);
     } else {
@@ -465,10 +601,10 @@ describe("the view by itself", () => {
     await show({ timeline: timelineOf([ONE, TWO]), onRestore, onCopy });
     await scrub(0);
     await show({ timeline: timelineOf([ONE, TWO, THREE]), onRestore, onCopy });
-    expect(status()).toContain("Moment 1 of 3");
+    expect(status()).toContain("Version 1 of 3");
     expect(pastCanvas().getAttribute("aria-label")).toContain("1 shape");
     await key("ArrowRight");
-    expect(status()).toContain("Moment 2 of 3");
+    expect(status()).toContain("Version 2 of 3");
     expect(onRestore).not.toHaveBeenCalled();
     expect(onCopy).not.toHaveBeenCalled();
   });
@@ -478,7 +614,7 @@ describe("the view by itself", () => {
     await show({ timeline: before, onRestore, onCopy });
     await scrub(0);
     const selected = need(before.moments[0], "oldest selected moment").id;
-    expect(status()).toContain("Moment 1 of 3");
+    expect(status()).toContain("Version 1 of 3");
     const thinning = thinStep(before, 1_300_000, { ...HISTORY_LIMITS, moments: 2 }, n => momentId(1_300_000, "trim", n));
     if (thinning?.kind !== "rewrite" || thinning.value.hidden === undefined) throw new Error("expected the real history retention rule to hide the selected moment");
     expect(thinning.id).toBe(selected);
@@ -495,18 +631,18 @@ describe("the view by itself", () => {
       expect(view()).toBe(pane);
       expect(document.activeElement).toBe(outside ? other : pane);
     } finally { other.remove(); }
-    expect(status()).toContain("The selected moment is no longer in this history.");
-    expect(button("Restore this moment")).toBeNull();
-    expect(button("Copy to board")).toBeNull();
-    expect(pastCanvas().getAttribute("aria-label")).toBe("No moment to show");
+    expect(status()).toContain("The selected version is no longer in this history.");
+    expect(button("Restore this version")).toBeNull();
+    expect(button("Copy 1 to board")).toBeNull();
+    expect(pastCanvas().getAttribute("aria-label")).toBe("No version to show");
     expect(onRestore).not.toHaveBeenCalled();
     expect(onCopy).not.toHaveBeenCalled();
-    await click("Show latest moment");
-    expect(status()).toContain("Moment 2 of 2");
+    await click("Show latest version");
+    expect(status()).toContain("Version 2 of 2");
     expect(pastCanvas().getAttribute("aria-label")).toContain("3 shapes");
     expect(onRestore).not.toHaveBeenCalled();
     expect(onCopy).not.toHaveBeenCalled();
-    await click("Restore this moment");
+    await click("Restore this version");
     await click("Restore");
     expect(onRestore).toHaveBeenCalledExactlyOnceWith(thinned.moments[1]?.id);
   });
@@ -524,11 +660,11 @@ describe("the view by itself", () => {
     await pick();
     expect(button("Copy 1 to board")).toBeTruthy();
     await show({ timeline: next, onCopy });
-    expect(status()).toContain("Moment 2 of 3");
+    expect(status()).toContain("Version 2 of 3");
     await click("Copy 1 to board");
     expect(onCopy).toHaveBeenCalledExactlyOnceWith(reviewed, [R]);
     await scrub(2);
-    expect(need(button("Copy to board"), "copy needs a fresh pick").disabled).toBe(true);
+    expect(button("Copy 1 to board")).toBeNull();
     await pick();
     await click("Copy 1 to board");
     expect(onCopy).toHaveBeenLastCalledWith(next.moments[2]?.id, [R]);
@@ -536,10 +672,10 @@ describe("the view by itself", () => {
 
   it("plays from the first moment when started at the last, and stops by itself at the newest", async () => {
     await show({ playMs: 20 });
-    expect(status()).toContain("Moment 3 of 3");
+    expect(status()).toContain("Version 3 of 3");
     await click("Play");
     await tick(150);
-    expect(status()).toContain("Moment 3 of 3");
+    expect(status()).toContain("Version 3 of 3");
     expect(button("Play")).not.toBeNull();
     expect(button("Pause")).toBeNull();
   });
@@ -554,41 +690,41 @@ describe("the view by itself", () => {
     expect(button("Play")).not.toBeNull();
     await key(" ", { repeat: true });
     expect(button("Play")).not.toBeNull();
-    expect(status()).toContain("Moment 1 of 3");
+    expect(status()).toContain("Version 1 of 3");
   });
 
   it("pauses where it stands, and Space plays on from there", async () => {
     await show({ playMs: 150 });
     await click("Play");
-    expect(status()).toContain("Moment 1 of 3");
+    expect(status()).toContain("Version 1 of 3");
     expect(button("Pause")).not.toBeNull();
     await click("Pause");
     await tick(350);
-    expect(status()).toContain("Moment 1 of 3");
+    expect(status()).toContain("Version 1 of 3");
     await key(" ");
     expect(button("Pause")).not.toBeNull();
     await tick(220);
-    expect(status()).toContain("Moment 2 of 3");
+    expect(status()).toContain("Version 2 of 3");
     // Stepping by hand stops the playback.
     await key("ArrowLeft");
     expect(button("Play")).not.toBeNull();
     await tick(350);
-    expect(status()).toContain("Moment 1 of 3");
+    expect(status()).toContain("Version 1 of 3");
   });
   it("view-only access plays back and scrubs, and is offered neither restore nor copy", async () => {
     const onRestore = vi.fn(), onCopy = vi.fn();
     await show({ readOnly: true, onRestore, onCopy });
     await scrub(0);
-    expect(status()).toContain("Moment 1 of 3");
-    const restore = need(button("Restore this moment"), "restore"), copyTo = need(button("Copy to board"), "copy");
+    expect(status()).toContain("Version 1 of 3");
+    const restore = need(button("Restore this version"), "restore");
     expect(restore.disabled).toBe(true);
-    expect(copyTo.disabled).toBe(true);
+    expect([...document.body.querySelectorAll("button")].some((b) => /to board|Put back|Save|Name the/.test(b.textContent ?? ""))).toBe(false);
     expect(restore.getAttribute("title")).toContain("view this board");
-    await act(async () => { restore.click(); copyTo.click(); });
-    expect(document.body.textContent).not.toContain("Restore this moment?");
+    await act(async () => { restore.click(); });
+    expect(document.body.textContent).not.toContain("Restore this version?");
     await click("Play");
     await tick(120);
-    expect(status()).toContain("Moment 3 of 3");
+    expect(status()).toContain("Version 3 of 3");
     expect(onRestore).not.toHaveBeenCalled();
     expect(onCopy).not.toHaveBeenCalled();
   });
@@ -600,7 +736,7 @@ describe("the view by itself", () => {
     const mine = [...timelineOf([ONE]).entries.values()];
     await show({ timeline: readTimeline([...mine, newer]) });
     expect(el.querySelector(".canvas-history-newer")?.textContent).toContain("recorded by a newer version of Canvas");
-    expect(el.textContent).toContain("Moment 1 of 1");
+    expect(el.textContent).toContain("Version 1 of 1");
   });
 
   it("does not report an empty history while a retained recorded moment is missing its base", async () => {
@@ -610,18 +746,18 @@ describe("the view by itself", () => {
     const empty = () => view()?.querySelector(".canvas-history-empty")?.textContent;
     const onRestore = vi.fn(), onCopy = vi.fn();
     await show({ timeline: readTimeline([]), onRestore, onCopy });
-    expect(empty()).toContain("No history yet.");
+    expect(empty()).toContain("No history yet");
     expect(partial.broken).toEqual([latest.id]);
     await show({ timeline: partial, onRestore, onCopy });
-    expect(empty()).toBe("No moments are available to view here.");
-    expect(button("Restore this moment")).toBeNull();
-    expect(button("Copy to board")).toBeNull();
+    expect(empty()).toBe("No versions are available to view here.");
+    expect(button("Restore this version")).toBeNull();
+    expect(button("Copy 1 to board")).toBeNull();
 
     await show({ timeline: partial, offline: true, onRestore, onCopy });
     expect(empty()).toBe("Reconnect to check this board’s history.");
     await show({ timeline: complete, onRestore, onCopy });
     expect(empty()).toBeUndefined();
-    expect(status()).toContain("Moment 2 of 2");
+    expect(status()).toContain("Version 2 of 2");
     expect(onRestore).not.toHaveBeenCalled();
     expect(onCopy).not.toHaveBeenCalled();
   });
@@ -630,9 +766,9 @@ describe("the view by itself", () => {
     const newer = { id: momentId(2_000_000, "t", 9), value: { v: 2, at: 2_000_000, by: ["Bo"], base: null, set: {}, del: [] } };
     const timeline = readTimeline([newer]);
     await show({ timeline });
-    expect(view()?.querySelector(".canvas-history-empty")?.textContent).toBe("No moments are available to view here.");
+    expect(view()?.querySelector(".canvas-history-empty")?.textContent).toBe("No versions are available to view here.");
     expect(view()?.querySelector(".canvas-history-newer")?.textContent).toContain("recorded by a newer version of Canvas");
-    expect(pastCanvas().getAttribute("aria-label")).toBe("No moment to show");
+    expect(pastCanvas().getAttribute("aria-label")).toBe("No version to show");
   });
 
   it("says when the history is full", async () => {
@@ -642,6 +778,12 @@ describe("the view by itself", () => {
 });
 
 describe("the history room", () => {
+  it("goes with an own board that was deleted for good, names and all, and with no other", async () => {
+    for (const k of ["canvas.past.abc123/e/m1", "canvas.saved.abc123/e/m1", "canvas.past.abc1234/e/m1", "canvas-history/e/m1", "canvas.copy.abc123/meta"]) kv.store.set(`collab/v1/p/${k}`, 1);
+    await forgetPast(kv, "canvas.copy.abc123");
+    await forgetPast(kv, `canvas.team.${crypto.randomUUID()}`);
+    expect([...kv.store.keys()].sort()).toEqual(["collab/v1/p/canvas-history/e/m1", "collab/v1/p/canvas.copy.abc123/meta", "collab/v1/p/canvas.past.abc1234/e/m1"]);
+  });
   it("is named for the board: the shared one, or a copy board's own", () => {
     expect(historyRoomName(null)).toBe(HISTORY_ROOM);
     expect(historyRoomName("canvas.copy.abc123")).toBe("canvas.past.abc123");

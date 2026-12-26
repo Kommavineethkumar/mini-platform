@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Address, ChatMessage } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import {
-  DECISIONS_MAX, MARKS_MAX, applyChange, decidedRows, decisionsFull, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, unreadIn, withWords, type Decision, type DiscussionEntry, afterRead, resolvedWords,
+  DECISIONS_MAX, MARKS_MAX, applyChange, decidedRows, decisionsFull, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, seqIn, unreadIn, withWords, type Decision, type DiscussionEntry, type TaskFrom, TASKS_MAX, afterRead, resolvedWords,
 } from "./itemDiscussionsLogic";
 import { continuesRun, handoverBody, lineOf, linkParts, shownDecisions, taskNotes, wireBody } from "./itemThreadLogic";
 
@@ -55,6 +55,14 @@ describe("an index entry, written by a teammate", () => {
     expect(e.count).toBe(3); // never more than there are
   });
 
+  it("cannot stay on top of the list with a time to come, and allows for a clock that is ahead", () => {
+    const now = Date.now();
+    expect(kept({ lastAt: 8.6e15 }).lastAt).toBeLessThanOrEqual(Date.now());
+    expect(kept({ lastAt: now + 600_000 }).lastAt).toBe(now + 600_000);
+    const later = applyChange(kept({ lastAt: 8.6e15 }), base, { kind: "said", seq: 4, at: Date.now() + 1, by: sara });
+    expect(later.last.id).toBe("usr_s");
+  });
+
   it("cleans names, and has a word for a missing one", () => {
     expect(kept({ lastByName: "Pri\u202eya\n" }).last.name).toBe("Priya");
     expect(kept({ lastByName: undefined }).last.name).toBe("A teammate");
@@ -90,7 +98,39 @@ describe("a change on the newest entry", () => {
   });
 
   it("goes back to what the Portal says when the entry claimed more, and takes the item's name now", () => {
+    for (const c of [{ kind: "resolve", at: 9, by: sara }, { kind: "reopen" }, { kind: "done" }, { kind: "undecide", id: "m" }] as const) expect(applyChange(entry({}), { ...base, title: "The name before" }, c).title).toBe("Launch plan");
     expect(applyChange(entry({ lastSeq: 9999, count: 9999 }), { ...base, title: "New name" }, { kind: "heal", seq: 4, at: 7, by: sara })).toMatchObject({ count: 4, lastSeq: 4, title: "New name" });
+  });
+});
+
+describe("the tasks made from its messages", () => {
+  const x = (n: number, over: Partial<TaskFrom> = {}): TaskFrom => ({ id: `msg_${n}`, task: `tsk_${n}`, by: priya, at: n * 10, ...over });
+  const all = (...list: TaskFrom[]) => list.reduce((e, task) => applyChange(e, base, { kind: "task", task }), entry());
+
+  it("reads back what was written, newest first, and stays through all that is said and done after", () => {
+    let e = all(x(1), x(3), x(2, { id: "msg_1" }));
+    expect(e.tasks).toEqual([x(3), x(2, { id: "msg_1" }), x(1)]);
+    expect(parseEntry({ id: e.id, value: JSON.parse(JSON.stringify(entryValue(e))), seq: e.seq })).toEqual(e);
+    expect(entryValue(entry())).not.toHaveProperty("tasks");
+    for (const c of [{ kind: "said", seq: 4, at: 5, by: sara }, { kind: "hand", seq: 5, at: 6, by: sara, to: priya }, { kind: "resolve", at: 7, by: sara }, { kind: "undecide", id: "msg_1" }] as const) e = applyChange(e, base, c);
+    expect(e.tasks?.map((t) => t.task)).toEqual(["tsk_3", "tsk_2", "tsk_1"]);
+  });
+
+  it("has a task once, and only the newest of very many", () => {
+    expect(all(x(1), x(1, { by: sara, at: 99 })).tasks).toEqual([x(1)]);
+    const many = all(...Array.from({ length: TASKS_MAX + 2 }, (_, n) => x(n + 1))).tasks ?? [];
+    expect(many).toHaveLength(TASKS_MAX);
+    expect(many.at(-1)?.task).toBe("tsk_3");
+  });
+
+  it("checks each one a teammate wrote, and keeps the rest of the entry", () => {
+    const raw = { id: "msg_1", task: "tsk_1", by: "usr_p", byName: "Priya", at: 5 };
+    for (const b of [{ id: "a/../b" }, { task: "../x" }, { task: 3 }, { task: "" }, { by: "" }, { at: -1 }, { at: "now" }]) {
+      const e = kept({ tasks: [{ ...raw, ...b }, { ...raw, task: "tsk_2" }] });
+      expect(e.tasks?.map((t) => t.task), JSON.stringify(b)).toEqual(["tsk_2"]);
+    }
+    for (const b of [null, "x", {}, 3, [null, 4, "x", []]]) expect(kept({ tasks: b }).tasks).toBeUndefined();
+    expect(kept({ tasks: Array.from({ length: 5000 }, (_, i) => ({ ...raw, task: `t${i}` })) }).tasks).toHaveLength(TASKS_MAX);
   });
 });
 
@@ -122,6 +162,25 @@ describe("what was decided", () => {
     expect(ids(applyChange(five, base, { kind: "decide", decision: d(6) }))).toEqual(ids(five));
   });
 
+  it("takes the place of another, also in a full list, keeps what that one was, and gives the place back", () => {
+    const two = all(d(1), d(2, { was: { ...d(9) } })), put = applyChange(two, base, { kind: "decide", decision: d(3), instead: "msg_2" });
+    // Only the one before is kept, not the one before that.
+    expect(put.decided).toEqual([d(3, { was: d(2) }), d(1)]);
+    expect(parseEntry({ id: put.id, seq: 1, value: JSON.parse(JSON.stringify(entryValue(put))) })?.decided).toEqual(put.decided);
+    expect(applyChange(put, base, { kind: "undecide", id: "msg_3", back: d(2, { was: d(9) }) }).decided).toEqual(two.decided);
+    // Somebody took the new one off in the meantime: nothing comes back by itself. The one before is gone: it is not named any more.
+    expect(applyChange(all(d(1)), base, { kind: "undecide", id: "msg_3", back: d(2) }).decided).toEqual([d(1)]);
+    expect(applyChange(put, base, { kind: "undecide", id: "msg_2" }).decided).toEqual([d(3), d(1)]);
+    // Two people replaced the same one. Undo of the second does not bring back what the first replaced.
+    const twice = applyChange(put, base, { kind: "decide", decision: d(4), instead: "msg_2" });
+    expect(applyChange(twice, base, { kind: "undecide", id: "msg_4", back: d(2) }).decided).toEqual(put.decided);
+    // Taken off by somebody else first: it is a decision like any other.
+    expect(applyChange(all(d(1)), base, { kind: "decide", decision: d(3), instead: "msg_2" }).decided).toEqual([d(3), d(1)]);
+    const full = all(...Array.from({ length: DECISIONS_MAX }, (_, n) => d(n + 1)));
+    expect(ids(applyChange(full, base, { kind: "decide", decision: d(7), instead: "msg_2" }))).toEqual(expect.arrayContaining(["msg_7", "msg_1"]));
+    expect(ids(applyChange(full, base, { kind: "decide", decision: d(7), instead: "msg_8" }))).toEqual(ids(full));
+  });
+
   it("checks each one a teammate wrote, and keeps the rest of the entry", () => {
     const raw = { id: "msg_1", seq: 2, text: "Yes", by: "usr_p", byName: "Priya", at: 5 };
     const bad = [{ id: "a/../b" }, { id: 3 }, { seq: 0 }, { seq: 1.5 }, { seq: "2" }, { text: "" }, { text: "\u200b" }, { text: 3 }, { by: "" }, { at: -1 }, { at: "now" }];
@@ -143,6 +202,11 @@ describe("what was decided", () => {
     const { shown, look } = shownDecisions([d(1), d(2), d(3), d(4), d(5)], [m(1, "Said one")], { msg_2: m(2, "Said two"), msg_3: null, msg_4: "unread" }, () => "Someone");
     expect(shown.map((x) => [x.line, x.from])).toEqual([["Said one", "message"], ["Said two", "message"], ["Decision 4", "noted"]]);
     expect(look.map((x) => x.id)).toEqual(["msg_5"]);
+  });
+
+  it("looks for a decision under a name every object has like for any other", () => {
+    const own = ["constructor", "__proto__", "toString"].map((id, i) => d(i + 1, { id }));
+    expect(shownDecisions(own, [], {}, () => "Someone")).toEqual({ shown: [], look: own });
   });
 });
 
@@ -261,6 +325,15 @@ describe("read marks on this computer", () => {
     expect(kept.at(-1)).toBe("c1");
   });
 
+  it("know nothing of a conversation called like a part every object has", () => {
+    for (const id of ["constructor", "__proto__", "toString"]) {
+      expect(seqIn({}, id)).toBe(0);
+      const e = kept({ conversation: id });
+      expect(unreadIn(e, seqIn({}, id), "usr_x")).toBe(3);
+      expect(seqIn(markSeq({}, "w", id, 2).w, id)).toBe(2);
+    }
+  });
+
   it("read back only what is a mark", () => {
     expect(parseMarks({ w: { a: 1, b: "2", c: -1 }, x: 3 })).toEqual({ w: { a: 1 } });
     for (const v of [null, [], "x"]) expect(parseMarks(v)).toEqual({});
@@ -275,6 +348,15 @@ describe("text", () => {
     for (const t of ["javascript:alert(1)", "file:///etc/passwd", "<b>x</b>", "https://", "https://user:pw@a.example"]) expect(linkParts(t), t).toEqual([{ text: t }]);
     expect(linkParts("")).toEqual([]);
     expect(linkParts("https://a.example/w_(x)")).toEqual([{ url: "https://a.example/w_(x)" }]);
+    expect(linkParts("(see https://a.example/w_(x).).")).toEqual([{ text: "(see " }, { url: "https://a.example/w_(x)" }, { text: ".)." }]);
+  });
+
+  it("reads the longest comment at once, whatever its address ends in", () => {
+    for (const end of [".", ")", ").", "("]) {
+      const long = `https://a.example/${end.repeat(50_000)}x https://a.example/${end.repeat(50_000)}`, t0 = performance.now(), parts = linkParts(long);
+      expect(performance.now() - t0, end).toBeLessThan(500);
+      expect(parts.map((p) => ("url" in p ? p.url : p.text)).join("")).toBe(long);
+    }
   });
 
   it("sends a picked name as its address, and never guesses between two of one name", () => {

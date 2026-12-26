@@ -26,7 +26,8 @@ const task = (id: string) => {
   if (!t) throw new Error(`There is no task called ${id}`);
   return t;
 };
-const total = (of: "modelCalls" | "usd") => scores.reduce((n, s) => n + s[of], 0);
+const total = (of: "modelCalls" | "usd", all: { modelCalls: number; usd: number }[] = scores) => all.reduce((n, s) => n + s[of], 0);
+const kept = Object.values(baseline.tasks);
 
 describe("task score", () => {
   for (const t of TASKS) {
@@ -40,11 +41,11 @@ describe("task score", () => {
 
   // A change that moves these on purpose updates the kept score in the same commit: `pnpm eval:agent --update`.
   it("takes no more steps than the kept score", () => {
-    expect(total("modelCalls")).toBeLessThanOrEqual(baseline.modelCalls * 1.15);
+    expect(total("modelCalls")).toBeLessThanOrEqual(total("modelCalls", kept) * 1.15);
   });
   // Looser than the report, which shows every per cent: apps add actions all the time, and each one adds a little.
   it("costs about what the kept score says, or less", () => {
-    expect(total("usd")).toBeLessThanOrEqual(baseline.usd * 1.15);
+    expect(total("usd")).toBeLessThanOrEqual(total("usd", kept) * 1.15);
   });
 });
 

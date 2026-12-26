@@ -1,5 +1,5 @@
 // What Shared files needs from the hook behind it (useShelf.tsx), so its parts can be drawn and tested without a room or a disk.
-import type { Kept } from "./device";
+import type { Device, Kept } from "./device";
 import type { Bytes } from "./jobs";
 import type { NeededHost } from "./Needed";
 import type { Mark, Person, SharedFile } from "./shelf";
@@ -18,6 +18,8 @@ export interface ShelfHost {
   team: string;
   scopeKey: string;
   me: Person | undefined;
+  /** What this device keeps about this team's shared files. */
+  device: Device;
   rows: SharedFile[];
   state: "loading" | "failed" | "removed" | "offline" | "live";
   retry: () => void;
@@ -51,6 +53,10 @@ export interface ShelfHost {
   /** Undefined for a file someone else shares, or one this device knows nothing about. */
   own: (file: SharedFile) => Promise<OwnState | undefined>;
   draft: (path: string) => boolean;
+  /** The file is on show: tell Mini what this person just did to it, for "What changed". Without `words`, what is known here; nothing when they did nothing. */
+  did: (file: SharedFile, words?: string) => void;
+  /** The share that was words from another app a moment ago, and the way back there when there is one. Only this person sees it. */
+  from?: { file: string; app: string; open?: () => void };
   /** The person's own file behind a share, as it is now. */
   readMine: (file: SharedFile) => Promise<Bytes>;
   /** `back`: the number of the version before that is brought back; nothing for the person's own file. */

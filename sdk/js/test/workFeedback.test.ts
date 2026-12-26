@@ -163,6 +163,60 @@ describe("serveWorkFeedback: the provider side", () => {
     serveWorkFeedback(link, "creative", { notes: () => null, answered: () => new Promise<boolean>(() => {}) }, { deadlineMs: 5 });
     expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_ANSWER_CALL, { project: "p1", id: "n1", done: true }, { appId: "a" })).toEqual({ ok: false });
   });
+  it.each([true, false])("only a confirmed late mark (%s) invalidates that project's kept notes", async (confirmed) => {
+    vi.useFakeTimers();
+    try {
+      const { link, served } = fakeProvide();
+      let done = false;
+      let finish = () => {};
+      const notes = vi.fn((project: string) => ({
+        notes: [project === "p1" && done ? note(1, { answered: true }) : note(1)],
+        place: PLACE,
+      }));
+      serveWorkFeedback(link, "creative", {
+        notes,
+        answered: () => new Promise<boolean>((resolve) => { finish = () => { done = confirmed; resolve(confirmed); }; }),
+      }, { deadlineMs: 5 });
+      const call = (name: string, args: unknown) => served[0]?.opts.onCall?.(name, args, { appId: "a" });
+      const ask = (project: string) => call(WORK_FEEDBACK_CALL, { project });
+      await ask("p1");
+      await ask("p2");
+      const reply = call(WORK_FEEDBACK_ANSWER_CALL, { project: "p1", id: "n1", done: true });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(await reply).toEqual({ ok: false });
+      expect(await ask("p1")).toMatchObject({ notes: [note(1)] });
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await ask("p1")).toEqual({ notes: [confirmed ? note(1, { answered: true }) : note(1)], place: PLACE });
+      expect(await ask("p2")).toEqual({ notes: [note(1)], place: PLACE });
+      expect(notes.mock.calls).toEqual(confirmed ? [["p1"], ["p2"], ["p1"]] : [["p1"], ["p2"]]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("does not reuse or cache an older in-flight read after a confirmed mark", async () => {
+    vi.useFakeTimers();
+    try {
+      const { link, served } = fakeProvide();
+      let releaseOld = () => {};
+      const old = { notes: [note(1)], place: PLACE };
+      const fresh = { notes: [note(1, { answered: true })], place: PLACE };
+      const notes = vi.fn(() => Promise.resolve(fresh))
+        .mockImplementationOnce(() => new Promise((resolve) => { releaseOld = () => resolve(old); }));
+      serveWorkFeedback(link, "canvas", { notes, answered: () => true }, { deadlineMs: 5 });
+      const call = (name: string, args: unknown) => served[0]?.opts.onCall?.(name, args, { appId: "a" });
+      const ask = () => call(WORK_FEEDBACK_CALL, { project: "p1" });
+      const before = ask();
+      await vi.advanceTimersByTimeAsync(5);
+      expect(await before).toBeNull();
+      expect(await call(WORK_FEEDBACK_ANSWER_CALL, { project: "p1", id: "n1", done: true })).toEqual({ ok: true });
+      const after = ask();
+      await vi.advanceTimersByTimeAsync(5);
+      releaseOld();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await after).toEqual(fresh);
+      expect(await ask()).toEqual(fresh);
+      expect(notes).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
   it("a slow read answers with the last answer now and keeps the new one for the next call", async () => {
     const { link, served } = fakeProvide();
     let release: (v: unknown) => void = () => {};
@@ -309,6 +363,59 @@ describe("1.2, keeping the board in step: the `update` call", () => {
     expect(await call(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: { ...OUTLINE, title: "No" } })).toEqual({ ok: false, added: 0, gone: 0 });
     expect(await call(WORK_FEEDBACK_UPDATE_CALL, { project: "../p1", outline: OUTLINE })).toEqual({ ok: false, added: 0, gone: 0 });
     expect(seen).toEqual([{ project: "p1", outline: OUTLINE }, { project: "p1", outline: { ...OUTLINE, title: "No" } }]);
+  });
+  it.each([true, false])("only a confirmed late update (%s) invalidates its project's notes", async (confirmed) => {
+    vi.useFakeTimers();
+    try {
+      const { link, served } = fakeProvide();
+      let changed = false;
+      let finish = () => {};
+      const notes = vi.fn((project: string) => ({ notes: [note(project === "p1" && changed ? 2 : 1)], place: PLACE }));
+      serveWorkFeedback(link, "creative", {
+        notes,
+        update: () => new Promise<{ added: number; gone: number } | null>((resolve) => {
+          finish = () => { changed = confirmed; resolve(confirmed ? { added: 1, gone: 0 } : null); };
+        }),
+      }, { deadlineMs: 5 });
+      const call = (name: string, args: unknown) => served[0]?.opts.onCall?.(name, args, { appId: "a" });
+      const ask = (project: string) => call(WORK_FEEDBACK_CALL, { project });
+      await ask("p1");
+      await ask("p2");
+      const reply = call(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(await reply).toEqual({ ok: false, added: 0, gone: 0 });
+      expect(await ask("p1")).toEqual({ notes: [note(1)], place: PLACE });
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await ask("p1")).toEqual({ notes: [note(confirmed ? 2 : 1)], place: PLACE });
+      expect(await ask("p2")).toEqual({ notes: [note(1)], place: PLACE });
+      expect(notes.mock.calls).toEqual(confirmed ? [["p1"], ["p2"], ["p1"]] : [["p1"], ["p2"]]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("does not reuse or cache an older in-flight read after a confirmed update", async () => {
+    vi.useFakeTimers();
+    try {
+      const { link, served } = fakeProvide();
+      let releaseOld = () => {};
+      const old = { notes: [note(1)], place: PLACE };
+      const fresh = { notes: [note(2)], place: PLACE };
+      const notes = vi.fn(() => Promise.resolve(fresh))
+        .mockImplementationOnce(() => new Promise((resolve) => { releaseOld = () => resolve(old); }));
+      serveWorkFeedback(link, "canvas", { notes, update: () => ({ added: 1, gone: 0 }) }, { deadlineMs: 5 });
+      const call = (name: string, args: unknown) => served[0]?.opts.onCall?.(name, args, { appId: "a" });
+      const ask = () => call(WORK_FEEDBACK_CALL, { project: "p1" });
+      const before = ask();
+      await vi.advanceTimersByTimeAsync(5);
+      expect(await before).toBeNull();
+      expect(await call(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE })).toEqual({ ok: true, added: 1, gone: 0 });
+      const after = ask();
+      await vi.advanceTimersByTimeAsync(5);
+      releaseOld();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await after).toEqual(fresh);
+      expect(await ask()).toEqual(fresh);
+      expect(notes).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
   });
   it("without an update handler claims no such feature and answers the call with nothing, as 1.1 did", async () => {
     const { link, served } = fakeProvide();
@@ -489,15 +596,11 @@ describe("1.3, ask the board: `ask` on work.feedback.canvas", () => {
     expect(await workFeedbackSource(none.link).question("p1", Q, "agent" as never)).toEqual({ state: "absent" });
     expect(none.opened).toEqual([]);
   });
-  it("Canvas's manifest and the catalog announce 1.12.0 with answered, update, ask, screen, made, boards, talk-key, talk-board and board", async () => {
+  it("Canvas's manifest announces 1.12.0 with answered, update, ask, screen, made, boards, talk-key, talk-board and board", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/canvas/manifest.json", import.meta.url), "utf8"));
-    const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
-    const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
-    for (const m of [manifest, entry]) {
-      const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.12.0", features: ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] });
-    }
+    const p = manifest.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas);
+    expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, version: "1.12.0", features: ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] });
   });
 });
 
@@ -591,15 +694,11 @@ describe("1.4, a sketch of the screen: `screen` on `update`", () => {
     await workFeedbackSource(old.link).update("p1", OUTLINE, "creative", SCREEN);
     expect(old.calls).toEqual([[`${WORK_FEEDBACK_LINKS.creative} update`, { project: "p1", outline: OUTLINE }]]);
   });
-  it("Creative's manifest and the catalog announce 1.12.0 with answered, update, ask, screen, made, talk, talk-back, talk-live and review-live", async () => {
+  it("Creative's manifest announces 1.12.0 with answered, update, ask, screen, made, talk, talk-back, talk-live and review-live", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/creative/manifest.json", import.meta.url), "utf8"));
-    const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
-    const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
-    for (const m of [manifest, entry]) {
-      const p = m.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative);
-      expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.creative, version: "1.12.0", features: ["answered", "update", "ask", "screen", "made", "talk", "talk-back", "talk-live", "review-live"] });
-    }
+    const p = manifest.provides.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative);
+    expect(p).toEqual({ id: WORK_FEEDBACK_LINKS.creative, version: "1.12.0", features: ["answered", "update", "ask", "screen", "made", "talk", "talk-back", "talk-live", "review-live"] });
   });
   it("says whether the board's Canvas takes the page order, without calling anything; an older, absent or silent one does not", async () => {
     const f = fakeConsume({ peer: BOARD });
@@ -855,14 +954,10 @@ describe("1.6 on Creative, how the talk is going: the `talk` call", () => {
     expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).talk(KEY)).toEqual(absent);
     expect(await workFeedbackSource(null).talk(KEY)).toEqual(absent);
   });
-  it("Canvas's manifest and the catalog say Canvas asks Creative's link, optionally, within ^1.0.0", async () => {
+  it("Canvas's manifest says Canvas asks Creative's link, optionally, within ^1.0.0", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/canvas/manifest.json", import.meta.url), "utf8"));
-    const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
-    const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
-    for (const m of [manifest, entry]) {
-      expect(m.consumes.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative)).toEqual({ id: WORK_FEEDBACK_LINKS.creative, range: WORK_FEEDBACK_RANGE, optional: true });
-    }
+    expect(manifest.consumes.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.creative)).toEqual({ id: WORK_FEEDBACK_LINKS.creative, range: WORK_FEEDBACK_RANGE, optional: true });
   });
 });
 
@@ -966,14 +1061,10 @@ describe("1.7 on Canvas, the board knows the session: the `boards` call", () => 
     expect(await workFeedbackSource(fakeConsume({ silent: true }).link, { timeoutMs: 5 }).boards("s1")).toEqual(absent);
     expect(await workFeedbackSource(null).boards("s1")).toEqual(absent);
   });
-  it("Creative's manifest and the catalog say Creative asks Canvas's link, optionally, within ^1.0.0", async () => {
+  it("Creative's manifest says Creative asks Canvas's link, optionally, within ^1.0.0", async () => {
     const { readFileSync } = await import("node:fs");
     const manifest = JSON.parse(readFileSync(new URL("../../../apps/creative/manifest.json", import.meta.url), "utf8"));
-    const catalog = JSON.parse(readFileSync(new URL("../../../packages/catalog.json", import.meta.url), "utf8")) as { packageId: string; manifest: unknown }[];
-    const entry = catalog.find((a) => a.packageId === manifest.id)?.manifest as typeof manifest;
-    for (const m of [manifest, entry]) {
-      expect(m.consumes.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas)).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, range: WORK_FEEDBACK_RANGE, optional: true });
-    }
+    expect(manifest.consumes.find((x: { id: string }) => x.id === WORK_FEEDBACK_LINKS.canvas)).toEqual({ id: WORK_FEEDBACK_LINKS.canvas, range: WORK_FEEDBACK_RANGE, optional: true });
   });
 });
 

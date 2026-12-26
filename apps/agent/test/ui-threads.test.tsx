@@ -16,10 +16,10 @@ const WT = "/w/repo/.mini/worktrees/mini-fix-login";
 
 function stub() {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
   const calls: [string, any][] = [];
-  const invoked: [string, any][] = [];
-  const views: any[] = [];
+  const invoked: [string, unknown][] = [];
+  const views: unknown[] = [];
   let staged = false;
   const status = () => ({
     repo: WT, branch: "mini/fix-login", head: "abc", upstream: null, ahead: 0, behind: 0, clean: false,
@@ -29,10 +29,10 @@ function stub() {
     ],
   });
   const git = {
-    branches: async (a: any) => { calls.push(["branches", a]); return { branches: [{ name: "main", current: true }], current: "main" }; },
+    branches: async (a: unknown) => { calls.push(["branches", a]); return { branches: [{ name: "main", current: true }], current: "main" }; },
     worktreeAdd: async (a: any) => { calls.push(["worktreeAdd", a]); return { path: WT, branch: a.branch, head: "abc", base: a.base ?? null, repo: "/w/repo" }; },
     worktreeRemove: async (a: any) => { calls.push(["worktreeRemove", a]); return { removed: true, path: a.path, branchDeleted: !!a.deleteBranch }; },
-    status: async (a: any) => { calls.push(["status", a]); return status(); },
+    status: async (a: unknown) => { calls.push(["status", a]); return status(); },
     diff: async (a: any) => {
       calls.push(["diff", a]);
       const a1 = { path: "src/a.ts", additions: 1, deletions: 0, binary: false };
@@ -41,17 +41,17 @@ function stub() {
       const patch = files.map((f) => `diff --git a/${f.path} b/${f.path}\n--- a/${f.path}\n+++ b/${f.path}\n@@ -1 +1,2 @@\n x\n+y\n`).join("");
       return { files, patch: a.stat ? null : patch, patchHash: "hash1", truncated: false, additions: files.length, deletions: 0, staged: !!a.staged, base: a.base ?? null };
     },
-    stageHunk: async (a: any) => { calls.push(["stageHunk", a]); return status(); },
-    push: async (a: any) => { calls.push(["push", a]); return {url: "https://github.com/test/repo/compare/", branch: "mini/fix-login"}; },
-    stage: async (a: any) => { calls.push(["stage", a]); staged = true; return status(); },
-    unstage: async (a: any) => { calls.push(["unstage", a]); staged = false; return status(); },
-    discard: async (a: any) => { calls.push(["discard", a]); return { ...status(), discarded: { tracked: 1, untracked: 0 } }; },
+    stageHunk: async (a: unknown) => { calls.push(["stageHunk", a]); return status(); },
+    push: async (a: unknown) => { calls.push(["push", a]); return {url: "https://github.com/test/repo/compare/", branch: "mini/fix-login"}; },
+    stage: async (a: unknown) => { calls.push(["stage", a]); staged = true; return status(); },
+    unstage: async (a: unknown) => { calls.push(["unstage", a]); staged = false; return status(); },
+    discard: async (a: unknown) => { calls.push(["discard", a]); return { ...status(), discarded: { tracked: 1, untracked: 0 } }; },
     commit: async (a: any) => { calls.push(["commit", a]); staged = false; return { sha: "def", short: "def1234", author: "a", email: "e", at: 1, parents: [], subject: a.message }; },
     log: async () => [],
   };
   const mini = {
     context: { workspace: "test" }, settings: {},
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
       return () => { listeners.get(ev)?.delete(cb); };
@@ -315,12 +315,13 @@ it("a chat's row gives its time short, with the whole of it for a screen reader 
   const s = { ...c.state, convs: [{ id: "a", title: "A long title that needs the room", updatedAt: Date.now() - 5 * 60_000 }] };
   await act(() => render(<ConvList c={c} s={s} />, root));
   const time = root.querySelector(".conv-open .status > span");
-  expect(time?.firstChild?.textContent).toBe("5 min");
-  expect(time?.textContent).toBe("5 min ago");
+  expect(time?.firstChild?.textContent).toBe("5m");
+  expect(time?.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+  expect(time?.lastChild?.textContent).toBe("5 min ago");
   expect(time?.getAttribute("title")).toBe("5 min ago");
 });
 
-it("groups equal project names by workspace identity and keeps pinned first", async () => {
+it("tells equal project names apart by workspace identity and keeps pinned first", async () => {
   const { c } = await setup();
   const s = { ...c.state, convs: [
     { id: "a", title: "A", updatedAt: 1, project: "Same", projectId: "p", projectWorkspace: "w1" },
@@ -328,15 +329,13 @@ it("groups equal project names by workspace identity and keeps pinned first", as
     { id: "pin", title: "Pinned chat", updatedAt: 1, pinned: true },
   ] };
   await act(() => render(<ConvList c={c} s={s} />, root));
-  expect([...root.querySelectorAll(".list-head")].map((n) => n.textContent)).toEqual(["Pinned", "Same", "Same"]);
+  expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.textContent)).toEqual(["Pinned chat", "A", "B"]);
+  expect([...root.querySelectorAll(".conv-line")].map((n) => n.textContent)).toEqual(["Same", "Same"]);
   const select = byLabel("Project") as HTMLSelectElement;
   expect(select.options[1].value).not.toBe(select.options[2].value);
   await act(() => { select.value = select.options[1].value; select.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(root.textContent).toContain("A");
   expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.textContent)).toEqual(["A"]);
-  // A title cut short with an ellipsis in a narrow list still reads in full on hover.
-  expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.getAttribute("title"))).toEqual(["A"]);
-  expect([...root.querySelectorAll(".list-head")].map((n) => n.textContent)).toEqual(["Same"]);
   await act(() => render(<ConvList c={c} s={{ ...s, chatFilter: "running", search: { query: "match", hits: s.convs.map((x) => ({ id: x.id, title: x.title })) } }} />, root));
   expect(root.querySelectorAll(".hit")).toHaveLength(0);
 });

@@ -58,13 +58,13 @@ describe("on", () => {
     expect(find("Start first block")).toBeUndefined();
     await add("Budget", "50m");
     await add("", "15m");
-    expect(rows()).toEqual(["Write spec", "Budget", "Quick finish"]);
+    expect(rows()).toEqual(["Write spec", "Budget", "Short block"]);
     expect(whens()).toEqual([span(at(10), at(10, 25)), span(at(10, 30), at(11, 20)), span(at(11, 25), at(11, 40))]);
     expect(ctas()).toBe(1);
     expect(host.callsTo("focus.session.start.v1")).toEqual([]);
     await press("Start first block");
     expect(session()).toMatchObject({ title: "Write spec", durationMin: 25, status: "active" });
-    expect(rows()).toEqual(["Budget", "Quick finish"]);
+    expect(rows()).toEqual(["Budget", "Short block"]);
     expect(whens()[0]).toBe(span(at(10, 30), at(11, 20)));
     // Ten minutes in, it is finished early: the rest move up.
     vi.setSystemTime(at(10, 10));

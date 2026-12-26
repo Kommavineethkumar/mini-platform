@@ -10,8 +10,8 @@ import { planImport, skippedSaid, type IcsEvent } from "./ics";
 import { startOfDay, type Person, type ScheduleEvent } from "./model";
 
 export interface ImportDialogProps {
-  /** A file already chosen elsewhere in Mini: read at once. */
-  file?: File | null;
+  /** Files already chosen elsewhere in Mini: read at once. */
+  files?: BroughtFile[] | null;
   host: Person;
   /** Looks an id up where the events would be kept, and how many events are there. */
   existing: (id: string) => ScheduleEvent | undefined;
@@ -31,7 +31,7 @@ export interface ImportDialogProps {
 const LISTED = 20;
 const dayWords = (ts: number): string => new Date(ts).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 
-export function ImportDialog({ file = null, host, existing, held, onlyMe, othersSeeBusy, last, onAdd, onTakeBack, onClose }: ImportDialogProps) {
+export function ImportDialog({ files = null, host, existing, held, onlyMe, othersSeeBusy, last, onAdd, onTakeBack, onClose }: ImportDialogProps) {
   const [calendars, setCalendars] = useState<Calendar[] | null>(null);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [range, setRange] = useState<"today" | "all" | null>(null);
@@ -74,7 +74,7 @@ export function ImportDialog({ file = null, host, existing, held, onlyMe, others
     setRange(null);
     setListOpen(false);
   }
-  useEffect(() => { if (file) void choose([{ file, path: file.name }]); }, [file]);
+  useEffect(() => { if (files) void choose(files); }, [files]);
   function tick(key: string, on: boolean): void {
     const next = new Set(off);
     if (on) next.delete(key);
@@ -141,11 +141,11 @@ export function ImportDialog({ file = null, host, existing, held, onlyMe, others
           {plan.changed.length > 0 && <p>{plan.changed.length === 1 ? "1 is" : `${plan.changed.length.toLocaleString()} are`} already in your schedule and {plan.changed.length === 1 ? "differs" : "differ"} from the file. Nothing is overwritten: {plan.changed.length === 1 ? "it stays as it is" : "they stay as they are"} here.</p>}
           {chosen.twice > 0 && <p>{chosen.twice === 1 ? "1 is in more than one of these calendars and comes in once." : `${chosen.twice.toLocaleString()} are in more than one of these calendars and come in once.`}</p>}
           {chosen.shortened > 0 && n > 0 && <p>{chosen.shortened === 1 ? "1 has" : `${chosen.shortened.toLocaleString()} have`} a title or notes longer than Schedule keeps, and will be shortened.</p>}
-          {n > 0 && <p class="muted">Reminders, attachments and guests’ answers do not come along.</p>}
+          {n > 0 && <p class="muted">{plan.add.some((e) => e.remind) ? "Their reminders come along, for you alone, and show while reminders are on in More. Attachments and guests’ answers do not." : "Attachments and guests’ answers do not come along."}</p>}
           {chosen.skipped.length > 0 && <>
             <p>{skippedSaid(chosen.skipped)}</p>
             <Disclosure title="What was skipped" open={listOpen} onToggle={setListOpen}>
-              <ul class="import-skipped">
+              <ul class="import-skipped" aria-label="What was skipped" tabIndex={chosen.skipped.length > 4 ? 0 : undefined /* long enough to scroll: the keyboard has to reach it */}>
                 {chosen.skipped.slice(0, LISTED).map((s, i) => <li key={i}><strong>{s.title}</strong>: {s.reason}</li>)}
                 {chosen.skipped.length > LISTED && <li>And {(chosen.skipped.length - LISTED).toLocaleString()} more.</li>}
               </ul>

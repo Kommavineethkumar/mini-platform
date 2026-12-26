@@ -113,6 +113,22 @@ it("asks first, naming it, when an undo deletes something; Cancel does nothing",
   expect(did().querySelectorAll(".rdid-undo")).toHaveLength(0);
 });
 
+it("answers its question with a no on Escape, and leaves the sheet for the next one", async () => {
+  const onClose = vi.fn();
+  vi.spyOn(api, "run").mockResolvedValue(run() as RunOutput);
+  await act(() => render(<Detail recipe={recipe} actions={ACTIONS} installed={new Set()} onClose={onClose} onEdit={() => {}} onRoutine={() => {}} />, root));
+  await press(buttons("Run")[0]);
+  await press(buttons("Undo this run")[0]);
+  const pressEscape = () => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await wait(); });
+  await pressEscape();
+  expect(did().querySelector("fieldset")).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(buttons("Undo this run")[0]);
+  await pressEscape();
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(undoRun).not.toHaveBeenCalled();
+});
+
 it("says why when nothing could be done, and lets the person try again", async () => {
   await afterRun(safe());
   undoRun.mockRejectedValue(Object.assign(new Error("This run is being undone already."), { code: "conflict" }));
@@ -130,11 +146,11 @@ it("a run that only read, or a list of actions that is not known, offers no undo
   expect(root.textContent).toContain("Save a note");
 });
 
-it("in earlier runs, an undone run says so after it is read again", async () => {
+it("in the run history, an undone run says so after it is read again", async () => {
   recent = [safe()];
   await act(() => render(<Detail recipe={recipe} actions={ACTIONS} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
   await act(wait);
-  await act(async () => { const d = must([...document.querySelectorAll("details")].find((x) => x.textContent?.startsWith("Earlier runs"))); d.open = true; d.dispatchEvent(new Event("toggle")); await wait(); });
+  await act(async () => { must(document.querySelector<HTMLElement>(".rh-line")).click(); await wait(); });
   undoRun.mockImplementation(async () => { recent = [{ ...safe(), undone: { at: Date.now(), steps: [2] } }]; return { undone: [2], left: [], text: "" }; });
   await press(buttons("Undo this run")[0]);
   expect(rows()[1]).toContain("Undone");

@@ -49,7 +49,7 @@ function pausedAt(kv: MemoryKv, key: string, g: ReturnType<typeof gate>): KvStor
     set: (k, v) => kv.set(k, v),
     delete: (k) => kv.delete(k),
     compareExchange: async (k, expected, next) => {
-      if (k === key && !paused) (paused = true, await g.wait());
+      if (k === key && !paused) { paused = true; await g.wait(); }
       return kv.compareExchange(k, expected, next);
     },
   };
@@ -191,7 +191,7 @@ function workerCtx(store: MemoryKv) {
       if (cap === "storage.kv" && op === "get") return { value: copy(await store.get(args.key)) };
       if (cap === "storage.kv" && op === "set") return void (await store.set(args.key, copy(args.value)));
       if (cap === "storage.kv" && op === "delete") return void (await store.delete(args.key));
-      if (cap === "model") return (models++, [{ type: "done", stopReason: "end_turn" }]);
+      if (cap === "model") { models++; return [{ type: "done", stopReason: "end_turn" }]; }
       if (cap === "actions.invoke" && op === "list") return { actions: [] };
       if (cap === "notify") return {};
       throw Object.assign(new Error(`unexpected ${cap}/${op}`), { code: "not_found" });

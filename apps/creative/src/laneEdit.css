@@ -1,0 +1,90 @@
+/* Your own lanes (LaneEdit.tsx): a lane's or a card's own colour, the menu at a lane's head, the place for a new lane, Edit lanes. */
+.creative-app [data-color], .creative-dot[data-color], .creative-lanes [data-color] { --k: var(--own); --k-ink: var(--own); --k-wash: color-mix(in srgb, var(--own) 10%, transparent); }
+[data-color="orange"] { --own: var(--peer-0); }
+[data-color="blue"] { --own: var(--peer-1); }
+[data-color="green"] { --own: var(--peer-2); }
+[data-color="pink"] { --own: var(--peer-3); }
+[data-color="yellow"] { --own: var(--peer-4); }
+[data-color="teal"] { --own: var(--peer-5); }
+[data-color="purple"] { --own: var(--peer-6); }
+[data-color="red"] { --own: var(--peer-7); }
+
+/* More than three lanes: each keeps room for its words, and the board scrolls sideways. The layers over the board (pins, pointers,
+   links) are placed in the lanes' own box, so it is the frame around that box that scrolls. */
+.creative-app .lanes-frame { display: contents; }
+.creative-app .lanes-frame[data-wide] { display: grid; min-width: 0; min-height: 0; overflow: auto hidden; overscroll-behavior-x: contain; scroll-padding-inline: var(--sp-3); padding: var(--sp-05) var(--sp-05) var(--sp-1); margin: calc(-1 * var(--sp-05)) calc(-1 * var(--sp-05)) calc(-1 * var(--sp-1)); }
+.creative-app .lanes:not(.one) { grid-template-columns: repeat(var(--lanes, 3), minmax(0, 1fr)); }
+.creative-app .lanes:not(.one):has(> .lane-new) { grid-template-columns: repeat(var(--lanes, 3), minmax(0, 1fr)) auto; }
+.creative-app .lanes:not(.one):has(> .lane-making) { grid-template-columns: repeat(var(--lanes, 3), minmax(0, 1fr)) minmax(220px, 1fr); }
+.creative-app .lanes-frame[data-wide] > .lanes:not(.one) { grid-template-columns: repeat(var(--lanes, 3), minmax(232px, 1fr)); min-width: min-content; }
+.creative-app .lanes-frame[data-wide] > .lanes:not(.one):has(> .lane-new) { grid-template-columns: repeat(var(--lanes, 3), minmax(232px, 1fr)) auto; }
+.creative-app .lanes-frame[data-wide] > .lanes:not(.one):has(> .lane-making) { grid-template-columns: repeat(var(--lanes, 3), minmax(232px, 1fr)) minmax(232px, 1fr); }
+
+/* A lane with a colour of its own is a soft tray in that colour, with its cards resting on it. */
+.creative-app .lane[data-color] { background-image: linear-gradient(to bottom, color-mix(in srgb, var(--own) 13%, transparent), color-mix(in srgb, var(--own) 6%, transparent) 180px); }
+.creative-app .lane[data-color]::before { content: ""; position: absolute; inset: 0; border: 1px solid color-mix(in srgb, var(--own) 26%, transparent); border-radius: inherit; pointer-events: none; }
+.creative-app .lane[data-color] .count { background: color-mix(in srgb, var(--own) 16%, transparent); }
+.creative-app .lane[data-color] > .lane-well { border-color: color-mix(in srgb, var(--own) 34%, transparent); }
+.creative-app .lane h2 > .lane-name { min-width: 0; overflow-wrap: anywhere; }
+.creative-app .lane[data-editable] > h2 { padding-inline-end: calc(var(--sp-6) + var(--sp-1)); cursor: grab; }
+.creative-app .lane[data-editable] > h2:active { cursor: grabbing; }
+.creative-app .lane-more { position: absolute; top: var(--sp-15); inset-inline-end: var(--sp-15); opacity: .55; transition: opacity var(--dur-fast) var(--ease); }
+.creative-app .lane:hover > .lane-more, .creative-app .lane-more:focus-within, .creative-app .lane-more[data-open] { opacity: 1; }
+.creative-app .lanes.one .lane-more { display: none; }
+.creative-app .lane-rename { display: flex; margin: calc(-1 * var(--sp-05)) 0; }
+.creative-app .lane-rename .inp { flex: 1; min-width: 0; font-weight: var(--fw-semibold); }
+/* A lane being moved by its heading: a tilted picture of it goes along, a hatched slot stays where it stood, and
+   the lane under the pointer shows the side it will land on. */
+.creative-app .lane[data-lifted] { background: repeating-linear-gradient(-45deg, var(--hair) 0 1px, transparent 1px 7px); box-shadow: none; outline: 1px dashed var(--hair3); outline-offset: -1px; }
+.creative-app .lane[data-lifted]::before { display: none; }
+.creative-app .lane[data-lifted] > * { visibility: hidden; }
+.creative-app .lane-carried { position: fixed; top: -2000px; left: 0; padding: var(--sp-6); pointer-events: none; }
+.creative-app .lane-carried > .lane { overflow: hidden; background-color: var(--ground-solid); box-shadow: var(--hover-shadow); transform: rotate(1.5deg); }
+.creative-app .lane[data-land]::after { content: ""; position: absolute; inset-block: 0; width: 3px; border-radius: var(--r-pill); background: var(--accent); pointer-events: none; }
+.creative-app .lane[data-land="before"]::after { inset-inline-start: calc(-1 * var(--sp-15) - 1.5px); }
+.creative-app .lane[data-land="after"]::after { inset-inline-end: calc(-1 * var(--sp-15) - 1.5px); }
+
+.creative-app .lane-new { width: 36px; display: grid; place-items: center; padding: 0; border: 1px dashed var(--hair2); border-radius: var(--c-card-r, var(--r-md)); background: transparent; color: var(--muted); cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.creative-app .lane-new:hover { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
+.creative-app .lane-new:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.creative-app .lane-making { align-self: start; animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+.lane-form { display: flex; flex-direction: column; gap: var(--sp-2); }
+.lane-form-foot { display: flex; justify-content: flex-end; gap: var(--sp-15); }
+
+/* The colours: dots a finger can hit, the one in use with a ring and a tick. */
+.creative-dots { display: flex; flex-wrap: wrap; gap: var(--sp-05); padding: var(--sp-1); }
+.creative-dot { position: relative; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--on-peer); cursor: pointer; }
+.creative-dot::before { content: ""; position: absolute; inset: 3px; border-radius: inherit; background: var(--own); transition: transform var(--dur-fast) var(--ease); }
+.creative-dot:not([data-color]) { color: var(--ink); }
+.creative-dot:not([data-color])::before { background: transparent; border: 1.5px solid var(--hair3); box-sizing: border-box; }
+.creative-dot > svg { position: relative; }
+.creative-dot:hover::before { transform: scale(1.12); }
+.creative-dot::after { content: ""; position: absolute; inset: 0; border: 1.5px solid transparent; border-radius: inherit; }
+.creative-dot[aria-checked="true"]::after { border-color: var(--own, var(--hair3)); }
+.creative-dot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (pointer: coarse) { .creative-dot { width: 32px; height: 32px; } .creative-dot::before { inset: 5px; } }
+@media (forced-colors: active) { .creative-dot::before { forced-color-adjust: none; } }
+
+/* Edit lanes. */
+.creative-lanes .lanes-list, .creative-lanes .lanes-gone ul { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.creative-lanes .lanes-list { margin-bottom: var(--sp-3); }
+.creative-lanes .lanes-row { padding: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--ground); }
+.creative-lanes .lanes-list[data-carrying] .lanes-row:not([data-carried]) { transition: transform var(--dur-fast) var(--ease); }
+.creative-lanes .lanes-row[data-carried] { position: relative; z-index: 1; /* style-ok: local stacking, the row being carried over the others */ box-shadow: var(--card-shadow); }
+.creative-lanes .lanes-main { display: flex; align-items: center; gap: var(--sp-1); }
+.creative-lanes .lanes-grip { display: grid; place-items: center; width: 20px; height: 32px; color: var(--muted); cursor: grab; touch-action: none; }
+.creative-lanes .lanes-swatch { flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--k-wash, var(--hover)); color: var(--k-ink, var(--ink)); cursor: pointer; }
+.creative-lanes .lanes-swatch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.creative-lanes .lanes-name { flex: 1; min-width: 0; }
+.creative-lanes .lanes-count { min-width: 20px; color: var(--muted); font-size: var(--fs-sm); text-align: center; font-variant-numeric: tabular-nums; }
+.creative-lanes .lanes-row > .creative-dots { padding-inline-start: var(--sp-6); }
+.creative-lanes .lanes-full { font-size: var(--fs-sm); }
+.creative-lanes .lanes-gone { margin-top: var(--sp-4); }
+.creative-lanes .lanes-gone h3 { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.creative-lanes .lanes-gone li { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; }
+.creative-lanes .lanes-gone-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.creative-lanes .lanes-dot { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--own, var(--hair3)); }
+.creative-app .lane-tabs { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.creative-app .lane-tabs > .lane-switch { flex: 1; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { .creative-app .lane-making { animation: none; } .creative-dot::before, .creative-app .lane-more, .creative-app .lane-new, .creative-lanes .lanes-row { transition: none; } }
+:root[data-motion="reduced"] .creative-app .lane-making { animation: none; }

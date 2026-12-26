@@ -2,7 +2,9 @@
 // title travel, never its notes or its people; a recipe reads the task itself when the person runs one, under Board's own rules
 // for whoever asks. Nothing runs from here. Offered while Recipes is here, and only for a task of the board that is open: a
 // recipe reads that board and no other, so another project's task shown beside it has no row.
+import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { several } from "@mini/sdk/run-on-several";
 import { useEffect, useState } from "preact/hooks";
 import { bare } from "./core";
 import type { Task } from "./core";
@@ -24,9 +26,16 @@ export function useRecipesHere(): boolean {
   useEffect(() => {
     let live = true;
     // Asked when the task opens, so the menu does not grow under the pointer.
-    void Promise.resolve().then(() => mini.cap<{ actions?: { id?: string }[] }>("actions.invoke", "list", {}))
+    void Promise.resolve().then(() => actionsHere<{ actions?: { id?: string }[] }>(mini))
       .then((r) => { if (live) setHere(!!r?.actions?.some((a) => a.id === RUN)); }).catch(() => {});
     return () => { live = false; };
   }, []);
   return here;
+}
+
+/** "Run a recipe on these…" for the selected tasks, or null when a recipe reads none of them. */
+export function recipesForTasks(tasks: readonly Pick<Task, "id" | "title" | "projectId">[], personal: boolean, project: string | null | undefined): { label: string; run: () => void } | null {
+  const here = tasks.filter((t) => onThisBoard(t, personal, project));
+  const some = several(here.map(forTask), { elsewhere: tasks.length - here.length });
+  return some && { label: some.label, run: () => { mini.ui.openView({ app: RECIPES_APP, view: "main", params: { forThings: some.data } }); } };
 }

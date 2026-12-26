@@ -16,7 +16,7 @@
 .creative-app .names-pill:focus-visible { outline: 2px solid var(--focus-line, var(--private)); outline-offset: 2px; }
 .creative-app .names-pill .names-mask { animation: names-mask-settle var(--dur-loop) var(--ease-in-out) both; }
 
-.names-note { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); font-size: var(--fs-sm); line-height: var(--lh-body, 1.45); }
+.names-note { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); font-size: var(--fs-sm); line-height: var(--lh-body, 1.45); }
 .names-note p { margin: 0; }
 .names-note .names-note-head { display: flex; align-items: center; gap: var(--sp-1); color: var(--private); font-size: var(--fs-body); }
 .names-note .names-caution { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--warn-wash); color: var(--warn-ink); }

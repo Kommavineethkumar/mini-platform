@@ -4,12 +4,14 @@
 //   collab/v1/p/schedule-private/e/<id>  "Only me" events kept next to a team's schedule
 //   collab/v1/t/<scope key>/schedule/e/<id>   a team's read cache; the scope key says which workspace or project
 // Each entry is `{value, seq, by, at}` or a tombstone. The worker never talks to the team's server.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { collabScopeKey } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { KIND_ICON, KIND_LABEL, MINUTE, addDays, daysBetween, eventProblem, expandEvents, startOfDay, statusOf, upNext, type Occurrence, type ScheduleEvent, type Stored } from "./model";
 import { JOIN_ACTION, pickJoinable } from "./joinAction";
 import { islandsWords, nextIslands } from "./river";
 import { PLACEHOLDER, TYPE_ACTION } from "./typedLine";
+import { isWholeDays } from "./wholeDays";
 
 export const APP_ID = "dev.mini.schedule";
 /** Entries read per room: more than this and the rest are not looked at, so one refresh stays cheap. */
@@ -60,27 +62,36 @@ export interface Room { prefix: string; /** Whose eyes only: shown redacted whil
 /** Where "Only me" events are kept, in every workspace. */
 export const ONLY_ME_ROOM = "collab/v1/p/schedule-private";
 
+/** Where this team's schedule is kept on the device, by the same complete identity as the room writer uses, not by matching names or suffixes. */
+function teamSchedule(c: WidgetContext): string | null {
+  const { account, org, workspace, project } = c;
+  return !isPersonalContext(c) && account ? `collab/v1/t/${collabScopeKey(project ? "project" : "workspace", {
+    account, ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}),
+  })}/schedule` : null;
+}
+
 /**
  * The rooms to read for this context out of a list of storage keys. "Only me" events are always this person's. A personal
  * workspace's own schedule counts as theirs too. A team's cache is read only for the workspace or project the person is in.
  */
 export function scheduleRooms(keys: string[], c: WidgetContext): Room[] {
   const found = new Map<string, Room>();
-  const personal = isPersonalContext(c);
-  const { account, org, workspace, project } = c;
-  // Use the same complete identity as the room writer, not matching names or suffixes.
-  const team = !personal && account ? `collab/v1/t/${collabScopeKey(project ? "project" : "workspace", {
-    account, ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}),
-  })}/schedule` : null;
+  const personal = isPersonalContext(c), team = teamSchedule(c);
   for (const k of keys) {
     const m = /^(collab\/v1\/(?:p\/schedule(?:-private)?|t\/[^\n]+?\/schedule))\/(?:meta|e\/[^/]+|a\/[^/]+)$/.exec(k);
     if (!m) continue;
-    const prefix = m[1]!;
+    const prefix = m[1];
     if (prefix === ONLY_ME_ROOM) found.set(prefix, { prefix, private: true });
     else if (prefix === "collab/v1/p/schedule") { if (personal) found.set(prefix, { prefix, private: true }); }
     else if (prefix === team) found.set(prefix, { prefix, private: false });
   }
   return [...found.values()].sort((a, b) => a.prefix.localeCompare(b.prefix));
+}
+
+/** In a team whose schedule this device has no copy of, neither its events nor the days away: Schedule was never opened here for it. */
+export function neverOpened(keys: string[], c: WidgetContext): boolean {
+  const team = teamSchedule(c);
+  return !!team && !keys.some((k) => k === `${team}/meta` || k === `${team}-away/meta` || k.startsWith(`${team}/e/`));
 }
 
 /** The team room beside `room` that holds who is coming (replies.ts), when this device has a copy of it. */
@@ -94,6 +105,18 @@ export function repliesRoom(keys: string[], rooms: Room[]): string | null {
 export function busyRoom(keys: string[], rooms: Room[]): string | null {
   const shared = rooms.find((r) => !r.private);
   const prefix = shared && `${shared.prefix}-busy`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
+/** The team room that holds the days people say they are away (away.ts), when this device has a copy of it: also before the schedule has its first event. */
+export function awayRoom(keys: string[], c: WidgetContext): string | null {
+  const team = teamSchedule(c), prefix = team && `${team}-away`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
+/** The team room that holds the times kept free of meetings (kept.ts), when this device has a copy of it: also before the schedule has its first event. */
+export function keptRoom(keys: string[], c: WidgetContext): string | null {
+  const team = teamSchedule(c), prefix = team && `${team}-kept`;
   return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
 }
 
@@ -122,11 +145,11 @@ export function storedEvents(entries: { id: string; record: unknown }[], isPriva
   return out;
 }
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-/** "Today", "Tomorrow" or the weekday: no locale is assumed, the worker may not have one. */
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** "today", "tomorrow", "on Monday", or "on 8 Jan", "on Jan 8" from a week away. */
 function dayWord(ts: number, now: number): string {
-  const days = Math.round((startOfDay(ts) - startOfDay(now)) / 86_400_000);
-  return days <= 0 ? "Today" : days === 1 ? "Tomorrow" : WEEKDAYS[new Date(ts).getDay()]!;
+  const days = Math.round((startOfDay(ts) - startOfDay(now)) / 86_400_000), day = new Date(ts);
+  return days <= 0 ? "today" : days === 1 ? "tomorrow" : `on ${days < 7 ? WEEKDAYS[day.getDay()] : sayDate(day.getDate(), SHORT_MONTHS[day.getMonth()] ?? "")}`;
 }
 
 /** The words for when the next thing starts, shown even where the title is hidden: no title, only how soon. */
@@ -136,7 +159,7 @@ export function glanceOf(next: { start: number; end: number } | undefined, now: 
   const minutes = Math.max(1, Math.ceil((next.start - now) / 60_000));
   if (minutes < 60) return { text: `Next in ${minutes} min`, icon: "cal" };
   if (minutes < 24 * 60) return { text: `Next in ${Math.round(minutes / 60)} h`, icon: "cal" };
-  return { text: `Next ${dayWord(next.start, now).toLowerCase()}`.slice(0, 24), icon: "cal" };
+  return { text: `Next ${dayWord(next.start, now)}`.slice(0, 24), icon: "cal" };
 }
 
 /**
@@ -201,7 +224,8 @@ const openEvent = (o: Occurrence) => ({ app: APP_ID, view: "main", params: { eve
  * carries no title either.
  */
 export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
-  const occurrences = expandEvents(events, { start: now, end: addDays(startOfDay(now), LOOKAHEAD_DAYS) });
+  // Whole days have a card of their own (daysUntil.ts); here one would stand at midnight and read "Live now" all day.
+  const occurrences = expandEvents(events, { start: now, end: addDays(startOfDay(now), LOOKAHEAD_DAYS) }).filter((o) => !isWholeDays(o.value));
   const next = upNext(occurrences, now, MAX_ROWS);
   if (!next.length) return { kind: "empty", title: "Up next", updatedAt: now, empty: { text: "Nothing coming up." }, add: ADD, glance: glanceOf(undefined, now) };
   return {
@@ -212,7 +236,7 @@ export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
       return { id: o.id, title: o.value.title, subtitle: what.filter(Boolean).join(" · "), time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open: openEvent(o) };
     }),
     ...joinButton(next, now), add: ADD,
-    glance: glanceOf(next[0]!.value, now),
+    glance: glanceOf(next[0].value, now),
   };
 }
 

@@ -12,6 +12,8 @@ export interface FoundWords {
   lead?: string;
   /** The words that were meant, or null when nothing here explains them as a slip. */
   meant: (q: string) => string | null;
+  /** What only a sentence that asks for it is worth looking for: folders by name (frame/palette/findFolders.ts). */
+  more?: (invoke: Invoke) => Promise<CrossHit[]>;
 }
 
 /** A word of a thing the person opened lately is what they mean before a word of a command. */
@@ -59,19 +61,33 @@ async function searchMeant(q: string, meant: FoundWords["meant"], search: (q: st
   return { ...first, hits: [...first.hits, ...more], failed: [...new Set([...first.failed, ...again.failed])] };
 }
 
+/** `invoke` for one search: the same question to an app is asked once, and its answer shared. An app that gives its whole list (the
+ *  open tabs) is asked the same for the words as typed, for what the sentence is about and for the word that was meant. */
+export function askOnce(invoke: Invoke): Invoke {
+  const asked = new Map<string, ReturnType<Invoke>>();
+  return (r) => {
+    const key = JSON.stringify([r.action, r.input]);
+    const answer = asked.get(key) ?? invoke(r);
+    asked.set(key, answer);
+    return answer;
+  };
+}
+
 /** `searchWorkspace` for what was typed (`hits`) and for what the sentence is about (`led`). `rows`: the sidebar's, looked through each time. */
-export async function searchFound(q: string, actions: readonly ActionInfo[], invoke: Invoke, context: Context | undefined, kinds: ReadonlySet<CrossKind> | undefined, onResults: (r: CrossResult) => void, perKind: number | undefined, { lead, meant }: FoundWords, rows?: Search[7]): Promise<CrossResult> {
-  const search = (words: string, on?: Search[5]) => searchWorkspace(words, actions, invoke, context, kinds, on, perKind, rows);
+export async function searchFound(q: string, actions: readonly ActionInfo[], invoke: Invoke, context: Context | undefined, kinds: ReadonlySet<CrossKind> | undefined, onResults: (r: CrossResult) => void, perKind: number | undefined, { lead, meant, more }: FoundWords, rows?: Search[7]): Promise<CrossResult> {
+  const once = askOnce(invoke);
+  const search = (words: string, on?: Search[5]) => searchWorkspace(words, actions, once, context, kinds, on, perKind, rows);
   if (!lead) return searchMeant(q, meant, search, onResults);
-  let typed: CrossResult | undefined, led: CrossResult | undefined;
+  let typed: CrossResult | undefined, led: CrossResult | undefined, also: CrossHit[] = [];
   const both = (): CrossResult => {
     const base = typed ?? led ?? { workspace: context?.workspace ?? "", hits: [], failed: [] };
-    return { workspace: base.workspace, hits: typed?.hits ?? [], led: led?.hits ?? [], failed: [...new Set([...(typed?.failed ?? []), ...(led?.failed ?? [])])] };
+    return { workspace: base.workspace, hits: typed?.hits ?? [], led: [...also, ...(led?.hits ?? [])], failed: [...new Set([...(typed?.failed ?? []), ...(led?.failed ?? [])])] };
   };
   // A slip in the sentence is a slip in what it is about: it is looked into once, there.
   await Promise.all([
     search(q, (r) => { typed = r; onResults(both()); }).then((r) => { typed = r; }),
     searchMeant(lead, meant, search, (r) => { led = r; onResults(both()); }).then((r) => { led = r; }),
+    more?.((r) => once({ ...r, ...(context ? { context } : {}) })).then((hits) => { also = hits; if (hits.length) onResults(both()); }),
   ]);
   return both();
 }

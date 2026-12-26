@@ -10,9 +10,9 @@ import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { launcher } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { recordingChord, shortcutOs, shortcutPrefs } from "../state/shortcuts";
-import { LAST_APP, SIDEBAR_GO, EMPTY_PREFS, WORKSPACE_JUMPS, assign, workspaceGoCommand } from "../state/shortcutsModel";
+import { LAST_APP, SIDEBAR_GO, BARS_PICKER, CALM_VIEW, SWITCH_APPS, TRAIL_BACK, TRAIL_FORWARD, EMPTY_PREFS, WORKSPACE_JUMPS, assign, canonical, platformKeys, workspaceGoCommand } from "../state/shortcutsModel";
 import { visibleFrames } from "../state/frames";
-import { paletteOpen } from "../state/store";
+import { paletteOpen, palettePress } from "../state/store";
 import { markReady, registerFrame } from "./bridge";
 import { pageKeysOn, runPageRunKey, RUN_KEYS_KEEP, runChordsFor, runKeyCommand, runKeysFor, wireRunKeys } from "./runKeys";
 
@@ -33,8 +33,13 @@ const LAST: RunChord = { key: mac ? "Ctrl+`" : "Mod+`", code: "Backquote", ctrl:
 const SIDE: RunChord = { ...LAST, key: mac ? "Ctrl+Shift+`" : "Mod+Shift+`", shift: true };
 /** And the key to the newest notification. */
 const TOAST: RunChord = { key: "Mod+Shift+,", code: "Comma", ctrl: !mac, alt: false, shift: true, meta: mac, toast: true };
+/** And the key that brings back a closed pane, save where it is a tab's. */
+const REOPEN: RunChord = { key: "Mod+Shift+T", code: "KeyT", ctrl: !mac, alt: false, shift: true, meta: mac };
+/** "Switch apps", Back and Forward travel as chords as well, to every app but the one whose program they belong to. */
+const TRAVEL: ReadonlySet<string> = new Set([BARS_PICKER, CALM_VIEW, SWITCH_APPS, TRAIL_BACK, TRAIL_FORWARD].map((c) => canonical(platformKeys(shortcutOs)[c] ?? "", shortcutOs) ?? ""));
+const rest = (list: readonly RunChord[]) => list.filter((c) => !TRAVEL.has(c.key));
 /** The chords beside those. */
-const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => c.key !== LAST.key && c.key !== SIDE.key && c.key !== TOAST.key);
+const moved = (list: readonly RunChord[] | undefined) => list?.filter((c) => !TRAVEL.has(c.key) && c.key !== REOPEN.key && c.key !== LAST.key && c.key !== SIDE.key && c.key !== TOAST.key);
 const regs: { unregister(): void }[] = [];
 type Desktop = Window & { __MINI__?: { desktop?: boolean; platform?: string } };
 
@@ -112,7 +117,7 @@ describe("which run keys a frame forwards", () => {
     expect(runKeysFor(CAPITAL)).toContain(STACK);
   });
 
-  it("a key moved away in Settings › Shortcuts is no longer forwarded by its old name, and a frame hears the change", () => {
+  it("a key moved away in Settings › General › Shortcuts is no longer forwarded by its old name, and a frame hears the change", () => {
     const notes = recorder(NOTES);
     const before = notes.lists().length;
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, workspaceGoCommand(3), "key", "Mod+Shift+Y", { os: shortcutOs, hyper: false }) };
@@ -159,12 +164,22 @@ describe("which run keys a frame forwards", () => {
 
   it("Back to the last app, Go to the sidebar and Go to the notification go to every app on their own keys, the Terminal too, and follow a move", () => {
     const o = { os: shortcutOs, hyper: false };
-    for (const id of [NOTES, TERMINAL, CAPITAL]) expect(runChordsFor(id)).toEqual([TOAST, SIDE, LAST]);
+    for (const id of [NOTES, CAPITAL]) expect(rest(runChordsFor(id))).toEqual([TOAST, REOPEN, SIDE, LAST]);
+    // Where the key opens a closed tab, it stays the app's, and a web page's.
+    for (const id of [TERMINAL, "dev.mini.browser", "dev.mini.editor"]) expect(rest(runChordsFor(id))).toEqual([TOAST, SIDE, LAST]);
+    expect(pageKeysOn.value.map((c) => c.key)).not.toContain(REOPEN.key);
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", "Mod+Shift+Y", o) };
-    expect(runChordsFor(NOTES).map((c) => c.key)).toEqual([TOAST.key, "Mod+Shift+Y", SIDE.key]);
+    expect(rest(runChordsFor(NOTES)).map((c) => c.key)).toEqual([TOAST.key, REOPEN.key, "Mod+Shift+Y", SIDE.key]);
     expect(runChordsFor(TERMINAL)).toEqual([TOAST, SIDE]); // any other key is the program's
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", null, o) };
-    expect(runChordsFor(NOTES)).toEqual([TOAST, SIDE]);
+    expect(rest(runChordsFor(NOTES))).toEqual([TOAST, REOPEN, SIDE]);
+  });
+
+  it("Switch apps, Back and Forward work from inside an app, and stay the program's in the Terminal", () => {
+    expect(runChordsFor(NOTES).filter((c) => TRAVEL.has(c.key))).toHaveLength(5);
+    expect(runChordsFor(TERMINAL).some((c) => TRAVEL.has(c.key))).toBe(false);
+    recorder(NOTES).press(canonical(platformKeys(shortcutOs)[TRAIL_BACK] ?? "", shortcutOs));
+    expect(run.mock.calls.map((c) => c[0])).toEqual([TRAIL_BACK]);
   });
 
   it("Capital still keeps Alt+digit, whether it is a default or a chord the person moved a jump to", () => {
@@ -212,9 +227,9 @@ describe("a forwarded run key", () => {
     const posted: string[] = [];
     vi.stubGlobal("ipc", { postMessage: (m: string) => { posted.push(m); } });
     (window as Desktop).__MINI__ = { desktop: true, platform: "linux" };
-    const told = () => posted.splice(0).map((m) => JSON.parse(m)).filter((m) => m.type === "pageKeys").map((m) => m.keys.map((c: RunChord) => c.key));
-    // The key to a notification is the one default a page does not know: it is told with the moved ones.
-    expect(pageKeysOn.value).toEqual([TOAST]);
+    const told = () => posted.splice(0).map((m) => JSON.parse(m)).filter((m) => m.type === "pageKeys").map((m) => rest(m.keys).map((c: RunChord) => c.key));
+    // The key to a notification is a default a page does not know (as are Switch apps, Back and Forward): it is told with the moved ones.
+    expect(rest(pageKeysOn.value)).toEqual([TOAST]);
     const o = { os: shortcutOs, hyper: false };
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, SIDEBAR_GO, "key", "Mod+Shift+Y", o) };
     expect(told()).toEqual([[TOAST.key, "Mod+Shift+Y"]]);
@@ -236,6 +251,26 @@ describe("a forwarded run key", () => {
     f.press(jump(3));
     f.press(STACK);
     expect(run.mock.calls.map((c) => c[0])).toEqual([workspaceGoCommand(3), "makeStack"]);
+  });
+
+  it("carries every key the person gave by hand: to one of their own commands, an app, or a command of Mini's they moved", () => {
+    const f = recorder(NOTES), o = { os: shortcutOs, hyper: false };
+    let keys = assign({}, "row:own:plan-a-meeting", "key", "Mod+Shift+K", o);
+    keys = assign(keys, "toggleSidebar", "key", "Mod+Alt+J", o);
+    keys = assign(keys, `app:${NOTES}/preview`, "key", "Mod+Shift+U", o); // the app's own: never the shell's to take
+    shortcutPrefs.value = { ...EMPTY_PREFS, overrides: keys };
+    expect(moved(f.chords().at(-1))?.map((c) => c.key)).toEqual(["Mod+Alt+J", "Mod+Shift+K"]);
+    f.press("Mod+Alt+J");
+    expect(run.mock.calls.map((c) => c[0])).toEqual(["toggleSidebar"]);
+    expect(palettePress.value).toBeNull();
+    // A row can do real work: a frame that only says so, with no press of the person's behind it, runs nothing.
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { userActivation: { isActive: false } }));
+    f.press("Mod+Shift+K");
+    expect(palettePress.value).toBeNull();
+    vi.unstubAllGlobals();
+    f.press("Mod+Shift+K");
+    expect(palettePress.value).toBe("own:plan-a-meeting");
+    palettePress.value = null; paletteOpen.value = false;
   });
 
   it("runs the command a moved chord now belongs to, and no longer the one it used to", () => {

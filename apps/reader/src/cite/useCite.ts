@@ -13,13 +13,15 @@ export interface CiteApi {
   details: CiteDetails;
   /** The person wrote these. */
   own: boolean;
+  /** They come from a file of references the person brought (refsfile/). */
+  given?: boolean;
   /** The year the file was made, when nothing says it is the year of the work. */
   madeIn?: string;
   /** Corrections are kept with the PDF. */
   keeps: boolean;
   style: CiteStyle;
   setStyle(s: CiteStyle): void;
-  /** Write the person's own details, or go back to what the PDF says with null. Resolves with whether they were kept. */
+  /** Write the person's own details, or go back to what the PDF itself says with null. Resolves with whether they were kept. */
   save(d: CiteDetails | null): Promise<boolean>;
   /** The reference in the chosen style; `on` for the pages some words are on. */
   text(on?: { page: number; pageTo?: number }): string;
@@ -39,7 +41,7 @@ function frontPages(session: ReaderSession): string[] {
 export function useCite(session: ReaderSession, s: DocState, web: string | undefined, moves: number): CiteApi {
   const [style, choose] = useState<CiteStyle>("apa");
   const [found, setFound] = useState<{ gen: number } & Partial<Found>>({ gen: -1 });
-  const [own, setOwn] = useState<{ gen: number; details: CiteDetails | null }>({ gen: -1, details: null });
+  const [own, setOwn] = useState<{ gen: number; details: CiteDetails | null; given?: CiteDetails }>({ gen: -1, details: null });
   const now = useRef(s.generation);
   now.current = s.generation;
   const ready = s.status === "ready", read = ready && (!!s.model || s.textless);
@@ -60,7 +62,7 @@ export function useCite(session: ReaderSession, s: DocState, web: string | undef
     const kv = kvNow(), ws = workspaceNow(), gen = s.generation;
     if (!keeps || !kv || !ws) return;
     let live = true;
-    void loadCite(kv, ws, s.path).then((k) => { if (live) setOwn({ gen, details: k.own ?? null }); }).catch(() => { /* the PDF's own words stand */ });
+    void loadCite(kv, ws, s.path).then((k) => { if (live) setOwn({ gen, details: k.own ?? null, ...(k.given ? { given: k.given } : {}) }); }).catch(() => { /* the PDF's own words stand */ });
     return () => { live = false; };
   }, [keeps, s.generation, s.path, moves]);
 
@@ -75,24 +77,25 @@ export function useCite(session: ReaderSession, s: DocState, web: string | undef
       const f = findDetails({ title: s.title, info: meta?.info ?? {}, xmp: xmp ? (name) => xmp.get(name) : undefined, pages: frontPages(session), web, now: new Date().getFullYear() });
       setFound({ gen, ...f });
       if (!keeps || !ws || !kv) return;
-      await updateCite(kv, ws, path, ({ own: theirs, to }) => ({ ...(saysMore(f.details) ? { found: f.details } : {}), ...(theirs ? { own: theirs } : {}), ...(to && !theirs && !saysMore(f.details) ? { to } : {}) }));
+      await updateCite(kv, ws, path, ({ own: theirs, given: brought, to }) => ({ ...(saysMore(f.details) ? { found: f.details } : {}), ...(brought ? { given: brought } : {}), ...(theirs ? { own: theirs } : {}), ...(to && !theirs && !brought && !saysMore(f.details) ? { to } : {}) }));
     })().catch(() => { /* it is looked at again the next time it opens */ });
     return () => { live = false; };
   }, [read, s.generation, s.title, web, keeps]);
 
   const mine = own.gen === s.generation ? own.details : null;
+  const brought = own.gen === s.generation ? own.given : undefined;
   const theirs = found.gen === s.generation ? found.details : undefined;
-  const details = useMemo(() => mine ?? theirs ?? parseCiteDetails({ title: s.title, url: web }), [mine, theirs, s.title, web]);
+  const details = useMemo(() => mine ?? (brought ? { ...theirs, ...brought } : theirs) ?? parseCiteDetails({ title: s.title, url: web }), [mine, brought, theirs, s.title, web]);
   const save = useCallback(async (d: CiteDetails | null): Promise<boolean> => {
     const gen = now.current, { path } = session.state, kv = kvNow(), ws = workspaceNow(), next = d && parseCiteDetails(d);
     if (path && session.inThisWorkspace()) {
       if (!kv || !ws) return false;
-      try { await updateCite(kv, ws, path, ({ own: _was, ...rest }) => (next ? { ...rest, own: next } : rest)); } catch { return false; }
+      try { await updateCite(kv, ws, path, ({ own: _was, given, ...rest }) => (next ? { ...rest, ...(given ? { given } : {}), own: next } : rest)); } catch { return false; }
     }
-    if (now.current === gen) setOwn({ gen, details: next });
+    if (now.current === gen) setOwn((was) => ({ gen, details: next, ...(next && was.gen === gen && was.given ? { given: was.given } : {}) }));
     return true;
   }, [session]);
   const text = useCallback((on?: { page: number; pageTo?: number }) => formatCitation(on ? { ...details, ...parseCiteDetails(on) } : details, style), [details, style]);
   const madeIn = theirs && !details.year ? found.madeIn : undefined;
-  return { details, own: !!mine, madeIn, keeps, style, setStyle, save, text };
+  return { details, own: !!mine, given: !mine && !!brought, madeIn, keeps, style, setStyle, save, text };
 }

@@ -38,7 +38,7 @@ describe("the pages' text is readable", () => {
   });
 
   it("reads the maker's line of a boarded-up shop over its planks", () => {
-    expect(body("library/library.css", '.st-shop[data-state="boarded"] .st-maker')).toContain("color: var(--ink2)");
+    expect(body("library/library.css", '.st-shop[data-state="boarded"] :is(.st-name, .st-maker)')).toContain("color: var(--ink2)");
   });
 });
 

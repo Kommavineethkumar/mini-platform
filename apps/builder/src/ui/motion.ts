@@ -2,8 +2,9 @@
 // what the person did settles, what Builder does by itself is only shown in place, and text that is being read never moves. So
 // everything here that travels or settles answers a press (`personActed`). Two things happen by themselves and stay where they
 // are: a finished step's tick pops in its own box, and the first version of an app fades in where the wait for it stood.
-import { afterUnfold, arrive, beforeUnfold, FEEDBACK_MS, motionLevel, personActed, SETTLE_SM, settle, type SettleOptions, type Unfold } from "@mini/kit";
-import type { RefObject } from "preact";
+import { arrive, FEEDBACK_MS, motionLevel, personActed, SETTLE_SM, settle, type SettleOptions, useLeaving } from "@mini/kit";
+import { toMs } from "@mini/kit/src/ms";
+import type { RefCallback, RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import "./motion.css";
 
@@ -34,28 +35,6 @@ export function useScreens(screen: RefObject<HTMLElement | null>, shown: string,
     // The box to describe a draft in stands over every page of the studio: it stays, and what is under it settles.
     if (was.inside !== inside) for (const el of part.current?.children ?? []) if (!el.classList.contains("draftbar")) settle(el as HTMLElement, SETTLE_SM);
   }, [shown, inside]);
-}
-
-/**
- * For folds a component draws itself, as many as it has. Call what this returns when a heading is pressed, before the state
- * changes: with the fold's root (its heading first), whether it is open now, and which of its parts open (a selector inside the
- * root; everything after the heading when left out).
- */
-export function useFolds(): (root: HTMLElement | null | undefined, open: boolean, parts?: string) => void {
-  const pressed = useRef<{ was: Unfold; parts?: string } | null>(null);
-  // Every render: the one that follows the press is the one that opened or closed the fold.
-  useLayoutEffect(() => {
-    const p = pressed.current;
-    if (!p) return;
-    pressed.current = null;
-    const { fold, open } = p.was;
-    const opened = p.parts ? [...fold.querySelectorAll<HTMLElement>(p.parts)] : [...fold.children].slice(1) as HTMLElement[];
-    afterUnfold({ ...p.was, open: !open }, opened);
-  });
-  return (root, open, parts) => {
-    const was = root ? beforeUnfold(root, open) : null;
-    pressed.current = was ? { was, ...(parts ? { parts } : {}) } : null;
-  };
 }
 
 /** Which of the steps before `at` were finished while the list was on screen: their ticks pop. One that was done when the list opened is not one. */
@@ -91,4 +70,83 @@ export function useFirstLook(ref: RefObject<HTMLElement | null>): void {
       });
     };
   }, []);
+}
+
+/**
+ * The live app shown at another size. The app is at its new width at once, so it can be used from the first frame; an empty sheet
+ * behind it draws the ground from the old size to the new, and the app, which laid itself out again, fades in on it. The old size
+ * is read in the render that changes `size`, while it is still on the page.
+ */
+export function useStageSize(frame: RefObject<HTMLElement | null>, size: string): void {
+  const last = useRef(size), was = useRef<DOMRect | null>(null);
+  if (size !== last.current && !was.current && frame.current && personActed()) was.current = frame.current.getBoundingClientRect();
+  useLayoutEffect(() => {
+    last.current = size;
+    const from = was.current, el = frame.current, view = el?.parentElement;
+    was.current = null;
+    if (!from?.width || !el || !view || typeof el.animate !== "function" || motionLevel() === "off" || document.visibilityState === "hidden") return;
+    const to = el.getBoundingClientRect(), box = view.getBoundingClientRect();
+    if (!to.width || !to.height || (Math.abs(to.width - from.width) < 1 && Math.abs(to.height - from.height) < 1)) return;
+    arrive(el);
+    if (motionLevel() !== "full") return;
+    const sheet = document.createElement("div");
+    sheet.className = "bd-stage-sheet";
+    sheet.setAttribute("aria-hidden", "true");
+    Object.assign(sheet.style, { left: `${to.left - box.left - view.clientLeft}px`, top: `${to.top - box.top - view.clientTop}px`, width: `${to.width}px`, height: `${to.height}px` });
+    view.insertBefore(sheet, el);
+    const cs = getComputedStyle(el), duration = toMs(cs.getPropertyValue("--dur-settle"), 320);
+    const how = { duration, easing: cs.getPropertyValue("--ease-settle").trim() || "ease-out" };
+    const run = sheet.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` }, { transform: "none" }], how);
+    const done = () => { clearTimeout(late); sheet.remove(); };
+    const late = setTimeout(done, duration + 200);
+    run.onfinish = run.oncancel = done;
+  }, [size]);
+}
+
+/**
+ * The line between the version before and now, when a press puts it somewhere else: it travels there, and the earlier version is
+ * uncovered with it. Returns what moves it: from `from` percent to where it is drawn now. The hand takes over at once.
+ */
+export function useCompareGlide(before: RefObject<HTMLElement | null>, line: RefObject<HTMLElement | null>): { glide: (from: number, to: number) => void; stop: () => void } {
+  const runs = useRef<Animation[]>([]);
+  const stop = () => {
+    // Letting go early is meant: the promise for the end says "cancelled", which is no error.
+    for (const r of runs.current) { r.finished?.catch(() => {}); r.cancel(); }
+    runs.current = [];
+  };
+  const glide = (from: number, to: number) => {
+    const app = before.current, bar = line.current;
+    stop();
+    if (!app || !bar || from === to || typeof bar.animate !== "function" || motionLevel() !== "full" || !personActed()) return;
+    const cs = getComputedStyle(bar), width = app.getBoundingClientRect().width;
+    const how = { duration: toMs(cs.getPropertyValue("--dur-settle"), 320), easing: cs.getPropertyValue("--ease-settle").trim() || "ease-out" };
+    runs.current = [
+      app.animate([{ clipPath: `inset(0 ${100 - from}% 0 0)` }, { clipPath: `inset(0 ${100 - to}% 0 0)` }], how),
+      bar.animate([{ transform: `translateX(${((from - to) / 100) * width}px)` }, { transform: "none" }], how),
+    ];
+  };
+  return { glide, stop };
+}
+
+/**
+ * The ref of a panel beside the live app (Fields, Screens, the sketch). Closed, it is gone at once and the app takes its room; a
+ * picture of it, held where it stood, slides back to its edge and fades.
+ */
+export function usePanelLeaves<T extends HTMLElement>(ref?: { current: T | null }): RefCallback<T> {
+  const leaves = useLeaving<T>(ref), cb = useRef<RefCallback<T> | null>(null);
+  cb.current ??= (el) => {
+    const gone = leaves(el);
+    return () => {
+      const from = el?.offsetParent;
+      if (el && from) {
+        const at = el.getBoundingClientRect(), to = from.getBoundingClientRect();
+        Object.assign(el.style, {
+          position: "absolute", inset: "auto", margin: "0", maxWidth: "none",
+          left: `${at.left - to.left - from.clientLeft}px`, top: `${at.top - to.top - from.clientTop}px`, width: `${at.width}px`, height: `${at.height}px`,
+        });
+      }
+      if (typeof gone === "function") gone();
+    };
+  };
+  return cb.current;
 }

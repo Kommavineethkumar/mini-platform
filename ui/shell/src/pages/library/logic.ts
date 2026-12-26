@@ -126,8 +126,9 @@ export function worksWith(entry: Pick<RichEntry, "packageId" | "extends">, all: 
 /** "Inside this app": what the package contains, in plain words, from its manifest. */
 export function insideApp(m: Pick<Manifest, "views" | "actions"> & Partial<Manifest>): string[] {
   const out: string[] = [];
-  const views = m.views ?? [];
-  if (views.length) out.push(`${views.length} ${views.length === 1 ? "screen" : "screens"}: ${views.map((v) => v.title).join(", ")}`);
+  // One screen drawn in two places (a page and a panel) has one name: said once.
+  const screens = [...new Set((m.views ?? []).map((v) => v.title))];
+  if (screens.length) out.push(`${screens.length} ${screens.length === 1 ? "screen" : "screens"}: ${screens.join(", ")}`);
   const actions = m.actions ?? [];
   if (actions.length) out.push(`${actions.length} ${actions.length === 1 ? "thing" : "things"} it can do when you or an agent ask`);
   if (m.entry?.worker) out.push("A part that works in the background");
@@ -274,7 +275,7 @@ export function installedStatus(a: ShellApp): Status {
   if (blockedHostNotice(a)) return { kind: "warn", text: "Incompatible Mini version" };
   if (noticesOf(a).some(n => n.kind === "reserved_namespace")) return { kind: "warn", text: "Turned off: reserved name" };
   if (a.source === "dev") return { kind: "progress", text: "Dev" };
-  if (!a.enabled) return { kind: "neutral", text: "Disabled" };
+  if (!a.enabled) return { kind: "neutral", text: "Off" };
   if (a.required) return { kind: "progress", text: "Required" };
   return { kind: "ok", text: "On" };
 }
@@ -415,7 +416,7 @@ export function settingsChanged(defs: SettingDef[], a: Record<string, string | b
 export function agentAccess(sideEffect: string): { text: string; kind: "ok" | "warn" | "danger" } {
   switch (sideEffect) {
     case "none": return { text: "Allowed", kind: "ok" };
-    case "local": return { text: "Asks in Ask mode", kind: "warn" };
+    case "local": return { text: "Asks first, unless you let it make changes", kind: "warn" };
     case "external": return { text: "Asks", kind: "warn" };
     default: return { text: "Asks, may go to admins", kind: "danger" };
   }

@@ -11,10 +11,14 @@ import { openCore } from "../state/store";
 import "./seasons.css";
 
 export function SeasonChip() {
+  // When the chip disappears, its menu and anchor belong to that retired visit.
+  if (!labSeasons.value || !seasonsState.value.seasons.length) return null;
+  return <AvailableSeasonChip />;
+}
+
+function AvailableSeasonChip() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  if (!labSeasons.value) return null;
   const st = seasonsState.value;
-  if (!st.seasons.length) return null;
   const season = activeSeason.value;
   const offer = seasonOffer.value;
   const said = chipSeasonOffer.value; // on the chip itself: never beside another suggestion on the start page
@@ -50,7 +54,7 @@ export function SeasonChip() {
           {back !== undefined && (
             <>
               <MenuSep />
-              <MenuItem icon="refresh" sub="Puts back what the last change changed" onClick={() => { close(); void goBackSeason(); }}>Go back to {back ? back.name : "no season"}</MenuItem>
+              <MenuItem icon="undo" sub="Puts back what the last change changed" onClick={() => { close(); void goBackSeason(); }}>Go back to {back ? back.name : "no season"}</MenuItem>
             </>
           )}
           <MenuSep />

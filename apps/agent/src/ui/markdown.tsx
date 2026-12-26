@@ -1,12 +1,13 @@
 // Safe GitHub-flavoured Markdown for model text: paragraphs, headings, nested and task lists, tables, quotes, rules,
 // code blocks, inline code, bold, italics, strikethrough, links, footnotes, simple maths, and the <sub>, <sup> and <kbd> tags.
 // Builds vnodes directly (never innerHTML), so model output cannot inject markup.
-import { Icon, IconSwapButton } from "@mini/kit";
+import { Icon, IconSwapButton, SvgIcon } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { Fragment } from "preact";
 import { memo } from "preact/compat";
-import { useEffect, useMemo, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ENV_FENCE, parseEnvProposal } from "@mini/types/projectEnv";
+import { CHART_FENCE, readChart } from "../core/pieces/chart";
 import { AnswerLink } from "./AnswerLink";
 import { EnvironmentCard } from "./EnvironmentCard";
 import { copyText } from "./copy";
@@ -14,7 +15,8 @@ import { CodeCallOpen } from "./copyCall";
 import { addressFileLink, codeFileLink, textFileLinks } from "./FileRefLink";
 import { addressItemLink, textItemLinks } from "./ItemRefLink";
 import { looksLikeMath, mathNodes } from "./mathText";
-import { tableTsv } from "./tableText";
+import { ChartComing, ChartPiece } from "./pieces/ChartPiece";
+import { TablePiece } from "./pieces/TablePiece";
 import { CodeToTerminal } from "./toTerminal";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
@@ -73,12 +75,12 @@ function notesOf(text: string): Notes {
     fence = FENCE.exec(line)?.[1] ?? "";
     if (fence) continue;
     const m = NOTE_LINE.exec(line);
-    if (m) said.set(m[1]!, plainWords(m[2]!));
+    if (m) said.set(m[1], plainWords(m[2]));
     else prose.push(line);
   }
   const out = new Map<string, { n: number; text: string }>();
   const add = (label: string) => { if (!out.has(label) && (said.has(label) || /^\d{1,3}$/.test(label))) out.set(label, { n: out.size + 1, text: said.get(label) ?? "" }); };
-  for (const m of prose.join("\n").replace(/`[^`\n]*`/g, "").matchAll(/\[\^([^\]\s]+)\]/g)) add(m[1]!);
+  for (const m of prose.join("\n").replace(/`[^`\n]*`/g, "").matchAll(/\[\^([^\]\s]+)\]/g)) add(m[1]);
   for (const label of said.keys()) add(label);
   return out;
 }
@@ -97,6 +99,8 @@ let wordsNow: MarkWords | undefined;
  * computer is linked, no environment card is drawn, and code has Copy but neither Terminal nor the command bar.
  */
 let inertNow = false;
+/** The block is the one still being written. Set like the ones above. */
+let liveNow = false;
 /** Inside a link's own words: no marks and no file links there, since a link holds no other control. */
 let inLink = false;
 // Files named with a line (`src/a.ts:12`) open in the Editor (FileRefLink.tsx), where nothing above has marked those words.
@@ -225,16 +229,18 @@ const startsBlock = (lines: string[], i: number) =>
   FENCE.test(lines[i]) || HEADING.test(lines[i]) || LIST.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || NOTE_LINE.test(lines[i]) || MATH_OPEN.test(lines[i]) || !!tableAt(lines, i);
 
 /** The line that opens maths on lines of its own. */
-const MATH_OPEN = /^\s{0,3}(?:\$\$|\\\[)/;
+const MATH_OPEN = /^\s{0,3}(?:\$\$|\\\[|\\begin\{(?:align|equation|gather|multline|eqnarray|alignat|flalign)\*?\})/;
 /** Maths on its own lines from line `i`: everything up to the closing mark. Undefined while that has not come, or when it is not simple maths. */
 function mathBlockAt(lines: string[], i: number): { nodes: ComponentChildren[]; next: number } | undefined {
-  const mark = lines[i].trim().slice(0, 2);
-  const end = mark === "$$" ? "$$" : "\\]";
+  const first = lines[i].trim();
+  // `\begin{align}` on its own needs no marks around it: the whole of it is the maths.
+  const env = /^\\begin(\{[a-z]+\*?\})/.exec(first)?.[1];
+  const end = env ? `\\end${env}` : first.startsWith("$$") ? "$$" : "\\]";
   const body: string[] = [];
   for (let j = i; j < lines.length && lines[j].trim(); j++) {
-    const line = j === i ? lines[j].trim().slice(2) : lines[j].trimEnd();
+    const line = j === i && !env ? first.slice(2) : lines[j].trimEnd();
     if (!line.endsWith(end)) { body.push(line); continue; }
-    const nodes = mathNodes([...body, line.slice(0, -2)].map((x) => x.trim()).filter(Boolean).join(" "));
+    const nodes = mathNodes([...body, env ? line : line.slice(0, -2)].map((x) => x.trim()).filter(Boolean).join(" "), true);
     return nodes && { nodes, next: j + 1 };
   }
   return undefined;
@@ -391,25 +397,20 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 
 // ---------------------------------------------------------------- blocks
 
-const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
-
-/** Copies the table beside the pressed button as tab-separated text, as it is on screen now. */
-function copyTable(e: MouseEvent): Promise<boolean> | false {
-  const table = (e.currentTarget as HTMLElement | null)?.closest(".md-table-box")?.querySelector("table");
-  return table ? copyText(tableTsv(table)) : false;
-}
+const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
 
 /**
  * A code block's text. Wider than its column it scrolls sideways: it then takes a Tab stop, so the arrow keys can scroll it
- * (WebKit gives a scroller none by itself). Code that fits takes none.
+ * (WebKit gives a scroller none by itself). Code that fits takes none. `onWide`: told whether it is wider.
  */
-function CodeText({ lang, code }: { lang?: string | undefined; code: string }) {
+function CodeText({ lang, code, wrapped, onWide }: { lang?: string | undefined; code: string; wrapped: boolean; onWide: (wide: boolean) => void }) {
   const ref = useRef<HTMLPreElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const measure = () => {
       const wide = el.scrollWidth > el.clientWidth;
+      onWide(wide);
       for (const [name, value] of [["tabindex", "0"], ["role", "region"], ["aria-label", lang ? `${lang} code` : "Code"]] as const) if (wide) el.setAttribute(name, value); else el.removeAttribute(name);
     };
     measure();
@@ -417,9 +418,53 @@ function CodeText({ lang, code }: { lang?: string | undefined; code: string }) {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [code, lang]);
-  return <pre ref={ref} class="md-pre" data-lang={lang}><code>{code}</code></pre>;
+  }, [code, lang, wrapped]);
+  return <pre ref={ref} class={`md-pre${wrapped ? " wrapped" : ""}`} data-lang={lang}><code>{code}</code></pre>;
 }
+
+/** A line that goes round to the next one. */
+const WRAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h13a3 3 0 0 1 0 6h-4"/><path d="m15 16-2 2 2 2"/><path d="M4 18h4"/></svg>';
+
+/** A block of code with its buttons. One with lines too long for the column offers to wrap them, so nothing of it has to be read sideways. */
+function CodeBlock({ lang, code, closed, inert }: { lang: string; code: string; /** All of it is here. */ closed: boolean; inert: boolean }) {
+  const [wide, setWide] = useState(false);
+  const [wrapped, setWrapped] = useState(false);
+  const block = useRef<HTMLDivElement>(null);
+  /** The line at the top of the view when the button was pressed half way down a long block, and how high it stood. */
+  const held = useRef<{ line: Range; top: number; thread: HTMLElement }>();
+  // The lines above it take more room, or less: the line being read stays where it was.
+  useLayoutEffect(() => {
+    const was = held.current;
+    held.current = undefined;
+    if (was) was.thread.scrollTop += was.line.getBoundingClientRect().top - was.top;
+  }, [wrapped]);
+  const toggle = () => {
+    const pre = block.current?.querySelector("pre")?.getBoundingClientRect(), thread = block.current?.closest<HTMLElement>(".ag-scroll");
+    const from = thread?.getBoundingClientRect().top ?? 0;
+    const line = thread && pre && pre.top < from ? document.caretRangeFromPoint?.(pre.left + 24, from + 40) : null;
+    if (thread && line) held.current = { line, top: line.getBoundingClientRect().top, thread };
+    setWrapped(!wrapped);
+  };
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
+    <div ref={block} class="md-pre-wrap" role="group" aria-label={lang ? `${lang.slice(0, 24)} code` : "Code"}>
+      <CodeText lang={lang || undefined} code={code} wrapped={wrapped} onWide={setWide} />
+      <div class="md-pre-tools">
+        {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
+        {(wide || wrapped) && <button type="button" class="ib mini-ib md-wrap" aria-label="Wrap long lines" title={wrapped ? "Long lines are wrapped" : "Wrap long lines"} aria-pressed={wrapped} onClick={toggle}><SvgIcon svg={WRAP_ICON} size={14} /></button>}
+        {!inert && <CodeCallOpen code={code} />}
+        {closed && !inert && <CodeToTerminal code={code} lang={lang} />}
+        <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={14} onClick={() => copyText(code)} />
+      </div>
+    </div>
+  );
+}
+
+/** The cells of a table, as written and as drawn. */
+const tableCells = (head: readonly string[], rows: readonly (readonly string[])[]) => {
+  const cell = (raw: string) => ({ raw, shown: cellContent(raw) });
+  return { head: head.map(cell), rows: rows.map((r) => head.map((_, j) => cell(r[j] ?? ""))) };
+};
 
 function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   const blocks: ComponentChildren[] = [];
@@ -439,18 +484,14 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       // An environment proposed for a project (Labs): drawn as what it would set, once it is whole. Anything else stays code.
       const proposal = lang === ENV_FENCE && !inertNow ? parseEnvProposal(code) : null;
       if (proposal) { blocks.push(<EnvironmentCard key={k++} proposal={proposal} />); continue; }
-      blocks.push(
-        // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
-        <div key={k++} class="md-pre-wrap" role="group" aria-label={lang ? `${lang.slice(0, 24)} code` : "Code"}>
-          <CodeText lang={lang || undefined} code={code} />
-          <div class="md-pre-tools">
-            {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
-            {!inertNow && <CodeCallOpen code={code} />}
-            {closed && !inertNow && <CodeToTerminal code={code} lang={lang} />}
-            <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
-          </div>
-        </div>,
-      );
+      // A chart, drawn from its rows as they come. One that holds none reads as it was written, or as the table it is.
+      if (lang.toLowerCase() === CHART_FENCE) {
+        const { chart, rows, title } = readChart(code, closed || !liveNow);
+        if (chart) { blocks.push(<ChartPiece key={k++} chart={chart} id={code} live={liveNow} inert={inertNow} />); continue; }
+        if (liveNow && !closed) { blocks.push(<ChartComing key={k++} title={title} />); continue; }
+        if (rows) { blocks.push(<TablePiece key={k++} {...tableCells(rows.head, rows.rows)} aligns={[]} title={title} inert={inertNow} />); continue; }
+      }
+      blocks.push(<CodeBlock key={k++} lang={lang} code={code} closed={closed} inert={inertNow} />);
       continue;
     }
     const h = HEADING.exec(line);
@@ -471,7 +512,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const body: string[] = [];
       while (i < lines.length && QUOTE.test(lines[i])) body.push(lines[i++].replace(QUOTE, ""));
       blocks.push(
-        <blockquote key={k++} class="md-quote" style={{ margin: "0 0 var(--sp-2)", padding: "var(--sp-05) 0 var(--sp-05) var(--sp-3)", borderLeft: "3px solid var(--hair)", color: "var(--muted)" }}>
+        <blockquote key={k++} class="md-quote">
           {blocksOf(body, depth + 1)}
         </blockquote>,
       );
@@ -482,24 +523,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       i += 2;
       const rows: string[][] = [];
       while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(cells(lines[i++]));
-      const align = (c: number): JSX.CSSProperties => ({ textAlign: table.aligns[c] ?? "left" });
-      blocks.push(
-        <div key={k++} class="md-table-box">
-          <div class="md-table-wrap" tabIndex={0} role="region" aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`}>
-            <table class="md-table">
-              <thead>
-                <tr>{table.head.map((c, j) => <th key={j} scope="col" class={c.length <= 24 ? "short" : undefined} style={align(j)}>{cellContent(c)}</th>)}</tr>
-              </thead>
-              <tbody>
-                {rows.map((r, n) => (
-                  <tr key={n}>{table.head.map((_, j) => <td key={j} style={align(j)}>{cellContent(r[j] ?? "")}</td>)}</tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <IconSwapButton class="md-table-copy" icon="copy" activeIcon="check" label="Copy table" activeLabel="Copied" size={13} onClick={copyTable} />
-        </div>,
-      );
+      blocks.push(<TablePiece key={k++} {...tableCells(table.head, rows)} aligns={table.aligns} live={liveNow && i >= lines.length} inert={inertNow} />);
       continue;
     }
     const maths = MATH_OPEN.test(line) ? mathBlockAt(lines, i) : undefined;
@@ -513,10 +537,10 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       while (i < lines.length) {
         const m = NOTE_LINE.exec(lines[i]);
         if (!m) break;
-        let words = m[2]!;
+        let words = m[2];
         i++;
         while (i < lines.length && lines[i].trim() && !startsBlock(lines, i)) words += ` ${lines[i++].trim()}`;
-        rows.push(<li key={rows.length} value={noteNumber(m[1]!)?.n}>{inline(words)}</li>);
+        rows.push(<li key={rows.length} value={noteNumber(m[1])?.n}>{inline(words)}</li>);
         // A blank line between two notes does not end the list of them.
         let j = i;
         while (j < lines.length && !lines[j].trim()) j++;
@@ -667,16 +691,18 @@ export function splitBlocks(text: string): string[] {
 }
 
 /** One top-level block. Memoised on its source, so while a reply streams only the block still growing is parsed again. */
-const Block = memo(function Block({ source, notes, mark, inert }: { source: string; notes: Notes; mark?: MarkWords | undefined; inert?: boolean | undefined }) {
+const Block = memo(function Block({ source, notes, mark, inert, live }: { source: string; notes: Notes; mark?: MarkWords | undefined; inert?: boolean | undefined; live?: boolean | undefined }) {
   notesNow = notes;
   wordsNow = mark;
   inertNow = !!inert;
+  liveNow = !!live;
   try {
     return <>{blocksOf(source.split("\n"))}</>;
   } finally {
     notesNow = NO_NOTES;
     wordsNow = undefined;
     inertNow = false;
+    liveNow = false;
   }
 });
 
@@ -685,7 +711,7 @@ export const Markdown = memo(function Markdown({ text, caret, mark, inert }: { t
   const notes = useMemo(() => notesOf(text), [text]);
   return (
     <div class="md">
-      {parts.map((source, i) => <Block key={i} source={source} notes={source.includes("[^") ? notes : NO_NOTES} mark={mark} inert={inert} />)}
+      {parts.map((source, i) => <Block key={i} source={source} notes={source.includes("[^") ? notes : NO_NOTES} mark={mark} inert={inert} live={caret && i === parts.length - 1} />)}
       {caret && (parts.length ? <span class="caret-wrap"><span class="caret" aria-hidden="true" /></span> : <p class="md-p"><span class="caret" aria-hidden="true" /></p>)}
     </div>
   );

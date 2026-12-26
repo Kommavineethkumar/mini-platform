@@ -196,8 +196,9 @@ export interface WebviewFrameEvent {
 /**
  * The fields of `webview.event` `navigated` (CONTRACT § 3.1): the page's address changed. `canGoBack`/`canGoForward` come
  * only from an engine that knows its history (the Chromium engines); absent means unknown, so keep Back and Forward usable.
+ * `opened` comes from the Chromium pack: `false` while the engine's error page stands in for an address that did not open.
  */
-export interface WebviewNavigatedEvent { id: string; event: "navigated"; url?: string; title?: string; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean }
+export interface WebviewNavigatedEvent { id: string; event: "navigated"; url?: string; title?: string; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean; opened?: boolean }
 
 /** `webview.event` `cursor`: the CSS cursor over the pointer on an off-screen page changed (`default` for `auto`). */
 export interface WebviewCursorEvent { id: string; event: "cursor"; cursor: string }
@@ -227,10 +228,21 @@ export interface WebviewDownloadEvent {
   awaitsAnswer?: boolean;
   /** `failed` only: `answerDownload {allow: false}`, a `cancelDownload` of a waiting download, or no answer in time. */
   denied?: boolean;
+  /** `completed` only: the host's id for `keepDownload`. The Browser's own pages only, never a private or an agent page's. */
+  keepId?: string;
 }
 
 /** `answerDownload` (CONTRACT § 3.1.1): only the app that owns the page; an engine that does not wait refuses `unsupported`. */
 export interface WebviewAnswerDownloadArgs { id: string; downloadId: string; allow: boolean }
+
+/**
+ * `keepDownload` (CONTRACT § 3.1.1): the Browser puts a copy of a finished download in the workspace's folder, on the person's
+ * press. `folder` is a path from that folder ("" for the folder itself) and is made when missing; `name` keeps the file's own
+ * ending; `workspace` is the one the person pressed in, and another active one by then is refused.
+ */
+export interface WebviewKeepDownloadArgs { keepId: string; folder: string; name?: string; workspace?: string }
+/** `path` is from the workspace's folder, as `host.fs` takes it. `copied: false`: the copy made before, or a file that already lay in there. */
+export interface WebviewKeepDownloadResult { path: string; size: number; copied: boolean }
 
 export type EngineDownloadPhase = "downloading" | "verifying" | "unpacking" | "ready" | "error";
 
@@ -325,6 +337,8 @@ export interface EngineEntry {
   /** Why it last failed to start, until it next starts. */
   startError?: { message: string; cause: string; at: number } | null;
   minUpstream?: string;
+  /** `YYYY-MM-DD`: the last day the host starts this version (`minUpstream` and 42 days). */
+  startsUntil?: string;
   staleDays?: number;
   stale?: "ok" | "warn" | "refused";
   warning?: string | null;

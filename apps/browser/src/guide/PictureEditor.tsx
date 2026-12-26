@@ -64,8 +64,8 @@ export function PictureEditor({ shot, step, n, onDone }: { shot: GuideShot; step
           ))}
         </div>
         <div class="mkp-steps">
-          <IconButton icon="rotate-left" label="Undo" shortcut="Mod+Z" disabled={!h.past.length} onClick={() => setH(undo(h))} />
-          <IconButton icon="rotate-right" label="Redo" shortcut="Mod+Shift+Z" disabled={!h.next.length} onClick={() => setH(redo(h))} />
+          <IconButton icon="undo" label="Undo" shortcut="Mod+Z" disabled={!h.past.length} onClick={() => setH(undo(h))} />
+          <IconButton icon="redo" label="Redo" shortcut="Mod+Shift+Z" disabled={!h.next.length} onClick={() => setH(redo(h))} />
         </div>
         {doc.cut && tool !== "cut" && <Button size="sm" kind="ghost" onClick={() => change({ ...doc, cut: null })}>Whole view</Button>}
         <Button size="sm" kind="primary" onClick={() => onDone(doc)}>Done</Button>

@@ -3,7 +3,7 @@
 // by, so a share is not written twice even when Mini stopped between the two. An entry the person changed there is left alone.
 // In a group a team shares all of this stays with the person (store.ts, `mine:<id>`): the others neither see it nor change it.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { type Cost, effectsOf, type Entry, type Group, isPayment } from "./group";
 import { toDecimal } from "./money";
 import { change, type Draft, forget, open, refuse } from "./store";
@@ -69,7 +69,7 @@ const waits = (e: Entry, g: Group): boolean => {
 };
 
 /** What became of a share in Spending, in words. */
-const WORDS = {
+export const WORDS = {
   added: "Your share is in Spending too.", changed: "Your share in Spending is changed too.", removed: "Your share is taken out of Spending too.",
   stays: "Your share in Spending stays as it is, because you changed it there.", left: "Your share stays in Spending, because you changed it there.",
 } as const;

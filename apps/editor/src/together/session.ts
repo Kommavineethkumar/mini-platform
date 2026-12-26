@@ -3,9 +3,10 @@
 import type { EditorState, Text, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { CollabPeer, CollabRoom } from "@mini/sdk";
-import { between, copyAt, unsent } from "./copy";
+import { between, type Copy, copyAt, unsent, wordsOf } from "./copy";
 import { Engine, type Port, type Row, type Wrote } from "./engine";
 import { attach, copyNow, detach, type Hooks, LIVE_MAX, mayType, type Peer, peersNow, receive, scrollTo, showPeers } from "./field";
+import type { Words } from "./keep";
 import { plain, readCaret } from "./model";
 
 /** What a session needs of the Editor. */
@@ -21,6 +22,8 @@ export type Room = CollabRoom<unknown, unknown>;
 export interface Person { session: string; id: string; name: string; role: string; hue: number; /** The line they are on, when it is known. */ line: number | null }
 export interface SessionInfo { id: string; path: string; name: string; mine: boolean; owner: { id: string; name: string } }
 
+/** How long the last words may take to arrive once their tab is closed. */
+const LEAVE_MS = 10_000;
 const PRESENCE_MS = 400, FRESH_MS = 2_500, TICK_MS = 1_000;
 /** Without a sign of the one whose file it is for this long, typing pauses; longer right after coming back, as signs come every 20 seconds. */
 const AWAY_MS = 6_000, AWAY_BACK_MS = 26_000;
@@ -71,6 +74,9 @@ export class Session {
   /** The one whose file it is has not been seen for a while. */
   away = false;
   private stopped = false;
+  /** The tab is closed and the last words are still on their way: the text without a buffer. */
+  private left: Copy | null = null;
+  private leaving: ReturnType<typeof setTimeout> | undefined;
   private offs: (() => void)[] = [];
   private port: RoomPort;
   private open: boolean;
@@ -84,9 +90,15 @@ export class Session {
   private freshUntil = new Map<string, number>();
   private heads = new Map<string, string>();
   private known = new Set<string>();
+  /** The text as this person last changed it: with another workspace the buffers are gone before the shared space is. */
+  private last: Copy | null = null;
+  private kept = "";
+  private wasStep = 0;
+  /** The words kept aside are from an earlier time, when the text was closed before they could go out. */
+  back = false;
 
   /** `at`: the text everyone has at version `v`; the buffer may have gone on from it since. */
-  constructor(readonly info: SessionInfo, readonly room: Room, private readonly buffers: Buffers, at: { base: Text; v: number; seen: Record<string, number> }, private readonly hosted: () => boolean, private readonly changed: () => void, private readonly tooLong: (typed: boolean) => void) {
+  constructor(readonly info: SessionInfo, readonly room: Room, private readonly buffers: Buffers, at: { base: Text; v: number; seen: Record<string, number> }, private readonly hosted: () => boolean, private readonly changed: () => void, private readonly tooLong: (typed: boolean) => void, /** Keep on this device what nobody else has yet; null when there is nothing. */ private readonly note: (words: Words | null) => void = () => {}) {
     this.path = info.path;
     this.port = new RoomPort(room, () => !this.stopped);
     this.open = info.mine || !this.readOnly;
@@ -96,8 +108,12 @@ export class Session {
     const since = between(at.base, state.doc);
     buffers.change(this.path, attach(state, since.empty ? copy : { ...copy, waiting: since }, this.open, this.hooks));
     this.engine = new Engine(this.port, {
-      copy: () => copyNow(this.buffers.state(this.path)),
-      put: (next, changes, by) => this.buffers.change(this.path, receive(next, changes, by)),
+      copy: () => this.left ?? copyNow(this.buffers.state(this.path)),
+      put: (next, changes, by) => {
+        if (!this.left) { this.last = next; this.buffers.change(this.path, receive(next, changes, by)); return; }
+        this.left = next;
+        if (!unsent(next)) this.close(); else this.save();
+      },
       holding: () => this.composing,
     }, { now: () => Date.now(), after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); } }, this.me, at.seen, () => this.follow());
     this.offs = [
@@ -115,35 +131,70 @@ export class Session {
 
   private readonly hooks: Hooks = {
     // Not at once: the view is still being updated.
-    onTyped: () => queueMicrotask(() => { if (this.stopped) return; if (this.info.mine && (this.buffers.state(this.path)?.doc.length ?? 0) > LIVE_MAX * 1.2) this.tooLong(false); else this.engine.wake(); }),
+    onTyped: () => queueMicrotask(() => { if (this.stopped) return; this.last = copyNow(this.buffers.state(this.path)); if (this.stuck) this.save(); if (this.info.mine && (this.buffers.state(this.path)?.doc.length ?? 0) > LIVE_MAX * 1.2) this.tooLong(false); else this.engine.wake(); }),
     onMoved: () => this.tell(),
     onComposed: () => { if (!this.stopped) this.engine.wake(); },
     onTooLong: () => this.tooLong(true),
   };
 
   /** Letters are being composed (Japanese, Chinese, Korean and others): anything put into the text now would break them off. */
-  private get composing(): boolean { const v = this.buffers.front() === this.path ? this.buffers.view() : null; return !!v && (v.composing || v.compositionStarted); }
+  private get composing(): boolean { if (this.left) return false; const v = this.buffers.front() === this.path ? this.buffers.view() : null; return !!v && (v.composing || v.compositionStarted); }
   get offline(): boolean { return this.room.status === "offline" || this.room.status === "loading"; }
   get shut(): boolean { return this.room.status === "access-removed" || this.room.status === "closed"; }
   get ended(): boolean { return this.engine.ended || this.shut; }
   /** They may not write here, or their Mini is too old to. */
   get readOnly(): boolean { return !this.port.writable(); }
   get aside(): string | null { return this.engine.aside; }
-  letGo(): void { this.engine.aside = null; this.changed(); }
+  letGo(): void { this.engine.aside = null; this.back = false; this.save(); this.changed(); }
   /** Typing that nobody else has yet. */
   get holding(): boolean { const c = copyNow(this.buffers.state(this.path)); return !!c && !!unsent(c); }
+
+  /** What is typed now will not go out in a moment. */
+  private get stuck(): boolean { return this.offline || this.ended || this.readOnly || this.engine.failing; }
+  /** Keep on this device what the others do not have yet, or nothing once they have it. One's own file has its drafts. */
+  save(): void {
+    if (this.info.mine) return;
+    const copy = this.left ?? copyNow(this.buffers.state(this.path)) ?? this.last;
+    if (!copy) return;
+    const words: Words = { me: this.me, n: this.engine.steps, sent: copy.sent ? wordsOf(copy.sent) : "", waiting: copy.waiting ? wordsOf(copy.waiting) : "", aside: this.aside ?? "" };
+    const some = !!(words.sent || words.waiting || words.aside), is = some ? JSON.stringify(words) : "";
+    if (is === this.kept) return;
+    this.kept = is;
+    this.note(some ? words : null);
+  }
+  /** They were asked about their last words, and let them go. */
+  forget(): void { this.left = null; this.last = null; if (this.kept) this.note(null); this.kept = ""; }
 
   /** End it here. The text stays in its tab as it is. */
   stop(): void {
     if (this.stopped) return;
+    this.save();
     this.stopped = true;
     this.engine.stop();
-    clearInterval(this.ticking); clearTimeout(this.presence);
+    this.unhook();
+  }
+  private unhook(): void {
+    clearInterval(this.ticking); clearTimeout(this.presence); clearTimeout(this.leaving);
     for (const off of this.offs.splice(0)) off();
-    if (this.buffers.state(this.path)) this.buffers.change(this.path, detach());
+    // Once the tab is closed, a buffer at this path is that of someone who joined again.
+    if (!this.left && this.buffers.state(this.path)) this.buffers.change(this.path, detach());
   }
   /** Leave the shared space. */
   close(): void { this.stop(); if (this.room.status !== "closed") this.room.close(); }
+  /** The tab closes. What was typed just before still goes out, and then the shared space is left. `lost`: it did not arrive. */
+  leave(lost: () => void): void {
+    const copy = copyNow(this.buffers.state(this.path));
+    if (this.stopped || !copy || !unsent(copy)) { this.close(); return; }
+    this.unhook();
+    this.left = copy;
+    this.offs = [
+      this.room.subscribe("change", () => this.engine.wake()),
+      this.room.subscribe("status", () => { if (this.shut) { this.close(); lost(); } else this.engine.hurry(); }),
+    ];
+    this.leaving = setTimeout(() => { this.close(); lost(); }, LEAVE_MS);
+    this.save();
+    this.engine.wake();
+  }
 
   private status(): void {
     const live = this.room.status === "live";
@@ -154,6 +205,9 @@ export class Session {
   private tick(): void {
     // A change to a buffer that is not in front (a file read again from the disk) is heard of here.
     if (this.holding) this.engine.wake();
+    // While all goes well a step is gone within a moment, and nothing needs to be written down.
+    if (this.kept || this.aside || (this.holding && (this.stuck || this.wasStep === this.engine.steps))) this.save();
+    this.wasStep = this.engine.steps;
     const copy = copyNow(this.buffers.state(this.path));
     if (copy && copy.v > this.toldAt.v + 100) this.tell(true);
     this.follow();

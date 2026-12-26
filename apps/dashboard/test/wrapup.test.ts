@@ -8,6 +8,7 @@ const off = { installed: false };
 const input = (over: Partial<WrapInput> = {}): WrapInput => ({ requests: { ok: true, requests: [] }, runs: off, focus: off, notes: off, board: off, schedule: off, ...over });
 const said = (l: { text: string; note?: string }) => [l.text, l.note].filter(Boolean).join(" | ");
 const finished = (i: WrapInput) => buildWrap(i, NOW).finished.map(said);
+const focused = (i: WrapInput) => buildWrap(i, NOW).focused.map(said);
 const tomorrow = (i: WrapInput) => buildWrap(i, NOW).tomorrow?.lines.map(said);
 const task = (id: string, o: Record<string, unknown>) => ({ id, title: `Task ${id}`, columnId: "todo", due: null, updatedAt: at(9), ...o });
 const board = (tasks: unknown[], doneColumn?: string) => ({ installed: true, out: { board: { columns: [{ id: "todo", name: "To do" }, { id: "ok", name: "Shipped" }, { id: "old", name: "Archive" }], ...(doneColumn ? { doneColumn } : {}) }, tasks } });
@@ -30,10 +31,17 @@ describe("what got done", () => {
     expect(finished(input({ board: board([task("p", { columnId: "old" })]), picks: { ...picks, day: "2026-01-13" } }))).toEqual(["Task p | in Archive, changed today"]);
   });
 
-  it("adds focus time up by task, beside the task when that is done and on its own when it is not", () => {
+  it("calls a task finished that was marked done from this card today, also after a restart", () => {
+    const b = board([task("a", { columnId: "ok" })], "ok"), moved = [{ id: "a", title: "Task a", kind: "done" as const, was: "2026-01-14", to: "", stamp: 1 }];
+    expect(finished(input({ board: b, carried: [{ day: "2026-01-14", moved, left: [] }] }))).toEqual(["Task a"]);
+    expect(finished(input({ board: b, carried: [{ day: "2026-01-13", moved, left: [] }] }))).toEqual(["Task a | in Shipped, changed today"]);
+  });
+
+  it("adds focus time up by task, beside the task when that is done and apart from what is finished when it is not", () => {
     const b = board([task("t", { columnId: "ok", title: "Launch plan" })], "ok");
     const f = focus(block("Launch plan, draft", 50, { linkedTaskId: "t" }), block("Other words", 50, { linkedTaskId: "t" }), block("Read", 25), block("read", 20), block("", 10), block("Yesterday", 25, { completedAt: new Date(at(23, 0, 13)).toISOString() }), null, { completedAt: "x" });
-    expect(finished(input({ board: b, focus: f, seenOpen: new Set(["t"]) }))).toEqual(["Launch plan | 1 h 40 min of focus", "Read | 45 min of focus", "Focus block | 10 min of focus"]);
+    const i = input({ board: b, focus: f, seenOpen: new Set(["t"]) });
+    expect([finished(i), focused(i)]).toEqual([["Launch plan | 1 h 40 min of focus"], ["Read | 45 min", "Focus block | 10 min"]]);
     expect([lengthWords(45), lengthWords(120), lengthWords(61)]).toEqual(["45 min", "2 h", "1 h 1 min"]);
     expect(focusTimes({ digests: 4 }, "2026-01-14")).toBeNull();
   });
@@ -46,14 +54,49 @@ describe("what got done", () => {
     expect(tickedOf({})).toBeNull();
   });
 
+  it("puts the time focused on a to-do beside it, not on a line of its own", () => {
+    const notes = { installed: true, out: { todos: [{ noteId: "n1", note: "Volunteers", text: "Phone Rosa" }, { noteId: "n2", text: "Call Dana" }], more: false } };
+    const i = input({ notes, focus: focus(block("Phone Rosa", 27), block("Call Dana", 25, { linkedTaskId: "t" })) });
+    expect([finished(i), focused(i)]).toEqual([["Phone Rosa | to-do in Volunteers, 27 min of focus", "Call Dana | to-do"], ["Call Dana | 25 min"]]);
+  });
+
+  it("never calls a block for several quick things finished: it is time, and its to-dos say themselves which are ticked", () => {
+    const notes = { installed: true, out: { todos: [{ noteId: "n1", note: "Errands", text: "Buy stamps" }], more: false } };
+    const i = input({ notes, focus: focus(block("3 quick things", 45)) });
+    expect([finished(i), focused(i)]).toEqual([["Buy stamps | to-do in Errands"], ["3 quick things | 45 min"]]);
+    expect(finishedText(buildWrap(i, NOW), NOW)).toBe("Finished today, Wednesday, January 14\n- Buy stamps (to-do in Errands)\n\nFocus time\n- 3 quick things (45 min)");
+    expect(finishedText(buildWrap(input({ focus: focus(block("3 quick things", 45)) }), NOW), NOW)).toBe("Focus time, Wednesday, January 14\n- 3 quick things (45 min)");
+  });
+
   it("copies as plain text, every line, with no mark of a title turning into a heading or a to-do", () => {
     const b = board([task("a", { columnId: "ok", title: "# Send [the] invoice" }), task("b", { columnId: "ok", title: "- [ ] Tidy up" })], "ok");
-    const text = finishedText(buildWrap(input({ board: b, seenOpen: new Set(["a"]) }), NOW).finished, NOW);
+    const text = finishedText(buildWrap(input({ board: b, seenOpen: new Set(["a"]) }), NOW), NOW);
     expect(text).toBe("Finished today, Wednesday, January 14\n- Send [the] invoice\n- Tidy up (in Shipped, changed today)");
   });
 });
 
 describe("what is open, and tomorrow", () => {
+  it("says a task once when the first thing tomorrow is the time set aside for it", () => {
+    const day = (...events: object[]) => ({ installed: true, out: { events } }), ferry = { title: "Task a", start: "2026-01-15T08:00", private: true }, due = (id: string) => task(id, { due: "2026-01-15" });
+    const lines = (tasks: unknown[], ...events: object[]) => tomorrow(input({ board: board(tasks), schedule: day(...events) }))?.map((l) => l.replace(/^\S*8:00\S*(?: AM)?: /, ""));
+    expect(lines([due("a")], ferry)).toEqual(["Task a | Due tomorrow"]);
+    expect(lines([due("a"), due("b"), due("c")], ferry, { title: "Standup", start: "2026-01-15T09:00" })).toEqual(["Task a | Due tomorrow, 1 more after it", "2 more tasks due tomorrow"]);
+    // Somebody else's event of that name is not the person's time for it.
+    expect(lines([due("a")], { ...ferry, private: undefined })).toEqual(["Task a", "1 task due tomorrow"]);
+    expect(lines([due("b")], ferry)).toEqual(["Task a", "1 task due tomorrow"]);
+  });
+
+  it("names the to-dos in Notes that were for today in one line, and none that are for later or may not be shown", () => {
+    const notes = { installed: true, out: { todos: [], more: false } };
+    const todo = (text: string, due: string, noteId = "n1") => ({ noteId, note: "Errands", text, due, open: `3:${text}` });
+    const waits = (todos: unknown[], n: object = notes) => buildWrap(input({ notes: n as typeof notes, dated: { todos } }), NOW).waits;
+    expect(waits([todo("Pay the deposit", "2026-01-13"), todo("Call the baker", "2026-01-14"), todo("Buy tape", "2026-01-15")]))
+      .toEqual([{ id: "todos", icon: "note", text: "2 to-dos due in Notes", note: "Pay the deposit, Call the baker", open: { app: "dev.mini.notes", view: "main", params: { noteId: "n1" } } }]);
+    expect(waits([todo("Call the baker", "2026-01-14")])[0]).toMatchObject({ text: "1 to-do due in Notes", open: { params: { noteId: "n1", todo: "3:Call the baker" } } });
+    expect(waits([todo("A", "2026-01-14"), todo("B", "2026-01-14", "n2")])[0]?.open).toEqual({ app: "dev.mini.notes", view: "main" });
+    expect([waits([todo("A", "2026-01-15")]), waits([todo("A", "2026-01-14")], { ...notes, hidden: true }), waits([todo("A", "2026-01-14")], off), buildWrap(input({ notes, dated: null }), NOW).waits]).toEqual([[], [], [], []]);
+  });
+
   it("has the person's tasks for today to settle, and what waits for them beside it", () => {
     const b = board([task("t1", { due: "2026-01-14" }), task("t2", { due: "2026-01-10" }), task("t5", { due: "2026-01-15" }), task("t6", { due: "2026-01-14", columnId: "ok" })], "ok");
     const w = buildWrap(input({ board: b, runs: { installed: true, out: { runs: [{ status: "waiting" }] } }, requests: { ok: true, requests: [{ id: "r", kind: "action", summary: "x", risk: "low", createdAt: 1 }] } }), NOW);
@@ -79,6 +122,23 @@ describe("what is open, and tomorrow", () => {
     const next = { kind: "timeline" as const, items: [{ title: "Dentist", time: at(9, 30, 15) }] };
     expect(tomorrow(input({ schedule, next }))?.[0]).toMatch(/Dentist/);
     expect(buildWrap(input({ schedule: { installed: true, out: { events: [] } } }), NOW).tomorrow).toEqual({ lines: [], empty: "Nothing on your schedule tomorrow." });
+  });
+
+  it("starts tomorrow with the first event that has a time, and says a whole day as one", () => {
+    const whole = (title: string) => ({ title, start: "2026-01-15T00:00", end: "2026-01-16T00:00" }), sync = { title: "Sync", start: "2026-01-15T09:30", end: "2026-01-15T10:00" };
+    const lines = (...events: object[]) => tomorrow(input({ schedule: { installed: true, out: { events } } }));
+    expect(lines(whole("Diwali"), sync, { ...sync, title: "Review", start: "2026-01-15T11:00", end: "2026-01-15T12:00" })?.[0]).toMatch(/^9:30\sAM: Sync \| 1 more after it, all day: Diwali$/);
+    expect(lines(whole("Diwali"))).toEqual(["All day: Diwali"]);
+    expect(lines(whole("Diwali"), whole("Leave"))).toEqual(["All day: Diwali | 1 more all day"]);
+    // Midnight itself is a time like any other when the event does not last the day.
+    expect(lines({ title: "Launch", start: "2026-01-15T00:00", end: "2026-01-15T01:00" })?.[0]).toMatch(/^12:00\sAM: Launch$/);
+  });
+
+  it("leaves an event of other people out of the person's tomorrow", () => {
+    const theirs = { title: "Interview", start: "2026-01-15T08:00", end: "2026-01-15T09:00", mine: false }, mine = { title: "Sync", start: "2026-01-15T09:30", end: "2026-01-15T10:00", mine: true };
+    const of = (...events: object[]) => buildWrap(input({ schedule: { installed: true, out: { events } } }), NOW).tomorrow;
+    expect(of(theirs, mine)?.lines.map(said)).toEqual([expect.stringMatching(/^9:30\sAM: Sync$/)]);
+    expect(of(theirs)).toEqual({ lines: [], empty: "Nothing on your schedule tomorrow." });
   });
 
   it("opens the one thing a line is about, and the app when it is about several", () => {
@@ -137,6 +197,12 @@ describe("when it shows and what is kept", () => {
     let r = { ...emptyRecord(), notes: withNote([], dayOf(NOW), "  Call   Dana ") };
     expect(notesDue(r, NOW)).toEqual([]);
     expect(notesDue(r, at(8, 0, 15))).toEqual([{ day: "2026-01-14", text: "Call Dana" }]);
+    // Written on a Friday for Monday: the weekend does not see it, Monday and every day after does.
+    const friday = { ...emptyRecord(), notes: withNote([], "2026-01-16", "Call Dana", "2026-01-19") };
+    expect([17, 18, 19, 20].map((d) => notesDue(friday, at(9, 0, d)).length)).toEqual([0, 0, 1, 1]);
+    expect(parseRecord(friday)).toEqual(friday);
+    expect(withNote([], "2026-01-14", "a", "2026-01-15")).toEqual([{ day: "2026-01-14", text: "a" }]); // simply the next day
+    expect(parseRecord({ notes: [{ day: "2026-01-14", text: "a", from: "soon" }, { day: "2026-01-13", text: "b", from: "2026-01-02" }] }).notes).toEqual([{ day: "2026-01-13", text: "b" }, { day: "2026-01-14", text: "a" }]);
     r = { ...r, notes: withNote(r.notes, "2026-01-14", "") };
     expect(r.notes).toEqual([]);
     expect(parseRecord({ from: 3, doneOn: "today", notes: [null, { day: "x", text: "a" }, { day: "2026-01-02", text: "b" }, { day: "2026-01-01", text: 4 }] })).toEqual({ from: 16, doneOn: "", notes: [{ day: "2026-01-02", text: "b" }] });

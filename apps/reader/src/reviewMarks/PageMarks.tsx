@@ -44,7 +44,7 @@ export function PageMarks({ drawn, marks, current, onPick }: { drawn: DrawnPage;
   return (
     <div class="note-marks">
       {placed.map(({ mark, lines }, i) => (
-        <div key={mark.key} data-current={mark.key === current ? "" : undefined}>
+        <div key={mark.key} data-current={mark.key === current ? "" : undefined} data-resolved={mark.resolved ? "" : undefined}>
           {lines.map((r, k) => <i key={k} class="note-line" aria-hidden="true" style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }} />)}
           <Marker mark={mark} current={mark.key === current} onPick={onPick} style={{ top: `${tops[i]}px` }} />
         </div>

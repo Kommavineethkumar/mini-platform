@@ -82,7 +82,7 @@ it("can recover when a background refresh fails before the first task list loads
 });
 
 it.each([false,true])("labels previously loaded tasks as last confirmed on an unsuccessful refresh (incomplete list: %s)", async incomplete => {
-  const message = incomplete ? "Team Board received an incomplete assigned-task list." : "Could not refresh assigned tasks";
+  const message = incomplete ? "Board received an incomplete assigned-task list." : "Could not refresh assigned tasks";
   fixture.read.mockResolvedValueOnce(tasks("Last confirmed task"));
   if (incomplete) fixture.read.mockResolvedValueOnce(undefined);
   else fixture.read.mockRejectedValueOnce(new Error(message));
@@ -99,6 +99,22 @@ it.each([false,true])("labels previously loaded tasks as last confirmed on an un
   await vi.waitFor(() => expect(listText()).toBe("Current task"));
   expect(root.textContent).not.toContain("Showing your last confirmed tasks.");
   expect(fixture.sidebar.mock.calls.map(([rows]) => rows[0].title)).toEqual(["Last confirmed task", "Current task"]);
+});
+
+it("moves the keyboard to the next task when the one it was on is finished elsewhere", async () => {
+  // Nothing is laid out here: everything counts as showing, in a window that has the keyboard.
+  const shows = [vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList), vi.spyOn(document, "hasFocus").mockReturnValue(true)];
+  try {
+    const three = ["One", "Two", "Three"].flatMap(tasks);
+    fixture.read.mockResolvedValueOnce(three).mockResolvedValueOnce(three.filter(t => t.title !== "Two"));
+    await renderPanel("a");
+    const rows = () => [...root.querySelectorAll<HTMLButtonElement>("button.mine")];
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    must(rows().find(r => r.textContent?.includes("Two"))).focus();
+    await act(() => { window.dispatchEvent(new Event("focus")); });
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    await vi.waitFor(() => expect(document.activeElement).toBe(rows()[1]));
+  } finally { for (const s of shows) s.mockRestore(); }
 });
 
 it("distinguishes completed assignments from an empty confirmed list", async () => {
@@ -160,8 +176,8 @@ it("opens each identical-title task on the exact workspace or project where it w
   await act(() => row("Current workspace")?.click());
   await act(() => row("Current project")?.click());
   expect(fixture.openView.mock.calls).toEqual([
-    [{ view: "main", context: { account: "acct", org: "org", workspace: "acct/release-ws", project: "rollout" }, params: { task: "target" } }],
-    [{ view: "main", context: { account: "acct", org: "org", workspace: "acct/current-ws" }, params: { task: "decoy" } }],
+    [{ view: "main", context: { account: "acct", org: "org", workspace: "acct/release-ws", project: "rollout" }, params: { task: "target" }, beside: true }],
+    [{ view: "main", context: { account: "acct", org: "org", workspace: "acct/current-ws" }, params: { task: "decoy" }, beside: true }],
     [{ view: "main", params: { task: "local-project" } }],
   ]);
   const workspace = resolveContext(shell, fixture.openView.mock.calls[1]?.[0]?.context);
@@ -194,7 +210,7 @@ it("shows the workspace for identical Workshop assignments in same-named project
   await act(() => { target.click(); });
   expect(fixture.openView).toHaveBeenCalledExactlyOnceWith({
     view: "main", context: { account: "acct", org: "fixture-org", workspace: "acct/delivery-ws", project: "delivery-project" },
-    params: { task: "workshop-task" },
+    params: { task: "workshop-task" }, beside: true,
   });
   expect(fixture.read).toHaveBeenCalledTimes(1);
 });
@@ -240,7 +256,7 @@ it("opens an assignment from its visible My Tasks owner in the exact project and
   expect(onActivate({ id: target.id })).toEqual({ opened: true });
   expect(onActivate({ id: sibling.id })).toEqual({ opened: true });
   expect(fixture.openView.mock.calls).toEqual([
-    [{ view: "main", params: { task: "exact" }, context: { account: "acct", org: "org", workspace: "acct/here", project: "rollout" } }],
+    [{ view: "main", params: { task: "exact" }, context: { account: "acct", org: "org", workspace: "acct/here", project: "rollout" }, beside: true }],
     [{ view: "main", params: { task: "sibling" } }],
   ]);
   expect(fixture.read).toHaveBeenCalledTimes(1);
@@ -294,7 +310,7 @@ it.each(["unavailable", "reassigned", "moved"] as const)(
     expect(freshRow).toBeDefined();
     await act(() => freshRow?.click());
     expect(fixture.openView).toHaveBeenCalledExactlyOnceWith({
-      view: "main", params: { task: fresh.id }, context: { account: "acct", org: "fixture-org", workspace: "acct/release", project: fresh.projectId },
+      view: "main", params: { task: fresh.id }, context: { account: "acct", org: "fixture-org", workspace: "acct/release", project: fresh.projectId }, beside: true,
     });
     expect(fixture.read).toHaveBeenCalledTimes(outcome === "unavailable" ? 3 : 2);
   },

@@ -107,7 +107,7 @@ export interface MessageNotice {
 const NOT_DELIVERED: Record<string, string> = {
   not_here: "that address is not on the portal it names",
   unknown_recipient: "nobody there receives mail at that address",
-  federation_denied: "their organization does not accept mail from yours",
+  federation_denied: "their organisation does not accept mail from yours",
   hop_limit: "bots there stop answering each other until a person writes",
   not_a_member: "they are not in this conversation there",
   not_origin: "their side does not know this conversation",

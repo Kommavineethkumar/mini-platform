@@ -36,7 +36,7 @@ beforeEach(() => {
       if (name === "notices") { notes.readOnly = !scope.capabilities.canWrite; if (notes.closed) { const r = new FakeRoom(scope); r.rows = new Map(notes.rows); notes = r; } return notes; }
       if (name !== "questions") return new Promise(() => {});
       options.push(o); if (failOpen) throw fail("network_error");
-      if (room.closed) { const r = new FakeRoom(scope); r.rows = new Map(room.rows); r.seq = room.seq; room = r; }
+      if (room.closed) { const r = new FakeRoom(scope); r.rows = new Map(room.rows); r.seq = room.seq; r.waits = new Map(room.waits); if (r.waits.size) r.status = "offline"; room = r; }
       room.readOnly = !scope.capabilities.canWrite; return room;
     },
   };
@@ -371,6 +371,22 @@ it("another workspace while an answer is on its way: nothing of it shows or is w
   expect(store?.toastText.value).toBe("The workspace changed, so this may not have been saved there.");
 });
 
+it("offline: closing, changing or taking down one's own is said to wait", async () => {
+  ask("a", {}, "me");
+  await mount();
+  await now(() => { room.status = "offline"; room.say("status"); });
+  await press("More for your question"); await item("Change…");
+  await type('[name="question-ask"]', "Where for lunch on Monday?"); await press("Save");
+  expect(store?.toastText.value).toBe("Your question is changed. It is sent when Mini is back online.");
+  await press("More for your question"); await item("Close it now");
+  expect(store?.toastText.value).toBe("Your question is closed for everyone. Nobody answered. It is sent when Mini is back online.");
+  await press("Undo");
+  await press("More for your question"); await item("Take down for everyone");
+  expect(store?.toastText.value).toBe("Your question is taken down for everyone. It is sent when Mini is back online.");
+  await press("Undo");
+  expect(room.get("ask.a.me")?.value).toMatchObject({ ask: "Where for lunch on Monday?" });
+});
+
 it("offline: it shows as last seen, and answering waits; the last known copy is there at once", async () => {
   ask("a"); answer("a", "Cy", [0]);
   const { mem } = await mount();
@@ -387,7 +403,7 @@ it("offline: it shows as last seen, and answering waits; the last known copy is 
   expect(box()?.textContent).toContain("This is as you last saw it.");
 });
 
-it("shows, and can be asked and answered, on a dashboard the organization set; never while presenting", async () => {
+it("shows, and can be asked and answered, on a dashboard the organisation set; never while presenting", async () => {
   ask("a");
   await mount();
   await now(() => { must(store).fixed.value = true; });

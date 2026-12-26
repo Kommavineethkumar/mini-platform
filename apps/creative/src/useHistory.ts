@@ -4,15 +4,17 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Item, Person } from "./model";
 import type { Room } from "./rooms";
 import {
-  STEP_JOIN_MS, CHANGES_MAX, cancels, cardOf, joinStep, planUndo, sayStep, SHELF_PREFIX, shelfId, shelfList, shelfOf, shelfTrim, putBackOps, touchesOf,
+  CHANGES_MAX, cancels, cardOf, joins, joinStep, planUndo, sayStep, SHELF_PREFIX, shelfId, shelfList, shelfOf, shelfTrim, putBackOps, touchesOf,
   undoneText, type Op, type Shelf, type Step, type Touch,
 } from "./history";
+import { PICK_PREFIX, SIZING_ID } from "./sizeItems";
 
 export interface Who { id: string; name: string; hue?: number; me: boolean }
 /** One row of the list of changes: who did what, when. `step` is yours while it can still be taken back. */
 export interface Change { key: number; who: Who; step: Step; at: number }
 
-const noShelf = (t: Touch) => !t.id.startsWith(SHELF_PREFIX);
+/** A round of sizing and the choices in it (sizes.ts) are not steps on the board: a private choice is nobody's to read in a list, and Undo has only the size it ended in. */
+const noShelf = (t: Touch) => !t.id.startsWith(SHELF_PREFIX) && t.id !== SIZING_ID && !t.id.startsWith(PICK_PREFIX);
 
 /** Whether a key press belongs to a field the person is typing in, which keeps its own Undo. */
 export function typingIn(target: EventTarget | null): boolean {
@@ -104,7 +106,7 @@ export function useHistory(opts: {
         setChanges((c) => c.filter((x) => x.step !== latest));
         return;
       }
-      const merging = latest !== undefined && now - latest.at <= STEP_JOIN_MS;
+      const merging = joins(latest, mine, now);
       let joined = joinStep(stepsRef.current, mine, now);
       const step = joined[joined.length - 1];
       if (!step) return;
@@ -128,7 +130,7 @@ export function useHistory(opts: {
   function listChange(who: Who, step: Step, at: number) {
     setChanges((c) => {
       const top = c[0];
-      if (top && !top.who.me && top.who.id === who.id && who.id !== "" && at - top.at <= 250) {
+      if (top && !top.who.me && top.who.id === who.id && who.id !== "" && joins(top.step, step.touches, at)) {
         const merged = joinStep([top.step], step.touches, at)[0];
         if (merged) return [{ ...top, step: merged, at }, ...c.slice(1)];
       }

@@ -149,13 +149,13 @@ function cleanTitle(doc: Document): string {
   if (og) return og;
   const t = norm(doc.querySelector("title")?.textContent);
   const h1 = norm(doc.querySelector("h1")?.textContent);
-  if (h1 && t && t.toLowerCase().includes(h1.toLowerCase())) return h1;
+  if (h1 && t?.toLowerCase().includes(h1.toLowerCase())) return h1;
   return t.replace(/\s+[|–—·-]\s+[^|–—·-]{2,40}$/, "") || h1;
 }
 
 function prune(doc: Document) {
-  doc.querySelectorAll(STRIP).forEach((e) => e.remove());
-  doc.querySelectorAll(ROLE_STRIP).forEach((e) => e.remove());
+  for (const e of doc.querySelectorAll(STRIP)) e.remove();
+  for (const e of doc.querySelectorAll(ROLE_STRIP)) e.remove();
   doc.querySelectorAll("[style]").forEach((e) => {
     if (/display\s*:\s*none|visibility\s*:\s*hidden/i.test(e.getAttribute("style") ?? "")) e.remove();
   });
@@ -499,7 +499,7 @@ export function placeNotes(blocks: Block[], found: readonly FoundNote[]): { bloc
   }
   let side = 0;
   const notes = order.map((i) => {
-    const n = found[i]!;
+    const n = found[i];
     const label = n.kind === "sidenote" ? String(++side) : n.kind === "margin" ? "" : n.label;
     return { id: ids.get(i)!, label, text: n.text, kind: n.kind };
   });

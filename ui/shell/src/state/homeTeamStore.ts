@@ -7,6 +7,7 @@ import { inboxHeard, inboxMutes, inboxSnoozed, inboxTeam } from "./inbox";
 import { TEAMBOARD_APP, bare, group, isDiscussion, targetOf, type InboxItem } from "./inboxLogic";
 import { activeTeamScope, indexOf, noteWords, readSeq } from "./itemDiscussions";
 import { unreadIn } from "./itemDiscussionsLogic";
+import { yours } from "./itemYours";
 import { CORE } from "./layout";
 import { peopleHere } from "./peopleHere";
 import { ownLayoutRev, team } from "./sharedLayouts";
@@ -74,10 +75,10 @@ function notesHere(now: number): TeamNote[] {
     return !(n.kind === "task_work" && scope.self && n.assignee.startsWith(`bot:${scope.self.id}/`));
   };
   return group(contexts.value, inboxHeard.value.filter(mine), now, noteWords).flatMap((g) => g.items).map((v): TeamNote => {
-    const n = v.item.note, app = "packageId" in n;
+    const n = v.item.note, app = "packageId" in n || n.kind === "announcement" || n.kind === "time_away";
     return {
       id: v.id, stamp: n.id, at: n.createdAt, who: v.who, what: v.what, title: v.title, inline: !app, appId: targetOf(v.item).appId,
-      ...("taskId" in n ? { thing: { appId: TEAMBOARD_APP, key: n.taskId, title: v.title } } : {}),
+      ...(n.kind === "task_assigned" ? { given: true as const } : {}), ...("taskId" in n ? { thing: { appId: TEAMBOARD_APP, key: n.taskId, title: v.title } } : {}),
     };
   });
 }
@@ -95,6 +96,7 @@ export function teamNews(look: Look | null, covered: (t: Thing) => boolean, now:
     me, look, covered, now, people: peopleHere.value, gone: gone.value,
     entries: scope.capabilities.canWrite ? [...(indexOf(scope)?.entries.values() ?? [])].filter((e) => e.app !== CORE && !muted.has(bare(e.conversation))) : [],
     unread: (e) => unreadIn(e, readSeq(scope, e.conversation), me),
+    yours: (e) => yours(scope, e.id, e),
     notes: notesHere(now),
     layout: layout && layout.rev !== ownLayoutRev.value ? layout : null,
     ago: (at) => ago(at, now), appName: (id) => (id === CORE ? "Library" : appName(id)),

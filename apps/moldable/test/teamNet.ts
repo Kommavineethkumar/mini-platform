@@ -104,6 +104,19 @@ export function portal() {
   };
 }
 
+/** `mini.kv` on one person's device. */
+export function memoryKv() {
+  const data = new Map<string, unknown>();
+  return {
+    data,
+    async get<T = unknown>(k: string) { return copy(data.get(k)) as T | undefined; },
+    async getPrefix<T = unknown>(prefix = "") { return [...data].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value: copy(value) as T })); },
+    async set(k: string, v: unknown) { data.set(k, copy(v)); },
+    async delete(k: string) { data.delete(k); },
+    async list(prefix = "") { return [...data.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+}
+
 /** `mini.collab` on one person's device. */
 export function device(scope: CollabScope, net: ReturnType<typeof portal>) {
   let now = scope;
@@ -137,6 +150,7 @@ export function miniItems() {
     onInfo(f: (i: SharedInfo) => void) { infos.add(f); f(info); return () => { infos.delete(f); }; },
     onActive(f: (on: boolean) => void) { looks.add(f); f(true); return () => { looks.delete(f); }; },
     discuss: vi.fn(),
+    did: vi.fn(),
     link(key: string) { if (openers.size) for (const f of openers) f(key); else waiting = key; },
     inform(next: SharedInfo) { info = next; for (const f of infos) f(next); },
     look(on: boolean) { for (const f of looks) f(on); },

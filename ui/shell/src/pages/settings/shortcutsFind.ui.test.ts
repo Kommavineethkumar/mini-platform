@@ -172,6 +172,8 @@ describe("show only", () => {
     await flush();
     act(() => chip("Changed")?.click());
     expect(cmds()).toEqual(["closeView"]);
+    // The same dot a changed setting has, said in words too.
+    expect(root.querySelector('[data-cmd="closeView"] .set-changed')?.textContent?.trim()).toBe("Changed from default");
     expect(root.querySelector(".sc-count")?.textContent).toMatch(/^1 of \d+ actions match$/);
   });
 
@@ -195,8 +197,8 @@ describe("copy list", () => {
     click("Copy these");
     await flush();
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(writeText.mock.calls[0]![0]).toContain("Open inbox");
-    expect(writeText.mock.calls[0]![0]).not.toContain("Dock pane");
+    expect(writeText.mock.calls[0][0]).toContain("Open inbox");
+    expect(writeText.mock.calls[0][0]).not.toContain("Dock pane");
     expect(toast).toHaveBeenCalledWith("Copied 1 action and their keys.");
   });
 });

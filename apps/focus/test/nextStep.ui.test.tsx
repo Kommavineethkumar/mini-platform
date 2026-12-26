@@ -140,7 +140,7 @@ describe("on", () => {
     await block("Spec");
     await type(ASK, "outline");
     vi.setSystemTime(new Date(2026, 5, 3, 11));
-    await type(INTENT, "Email"); await press("Start another");
+    await type(INTENT, "Email"); await press("Start 25m");
     expect(kept().map((s) => [s.title, s.step])).toEqual([["Spec", "outline"]]);
     await press("Finish early");
     expect(input(ASK).value).toBe("");

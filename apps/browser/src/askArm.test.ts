@@ -1,7 +1,7 @@
 // Ask from where it asked (Labs), the engine anchor: with the switch on, each page the engine draws in place is armed to remember
 // the person's last press; each new document is armed again on load; off, every page is disarmed.
 import { describe, expect, it, vi } from "vitest";
-import { signal } from "@preact/signals";
+import type { signal } from "@preact/signals";
 
 const h = vi.hoisted(() => ({ anchor: [] as [string, unknown][], listeners: [] as ((e: unknown) => void)[] }));
 vi.mock("./state", async () => ({ settings: (await import("@preact/signals")).signal({ labsAskWhere: false }) }));

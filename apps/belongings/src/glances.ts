@@ -4,7 +4,7 @@ import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetIt
 import { dateText, daysBetween, fullDate } from "./days";
 import { plainMoney, toKept } from "./money";
 import { coming, countsOf, type Coming, search, type ThingRow } from "./rows";
-import { type TeamCopy, teamComing, teamSection } from "./teamGlance";
+import { type TeamCopy, teamComing, teamHas, teamSection } from "./teamGlance";
 import { compareNames } from "./thing";
 
 const APP = "dev.mini.belongings";
@@ -26,7 +26,7 @@ export function comingWidget(rows: readonly ThingRow[], have: number, today: str
   // Undo lends it out again as it was. Who has it stays inside the button: nothing that is said names them.
   const back = (id: string) => {
     const loan = loans.get(id);
-    return loan ? { action: { id: "belongings.returned.v1", label: "It's back", icon: "check", input: { id }, done: "Marked as back", undo: { id: "belongings.lend.v1", input: { id, to: loan.to, since: loan.since, ...(loan.back ? { back: loan.back } : {}) } } } } : {};
+    return loan ? { action: { id: "belongings.returned.v1", label: "It's back", icon: "check", input: { id, loan: { to: loan.to, since: loan.since } }, done: "Marked as back", undo: { id: "belongings.lend.v1", input: { id, to: loan.to, since: loan.since, ...(loan.back ? { back: loan.back } : {}) } } } } : {};
   };
   const late = (c: Coming) => { const loan = c.kind === "back" && c.date < today ? loans.get(c.id) : undefined; return loan && `${overdue(daysBetween(c.date, today))} · ${loan.to} has it`; };
   const items: WidgetItem[] = [
@@ -36,7 +36,7 @@ export function comingWidget(rows: readonly ThingRow[], have: number, today: str
   ];
   const out = countsOf(rows).lent, near = soon.length + shared.length;
   const glance = { icon: "box", text: near ? `${near} coming up` : out ? `${out} lent out` : "Nothing coming up" };
-  if (!items.length) return { kind: "empty", title: "Belongings", glance, empty: { text: have ? "Nothing to return, no warranty ending soon and nothing lent out." : "Nothing written down yet. Open Belongings to add the first thing." } };
+  if (!items.length) return { kind: "empty", title: "Belongings", glance, empty: { text: have ? "Nothing to return, no warranty ending soon and nothing lent out." : team && teamHas(team, today) ? "Nothing the team shares waits for you." : "Nothing written down yet. Open Belongings to add the first thing." } };
   const more = items.length - WIDGET_ROWS;
   return {
     kind: "list", title: "Belongings", value: near || out, subtitle: near ? "coming up" : "lent out", glance,
@@ -69,7 +69,7 @@ export function findScreen(rows: readonly ThingRow[], query: string, today: stri
   const mine = found.slice(0, SCREEN_ROWS).map((r) => item(r, today, currency));
   return {
     screen: "list", search: "app", placeholder: shared ? "Name, place, or who has it" : "Name, place, maker, serial number",
-    ...(shared ? { sections: [{ title: "My things", items: mine }, shared] } : { items: mine }),
+    ...(shared ? { sections: [{ title: "Yours", items: mine }, shared] } : { items: mine }),
     empty: rows.length || shared ? { title: "Nothing fits", text: "Try fewer words, or part of the name." } : { title: "Nothing written down yet", text: "Add the first thing with “Add a belonging”, or open Belongings." },
   };
 }

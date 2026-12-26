@@ -5,6 +5,7 @@
 import { KEPT_LIMITS, type KeptItem, type KeptList, type KeptListInput, type KeptSource } from "@mini/sdk/kept";
 import { MAX_CELLS, MAX_DEFINITION, NOTE_ID, RUN_KEY, mayRunNote, type NotebookRunCell, type NotebookRunView } from "@mini/sdk/runs";
 import { fromMarkdown, type Page } from "./core/notebook";
+import { askedOn, type Used } from "./core/questions";
 import type { Session } from "./core/session";
 import { preview, typeName } from "./core/views";
 import type { Store } from "./services";
@@ -38,6 +39,9 @@ export function cellsOf(text: unknown): Page["snippets"] {
   return cells;
 }
 
+/** The answers in the note, which its scripts read by name (core/questions.ts). */
+export const answersOf = (text: string, session: Session): Used => askedOn(fromMarkdown(text).snippets, (n) => session.knows(n)).values;
+
 const rid = () => `run_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /**
@@ -45,7 +49,7 @@ const rid = () => `run_${Date.now().toString(36)}${Math.random().toString(36).sl
  * does. `stopped()` is read before each cell: a Stop lets the cell running now finish (its step budget bounds it) and
  * runs nothing after it.
  */
-export async function runCells(session: Session, cells: Page["snippets"], stopped: () => Promise<boolean>, now = Date.now): Promise<NotebookRunView> {
+export async function runCells(session: Session, cells: Page["snippets"], stopped: () => Promise<boolean>, now = Date.now, given?: Used): Promise<NotebookRunView> {
   const started = now();
   const out: NotebookRunCell[] = [];
   let halted = false;
@@ -53,7 +57,7 @@ export async function runCells(session: Session, cells: Page["snippets"], stoppe
     const kind = s.kind === "example" ? "example" : "script";
     if (halted || await stopped()) { halted = true; out.push({ index, kind, status: "stopped" }); continue; }
     const t0 = now();
-    const { result, printed, inspected } = await session.run(s.source, { origin: s.id });
+    const { result, printed, inspected } = await session.run(s.source, { origin: s.id, given });
     const ms = now() - t0;
     const shown = printed.slice(0, 50).map((p) => p.slice(0, 500));
     if (!result.ok) {

@@ -1,0 +1,28 @@
+/* Save files from this page: the list by kind, and the line under the page while files are saved. Tokens only. */
+.pf-list { display: flex; flex-direction: column; gap: var(--sp-4); }
+.pf-group { min-width: 0; }
+.pf-head { padding-bottom: var(--sp-15); border-bottom: var(--bw) solid var(--hair); }
+.pf-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pf-head input:indeterminate + .box::after { content: ""; width: 8px; height: 2px; background: currentColor; }
+.pf-files { margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
+.pf-files li { padding: var(--sp-15) 0; }
+.pf-files .mini-check > span:last-child { min-width: 0; }
+.pf-name { overflow-wrap: anywhere; }
+.pf-sub { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.pf-trouble { display: block; color: var(--warn-ink); }
+.pf-left { margin-top: var(--sp-4); display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); }
+.pf-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pf-list + .pf-note { margin-top: var(--sp-4); }
+.pf-foot { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-width: 0; }
+.pf-buttons { display: flex; gap: var(--sp-2); }
+.pf-status { flex: 1 1 160px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* The bar lies on the line's upper edge, so the page above does not change its height when the saving ends. */
+.pf-strip { position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-15) var(--sp-3); border-top: var(--bw) solid var(--hair); background: var(--wash); min-width: 0; }
+.pf-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: 28px; }
+.pf-row > svg { flex: none; color: var(--muted); }
+.pf-strip > .mini-pline { position: absolute; inset: -1px 0 auto; }
+.pf-line { flex: 1 1 160px; min-width: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.pf-failed { max-height: 132px; overflow: auto; margin: 0; padding: 0 0 var(--sp-1); list-style: none; font-size: var(--fs-sm); }
+.pf-failed li { padding: var(--sp-1) 0; }
+.pf-why { color: var(--muted); }

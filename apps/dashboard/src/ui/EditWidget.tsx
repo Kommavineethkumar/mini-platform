@@ -3,14 +3,18 @@
 // layout and Reset look under "More look options". Rename, settings, links and Rebuild open their own dialogs. Every change is saved at
 // once through the store (`styleTile`, `resize`).
 import { useMemo } from "preact/hooks";
-import { Button, Disclosure, Popover, RadioGroup, Segmented } from "@mini/kit";
+import { Button, Disclosure, Popover, RadioGroup, Segmented, Select } from "@mini/kit";
 import { normalizeWidgetStyle, type WidgetStyleMode, type WidgetStyleTint } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
+import { toTop } from "../core/doc";
 import { fieldsOf } from "../core/schemaForm";
 import { SIZES, type Instance, type Size } from "../core/types";
 import { teamLinks } from "../teamLinksState";
-import { modal, useStore } from "./ctx";
+import { editing as editSignal, modal, openSending, useStore } from "./ctx";
+import { canSend } from "./SendTile";
 import { PartField } from "./DayPartsLine";
+import { ProjectField } from "./ProjectTiles";
+import { StackField, bringForward, membersOf } from "./Stack";
 
 const TINT_LABEL: { value: WidgetStyleTint | ""; label: string }[] = [
   { value: "", label: "None" }, { value: "accent", label: "Orange" }, { value: "agent", label: "Coral" }, { value: "ok", label: "Green" }, { value: "warn", label: "Amber" }, { value: "danger", label: "Red" },
@@ -33,17 +37,23 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
   const links = spec?.settings === "links";
   const team = spec?.id === "team-links" && teamLinks(store).canWrite.value;
   const say = (t: string) => store.did(`${title}: ${t}.`);
+  // Widget stacks: every widget in the spot has its own size, look and settings; this picks the one being changed, and shows it.
+  const members = membersOf(store, inst);
+  const edit = (id: string) => { const m = members?.find((i) => i.id === id); if (!m || m.id === inst.id) return; bringForward(m); editSignal.value = { id, x, y }; };
   const left = Math.min(x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 312);
   return (
     <Popover x={left} y={y} width={300} label={`Edit widget ${title}`} role="dialog" modal onClose={onClose}>
       <div class="ew" data-testid="edit-widget">
         <div class="ew-h">Edit widget<span class="muted"> · {title}</span></div>
+        {members && <Select<string> label="Widget in this spot" value={inst.id} options={members.map((m) => ({ value: m.id, label: store.titleOf(m) }))} onChange={edit} />}
         <div class="ew-f">
           <span class="ew-l" id="ew-size">Size</span>
           <Segmented<Size> label="Size" value={inst.size} onChange={(s) => { store.resize(inst.id, s); say(`size ${s.toUpperCase()}`); }}
             items={SIZES.filter((s) => sizes.includes(s)).map((s) => ({ value: s, label: SIZE_NAME[s] }))} />
         </div>
         {store.editing.value && store.dayParts.on && <PartField store={store} inst={inst} title={title} />}
+        <ProjectField store={store} inst={inst} title={title} />
+        <StackField store={store} inst={inst} title={title} />
         <Disclosure title="More look options" defaultOpen={!!inst.style || lookOpen()} onToggle={keepLook}>
         <div class="ew-f">
           <span class="ew-l">Theme</span>
@@ -70,6 +80,8 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
           {(links || inst.ref.t !== "action") && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); modal.value = { t: "settings", instance: inst }; }}>
             {links ? "Edit links…" : fields.length > 0 ? "Rename and settings…" : "Rename…"}</Button>}
           {custom && <Button size="sm" kind="ghost" haspopup="dialog" label={`Rebuild ${title}`} onClick={() => { onClose(); modal.value = { t: "builder", edit: { custom, instanceId: inst.id } }; }}>Rebuild…</Button>}
+          {!store.fixed.value && toTop(store.doc.value?.items ?? [], inst.id) && <Button size="sm" kind="ghost" onClick={() => { onClose(); store.moveToTop(inst.id); }}>Move to top</Button>}
+          {canSend(store) && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); openSending(inst.id, left, y); }}>Move or copy to…</Button>}
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={onClose}>Done</Button>
         </div>

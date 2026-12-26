@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const host = vi.hoisted(() => ({
   store: new Map<string, unknown>(), settings: {} as Record<string, unknown>, context: { workspace: "local:one" } as Record<string, unknown>,
-  actions: [] as string[], board: {} as Record<string, unknown>, asked: [] as { name: string; input: unknown }[], failAt: "",
+  actions: [] as string[], board: {} as Record<string, unknown>, asked: [] as { name: string; input: unknown }[], failAt: "", hours: null as unknown,
   on: {} as Record<string, (arg?: unknown) => void>,
 }));
 vi.mock("@mini/sdk", async (orig) => {
@@ -32,6 +32,7 @@ vi.mock("@mini/sdk", async (orig) => {
     cap: async () => ({ actions: host.actions.map(id => ({ id })) }),
     call: async (name: string, input: Record<string, unknown> = {}) => {
       host.asked.push({ name, input });
+      if (name === "schedule.hours.read.v1") { if (host.hours instanceof Error) throw host.hours; return host.hours; }
       if (name.startsWith("teamboard.")) { const a = host.board[name]; if (a instanceof Error) throw a; return a; }
       if (host.failAt && JSON.stringify(input).includes(host.failAt)) throw new Error("This device is full.");
       return (worker as unknown as Record<string, (i: unknown, c: WorkerCtx) => Promise<unknown>>)[name]?.(input, ctx);
@@ -63,7 +64,7 @@ const toast = () => plain(root.querySelector(".mini-toasts")?.textContent);
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(at(10, 13)); });
 afterEach(() => {
   act(() => render(null, root)); vi.useRealTimers();
-  host.store.clear(); host.actions = []; host.board = {}; host.asked = []; host.failAt = ""; host.context = { workspace: "local:one" };
+  host.store.clear(); host.actions = []; host.board = {}; host.asked = []; host.failAt = ""; host.hours = null; host.context = { workspace: "local:one" };
 });
 
 it("warns by name about a start time that is taken, and still keeps both", async () => {
@@ -123,6 +124,19 @@ it("edits an hour in its place, with Undo by button or keyboard, and focus stays
   await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await settle();
   expect(root.querySelector("article form")).toBeNull();
+});
+
+it("keeps what was changed elsewhere while an hour was being edited", async () => {
+  seed("a", TODAY, "11:00", "Draft");
+  await open();
+  await press("More for Draft"); await press("Edit");
+  const input = () => root.querySelector("article form input") as HTMLInputElement;
+  await type(input(), "Draft the letter");
+  seed("a", TODAY, "17:00", "Draft", { updatedAt: "2026-12-24T12:00:00Z" });
+  await act(async () => { host.on["storage.changed"]?.({ key: "capital.hours.a", workspace: "local:one" }); await new Promise(r => setTimeout(r, 250)); });
+  await submit(input());
+  expect(hours()).toEqual(["17:00 Draft the letter"]);
+  expect(toast()).toContain("Saved “Draft the letter”");
 });
 
 it("leaves a change alone that was changed again before Undo, and says so", async () => {
@@ -212,6 +226,7 @@ it("asks a team's Board for the person's own tasks, a personal one for all, and 
   expect(root.querySelector(".pd-from")?.textContent).toContain("Your Board tasks could not be read.");
   host.board = { "teamboard.tasks.list.v1": board };
   await press("Try again");
+  expect(document.activeElement?.id).toBe("plan-day-h");
   expect(root.querySelector(".pd-source legend")?.textContent).toBe("On the Board, due this week");
   expect(host.asked.filter(a => a.name.startsWith("teamboard.")).at(-1)?.input).toEqual({ assignee: "me", limit: 500 });
   // Another workspace: the panel closes with what was ticked in the first.
@@ -223,6 +238,18 @@ it("asks a team's Board for the person's own tasks, a personal one for all, and 
   expect(host.asked.filter(a => a.name.startsWith("teamboard.")).at(-1)?.input).toEqual({ limit: 500 });
 });
 
+it("puts the keyboard on the first task that Show more brings", async () => {
+  host.actions = ["teamboard.tasks.list.v1"];
+  host.board = { "teamboard.tasks.list.v1": { board: { columns: [{ id: "a" }, { id: "z" }] }, tasks: Array.from({ length: 7 }, (_, i) => ({ id: `t${i}`, title: `Task ${i}`, due: "2026-12-26", columnId: "a" })) } };
+  await open({ labsPlanDayHours: true });
+  await press("Plan the day");
+  const boxes = () => [...root.querySelectorAll<HTMLInputElement>(".pd-source input")];
+  expect(boxes()).toHaveLength(5);
+  await press("Show 2 more");
+  expect(boxes()).toHaveLength(7);
+  expect(document.activeElement).toBe(boxes()[5]);
+});
+
 it("says so when the working day has no hour left, or there is nothing to pick from", async () => {
   await open({ labsPlanDayHours: true });
   await press("Plan the day");
@@ -232,4 +259,77 @@ it("says so when the working day has no hour left, or there is nothing to pick f
   await open({ labsPlanDayHours: true });
   await press("Plan the day");
   expect(plain(root.querySelector(".plan-day")?.textContent)).toContain("No free hour is left today before 6:00 PM.");
+});
+
+it("goes by the person's own working hours from Schedule, in the free time and in Plan the day, and by the common ones without them", async () => {
+  host.actions = ["schedule.hours.read.v1"];
+  const own = (hours: [string, string][]) => ({ own: true, days: [{ day: TODAY, off: hours.length === 0, hours: hours.map(([a, b]) => ({ start: `${TODAY}T${a}`, end: `${TODAY}T${b}` })) }] });
+  host.hours = own([["10:00", "13:00"], ["14:00", "19:00"]]);
+  seed("b", TODAY, "15:00", "Review");
+  await open({ labsPlanDayHours: true });
+  expect(host.asked.filter(a => a.name === "schedule.hours.read.v1")).toEqual([{ name: "schedule.hours.read.v1", input: { from: TODAY, to: TODAY } }]);
+  expect(day()).toEqual(["11:00 AM – 1:00 PM · 2 free hours", "2:00 PM – 3:00 PM · 1 free hour", "3:00 PM · Review", "4:00 PM – 7:00 PM · 3 free hours"]);
+  act(() => render(null, root));
+  host.hours = own([]);
+  await open({ labsPlanDayHours: true });
+  await press("Plan the day");
+  expect(root.querySelector(".plan-day")?.textContent).toContain("Today is a day off in your working hours.");
+  act(() => render(null, root));
+  for (const hours of [new Error("no"), { ...own([]), own: false }]) {
+    host.hours = hours;
+    await open();
+    expect(day()).toContain("4:00 PM – 6:00 PM · 2 free hours");
+    act(() => render(null, root));
+  }
+});
+
+it("starts an hour at the time typed with its words, tomorrow once that has passed, and keeps the time out of the name", async () => {
+  await open();
+  await type(field("What will you do?"), "Write the report 2pm");
+  expect(field("Start time").value).toBe("14:00");
+  await submit(field("What will you do?"));
+  expect(hours()).toEqual(["14:00 Write the report"]);
+  expect(field("Start time").value).toBe("11:00");
+  await type(field("What will you do?"), "Stretch at 9:00");
+  expect([field("Date").value, field("Start time").value]).toEqual(["2026-12-25", "09:00"]);
+  expect(plain(root.textContent)).toContain("9:00 AM has passed today, so this one is for tomorrow.");
+  await type(field("What will you do?"), "Read 3pm");
+  await type(field("Start time"), "16:00"); // a time picked by hand counts over one that was typed
+  await submit(field("What will you do?"));
+  expect(hours()).toEqual(["14:00 Write the report", "16:00 Read 3pm"]);
+});
+
+it("counts an hour as main work until another category is chosen", async () => {
+  await open();
+  await type(field("What will you do?"), "Send the invoices");
+  await submit(field("What will you do?"));
+  expect([...host.store.values()]).toMatchObject([{ intention: "Send the invoices", category: "Work & Domain Depth" }]);
+});
+
+it("shows what was planned or closed elsewhere while it is open, and only for its own workspace and lists", async () => {
+  await open();
+  expect(root.textContent).not.toContain("From the Agent");
+  seed("z", TODAY, "15:00", "From the Agent");
+  const reads = () => host.asked.filter(a => a.name === "capital.hour.list.v1").length, before = reads();
+  const changed = (key: string, workspace = "local:one") => act(async () => { host.on["storage.changed"]?.({ appId: "dev.mini.capital", key, workspace }); });
+  await changed("capital.hours.z", "local:two"); await changed("capital.targets");
+  await new Promise(r => setTimeout(r, 250));
+  expect(reads()).toBe(before);
+  await changed("capital.hours.z"); await changed("capital.hours.z");
+  await new Promise(r => setTimeout(r, 250)); await settle();
+  expect(root.textContent).toContain("From the Agent");
+  expect(reads()).toBe(before + 1); // several at once are one read
+});
+
+it("closes an hour that has begun as planned in one press, with Undo, and not one still to come", async () => {
+  seed("a", TODAY, "09:00", "Mail"); seed("b", TODAY, "14:00", "Review");
+  await open();
+  await press("More for Review");
+  expect(find("Happened as planned")).toBeUndefined();
+  await press("More for Review"); await press("More for Mail"); await press("Happened as planned");
+  expect(host.store.get("capital.hours.a")).toMatchObject({ status: "completed", actualActivity: "Mail", output: "" });
+  expect(toast()).toContain("Closed “Mail” as planned");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Change Mail"); // where what it gave can still be written down
+  await press("Undo");
+  expect(hours()).toEqual(["09:00 Mail", "14:00 Review"]);
 });

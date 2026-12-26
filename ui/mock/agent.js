@@ -46,7 +46,7 @@ function rich(text) {
 /* ───────────── settings (real list and defaults from apps/agent/manifest.json) ───────────── */
 const DEF = {
   commands: "", agents: "", hooks: "", defaultMode: "ask", defaultModel: "", fallbackModel: "", easySteps: true, easyModel: "", defaultInteractionMode: "act",
-  maxSteps: 25, maxConcurrentRuns: 3, followUp: "queue", research: false, defaultThinking: "off",
+  maxSteps: 25, goOn: false, maxConcurrentRuns: 3, followUp: "queue", research: false, defaultThinking: "off",
   tokenBudget: 1000000, costBudgetUsd: "", modelPrices: "", autoCompact: true,
   memory: true, rememberTasks: true, memoryPersonWide: true, memoryLearnQuietly: true, memoryMaxSavesPerRun: 5,
   memoryEpisodeDays: 30, memoryKeptDays: 90, memoryFactDays: 0, memoryFading: true, memoryForgetWithChat: true,
@@ -707,6 +707,7 @@ settings.add("Agent", () => [
   ui.setRow("Fallback model", "Used when the first one is down", sSel("fallbackModel", [["", "None"], ["haiku", "Haiku"], ["sonnet", "Sonnet"]])),
   ui.setRow("Act, plan or review", "How a new chat starts", sSel("defaultInteractionMode", [["act", "Act"], ["plan", "Plan"], ["review", "Review"]])),
   ui.setRow("Max steps per run", "", sNum("maxSteps", 1)),
+  ui.setRow("Keep going on a long job", "While its checklist is getting done, up to four times as far", sSw("goOn")),
   ui.setRow("Runs at once", "More wait for a free slot", sNum("maxConcurrentRuns", 1)),
   ui.setRow("A message while the agent is working", "Enter does this. Alt+Enter does the other.", sSel("followUp", [["queue", "Queue it"], ["steer", "Steer the run"]])),
   ui.setRow("Research mode by default", "", sSw("research")),

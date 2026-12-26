@@ -33,6 +33,15 @@ it("tells the owner that it does not work, and nobody what they did themselves",
   // A thing that is new here says nothing: nobody asked me about it.
   expect(told([], [entry("i:1", broken, "u2")])).toEqual([]);
 });
+it("tells who is asked to look for something once, and the owner what was not found", () => {
+  const was = [entry("i:1", thing({ owner: me }), "me"), entry("i:2", thing({ name: "Tent", ...has(me), holder: { ...me, since: "2026-12-01" } }), "u1"), entry("i:3", thing({ name: "Lamp" }), "u1")];
+  const check = entry("c:now", { kind: "check", ...asha, on: TODAY }, "u1");
+  expect(told(was, [...was, check])).toEqual(["Asha asks you to look for 2 things"]);
+  expect(told([...was, check], [...was, check])).toEqual([]);
+  expect(told(was, [...was, entry("c:now", { kind: "check", id: "me", name: "Me", on: TODAY }, "me")])).toEqual([]);
+  expect(told(was, [...was, entry("s:1", { kind: "seen", ...ben, on: TODAY, not: true }, "u2")])).toEqual(["Ben did not find Drill"]);
+  expect(told(was, [...was, entry("s:3", { kind: "seen", ...ben, on: TODAY, not: true }, "u2")])).toEqual([]);
+});
 it("says what came at once in one notice", () => {
   const news = [{ key: "i:1", text: "Ben asks for Drill" }, { key: "i:2", text: "Ben asks for Tent" }];
   expect(newsText(news.slice(0, 1), "Studio")).toBe("Ben asks for Drill");

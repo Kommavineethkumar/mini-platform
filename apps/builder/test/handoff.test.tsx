@@ -18,6 +18,8 @@ import {
   addSeen, APPS_PATH, HANDOFF_MAX_AGE_MS, projectParam, readPromptArrival, readSeen, sendTo, TAKE_LIMITS, toCanvas, toCreative,
 } from "../src/core/handoff";
 import { App, type Host } from "../src/ui/App";
+import type { TaskLink } from "@mini/sdk/taskLink";
+import { readTaskLink } from "../../teamboard/src/taskLinks";
 import { moreRows } from "../src/ui/Header";
 
 const NOW = 1_800_000_000_000;
@@ -218,6 +220,19 @@ describe("Send to…, from Builder's More", () => {
     await act(async () => { row?.click(); });
     return [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
   };
+
+  it("adds the app to a task by its name and project alone, where Mini can take it", async () => {
+    const f = fakeHost(), addToTask = vi.fn(async (_: TaskLink) => ({ ok: true }));
+    await act(async () => { render(h(App, { initial: await appDraft(), host: { ...f.host, addToTask } }), root); });
+    await settle();
+    const rows = await openSend();
+    expect(rows.map((r) => r.textContent?.trim())).toEqual(["Back", "Get feedback in a session", "Put on a board", "Add to a task…"]);
+    await act(async () => { rows[3]?.click(); });
+    await settle();
+    expect(addToTask).toHaveBeenCalledExactlyOnceWith({ intent: "task.link", data: { title: "Tally", back: { view: "main", params: { project: "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed" } } } });
+    expect(readTaskLink({ ...addToTask.mock.calls[0]?.[0], from: "dev.mini.builder" })).toMatchObject({ ok: true, work: { title: "Tally" } });
+    expect(projectParam(addToTask.mock.calls[0]?.[0].data.back.params)).toBe("1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed");
+  });
 
   it("shows its two rows in place, with Back, and opens Creative with a Review session for the app", async () => {
     const f = fakeHost();

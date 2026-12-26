@@ -58,7 +58,7 @@ export function bringRefusal(c: Summary, currentId?: string): BringWhy | undefin
  * share is then left out of the list, title and all. With no run given this cannot know, so it does not refuse: an older
  * walled run still shows the chat, and `bringChat` (which checks every run, and the sub-agents under them) has the last word.
  */
-export function bringable(c: Summary & Pick<ConversationSummary, "lastRunId">, currentId?: string, lastRun?: Pick<Run, "context" | "steps">): boolean {
+export function bringable(c: Summary & Pick<ConversationSummary, "lastRunId">, currentId?: string, lastRun?: Pick<Run, "context" | "steps" | "private">): boolean {
   return !bringRefusal(c, currentId) && !(lastRun && !runMayShare(lastRun));
 }
 
@@ -130,6 +130,11 @@ export function bringChat(
 
   const all: string[] = [];
   const turns: BroughtTurn[] = [];
+  // What was said before the chat came to Mini stands first, in the same two voices; the header says where it is from.
+  for (const t of conv.brought?.turns ?? []) {
+    all.push(t.who === "you" ? `You: ${t.text}` : `Mini: ${t.text}`);
+    turns.push({ who: t.who === "you" ? "you" : "mini", text: t.text });
+  }
   for (const item of conv.items ?? []) {
     if (item.kind === "user") {
       const said = String(item.text ?? "").trim();
@@ -143,7 +148,7 @@ export function bringChat(
 
   const title = cardLine(conv.title, 80);
   const day = Number.isFinite(conv.updatedAt) ? ` (${new Date(conv.updatedAt).toISOString().slice(0, 10)})` : "";
-  const header = `Earlier chat${title ? ` "${title}"` : ""}${day}`;
+  const header = `Earlier chat${title ? ` "${title}"` : ""}${day}${conv.brought && conv.brought.from !== "Mini" ? `, which began in ${conv.brought.from}` : ""}`;
   const length = header.length + 2 + all.join("\n\n").length;
 
   const recent = all.slice(-BRING_TURNS);

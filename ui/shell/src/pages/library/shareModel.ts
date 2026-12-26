@@ -1,6 +1,8 @@
 // Sharing an app a person made (docs/design/builder-share.md): where it can go, who is there, what is shared now, and the calls
 // that change it. The Portal decides who may; this only asks. No DOM here (ShareApp.tsx draws it).
+import { readListingVibe } from "@mini/types/vibe";
 import { effectiveRole, isTeamWorkspace, type ContextsTree } from "@mini/types";
+import type { VibeResult } from "@mini/types/vibe";
 import { api, HostError } from "../../api/client";
 
 /** One place an app can be shared in: a team workspace, or the project that is open. */
@@ -53,7 +55,7 @@ export async function peopleIn(place: SharePlace): Promise<{ people: Member[]; a
   return { people, alone: place.decides || r?.mayShareAlone === true };
 }
 
-interface Listing { id: string; version: string; status: string; at: number; people: Member[] | null; note?: string }
+interface Listing { id: string; version: string; status: string; at: number; people: Member[] | null; note?: string; /** A bot sent it back after its vibe check: nobody said no. */ failed?: true; botName?: string }
 
 /** What this person shares of the app in one place. */
 export interface ShareState {
@@ -71,10 +73,12 @@ export interface ShareState {
 
 type Row = Record<string, unknown>;
 const rowsOf = (v: unknown): Row[] => (Array.isArray(v) ? v.filter((x): x is Row => Boolean(x) && typeof x === "object") : []);
+const failedIn = (raw: unknown): Pick<Listing, "failed" | "botName"> => { const v = readListingVibe(raw); return v?.held === "failed" ? { failed: true, botName: v.check?.botName ?? v.checks[0]?.botName } : {}; };
 const listingOf = (l: Row): Listing => ({
   id: String(l.id), version: String(l.version), status: String(l.status), at: Number(l.decidedAt ?? l.requestedAt ?? 0),
   people: Array.isArray(l.people) ? rowsOf(l.people).map((p) => ({ id: String(p.id), name: String(p.name || p.email || "Someone"), email: String(p.email ?? "") })) : null,
   ...(typeof l.note === "string" && l.note ? { note: l.note } : {}),
+  ...failedIn(l.vibe),
 });
 
 /** Reads `GET /packages/{id}/versions` for one place. */
@@ -129,13 +133,13 @@ export async function fingerprint(base64: string): Promise<string | undefined> {
 export const CHANGED = "This app changed since it was last shared, but its version did not. Change something in Builder, then share it again.";
 
 /** Shares this version with everyone in the place, or with `people` only. Answers whether it is out, or waits for an admin. */
-export async function shareApp(pkg: SharedPackage, place: SharePlace, people: string[] | null, now: ShareState): Promise<"shared" | "asked"> {
+export async function shareApp(pkg: SharedPackage, place: SharePlace, people: string[] | null, now: ShareState, vibe?: { result: VibeResult; confirmed: boolean; note?: string }): Promise<"shared" | "asked"> {
   const had = now.sent[pkg.version];
   if (had && pkg.sha256 && had !== pkg.sha256) throw new Error(CHANGED);
   if (people && !(await canChoosePeople(place))) throw new Error(TOO_OLD);
   const r: { listing?: { status?: string } } | undefined = had
-    ? await api.portal(place.account, "POST", `packages/${encodeURIComponent(pkg.appId)}/versions/${encodeURIComponent(pkg.version)}/listings`, { scopeKind: place.kind, scopeId: place.id, ...(people ? { people } : {}) })
-    : await api.publish({ base64: pkg.base64, account: place.account, scope: { kind: place.kind, id: place.id }, ...(people ? { people } : {}) });
+    ? await api.portal(place.account, "POST", `packages/${encodeURIComponent(pkg.appId)}/versions/${encodeURIComponent(pkg.version)}/listings`, { scopeKind: place.kind, scopeId: place.id, ...(people ? { people } : {}), ...(vibe ? { vibe } : {}) })
+    : await api.publish({ base64: pkg.base64, account: place.account, scope: { kind: place.kind, id: place.id }, ...(people ? { people } : {}), ...(vibe ? { vibe } : {}) });
   // The new request takes the place of one still waiting: an admin should not be asked about both.
   if (now.waiting && now.waiting.version !== pkg.version) await takeBack(place, now.waiting.id).catch(() => undefined);
   return r?.listing?.status === "approved" ? "shared" : "asked";

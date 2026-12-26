@@ -2,7 +2,7 @@
 // The no-code view (Labs `labsNoCode`, docs/design/builder-no-code.md): one switch brings the ways to change an app by hand.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commit, withApp } from "../src/core/app/history";
 import { draftOf } from "../src/core/blueprints";
 import { NO_CODE_BRINGS, noCodeOn, withNoCode } from "../src/core/noCode";
@@ -51,13 +51,13 @@ describe("Builder with the no-code view on", () => {
     expect(check()).toBe(true);
   }
   let settings: (s: Record<string, unknown>) => void;
-  async function open(labs: Record<string, unknown>, ready = "") {
+  async function open(labs: Record<string, unknown>, ready = "", chatOpen?: Host["chatOpen"]) {
     let app = await commit(undefined, { html: page("One"), header: { name: "Tally", description: "Count.", icon: "check", permissions: [] }, ask: "A tally", status: "done", at: 1 });
     app = await commit(app, { html: page("Two"), ask: "Call it two", status: "done", at: 2 });
     const host: Host = {
       store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
       model: { complete: async function* () { yield { type: "done" as const }; }, catalog: async () => ({ access: "ready" as const, model: "Qwen" }) },
-      settings: () => labs, onSettings: (f) => { settings = f; },
+      settings: () => labs, onSettings: (f) => { settings = f; }, ...(chatOpen ? { chatOpen } : {}),
     };
     await act(async () => { render(h(App, { initial: { ...withApp(draftOf("focus"), app), name: "Tally", surfaces: ["main"] }, host }), root); });
     const resume = root.querySelector<HTMLButtonElement>(".bd-start-continue");
@@ -67,7 +67,7 @@ describe("Builder with the no-code view on", () => {
 
   it("has Try it and Edit in the header, Compare in the View menu, and Esc leaves Edit", async () => {
     await open({ labsNoCode: true });
-    expect(names()).toEqual(["Try it", "Edit", "View"]);
+    expect(names()).toEqual(["Try it", "Edit", "Test", "View"]);
     await act(async () => { button("View")?.click(); });
     const items = () => [...document.querySelectorAll("[role^=menuitem]")].map((m) => m.textContent?.trim());
     expect(items()).toEqual(expect.arrayContaining(["Full width", "Tablet", "Phone", "With sample data", "Compare versions", "Reload the app"]));
@@ -80,6 +80,25 @@ describe("Builder with the no-code view on", () => {
     expect(button("Select a part")).toBeUndefined();
   });
 
+  it("the button under the app says that it opens the chat, not only a number of versions", async () => {
+    await open({ labsNoCode: true });
+    expect(button("Chat and versions")?.title).toBe("What you asked for, and the 2 versions it made");
+    await act(async () => { button("Chat and versions")?.click(); });
+    expect(button("Chat and versions")).toBeUndefined();
+    expect(root.querySelector('[aria-label="Chat width"]')).toBeTruthy();
+    await act(async () => { button("Hide the chat")?.click(); });
+    expect(button("Chat and versions")).toBeTruthy();
+  });
+
+  it("opens with the chat as the person left it, kept in Builder's own storage", async () => {
+    const set = vi.fn(async () => {});
+    await open({ labsNoCode: true }, "", { kept: true, set });
+    expect(button("Hide the chat")).toBeTruthy();
+    await act(async () => { button("Hide the chat")?.click(); });
+    expect(button("Chat and versions")).toBeTruthy();
+    expect(set).toHaveBeenLastCalledWith(false);
+  });
+
   it("in a narrow window keeps everything on the row of App and Chat, with a View menu that has no sizes", async () => {
     const was = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
@@ -87,21 +106,21 @@ describe("Builder with the no-code view on", () => {
       await open({ labsNoCode: true }, ".bd-work-side button");
       const row = () => [...root.querySelectorAll(".bd-work-side button")].map((b) => b.textContent?.trim());
       await until(() => row().includes("View"));
-      expect(row()).toEqual(["App", "Chat", "Try it", "Edit", "View"]);
+      expect(row()).toEqual(["App", "Chat", "Try it", "Edit", "Test", "View"]);
       expect(root.querySelector(".bd-stage-bar")).toBeNull();
       await act(async () => { button("View")?.click(); });
       const items = [...document.querySelectorAll("[role^=menuitem]")].map((m) => m.textContent?.trim());
       expect(items).toEqual(["With sample data", "Compare versions", "Reload the app"]);
       await act(async () => { button("View")?.click(); });
       await act(async () => { button("Edit")?.click(); });
-      expect(row()).toEqual(["App", "Chat", "Try it", "Edit", "Select a part", "Edit text", "Style"]);
+      expect(row()).toEqual(["App", "Chat", "Try it", "Edit", "Select a part", "Style"]);
     } finally { Object.defineProperty(window, "innerWidth", { configurable: true, value: was }); }
   });
 
   it("leaves out the one tool a person turned off", async () => {
     await open({ labsNoCode: true, labsLook: false });
     await act(async () => { button("Edit")?.click(); });
-    expect(names()).toEqual(expect.arrayContaining(["Select a part", "Edit text"]));
+    expect(names()).toEqual(expect.arrayContaining(["Try it", "Select a part"]));
     expect(names()).not.toContain("Style");
   });
 

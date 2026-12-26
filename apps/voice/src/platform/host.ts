@@ -14,6 +14,7 @@ import { forgetOne, forgetRecent, putBackOne, rememberTranscript, trimRecent, ty
 import { readFixes } from "../core/wordFixes";
 import { ownFixesKey } from "../session/teamOf";
 import { teamFixes } from "../session/wordTeam";
+import { speechHint, taughtBy } from "../words/host";
 import { recognitionCtor, startWebSpeech } from "./webspeech";
 
 export interface Host {
@@ -74,7 +75,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     if (agentInflight) return agentInflight;
     agentInflight = (async () => {
       try {
-        const list = await mini.actions.list();
+        const list = await mini.actions.list({ ids: ["agent.runs.list.v1", "agent.ask.v1"] });
         agent = list.some((a: { id?: string }) => a.id === "agent.runs.list.v1" || a.id === "agent.ask.v1");
       } catch { /* keep the last answer */ }
       return agent !== false;
@@ -110,7 +111,8 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       const recorded = await clip.audio();
       // Speech on this computer reads WAV only; everything else takes the recording as it is.
       const audio = o.wav ? await toWav(window, recorded) : recorded;
-      const r = await mini.cap<{ text: string }>("model", "transcribe", { audio, mime: o.wav ? "audio/wav" : clip.mime, ...(o.language ? { language: o.language } : {}), ...(o.provider ? { provider: o.provider } : {}) });
+      const prompt = await speechHint(mini);
+      const r = await mini.cap<{ text: string }>("model", "transcribe", { audio, mime: o.wav ? "audio/wav" : clip.mime, ...(prompt ? { prompt } : {}), ...(o.language ? { language: o.language } : {}), ...(o.provider ? { provider: o.provider } : {}) });
       return r?.text ?? "";
     },
     async listRuns() {
@@ -144,6 +146,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     async target() { return (await mini.kv.get<string>("voice.target")) ?? ""; },
     async wordFixes() { const at = ownFixesKey(mini); return at ? readFixes(await mini.kv.get(at)) : []; },
     teamWords: () => team.list(),
+    taught: () => taughtBy(mini),
     async ask(prompt, conversationId, mustExist) {
       void mini.kv.set("voice.lastConversation", conversationId).catch(() => {});
       return mini.invoke("agent.ask.v1", { prompt, conversationId, ...(mustExist ? { mustExist: true } : {}) }, { waitMs: 0 }).then((r) => {
@@ -188,7 +191,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       browser: browserTts,
       fetchClip: async (text, o) => {
         const r = await mini.cap<{ audio: string; mime: string }>("model", "speak", { text, provider: o.provider, speed: o.speed });
-        if (!r?.audio) throw new Error("The voice provider sent no audio.");
+        if (!r?.audio) throw new Error("The voice service sent no audio.");
         return r;
       },
       play: createPlayer(),

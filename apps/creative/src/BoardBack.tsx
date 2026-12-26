@@ -14,7 +14,7 @@ import type { JSX } from "preact";
 import { Button, Checkbox, frameHidden, Icon, motionLevel, Popover, TRAIL_APP_ICON } from "@mini/kit";
 import { mini, workFeedbackSource, type MiniLink, type WorkBoardNote } from "@mini/sdk";
 import {
-  BOARD_BACK_KEY, boardBackPlan, boardBackWords, bringInOps, keepBoardBack, readBoardBack, seenKey, sessionCardsOf, type BoardBackPlan,
+  BOARD_BACK_KEY, boardBackPlan, boardBackWords, bringInOps, keepBoardBack, readBoardBack, seenKey, sessionBoardOf, takeBackOps, type BoardBackPlan,
 } from "./fromBoard";
 import type { Item, Kind, Person } from "./model";
 import type { Room } from "./rooms";
@@ -72,6 +72,8 @@ export interface UseBoardBack {
   me: Person;
   /** Offer the bring-in back as one step (undo.tsx). */
   offerUndo: (room: Room<Item>, removed: Removed<Item>) => unknown;
+  /** Taking it back left this many cards as they are, since somebody changed them meanwhile. */
+  onKept?: (kept: number) => void;
 }
 
 /** The line under the title and its sheet; null while the lab is off, nothing changed on the board, or the session is view only. */
@@ -122,7 +124,7 @@ export function useBoardBack(o: UseBoardBack): JSX.Element | null {
     if (!kv) return;
     void kv.get(BOARD_BACK_KEY).then((stored) => kv.set(BOARD_BACK_KEY, keepBoardBack(stored, m.session, m.seen, m.aside))).catch(() => undefined);
   }, []);
-  const cards = useMemo(() => sessionCardsOf(o.entries), [o.entries]);
+  const { cards, lanes } = useMemo(() => sessionBoardOf(o.entries, o.kind), [o.entries, o.kind]);
   // Every card seen here is remembered, so one deleted or rewritten later is not offered back from the board.
   useEffect(() => {
     if (!memory || memory.session !== o.session) return;
@@ -135,9 +137,9 @@ export function useBoardBack(o: UseBoardBack): JSX.Element | null {
 
   const plan = useMemo<BoardBackPlan | null>(() => {
     if (!notes || notes.session !== o.session || !memory || memory.session !== o.session) return null;
-    const p = boardBackPlan(notes.list, cards, o.kind, memory);
+    const p = boardBackPlan(notes.list, cards, o.kind, memory, lanes);
     return p.added.length || p.moved.length ? p : null;
-  }, [notes, memory, cards, o.kind, o.session]);
+  }, [notes, memory, cards, lanes, o.kind, o.session]);
 
   const [sheet, setSheet] = useState<{ x: number; y: number; w: number; opener: HTMLElement } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -176,7 +178,7 @@ export function useBoardBack(o: UseBoardBack): JSX.Element | null {
   const bringIn = async () => {
     if (busy || room.readOnly) return;
     const chosen = new Set(all.filter((k) => picked.has(k)));
-    const { ops, back, added, moved } = bringInOps(plan, chosen, (id) => room.get(id) as Item | undefined, o.me, Date.now(), () => crypto.randomUUID());
+    const { ops, added, moved } = bringInOps(plan, chosen, (id) => room.get(id)?.value, o.me, Date.now());
     // What was not ticked is set aside here, so it is not offered again.
     if (memory) {
       const next = { ...memory, aside: new Set([...memory.aside, ...all.filter((k) => !chosen.has(k))]) };
@@ -191,9 +193,13 @@ export function useBoardBack(o: UseBoardBack): JSX.Element | null {
       const n = added.length + moved.length;
       o.offerUndo(room, {
         text: `Brought in ${n} from the board`, items: [],
-        restore: () => room.batch(back).then(() => true, () => false),
+        restore: async () => {
+          const { ops: back, kept } = takeBackOps(room, { added, moved }, o.me.id);
+          if (kept > 0) o.onKept?.(kept);
+          return back.length > 0 && room.batch(back).then(() => true, () => false);
+        },
       });
-      landCards(added, moved);
+      landCards(added.map((c) => c.id), moved.map((m) => m.card));
     } catch {
       // Nothing was written: the line stays, so it can be tried again.
     } finally {

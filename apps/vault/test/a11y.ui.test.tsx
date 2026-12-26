@@ -33,7 +33,7 @@ it("lists the items with their kind, the open one marked and announced", async (
   await start();
   expect(host.querySelector("h1")?.textContent).toBe("Vault");
   expect(host.querySelectorAll('ul[role="list"][aria-label="Items"] > li')).toHaveLength(2);
-  expect(rows().map((r) => r.textContent)).toEqual([expect.stringMatching(/^Work, Login, example/), expect.stringMatching(/^Work, API key, example/)]);
+  expect(rows().map((r) => r.textContent)).toEqual([expect.stringMatching(/^Work, Login, example/), expect.stringMatching(/^Work, API key · example/)]);
   await press(must(rows()[1]));
   expect(rows().map((r) => r.getAttribute("aria-current"))).toEqual([null, "true"]);
   expect(said()).toBe("Showing details of Work.");
@@ -99,7 +99,7 @@ it("says an import once per step, not once per login", async () => {
   let finish: () => void = () => {};
   mock.create.mockImplementationOnce(async () => ({ id: "a" })).mockImplementationOnce(() => new Promise((ok) => { finish = () => ok({ id: "b" }); }));
   await start();
-  await press(button("Bring in passwords from a browser"));
+  await press(button("Import passwords from a browser"));
   const line = () => host.querySelector('.transfer-card > .sr-only[role="status"]')?.textContent;
   expect(line()).toBe("");
   const input = must(host.querySelector<HTMLInputElement>('input[type="file"]'));

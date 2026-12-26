@@ -102,3 +102,17 @@ it("a card moved up with the keyboard keeps it, though WebKit drops focus from a
     delete (document as { activeElement?: unknown }).activeElement;
   }
 });
+
+it("a search starts at its first match, and clearing it goes back to where the column was", async () => {
+  await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }} />, root));
+  await vi.waitFor(() => expect(root.querySelector(".col")?.getAttribute("aria-label")).toBe("To do, 200 tasks"));
+  const column = () => root.querySelector<HTMLElement>(".col-body") as HTMLElement;
+  const search = async (words: string) => { await act(() => { const input = root.querySelector<HTMLInputElement>('input[type="search"], .search input') as HTMLInputElement; input.value = words; input.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  await act(() => { column().scrollTop = 1500; column().dispatchEvent(new Event("scroll")); });
+  await search("Task 1");
+  await vi.waitFor(() => expect(root.querySelector(".col-count")?.textContent).toMatch(/^\d+ of 200$/));
+  expect(column().scrollTop).toBe(0);
+  await search("");
+  await vi.waitFor(() => expect(root.querySelector(".col-count")?.textContent).toBe("200"));
+  expect(column().scrollTop).toBe(1500);
+});

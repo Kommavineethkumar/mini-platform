@@ -81,6 +81,15 @@ describe("openView", () => {
     expect(layout.value.mode).toBe(1);
     expect(layout.value.items.map((i) => i.appId)).toEqual([CANVAS]);
   });
+  it("does the same for a view that fills the page by default, when nobody asked for a place", () => {
+    layout.value = { mode: 1, items: [chat] };
+    expectGlowOpen(CANVAS, "main");
+    const id = openView({ appId: CANVAS, viewId: "main" });
+    expect(layout.value).toMatchObject({ mode: 2, items: [{ id: "chat" }, { id }] });
+    layout.value = { mode: 1, items: [chat] };
+    openView({ appId: CANVAS, viewId: "main" });
+    expect(layout.value.items.map((i) => i.appId)).toEqual([CANVAS]);
+  });
   it("marks nothing in the side panel, which is no pane", () => {
     const id = openView({ appId: CANVAS, viewId: "side", slot: "sidebar-panel", arrive: "glow" });
     expect(id && takeGlowPane(id)).toBe(false);

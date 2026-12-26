@@ -15,6 +15,8 @@ import type { VoiceView } from "./useVoice";
 export const READ_RATES = [0.8, 1, 1.2, 1.5, 2] as const;
 /** While it reads, the place is written this often at most. Pause, stop and leaving write it too. */
 const KEEP_EVERY_MS = 10_000;
+/** The speed picked under a text, for the next ones too. Outside `voice.read.`, whose keys go after three days. */
+export const READ_RATE_KEY = "voice.readRate";
 /** The breath between a text that ended and the one up next. */
 export const NEXT_AFTER_MS = 1200;
 
@@ -46,6 +48,9 @@ export interface Reader {
   /** Whether a drop is still to come: the order is shown, and kept once it is settled. */
   showOrder(id: string, to: number): void;
   removeNext(id: string): void;
+  /** The text just taken off one of the two lists, while it can still be put back. */
+  gone: { title: string; list: "kept" | "next" } | null;
+  putBack(): Promise<void>;
   /** Play or Pause, also while the next one is about to start. */
   toggle(): void;
   /** Somebody talks with Mini right now, so nothing is read. */
@@ -64,10 +69,19 @@ export interface Reader {
   open(what: ToRead, o?: { play?: boolean; at?: number }): void;
   /**
    * A text another app sent. One that is being read, or waits for its Play, is not taken away for it: the new one is up next. `restored`: it is what this pane was opened with, which Mini hands over again each time it starts; one
-   * that was finished or closed here is left alone then. Says whether it opened.
+   * that was finished or closed here is left alone then. `play`: the person pressed "Read … aloud" in the app that sent it, so it starts by
+   * itself, or waits its turn while another one is read. Says whether it opened.
    */
-  arrive(what: ToRead, restored: boolean): Promise<boolean>;
+  arrive(what: ToRead, restored: boolean, play?: boolean): Promise<boolean>;
   openKept(p: KeptPlace): Promise<boolean>;
+  /**
+   * The way back from something kept while listening: the text at that sentence, waiting for Play, or "lost" when it is no longer kept here.
+   * `first`: it is what this pane was opened with, which Mini hands over again each time it starts. One followed here already goes on where
+   * the person was, and is "before" when they closed it, read it to its end or were told that it is lost.
+   */
+  openAt(id: string, at: number, first?: boolean): Promise<"open" | "lost" | "before">;
+  /** Keep the place in the open text now, so that a way back to it works. */
+  keepPlace(): void;
   forget(p: KeptPlace): void;
   close(): void;
   setRate(r: number): void;
@@ -89,6 +103,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const [next, setNext] = useState<NextUp[]>([]);
   const [note, setNote] = useState<Reader["note"]>(null);
   const [coming, setComing] = useState(false);
+  const [gone, setGone] = useState<{ title: string; list: "kept" | "next"; back: () => Promise<unknown> } | null>(null);
   const kept = useMemo(() => new Kept(mini.kv, () => Date.now()), []);
   const now = useRef({ cfg, speakers, text, rate, call: v.call, next });
   now.current = { ...now.current, cfg, speakers, text, rate, call: v.call };
@@ -99,6 +114,9 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const busy = v.state.phase !== "off" && v.state.phase !== "error";
   const busyNow = useRef(busy);
   busyNow.current = busy;
+
+  /** The text to start as soon as it is known what can speak here. */
+  const [starts, setStarts] = useState("");
 
   const speaker = chooseSpeaker(cfg, speakers, host.browserVoice);
   const hasVoice = speaker.engine !== "none" ? !!host.platform.tts : looked ? false : null;
@@ -114,6 +132,10 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const showNext = (l: NextUp[]) => { now.current.next = l; setNext(l); return l; };
   const loadNext = () => kept.next().then(showNext);
   useEffect(() => { void loadPlaces(); void loadNext(); lookForVoice(); }, []);
+  // The speed picked last time, unless one was picked meanwhile.
+  const picked = useRef(false);
+  const speedTo = (r: number) => { now.current.rate = r; setRateState(r); now.current.text?.reading.setRate(r); };
+  useEffect(() => { void mini.kv.get<number>(READ_RATE_KEY).then((r) => { if (!picked.current && READ_RATES.some((x) => x === r)) speedTo(Number(r)); }, () => { /* the speed in Settings stands */ }); }, []);
 
   const savePlace = (t: OpenText) => kept.keep(t.what, t.name, t.reading.state.at, t.doc.sentences.length);
   /** Take a text off the screen. Pausing first keeps its place and gives the voice back (`follow`). */
@@ -141,7 +163,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     if (was?.id === id) { if (o.play && !was.reading.reading && !busyNow.current) was.reading.play(); return; }
     if (!o.follows) stay();
     drop(was);
-    setNote(null);
+    setNote(null); setGone(null);
     const place = places.find((p) => p.id === id), at = o.at ?? place?.at ?? 0;
     const reading = new Reading(doc.sentences, {
       tts: host.platform.tts, now: host.platform.now, after: host.platform.after,
@@ -177,7 +199,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     for (const row of [...now.current.next]) if (await readNow(row.id, true)) break;
     const t = now.current.text;
     if (off) return;
-    if (!t || t.reading.state.phase !== "ready") { stay(); return; }
+    if (t?.reading.state.phase !== "ready") { stay(); return; }
     const cancel = host.platform.after(NEXT_AFTER_MS, () => { wait.current = null; setComing(false); if (now.current.text === t) t.reading.play(); });
     wait.current = () => { off = true; cancel(); };
   };
@@ -216,6 +238,13 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     else if (mine.heard) { stay(); now.current.text?.reading.pause("stopped"); }
   }, [seen, busy]);
 
+  // Pressed in another app before this view knew its voices: it starts now, unless there is no voice (which the page says) or the person moved on.
+  useEffect(() => {
+    if (!starts || !looked) return;
+    setStarts("");
+    if (text?.id === starts && hasVoice && !busy && text.reading.state.phase === "ready") text.reading.play();
+  }, [starts, looked, text]);
+
   // Leaving: nothing goes on talking, and the place is kept while there still is a page to keep it from.
   useEffect(() => {
     const leave = () => { const t = now.current.text; stay(); if (t?.reading.reading) t.reading.pause("stopped"); };
@@ -227,6 +256,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const add: Reader["add"] = async (what) => {
     const doc = readable(what.title, what.text), name = nameFor(what, doc), id = readId(what);
     if (!doc.sentences.length) return;
+    setGone(null);
     if (now.current.text?.id === id) { setNote({ said: `“${name}” is the one that is open.`, id: "" }); return; }
     const r = await kept.add(what, name, minutesLeft(doc.sentences, 0, 1));
     await loadNext();
@@ -240,19 +270,32 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     readNow: async (id) => { setNote(null); await readNow(id); },
     showOrder,
     moveNext(id, to) { showOrder(id, to); void kept.move(id, to); },
-    removeNext(id) { const row = now.current.next.find((x) => x.id === id); if (!row) return; setNote(null); showNext(now.current.next.filter((x) => x !== row)); void kept.over(pane(), id); void kept.take(row); },
+    removeNext(id) {
+      const at = now.current.next.findIndex((x) => x.id === id), row = now.current.next[at];
+      if (!row) return;
+      setNote(null); showNext(now.current.next.filter((x) => x !== row));
+      void kept.over(pane(), id);
+      const text = kept.take(row);
+      setGone({ title: row.title, list: "next", back: async () => { const what = await text; if (!what) return; void kept.notOver(pane(), id); await kept.add(what, row.title, row.min); await kept.move(id, at); await loadNext(); } });
+    },
+    gone,
+    async putBack() { const was = gone; setGone(null); await was?.back(); },
     toggle() { if (wait.current) stay(); else now.current.text?.reading.toggle(); },
     text, state, rate, busy, voice, sentTo, hasVoice, lookForVoice, draft, setDraft, open,
     kept: text ? places.filter((p) => p.id !== text.id) : places,
-    async arrive(what, restored) {
+    async arrive(what, restored, play = false) {
       const id = readId(what);
       if (restored && (await kept.isOver(pane(), id) || (await loadNext()).some((x) => x.id === id))) return false;
       if (!restored) void kept.notOver(pane(), id);
       const t = now.current.text, s = t?.reading.state;
-      if (t && s && t.id !== id && hasVoice !== false && (isReading(s) || wait.current || s.phase === "ready")) { await add(what); return true; }
+      const waits = s?.phase === "ready" && !wait.current;
+      if (t && s && t.id !== id && hasVoice !== false && (isReading(s) || wait.current || (waits && !play))) { await add(what); return true; }
+      // Nobody has pressed Play on the one that is open: the one just pressed is read now, and that one is up next.
+      if (t && play && waits && t.id !== id && hasVoice !== false) { await kept.add(t.what, t.name, minutesLeft(t.doc.sentences, 0, 1)); void loadNext(); }
       // Where it stopped last time is read now: this may be the first thing this view does.
       const place = (await loadPlaces()).find((p) => p.id === id);
       open(what, place ? { at: place.at } : {});
+      if (play && now.current.text?.id === id && !busyNow.current) { if (now.current.text.reading.state.phase === "ready") setStarts(id); else now.current.text.reading.play(); }
       return true;
     },
     async openKept(p) {
@@ -261,7 +304,27 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
       open(what, { at: p.at, play: true });
       return true;
     },
-    forget(p) { setPlaces((l) => l.filter((x) => x.id !== p.id)); void kept.drop(p.id); },
+    async openAt(id, at, first = false) {
+      const t = now.current.text;
+      if (t?.id === id) { if (!t.reading.reading) t.reading.goTo(at); return "open"; }
+      const way = `${id}@${at}`, before = first && await kept.isOver(pane(), way);
+      if (before && await kept.isOver(pane(), id)) return "before";
+      if (!before) { void kept.notOver(pane(), id); void kept.over(pane(), way); }
+      const p = (await loadPlaces()).find((x) => x.id === id), what = p && await kept.open(p);
+      const row = what ? null : (await loadNext()).find((x) => x.id === id);
+      const text = what || (row && await kept.take(row));
+      if (row) void loadNext();
+      if (!text) return before ? "before" : "lost";
+      open(text, { at: before && p ? p.at : at });
+      return "open";
+    },
+    keepPlace() { const t = now.current.text; if (t) void savePlace(t); },
+    forget(p) {
+      setPlaces((l) => l.filter((x) => x.id !== p.id));
+      const text = kept.open(p);
+      void kept.drop(p.id);
+      setGone({ title: p.title, list: "kept", back: async () => { const what = await text; if (what) await kept.restore(p, what); await loadPlaces(); } });
+    },
     close() {
       stay();
       setNote(null);
@@ -270,6 +333,6 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
       now.current.text = null;
       setText(null); setState(null); void loadPlaces();
     },
-    setRate(r) { setRateState(r); now.current.text?.reading.setRate(r); },
+    setRate(r) { picked.current = true; speedTo(r); void mini.kv.set(READ_RATE_KEY, r).catch(() => { /* it holds until Voice closes */ }); },
   };
 }

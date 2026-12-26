@@ -4,7 +4,7 @@ import { discussionTitle } from "@mini/types/itemDiscussion";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostError, api } from "../api/client";
 import { changeEntry } from "./itemDiscussions";
-import { answerThread, thread } from "./itemThread";
+import { answerThread, mark, thread } from "./itemThread";
 
 vi.mock("./itemDiscussions", async (real) => ({ ...(await real<typeof import("./itemDiscussions")>()), changeEntry: vi.fn(async () => {}) }));
 
@@ -36,5 +36,15 @@ describe("answerThread", () => {
     expect(await answerThread(item, "On it.", "c2")).toBe("You can read this discussion but not write in it.");
     portal.mockRejectedValueOnce(new Error("Mini could not reach the Portal."));
     expect(await answerThread(item, "On it.", "c3")).toBe("Mini could not reach the Portal.");
+  });
+});
+
+describe("mark", () => {
+  it("says who is done and when, so that whoever handed it over can be told", async () => {
+    const t = { item, conversation: "cnv_1" } as never;
+    expect(await mark(t, "done")).toBeNull();
+    expect(changeEntry).toHaveBeenLastCalledWith(item, "cnv_1", { kind: "done", at: expect.any(Number), by: { id: "u_me", name: "Ana" } });
+    expect(await mark(t, "reopen")).toBeNull();
+    expect(changeEntry).toHaveBeenLastCalledWith(item, "cnv_1", { kind: "reopen" });
   });
 });

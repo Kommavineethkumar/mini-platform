@@ -3,10 +3,9 @@
 // alongside the host bootstrap rather than after it.
 import { signal } from "@preact/signals";
 import { hooks } from "./state/store";
+import { windowModule, type WindowModule } from "./state/windowLoaded";
 
-type WindowModule = typeof import("./frame/WindowApp");
-/** The loaded module, or null while it is on its way. */
-export const windowModule = signal<WindowModule | null>(null);
+export { windowModule };
 /** Why the module could not be loaded (the app shows it with a way to try again). */
 export const windowModuleError = signal<string | null>(null);
 

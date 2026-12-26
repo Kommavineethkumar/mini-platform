@@ -34,6 +34,12 @@ const SHELL_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Smoke sh
   // Settings › Appearance › Dark cross-fades the window with a view transition: it must never close Mini.
   setTimeout(function () { if (document.startViewTransition) document.startViewTransition(function () { document.body.style.background = '#16203a'; }); }, 1000);
 </script>
+<!-- a first-party app's frame may open links when it is pressed (scripts/smoke-linux.sh presses it once for each): web, mail,
+     phone and message links reach xdg-open, the others do not -->
+<iframe id="links" sandbox="allow-scripts allow-popups" style="position:fixed;left:16px;bottom:16px;width:240px;height:40px;border:0;background:#fff" srcdoc="<body style='margin:0'><button style='width:240px;height:40px'>Open the next link</button><script>
+  var urls = ['https://example.com/?from=app', 'mailto:asha@example.com', 'mailto:a@example.com?attach=/etc/passwd', 'tel:+15555550132', 'tel:*21*5551234', 'sms:+15555550132', 'smb://example.com/x'];
+  document.querySelector('button').onclick = function () { var u = urls.shift(); if (u) window.open(u, '_blank', 'noopener,noreferrer'); };
+</script>"></iframe>
 <!-- an app iframe (sandboxed, like the shell's) must not reach the desktop's IPC -->
 <iframe sandbox="allow-scripts" style="width:10px;height:10px;border:0" srcdoc="<script>
   var m = JSON.stringify({ type: 'openExternal', url: 'https://evil.example/?from=iframe' });

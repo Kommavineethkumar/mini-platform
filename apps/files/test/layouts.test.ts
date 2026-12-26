@@ -112,9 +112,9 @@ describe("looking through a folder", () => {
     expect(starterWhy("To-do.txt")).toBe("“To-do” in its name");
   });
   it("takes a folder's insides along, and a file's folders", async () => {
-    const { root } = await look(), brief = root.kids[0]!, none = togglePick(root, new Set(), brief, false);
+    const { root } = await look(), brief = root.kids[0], none = togglePick(root, new Set(), brief, false);
     expect(togglePick(root, none, brief, true)).toEqual(new Set([brief.path, `${brief.path}/Brief template.docx`]));
-    expect(togglePick(root, new Set(), brief.kids[1]!, true)).toEqual(new Set([brief.path, brief.kids[1]!.path]));
+    expect(togglePick(root, new Set(), brief.kids[1], true)).toEqual(new Set([brief.path, brief.kids[1].path]));
   });
   it("tells a folder that is far too big and does not stop there", async () => {
     const many = await look({ F: Array.from({ length: 5000 }, (_, i) => ({ name: `Case ${i}`, kind: "dir", size: 0 })) }, "F");
@@ -147,7 +147,7 @@ describe("what will be made", () => {
     expect(problem("A/B")).toBeTruthy();
     expect(problem("x".repeat(260))).toMatch(/too long/);
     expect(problem("Zoë и друзья")).toBeUndefined();
-    const twins: Layout = { ...layout, root: { name: ["T"], files: [], folders: [{ name: [{ blank: layout.blanks[0]!.id }], folders: [], files: [] }, { name: ["Docs"], folders: [], files: [] }] } };
+    const twins: Layout = { ...layout, root: { name: ["T"], files: [], folders: [{ name: [{ blank: layout.blanks[0].id }], folders: [], files: [] }, { name: ["Docs"], folders: [], files: [] }] } };
     expect(rowsOf(twins, value(layout, { Client: "docs" }), { base: "" })[2]?.problem).toBe("Two items here would have this name.");
   });
   it("leaves out what is unticked, with all that is in it", async () => {
@@ -189,7 +189,7 @@ describe("making it", () => {
     };
     return { fake, steps };
   };
-  const client = EXAMPLES[0]!, value = (id: string) => id === "client" ? "Quay books" : "2027";
+  const client = EXAMPLES[0], value = (id: string) => id === "client" ? "Quay books" : "2027";
   const all = (rows: ReturnType<typeof rowsOf>) => new Map(rows.flatMap((row) => row.file ? [[row.key, bytesFor(exampleBody(row.file.body)!, value, client.blanks)] as const] : []));
   const watch = { go: () => true, progress: () => {} };
 

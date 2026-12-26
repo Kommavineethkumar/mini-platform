@@ -15,7 +15,7 @@ vi.mock("@mini/sdk", async (original) => {
   const real = await original<typeof import("@mini/sdk")>();
   const over: Record<string, unknown> = {
     kv: { get: async (k: string) => frame.kv.get(k), set: async (k: string, v: unknown) => { if (frame.broken) throw new Error("sqlite: full"); frame.kv.set(k, v); }, delete: async (k: string) => { frame.kv.delete(k); } },
-    on: () => () => {}, shared: { show: () => {}, onOpen: () => () => {} },
+    on: () => () => {}, shared: { did: () => {}, show: () => {}, onOpen: () => () => {} },
   };
   return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "collab" ? frame.collab : k === "context" ? { workspace: frame.workspace } : typeof k === "string" && k in over ? over[k] : Reflect.get(t, k)) }) };
 });

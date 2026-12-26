@@ -46,3 +46,11 @@ it("knows two marks on one line, and text that was sideways on the page already"
   }
   expect(runsDown({ w: 0.5, h: 0.02 }, { w: 800, h: 600 }, 90)).toBe(false);
 });
+
+it("stands in the margin for a passage that starts in the middle of a line, not on the word before it", () => {
+  const page = { w: 600, h: 800 }, first = { x: 0.5, y: 0.1, w: 0.4, h: 0.02 }, next = { x: 0.1, y: 0.125, w: 0.8, h: 0.02 };
+  const dot = dotAt(first, page, 0, undefined, [first, next]);
+  expect(dot).toEqual({ x: dotAt(next, page, 0).x, y: dotAt(first, page, 0).y });
+  // A teammate's stands at the end of the line, wherever the passage goes on.
+  expect(dotAt(first, page, 0, 0, [first, next])).toEqual(dotAt(first, page, 0, 0));
+});

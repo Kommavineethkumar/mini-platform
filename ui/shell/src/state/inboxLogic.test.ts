@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { AppNotification, ContextsTree, OrgNotification } from "@mini/types";
-import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
+import { askHowBody, canHelpBody, handoverBody, movedBody, remindBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
+import type { AnnouncementNotification, AppListingNotification, AwayNotification, ContextsTree, OrgNotification } from "@mini/types";
+import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, PORTAL_APP, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
-const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: "t_" + id, commentId: "c1" });
+const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: `t_${id}`, commentId: "c1" });
 const msg: OrgNotification = { ...base, id: "m1", createdAt: 5, readAt: null, body: "yo", kind: "message", conversationId: "cv_1", messageId: "ms_1", title: null, projectId: null };
 const items = (...n: OrgNotification[]) => toItems("acc", "org_1", "Acme", n);
 const tree = { local: [], active: { workspace: "x" }, accounts: [{ id: "acc", portalUrl: "", user: { id: "u", email: "", name: "" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Design", role: "member", projects: [{ id: "prj_1", name: "Launch", role: "member" }] }] }] }] } as ContextsTree;
@@ -62,6 +63,26 @@ describe("inbox rows", () => {
     // Finished since, so nothing is asked any more.
     expect(one(asked("q", 5, "@{u} is Friday fine?"), asked("f", 9, "Finished. @{u}")).in).toBe("new");
   });
+  it("words a reminder and a message that was not sent as the reader's own, each a row that waits for them", () => {
+    const own = (id: string, why: "saved" | "unsent", more = {}) => ({ ...msg, id, why, sender: "Ben", title: "launch", body: "Handed over to @{u}.", ...more }) as OrgNotification;
+    const rows = group(tree, items({ ...msg, title: "launch", createdAt: 9 }, own("s", "saved"), own("l", "unsent"), own("d", "unsent", { title: null })), 60_000);
+    expect(rows.map((g) => [g.id, g.items.map((v) => `${v.who} ${v.what}`).sort()])).toEqual([["yours", ["Portal could not send your message to", "Portal could not send your message to", "You asked to come back to Ben's message in"]], ["new", [expect.stringContaining("mentioned you in")]]]);
+    expect(flatten(rows).find((v) => v.item.note.id === "d")?.label).toContain("could not send your message to a conversation");
+    expect(targetOf(items(own("l", "unsent"))[0])).toEqual({ appId: "dev.mini.portal", viewId: "main", params: { section: "messages", waiting: "1" } });
+  });
+  it("says a thanks as it is: a row of its own that waits for nobody and opens Thanks", () => {
+    const n = { ...msg, id: "thx_1", why: "thanks", sender: "Ben", title: "Design", body: "Handed over to @{u}. Can you?" } as OrgNotification;
+    const [g] = group(tree, items(n), 60_000), v = flatten([g])[0];
+    expect([g.id, v.who, v.what]).toEqual(["new", "Ben", "thanked you in"]);
+    expect(targetOf(items(n)[0])).toEqual({ appId: "dev.mini.portal", viewId: "main", params: { section: "thanks", thanks: "thx_1" } });
+  });
+  it("names the agent that handed something over for a teammate, and only for a hand-over", () => {
+    const words = { app: () => undefined, item: () => undefined, me: () => "u", via: () => "Claude" };
+    const one = (body: string) => group(tree, items({ ...task("h", 5), sender: "Ben", taskId: "t_g", title: "Fix it", body } as OrgNotification), 60_000, words)[0].items[0];
+    expect(one("Handed over to @{u}.")).toMatchObject({ who: "Ben", by: "Ben via Claude", what: "handed you" });
+    expect(one("Handed over to @{u}.").label).toContain("Ben via Claude handed you Fix it.");
+    expect(one("@{u} thanks").by).toBe("Ben");
+  });
   it("words what came of a hand-over: they have it, gave it back or finished it", () => {
     const said = (id: string, at: number, body: string, more: object = {}) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Ben", body, ...more }) as OrgNotification;
     const mine = { app: () => undefined, item: () => "Launch plan", me: () => "u" };
@@ -73,10 +94,27 @@ describe("inbox rows", () => {
     expect(one(said("a", 5, "Finished. @{zed}\ncc @{u}")).what).toBe("mentioned you in");
     // They took it again after giving it back: nothing waits any more.
     expect(one(said("a", 5, "Giving this back. @{u}"), said("b", 9, "I have this. @{u}"))).toMatchObject({ in: "new", what: "has", count: 2 });
+    // Whoever gave it took it back: the hand-over under it asks for nothing any more.
+    expect(one(said("a", 5, handoverBody("u", {})), said("b", 9, takeBackBody("u")))).toMatchObject({ in: "new", what: "took back", said: undefined });
     const item = (body: string, title: string | null) => ({ ...msg, body, title }) as OrgNotification;
     expect(one(item("@{user:u} I have this.", "comments:dev.mini.canvas:c1"))).toMatchObject({ what: "has", title: "Launch plan" });
     expect(one(item("@{user:u} I have this.", "general")).what).toBe("mentioned you in");
     expect([said("a", 5, "I have this. @{u}"), said("a", 5, "Finished. @{u}"), msg].map((n) => hush(toItems("a", "o", "O", [n]), "u")[0].note.readAt !== null)).toEqual([true, false, false]);
+  });
+  it("words how a teammate says a task goes, and puts one who is stuck with what waits on the reader", () => {
+    const said = (id: string, at: number, body: string) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Ben", body }) as OrgNotification;
+    const one = (...n: OrgNotification[]) => { const g = group(tree, items(...n), 60_000, { app: () => undefined, item: () => undefined, me: () => "u" }); return { in: g[0].id, ...g[0].items[0] }; };
+    const stuck = said("a", 5, stuckBody("u", "waiting for the printer", "Doing"));
+    expect(one(said("a", 5, trackBody("u", "Doing")))).toMatchObject({ in: "new", who: "Ben", what: "is on track with", title: "Fix it", said: undefined });
+    expect(one(stuck)).toMatchObject({ in: "yours", what: "is stuck on", said: "Waiting for the printer" });
+    expect(one(said("a", 5, movedBody("u", "2027-01-04", "2027-01-08", "Doing")))).toMatchObject({ in: "new", what: "has a new date for", said: "Moved to Friday 8 January, was Monday 4" });
+    // It moves again, so nobody waits for the reader; a question they asked before still does.
+    expect(one(stuck, said("b", 9, trackBody("u")))).toMatchObject({ in: "new", what: "is on track with", count: 2 });
+    expect(one(said("q", 5, "@{u} is Friday fine?"), said("b", 9, trackBody("u")))).toMatchObject({ in: "yours", what: "asked you in" });
+    // Asked how it goes before the assignment was read: the question leads, since its answer says that the reader has it too.
+    expect(one({ ...task("g", 5), kind: "task_assigned", taskId: "t_g", title: "Fix it", assignee: "user:u" } as unknown as OrgNotification, said("q", 9, askHowBody("u")))).toMatchObject({ in: "yours", what: "asked you in", said: "How is this going?", count: 2 });
+    // Told to somebody else: a mention like any other.
+    expect(one(said("a", 5, stuckBody("zed", "see @{u}"))).what).toBe("mentioned you in");
   });
   it("words what a teammate asks for on a task, and puts it with what waits on the reader", () => {
     const said = (id: string, at: number, body: string) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Ben", body }) as OrgNotification;
@@ -84,9 +122,25 @@ describe("inbox rows", () => {
     expect(one(said("a", 5, "Ready for review. @{u}\nThe second page"))).toMatchObject({ in: "yours", who: "Ben", what: "wants you to look at", title: "Fix it", said: "The second page" });
     expect(one(said("a", 5, "Can I have this back? @{u}"))).toMatchObject({ in: "yours", what: "wants back", said: undefined });
     expect(one(said("a", 5, "Sent back. @{u}\nThe date is wrong"))).toMatchObject({ in: "yours", what: "sent back", said: "The date is wrong" });
+    expect(one(said("a", 5, "Not finished yet. @{u}\nThe back is blank"))).toMatchObject({ in: "yours", what: "sent back", said: "The back is blank" });
     // For somebody else, or finished since: nothing waits.
     expect(one(said("a", 5, "Ready for review. @{zed}\ncc @{u}"))).toMatchObject({ in: "new", what: "mentioned you in" });
+    expect(one(said("a", 5, "Looks good. @{u}"))).toMatchObject({ in: "new", who: "Ben", what: "said “Looks good” to", title: "Fix it", said: undefined });
     expect(one(said("a", 5, "Ready for review. @{u}"), said("b", 9, "Finished. @{u}"))).toMatchObject({ in: "new", what: "finished" });
+  });
+  it("words an offer of help and a reminder as sentences, and keeps a reminder with what it reminds of", () => {
+    const said = (id: string, at: number, body: string) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Cy", body }) as OrgNotification;
+    const one = (...n: OrgNotification[]) => { const g = group(tree, items(...n), 60_000, { app: () => undefined, item: () => undefined, me: () => "u" }); return { in: g[0].id, ...g[0].items[0] }; };
+    const offer = one(said("a", 5, canHelpBody("u")));
+    expect(offer).toMatchObject({ in: "new", who: "Cy", what: "can help with", title: "Fix it", said: undefined });
+    expect(offer.label).toContain("Cy can help with Fix it. Launch in Design.");
+    for (const [about, what] of [["look", "is still waiting for your look at"], ["answer", "is still waiting for your answer on"], ["decision", "is still waiting for your decision on"]] as const)
+      expect(one(said("a", 5, remindBody("u", about)))).toMatchObject({ in: "yours", who: "Cy", what, title: "Fix it", said: undefined });
+    expect(one(said("a", 5, "Ready for review. @{u}\nThe second page"), said("b", 9, remindBody("u", "look")))).toMatchObject({ in: "yours", count: 2, what: "is still waiting for your look at" });
+    // For somebody else, or with more in it: words like any other, shown whole.
+    for (const body of [canHelpBody("zed"), remindBody("zed", "look")]) expect(one(said("a", 5, body)).what, body).toBe("mentioned you in");
+    expect(one(said("a", 5, "I can help. @{u} but not today"))).toMatchObject({ in: "new", what: "mentioned you in", said: "I can help. @you but not today" });
+    expect(one(said("a", 5, "Still waiting for your look. @{zed} cc @{u}"))).toMatchObject({ in: "new", what: "mentioned you in" });
   });
   it("says the date of what waits on the reader, and puts what is due today or late first", () => {
     const now = new Date(2026, 11, 24, 12).getTime();
@@ -129,9 +183,14 @@ describe("inbox rows", () => {
 describe("actionable queue (Prompt 22)", () => {
   const assigned = (id: string, at: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt: at, readAt, body: "Ship v1", kind: "task_assigned", taskId: "t_ship", assignee: "user:u" });
   const review = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "", kind: "review_requested", taskId: "t_ship" });
-  const mention = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "see this", kind: "task", taskId: "t_ship", commentId: "c_" + id });
-  const canvas = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "@you", kind: "message", conversationId: "cv_room", messageId: "ms_" + id, title: "canvas:room_1", projectId: null });
+  const mention = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "see this", kind: "task", taskId: "t_ship", commentId: `c_${id}` });
+  const canvas = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "@you", kind: "message", conversationId: "cv_room", messageId: `ms_${id}`, title: "canvas:room_1", projectId: null });
 
+  it("says what gave a task on for somebody: they did not choose the reader themselves", () => {
+    const [row] = flatten(group(tree, items({ ...assigned("n1", 1), via: "Team rule" } as OrgNotification), 0)), [own] = flatten(group(tree, items(assigned("n1", 1)), 0));
+    expect([row.who, row.by, own.by]).toEqual(["Asha", "Asha via Team rule", "Asha"]);
+    expect(row.label).toContain("Asha via Team rule assigned you Ship v1.");
+  });
   it("brings an assignment, a review request and a Canvas mention together, one row per piece of work", () => {
     const all = items(assigned("n1", 1), mention("n2", 2), review("n3", 3), canvas("n4", 4), canvas("n5", 5));
     const rows = flatten(group(tree, all, 0));
@@ -233,8 +292,8 @@ describe("presence", () => {
 });
 
 describe("rows about shared apps", () => {
-  const app = (id: string, kind: AppNotification["kind"], over: Partial<AppNotification> = {}): AppNotification => ({ ...base, id, createdAt: 1, readAt: null, body: "", title: "Team lunch", projectId: null, kind, listingId: `lst_${id}`, packageId: "com.asha.lunch", version: "1.0.1", status: "approved", ...over });
-  const row = (n: AppNotification) => group(tree, toItems("acc", "org_1", "Acme", [n]), 0).flatMap((g) => g.items)[0];
+  const app = (id: string, kind: AppListingNotification["kind"], over: Partial<AppListingNotification> = {}): AppListingNotification => ({ ...base, id, createdAt: 1, readAt: null, body: "", title: "Team lunch", projectId: null, kind, listingId: `lst_${id}`, packageId: "com.asha.lunch", version: "1.0.1", status: "approved", ...over });
+  const row = (n: AppListingNotification) => group(tree, toItems("acc", "org_1", "Acme", [n]), 0).flatMap((g) => g.items)[0];
   it("says who shares what, who asks, and what was answered", () => {
     expect(row(app("a", "app_shared"))).toMatchObject({ who: "Asha", what: "shared an app with you", title: "Team lunch", openLabel: "See the app" });
     expect(row(app("b", "app_review", { status: "pending" }))).toMatchObject({ what: "asks to share an app", openLabel: "Answer" });
@@ -250,5 +309,33 @@ describe("rows about shared apps", () => {
     const [a, b, c] = toItems("acc", "org_1", "Acme", [app("a", "app_shared"), app("b", "app_review"), app("c", "app_shared")]).map(workKey);
     expect(a).toBe(c);
     expect(a).not.toBe(b);
+  });
+});
+
+describe("announcements", () => {
+  const note = (id: string, over: Partial<AnnouncementNotification> = {}): AnnouncementNotification => ({ id, kind: "announcement", announcementId: "ann_1", title: "Office closed on Friday", body: "", sender: "Asha", workspaceId: null, projectId: null, createdAt: 1, readAt: null, confirm: false, ...over });
+  const groups = (...n: AnnouncementNotification[]) => group(tree, toItems("acc", "org_1", "Acme", n), 0);
+
+  it("says who announced what, and opens it in Portal", () => {
+    const [g] = groups(note("ann_1")), row = g.items[0];
+    expect(g.id).toBe("new");
+    expect([row.who, row.what, row.title, row.openLabel, row.where]).toEqual(["Asha", "announced", "Office closed on Friday", "Read it", "Acme"]);
+    expect(targetOf(row.item)).toEqual({ appId: PORTAL_APP, viewId: "main", params: { section: "announcements", announcement: "ann_1" } });
+  });
+  it("waits on the reader while it asks them to confirm, and a reminder is the same row", () => {
+    const [g] = groups(note("ann_1~5", { confirm: true, createdAt: 5 }), note("ann_1", { confirm: true, readAt: 2 }));
+    expect([g.id, g.items.length, g.items[0].count]).toEqual(["yours", 1, 2]);
+    expect(g.items[0].label).toContain("Asha asks you to confirm you read Office closed on Friday.");
+    expect(g.items[0].openLabel).toBe("Read and confirm");
+  });
+});
+
+describe("time away", () => {
+  it("asks who covers, in days a person reads, and opens where it is answered", () => {
+    const note = (asks: boolean): AwayNotification => ({ id: `away_${asks}`, kind: "time_away", asks, from: "2027-01-05", until: "2027-01-09", title: null, body: "", sender: "Mia", workspaceId: null, projectId: null, createdAt: 1, readAt: null });
+    const [g] = group(tree, toItems("acc", "org_1", "Acme", [note(true), note(false)]), 0);
+    expect(g.id).toBe("yours");
+    expect(g.items.map((v) => `${v.who} ${v.what} ${v.title}: ${v.openLabel}`).sort()).toEqual(["Mia asks you to cover Jan 5 to Jan 9: Answer", "Mia cannot cover for you Jan 5 to Jan 9: Choose someone else"]);
+    expect(targetOf(g.items[0].item)).toEqual({ appId: PORTAL_APP, viewId: "main", params: { section: "people", view: "away" } });
   });
 });

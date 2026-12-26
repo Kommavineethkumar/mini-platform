@@ -2,6 +2,7 @@
 import { Button, ErrorNote, Field, IconButton, Spinner, useDelayed } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { marksIn } from "../core/match";
+import { KIND } from "../core/plays";
 import type { Found } from "../core/types";
 import { Sun } from "./marks";
 import { keyOf, type Reading } from "./params";
@@ -9,7 +10,14 @@ import { Row } from "./Row";
 import { Rows } from "./Rows";
 import { readingOf, useSearchRun, type SearchRun } from "./searchRun";
 import type { State, Store } from "./store";
+import { type Topic, topicsOfPage, topicsOfPost } from "./topics/model";
 import { fullDate, iso, plural, shortAge } from "./words";
+
+const inTopic = (s: State, id: string, f: Found): boolean => {
+  if (f.kind === "post") return topicsOfPost(s.topics, f, s.sites).includes(id);
+  const page = s.saved.find((p) => p.id === f.id);
+  return !!page && topicsOfPage(s.topics, page, s.sites).includes(id);
+};
 
 /** Words with what was looked for marked in them. Text nodes only: the words are a stranger's. */
 export function Marked({ text, words }: { text: string; words: string }) {
@@ -54,9 +62,9 @@ export function SearchBar({ run, asked, onClose, onOpen }: { run: SearchRun; /**
   );
 }
 
-export function SearchResults({ store, state, run, reading, onOpen }: { store: Store; state: State; run: SearchRun; reading: Reading | null; onOpen: (f: Found) => void }) {
+export function SearchResults({ store, state, topic, onAll, run, reading, onOpen }: { store: Store; state: State; /** Only what is in this topic is shown. */ topic?: Topic | undefined; /** Back to every topic. */ onAll: () => void; run: SearchRun; reading: Reading | null; onOpen: (f: Found) => void }) {
   const now = useSearchRun(run), slow = useDelayed(now.looking);
-  const here = stillHere(now.found, state), rows = here.slice(0, now.rows), open = reading && keyOf(reading);
+  const every = stillHere(now.found, state), here = topic ? every.filter((f) => inTopic(state, topic.id, f)) : every, rows = here.slice(0, now.rows), open = reading && keyOf(reading);
   const done = now.of !== "" && !now.looking && !now.failed;
   useEffect(() => { if (done) store.say(here.length ? `${plural(here.length, "article")} found${now.more ? " so far" : ""}` : "Nothing found"); }, [done, now.of, here.length]);
 
@@ -71,7 +79,13 @@ export function SearchResults({ store, state, run, reading, onOpen }: { store: S
   const only = now.short && <p class="end-sub">Some sites send only the first lines of their posts, so only those can be found here.</p>;
   if (!here.length) return now.looking
     ? <div class="end blank" role="status">{slow && <><Spinner label="" /><p class="end-sub">Looking…</p></>}</div>
-    : (
+    : topic && (every.length || now.more) ? (
+      <div class="end blank">
+        <h2 class="end-title">{`Nothing found in ${topic.name}`}</h2>
+        <p class="end-sub">{every.length ? `${plural(every.length, "article")} outside this topic ${every.length === 1 ? "has" : "have"} these words.` : "There is more to look through."}</p>
+        <Button onClick={onAll}>Search everything</Button>
+      </div>
+    ) : (
       <div class="end blank">
         <h2 class="end-title">Nothing found</h2>
         <p class="end-sub">Every word has to be there. Try fewer words, or only the start of one.</p>
@@ -80,7 +94,7 @@ export function SearchResults({ store, state, run, reading, onOpen }: { store: S
     );
   return (
     <div class="found-list">
-      <Rows>
+      <Rows keys={rows.map((f) => keyOf(readingOf(f)))}>
         {/* biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari */}
         <ul role="list" class="group">
           {rows.map((f) => {
@@ -92,7 +106,8 @@ export function SearchResults({ store, state, run, reading, onOpen }: { store: S
                 <p class="row-facts">
                   <span dir="auto"><Marked text={(page ? page.site : state.sites.find((s) => s.id === f.siteId)?.title) ?? ""} words={now.of} /></span>
                   {f.by && <span dir="auto"><Marked text={f.by} words={now.of} /></span>}
-                  {page && <span>Saved page</span>}
+                  {f.plays && <span>{KIND[f.plays]}</span>}
+                  {page && <span>{f.plays ? "Saved" : "Saved page"}</span>}
                   {f.short && <span>First lines only</span>}
                 </p>
               </Row>

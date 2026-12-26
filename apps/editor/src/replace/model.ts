@@ -3,13 +3,19 @@
 import { type FileGroup, matchesInLine, needleOf, type SearchOptions } from "../search";
 
 /** One place to replace: a 1-based line and [from, to) in it, so it fits the text whatever its line endings are. */
-export interface Edit { line: number; from: number; to: number }
+export interface Edit { line: number; from: number; to: number; /** What goes in here, when it is not the same everywhere (a rename across files, names/). */ next?: string }
 export interface Match extends Edit { id: string; old: string; /** The line around it, shortened. */ pre: string; post: string }
 export interface PlanFile { path: string; /** The text that was searched. */ text: string; matches: Match[] }
 
 export const MAX_MATCHES = 1000;
 const LEAD = 28, TAIL = 160;
 const BREAK = /\r\n?|\n/g;
+
+/** A match as its row shows it: `line` is the text of line `at.line`. */
+export function matchAt(path: string, line: string, at: Edit): Match {
+  const { from, to } = at, indent = line.length - line.trimStart().length, start = Math.max(Math.min(indent, from), from - LEAD);
+  return { ...at, id: `${path}\n${at.line}:${from}`, old: line.slice(from, to), pre: (start > indent ? "…" : "") + line.slice(start, from), post: line.slice(to, to + TAIL).trimEnd() + (line.length > to + TAIL ? "…" : "") };
+}
 
 export function planFiles(groups: FileGroup[], texts: ReadonlyMap<string, string>, query: string, opts: SearchOptions = {}): { files: PlanFile[]; total: number; cut: boolean } {
   const files: PlanFile[] = [], q = query.trim(), needle = needleOf(q, opts);
@@ -20,15 +26,13 @@ export function planFiles(groups: FileGroup[], texts: ReadonlyMap<string, string
     if (g.more) cut = true;
     const lines = text.split(/\r\n?|\n/), matches: Match[] = [];
     for (const hit of g.hits) {
-      const line = lines[hit.line - 1] ?? "", indent = line.length - line.trimStart().length;
+      const line = lines[hit.line - 1] ?? "";
       let end = 0;
       for (const [from, to] of matchesInLine(line, needle, opts)) {
         if (from < end) continue; // two matches inside one expanding character: the first one counts
         if (total >= MAX_MATCHES) { cut = true; break; }
         end = to; total++;
-        const start = Math.max(Math.min(indent, from), from - LEAD);
-        matches.push({ id: `${g.path}\n${hit.line}:${from}`, line: hit.line, from, to, old: line.slice(from, to),
-          pre: (start > indent ? "…" : "") + line.slice(start, from), post: line.slice(to, to + TAIL).trimEnd() + (line.length > to + TAIL ? "…" : "") });
+        matches.push(matchAt(g.path, line, { line: hit.line, from, to }));
       }
     }
     if (matches.length) files.push({ path: g.path, text, matches });
@@ -40,7 +44,7 @@ export function planFiles(groups: FileGroup[], texts: ReadonlyMap<string, string
 export const changing = (files: PlanFile[], replacement: string): PlanFile[] =>
   files.map((f) => ({ ...f, matches: f.matches.filter((m) => m.old !== replacement) })).filter((f) => f.matches.length);
 
-/** `text` with each edit's characters replaced. Every line keeps its own ending. `edits` are in order and do not overlap. */
+/** `text` with each edit's characters replaced, by its own words or by `replacement`. Every line keeps its own ending. `edits` are in order and do not overlap. */
 export function applyEdits(text: string, edits: readonly Edit[], replacement: string): string {
   const starts = [0];
   for (const m of text.matchAll(BREAK)) starts.push(m.index + m[0].length);
@@ -48,7 +52,7 @@ export function applyEdits(text: string, edits: readonly Edit[], replacement: st
   for (const e of edits) {
     const base = starts[e.line - 1];
     if (base === undefined) continue;
-    out += text.slice(at, base + e.from) + replacement;
+    out += text.slice(at, base + e.from) + (e.next ?? replacement);
     at = base + e.to;
   }
   return out + text.slice(at);
@@ -76,11 +80,11 @@ export const doLabel = (n: number, files: number, replacement: string): string =
 const names = (list: Outcome[]): string => list.length <= 2 ? list.map((o) => o.name).join(" and ") : `${list[0]?.name}, ${list[1]?.name} and ${list.length - 2} more`;
 
 /** One line that says what happened, the files that were left out by name. */
-export function endLine(outcomes: readonly Outcome[], did: { undo?: boolean; removed?: boolean; stopped?: boolean } = {}): string {
+export function endLine(outcomes: readonly Outcome[], did: { undo?: boolean; removed?: boolean; renamed?: boolean; stopped?: boolean } = {}): string {
   const by = (s: Outcome["state"]) => outcomes.filter((o) => o.state === s);
   const good = outcomes.filter((o) => o.state === "done" || o.state === "unsaved"), n = good.reduce((sum, o) => sum + o.n, 0);
   const said = [did.stopped ? "Stopped." : "", good.length === 0 ? (did.undo ? "Nothing was put back." : "Nothing was changed.")
-    : did.undo ? `Put back ${filesWord(good.length)}.` : `${did.removed ? "Removed" : "Replaced"} ${n.toLocaleString("en-US")} in ${filesWord(good.length)}.`];
+    : did.undo ? `Put back ${filesWord(good.length)}.` : `${did.renamed ? "Renamed" : did.removed ? "Removed" : "Replaced"} ${n.toLocaleString("en-US")} in ${filesWord(good.length)}.`];
   const each = (list: Outcome[], one: string, many: string) => { if (list.length) said.push(`${names(list)} ${list.length === 1 ? one : many}.`); };
   each(by("unsaved"), "had unsaved edits, so it is changed in its tab and not saved", "had unsaved edits, so they are changed in their tabs and not saved");
   each(by("changed"), "changed in the meantime, so it was left as it is", "changed in the meantime, so they were left as they are");

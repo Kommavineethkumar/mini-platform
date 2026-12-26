@@ -23,9 +23,10 @@ vi.mock("@mini/sdk", async (actual) => {
 });
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
-import { commands } from "../src/commands";
+import { commands, menuRows as menuRowsOf } from "../src/commands";
 import type { CanvasRoom } from "../src/collab";
 import { validShape, type Shape } from "../src/model";
+import { STARTERS } from "../src/starters";
 import { menuRows, moreRow, openMenu, zoomRow } from "./fixtures/boardMenus";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
@@ -86,7 +87,7 @@ describe("starting a board", () => {
   it("adds a layout from the empty board as one step: selected, and one Undo takes it all away", async () => {
     await open();
     const cards = [...el.querySelectorAll<HTMLButtonElement>(".first-run [data-starter]")];
-    expect(cards.map((c) => c.textContent)).toEqual(["Brainstorm", "Retro", "Flow", "User journey"]);
+    expect(cards.map((c) => c.textContent)).toEqual(["Brainstorm", "Look back", "Flow chart", "User journey"]);
     await press(el.querySelector('[data-starter="brainstorm"]'));
     expect(canvasLabel()).toBe("Canvas with 7 shapes, 7 selected");
     await press(barButton("Undo"));
@@ -120,11 +121,73 @@ describe("starting a board", () => {
     await press(await moreRow("Start from a layout…", el));
     const dialog = document.querySelector('[role="dialog"][aria-label="Start from a layout"], [role="alertdialog"][aria-label="Start from a layout"]');
     expect(dialog).not.toBeNull();
+    // The one used last is on top, and the picture beside the list is of the one picked.
+    expect(dialog?.querySelector(".gallery-group h3")?.textContent).toBe("Used last");
+    expect(dialog?.querySelector("[data-starter]")?.getAttribute("data-starter")).toBe("flow");
     await press(dialog?.querySelector('[data-starter="retro"]'));
-    expect(canvasLabel()).toMatch(/^Canvas with 18 shapes/);
+    expect(canvasLabel()).toMatch(/^Canvas with 12 shapes/); // picked, not added yet
+    expect(dialog?.querySelector(".gallery-look h3")?.textContent).toBe("Look back");
+    await press([...(dialog?.querySelectorAll(".gallery-look button") ?? [])].find((b) => b.textContent === "Add to the board"));
+    expect(document.querySelector(".canvas-gallery")).toBeNull();
+    expect(canvasLabel()).toMatch(/^Canvas with 21 shapes, 3 selected/);
+    await press(barButton("Undo"));
+    expect(canvasLabel()).toMatch(/^Canvas with 12 shapes/);
     const ids = commands.list().map((c) => c.id);
     expect(ids).toContain("layout.pick");
-    for (const id of ["brainstorm", "retro", "flow", "journey"]) expect(ids).toContain(`layout.add:${id}`);
+    for (const id of ["brainstorm", "retro", "flow", "journey", "roadmap", "week"]) expect(ids).toContain(`layout.add:${id}`);
+    // Each is found by what is typed; with nothing typed only the first few are listed.
+    const labels = (q: string) => menuRowsOf(commands.list(), q).map((r) => r.command.label);
+    expect(labels("")).not.toContain("Add layout: Roadmap");
+    expect(labels("roadmap")).toContain("Add layout: Roadmap");
+    // Another word for a layout never puts it before what a command is called.
+    const plain = labels("table"), first = plain.findIndex((l) => l.startsWith("Add layout: "));
+    expect(first).toBeGreaterThan(plain.findIndex((l) => /table/i.test(l)));
+  });
+
+  it("the gallery narrows by group and by words, and is worked with the keys", async () => {
+    await open();
+    await press([...el.querySelectorAll(".first-run button")].find((b) => b.textContent === `All ${STARTERS.length} layouts…`));
+    const dialog = document.querySelector(".canvas-gallery") as HTMLElement, cards = () => [...dialog.querySelectorAll<HTMLElement>("[data-card]")], picked = () => dialog.querySelector(".gallery-look h3")?.textContent;
+    const key = (k: string) => act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    expect(cards()).toHaveLength(STARTERS.length);
+    await press([...dialog.querySelectorAll(".gallery-views button")].find((b) => b.textContent === "Research"));
+    expect(cards()).toHaveLength(STARTERS.filter((s) => s.group === "research").length);
+    await press([...dialog.querySelectorAll(".gallery-views button")].find((b) => b.textContent === "All layouts"));
+    const search = dialog.querySelector("input") as HTMLInputElement;
+    const type = async (t: string) => { await act(async () => { search.value = t; search.dispatchEvent(new Event("input", { bubbles: true })); }); await tick(); };
+    await type("zzz");
+    expect(cards()).toHaveLength(0);
+    expect(dialog.textContent).toContain("No layout has these words");
+    await type("decision");
+    expect(dialog.querySelector('[role="status"]')?.textContent).toMatch(/^\d layouts found$/);
+    search.focus();
+    await key("ArrowDown");
+    expect(document.activeElement).toBe(cards()[0]);
+    const first = picked();
+    await key("ArrowRight");
+    expect(document.activeElement).toBe(cards()[1]);
+    expect(picked()).not.toBe(first);
+    expect(cards().filter((c) => c.tabIndex === 0)).toHaveLength(1);
+    await key("Enter");
+    await tick(60);
+    expect(document.querySelector(".canvas-gallery")).toBeNull();
+    expect(canvasLabel()).not.toBe("Canvas with 0 shapes");
+  });
+
+  it("on a narrow pane a card opens its picture over the list, with a way back", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width"), media: q, addEventListener() {}, removeEventListener() {} }));
+    await open();
+    await press([...el.querySelectorAll(".first-run button")].find((b) => b.textContent?.endsWith("layouts…") && b.textContent.startsWith("All")));
+    const dialog = document.querySelector(".canvas-gallery") as HTMLElement, button = (t: string) => [...dialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
+    expect(dialog.querySelector(".gallery-look")).toBeNull();
+    await press(dialog.querySelector('[data-starter="roadmap"]'));
+    expect(dialog.querySelector(".gallery-look h3")?.textContent).toBe("Roadmap");
+    expect(dialog.querySelector("[data-card]")).toBeNull();
+    await press(button("All layouts"));
+    expect(dialog.querySelector(".gallery-look")).toBeNull();
+    await press(dialog.querySelector('[data-starter="roadmap"]'));
+    await press(button("Add to the board"));
+    expect(canvasLabel()).toMatch(/^Canvas with 17 shapes/);
   });
 });
 
@@ -168,7 +231,7 @@ describe("the toolbar", () => {
     expect(el.querySelector('.bar button[aria-label^="Zoom, now"]')).toBeNull();
     expect(el.querySelector('.bar button[aria-label^="Comments"]')).toBeNull();
     // The tools keep their names for screen readers and tooltips.
-    expect([...el.querySelectorAll(".bar [role=tab]")].map((t) => t.textContent)).toEqual(["Select", "Rectangle", "Text", "Sticky note", "Connector"]);
+    expect([...el.querySelectorAll(".bar [role=tab]")].map((t) => t.textContent)).toEqual(["Select", "Rectangle", "Text", "Sticky note", "Connector", "Draw"]);
     expect(await moreRow("Comments", el)).not.toBeNull();
     expect(await moreRow("Zoom to fit", el)).not.toBeNull();
     expect(await moreRow("Zoom in", el)).not.toBeNull();

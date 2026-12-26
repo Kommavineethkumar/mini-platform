@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { App } from "../src/App";
 import type { PdfDocument } from "../src/pdf";
 import type { RevisionPages, ReviewView } from "../src/review";
-import { discussWords } from "../src/live/useSharedReview";
+import { discussWords, useSharedReview } from "../src/live/useSharedReview";
 import { makeHub, scopeOf } from "./live-kit";
 import { synthPdf } from "./synth-pdf";
 
@@ -26,6 +26,7 @@ const fx = vi.hoisted(() => ({
   openers: new Set<(key: string) => unknown>(),
   infos: new Set<(info: unknown) => void>(),
   discuss: vi.fn(),
+  did: vi.fn(),
   waiting: undefined as string | undefined,
 }));
 vi.mock("@mini/sdk", async (load) => ({
@@ -42,6 +43,7 @@ vi.mock("@mini/sdk", async (load) => ({
       },
       onInfo: (cb: (info: unknown) => void) => { fx.infos.add(cb); return () => { fx.infos.delete(cb); }; },
       discuss: fx.discuss,
+      did: (words: string) => fx.did(words, fx.shown.at(-1)),
     },
     on: (name: string, cb: (data: unknown) => void) => { fx.on.set(name, cb); return () => { fx.on.delete(name); }; },
     handle: () => () => {},
@@ -89,6 +91,7 @@ beforeEach(() => {
   fx.shown.length = 0;
   fx.waiting = undefined;
   fx.discuss.mockReset();
+  fx.did.mockReset();
   portal = { review: { id: "review", title: "Fixture plan", orgId: "org_fixture", workspaceId: "ws_fixture", projectId: "prj_fixture", latestRevision: 2, canRevise: false }, revisions: [first.revision, second.revision], comments: [] };
   fx.request.mockReset().mockImplementation(async (_account: string, _method: string, path: string) => {
     if (!path.startsWith("/document-reviews/review")) throw Object.assign(new Error("not found"), { status: 404 });
@@ -127,6 +130,25 @@ describe("naming the review in front", () => {
     await vi.waitFor(() => expect(host.querySelector(".rev-line")).toBeNull());
     await vi.waitFor(() => expect(last()).toBeNull());
     expect(JSON.stringify(fx.shown)).not.toContain("alary");
+  });
+
+  it("says that a revision was shared once that review is the one named, and never of another one", async () => {
+    const shared: { current: { id: string; words: string } | undefined } = { current: undefined };
+    const Named = ({ view }: { view?: ReviewView }) => { useSharedReview({ view, open: () => {}, shared }); return null; };
+    const draw = (view?: ReviewView) => act(async () => { render(<Named view={view} />, host); });
+    await draw();
+    shared.current = { id: "review", words: "shared a new revision" };
+    await draw();
+    expect(fx.did).not.toHaveBeenCalled();
+    await draw(portal);
+    expect(fx.did.mock.calls).toEqual([["shared a new revision", ITEM]]);
+    await draw(portal);
+    await draw();
+    shared.current = { id: "other", words: "shared a new revision" };
+    await draw(portal);
+    await draw();
+    await draw(portal);
+    expect(fx.did).toHaveBeenCalledTimes(1);
   });
 
   it("takes the name back when the workspace in front changes, before anything of it can be seen there", async () => {

@@ -79,7 +79,8 @@ const AT_NAME = /(^|[\s(])@(\p{L}(?:[\p{L}\p{N}_-]|\.(?=[\p{L}\p{N}]))*)/u;
 const NOT_A_NAME = new Set(("todo to-do task action actions note notes next question questions decision decisions agreed idea urgent important priority optional blocked waiting done later soon by due deadline date when " +
   "where who what why how update reminder warning info budget design marketing sales finance legal draft final new old high low medium today tomorrow monday tuesday wednesday thursday friday saturday sunday " +
   "january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec tbd tbc fyi asap q1 q2 q3 q4").split(" "));
-const aName = (s: string) => s.split(/, | and | & |\/| /).every((w) => !NOT_A_NAME.has(w.toLowerCase().replace(/\.$/, "")));
+/** Whether words written like a name can be one: "Monday" and "Budget" are not. */
+export const aName = (s: string) => s.split(/, | and | & |\/| /).every((w) => !NOT_A_NAME.has(w.toLowerCase().replace(/\.$/, "")));
 
 /** Who a to-do is for, and its words without the name where taking it out leaves a whole sentence. */
 export function personOf(text: string): { person: string | null; text: string } {

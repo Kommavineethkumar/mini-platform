@@ -1,12 +1,14 @@
-// The tidy actions (files.tidy.plan.v1, .apply.v1, .undo.v1) and files.large.v1: the disk and storage side of tidy.ts.
+// The tidy actions (files.tidy.plan.v1, .apply.v1, .move.v1, .undo.v1) and files.large.v1: the disk and storage side of tidy.ts.
 // An apply keeps the list of its moves in Files' own storage before the first file moves, so its Undo holds even when Mini
 // stops part way. The list is names only, for 30 days and the newest 10 tidies.
+import { diskWords } from "./diskWords";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { contentHash, nextFreeName, TRASH_DIR } from "./core";
 import { isKeptDir } from "./keepfolder/keep";
 import { joinPath, parentPath, pathSafety } from "./policy";
 import { walk } from "./space/walk";
-import { appliedText, checkBy, checkNumber, codeRefusal, largeFiles, LISTED, tidyPlan, undoneText, type LargeFile, type Skipped, type TidyAsk, type TidyBy, type TidyMove, type TidyPlan } from "./tidy";
+import { appliedText, checkBy, checkNumber, largeFiles, GONE, LISTED, NAME_USED, tidyPlan, tidyRefusal, undoneText, type LargeFile, type Skipped, type TidyAsk, type TidyBy, type TidyMove, type TidyPlan } from "./tidy";
+import { tidyMove, type TidyMoved, type TidyMoveInput } from "./tidy/move";
 import type { Entry } from "./tidy/plan";
 import { type FilesUndo, undoTidy } from "./undo";
 
@@ -18,11 +20,14 @@ export interface TidyApplied {
   skipped: Skipped[]; skippedCount: number;
   text: string; undo?: FilesUndo;
 }
-export interface TidyUndone { path: string; putBack: number; left: Skipped[]; leftCount: number; foldersRemoved: number; foldersLeft: string[]; text: string }
+export interface TidyUndone { path: string; putBack: number; left: Skipped[]; leftCount: number; foldersRemoved: number; foldersLeft: string[]; text: string;
+  /** Only when `most` was given: how many are still to put back, and each file that went back, from where and to where. */
+  more?: number; back?: { from: string; to: string }[] }
 export type TidyActions = {
   "files.tidy.plan.v1": { input: TidyInput; output: TidyPlan };
   "files.tidy.apply.v1": { input: TidyInput & { expectedDigest?: string }; output: TidyApplied };
-  "files.tidy.undo.v1": { input: { id: string }; output: TidyUndone };
+  "files.tidy.move.v1": { input: TidyMoveInput; output: TidyMoved };
+  "files.tidy.undo.v1": { input: { id: string; most?: number }; output: TidyUndone };
   "files.large.v1": { input: { path?: string; minMb?: number; olderThanDays?: number; limit?: number } | undefined; output: { path: string; files: LargeFile[]; count: number; bytes: number; complete: boolean; text: string } };
 };
 
@@ -48,15 +53,19 @@ export interface TidyHost {
 export const TIDY_PREFIX = "files:tidy:";
 export const TIDY_KEPT = 10;
 export const TIDY_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
-const TIDY_ID = /^tidy_[0-9a-f-]{36}$/;
-/** What a tidy did: each file's old name, its folder, and its new name when it got another. */
-interface Kept { id: string; at: number; path: string; made: string[]; moves: [name: string, folder: string, as?: string][] }
+export const TIDY_ID = /^tidy_[0-9a-f-]{36}$/;
+/** What a tidy did: each file's old name, its folder, and its new name when it got another. `stayed`: those an Undo already left. */
+export interface Kept { id: string; at: number; path: string; made: string[]; moves: [name: string, folder: string, as?: string][]; stayed?: Kept["moves"] }
 
-const coded = (code: "not_found" | "invalid_input" | "conflict", message: string) => Object.assign(new Error(message), { code });
-const why = (error: unknown) => { const message = (error as { message?: unknown } | null)?.message; return typeof message === "string" && message ? message : "It could not be moved."; };
+export const coded = (code: "not_found" | "invalid_input" | "conflict", message: string) => Object.assign(new Error(message), { code });
+export const why = (error: unknown) => {
+  const message = (error as { message?: unknown } | null)?.message;
+  if (typeof message !== "string" || !message) return "It could not be moved.";
+  return /permission denied/i.test(message) ? "This computer does not let Files change what is in this folder." : diskWords(message);
+};
 const LARGE_LIMITS = { items: 20_000, depth: 24, ms: 8_000, at: 6 };
 
-const isKept = (value: Kept | null): value is Kept => !!value && typeof value.path === "string" && typeof value.at === "number"
+export const isKept = (value: Kept | null): value is Kept => !!value && typeof value.path === "string" && typeof value.at === "number"
   && Array.isArray(value.made) && Array.isArray(value.moves);
 
 export function tidyActions(host: TidyHost) {
@@ -64,9 +73,8 @@ export function tidyActions(host: TidyHost) {
     path: joinPath(path, entry.name), name: entry.name, kind: entry.kind, size: entry.size, mtime: entry.mtime ?? null,
     hidden: entry.name.startsWith("."), blocked: entry.name.includes("\\") || pathSafety(joinPath(path, entry.name)).blocked,
   }));
-  const ready = async (ctx: WorkerCtx, input: TidyInput | undefined) => {
-    const by = checkBy(input?.by), olderThanDays = checkNumber(input?.olderThanDays, "olderThanDays");
-    const path = await host.folder(ctx, input?.path ?? "");
+  /** Everything directly in `path`, or a refusal when its files are not to be moved. */
+  const look = async (ctx: WorkerCtx, path: string): Promise<Entry[]> => {
     const above: string[] = [];
     for (let at = path; at;) { at = parentPath(at); above.push(at); }
     const [entries, over] = await Promise.all([
@@ -74,8 +82,13 @@ export function tidyActions(host: TidyHost) {
       // A folder above that cannot be read says nothing about this one.
       Promise.all(above.map(async (folder) => ({ path: folder, names: (await host.list(ctx, folder).catch(() => [])).map((entry) => entry.name) }))),
     ]);
-    const refusal = codeRefusal(path, entries, over);
+    const refusal = tidyRefusal(path, entries, over);
     if (refusal) throw coded("invalid_input", refusal);
+    return entries;
+  };
+  const ready = async (ctx: WorkerCtx, input: TidyInput | undefined) => {
+    const by = checkBy(input?.by), olderThanDays = checkNumber(input?.olderThanDays, "olderThanDays");
+    const path = await host.folder(ctx, input?.path ?? ""), entries = await look(ctx, path);
     const ask: TidyAsk = { path, by, ...(olderThanDays ? { olderThanDays } : {}) };
     return { path, entries, ...tidyPlan(ask, entries, Date.now(), contentHash) };
   };
@@ -160,40 +173,49 @@ export function tidyActions(host: TidyHost) {
       };
     },
 
-    async "files.tidy.undo.v1"(input: { id: string }, ctx: WorkerCtx): Promise<TidyUndone> {
+    "files.tidy.move.v1": (input: TidyMoveInput, ctx: WorkerCtx) => tidyMove(host, { look, namesIn, prune }, input, ctx),
+
+    async "files.tidy.undo.v1"(input: { id: string; most?: number }, ctx: WorkerCtx): Promise<TidyUndone> {
       const gone = () => coded("not_found", `This tidy can no longer be undone. Files keeps the newest ${TIDY_KEPT} for 30 days.`);
       if (typeof input?.id !== "string" || !TIDY_ID.test(input.id)) throw gone();
       const key = TIDY_PREFIX + input.id, kept = await host.kv.get<Kept>(ctx, key);
       if (!isKept(kept)) throw gone();
       if (Date.now() - kept.at > TIDY_KEPT_MS) { await host.kv.remove(ctx, key); throw gone(); }
-      const path = await host.folder(ctx, kept.path);
+      // A part at a time, the newest move first: what one part leaves is set aside, so the next part goes on from there.
+      const most = Math.floor(checkNumber(input.most, "most") ?? 0), aside = kept.stayed ?? [];
+      const all = !most ? [...aside, ...kept.moves] : kept.moves.length ? kept.moves : aside, cut = most ? Math.max(0, all.length - most) : 0;
+      const rest = all.slice(0, cut), part = all.slice(cut), path = await host.folder(ctx, kept.path);
       const inside = new Map<string, Set<string>>(), here = new Set(await namesIn(ctx, path));
-      for (const folder of new Set([...kept.moves.map((move) => move[1]), ...kept.made])) inside.set(folder, new Set((await host.list(ctx, joinPath(path, folder)).catch(() => [])).map((entry) => entry.name)));
+      for (const folder of new Set([...part.map((move) => move[1]), ...(rest.length ? [] : kept.made)])) inside.set(folder, new Set((await host.list(ctx, joinPath(path, folder)).catch(() => [])).map((entry) => entry.name)));
 
       const back = new Map<string, string>(), left: Skipped[] = [], still: Kept["moves"] = [];
-      for (const move of [...kept.moves].reverse()) {
+      for (const move of [...part].reverse()) {
         const [name, folder, as = name] = move;
         const stay = (reason: string) => { left.push({ name, reason }); still.unshift(move); };
         // The names are Files' own, but they are still checked like any other path before they are used.
         if (![name, as].every((leaf) => leaf && !/[\\/\0]/.test(leaf) && leaf !== "..") || pathSafety(joinPath(path, `${folder}/${as}`)).blocked || folder.split("/").includes("..")) continue;
-        if (!inside.get(folder)?.has(as)) { if (!here.has(name)) left.push({ name, reason: "It is no longer where the tidy put it" }); continue; }
-        if (here.has(name)) { stay("Another file has its old name now"); continue; }
+        if (!inside.get(folder)?.has(as)) { if (!here.has(name)) left.push({ name, reason: GONE }); continue; }
+        if (here.has(name)) { stay(NAME_USED); continue; }
         const from = joinPath(path, `${folder}/${as}`), to = joinPath(path, name);
         try { await ctx.cap("host.fs", "rename", { path: host.hostPath(from), to: host.hostPath(to) }); back.set(from, to); here.add(name); }
-        catch (error) { stay(host.isConflict(error) ? "Another file has its old name now" : why(error)); }
+        catch (error) { stay(host.isConflict(error) ? NAME_USED : why(error)); }
       }
       // Only a folder the tidy made, and only an empty one: without `recursive` the host refuses any other.
       let removed = 0;
       const foldersLeft: string[] = [];
-      for (const folder of [...kept.made].reverse()) {
+      for (const folder of rest.length ? [] : [...kept.made].reverse()) {
         if (!folder || folder.split("/").some((part) => !part || part === "..") || (!inside.get(folder)?.size && !here.has(folder.split("/")[0] ?? ""))) continue;
         try { await ctx.cap("host.fs", "remove", { path: host.hostPath(joinPath(path, folder)) }); removed++; }
         catch { if ((await host.list(ctx, joinPath(path, folder)).then(() => true, () => false))) foldersLeft.unshift(folder); }
       }
       // Files whose old name is taken can be put back later; nothing else is kept.
-      if (still.length) await host.kv.set(ctx, key, { ...kept, made: foldersLeft, moves: still }); else await host.kv.remove(ctx, key);
+      const { stayed: _, ...was } = kept, held = most && kept.moves.length ? [...still, ...aside] : still;
+      if (rest.length) await host.kv.set(ctx, key, { ...was, moves: rest, ...(held.length ? { stayed: held } : {}) });
+      else if (held.length) await host.kv.set(ctx, key, { ...was, made: foldersLeft, moves: held });
+      else await host.kv.remove(ctx, key);
       const tracked = !back.size || await host.retrack(ctx, (at) => back.get(at) ?? at);
-      return { path, putBack: back.size, left: left.slice(0, LISTED), leftCount: left.length, foldersRemoved: removed, foldersLeft, text: undoneText(path, back.size, left, left.length, removed, foldersLeft, !tracked) };
+      return { path, putBack: back.size, left: most ? left : left.slice(0, LISTED), leftCount: left.length, foldersRemoved: removed, foldersLeft, text: undoneText(path, back.size, left, left.length, removed, foldersLeft, !tracked),
+        ...(most ? { more: rest.length, back: [...back].map(([from, to]) => ({ from, to })) } : {}) };
     },
 
     async "files.large.v1"(input: { path?: string; minMb?: number; olderThanDays?: number; limit?: number } | undefined, ctx: WorkerCtx) {

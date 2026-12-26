@@ -5,7 +5,7 @@ import manifest from "../manifest.json";
 import type { BoardData, Task } from "../src/core";
 import { NO_TASK, aboutOf, oneTask, weekLater } from "../src/oneTask";
 import { personalKey, seedState } from "../src/personal";
-import { forTask, onThisBoard } from "../src/recipeThis";
+import { forTask, onThisBoard, recipesForTasks } from "../src/recipeThis";
 import worker from "../src/worker";
 import { columns, fakePortal } from "./fake-portal";
 
@@ -42,6 +42,7 @@ describe("one task in full", () => {
   it("says in plain words when the task is not there", () => {
     expect(() => oneTask("tsk_9", data(task({})), "2026-12-24", "done")).toThrow(NO_TASK);
     expect(() => oneTask("tsk_9", null, "2026-12-24", undefined)).toThrow(NO_TASK);
+    expect(() => oneTask("tsk_9", null, "2026-12-24", undefined)).toThrow(expect.objectContaining({ code: "not_found" }));
   });
 });
 
@@ -65,7 +66,8 @@ describe("teamboard.task.get.v1", () => {
     const some = personal(state);
     const out = await get({ id: first.id }, some.ctx);
     expect(out).toMatchObject({ id: first.id, title: first.title });
-    expect(Object.keys(a?.output.properties ?? {}).filter((k) => !(k in out))).toEqual([]);
+    // Every other key is there each time; these say in their description when they are.
+    expect(Object.keys(a?.output.properties ?? {}).filter((k) => !(k in out))).toEqual(["milestone", "risk", "commentList", "commentsLeftOut"]);
     expect(new Set(some.ops)).toEqual(new Set(["get"]));
     await expect(get({ id: "../x" }, some.ctx)).rejects.toThrow('"id" must be a task id');
   });
@@ -83,4 +85,11 @@ it("hands over the id and the title, and only of a task on the board that is ope
   expect(onThisBoard({ projectId: "prj_2" }, false, "prj_1")).toBe(false);
   expect(onThisBoard({ projectId: "prj_2" }, false, undefined)).toBe(false);
   expect(onThisBoard({ projectId: null }, true, undefined)).toBe(true);
+});
+
+it("several go together, without the ones of another project's board, which are counted", () => {
+  const all = [task({ id: "tsk_1", projectId: "prj_1" }), task({ id: "tsk_2", projectId: "prj_2" })];
+  expect(recipesForTasks(all, false, "org_1/prj_1")?.label).toBe("Run a recipe on this…");
+  expect(recipesForTasks(all, true, undefined)?.label).toBe("Run a recipe on these 2…");
+  expect(recipesForTasks(all, false, "prj_3")).toBeNull();
 });

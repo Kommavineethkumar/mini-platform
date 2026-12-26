@@ -3,7 +3,7 @@
    window and never in the way of the real pointer. A refusal shows beside it for a moment. */
 .rhand { position: fixed; left: 0; top: 0; z-index: 95; /* style-ok: above panes, dialogs and toasts (80): the cursor points at them */ pointer-events: none; display: inline-flex; align-items: flex-start; gap: var(--sp-1); color: var(--progress); will-change: transform; transition: transform var(--dur-fast) var(--ease-linear), opacity var(--dur-slow) var(--ease); }
 .rhand svg { flex: none; fill: currentColor; stroke: var(--ground); stroke-width: 1; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); /* style-ok: a cursor's own small shadow */ }
-.rhand-tag { margin-top: var(--sp-3); display: inline-flex; align-items: center; height: 18px; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--progress); color: var(--on-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1; white-space: nowrap; }
+.rhand-tag { margin-top: var(--sp-3); display: inline-flex; align-items: center; height: 18px; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--progress); color: var(--on-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); white-space: nowrap; }
 .rhand[data-faded] { opacity: 0; }
 .rhand-tip { position: absolute; left: 18px; top: 36px; max-width: 280px; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--sheet); color: var(--warn-ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); white-space: normal; }
 :root[data-motion="reduced"] .rhand { transition: none; }

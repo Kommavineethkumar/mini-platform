@@ -55,7 +55,7 @@ describe("the Agent and Living seams", () => {
   });
 
   it("does not report a file the message box refuses", async () => {
-    await fire(box(), "drop", { types: ["Files"], files: [{ type: "application/pdf", name: "a.pdf" }] });
+    await fire(box(), "drop", { types: ["Files"], files: [{ type: "video/quicktime", name: "a.mov" }] });
     expect(c.attachImageFiles).not.toHaveBeenCalled();
     expect(c.set).toHaveBeenCalled(); // refused in words
     expect(sent).toEqual([]);

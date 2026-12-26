@@ -59,7 +59,7 @@ it("filters sections as you type and opens one with the keyboard", async () => {
   expect(f.getAttribute("aria-activedescendant")).toBe(must(opts[0]).id);
   // The section list gives way to the results while searching.
   expect(root.querySelector("nav button.row")).toBeNull();
-  expect(must(root.querySelector('[role="status"][aria-live="polite"]')).textContent).toMatch(/sections? match/);
+  expect(must(root.querySelector('[role="status"][aria-live="polite"]')).textContent).toMatch(/settings? match/);
   key("Enter");
   expect(navigate).toHaveBeenCalledWith("settings", { section: "privacy", row: "recovery-key" });
   expect(field().value).toBe("");
@@ -136,7 +136,7 @@ it("lists the settings opened from it lately when the empty field has the keyboa
   navigate.mockClear();
   act(() => field().blur());
   act(() => field().focus());
-  expect(recents().map((r) => r.querySelector(".b")?.textContent)).toEqual(["Text size", "Recovery key"]);
+  expect(recents().map((r) => r.querySelector(".a")?.textContent)).toEqual(["Text size", "Recovery key"]);
   expect(root.querySelector("nav button.row")).not.toBeNull(); // the sections stay where they were
   // Return does nothing until one is chosen.
   key("Enter");
@@ -189,7 +189,7 @@ it("moves through results with the arrow keys", async () => {
 it("lists ten items, each section id still reachable", () => {
   expect(SETTINGS_NAV.map((g) => g.label)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Devices and remote access", "Advanced", "About"]);
   const ids = [...SECTIONS].sort();
-  expect(ids).toEqual(["about", "accounts", "agent", "agents", "appearance", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso", "mcp-servers", "menubar", "models", "notifications", "privacy", "relay", "running", "shortcuts", "tabs", "vault", "voice", "workspaces"]);
+  expect(ids).toEqual(["about", "accounts", "agent", "agents", "appearance", "apps", "changes", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso", "mcp-servers", "menubar", "models", "notifications", "privacy", "relay", "running", "shortcuts", "tabs", "vault", "voice", "workspaces"]);
   // Old links keep landing somewhere sensible.
   for (const old of ["notification", "alerts", "agent-access", "mcp", "mcp-client", "providers", "browser", "diagnose", "services", "background", "privacy-and-data", "organisation", "dev"]) expect(ids).toContain(sectionOf(old));
   expect(sectionOf("text-size")).toBe("appearance");
@@ -243,7 +243,7 @@ const open = (section: string) => act(() => render(h(SettingsPage, { params: { s
 it("titles the page with the item's name once, and shows no tabs for an item with one section", () => {
   expect([...root.querySelectorAll("h1")].map((x) => x.textContent)).toEqual(["General"]);
   // General holds Shortcuts as its second tab, which keeps the side list within ten items.
-  expect(tabs().map((t) => t.textContent)).toEqual(["General", "Tabs", "Shortcuts"]);
+  expect(tabs().map((t) => t.textContent)).toEqual(["General", "Tabs", "Shortcuts", "Changes"]);
   open("shortcuts");
   expect(root.querySelector(".set-layout nav button.row[aria-current]")?.textContent).toBe("General");
   expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Shortcuts");
@@ -298,4 +298,20 @@ it("finds a section by its tab's name and by its item's name", async () => {
   await type("devices and remote");
   const opts = [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')].map((o) => o.textContent);
   expect(opts.slice(0, 2)).toEqual(["Devices and remote access › Use Mini remotely", "Devices and remote access › Channels"]);
+});
+
+it("shows a result by the row's own name, whatever word found it", async () => {
+  await type("dark");
+  expect(root.querySelector('#set-hits [role="option"] .a')?.textContent).toBe("Theme");
+});
+
+it("says in one line when Mini has no such setting, with the closest ones to pick", async () => {
+  await type("language");
+  expect(root.querySelector(".set-near")?.textContent).toBe("Mini has no language setting yet. It is in English.");
+  expect(root.querySelector('[role="listbox"]')).toBeNull();
+  expect(root.querySelector("nav button.row")).toBeNull();
+  await type("battery");
+  expect(root.querySelector(".set-near")?.textContent).toMatch(/^Mini has no battery setting/);
+  key("Enter");
+  expect(navigate).toHaveBeenCalledWith("settings", { section: "tabs", row: "tab-sleep" });
 });

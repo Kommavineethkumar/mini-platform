@@ -160,7 +160,7 @@ export async function syncSweepSchedule(cap: Cap, wanted: boolean): Promise<"set
     await cap("remove", { id: STREAM_SWEEP_SCHEDULE_ID });
     return "removed";
   }
-  if (have && have.enabled && have.action === "agent.bot.trigger.v1" && have.input?.event === STREAM_SWEEP_EVENT && have.spec?.kind === "every" && have.spec.minutes === STREAM_SWEEP_MINUTES) return "kept";
+  if (have?.enabled && have.action === "agent.bot.trigger.v1" && have.input?.event === STREAM_SWEEP_EVENT && have.spec?.kind === "every" && have.spec.minutes === STREAM_SWEEP_MINUTES) return "kept";
   await cap("set", sweepSchedule());
   return "set";
 }

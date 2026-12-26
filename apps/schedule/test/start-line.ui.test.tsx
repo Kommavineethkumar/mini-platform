@@ -39,7 +39,7 @@ afterEach(tearDown);
 it("offers ways to begin only while there are no events", async () => {
   await start();
   expect(line()?.textContent).toContain("Block out my week");
-  expect(line()?.textContent).toContain("Bring in a calendar file");
+  expect(line()?.textContent).toContain("Import a calendar file");
   await act(async () => { lab.shared.rows = [row("a", { title: "Planning", start: on(6, 10), end: on(6, 11) })]; lab.shared.tell(); });
   expect(line()).toBeNull();
 });
@@ -53,6 +53,13 @@ it("fills in the event form from a typed line, and saves nothing by itself", asy
   expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toContain("Lunch");
   expect(lab.shared.rows).toEqual([]);
   expect([readsEnglish("en-GB"), readsEnglish("de"), readsEnglish(undefined)]).toEqual([true, false, false]);
+});
+
+it("says how Mini reminds, when the line asks to be reminded", async () => {
+  await start();
+  const field = need(root.querySelector<HTMLInputElement>('[aria-label="Type an event"]'), "line");
+  await act(async () => { field.value = "Call the plumber Friday 1pm, remind me 10 minutes before"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(line()?.textContent).toContain("Mini reminds you 10 minutes before, when “Remind me” is on in More.");
 });
 
 it("says when what was typed will repeat", async () => {

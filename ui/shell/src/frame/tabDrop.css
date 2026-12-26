@@ -1,5 +1,6 @@
-.tab-drop-panel { display: flex; gap: var(--sp-2); padding: var(--sp-2); z-index: 42; pointer-events: none; }
-.tab-drop-zone { flex: 1; min-width: 0; display: grid; place-items: center; padding: var(--sp-3); border: 1px solid var(--progress); border-radius: var(--r-lg); background: color-mix(in srgb, var(--ground) 88%, var(--progress)); color: var(--progress-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-align: center; pointer-events: auto; }
+/* Out of flow in its own grid cells (the grid is what it is placed in), so that a copy of it can fade out where it was. */
+.tab-drop-panel { position: absolute; inset: 0; display: flex; gap: var(--sp-2); padding: var(--sp-2); z-index: 42; pointer-events: none; animation: mini-fade var(--dur-fast) var(--ease); }
+.tab-drop-zone { flex: 1; min-width: 0; display: grid; place-items: center; padding: var(--sp-3); border: 1px solid var(--progress); border-radius: var(--r-lg); background: color-mix(in srgb, var(--ground) 88%, var(--progress)); color: var(--progress-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-align: center; pointer-events: auto; transition: background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .tab-drop-zone.hot { background: color-mix(in srgb, var(--ground) 65%, var(--progress)); box-shadow: inset 0 0 0 2px var(--progress); }
 .tab-drop-spacer { flex: 2; }
 /* "Add to this note" and its like (state/pageTakers.ts): what the pane shows takes the page. Same paper as the edges, so the three
@@ -11,3 +12,5 @@
 .zone.xz.take { z-index: 46; /* style-ok: over the edge zones of the pane it takes, under the dock (48) */ align-self: start; height: 38%; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); }
 .zone.xz.take.hot { background: color-mix(in srgb, var(--progress) 26%, var(--raised)); }
 .zone.xz.under-take { align-self: end; height: calc(62% - var(--sp-2)); }
+:root[data-motion="reduced"] .tab-drop-panel { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tab-drop-panel { animation: none; } }

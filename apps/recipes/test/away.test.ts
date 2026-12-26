@@ -25,7 +25,7 @@ const since = (rows: ReturnType<typeof routine>[], minutes = 60) => awaySince(ro
 describe("what ran by itself since", () => {
   it("is nothing on a quiet day: runs by hand, skipped ones and what was seen are no news", () => {
     expect(since([])).toBeNull();
-    expect(since([routine("a", [run(5, { via: "manual" }), run(6, { status: "skipped" }), run(90)])])).toBeNull();
+    expect(since([routine("a", [run(5, { via: "manual" }), run(6, { status: "skipped" }), run(7, { status: "waiting" }), run(90)])])).toBeNull();
   });
 
   it("counts the scheduled runs and the ones something started, what needs a look first", () => {

@@ -13,7 +13,7 @@ import { Main, meterScale } from "../src/ui/Main";
 
 const voice = vi.hoisted(() => ({ state: null as unknown as VoiceSessionState, call: (async () => undefined) as (...a: unknown[]) => Promise<unknown>, kv: new Map<string, unknown>() }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  on: () => () => {}, activities: { onOpen: () => () => {} },
+  context: { workspace: "local:mine" }, on: () => () => {}, activities: { onOpen: () => () => {} },
   app: async () => null, cap: async () => [], invoke: async () => ({ status: "denied" }),
   kv: { get: async (k: string) => voice.kv.get(k), set: async () => undefined, compareExchange: async (k: string, _was: unknown, v: unknown) => { voice.kv.set(k, v); return true; } },
   ui: { setTitle: () => {}, toastError: () => {}, openView: async () => undefined },
@@ -144,7 +144,7 @@ describe("an error", () => {
   });
 
   it("without a model for the Agent leads to one, offers the words as something else, and the box to type in stays while words go out", async () => {
-    const el = await error({ kind: "send", message: "The Agent has no AI model to answer with yet. Add one in Settings › Models, or keep your words as something else." }, "Is the lift booked?");
+    const el = await error({ kind: "send", message: "The Agent has no AI model to answer with yet. Add one in Settings › Agent › Models, or keep your words as something else." }, "Is the lift booked?");
     expect([...el.querySelectorAll("button.primary")].map((b) => b.textContent)).toEqual(["Add a model"]);
     expect(buttonByText(el, "Say it again")).toBeUndefined();
     expect([...el.querySelectorAll(".wd-keep button")].map((b) => b.textContent)).toEqual(["Note", "Task", "Event"]);
@@ -241,10 +241,10 @@ describe("a first look", () => {
   beforeEach(() => { extra.host = { browserVoice: true, platform: { webSpeech: null, tts: fakeVoice().tts } as unknown as Host["platform"] }; });
   it("without a speech model says what Voice is for, with one thing to do and two that work already", async () => {
     const el = await mount({ engineLabel: "No voice model" }, {}, false);
-    expect(el.textContent).toContain("Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model");
+    expect(el.textContent).toContain("With one, say what you need and your words go to the Agent.");
     // The missing Agent waits its turn: one thing at a time.
     expect(el.querySelectorAll(".mini-banner")).toHaveLength(0);
-    expect([...el.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Settings › Models"]);
+    expect([...el.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Models"]);
     expect([...el.querySelectorAll(".starter-t")].map((b) => b.textContent)).toEqual(["Read something aloud", "Write a debrief"]);
   });
   it("offers the same once it can listen, and steps back when something was said", async () => {
@@ -255,6 +255,13 @@ describe("a first look", () => {
     const later = await mount({ history: [{ id: "h1", text: "Hello", at: Date.now(), agent: "done", reply: "" }] });
     expect(later.querySelectorAll(".starter, .lead")).toHaveLength(0);
   });
+  it("is not for somebody who keeps requests of their own: those come next instead, also with nothing recent", async () => {
+    voice.kv.set("voice.often", ["What is on today"]);
+    const el = await mount({});
+    voice.kv.delete("voice.often");
+    expect(el.querySelectorAll(".starter, .lead")).toHaveLength(0);
+    expect([...el.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Ask often"]);
+  });
 });
 
 describe("Live screen at rest", () => {
@@ -263,7 +270,7 @@ describe("Live screen at rest", () => {
     const lists = el.querySelectorAll('[role="tablist"]');
     expect(lists).toHaveLength(1);
     expect(must(lists[0]).getAttribute("aria-label")).toBe("Voice mode");
-    expect(tabs(el).map((t) => t.textContent?.trim())).toEqual(["Talk", "Read aloud", "Debrief"]);
+    expect(tabs(el).map((t) => t.textContent?.trim())).toEqual(["Talk", "Recordings", "Read aloud", "Debrief"]);
     expect(el.querySelectorAll('[aria-label="Voice settings"]')).toHaveLength(1);
     expect(el.querySelector('[aria-label="Voice status"]')).toBeNull();
     expect(el.textContent).not.toMatch(/Change provider|Change shortcut/);
@@ -277,7 +284,7 @@ describe("Live screen at rest", () => {
     expect(el.querySelector(".mini-banner")?.textContent).toContain("Agent app is not installed");
     const talk = el.querySelector('[data-mini-region="talk"]');
     expect(talk?.textContent).toContain("Works while Mini is the active window.");
-    expect(talk?.querySelector("[title]")?.getAttribute("title")).toContain("Wayland does not allow it.");
+    expect(talk?.querySelector("[title]:not(.orb)")?.getAttribute("title")).toContain("Wayland does not allow it.");
   });
 });
 
@@ -301,7 +308,7 @@ describe("a card for something that can be tried again", () => {
   });
   it("offers Say it again beside Try again only while the recording is still there", async () => {
     const calls = heardCalls();
-    const error = { kind: "transcribe" as const, message: "The speech provider took too long." };
+    const error = { kind: "transcribe" as const, message: "The speech service took too long." };
     const el = await mount({ phase: "error", face: "error", error: stillHeard(error) });
     expect(el.querySelector('[role="alert"]')?.textContent).toContain("Voice still has what you said, for 5 minutes");
     await press(el, "Try again");

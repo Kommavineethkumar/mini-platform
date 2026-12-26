@@ -1,4 +1,4 @@
-// "Preview" beside Run in a recipe's sheet: the steps gone through without changing anything (../practice.ts), started only by
+// "Test run" beside Run in a recipe's sheet: the steps gone through without changing anything (../practice.ts), started only by
 // the person's press here. It came from Labs ("Practice run") and keeps that switch's key, `labsPractice`: on for everyone, off
 // for whoever turned it off. This file holds the preview's state and draws it; its words are ../previewWords.ts.
 import { Button, Icon, IconButton, Spinner } from "@mini/kit";
@@ -120,8 +120,8 @@ export function PracticeButton({ p, disabled }: { p: PracticeApi; disabled: bool
   // One button for both, so the keyboard stays where it is when the preview starts and ends.
   return (
     <span ref={box} style={{ display: "contents" }}><Button icon={p.running ? "stop" : "eye"} onClick={p.running ? p.stop : p.start} disabled={!p.running && disabled}
-      title={p.running ? "Stop the preview" : "See what each step would do. It only reads, and changes nothing"}>
-      {p.running ? "Stop" : "Preview"}
+      title={p.running ? "Stop the test run" : "See what each step would do. It only reads, and changes nothing"}>
+      {p.running ? "Stop" : "Test run"}
     </Button></span>
   );
 }
@@ -131,6 +131,7 @@ const FATE: Record<PracticeFate, { word: string; icon: string }> = {
   failed: { word: "Would stop here", icon: "warn" },
   held: { word: "Not done yet", icon: "edit" },
   asks: { word: "Asks you first", icon: "hand" },
+  question: { word: "Asks you", icon: "hand" },
   waits: { word: "Not known yet", icon: "clock" },
   screen: { word: "Not done yet", icon: "eye" },
   skipped: { word: "Would be skipped", icon: "minus" },
@@ -140,13 +141,13 @@ const FATE: Record<PracticeFate, { word: string; icon: string }> = {
   reading: { word: "Reading", icon: "clock" },
   todo: { word: "Next", icon: "clock" },
 };
-const SENDS: ReadonlySet<PracticeFate> = new Set(["held", "asks", "waits", "screen"]);
+const SENDS: ReadonlySet<PracticeFate> = new Set(["held", "asks", "question", "waits", "screen"]);
 /** These say nothing the row does not already: the reason is with the step's details. */
 const PLAIN: ReadonlySet<PracticeFate> = new Set(["held", "reading", "todo"]);
 const isEmpty = (v: unknown) => typeof v !== "object" || v === null || Object.keys(v).length === 0;
 
 /** What a step would write, as it would read. */
-function Would({ input, names }: { input: unknown; names?: Readonly<Record<string, string>> }) {
+export function Would({ input, names }: { input: unknown; names?: Readonly<Record<string, string>> }) {
   const w = wouldWrite(input, names);
   return <>
     {!isEmpty(w.facts) && <ReadableValue value={w.facts} options={{ exact: true }} />}
@@ -154,13 +155,13 @@ function Would({ input, names }: { input: unknown; names?: Readonly<Record<strin
   </>;
 }
 
-/** What a step found, as it reads; the whole answer is with its details. */
-function Found({ output, asked }: { output: unknown; asked?: unknown }) {
+/** What a step found, as it reads; the whole answer is with its details. `plain`: what is around it says how many already. */
+export function Found({ output, asked, plain }: { output: unknown; asked?: unknown; plain?: boolean }) {
   const f = whatFound(output, asked);
-  if (f.list) return f.list.length ? <><div class="pr-cap">Found {f.list.length.toLocaleString("en-US")}</div><ReadableValue value={f.list} /></> : <span class="rc-sub">Found nothing.</span>;
-  if (f.text === undefined && isEmpty(f.facts)) return <><div class="pr-cap">What it found</div><ReadableValue value={output} /></>;
+  if (f.list) return f.list.length ? <>{!plain && <div class="pr-cap">Found {f.list.length.toLocaleString("en-US")}</div>}<ReadableValue value={f.list} /></> : <span class="rc-sub">Found nothing.</span>;
+  if (f.text === undefined && isEmpty(f.facts)) return <>{!plain && <div class="pr-cap">What it found</div>}<ReadableValue value={output} /></>;
   return <>
-    <div class="pr-cap">What it found</div>
+    {!plain && <div class="pr-cap">What it found</div>}
     {!isEmpty(f.facts) && <ReadableValue value={f.facts} />}
     {f.text !== undefined && <div class="pv-paper"><ReadableValue value={f.text} /></div>}
   </>;
@@ -215,12 +216,13 @@ export function PracticePanel({ p, names, stays }: { p: PracticeApi; names?: Rea
   const at = steps.findIndex((s) => s.fate === "reading");
   const agent = result?.agent;
   return (
-    <section ref={box} class={`rc-group pr${p.stale ? " stale" : ""}`} aria-label="Preview">
+    <section ref={box} class={`rc-group pr${p.stale ? " stale" : ""}`} aria-label="Test run">
       <div class="pv-top">
+        <span class="pv-tag"><Icon name="eye" size={12} />Test run</span>
         <div class="pr-line" role="status">{result ? previewLine(steps, result.agent, result.stopped, p.practice.actions) : at >= 0 ? `Reading step ${at + 1} of ${steps.length}…` : "Checking the steps…"}</div>
-        {!p.running && !stays && <IconButton icon="x" size={13} label="Close the preview" onClick={p.clear} />}
+        {!p.running && !stays && <IconButton icon="x" size={14} label="Close the test run" onClick={p.clear} />}
       </div>
-      {p.stale && <div class="pr-stale" role="status">Something changed since this preview started, so it is out of date. {p.running ? "Stop it, then press Preview again." : "Press Preview to see how it goes now."}</div>}
+      {p.stale && <div class="pr-stale" role="status">Something changed since this test run started, so it is out of date. {p.running ? "Stop it, then press Test run again." : "Press Test run to see how it goes now."}</div>}
       {steps.length > 0 && <ol class="pr-steps">{steps.map((s, i) => <StepRow key={i} s={s} n={i + 1} names={names} fold={steps.filter((x) => x.fate === "read").length > 2} />)}</ol>}
       {agent && (
         <div class="pr-step" data-fate="agent">

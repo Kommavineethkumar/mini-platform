@@ -40,7 +40,7 @@ describe("What next", () => {
     const r = recapShare(S("brainstorm"), board, false, "24 December 2026");
     expect(r.data).toEqual({
       title: "Offsite ideas", back: { view: "main", params: { session: "s1" } },
-      text: "Brainstorm · 24 December 2026 · 5 cards · 3 votes\n\n## Ideas\n\n- Question: Lisbon (1 vote)\n- Hack week\n- [ ] Call Sam\n\n## Decided\n\n- Set a budget (2 votes)\n- Book the venue\n",
+      text: "Brainstorm · 24 December 2026 · 5 cards · 3 votes\n\n## Decided\n\n- Set a budget (2 votes)\n- Book the venue\n\n## Actions\n\n- [ ] Call Sam (Ideas)\n\n## Ideas\n\n- Question: Lisbon (1 vote)\n- Hack week\n",
     });
   });
   it("names the page a card came from, and no other source", () => {
@@ -51,7 +51,7 @@ describe("What next", () => {
   });
   it("veils a board handed to it unveiled", () => {
     const all = [recapShare(S("brainstorm"), board, true, "today"), tasksShare(S("brainstorm"), taskCards("brainstorm", board, true)), followUpShare(S("brainstorm"), board, true, AT)];
-    expect(JSON.stringify(all)).not.toMatch(/votes?\b|\(\d|Rico|Amy|u1|u2/);
+    expect(JSON.stringify(all)).not.toMatch(/\d votes?\b|\(\d|Rico|Amy|u1|u2/);
     const said = (veiled: boolean) => taskCards("brainstorm", board, veiled).map((c) => (c.on ? c.text : `(${c.text})`));
     expect(said(true)).toEqual(["Book the venue", "Set a budget", "Call Sam", "(Hack week)", "(Lisbon)"]);
     expect(said(false)).toEqual(["Set a budget", "Book the venue", "Call Sam", "(Lisbon)", "(Hack week)"]);

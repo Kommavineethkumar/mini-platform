@@ -7,6 +7,7 @@ import { Button, Icon, IconButton, LinkButton, MenuItem, Popover, Spinner, ago, 
 import type { VoiceCall } from "@mini/sdk/voice-session";
 import { changeMessage, messageLine, MESSAGES_KEY, readMessages, shownFirst, spokenOf, unheard, unheardCount, updateMessages, type VoiceMessage } from "../core/messages";
 import { COPY_FAILED, copyWords, replayMessage, wordsToSend } from "../core/liveBits";
+import { useNews } from "./motion";
 import { sendTo } from "./sendTo";
 
 /** The kept messages, read again whenever they change. */
@@ -46,6 +47,8 @@ export function MessageList({ list: kept, call, busy, saying = "", show = null }
   const keys = rows.map((m) => m.id);
   if (gone) keys.splice(wasAt, 0, "deleted");
   useListMotion(listEl, keys);
+  // An answer, or that a message went out, comes by itself: it fades in under the message, and the page stays where it is.
+  useNews(listEl, rows.map((m) => ({ key: m.id, at: m.at, says: `${m.state} ${m.reply ? "answered" : ""} ${unheard(m) ? "new" : ""}` })), ".msg-reply, .msg-state, .msg-dot");
   // Asked for by its id: all of them show, and that one comes into view with the keyboard on it. Once per ask.
   const shown = useRef<object | null>(null);
   useEffect(() => {
@@ -76,7 +79,7 @@ export function MessageList({ list: kept, call, busy, saying = "", show = null }
   const again = (m: VoiceMessage) => void change(m.id, ({ why: _w, tries: _t, next: _n, ...x }) => ({ ...x, at: Date.now(), state: "waiting" }));
   return (
     <>
-      <div class="hist-head"><span class="cap">Messages{n > 0 && <span class="faint num"> · {n} new</span>}</span></div>
+      <div class="hist-head"><h2 class="cap">Messages{n > 0 && <span class="faint num"> · {n} new</span>}</h2></div>
       <ul ref={listEl} class="history messages" aria-label="Voice messages">
         {rows.map((m, i) => {
           const fresh = unheard(m);
@@ -91,7 +94,7 @@ export function MessageList({ list: kept, call, busy, saying = "", show = null }
                 <section class="msg-reply" tabIndex={0} aria-label={`Answer from ${m.who}`}>{m.reply}</section>
               )}
               <div class="meta">
-                {m.state !== "left" && <span class="msg-state">{m.state === "sending" ? <Spinner size={12} /> : m.state === "failed" ? <Icon name="warn" size={13} /> : m.state === "waiting" ? <Icon name="clock" size={13} /> : null}<span>{messageLine(m)}</span></span>}<span class="faint num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span>
+                {m.state !== "left" && <span class="msg-state">{m.state === "sending" ? <Spinner size={12} /> : m.state === "failed" ? <Icon name="warn" size={14} /> : m.state === "waiting" ? <Icon name="clock" size={14} /> : null}<span>{messageLine(m)}</span></span>}<span class="faint num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span>
                 <span class="msg-acts">{spokenOf(m) && (saying !== "" && spokenOf(m).startsWith(saying) ? <Button size="sm" icon="stop" label={`Stop playing the message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} onClick={() => void call("end")}>Stop</Button> : <Button size="sm" kind={fresh ? "" : "ghost"} icon="play" label={`Play message ${m.state === "left" ? "from" : "answer from"} ${m.who}`} disabled={busy} onClick={() => void play(m)}>Play</Button>)}
                 {m.state === "failed" && <Button size="sm" kind="ghost" icon="refresh" onClick={() => again(m)}>Send again</Button>}
                 <IconButton icon="more" label={`More for the message “${m.text.slice(0, 60)}”`} haspopup="menu" expanded={menu?.id === m.id} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu?.id === m.id ? null : { id: m.id, x: r.right - 200, y: r.bottom + 4 }); }} />

@@ -44,7 +44,7 @@ export function withWord(list: readonly FoundWord[], h: CrossHit, ws: string, wo
 }
 
 /** Pages a person visited: what a browsing-data clear covers. A bookmark was kept on purpose and stays. */
-const VISITED: ReadonlySet<CrossKind> = new Set<CrossKind>(["tab", "history"]);
+const VISITED: ReadonlySet<CrossKind> = new Set<CrossKind>(["tab", "teampage", "history"]);
 
 // ---------------------------------------------------------------- this device
 

@@ -66,6 +66,24 @@ export function split(changes: ChangeSet, limit: number): [ChangeSet, ChangeSet 
   return [one, rest.length ? ChangeSet.of(rest, one.newLength) : null];
 }
 
+/** The place is inside one letter outside the first plane, such as an emoji. */
+const inside = (t: Text, at: number): boolean => /^[\ud800-\udbff][\udc00-\udfff]$/.test(t.sliceString(Math.max(0, at - 1), at + 1));
+/**
+ * `changes` with every letter whole. Two emoji often begin with the same half, so putting one in place of the other can be a change of
+ * the second half alone, and half a letter does not survive the way to the others.
+ */
+export function whole(changes: ChangeSet, before: Text, after: Text): ChangeSet {
+  let cut = false;
+  const specs: { from: number; to: number; insert: Text }[] = [];
+  changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    // What is beside a change is the same in both texts, so both grow by the same unit.
+    const left = inside(before, fromA) || inside(after, fromB) ? 1 : 0, right = inside(before, toA) || inside(after, toB) ? 1 : 0;
+    if (left || right) cut = true;
+    specs.push({ from: fromA - left, to: toA + right, insert: after.slice(fromB - left, toB + right) });
+  });
+  return cut ? ChangeSet.of(specs, before.length) : changes;
+}
+
 /** What turns `a` into `b`, line by line, so that a file read again from the disk moves only the lines that differ. */
 export function between(a: Text, b: Text): ChangeSet {
   if (a.eq(b)) return ChangeSet.empty(a.length);
@@ -90,19 +108,19 @@ export function between(a: Text, b: Text): ChangeSet {
     else { flush(); at++; }
   }
   flush();
-  try { const made = ChangeSet.of(specs, a.length); if (made.apply(a).eq(b)) return made; } catch { /* below */ }
+  try { const made = ChangeSet.of(specs, a.length); if (made.apply(a).eq(b)) return whole(made, a, b); } catch { /* below */ }
   return ChangeSet.of({ from: 0, to: a.length, insert: b }, a.length);
 }
 
-/** An edit that puts a large text in place of a large text (a file read again, a document laid out), as only what differs in it. */
+/** An edit as the others get it: letters whole, and a large text in place of a large text (a file read again, a document laid out) as only what differs. */
 export function lean(changes: ChangeSet, before: Text, after: Text): ChangeSet {
   let big = false;
   changes.iterChangedRanges((fromA, toA, fromB, toB) => { if (toA - fromA > 400 && toB - fromB > 400) big = true; });
-  return big ? between(before, after) : changes;
+  return big ? between(before, after) : whole(changes, before, after);
 }
 
 /** The words `mine` puts in. */
-const wordsOf = (mine: ChangeSet): string => { const parts: string[] = []; mine.iterChanges((_a, _b, _c, _d, insert) => { if (insert.length) parts.push(insert.toString()); }); return parts.join("\n"); };
+export const wordsOf = (mine: ChangeSet): string => { const parts: string[] = []; mine.iterChanges((_a, _b, _c, _d, insert) => { if (insert.length) parts.push(insert.toString()); }); return parts.join("\n"); };
 
 /**
  * The steps in between are gone, and this is the text at `v` now. What is unsent moves over the difference. Where the place it was typed

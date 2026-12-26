@@ -301,7 +301,7 @@ export function CatchMeUp(props: CatchMeUpProps) {
       )}
       <div class="catchme-actions">
         {canGo && <Button kind="primary" size="sm" icon="right" onClick={takeMeThere} title={card(story.nowCard)?.text}>Take me there</Button>}
-        {canReplay && <Button size="sm" icon="play" onClick={playing ? stopReplay : replay} pressed={playing}>{playing ? "Stop" : "Replay"}</Button>}
+        {canReplay && <Button size="sm" icon={playing ? "stop" : "play"} onClick={playing ? stopReplay : replay} pressed={playing}>{playing ? "Stop" : "Replay"}</Button>}
         <Button kind="ghost" size="sm" onClick={close}>Got it</Button>
       </div>
     </section>

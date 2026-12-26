@@ -83,7 +83,7 @@ it("puts a mark on a message from its menu, and takes it back by pressing it", a
   await press(chips("m128")[0]);
   expect(chips("m128")[0]?.getAttribute("aria-label")).toBe("Agree, 2");
   expect(chips("m128")[0]?.title).toBe("Agree: You and Bea Lund");
-  const done = chips("m128")[1]!;
+  const done = chips("m128")[1];
   done.focus();
   await press(done);
   expect(shown("m128")).toEqual(["👍2"]);

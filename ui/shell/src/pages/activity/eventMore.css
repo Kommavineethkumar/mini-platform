@@ -1,0 +1,21 @@
+/* The rest of an event's sheet (EventMore.tsx). */
+.act-nav { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); margin: calc(-1 * var(--sp-2)) calc(-1 * var(--sp-1)) var(--sp-1) 0; font-size: var(--fs-sm); }
+.act-nav:dir(rtl) .ib svg { scale: -1 1; }
+.act-more-part { display: grid; gap: var(--sp-2); margin-block: var(--sp-4); }
+.act-more-part h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.act-more-part p { margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.act-around { position: relative; margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style: none; }
+.act-around::before { content: ""; position: absolute; inset-block: var(--sp-4); inset-inline-start: calc(var(--sp-2) + 11px); width: 1px; background: var(--hair2); }
+.act-near, .act-near-now { box-sizing: border-box; position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-25); width: 100%; min-height: var(--hit-lg); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; }
+.act-near { cursor: default; transition: background var(--dur-fast) var(--ease); }
+.act-near:hover { background: var(--hover); }
+.act-near-now { margin-block: var(--sp-05); background: linear-gradient(var(--sel), var(--sel)), var(--ground); font-weight: var(--fw-medium); }
+.act-near-ic { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-round); background: linear-gradient(var(--fill2), var(--fill2)), var(--sheet, var(--ground)); color: var(--muted); }
+.act-around > [data-tone="denied"] .act-near-ic { color: var(--warn-ink); }
+.act-around > [data-tone="failed"] .act-near-ic { color: var(--danger-ink); }
+.act-around > .act-near-now .act-near-ic { background: var(--ink); color: var(--ground); }
+.act-near-t { display: grid; min-width: 0; }
+.act-near-t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-near-t .muted, .act-near-w { font-size: var(--fs-meta); }
+.act-app-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); margin-block: calc(-1 * var(--sp-05)); }
+.act-app-row > span { margin-inline-end: var(--sp-1); }

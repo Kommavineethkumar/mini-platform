@@ -75,10 +75,10 @@ afterEach(() => { render(null, el); });
 
 
 const A = "a:1" as ShapeId, B = "a:2" as ShapeId, F = "a:3" as ShapeId;
-const split = (o: Record<string, Shape>, pasted: string, id = A) => {
+const split = (o: Record<string, Shape>, pasted: string, id = A, tall?: number) => {
   const l = new Layout(new Map(Object.entries(o)) as Doc);
   let n = 100;
-  const made = splitNoteOps(l, id, pasted, () => `a:${++n}` as ShapeId);
+  const made = splitNoteOps(l, id, pasted, () => `a:${++n}` as ShapeId, tall);
   return made && { ...made, doc: made.ops.reduce(applyOp, l.doc) };
 };
 const FIVE = "One\nTwo\nThree\nFour\nFive";
@@ -105,6 +105,26 @@ describe("making the notes", () => {
     expect(made.top).toContain(A);
     expect(made.top.map((id) => { const s = must(made.doc.get(id)) as Shape; expect(validShape(id, s)).toBeNull(); return [s.text, s.x, s.y, s.h, s.fill]; }))
       .toEqual([["One", 40, 20, 160, "ok"], ["Two", 40 + 160 + LIST_GAP, 20, 160, "ok"], ["Three", 40 + 2 * (160 + LIST_GAP), 20, 160, "ok"]]);
+  });
+
+  it("gives every note the size of the one they came from, not what it grew to", () => {
+    const size = (made: ReturnType<typeof split>) => must(made).top.map((id) => { const s = must(made).doc.get(id) as Shape; return [s.x, s.w, s.h]; });
+    expect(size(split({ [A]: note({ w: 240, h: 200, text: "One\nTwo" }) }, "One\nTwo"))).toEqual([[0, 240, 200], [240 + LIST_GAP, 240, 200]]);
+    expect(size(split({ [A]: note({ w: 240, h: 500, text: "One\nTwo" }) }, "One\nTwo", A, 120))).toEqual([[0, 240, 120], [240 + LIST_GAP, 240, 120]]);
+    // A line too long for that is not cut: its note alone is taller.
+    const long = "word ".repeat(60).trim();
+    const [, tall] = size(split({ [A]: note({ w: 100, h: 100, text: `One\n${long}` }) }, `One\n${long}`));
+    expect(tall?.[2]).toBeGreaterThan(160);
+  });
+
+  it("lands on nothing, wherever other shapes are, with nine lines in three even rows", () => {
+    const nine = Array.from({ length: 9 }, (_, i) => `n${i}`).join("\n"), C = "a:4" as ShapeId;
+    const made = must(split({ [A]: note({ w: 120, h: 120, text: nine }), [B]: rect({ x: 150, y: 300 }), [C]: rect({ x: 300, y: 500, w: 50, h: 50 }) }, nine));
+    const all = [...made.doc.entries()].flatMap(([id, s]) => (s.kind === "sticky" || s.kind === "rect" ? [{ id, ...(s as Shape) }] : []));
+    for (const a of all) for (const b of all) if (a.id < b.id) expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h, `${a.id} on ${b.id}`).toBe(false);
+    const made9 = made.top.map((id) => made.doc.get(id) as Shape);
+    expect(new Set(made9.map((s) => s.x)).size).toBe(3);
+    expect(new Set(made9.map((s) => s.y)).size).toBe(3);
   });
 
   it("leaves a note its other words and puts the rest beside it, clear of what is there", () => {
@@ -166,5 +186,43 @@ describe("on the board", () => {
     await type("One\nTwo");
     await leave();
     await vi.waitFor(async () => expect(await notes()).toEqual(["One\nTwo"]));
+  });
+
+  it("a pasted list with boxes stays one checklist, with the notes beside it as an offer, and Undo takes it back", async () => {
+    expect(pasteOffer("[] Milk\n[x] Eggs")).toEqual({ words: "Pasted as one checklist.", make: "Make 2 notes" });
+    await mount();
+    const list = "- [ ] Milk\n- [x] Eggs\n- [ ] Jam", data = new DataTransfer();
+    data.setData("text/plain", list);
+    const e = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+    await act(async () => { stage().dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(true);
+    await vi.waitFor(async () => expect((await notes()).filter(Boolean)).toEqual([list]));
+    await vi.waitFor(() => expect(button("Make 3 notes")).toBeTruthy());
+    await act(async () => { must(button("Make 3 notes")).click(); });
+    await vi.waitFor(async () => expect((await notes()).filter(Boolean).sort()).toEqual(["Eggs", "Jam", "Milk"]));
+  });
+
+  it("Enter in a checklist starts the next box and ends the list on an empty one, and Mod+Enter ticks the line", async () => {
+    await mount();
+    await act(async () => { for (const t of ["pointerdown", "pointerup"]) stage().dispatchEvent(new PointerEvent(t, { clientX: 100, clientY: 100, button: 0, pointerId: 1, pointerType: "mouse", bubbles: true, cancelable: true })); });
+    await act(async () => { stage().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await vi.waitFor(() => expect(field()).not.toBeNull());
+    const press = async (key: string, o: KeyboardEventInit = {}) => { const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...o }); await act(async () => { must(field()).dispatchEvent(e); }); return e.defaultPrevented; };
+    const end = () => must(field()).setSelectionRange(must(field()).value.length, must(field()).value.length);
+    await type("Milk"); end();
+    expect(await press("Enter")).toBe(false);
+    await type("[] Milk"); end();
+    expect(await press("Enter")).toBe(true);
+    expect(must(field()).value).toBe("[] Milk\n[] ");
+    expect(must(field()).selectionStart).toBe(11);
+    expect(await press("Enter", { shiftKey: true })).toBe(false);
+    expect(await press("Enter")).toBe(true);
+    expect(must(field()).value).toBe("[] Milk\n");
+    must(field()).setSelectionRange(5, 5);
+    expect(await press("Enter", { ctrlKey: true })).toBe(true);
+    expect(must(field()).value).toBe("[x] Milk\n");
+    expect(el.querySelector('.sr-only[role="status"]')?.textContent).toContain("Milk: done.");
+    await leave();
+    await vi.waitFor(async () => expect((await notes()).filter(Boolean)[0]?.trim()).toBe("[x] Milk"));
   });
 });
