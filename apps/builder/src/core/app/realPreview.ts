@@ -125,8 +125,8 @@ export function bootRealUse<R extends ReachOptions>(win: Window, cfg: { channel:
   });
   const { sampleUse: made } = reach as { sampleUse?: (action: string) => string | undefined };
   const sampleUse = (action: string, input?: unknown) => new Promise<string>((done, fail) => {
-    // Website data (webData.ts): Builder may not read it, so its rows stay made up here too.
-    const rows = action.startsWith("d_") ? made?.(action) : undefined;
+    // Website data and website APIs (webData.ts, siteCalls.ts): Builder may not use them, so what they answer stays made up here too.
+    const rows = action.startsWith("d_") || action.includes("/") ? made?.(action) : undefined;
     if (rows !== undefined) return done(rows);
     last += 1;
     const payload = JSON.stringify({ type: "use", id: last, action, input: input ?? {} });
