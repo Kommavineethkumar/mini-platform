@@ -22,7 +22,7 @@ export function Maker({ draft, onChange, onLinked, onSave, onLarge, onSay, onFai
     <Field key={key} label={label} value={fields[key] ?? ""} onInput={(v) => set({ [key]: v })} onEnter={() => { if (qr) onSave(); }} {...more} />;
   const link = kind === "text" ? asLink(fields.text ?? "") : null;
   return (
-    <section class="qr-maker" aria-label="Make a code">
+    <section class="qr-maker mini-home-card" aria-label="Make a code">
       <div class="qr-form">
         <Select label="What it is for" value={kind} options={KINDS.map((k) => ({ value: k, label: KIND_WORDS[k] }))} onChange={(k) => onChange({ kind: k, fields })} />
         {kind === "text" && <TextArea label="Link or text" rows={4} value={fields.text ?? ""} placeholder="https://" onInput={(text) => set({ text })} />}

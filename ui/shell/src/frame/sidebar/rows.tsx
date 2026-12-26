@@ -11,6 +11,7 @@ import { liveCardsShown } from "./liveCardsShown";
 import { floatCard, isFloated, mayFloat, stopFloating } from "./floatCard";
 import { followCard, isFollowed, stopFollowing } from "./followCard";
 import { ARROW_LISTS, focusStop, LISTS, stopAt, stopsOf } from "./listStops";
+import { CLOSE_KEY_SHOWN, closeAtKey, stepTree, typeToRow } from "./listKeys";
 import { api, hostUrl } from "../../api/client";
 import { chatRuns, enginesMixed, entries, folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
 import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
@@ -148,6 +149,8 @@ export interface MenuAt {
   kin?: { run: () => void; shown?: boolean };
   /** TAB-22: the live run the row carries as its live line (not drawn as a row of its own); the menu offers its actions too. */
   run?: SbEntry;
+  /** Opened from a row whose list has the Delete key (listKeys.ts), so Close can say it. */
+  closeKey?: boolean;
   /** Several picked tabs: with `snooze`, the time goes to all of them, not to `e` alone. */
   many?: readonly SbEntry[];
 }
@@ -197,7 +200,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze: lists, meta, metaLabel,
   const kids = child ? node.children.filter((k) => k !== child) : node.children;
   const menuAt = (x: number, y: number): MenuAt => (run ? { e, x, y, run } : { e, x, y });
   // Every way to open this row's menu (right-click, Menu key, "More") lets go of picks the row is not part of.
-  const openMenu = (x: number, y: number) => { dropPicksOutside(e); onMenu(menuAt(x, y)); };
+  const openMenu = (x: number, y: number) => { dropPicksOutside(e); onMenu({ ...menuAt(x, y), closeKey: !!btn.current?.closest(ARROW_LISTS) }); };
   const closable = canCloseRow(e);
   // The row is a view over its facts and the person's Row details (state/rowFacts.ts); reading the signal here subscribes the row.
   const facts = rowFacts(e, { asking: askingOf(e), children: kids.length, enginesMixed: enginesMixed.value, clock: now });
@@ -370,10 +373,14 @@ export function tileLabel(e: SbEntry, show: RowShow, o: { asking?: string | null
   return rowLabel({ ...rowFacts(e, { asking: o.asking }), detail: "" }, show, { meta: o.meta });
 }
 
+/** Every stop the arrows walk in the sidebar `at` is in, in screen order. */
+const walk = (at: HTMLElement): HTMLElement[] => stopsOf(at.closest(".sidebar") ?? document, ARROW_LISTS);
+
 /**
  * The arrow keys over a sidebar's lists (every layout but Rooms, Journal and Tape, which walk their own), as a source list does: Up
  * and Down move between the rows, from the open apps into the list below them too, Home and End go to the ends of the list they are in, Left folds an open
- * row and Right unfolds a folded one. From a row's own small button (Close, Snooze, its triangle) they leave from that row. A key a
+ * row and Right unfolds a folded one; with nothing to fold, Left goes out to the heading and Right in to its first row. Letters go to a
+ * name, and Delete closes the row (listKeys.ts). From a row's own small button (Close, Snooze, its triangle) they leave from that row. A key a
  * row has already used (a lifted row moving, a site heading folding) and every chord (Alt with the arrows reorders) are left alone.
  */
 export function onListKey(ev: KeyboardEvent): void {
@@ -384,13 +391,15 @@ export function onListKey(ev: KeyboardEvent): void {
   if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
     // A row folds itself (a folder, "Earlier today", a section) or through the triangle beside it (a row with children).
     const fold = at.hasAttribute("aria-expanded") ? at : at.closest(".sb-item")?.querySelector<HTMLElement>("button.sb-disc[aria-expanded]");
-    if (!fold || (fold.getAttribute("aria-expanded") === "true") === (ev.key === "ArrowRight")) return;
+    if (!fold || (fold.getAttribute("aria-expanded") === "true") === (ev.key === "ArrowRight")) { stepTree(ev, walk(at), at); return; }
     ev.preventDefault();
     fold.click();
     return;
   }
+  if (closeAtKey(ev, at)) return;
+  if (ev.target === at && typeToRow(ev, walk(at), at)) return;
   const ends = ev.key === "Home" || ev.key === "End";
-  const rows = stopsOf(at.closest(".sidebar") ?? document, ARROW_LISTS).filter((el) => !ends || el.closest(LISTS) === at.closest(LISTS));
+  const rows = walk(at).filter((el) => !ends || el.closest(LISTS) === at.closest(LISTS));
   const from = rows.indexOf(at);
   const to = from < 0 ? null : listStep(ev.key, from, rows.length);
   if (to === null) return;
@@ -468,7 +477,7 @@ function PickedMenu({ m, rows, onClose, onSnooze }: EntryMenuProps & { rows: rea
         ? <MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem>
         : groups.map((a) => <MenuItem key={a.id} icon="layers" onClick={run(() => actOnRows(rows, a.id, (t) => `Moved ${t} to ${a.label.replace(/^Move to /, "")}.`))}>{a.label}</MenuItem>)}
       <MenuSep />
-      <MenuItem icon="x" onClick={run(() => closeRows(rows))}>Close {n} tabs</MenuItem>
+      <MenuItem icon="x" shortcut={m.closeKey ? CLOSE_KEY_SHOWN : undefined} onClick={run(() => closeRows(rows))}>Close {n} tabs</MenuItem>
     </Popover>
   );
 }
@@ -602,7 +611,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
         {run && runAppActs.map((a) => <MenuItem key={`run:${a.id}`} icon={actIcon(a.label)} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
       </>}
       {hasDanger && <MenuSep />}
-      {canClose && <MenuItem icon="x" onClick={() => { onClose(); void closeRow(e); }}>Close</MenuItem>}
+      {canClose && <MenuItem icon="x" shortcut={m.closeKey ? CLOSE_KEY_SHOWN : undefined} onClick={() => { onClose(); void closeRow(e); }}>Close</MenuItem>}
       {dangerActs.map((a) => <MenuItem key={a.id} icon={actIcon(a.label)} danger shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
       {run && runDangerActs.map((a) => <MenuItem key={`run:${a.id}`} icon={actIcon(a.label)} danger onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
     </Popover>

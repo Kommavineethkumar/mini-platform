@@ -1050,6 +1050,10 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
             println!("  • {}{reason}", c["label"].as_str().unwrap_or(c["id"].as_str().unwrap_or("?")));
             asked.push(c["id"].clone());
         }
+        let less: Vec<&str> = review["asksLess"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if !less.is_empty() {
+            println!("Your agent may run these without asking you first, which the version you have does not allow: {}", less.join(", "));
+        }
         if !yes {
             if !std::io::stdin().is_terminal() {
                 bail!("this app needs permissions; run again with --yes, or install it from the Mini window");

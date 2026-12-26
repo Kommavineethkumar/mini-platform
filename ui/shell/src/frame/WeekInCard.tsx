@@ -9,6 +9,7 @@ import { connection } from "../state/store";
 import { gotWeek, lookWeek, weekCame, weekIn } from "../state/weekInStore";
 import { keepHomeFocus } from "./NextThingCard";
 import { useHomeTaps } from "./useHomeTaps";
+import { useHomeCard } from "./homeMoves";
 import "./nextThing.css";
 import "./weekIn.css";
 
@@ -17,9 +18,10 @@ export function WeekInCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = weekIn.value;
   useHomeTaps(place, weekCame);
   useEffect(() => { void lookWeek(); }, [place, online]);
+  useHomeCard("weekin", it?.to.userId, quiet);
   if (!it || quiet) return null;
   return (
-    <section class="next-thing week-in" aria-labelledby="week-in-title" aria-describedby="week-in-because">
+    <section class="next-thing week-in" data-home-card="weekin" aria-labelledby="week-in-title" aria-describedby="week-in-because">
       <h2 class="next-thing-title" id="week-in-title">{it.early ? `${it.to.name} has done the first steps in ${placeName(it.scope)}` : `You got ${it.to.name} started in ${placeName(it.scope)} a week ago`}</h2>
       <p class="next-thing-because" id="week-in-because">{[...it.facts, "A good moment to ask how it is going."].join(" ")}</p>
       <div class="next-thing-acts">

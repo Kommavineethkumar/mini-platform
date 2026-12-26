@@ -9,6 +9,7 @@ import { teamPlace } from "../state/homeTeamStore";
 import { placeName } from "../state/starters";
 import { connection } from "../state/store";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeCard } from "./homeMoves";
 import "./nextThing.css";
 import "./handWork.css";
 
@@ -16,10 +17,11 @@ import "./handWork.css";
 export function WorkLeftCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = workLeft.value;
   useEffect(() => { void lookLeft(); }, [place, online]);
+  useHomeCard("left", it?.scope.key, quiet);
   if (!it || quiet) return null;
   const first = it.who[0];
   return (
-    <section class="next-thing work-left" aria-labelledby="work-left-title" aria-describedby="work-left-because">
+    <section class="next-thing work-left" data-home-card="left" aria-labelledby="work-left-title" aria-describedby="work-left-because">
       <h2 class="next-thing-title" id="work-left-title">{leftTitle(it.who, placeName(it.scope))}</h2>
       <p class="next-thing-because" id="work-left-because">Nobody does it until a teammate takes it on. You choose who, and what goes.</p>
       <div class="next-thing-acts">

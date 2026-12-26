@@ -466,7 +466,7 @@ describe("accessibility sweep", () => {
     await show(c);
     const unnamed = [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent?.trim()));
     expect(unnamed.map((b) => b.outerHTML.slice(0, 80))).toEqual([]);
-    const css = readFileSync("src/ui/agent.css", "utf8");
+    const css = ["agent", "chatList"].map((f) => readFileSync(`src/ui/${f}.css`, "utf8")).join("\n");
     expect(css).toMatch(/\.ag-list \.row:focus-within \.del/);
     expect(css).toMatch(/@media \(hover: none\), \(pointer: coarse\) \{ \.ag-list \.del \{ opacity: 1; \} \}/);
     expect(css).toMatch(/@media \(pointer: coarse\)[\s\S]*\.mini \.send \{ width: 40px; height: 40px/);

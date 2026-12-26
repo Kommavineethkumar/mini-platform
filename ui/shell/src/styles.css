@@ -348,7 +348,7 @@ a.btn { text-decoration: none; }
   max-height: min(var(--pal-h), calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
 @keyframes pal-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(.98) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 .pal-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-35) var(--sp-4); border-bottom: 1px solid var(--hair); }
-.pal-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), var(--fs-lg)); letter-spacing: var(--track-title); color: var(--ink); outline: none; padding: var(--sp-1) 0; }
+.pal-head input { flex: 1; min-width: min(260px, 40%); /* room for a few words: with less beside them, the scopes go under the field */ border: 0; background: transparent; font-size: max(var(--field-fs), var(--fs-lg)); letter-spacing: var(--track-title); color: var(--ink); outline: none; padding: var(--sp-1) 0; }
 .pal-head input::placeholder { color: var(--faint); }
 .pal-head .scopes { flex: none; }
 .pal-body { display: flex; flex: 1; min-height: 0; }
@@ -545,7 +545,9 @@ a.btn { text-decoration: none; }
   .set-layout { flex-direction: column; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .set-layout > nav { width: 100% !important; max-height: min(240px, max(96px, 45%)); border-right: 0 !important; border-bottom: 1px solid var(--hair); }
-  .set-layout .set-hits { max-height: 84px; overflow-y: auto; }
+  /* While searching, the results take the room: the page under them is not what is being looked at. */
+  .set-layout > nav:has(.set-hits) { max-height: 70%; }
+  .set-layout .set-hits { max-height: none; }
   .set-layout > nav:has(.set-hits) .set-title { display: none; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }
 }
@@ -592,13 +594,14 @@ a.btn { text-decoration: none; }
 .set-search-f .inp::-webkit-search-cancel-button { opacity: .6; }
 .set-hits { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-15); max-height: 320px; overflow-y: auto; }
 .set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
-.set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.set-hit { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .set-hit > svg { color: var(--muted); flex: none; }
 .set-hit:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
 .set-hit[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .set-hit .tl { display: flex; flex-direction: column; min-width: 0; }
-.set-hit .tl .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The setting's name and, under it, the page it is on: each goes on under itself for a second line rather than being cut. */
+.set-hit .tl :is(.a, .b) { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.3; }
+.set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); }
 
 /* ---- quicklinks editor (P5) ---- */
 .ql-ed { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -1052,7 +1055,8 @@ img.mini-app-icon[src$="#jelly"] {
 .tools-grip:hover::after, .tools-grip:focus-visible::after, .shell.is-resizing .tools-grip::after { background: var(--focus-ring); width: 2px; left: 3px; }
 .tools-grip:focus-visible { outline: none; }
 /* Empty, while a view that can live here is dragged: a strip on the stage's right edge to drop it on. */
-.tools-drop { position: absolute; z-index: 46; /* style-ok: over the panes' own drop zones (45) */ top: calc(var(--band-h) + var(--safe-top) + var(--sp-2)); bottom: calc(var(--safe-bottom) + var(--card-gap) + var(--sp-2)); right: calc(var(--safe-right) + var(--card-gap) + var(--sp-2)); width: 168px; }
+.tools-drop { position: absolute; z-index: 46; /* style-ok: over the panes' own drop zones (45) */ top: calc(var(--band-h) + var(--safe-top) + var(--sp-2)); bottom: calc(var(--safe-bottom) + var(--card-gap) + var(--sp-2)); right: calc(var(--safe-right) + var(--card-gap) + var(--sp-2)); width: 168px; opacity: 1; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); /* solid: it lies over the panes' own zones and words */ }
+.tools-drop.hot { background: color-mix(in srgb, var(--progress) 26%, var(--raised)); }
 /* Closed: a small tab on the window's right edge brings it back. */
 .tools-tab { position: absolute; z-index: 4; /* style-ok: over the pane it sits on, as the tablet slide tab (4); under the grips (6) */ right: var(--safe-right); top: 50%; transform: translateY(-50%); width: max(14px, calc(var(--hit, 28px) / 2)); height: max(64px, calc(var(--hit, 28px) * 2)); padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
 .tools-tab > span { width: 4px; height: 36px; border-radius: var(--r-2xs); background: color-mix(in srgb, var(--ink) 28%, transparent); transition: background-color var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease); }

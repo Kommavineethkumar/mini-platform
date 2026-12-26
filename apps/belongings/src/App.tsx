@@ -68,7 +68,7 @@ const focusRow = (id: string | undefined) => requestAnimationFrame(() => (id && 
 function BesideCard({ id, children }: { id: string; children: ComponentChildren }) {
   const card = useRef<HTMLDivElement>(null);
   useSettle(card, id, SETTLE_SM);
-  return <div ref={card} class="bl-beside-card">{children}</div>;
+  return <div ref={card} class="bl-beside-card mini-home-card">{children}</div>;
 }
 
 export function App() {
@@ -379,7 +379,7 @@ export function App() {
             </EmptyPanel>
           ) : <>
             <header class="bl-head">
-              <p class="bl-sum">{list.summary}</p>
+              <p class="bl-sum mini-home-figure">{list.summary}</p>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={addButton.onClick}>Add thing</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>

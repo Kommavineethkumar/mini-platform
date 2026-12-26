@@ -85,7 +85,7 @@ export function App() {
   async function remove(row: Row) { const r = await counts.call("countdowns.delete.v1", { id: row.id }); await done(`Deleted: ${row.name}`, r.undo); }
 
   const of = (g: Row["group"]) => (rows ?? []).filter((r) => r.group === g), coming = of("coming"), since = of("since"), passed = of("passed");
-  const list = (all: Row[]) => <ul class="cd-card">{all.map((r) => <CountRow key={r.id} row={r} onOpen={(row) => setOpen({ row })} />)}</ul>;
+  const list = (all: Row[]) => <ul class="cd-card mini-home-list">{all.map((r) => <CountRow key={r.id} row={r} onOpen={(row) => setOpen({ row })} />)}</ul>;
   return (
     <main ref={main} class="mini-root countdowns" data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
@@ -96,10 +96,10 @@ export function App() {
               <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s.line })}>{s.name}</Chip>)}</ChipGroup>
             </EmptyPanel>
           ) : <>
-            <header class="cd-head"><p class="cd-sum">{summary(rows)}</p><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button></header>
+            <header class="cd-head"><p class="cd-sum mini-home-figure">{summary(rows)}</p><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button></header>
             <ErrorNote error={error} />
-            {coming.length > 0 && <section aria-label="Coming up">{since.length > 0 && <h2 class="cd-group">Coming up</h2>}{list(coming)}</section>}
-            {since.length > 0 && <section aria-label="Counting up"><h2 class="cd-group">Counting up</h2>{list(since)}</section>}
+            {coming.length > 0 && <section aria-label="Coming up">{since.length > 0 && <h2 class="cd-group mini-home-label">Coming up</h2>}{list(coming)}</section>}
+            {since.length > 0 && <section aria-label="Counting up"><h2 class="cd-group mini-home-label">Counting up</h2>{list(since)}</section>}
             {passed.length > 0 && <Disclosure title={`Passed (${passed.length})`}>{list(passed)}</Disclosure>}
           </>}
       </div>

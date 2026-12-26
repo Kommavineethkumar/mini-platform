@@ -5217,7 +5217,7 @@
       "type": "number",
       "title": "Look: Chat list width",
       "description": "Width of the chat list in pixels, 180 to 420. Also set by dragging its edge.",
-      "default": 232
+      "default": 256
     },
     {
       "key": "lookInspectorWidth",

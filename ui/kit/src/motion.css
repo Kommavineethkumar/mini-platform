@@ -85,3 +85,8 @@
 /* A menu that takes another size: an empty copy draws its ground on the way (menuSize.ts), so the menu itself draws none. */
 .mini-menu[data-menu-ground] { pointer-events: none; animation: none; z-index: 69; } /* style-ok: under the menu (70), over its backdrop (69), which comes before it */
 .mini-menu[data-ground-lent] { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-color: transparent; }
+/* A dialog that takes another size (dialogRoom.ts): the same, and its foot rides on the edge, past the box the dialog has already. */
+/* biome-ignore lint/complexity/noImportantStyles: the copy must not start the entrance that its class asks for */
+.mini-dialog[data-dialog-ground] { pointer-events: none; animation: none !important; z-index: var(--z-dialog-scrim); } /* style-ok: under the dialog, over its scrim, which comes before it */
+.mini-dialog[data-ground-lent] { overflow: visible; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-color: transparent; }
+.mini-dialog[data-ground-lent] > .df { border-radius: 0 0 var(--c-dlg-r, var(--r-2xl)) var(--c-dlg-r, var(--r-2xl)); }

@@ -44,7 +44,7 @@ const focusFirst = () => requestAnimationFrame(() => document.querySelector<HTML
 function BesideCard({ id, children }: { id: string; children: ComponentChildren }) {
   const card = useRef<HTMLDivElement>(null);
   useSettle(card, id, SETTLE_SM);
-  return <div ref={card} class="wr-beside-card">{children}</div>;
+  return <div ref={card} class="wr-beside-card mini-home-card">{children}</div>;
 }
 
 /** One title out of those that are shown, for whoever cannot choose. */
@@ -54,7 +54,7 @@ function Picked({ row, of, onStart, onAnother, onOpen, onClose }: { row: Row; of
   // The button that asked for a pick is gone: the keyboard stands on the one for another.
   useEffect(() => box.current?.querySelector<HTMLElement>(".wr-acts > button:nth-of-type(2)")?.focus(), []);
   return (
-    <section ref={box} class="wr-picked" aria-label="Picked for you">
+    <section ref={box} class="wr-picked mini-home-card" aria-label="Picked for you">
       <div ref={card} class="wr-top"><Tile row={row} large />
         <div><p class="wr-state">{row.name}</p><p class="muted"><Dots text={row.line} /></p>{row.notes && <p class="wr-excerpt">{row.notes}</p>}</div>
         <IconButton icon="x" label="Put the pick away" onClick={onClose} />
@@ -198,7 +198,7 @@ export function App() {
             </EmptyPanel>
           ) : <>
             <header class="wr-head">
-              <p class="wr-sum">{finished ? (thisYear ? `${thisYear.text} in ${thisYear.year}` : `${count("finished")} finished`) : count("open") ? list.summary : "Nothing on your list"}</p>
+              <p class="wr-sum mini-home-figure">{finished ? (thisYear ? `${thisYear.text} in ${thisYear.year}` : `${count("finished")} finished`) : count("open") ? list.summary : "Nothing on your list"}</p>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add title</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
