@@ -6,7 +6,7 @@ import { noteAppChat } from "../../core/harness/app";
 import { specOf } from "../../core/harness/builtin";
 import { withoutSuggestion, withSuggestion } from "../../core/harness/spec";
 import type { HarnessStart, Kept, Met, WorkSpec, WorkState } from "../../core/harness/types";
-import { addIndicator, changeNote, changeWork, fillIn, newWork, openWork, setMinutes } from "../../core/harness/work";
+import { sayAt, addControl, dropControl, dropPanel, setStop, turn, addIndicator, changeNote, changeWork, fillIn, newWork, openWork, setMinutes } from "../../core/harness/work";
 import type { Setup } from "../../core/setups";
 import type { KvStore } from "../../core/types";
 import type { UiState } from "../uiState";
@@ -66,8 +66,8 @@ export class PanelActions {
   start(): HarnessStart | undefined {
     const at = this.shown;
     if (!at || at.chat) return undefined;
-    const { fill, minutes, added, picked } = at.w, by = Object.values(at.w.by ?? {})[0];
-    const s: HarnessStart = { ...(Object.keys(fill).length ? { fill } : {}), ...(minutes === undefined ? {} : { minutes }), ...(added.length ? { added } : {}), ...(picked ? { picked } : {}), ...(by && Object.keys(at.w.by!).length === Object.keys(fill).length ? { by } : {}) };
+    const { fill, minutes, added, picked, stops, turned, controls } = at.w, canvas = { ...(stops?.length ? { stops } : {}), ...(turned ? { turned } : {}), ...(controls?.length ? { controls } : {}) }, by = Object.values(at.w.by ?? {})[0];
+    const s: HarnessStart = { ...(Object.keys(fill).length ? { fill } : {}), ...(minutes === undefined ? {} : { minutes }), ...(added.length ? { added } : {}), ...(picked ? { picked } : {}), ...(Object.keys(canvas).length ? { canvas } : {}), ...(by && Object.keys(at.w.by!).length === Object.keys(fill).length ? { by } : {}) };
     return Object.keys(s).length ? s : undefined;
   }
 
@@ -117,6 +117,19 @@ export class PanelActions {
   }
   /** Another option of a choice, or what is so instead of a guess. The Agent reads it at its next step. */
   instead(note: string, to: string): Promise<void> { return this.change((w) => changeNote(w, note, to, this.host.now())); }
+  // The canvas (deck/): what the person turns, where they want to look first, and what stands on it.
+  turn(spec: WorkSpec, id: string, value: unknown): Promise<void> { return this.change((w) => turn(w, spec, id, value, this.host.now())); }
+  stopBefore(stage: string, on: boolean): Promise<void> { return this.change((w) => setStop(w, stage, on)); }
+  async addControl(spec: WorkSpec, x: unknown): Promise<boolean> {
+    const at = this.shown;
+    if (!at || !addControl(at.w, spec, x)) return false;
+    await this.change((w) => addControl(w, spec, x)?.work ?? w);
+    return true;
+  }
+  /** Kept at its card first; whoever calls this then sends the words to the Agent. */
+  async sayAt(on: string, text: string): Promise<string> { const id = this.host.newId("talk"); await this.change((w) => sayAt(w, { id, on, text }, this.host.now())); return id; }
+  dropControl(id: string): Promise<void> { return this.change((w) => dropControl(w, id)); }
+  dropPanel(id: string): Promise<void> { return this.change((w) => dropPanel(w, id)); }
   /** Something else to watch. False when it needs two values, or there is no more room. */
   async watch(spec: Pick<WorkSpec, "indicators">, label: string, values: string[]): Promise<boolean> {
     const at = this.shown;
