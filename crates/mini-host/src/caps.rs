@@ -1171,6 +1171,7 @@ fn activity_read(state: &S, call: CapCall) -> MiniResult<CapOutput> {
         since: a.get("since").and_then(|v| v.as_i64()),
         before: a.get("before").and_then(|v| v.as_i64()),
         limit: a.get("limit").and_then(|v| v.as_u64()).unwrap_or(100) as usize,
+        ..Default::default()
     };
     let items = state.store.activity_query(&q)?;
     Ok(CapOutput::Json(json!({ "items": items })))
