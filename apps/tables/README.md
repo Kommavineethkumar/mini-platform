@@ -28,6 +28,8 @@ src/ShareTable.tsx, TeamTable.tsx, told.ts   "Share with …", the open table, a
 src/worker.ts, launcherScreen.ts             "Open a table" in the launcher
 src/widget.ts   the names of recent files in the sidebar and on the Dashboard, the ones with changes to save first; never what is in one
 src/views/calendar/ the rows on their days: months.ts which row is where, index.tsx the view, carry.ts and keys.ts moving a card by pointer and keyboard
+src/row/          one row as a form beside the table: Panel.tsx the form, Fields.tsx a cell in it, useOpenRow.ts which row it is
+src/ticks.ts      a yes or a no the way its column writes it
 src/hues.ts       the colour of each value of a column, the same in every view; views/Chip.tsx is a value drawn in it
 src/dateText.ts   a new day written into a cell the way its column writes days, for every view that moves a row to another day
 src/parts.ts      the one place the shared package's working parts come in
@@ -98,6 +100,11 @@ Renaming a column it comes from changes nothing. Taking one out leaves the resul
 **Moving a row to another day changes one cell, and only the day in it.** `writeDate` keeps the order, the separators, the names, the noughts and the
 time of day of the cell; an empty one gets what most of its column has. Which of 03/04 is the month is what the column was read as, never a
 guess, and what is written is read back before it is used. A day of a workbook is typed as 2026-04-03, which the cell shows in its own look.
+
+An open row (`src/row/`) is known by the number it keeps, never by its place, so it stays the same row while others come, go or are put in
+another order; taken out of the table, it closes. What is typed in a field is one step through the desk when the field is left. One thing
+stands beside the table at a time: the answer steps aside for the row, and a new question or "Tidy up" takes its place.
+
 The calendar goes by the fullest column of dates until the person picks one, and keeps to it from the first change on, so that emptying its
 last cell does not take the calendar away. Dates that a formula or a worked-out column gives are not moved, which is said once.
 
