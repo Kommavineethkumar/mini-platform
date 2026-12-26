@@ -20,6 +20,8 @@ import { addWords, entriesWord, knownWords, leftWords, markOf, monthsOf, planImp
 import { type Cash, fromDecimal, MAX_WHOLE, plainMoney, toDecimal } from "./money";
 import { matcher } from "./month";
 import { overview, type OverviewOut } from "./overview";
+import { daysOfYear, type DaysOut, type Find, insights, type InsightsIn, type InsightsOut, settleFinding } from "./insightsWorker";
+import { shopKey } from "./insights";
 import { change, type Draft, eachMonth, listMonths, look, lookFor, read, refuse } from "./store";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
@@ -84,7 +86,10 @@ export type Actions = {
   "spending.add.v1": { input: { text?: string; key?: string; currency?: string } & EntryFields; output: Added };
   "spending.month.v1": { input: { month?: string; limit?: number }; output: MonthOut };
   "spending.overview.v1": { input: { month?: string }; output: OverviewOut };
-  "spending.search.v1": { input: { query: string; limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number } };
+  "spending.insights.v1": { input: InsightsIn; output: InsightsOut };
+  "spending.days.v1": { input: { year?: number }; output: DaysOut };
+  "spending.insights.settle.v1": { input: { key: string; settled?: boolean }; output: { message: string; /** Left out where nothing changed. */ undo?: Undo } };
+  "spending.search.v1": { input: Find & { limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number } };
   "spending.update.v1": { input: { id: string; expected?: Record<string, unknown> } & EntryFields; output: Omit<Saved, "undo"> & { /** Null when nothing changed. */ undo: Undo | null } };
   "spending.categories.set.v1": { input: { entries: { id: string; category: string }[] }; output: { changed: number; message: string; undo?: Undo } };
   "spending.delete.v1": { input: { id: string }; output: Saved };
@@ -281,10 +286,19 @@ export default defineWorker<Actions>({
     return overview(ctx, input?.month);
   },
 
+  "spending.insights.v1": (input, ctx) => insights(ctx, input),
+  "spending.days.v1": (input, ctx) => daysOfYear(ctx, input?.year),
+  "spending.insights.settle.v1": (input, ctx) => settleFinding(ctx, input),
+
   async "spending.search.v1"(input, ctx) {
-    const query = textOf(input?.query, "query", 200), limit = howMany(input?.limit, SEARCH_LIMIT);
-    if (!query) throw refuse("query needs a word to look for, like coffee.");
-    const { book } = await read(ctx), fits = matcher(query, book);
+    const { from, to, category, shop } = input ?? {}, narrowed = [from, to, category, shop].some((v) => v !== undefined);
+    const query = narrowed && input?.query === undefined ? "" : textOf(input?.query, "query", 200), limit = howMany(input?.limit, SEARCH_LIMIT);
+    if (!query && !narrowed) throw refuse("query needs a word to look for, like coffee.");
+    for (const [name, day] of [["from", from], ["to", to]]) if (day !== undefined && !isDay(day)) throw refuse(`${name} must be a real day written like 2026-12-03.`);
+    const { book } = await read(ctx), words = matcher(query, book), cat = category === undefined ? null : categoryOf(category, book, true), key = shop === undefined ? null : shopKey(textOf(shop, "shop", WHAT_MAX));
+    if (key === "") throw refuse("shop needs a name, like Tesco.");
+    const known = new Set(book.categories.map((c) => c.id));
+    const fits = (e: Entry): boolean => (from === undefined || e.date >= from) && (to === undefined || e.date <= to) && (cat === null || (known.has(e.cat) ? e.cat : OTHER) === cat) && (key === null || shopKey(e.what) === key) && words(e);
     const found: Entry[] = [];
     let count = 0, total = 0;
     await eachMonth(ctx, (_month, entries) => {
@@ -292,7 +306,7 @@ export default defineWorker<Actions>({
       count += hits.length;
       total += sum(hits);
       found.push(...hits.slice(0, Math.max(0, limit - found.length)));
-    });
+    }, (m) => (from === undefined || m >= monthOf(from)) && (to === undefined || m <= monthOf(to)));
     return { entries: found.map((e) => entryOut(e, book)), count, total: toDecimal(total, book.cash), currency: book.cash.code, more: count - found.length };
   },
 

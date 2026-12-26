@@ -20,9 +20,11 @@ import { EntryForm } from "./EntryForm";
 import { EntryLine } from "./EntryLine";
 import { EntryList } from "./EntryList";
 import { ImportDialog } from "./ImportDialog";
+import { InsightsView } from "./InsightsView";
 import { entriesWord } from "./importPlan";
 import { MonthSide } from "./MonthSide";
 import { useSettled } from "./motion";
+import { isPlace, type Place, Places } from "./Places";
 import { SearchView } from "./SearchView";
 import { SoFarDialog } from "./SoFarDialog";
 import { type Desk, messageOf, minorOf, saveFile, type SetupOut, signedOf, spending, type Undo } from "./shared";
@@ -83,6 +85,7 @@ export function App() {
   const setFilter = (name: string | null): void => { setFilterTo(name); setStepped(false); };
   const [newest, setNewest] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [place, setPlace] = useState<Place>("month");
   const [panel, setPanel] = useState<Panel | null>(null);
   const [brought, setBrought] = useState<BroughtFile[] | undefined>();
   const [editing, setEditing] = useState<EntryOut | null>(null);
@@ -152,6 +155,7 @@ export function App() {
     if (typeof p.category === "string") setFilter(p.category);
     if (typeof p.entry === "string") setAsked(p.entry);
     if (p.month !== undefined) setSearching(false);
+    if (isPlace(p.place)) { setPlace(p.place); setSearching(false); } else if (p.month !== undefined) setPlace("month");
   }), []);
   useEffect(() => {
     const entry = data?.entries.find((e) => e.id === asked);
@@ -195,7 +199,7 @@ export function App() {
   // A category stays chosen from month to month, so its months can be compared. One with nothing in it is only said so where a step led there.
   const only = filter !== null && (data?.byCategory.some((c) => c.name === filter && c.count > 0) || (stepped && setup?.categories.some((c) => c.name === filter))) ? filter : null;
   const whole = useRef<HTMLDivElement>(null), monthBox = useRef<HTMLDivElement>(null), entriesBox = useRef<HTMLDivElement>(null);
-  useSettled({ mode: !setup || !data ? "" : searching ? "search" : blank ? "first" : "month", month: data ? `${data.month} ${data.count > 0}` : "", filter: only ?? "" }, whole, monthBox, entriesBox);
+  useSettled({ mode: !setup || !data ? "" : searching ? "search" : blank ? "first" : place, month: data ? `${data.month} ${data.count > 0}` : "", filter: only ?? "" }, whole, monthBox, entriesBox);
 
   if (!setup || !data || !money) {
     return (
@@ -210,7 +214,7 @@ export function App() {
   const seeCopies = { label: "See copies", run: () => { setTold(null); setPanel("copies"); } };
   const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
   const goTo = (m: string): void => { setChosen(m === thisMonth ? null : m); setNewest(null); };
-  const showMonth = (m: string): void => { goTo(m); setFilter(null); };
+  const showMonth = (m: string): void => { goTo(m); setFilter(null); setPlace("month"); };
   const step = (m: string): void => { goTo(m); setStepped(true); };
   const amountOf = (e: EntryOut): string => money.say(minorOf(e.amount, money));
   const desk: Desk = {
@@ -259,7 +263,8 @@ export function App() {
       {blank && !searching && <First page={page} asked={first} />}
       <EntryLine desk={desk} text={text} setText={setText} inputRef={line} shown={month} entries={data.month === month ? data.entries : []} showMonth={showMonth} onAdded={setNewest} />
       {error && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => { retried.current = true; void refresh(); }}>Try again</Button>}>{error}</Banner>}
-      <p class="sr-only" role="status">{only && !searching ? `${only}: ${entriesWord(entries.length)}, ${onlySaid}` : said}</p>
+      <p class="sr-only" role="status">{only && !searching && place === "month" ? `${only}: ${entriesWord(entries.length)}, ${onlySaid}` : said}</p>
+      {!blank && !searching && <Places place={place} setPlace={setPlace} />}
       <Under box={whole}>
       {searching ? <SearchView desk={desk} version={version} shown={data.entries} onClose={closeSearch} /> : blank ? (
         <EmptyPanel level={2} icon="note" title="Write down what you spend" body="Type an amount and what it was for, then press Enter."
@@ -272,7 +277,7 @@ export function App() {
             {copies && <p class="first-note muted">Mini kept a copy of what it could not read. <LinkButton size="inline" onClick={() => setPanel("copies")}>See copies</LinkButton></p>}
           </div>
         </EmptyPanel>
-      ) : (
+      ) : place === "insights" ? <InsightsView desk={desk} version={version} showMonth={showMonth} /> : (
         <>
           <div class="month-bar">
             <IconButton icon="left" label="Previous month" disabled={month <= oldest} onClick={() => step(addMonths(month, -1))} />
