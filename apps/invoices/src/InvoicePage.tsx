@@ -1,7 +1,7 @@
 // One invoice: where it stands, the one thing to do next, the paper itself, and what was paid on it.
 import { mini } from "@mini/sdk";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, RollingFigures, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, RollingFigures, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, rowIn, sheetIn } from "./answers";
 import { dayOf, longDay, shortDay } from "./days";
@@ -39,7 +39,7 @@ function missing(o: InvoiceOut): { text: string; label: string; where: "edit" | 
 }
 
 export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: string; version: number; onGone: () => void }) {
-  const [o, setO] = useState<InvoiceOut | null>(null), [logo, setLogo] = useState<string | null>(null), [error, setError] = useState("");
+  const [o, setO] = useState<InvoiceOut | null>(null), [logo, setLogo] = useState<string | null>(null), [error, setError] = useState(""), [tries, setTries] = useState(0);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const box = useRef<HTMLDivElement>(null), title = useRef<HTMLHeadingElement>(null), stands = useRef<HTMLParagraphElement>(null), acts = useRef<HTMLDivElement>(null), gone = useRef(onGone);
   gone.current = onGone;
@@ -52,7 +52,7 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
       if (live) { setO(got); setLogo(image); setError(""); }
     }).catch((e: unknown) => { if (!live) return; if ((e as { code?: string }).code === "not_found") gone.current(); else setError(messageOf(e)); });
     return () => { live = false; };
-  }, [id, version]);
+  }, [id, version, tries]);
   // The keyboard comes along to the page that opened.
   const there = o?.id === id;
   useEffect(() => { if (there && !document.querySelector("[aria-modal=true]")) title.current?.focus({ preventScroll: true }); }, [there]);
@@ -80,7 +80,7 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
   }, []);
 
   if (!o || !sheet || !there) {
-    return <div class="column paper-column">{error ? <ErrorNote error={error} /> : <><Skeleton height={34} /><Skeleton height={320} /></>}<LinkButton onClick={on.onBack}>All invoices</LinkButton></div>;
+    return <div class="column paper-column">{error ? <EmptyPanel kind="error" title="This invoice could not be read" body={error} action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }} secondary={{ label: "All invoices", onClick: on.onBack }} /> : <><Skeleton height={34} /><Skeleton height={320} /><LinkButton onClick={on.onBack}>All invoices</LinkButton></>}</div>;
   }
   const today = dayOf(new Date()), row = rowIn(o), open = isOpen(o.state), draft = o.state === "draft", over = o.state === "cancelled" || o.state === "replaced";
   const pick = (run: () => void) => (): void => { setMenu(null); run(); };

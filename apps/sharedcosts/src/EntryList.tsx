@@ -2,6 +2,7 @@
 // one, Delete deletes it (with an undo).
 import { Button, EmptyPanel, Icon, KindTile, ListRow, listStep, MenuItem, pictureOf, Popover, SearchField, useKeepFocus, useListMotion } from "@mini/kit";
 import { banknoteGlyph, receiptGlyph } from "@mini/kit/src/parts/homeGlyphs";
+import { BY_KEY } from "@mini/kit/src/rowStops";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayName, dayTitle } from "./days";
 import { useChanged } from "./motion";
@@ -62,6 +63,8 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
   useEffect(() => { if (newest) box.current?.querySelector(`[data-entry="${CSS.escape(newest)}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [newest, g]);
 
   function onKeyDown(ev: KeyboardEvent): void {
+    // Down goes from the search box to the first entry that was found.
+    if (ev.key === "ArrowDown" && !ev.isComposing && (ev.target as HTMLElement).tagName === "INPUT" && shown[0]) { ev.preventDefault(); setAt(shown[0].e.id); box.current?.querySelector<HTMLElement>("[data-entry] button")?.focus(BY_KEY); return; }
     const row = (ev.target as HTMLElement).closest<HTMLElement>("[data-entry]"), i = shown.findIndex((r) => r.e.id === row?.dataset.entry), now = shown[i];
     if (!now || ev.altKey || ev.ctrlKey || ev.metaKey) return;
     if (ev.key === "Delete" && !fixed) { ev.preventDefault(); onRemove(now.e); return; }
