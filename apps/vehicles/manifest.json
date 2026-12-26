@@ -1129,6 +1129,13 @@
     {
       "id": "storage.kv",
       "reason": "Keep what you write down about your vehicles on this device"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Set a reminder that opens a vehicle again, only when you press Remind me about it",
+      "actions": [
+        "platform.reminder.set.v1"
+      ]
     }
   ],
   "roles": [

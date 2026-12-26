@@ -4,7 +4,8 @@ import { isStill, leftAs } from "@mini/sdk/undo";
 import type { Row } from "../core";
 import type { CapitalUndo } from "../undo";
 import { UNDO_INPUT_MAX } from "../undo";
-import { ANSWER_MAX, ANSWERS, hasWords, isDate, lineOf, readCarried, readReview, type Review, reviewOf, weekFacts } from "./reviewModel";
+import { ANSWER_MAX, ANSWERS, hasWords, isDate, lineOf, readCarried, readReview, type Review, reviewOf, weekFacts, weekStart, weekToOffer } from "./reviewModel";
+import { dayOf } from "../todayGlanceModel";
 
 type Input = Record<string, unknown>;
 /** What a review needs of the worker, held to the workspace the call was made for. */
@@ -16,6 +17,9 @@ export interface ReviewStore {
   drop(id: string): Promise<void>;
   /** A new `updatedAt`, later than the one it replaces. */
   stamp(before?: unknown): string;
+  /** The first day of the person's week, and the days they have off. */
+  week: { first: number; off: readonly number[] };
+  now: Date;
   workspace: unknown;
   /** The person's own press: its way back may be longer than what the bar and the Agent take. */
   own: boolean;
@@ -25,11 +29,16 @@ const wrong = (message: string, code = "invalid_input") => Object.assign(new Err
 const FIELDS = ["well", "blocked", "change", "finishedAt", "carried", "declined"] as const;
 const only = (row: Input | null, fields: readonly string[]): Input => Object.fromEntries(fields.map(f => [f, row?.[f] ?? null]));
 
-/** The week a call is about. A week that began on another day when it was reviewed keeps that review. */
+/** The week a call is about. Capital's page gives its first day; the Agent may give any day of it. A week that began on another day when it was reviewed keeps that review. */
 async function weekFrom(i: Input, s: ReviewStore): Promise<{ id: string; row: Row | null }> {
-  if (!isDate(i.from)) throw wrong("Give the first day of the week as YYYY-MM-DD, such as 2026-03-09.");
-  const near = reviewOf(await s.all(), i.from);
-  return { id: near?.id ?? i.from, row: near ?? null };
+  if (!isDate(i.from)) throw wrong("Give a day of the week as YYYY-MM-DD, such as 2026-03-09.");
+  const rows = await s.all(), from = s.own ? i.from : weekStart(i.from, s.week.first), row = rows.find(r => r.id === i.from) ?? reviewOf(rows, from) ?? null;
+  return { id: row?.id ?? from, row };
+}
+/** The week meant by "my week": the one worth looking back on now, as Today offers it, else this one. */
+async function weekMeant(s: ReviewStore): Promise<string> {
+  const [rows, hours] = await Promise.all([s.all(), s.hours()]);
+  return weekToOffer({ hours, reviews: rows.flatMap(r => readReview(r) ?? []), declined: [], now: s.now, firstDay: s.week.first, off: s.week.off }) ?? weekStart(dayOf(s.now), s.week.first);
 }
 function way(s: ReviewStore, input: Input, title: string): CapitalUndo | null {
   const full = typeof s.workspace === "string" ? { ...input, expectedWorkspace: s.workspace } : input;
@@ -42,7 +51,7 @@ const toReview = (row: Row | null): Review | null => { const r = row && readRevi
 
 /** What a week holds, with its review when there is one. */
 export async function lookBack(i: Input, s: ReviewStore) {
-  const { id, row } = await weekFrom(i, s), f = weekFacts(await s.hours(), id), review = toReview(row);
+  const { id, row } = await weekFrom(i.from === undefined ? { from: await weekMeant(s) } : i, s), f = weekFacts(await s.hours(), id), review = toReview(row);
   return {
     from: f.from, to: f.to, closed: f.now.count, closedBefore: f.before.count, averageValue: f.now.averageValue, averageValueBefore: f.before.averageValue, withOutput: f.now.outputCount, interruptions: f.now.interruptions,
     categories: f.went.map(c => ({ category: c.category, hours: c.hours, before: c.before })),

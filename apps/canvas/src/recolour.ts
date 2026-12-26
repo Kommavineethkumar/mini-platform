@@ -8,9 +8,9 @@ import type { Viewport } from "./tools";
 export const BAR_FILLS = ["neutral", "accent", "ok", "progress", "danger", "private"] as const satisfies readonly Fill[];
 export type BarFill = (typeof BAR_FILLS)[number];
 
-/** Whether the bar can colour this shape: boxes (but not plain text, which has no colour of its own) and connectors. */
+/** Whether the bar can colour this shape: boxes (but not plain text, which has no colour of its own, nor a sticker, which keeps its own) and connectors. */
 export const colourable = (s: Shape | undefined): boolean =>
-  !!s && (isConnector(s) || (isBox(s) && s.kind !== "text"));
+  !!s && (isConnector(s) || (isBox(s) && s.kind !== "text" && s.kind !== "sticker"));
 
 /** A shape's colour as a person sees it: a box's fill (its outline when it has no fill), a connector's line. */
 function colourOf(s: Shape): Fill {

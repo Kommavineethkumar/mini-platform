@@ -4,8 +4,9 @@ import { awayOn, type Away } from "../away";
 import { dayLabel } from "../freeTime";
 import { KIND_LABEL, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, expandEvents, isWeekend, layoutDay, monthWeeks, rangeLabel, repeatSaid, startOfDay, startOfMonth, startOfWeek, weekDays, type EventKind, type Occurrence, type Span, type Stored, type WeekStart } from "../model";
 import { isWholeDays, wholeSaid } from "../wholeDays";
+import { splitWhere } from "../where";
 import { fitted, roughly, wrap, type Measure, type Op, type Sheet } from "./ops";
-import { COLOUR, GREY, type PaperLook, type Tint } from "./paperLook";
+import { COLOUR, GREY, tintFrom, type PaperLook, type Tint } from "./paperLook";
 
 export type Range = "day" | "week" | "month" | "year";
 export type Layout = "calendar" | "list";
@@ -18,6 +19,7 @@ const HEAD = 44, FOOT = 22;
 /** Whole-day rows above the hours, and lines of notes in the list, before the rest is counted. */
 const WHOLE_ROWS = 5, NOTE_LINES = 3;
 
+export interface PaperLabel { name: string; hex: string }
 export interface PrintAsk {
   range: Range;
   /** Any moment in it. */
@@ -37,8 +39,8 @@ export interface PrintAsk {
   place: string;
   /** What is not on it, or why only some of it is; at the foot. */
   says?: string | undefined;
-  /** An event's own colour, where it has one that is not its kind's. */
-  tint?: ((o: Occurrence) => Tint | undefined) | undefined;
+  /** The person's own label of an event (labels.ts): its colour takes the place of the kind's, and its name is in the key and the list. */
+  label?: ((o: Occurrence) => PaperLabel | undefined) | undefined;
   /** One page as long as the list is: for a picture, which has no pages. */
   endless?: boolean;
   measure?: Measure;
@@ -141,11 +143,16 @@ function footer(p: Pen, keys: readonly Key[], page?: string): void {
   }
 }
 
-const tintOf = (p: Pen, o: Occurrence): Tint => p.ask.tint?.(o) ?? p.look.kind[o.value.kind];
-/** The kinds that are on the page, each once, in the order of the list of kinds. */
+/** Black and white has no room for a label's colour beside the kinds: there its name says it, in the list. */
+const tintOf = (p: Pen, o: Occurrence): Tint => { const l = p.ask.grey ? undefined : p.ask.label?.(o); return l ? tintFrom(l.hex) : p.look.kind[o.value.kind]; };
+/** The labels that are on the page, then the kinds of what has none, each once. */
 function kindKeys(p: Pen, list: readonly Occurrence[]): Key[] {
-  const on = new Set(list.map((o) => o.value.kind));
-  return (Object.keys(KIND_LABEL) as EventKind[]).filter((k) => on.has(k)).map((k) => ({ swatch: "edge", colour: p.look.kind[k].edge, said: KIND_LABEL[k] }));
+  const on = new Set<EventKind>(), labels = new Map<string, Key>();
+  for (const o of list) {
+    const l = p.ask.grey ? undefined : p.ask.label?.(o);
+    if (l) labels.set(l.name, { swatch: "edge", colour: l.hex, said: l.name }); else on.add(o.value.kind);
+  }
+  return [...labels.values(), ...(Object.keys(KIND_LABEL) as EventKind[]).filter((k) => on.has(k)).map((k): Key => ({ swatch: "edge", colour: p.look.kind[k].edge, said: KIND_LABEL[k] }))];
 }
 
 function wholesOf(p: Pen, list: readonly Occurrence[], span: Span): Whole[] {
@@ -233,16 +240,16 @@ function hoursGrid(p: Pen, list: readonly Occurrence[], days: readonly number[],
       for (const s of title) { text(p, x + 6, ty, s, size, t.ink, { weight: 650 }); ty += size + 1.8; }
       text(p, x + 6, ty, when, size - 0.9, t.ink, { max: room });
       const left = lines - title.length - 1;
-      if (left > 0 && one) text(p, x + 6, ty + size + 1.6, aboutLine(o, false), size - 0.9, look.soft, { max: room });
+      if (left > 0) text(p, x + 6, ty + size + 1.6, one ? aboutLine(ask, o, false) : splitWhere(v).where, size - 0.9, one ? look.soft : t.ink, { max: room });
     }
   });
 }
 
 /** What an event says of itself beside its title and time. */
-function aboutLine(o: Occurrence, kind = true): string {
+function aboutLine(ask: PrintAsk, o: Occurrence, kind = true): string {
   const v = o.value, repeat = repeatSaid(v), others = v.attendees.filter((a) => a.id !== v.host.id);
   const who = others.length === 0 ? "" : others.length <= 3 ? `With ${others.map((a) => a.name).join(", ")}` : `With ${others.slice(0, 2).map((a) => a.name).join(", ")} and ${others.length - 2} more`;
-  return [kind && v.kind !== "meeting" ? KIND_LABEL[v.kind] : "", who, repeat ?? "", o.private ? "Only me" : ""].filter(Boolean).join("  ·  ");
+  return [splitWhere(v).where, kind && v.kind !== "meeting" ? KIND_LABEL[v.kind] : "", who, repeat ?? "", o.private ? "Only me" : "", ask.label?.(o)?.name ?? ""].filter(Boolean).join("  ·  ");
 }
 
 function dayPage(ask: PrintAsk, list: Occurrence[], m: Measure): Sheet {
@@ -394,8 +401,8 @@ function listPages(ask: PrintAsk, list: Occurrence[], m: Measure): Sheet[] {
     if (!events.length) { if (ask.range === "week") { text(p, x, y + 9, "Nothing planned", 9, look.faint); y += 24; } else y += 6; continue; }
     for (const o of events) {
       const v = o.value, t = tintOf(p, o), room = w - time - 12;
-      const titleLines = wrap(v.title, room, 3, 10, 650, m), about = aboutLine(o);
-      const notes = ask.notes && v.notes ? v.notes.split(/\n+/).flatMap((s) => wrap(s, room, NOTE_LINES, 8.2, 400, m)) : [], some = notes.slice(0, NOTE_LINES);
+      const titleLines = wrap(v.title, room, 3, 10, 650, m), about = aboutLine(ask, o), said = splitWhere(v).notes;
+      const notes = ask.notes && said ? said.split(/\n+/).flatMap((s) => wrap(s, room, NOTE_LINES, 8.2, 400, m)) : [], some = notes.slice(0, NOTE_LINES);
       if (notes.length > some.length) some[some.length - 1] = `${(some.at(-1) ?? "").replace(/…$/, "")}…`;
       const high = titleLines.length * 13 + (about ? 11 : 0) + some.length * 10.5 + 2;
       if (need(high + 4)) heading(true);

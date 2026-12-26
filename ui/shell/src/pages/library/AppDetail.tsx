@@ -30,6 +30,7 @@ import { EngineFacts } from "./EngineFacts";
 import { AddOnWarningNote } from "./AddOnLoad";
 import { AddOnDiagram, hostNamer } from "./AddOnParts";
 import { ThemePreview, entryPack } from "./ThemeShelf";
+import { AddToCollection } from "./collections/AppCollections";
 
 /** Who a listing is offered to, in words (the catalogue sends the scope's kind). */
 const AVAILABLE_TO: Record<string, string> = { public: "Everyone", org: "Your organisation", workspace: "This workspace", project: "This project", user: "Only you" };
@@ -178,6 +179,7 @@ export function AppDetail(props: {
         </div>
       </div>
       {e.installed && props.openApp && <AddOnWarningNote hostId={e.packageId} hostName={e.name} openApp={props.openApp} toast={props.toast} onTurnedOff={props.onChanged} />}
+      {!props.engine && !themePack && <div><AddToCollection small ids={[e.packageId]} nameOf={() => e.name} /></div>}
       {missing.length > 0 && <Banner tone="warn" role="note" attrs={{ "data-testid": "app-missing" }}>{missingLine(missing)}</Banner>}
       {props.engine && <EngineFacts engine={props.engine} />}
       {e.screenshots && e.screenshots.length > 0 && <Screenshots shots={e.screenshots} />}

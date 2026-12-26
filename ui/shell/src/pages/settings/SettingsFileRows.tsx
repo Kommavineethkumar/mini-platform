@@ -197,7 +197,7 @@ function Changes({ part, ticked, tick, open, onOpen }: { part: PartChanges; tick
       <ul class="sfile-rows">
         {part.changes.map((c) => (
           <li key={c.id} data-off={ticked.has(c.id) ? undefined : ""}>
-            <Checkbox checked={ticked.has(c.id)} onChange={(on) => tick([c.id], on)} label={c.title} sub={<span class="sfile-to"><span class="sr-only">Now </span><span>{c.now}</span><Icon name="right" size={12} /><span class="sr-only"> would be </span><b>{c.next}</b></span>} />
+            <Checkbox checked={ticked.has(c.id)} onChange={(on) => tick([c.id], on)} label={c.title} sub={<span class="sfile-to"><span class="sr-only">Now </span><span>{c.now}</span><Icon name="right" size={12} /><span class="sr-only"> would be </span><b>{c.next}</b>{c.loses && <span class="sfile-loses">{c.loses}</span>}</span>} />
           </li>
         ))}
       </ul>

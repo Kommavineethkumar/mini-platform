@@ -3,6 +3,7 @@
 // that arrives by paste or from a model can be anything, so a statement that does
 // not parse becomes a warning and the rest is kept, and counts are capped.
 
+import { isMoreKind } from "../moreShapes";
 import {
   GRAPH_COLORS, MAX_EDGES, MAX_GROUPS, MAX_GROUP_DEPTH, MAX_ID, MAX_LABEL, MAX_NODES, MAX_TREE_DEPTH,
   type Arrowhead, type Direction, type Graph, type GraphColor, type GraphEdge, type GraphGroup, type GraphNode,
@@ -100,9 +101,9 @@ const BRACKETS: [string, string[], NodeShape][] = [
   ["((", ["))"], "ellipse"],
   ["([", ["])"], "pill"],
   ["[(", [")]"], "cylinder"],
-  ["[[", ["]]"], "rect"],
-  ["[/", ["/]", "\\]"], "rect"],
-  ["[\\", ["\\]", "/]"], "rect"],
+  ["[[", ["]]"], "subprocess"],
+  ["[/", ["/]", "\\]"], "parallelogram"],
+  ["[\\", ["\\]", "/]"], "parallelogram"],
   ["{{", ["}}"], "hexagon"],
   ["(", [")"], "rect"],
   ["[", ["]"], "rect"],
@@ -118,6 +119,9 @@ const NAMED: Record<string, NodeShape> = {
   hex: "hexagon", hexagon: "hexagon", prepare: "hexagon",
   cyl: "cylinder", cylinder: "cylinder", database: "cylinder", db: "cylinder",
   circle: "ellipse", circ: "ellipse", "dbl-circ": "ellipse", "double-circle": "ellipse", "sm-circ": "ellipse",
+  tri: "triangle", triangle: "triangle", extract: "triangle", "lean-r": "parallelogram", "lean-right": "parallelogram", "in-out": "parallelogram", "lean-l": "parallelogram", "lean-left": "parallelogram", "out-in": "parallelogram",
+  "trap-b": "trapezoid", trapezoid: "trapezoid", "trapezoid-bottom": "trapezoid", priority: "trapezoid", doc: "document", document: "document", delay: "delay", "half-rounded-rectangle": "delay",
+  subproc: "subprocess", subprocess: "subprocess", subroutine: "subprocess", "fr-rect": "subprocess", "framed-rectangle": "subprocess", cloud: "cloud",
   "notch-rect": "sticky", card: "sticky", "notched-rectangle": "sticky",
 };
 
@@ -418,7 +422,8 @@ class FlowParser {
           }
         }
         if (end < 0) return `"${id}" has an unclosed ${open}`;
-        shape = hint;
+        // One slant is a parallelogram; two that lean towards each other are a trapezoid.
+        shape = (open === "[/" && closer === "\\]") || (open === "[\\" && closer === "/]") ? "trapezoid" : hint;
         label = decodeLabel(s.slice(i + open.length, end));
         i = end + closer.length;
       }
@@ -451,7 +456,7 @@ class FlowParser {
     for (const [id, cls] of this.classed) {
       const node = this.nodes.get(id);
       if (!node) continue;
-      if (cls === "sticky") node.shape = "sticky";
+      if (cls === "sticky" || (isMoreKind(cls) && node.shape === "rect")) node.shape = cls;
       const color = this.classColor.get(cls) ?? GRAPH_COLORS.find((c) => c === cls);
       if (color) node.color = color;
     }
@@ -515,7 +520,10 @@ export function parseFlowchart(src: string): MermaidResult<Graph> {
 const SAFE_ID = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RESERVED = new Set(["end", "subgraph", "graph", "flowchart", "direction", "class", "classDef", "style", "linkStyle", "click", "default"]);
 
-const SHAPE_TEXT: Record<NodeShape, [string, string]> = {
+/** The shapes Mermaid has only by name (`id@{ shape: … }`). */
+const BY_NAME: Partial<Record<NodeShape, string>> = { triangle: "tri", document: "doc", delay: "delay" };
+const SHAPE_TEXT: Partial<Record<NodeShape, [string, string]>> = {
+  parallelogram: ["[/", "/]"], trapezoid: ["[/", "\\]"], subprocess: ["[[", "]]"],
   rect: ["[", "]"], pill: ["([", "])"], diamond: ["{", "}"], hexagon: ["{{", "}}"],
   cylinder: ["[(", ")]"], ellipse: ["((", "))"], sticky: ["[", "]"],
 };
@@ -571,8 +579,11 @@ export function serializeFlowchart(graph: Graph): string {
     if (!s) return;
     for (const n of s.nodes) {
       written.push(n);
-      const [open, close] = SHAPE_TEXT[n.shape] ?? SHAPE_TEXT.rect;
-      out.push(`${indent}${names.get(n.id)}${open}${quote(n.label || " ")}${close}${n.shape === "sticky" ? ":::sticky" : ""}`);
+      const named = BY_NAME[n.shape];
+      if (named) { out.push(`${indent}${names.get(n.id)}@{ shape: ${named}, label: ${quote(n.label || " ")} }`); continue; }
+      // A shape Mermaid does not have (a star, a block arrow) is a box of a class named after it, as a sticky note is.
+      const plain = !SHAPE_TEXT[n.shape] || n.shape === "sticky", [open, close] = SHAPE_TEXT[n.shape] ?? ["[", "]"];
+      out.push(`${indent}${names.get(n.id)}${open}${quote(n.label || " ")}${close}${plain ? `:::${n.shape}` : ""}`);
     }
     for (const g of s.groups) {
       out.push(`${indent}subgraph ${names.get(g.id)}[${quote(g.label || " ")}]`);
@@ -609,7 +620,7 @@ const MIND_SHAPES: [string, string, NodeShape][] = [
   ["))", "((", "sticky"],
   ["[", "]", "rect"],
   ["(", ")", "pill"],
-  [")", "(", "ellipse"],
+  [")", "(", "cloud"],
 ];
 
 /**
@@ -678,7 +689,7 @@ export function parseMindmap(src: string): MermaidResult<TreeNode> {
 }
 
 const MIND_TEXT: Partial<Record<NodeShape, [string, string]>> = {
-  rect: ["[", "]"], pill: ["(", ")"], ellipse: ["((", "))"], hexagon: ["{{", "}}"], sticky: ["))", "(("],
+  rect: ["[", "]"], pill: ["(", ")"], ellipse: ["((", "))"], hexagon: ["{{", "}}"], sticky: ["))", "(("], cloud: [")", "("],
 };
 const PLAIN = /^[\p{L}\p{N}][\p{L}\p{N} .,'!?-]*$/u;
 
@@ -686,7 +697,7 @@ const PLAIN = /^[\p{L}\p{N}][\p{L}\p{N} .,'!?-]*$/u;
  * Write a tree as a Mermaid mind map. A colour is a `:::name` line under its node, the theme colour's own name: the
  * format has no `classDef`, so a renderer that does not know the class draws the node as it would without it, and
  * `parseMindmap` reads the name back. Ids, sizes, sides and collapse are not part of the format and are dropped, and
- * so are a diamond's and a cylinder's outlines (written as a box): `mindmapLosses` counts all of it. A node with no
+ * so are the outlines a mind map there does not have, such as a diamond's (written as a box): `mindmapLosses` counts all of it. A node with no
  * shape whose label needs quoting becomes a box too.
  */
 export function serializeMindmap(tree: TreeNode): string {
@@ -695,7 +706,7 @@ export function serializeMindmap(tree: TreeNode): string {
   for (let top = stack.pop(); top; top = stack.pop()) {
     const [n, depth] = top;
     const pad = "  ".repeat(depth);
-    const shape = n.shape === "diamond" || n.shape === "cylinder" ? "rect" : n.shape;
+    const shape = n.shape && !MIND_TEXT[n.shape] ? "rect" : n.shape;
     const plain = !shape && PLAIN.test(n.label) && n.label === n.label.trim();
     const [open, close] = MIND_TEXT[shape ?? "rect"] ?? ["[", "]"];
     out.push(plain ? pad + n.label : `${pad}${open}${quote(n.label || " ")}${close}`);
@@ -707,7 +718,7 @@ export function serializeMindmap(tree: TreeNode): string {
 
 /** What `serializeMindmap` leaves out of a tree, each a count of nodes. */
 export interface MindmapLosses {
-  /** A diamond or cylinder, written as a box. */
+  /** A diamond, a star or another outline of ours, written as a box. */
   shapes: number;
   /** Nodes with a size of their own. */
   sizes: number;
@@ -721,7 +732,7 @@ export function mindmapLosses(tree: TreeNode): MindmapLosses {
   const l: MindmapLosses = { shapes: 0, sizes: 0, folded: 0, sides: 0 };
   const stack = [tree];
   for (let n = stack.pop(); n; n = stack.pop()) {
-    if (n.shape === "diamond" || n.shape === "cylinder") l.shapes++;
+    if (n.shape && !MIND_TEXT[n.shape]) l.shapes++;
     if (n.size) l.sizes++;
     if (n.collapsed) l.folded++;
     if (n.side) l.sides++;
