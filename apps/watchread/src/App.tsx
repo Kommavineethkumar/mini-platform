@@ -25,6 +25,7 @@ import { sentText } from "./sent";
 import { fold, type Kind, KINDS, type Length, LENGTHS, type State, type Verdict, VERDICTS } from "./title";
 import { Dots, Tile } from "./Tile";
 import { finishedGroups, openGroups, TitleList } from "./TitleList";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { TitlePage } from "./TitlePage";
 import { useTitles } from "./useTitles";
 import type { Changed, Dates, Details, Undo } from "./worker";
@@ -126,6 +127,15 @@ export function App() {
     setSent(null); setMore(null); if (!wide) setOpenId(null);
     setDialog({ kind: "add", text: sent });
   }, [sent, list, dialog]);
+  // The title on show can be linked to items of other apps; a link from there opens it here, once the list is read.
+  useEffect(() => { mini.shared.linkable(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
+  const [asked, setAsked] = useState<string | null>(null);
+  useEffect(() => mini.shared.onOpen((key) => { const id = mineId(key); if (id) setAsked(id); }), []);
+  useEffect(() => {
+    if (asked === null || !list) return;
+    setAsked(null);
+    if (rows.some((r) => r.id === asked)) setOpenId(asked); else say("That title is gone, or you can’t open it.");
+  }, [asked, list]);
   useEffect(() => mini.on("params", (p) => { const id = titleOf(p), to = tabOf(p); if (id) setOpenId(id); if (to) setTab(to); }), []);
   useEffect(() => { if (list) mini.ui.setTitle(TITLE, rows.length ? list.summary : undefined); }, [list]);
   useEffect(() => setPicked(null), [key]);
@@ -232,7 +242,7 @@ export function App() {
   }
 
   const adding = { rows, usual, today, kind, list: chosen?.name, onAdd: add, onAddMany: addMany };
-  const page = open && <TitlePage key={open.id} row={open} today={today} lists={own} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onRemind={(row) => setDialog({ kind: "remind", row })} onUpNext={putNext} onBack={givenBack} onKeep={keep} say={say} />;
+  const page = open && <TitlePage key={open.id} row={open} today={today} lists={own} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onRemind={(row) => setDialog({ kind: "remind", row })} onUpNext={putNext} onBack={givenBack} onLinked={() => mini.shared.showLinked()} onKeep={keep} say={say} />;
   const searching = here.length >= SEARCH_FROM || !!query, choosing = here.length >= CHOOSE_FROM || narrowed || own.length > 0;
   const choose = <T extends string>(label: string, none: string, value: T | "", options: { value: T; label: string }[], set: (v: T | "") => void) =>
     options.length > 0 && <Select ariaLabel={label} value={value} onChange={set} options={[{ value: "" as T | "", label: none }, ...options]} />;

@@ -5,6 +5,7 @@ import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineKey } from "@mini/sdk/linked";
 import { Button, EmptyPanel, ErrorNote, IconButton, KindTile, LinkButton, ListRow, MenuItem, MenuSep, Pill, Popover, RemindMeDialog, Select, RollingFigures, type StackToast, ToastStack, useKeepFocus, useListMotion, useMakesRoom, WaitingRows } from "@mini/kit";
+import { DeletedDialog, HistoryDialog, StepButtons, useSteps } from "@mini/past";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, vehicles } from "./api";
@@ -29,7 +30,7 @@ const MORE_WIDTH = 220;
 const FEW = 5;
 const PAPER_STARTERS = ["Insurance", "Pollution check", "Road tax", "Next service"];
 
-type Open = { kind: "remind" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "costs" } | { kind: "vehicle"; edit?: boolean; as?: Kind } | { kind: "fill"; row?: FillRow } | { kind: "work"; row?: WorkRow } | { kind: "paper"; row?: PaperRow; start?: string; /** It was done on this day: the next one is counted from here. */ done?: string };
+type Open = { kind: "remind" } | { kind: "deleted" } | { kind: "history"; item: string; title: string } | { kind: "import"; brought?: BroughtFile[] } | { kind: "costs" } | { kind: "vehicle"; edit?: boolean; as?: Kind } | { kind: "fill"; row?: FillRow } | { kind: "work"; row?: WorkRow } | { kind: "paper"; row?: PaperRow; start?: string; /** It was done on this day: the next one is counted from here. */ done?: string };
 type Save = "vehicles.vehicle.v1" | "vehicles.fill.v1" | "vehicles.work.v1" | "vehicles.paper.v1";
 
 const vehicleOf = (params: unknown): string => { const v = (params as { vehicle?: unknown } | null | undefined)?.vehicle; return typeof v === "string" ? v : ""; };
@@ -81,13 +82,16 @@ export function App() {
     else setWanted(car.id);
   }, [linked, shown]);
   useEffect(() => { mini.shared?.linkable?.(book ? { key: mineKey(book.vehicle.id), title: book.vehicle.name } : null); }, [book?.vehicle.id, book?.vehicle.name]);
-  function tell(text: string, { undo, vehicle }: Added, more?: { label: string; run: () => void }) {
+  const steps = useSteps({ ns: "vehicles", place: mini.context.workspace, onDone: async (said) => { await reload(); setToasts((all) => [...all.filter((t) => !t.actions), { id: ++toastId.current, text: said, duration: TOAST_MS }]); }, onError: (e) => { failed(e); void reload(); } });
+  function tell(text: string, { undo, vehicle, version }: Added, more?: { label: string; run: () => void }) {
     const id = ++toastId.current;
     const back = async () => {
       drop(id);
-      try { await vehicles.call("vehicles.restore.v1", { id: String(undo?.input.id) }); setWanted(vehicle); await reload(vehicle); } catch (e) { failed(e); }
+      setWanted(vehicle);
+      await steps.takeBack(version);
     };
-    setToasts((all) => [...all, { id, text, duration: TOAST_MS, actions: [...(more ? [{ label: more.label, run: () => { drop(id); more.run(); } }] : []), ...(undo ? [{ label: "Undo", run: () => void back() }] : [])] }]);
+    steps.did(version);
+    setToasts((all) => [...all, { id, text, duration: TOAST_MS, actions: [...(more ? [{ label: more.label, run: () => { drop(id); more.run(); } }] : []), ...(undo && version ? [{ label: "Undo", run: () => void back() }] : [])] }]);
   }
   /** An import is taken back by its own action, which says what stayed. */
   async function brought(text: string, vehicle: string | undefined, undo?: Undo): Promise<void> {
@@ -133,17 +137,20 @@ export function App() {
 
   const v = book?.vehicle ?? null;
   const say = (cost: number) => sayMoney(toKept(cost), v?.currency ?? "");
+  const history = (item: string, title: string) => () => setDialog({ kind: "history", item, title });
   const common = book && { book, today, onClose: close };
   const dialogs = dialog && (
     dialog.kind === "remind" ? (book ? <RemindMeDialog what={{ text: `Look at ${book.vehicle.name}`, about: { app: mini.app.id, params: { vehicle: book.vehicle.id }, ...(mini.context.workspace ? { workspace: mini.context.workspace } : {}) } }}
       invoke={mini.invoke} onClose={close} onSet={(said) => setToasts((all) => [...all, { id: ++toastId.current, text: said, duration: TOAST_MS }])} /> : null)
+    : dialog.kind === "deleted" ? <DeletedDialog ns="vehicles" what="vehicles and entries" onClose={close} onChanged={(r) => { steps.did(r.undo.input.undo); return reload(); }} />
+    : dialog.kind === "history" ? <HistoryDialog ns="vehicles" item={dialog.item} title={dialog.title} onClose={close} onChanged={(r) => { steps.did(r.undo.input.undo); return reload(); }} />
     : dialog.kind === "import" ? <ImportVehicle cars={shown?.cars ?? []} shown={book?.vehicle.id} today={today} brought={dialog.brought} onDone={brought} onFail={failed} onClose={close} />
     : dialog.kind === "vehicle" ? <VehicleForm {...(dialog.edit && book ? { row: book.vehicle, onDelete: remove(book.vehicle.id, `Deleted: ${book.vehicle.name}, with everything written down about it`) } : {})} {...(dialog.as ? { kind: dialog.as } : {})} currency={v?.currency ?? myCurrency()} onSave={save("vehicles.vehicle.v1", dialog.edit ? "Vehicle changed" : "Vehicle added")} onClose={close} />
     : !common ? null
     : dialog.kind === "costs" ? <CostsDialog {...common} onFill={(row) => setDialog({ kind: "fill", row })} onWork={(row) => setDialog({ kind: "work", row })} />
-    : dialog.kind === "fill" ? <FillForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, "Fill-up deleted") } : {})} onSave={save("vehicles.fill.v1", dialog.row ? "Fill-up changed" : "Fill-up added")} />
-    : dialog.kind === "work" ? <WorkForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
-    : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} {...(dialog.done ? { done: dialog.done } : {})} onSave={save("vehicles.paper.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
+    : dialog.kind === "fill" ? <FillForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, `Fill-up, ${dateText(dialog.row.day, today)}`), onDelete: remove(dialog.row.id, "Fill-up deleted") } : {})} onSave={save("vehicles.fill.v1", dialog.row ? "Fill-up changed" : "Fill-up added")} />
+    : dialog.kind === "work" ? <WorkForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, dialog.row.what), onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
+    : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onHistory: history(dialog.row.id, dialog.row.what), onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} {...(dialog.done ? { done: dialog.done } : {})} onSave={save("vehicles.paper.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
   );
 
   const year = today.slice(0, 4), spent = v && book ? spentIn(book, year) : null;
@@ -161,17 +168,19 @@ export function App() {
     <main ref={page} class="mini-root vehicles" data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       <div class="vh-main">
-        {!shown ? (error ? <ErrorNote error={error} /> : <WaitingRows class="vh-wait" shape="cards" head rows={3} label="Reading your vehicles" />)
+        {!shown ? (error ? <ErrorNote error={error} /> : <WaitingRows class="vh-wait" shape="cards" head rows={2} label="Reading your vehicles" />)
           : !book || !v ? (
             <EmptyPanel fill level={2} icon="map" title="What do you drive or ride?" body="Write down each fill-up and see how far a litre really goes. Keep the last day of the insurance and the next service here too.">
               <div class="vh-first"><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle" })}>Add your car</Button>
               <div class="vh-inline vh-middle"><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "scooter" })}>A scooter</Button><Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "vehicle", as: "bike" })}>A bike</Button></div>
               <p class="muted">Coming from another app? <LinkButton size="inline" onClick={() => setDialog({ kind: "import" })}>Import your fill-ups</LinkButton></p></div>
+              <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setDialog({ kind: "deleted" })}>Recently deleted</Button>
             </EmptyPanel>
           ) : <>
             {error && <ErrorNote error={error} />}
             <header class="vh-head">
               {shown.cars.length > 1 ? <div class="vh-which"><Select ariaLabel="Vehicle" width={220} value={v.id} onChange={setWanted} options={shown.cars.map((c) => ({ value: c.id, label: c.name }))} /></div> : <p class="vh-name mini-home-figure">{v.name}</p>}
+              <StepButtons steps={steps} />
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "fill" })}>Add fill-up</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
@@ -202,6 +211,9 @@ export function App() {
         <MenuItem icon="edit" onClick={() => { setMore(null); setDialog({ kind: "vehicle", edit: true }); }}>Change this vehicle</MenuItem>
         <MenuItem icon="plus" onClick={() => { setMore(null); setDialog({ kind: "vehicle" }); }}>Add another vehicle</MenuItem>
         {book && <MenuItem icon="bell" onClick={() => { setMore(null); setDialog({ kind: "remind" }); }}>Remind me about it…</MenuItem>}
+        <MenuSep />
+        {book && <MenuItem icon="history" onClick={() => { setMore(null); setDialog({ kind: "history", item: book.vehicle.id, title: book.vehicle.name }); }}>History of this vehicle…</MenuItem>}
+        <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Recently deleted…</MenuItem>
         <MenuSep />
         <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Import fill-ups</MenuItem>
         <MenuItem icon="download" onClick={() => void takeOut()}>Export as a table</MenuItem>

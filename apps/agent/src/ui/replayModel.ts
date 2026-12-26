@@ -89,6 +89,7 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const REASONS: Record<string, string> = {
   busy: "Wait for the agent to finish first.",
   not_found: "That message is no longer in this chat.",
+  full: "This chat keeps as many directions as it can. Remove one on the chat map, then go back.",
   compacted: "That part of the chat was summarised to make room, so Mini can't go back that far. Pick a later message, or press Undo under a reply to undo only what it changed.",
 };
 

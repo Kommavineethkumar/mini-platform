@@ -1,5 +1,6 @@
 // The chat's timeline as data: every message, run, step that needed you, failure, checkpoint, branch and fork, in time
 // order, so a long chat can be read (and jumped through) at a glance. Pure.
+import { directionName } from "./run/branches";
 import { visibleMarks } from "../core/checkpoints";
 import type { Conversation, Run } from "../core/types";
 
@@ -68,7 +69,7 @@ export function chatTimeline(conv: Conversation, runs: Record<string, Run | unde
   for (const m of visibleMarks(conv)) out.push({ id: m.id, kind: "checkpoint", at: m.at, label: `Saved point: ${clip(m.label, 60)}`, detail: "Saved by you", itemId: m.afterItemId });
   for (const b of conv.branches ?? []) {
     if (!b.forkedAtItemId) continue;
-    out.push({ id: `br-${b.id}`, kind: "branch", at: b.createdAt, label: `Branch “${clip(b.label, 50)}”`, itemId: b.forkedAtItemId });
+    out.push({ id: `br-${b.id}`, kind: "branch", at: b.createdAt, label: `Another direction: “${clip(directionName(conv, b.id), 50)}”`, itemId: b.forkedAtItemId });
   }
   // Stable: by time, and for equal times in the order they were added (a run before its own steps).
   return out.map((e, i) => ({ e, i })).sort((a, b) => a.e.at - b.e.at || a.i - b.i).map((x) => x.e);

@@ -35,6 +35,12 @@ export interface MiniShared {
    */
   linkable(item: SharedItem | null): void;
   /**
+   * Open "Linked items" for the item `linkable` named, for a button of the app's own. `add` goes straight to the search for one more.
+   * What it is linked to, and what is chosen there, is between the person and Mini: the app hears nothing of it. Nothing happens while no
+   * item is named or this view is hidden, and in an older Mini.
+   */
+  showLinked(o?: { add?: boolean }): void;
+  /**
    * Show the item `key` names: called when the view was opened for it and on every later hand-off. It may be gone, or not be the
    * person's to see; say so in the app then. Returns the stop function.
    */
@@ -150,6 +156,7 @@ export function makeShared(host: SharedHost): SharedRuntime {
         links = clean;
         sayLinks();
       },
+      showLinked(o) { if (links) host.post("shared.linked", o?.add ? { add: true } : {}); },
       onOpen(fn) {
         openers.add(fn);
         if (waiting !== null) { const key = waiting; waiting = null; run(fn, key); }
