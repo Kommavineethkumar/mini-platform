@@ -9,7 +9,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, formatShortcut } from "@mini/kit";
+import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, IconButton, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, formatShortcut } from "@mini/kit";
 import { api } from "../../api/client";
 import { appWords } from "../../state/askWords";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
@@ -41,8 +41,10 @@ import { whyFailed } from "./whyFailed";
 import { useRunMarks } from "./runTitles";
 import { NewDot, Stories } from "./ByTask";
 import { storiesOf } from "./stories";
+import { copyWords } from "./around";
 import { CatchUpCard } from "./CatchUpCard";
 import { useNews } from "./seen";
+import { EventAround, EventLately, EventSteps } from "./EventMore";
 import { QuickFilters } from "./QuickFilters";
 import { EVERYTHING, loadSaved, readResult, type Picked, type ResultFilter } from "./views";
 import { keepView, readView, type ActivityView } from "./view";
@@ -250,7 +252,15 @@ export function ActivityPage(props: PageProps) {
   const grid = useMemo(() => heatDays(stats.data?.days ?? []), [stats.data?.days]);
   const gridTitles = useMemo(() => heatTitles(stats.data?.days ?? []), [stats.data?.days]);
   const busy = useMemo(() => busiestWeekday(stats.data?.days ?? []), [stats.data?.days]);
-  const selected = useMemo(() => (sel ? all.find((e) => e.id === sel) ?? older.found.find((e) => e.id === sel) : undefined), [all, sel, older.found]);
+  // One opened from another's sheet can be in neither: its hour was read for that sheet alone.
+  const [beside, setBeside] = useState<ActivityEvent>();
+  const selected = useMemo(() => (sel ? all.find((e) => e.id === sel) ?? older.found.find((e) => e.id === sel) ?? (beside?.id === sel ? beside : undefined) : undefined), [all, sel, older.found, beside]);
+  // Previous and next go as the list behind the sheet does: down its rows, or on through the steps of the job.
+  const order = useMemo(() => {
+    if (!sel) return [];
+    const job = byTask ? stories.find((s) => s.events.some((e) => e.id === sel)) : undefined;
+    return job ? job.events.map((e) => e.id).reverse() : listed.map((e) => e.id);
+  }, [sel, byTask, stories, listed]);
   // Pre-mended, STA-07: a refused action says which rule stopped it and opens that rule in the Trust ledger.
   const denial = labPremended.value && selected?.result === "denied" ? readDenial(selected.detail?.error) : undefined;
   // Pre-mended (STA-14, STA-17, STA-21 in the record): a failed action says why, what is safe and the one thing to do. Its
@@ -415,9 +425,14 @@ export function ActivityPage(props: PageProps) {
       {selected && (
         <Sheet title={lineOf(selected)} sub={`${kindLabel(selected.kind)} · ${clock(selected.at)}`} width={440} onClose={() => setSel(undefined)}
           footer={<>
+            <IconButton icon="copy" label="Copy details" title="Copy what this says as text" onClick={() => {
+              const text = copyWords([["", lineOf(selected)], ["When", fullTime(selected.at)], ["Who", actorLabel(selected.actor, names)], ["App", selected.appId ? names[selected.appId] ?? appWords(selected.appId) : undefined], ["Result", why?.pill ?? resultView(selected).text], ["Why", why?.happened]]);
+              navigator.clipboard.writeText(text).then(() => props.toast("Copied the details"), () => props.toast("Mini could not copy this.", undefined, "error"));
+            }} />
             <Button onClick={() => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(selected) })}>Make a rule…</Button>
             {selected.task && <Button kind="primary" onClick={() => props.openApp("dev.mini.agent", "main", { run: selected.task })}>Open run</Button>}
           </>}>
+          <EventSteps ids={order} id={selected.id} onStep={setSel} onEnd={() => { if (!byTask && moreRows) void readMore(); }} />
           <KV keyWidth={110} rows={[
             ["When", fullTime(selected.at)],
             ...(repeats.get(selected.id) ? [["Times", `${repeats.get(selected.id)!.times}, since ${clock(repeats.get(selected.id)!.since)}`] as [string, any]] : []),
@@ -447,6 +462,12 @@ export function ActivityPage(props: PageProps) {
               details={why.details}
               attrs={{ "data-why": why.kind }} />
           )}
+          <EventAround e={selected} held={all} names={names} line={lineOf} onStep={(e) => { setBeside(e); setSel(e.id); }} />
+          <EventLately e={selected} onAll={(() => {
+            // The search takes the words of the line, never the action's id; where the log says it otherwise, there is no such button.
+            const words = lineOf(selected);
+            return selected.summary.toLowerCase().includes(words.toLowerCase()) ? () => { setSel(undefined); setView("list"); setOnlyNew(false); pick({ ...EVERYTHING, app: selected.appId ?? "", q: words, range: "90d" }); } : undefined;
+          })()} />
           {/* The exact record: ids and the event's own fields, one press away (SIMPLE_FIRST rule 4). */}
           <details class="act-tech tech-disc">
             <summary style={{ marginBottom: "var(--sp-2)" }}>Technical details</summary>

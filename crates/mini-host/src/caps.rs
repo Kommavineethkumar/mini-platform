@@ -420,7 +420,7 @@ fn refuse_listen(actor: &Actor, app_id: &str, remote: bool, view: bool) -> MiniR
 const FIRST_PARTY_VAULT_ID: &str = "dev.mini.vault";
 
 /// What the Vault app does with the person's items on its own page. Any other app is asked for each use of one of these.
-const VAULT_MANAGES: [&str; 11] = ["list", "health", "create", "delete", "totpCode", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier"];
+const VAULT_MANAGES: [&str; 13] = ["list", "health", "create", "delete", "totpCode", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier", "organise", "renameTag"];
 
 /// Is this the genuine first-party Vault app managing its own vault items (CONTRACT § 3)? Only then is the per-use
 /// credential question skipped. All of these must hold:
@@ -672,13 +672,15 @@ async fn ask_for_capability(
         }
         ("vault", "list") => format!("{who} wants to see the names of your saved logins and keys"),
         ("vault", "health") => format!("{who} wants to see which of your saved passwords are weak or used more than once"),
-        ("vault", "delete") => if args.get("forever").and_then(Value::as_bool) == Some(true) { format!("{who} wants to permanently delete a saved item from your vault") } else { format!("{who} wants to delete a saved item from your vault") },
+        ("vault", "delete") => if args.get("forever").and_then(Value::as_bool) == Some(true) { format!("{who} wants to permanently delete a saved item from your vault") } else { match args.get("ids").and_then(Value::as_array).map_or(1, Vec::len) { 1 => format!("{who} wants to delete a saved item from your vault"), n => format!("{who} wants to delete {n} saved items from your vault") } },
         ("vault", "deleted") => format!("{who} wants to see the names of items you deleted from your vault"),
         ("vault", "restore") => format!("{who} wants to bring a deleted item back to your vault"),
         ("vault", "purge") => format!("{who} wants to take deleted items away from your vault for good"),
         ("vault", "earlier") => format!("{who} wants to see when the password of a saved login was changed"),
         ("vault", "putBack") => format!("{who} wants to put an earlier password back on a saved login"),
         ("vault", "forgetEarlier") => format!("{who} wants to forget the earlier passwords of a saved login"),
+        ("vault", "organise") => format!("{who} wants to change the tags and favourites of your saved items"),
+        ("vault", "renameTag") => format!("{who} wants to rename or remove a tag on your saved items"),
         ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
         _ => format!("{who} wants to use {cap} ({op})"),
     };

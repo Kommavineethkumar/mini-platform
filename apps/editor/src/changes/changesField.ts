@@ -118,6 +118,9 @@ export function changesNow(view: EditorView): readonly Placed[] {
   return view.state.field(marks, false)?.list ?? [];
 }
 
+/** The changes as they are drawn, asked of nobody again; null while nothing is compared (./wayfinding draws them beside the scrollbar). */
+export const changesShown = (state: EditorState): readonly Placed[] | null => { const m = state.field(marks, false); return m?.start ? m.list : null; };
+
 /** The lines `change` replaced, as they were at the start. */
 export function linesBefore(view: EditorView, change: Change): string[] {
   const start = view.state.field(marks, false)?.start, out: string[] = [];

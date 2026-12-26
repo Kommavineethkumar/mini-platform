@@ -28,6 +28,7 @@ vi.mock("@mini/sdk", () => ({
 }));
 import { App } from "../src/App";
 import { TodayView } from "../src/TodayView";
+import { useWork, type Work } from "../src/work/useWork";
 import { BackupView } from "../src/BackupView";
 
 const host = document.createElement("div"); document.body.append(host);
@@ -77,33 +78,26 @@ describe("Capital chrome", () => {
 });
 
 it("sends one exact Capital-to-Focus start and does not mistake an approval for a missing app", async () => {
-  const d = new Date();
-  const date = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
-  let finish!: (reply: unknown) => void;
-  mocks.send.mockResolvedValue({ ok: false, status: "cancelled" }).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
-  const noop = () => {};
-  try {
-    await act(() => render(<TodayView closeHourId={null} hours={[{ id: "hour-fixture", date, startTime: "09:00", intention: "Draft", category: "Writing" }]}
-      act={async () => true} actAll={async () => 1} intention="" setIntention={noop} expectedOutput="" setExpected={noop} category="Work" setCategory={noop}
-      energy="Medium" setEnergy={noop} />, host));
-    const start = [...host.querySelectorAll("button")].find(b => b.textContent === "Start Focus timer");
-    if (!start) throw new Error("Expected the Focus start control");
-    await act(() => { start.click(); start.click(); });
-    expect(mocks.send).toHaveBeenCalledTimes(1);
-    expect(mocks.send).toHaveBeenCalledWith({ intent: "focus.start", data: {
-      title: "Draft", minutes: 60, linkedHourId: "hour-fixture", category: "Writing", expectedWorkspace: "local:one", back: { view: "main", params: { closeHourId: "hour-fixture" } },
-    } });
-    expect(start.disabled).toBe(true);
-    await act(async () => { finish({ ok: false, status: "pending", handler: "dev.mini.focus" }); });
-    expect(host.textContent).toContain("Focus is waiting for approval in Requests.");
-    expect(host.textContent).not.toContain("Install Focus");
-    mocks.send.mockResolvedValueOnce({ ok: true, status: "ok", output: { session: { status: "active", linkedHourId: "hour-fixture" } } });
-    await act(async () => { start.click(); });
-    expect(mocks.send).toHaveBeenCalledTimes(2);
-    expect(host.textContent).toContain("Focus timer started.");
-  } finally {
-    await act(async () => { finish?.({ ok: false, status: "cancelled" }); });
-  }
+  let finish!: (reply: unknown) => void, work!: Work;
+  mocks.send.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const Holder = () => { work = useWork("local:one"); return <p>{work.problem}{work.busy && "busy"}</p>; };
+  await act(() => render(<Holder/>, host));
+  const start = () => work.start({ id: "hour-fixture", intention: "Draft", category: "Writing" }, 40);
+  let first!: Promise<boolean>;
+  await act(() => { first = start(); void start(); });
+  expect(mocks.send).toHaveBeenCalledTimes(1);
+  expect(mocks.send).toHaveBeenCalledWith({ intent: "focus.start", data: {
+    title: "Draft", minutes: 40, linkedHourId: "hour-fixture", category: "Writing", expectedWorkspace: "local:one", back: { view: "main", params: { closeHourId: "hour-fixture" } },
+  } });
+  expect(host.textContent).toBe("busy");
+  await act(async () => { finish({ ok: false, status: "pending", handler: "dev.mini.focus" }); expect(await first).toBe(false); });
+  expect(host.textContent).toBe("Focus is waiting for approval in Requests.");
+  mocks.send.mockResolvedValueOnce({ ok: false, status: "none" });
+  await act(async () => { await start(); });
+  expect(host.textContent).toContain("Your steps and notes work without it.");
+  mocks.send.mockResolvedValueOnce({ ok: true, status: "ok", output: { session: { status: "active", linkedHourId: "hour-fixture" } } });
+  await act(async () => { expect(await start()).toBe(true); });
+  expect(host.textContent).toBe("");
 });
 
 it("downloads one Capital JSON export and ignores an unfinished export after leaving History", async () => {

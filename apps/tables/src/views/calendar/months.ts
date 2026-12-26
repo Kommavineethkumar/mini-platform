@@ -83,12 +83,13 @@ export const opensOn = (d: Days, today: number, mode: Mode = "month"): number =>
 
 // ---- which columns, before the person chose any ------------------------------------------------------------------
 const LOOKED_AT = 600;
-interface Sample { filled: number; words: number; length: number; seen: number }
+export interface Sample { filled: number; words: number; length: number; seen: number }
 /** What a column is like, from some of its rows. */
-function sample(sheet: Sheet, col: number): Sample {
-  const step = Math.max(1, Math.floor(sheet.rows / LOOKED_AT)), words = new Set<string>();
-  let filled = 0, length = 0, seen = 0;
-  for (let r = 0; r < sheet.rows; r += step) { seen++; const t = sheet.text(r, col).trim(); if (t) { filled++; length += t.length; words.add(t.toLowerCase()); } }
+export function sample(sheet: Sheet, col: number): Sample {
+  const seen = Math.min(sheet.rows, LOOKED_AT), words = new Set<string>();
+  let filled = 0, length = 0;
+  // Of a long table some rows, never at even steps: rows that come in turns would all look the same.
+  for (let i = 0; i < seen; i++) { const r = sheet.rows > LOOKED_AT ? Math.floor(((i * 0.618034) % 1) * sheet.rows) : i; const t = sheet.text(r, col).trim(); if (t) { filled++; length += t.length; words.add(t.toLowerCase()); } }
   return { filled, words: words.size, length: filled ? length / filled : 0, seen };
 }
 /** The columns of dates. */

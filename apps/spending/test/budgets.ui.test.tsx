@@ -50,7 +50,7 @@ it("is a tab once something is written down, and only then", async () => {
   await act(async () => { render(null, root); });
   await add("120 bus");
   await open({});
-  expect(all("[role=tab]").map((t) => `${t.textContent} ${t.getAttribute("aria-selected")}`)).toEqual(["Month true", "Budgets false"]);
+  expect(all("[role=tab]").map((t) => `${t.textContent} ${t.getAttribute("aria-selected")}`)).toEqual(["Month true", "Budgets false", "Insights false"]);
   await press("Budgets");
   expect(page()).toContain("Decide what a month may cost");
   await press("Search all months");

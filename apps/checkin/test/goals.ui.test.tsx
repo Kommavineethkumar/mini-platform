@@ -251,3 +251,17 @@ it("uses a goal the project has on Home, shows how it stands there, and lets it 
     expect(root.querySelector(".goal-there")).toBeNull();
   } finally { Object.assign(mini, { cap, call }); }
 });
+
+it("keeps several goals to one row in the form, and opens it again for a check-in that says something of one", async () => {
+  put(); put("b", { title: "Ten shops" });
+  await mount(App);
+  const form = () => must(root.querySelector<HTMLElement>(".goal-says"), "the step");
+  expect(form().textContent).toBe("Goals2 on the way. Say how one moved, if you like.");
+  await tap(form().querySelector("button"));
+  expect(form().querySelectorAll(".goal-say")).toHaveLength(2);
+  expect(form().contains(document.activeElement)).toBe(true);
+  await press(/^Ten shops/); await fill("Where is it now?", "44");
+  await type("Completed", "- One");
+  await postIt();
+  expect(room.entries().filter(e => e.value.kind === "said")).toHaveLength(1);
+});
