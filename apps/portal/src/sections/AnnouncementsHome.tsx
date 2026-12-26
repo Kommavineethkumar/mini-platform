@@ -50,27 +50,29 @@ function Hero({ a, now, onOpen }: { a: Announcement; now: number; onOpen: () => 
 }
 
 export function AnnouncementsHome() {
-  const s = useSession(), { list, ready, error, reload } = useAnnouncements(), now = useNow(60_000);
+  const s = useSession(), { list, ready, error, reload } = useAnnouncements();
   const [open, setOpen] = useState<string | null>(null);
-  const [all, setAll] = useState(false);
-  const [first, ...rest] = list, lines = all ? rest : rest.slice(0, LINES);
   const sheet = open && <AnnouncementSheet id={open} first={list.find((a) => a.id === open)} onClose={() => setOpen(null)} />;
-  if (!first) return <>
+  if (!list.length) return <>
     {/* Never read, and not because there is no connection: Home says that over the page. */}
     {error && !ready && !s.offline && <Failed error="Could not check for announcements."><Button size="sm" onClick={() => void reload()}>Try again</Button></Failed>}
     {sheet}
   </>;
+  return <div data-testid="announcements"><Waiting list={list} onOpen={setOpen} />{sheet}</div>;
+}
+
+/** The card and its lines. Its clock runs only while there is something to show. */
+function Waiting({ list, onOpen }: { list: readonly Announcement[]; onOpen: (id: string) => void }) {
+  const s = useSession(), now = useNow(60_000), [all, setAll] = useState(false);
+  const [first, ...rest] = list, lines = all ? rest : rest.slice(0, LINES);
   return (
-    <div data-testid="announcements">
-      <Section title="Announcements" sub={list.length > 1 ? `${list.length}` : undefined} right={<Button size="sm" kind="ghost" onClick={() => s.go("announcements")}>See all</Button>}>
-        <Hero key={first.id} a={first} now={now} onOpen={() => setOpen(first.id)} />
-        {lines.length > 0 && <Rows class="ann-list" keys={lines.map((a) => a.id)} aria-label="More announcements">
-          {lines.map((a) => <li key={a.id}><AnnouncementRow a={a} now={now} slim onOpen={() => setOpen(a.id)} /></li>)}
-        </Rows>}
-        {rest.length > LINES && <div><LinkButton tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all (${list.length})`}</LinkButton></div>}
-      </Section>
-      {sheet}
-    </div>
+    <Section title="Announcements" sub={list.length > 1 ? `${list.length}` : undefined} right={<Button size="sm" kind="ghost" onClick={() => s.go("announcements")}>See all</Button>}>
+      <Hero key={first.id} a={first} now={now} onOpen={() => onOpen(first.id)} />
+      {lines.length > 0 && <Rows class="ann-list" keys={lines.map((a) => a.id)} aria-label="More announcements">
+        {lines.map((a) => <li key={a.id}><AnnouncementRow a={a} now={now} slim onOpen={() => onOpen(a.id)} /></li>)}
+      </Rows>}
+      {rest.length > LINES && <div><LinkButton tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all (${list.length})`}</LinkButton></div>}
+    </Section>
   );
 }
 

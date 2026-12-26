@@ -23,7 +23,7 @@ export interface InboxItem {
   note: InboxNote;
 }
 
-/** What the Portal tells this person about: tasks and messages, and apps people share. */
+/** What the Portal tells this person about: tasks and messages, apps people share, and announcements. */
 export type InboxNote = OrgNotification | AppNotification;
 
 /**
@@ -66,11 +66,11 @@ export const itemKey = (account: string, org: string, id: string): string => `${
 
 /**
  * The work a notification is about, within its account and organisation: the task (its assignment, its review request,
- * mentions in its comments and its bot work), the conversation (mentions in its messages), or the app (shared, asked about, answered). Rows group by it.
+ * mentions in its comments and its bot work), the conversation (mentions in its messages), the app (shared, asked about, answered), or the announcement. Rows group by it.
  */
 export function workKey(item: InboxItem): string {
   const n = item.note;
-  return `${item.account}\u0000${item.org}\u0000${isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? `conversation:${n.conversationId}` : `task:${n.taskId}`}`;
+  return `${item.account}\u0000${item.org}\u0000${n.kind === "announcement" ? `announcement:${n.announcementId}` : isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? `conversation:${n.conversationId}` : `task:${n.taskId}`}`;
 }
 
 /** A mention in a Canvas room's chat: the channel Canvas keeps for the room (`canvas:<room>`, apps/canvas/src/chat.ts). */
@@ -89,7 +89,7 @@ export function leadsTo(n: InboxNote, words?: NoteWords): ItemLink | null {
 
 /** Whether a notification waits on this person: it is given to them, so it comes first and no mute keeps it back. */
 export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
-  if (isAppNotification(n)) return n.kind === "app_review";
+  if (isAppNotification(n)) return n.kind === "announcement" ? n.confirm : n.kind === "app_review";
   switch (n.kind) {
     case "message": case "task": return handedOver(n, me) !== null || ["returned", "stuck"].includes(outcomeOf(n, me)?.came ?? "") || askedOf(n, me) !== null || asksHowOf(n, me);
     case "task_assigned": return addressParts(n.assignee)?.kind !== "bot"; // their bot's task is the bot's to do
@@ -121,7 +121,7 @@ export interface NoteWords {
 export function noteTitle(it: InboxItem, words?: NoteWords): string {
   const n = it.note;
   const kept = n.kind === "message" ? words?.item(it)?.trim() || conversationPhrase(n.title, words?.app) : null;
-  return kept || n.title?.trim() || (isAppNotification(n) ? "an app" : n.kind === "message" ? "a message" : "a task");
+  return kept || n.title?.trim() || (n.kind === "announcement" ? "an announcement" : isAppNotification(n) ? "an app" : n.kind === "message" ? "a message" : "a task");
 }
 
 export function toItems(account: string, org: string, orgName: string, notes: readonly InboxNote[]): InboxItem[] {
@@ -200,7 +200,7 @@ export function placeText(tree: ContextsTree | null, item: InboxItem): string {
 
 /** An app nobody here can name is left out of the button's words. */
 const openInApp = (appId: string, words?: NoteWords): string => { const name = words?.app(appId)?.trim(); return name ? `Open in ${name}` : "Open"; };
-const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
+const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "announcement" ? (n.confirm ? "Read and confirm" : "Read it") : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
 /** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben took back", "Ben finished", "Ben said “Looks good” to". */
 const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", retaken: "took back", finished: "finished", looked: "said “Looks good” to", help: "can help with", track: "is on track with", slow: "has a new date for", stuck: "is stuck on" };
@@ -288,6 +288,7 @@ export function targetOf(item: InboxItem): OpenTarget {
   const context: Context | undefined = ws
     ? { account: item.account, org: bare(item.org), workspace: item.account ? `${item.account}/${ws}` : ws, ...(project ? { project } : {}) }
     : undefined;
+  if (n.kind === "announcement") return { appId: PORTAL_APP, viewId: "main", params: { section: "announcements", announcement: n.announcementId } };
   // The Library with the add window for this app open. An app asked about is answered in a window of its own (`openInboxItem`).
   if (isAppNotification(n)) return n.kind === "app_decided" ? { appId: BUILDER_APP, viewId: "main", params: {}, context }
     : { appId: "core", viewId: "library", params: { tab: "apps", add: n.packageId, from: n.sender }, context };
