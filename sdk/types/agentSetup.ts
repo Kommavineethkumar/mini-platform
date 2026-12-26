@@ -45,6 +45,21 @@ export interface Indicator {
 export type PanelPart = "targets" | "fill" | "indicators" | "choices" | "assumed" | "saw" | "varies" | "learned";
 export const PANEL_PARTS: readonly PanelPart[] = ["targets", "fill", "indicators", "choices", "assumed", "saw", "varies", "learned"];
 
+/** A part of the way from the request to the result: a station on the chat's canvas. The Agent says when it comes to one. */
+export interface Stage { id: string; label: string; /** What happens there, for the Agent and the person. */ about?: string }
+
+/** Something the person turns while the Agent works. It is an instruction in the setup's own words, and never a permission. */
+export type Control = { id: string; label: string; /** What it changes, in a few words. */ about?: string } & (
+  | { shape: "steps"; /** Two to five, from one end to the other. */ options: string[]; start: string }
+  | { shape: "number"; min: number; max: number; step: number; unit?: string; start: number }
+  | { shape: "switch"; start: boolean });
+export type ControlValue = string | number | boolean;
+
+/** A panel on the canvas that somebody made for this task, drawn from Mini's own kit. Words and numbers only. */
+export type PanelShape = "figures" | "bars" | "table" | "list";
+export interface PanelRow { label: string; value?: number; text?: string; /** bars: how it was before. */ was?: number; tone?: Tone }
+export interface Panel { id: string; title: string; shape: PanelShape; unit?: string; note?: string; rows: PanelRow[]; /** table: its headings and cells. */ columns?: string[]; cells?: string[][] }
+
 export interface WorkSpec {
   v: 1;
   /** One sentence: what it is for. */
@@ -59,6 +74,10 @@ export interface WorkSpec {
   shows: PanelPart[];
   /** `false`: what it learns waits for a yes. */
   improves: boolean;
+  /** The stations of the work, in order. Absent: Mini's plain ones. */
+  stages?: Stage[];
+  /** What the person can turn while it works. */
+  controls?: Control[];
 }
 
 
@@ -66,7 +85,7 @@ export interface WorkSpec {
 
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 export const line = (x: unknown, max: number): string => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, max).trim() : "");
-export const SPEC_LIMITS = { about: 160, method: 4000, fits: 24, fit: 40, fill: 12, label: 40, hint: 160, ask: 240, choices: 6, choice: 60, indicators: 8, values: 5, how: 200 } as const;
+export const SPEC_LIMITS = { about: 160, method: 4000, fits: 24, fit: 40, fill: 12, label: 40, hint: 160, ask: 240, choices: 6, choice: 60, indicators: 8, values: 5, how: 200, stages: 8, controls: 8, options: 5, option: 24 } as const;
 
 const oneOf = <T extends string>(list: readonly T[], x: unknown): T | undefined => list.find((y) => y === x);
 /** "Where to look" is "where_to_look". */
@@ -99,6 +118,55 @@ export function readIndicator(x: unknown, used: Set<string>): Indicator | undefi
   return { id: unique(`own_${slug(label)}`.slice(0, 40), used), label, values, ...(how ? { how } : {}) };
 }
 
+export function readStage(x: unknown, used: Set<string>): Stage | undefined {
+  const label = line(isRecord(x) ? x.label : x, 28), about = isRecord(x) ? line(x.about, SPEC_LIMITS.how) : "";
+  return label ? { id: unique(slug(isRecord(x) && typeof x.id === "string" && x.id ? x.id : label), used), label, ...(about ? { about } : {}) } : undefined;
+}
+
+const finite = (x: unknown): number | undefined => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
+export function readControl(x: unknown, used: Set<string>): Control | undefined {
+  if (!isRecord(x)) return undefined;
+  const label = line(x.label, SPEC_LIMITS.label), about = line(x.about, SPEC_LIMITS.how);
+  if (!label) return undefined;
+  const base = () => ({ id: unique(slug(typeof x.id === "string" && x.id ? x.id : label), used), label, ...(about ? { about } : {}) });
+  if (x.shape === "switch") return { ...base(), shape: "switch", start: x.start === true };
+  if (x.shape === "number") {
+    const min = finite(x.min) ?? 0, max = finite(x.max) ?? 10, step = finite(x.step) ?? 1, unit = line(x.unit, 12);
+    if (!(max > min) || !(step > 0)) return undefined;
+    return { ...base(), shape: "number", min, max, step, ...(unit ? { unit } : {}), start: Math.min(max, Math.max(min, finite(x.start) ?? min)) };
+  }
+  const options = [...new Set((Array.isArray(x.options) ? x.options : []).map((o) => line(o, SPEC_LIMITS.option)).filter(Boolean))].slice(0, SPEC_LIMITS.options);
+  return options.length > 1 ? { ...base(), shape: "steps", options, start: options.includes(line(x.start, SPEC_LIMITS.option)) ? line(x.start, SPEC_LIMITS.option) : options[Math.floor((options.length - 1) / 2)]! } : undefined;
+}
+/** A value as this control can take it, or undefined. */
+export function controlValue(c: Control, x: unknown): ControlValue | undefined {
+  if (c.shape === "switch") return typeof x === "boolean" ? x : undefined;
+  if (c.shape === "steps") return c.options.find((o) => o === x);
+  const n = finite(x);
+  return n === undefined ? undefined : Number((c.min + Math.round((Math.min(c.max, Math.max(c.min, n)) - c.min) / c.step) * c.step).toFixed(6));
+}
+
+const PANEL_SHAPES: readonly PanelShape[] = ["figures", "bars", "table", "list"];
+export const PANEL_LIMITS = { rows: 12, columns: 5, cell: 80, title: 48, note: 200 } as const;
+/** A panel as it was sent, or what is wrong with it in a sentence. */
+export function readPanel(x: unknown, id: string): Panel | string {
+  if (!isRecord(x)) return "A panel is an object.";
+  const title = line(x.title, PANEL_LIMITS.title), shape = oneOf(PANEL_SHAPES, x.shape), unit = line(x.unit, 12), note = line(x.note, PANEL_LIMITS.note);
+  if (!title) return "Give the panel a title.";
+  if (!shape) return `Its shape is one of: ${PANEL_SHAPES.join(", ")}.`;
+  const base = { id, title, shape, ...(unit ? { unit } : {}), ...(note ? { note } : {}) };
+  if (shape === "table") {
+    const columns = (Array.isArray(x.columns) ? x.columns : []).map((c) => line(c, 28)).filter(Boolean).slice(0, PANEL_LIMITS.columns);
+    const cells = (Array.isArray(x.cells) ? x.cells : []).slice(0, PANEL_LIMITS.rows).flatMap((r) => (Array.isArray(r) ? [columns.map((_, i) => line(typeof r[i] === "number" ? String(r[i]) : r[i], PANEL_LIMITS.cell))] : []));
+    return columns.length > 1 && cells.length ? { ...base, rows: [], columns, cells } : "A table needs columns (2 to 5) and cells (rows of text).";
+  }
+  const rows = (Array.isArray(x.rows) ? x.rows : []).slice(0, PANEL_LIMITS.rows).flatMap((r): PanelRow[] => {
+    const label = line(isRecord(r) ? r.label : r, PANEL_LIMITS.cell), value = isRecord(r) ? finite(r.value) : undefined, was = isRecord(r) ? finite(r.was) : undefined, text = isRecord(r) ? line(r.text, PANEL_LIMITS.cell) : "", tone = isRecord(r) ? oneOf(TONES, r.tone) : undefined;
+    return label && (shape !== "bars" || value !== undefined) ? [{ label, ...(value !== undefined ? { value } : {}), ...(was !== undefined ? { was } : {}), ...(text ? { text } : {}), ...(tone ? { tone } : {}) }] : [];
+  });
+  return rows.length ? { ...base, rows } : shape === "bars" ? "Bars need rows with a label and a number in value." : "It needs rows, each with a label.";
+}
+
 /** A harness as it is stored or as an app gave it, or what is wrong with it in a sentence. */
 export function readSpec(x: unknown): WorkSpec | { error: string } {
   if (!isRecord(x)) return { error: "It has to be a JSON object." };
@@ -107,12 +175,15 @@ export function readSpec(x: unknown): WorkSpec | { error: string } {
   if (!method) return { error: "Say how to work (method)." };
   const ids = new Set<string>(), fill = (Array.isArray(x.fill) ? x.fill : []).slice(0, SPEC_LIMITS.fill).flatMap((f) => readFill(f, ids) ?? []);
   const inds = new Set<string>(), indicators = (Array.isArray(x.indicators) ? x.indicators : []).slice(0, SPEC_LIMITS.indicators).flatMap((i) => readIndicator(i, inds) ?? []);
+  const at = new Set<string>(), stages = (Array.isArray(x.stages) ? x.stages : []).slice(0, SPEC_LIMITS.stages).flatMap((s) => readStage(s, at) ?? []);
+  const cs = new Set<string>(), controls = (Array.isArray(x.controls) ? x.controls : []).slice(0, SPEC_LIMITS.controls).flatMap((c) => readControl(c, cs) ?? []);
   const shows = (Array.isArray(x.shows) ? x.shows : []).flatMap((p) => oneOf<PanelPart>(PANEL_PARTS, p) ?? []);
   return {
     v: 1, about, method, fill, indicators,
     fits: [...new Set((Array.isArray(x.fits) ? x.fits : []).map((w) => line(w, SPEC_LIMITS.fit).toLowerCase()).filter((w) => w.length > 2))].slice(0, SPEC_LIMITS.fits),
     shows: shows.length ? [...new Set(shows)] : ["targets", "fill", "indicators", "choices"],
     improves: x.improves !== false,
+    ...(stages.length > 1 ? { stages } : {}), ...(controls.length ? { controls } : {}),
   };
 }
 

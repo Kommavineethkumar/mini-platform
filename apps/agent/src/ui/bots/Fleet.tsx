@@ -274,8 +274,8 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
   useListMotion(bots, shown.map((r) => r.b.id), { view: only ?? "" });
   return (
     <div class="bsx-fleet">
-      <section class="bs-card" aria-label="Fleet health">
-        <div class="bs-card-title">Fleet home<Button size="sm" kind="ghost" icon="refresh" label="Refresh fleet" onClick={() => setRev((n) => n + 1)}>Refresh</Button></div>
+      <section class="bs-card" aria-label="All bots">
+        <div class="bs-card-title">All bots<Button size="sm" kind="ghost" icon="refresh" label="Look again at every bot" onClick={() => setRev((n) => n + 1)}>Refresh</Button></div>
         {failed === undefined && (
           <dl class="bsx-fleet-strip">
             {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k} data-stat={k}><dt>{k}</dt><dd>{v}</dd></div>)}
@@ -288,7 +288,7 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
             ))}
           </ChipGroup>
         )}
-        {failed !== undefined ? <LoadFailed what="your bots" reason={failed} onRetry={() => setRev((n) => n + 1)} /> : !fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading the fleet…</div> : list.length ? shown.length ? (
+        {failed !== undefined ? <LoadFailed what="your bots" reason={failed} onRetry={() => setRev((n) => n + 1)} /> : !fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading your bots…</div> : list.length ? shown.length ? (
           <>
             <div class="bsx-fleet-head" aria-hidden="true"><span>Bot and state</span><span>Next run</span></div>
             <ul ref={bots} class="bsx-list bsx-fleet-list">
