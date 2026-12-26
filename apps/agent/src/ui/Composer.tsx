@@ -1149,7 +1149,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true), whole = c.attachmentCut?.(a);
         return src ? (
-          <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt="" />} label={`Show ${a.label} large`} title={`${a.label} · image, sent with your next message`} onClick={() => open(pictures.indexOf(a))} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
+          <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} label={`Show ${a.label} large`} title={`${a.label} · image, sent with your next message`} onClick={() => open(pictures.indexOf(a))} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
           <Chip key={keyOf(a)} icon={chipIcon(a)} title={`${name} · ${whole ? `only the first ${a.text.length.toLocaleString()} characters${Number.isFinite(whole) ? ` of ${whole.toLocaleString()}` : ""}` : `${a.text.length.toLocaleString()} characters`}, sent with your next message${a.private ? `\n${PRIVATE_CHIP}` : ""}`} {...chipLock(a)} onRemove={() => c.detach(i)}>{a.part ? `${shortName(name, 28)} · ${PART_WORDS[a.part]}` : whole ? `${shortName(name, 28)} · start only` : name}</Chip>
         );
