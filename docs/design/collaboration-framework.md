@@ -39,13 +39,14 @@ interface WirePresence { session; id; name; role; selection?; cursor?; editing?;
 
 // Canvas document (apps/canvas). One room entry per shape.
 type ShapeId = `${ClientId}:${number}`;            // client id plus counter, created offline-safe
-type ShapeKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "hexagon" | "cylinder" | "sticky" | "table" | "connector";
+type ShapeKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "hexagon" | "cylinder" | "sticky" | "table" | "icon" | "sticker" | MoreKind | "connector";   // MoreKind: the library's shapes, "triangle" to "cloud" (apps/canvas/src/moreShapes.ts)
 interface BoxShape { kind: Exclude<ShapeKind, "connector">; parent: { id: ShapeId | "root"; pos: string }; // parent and fractional index move together
   x; y;                                            // top-left, relative to the parent frame's origin (the canvas origin at the root)
   w; h; rot; fill; stroke; text?;                  // rot turns the shape about its centre
   mind?: { dir?: "both" | "right" | "left" | "down" | "up"; folded?: boolean };   // mind-map mark; only the mark is stored
   skip?: boolean;                                 // on a top-level frame: passed over when the board is presented, for everyone
   clip?: boolean;                                  // on a frame: what it holds shows only inside its box; stored only when true
+  art?: string;                                    // on an icon or a sticker only: which picture, by name (apps/canvas/src/art.ts)
   table?: StoredTable }                            // on a table only: its columns, rows, cells and colours, each under a key of its own (apps/canvas/src/table.ts)
 // Mind-map structure is not stored: it is read from the marked boxes and the connectors between them (a node with
 // several incoming connectors takes the smallest id; a loop is cut at its smallest id). dir counts on the root; folded hides the branch.
@@ -368,6 +369,17 @@ Added 2026-12-26. "Saved" in the "Add to…" form keeps a message in the person'
 - The list follows the message: it reads as it does now after a correction, and once it was taken back or can no longer be read, only its place is left, to be taken out.
 - Pinning is for everyone in a conversation, saving for oneself.
 
+### Thanks
+
+Added 2026-12-26. People thank each other in a few words, and the page "Thanks" under People keeps it (`apps/portal/src/sections/Thanks.tsx`, `ThanksCard.tsx`, `GiveThanks.tsx`, `ProfileThanks.tsx`; the portal's side is `crates/mini-portal/src/service/thanks.rs`, the routes are in docs/PORTAL_API.md, "Thanks").
+
+- It is given on that page, from somebody's profile, or from "React" on a message they wrote. The form asks who, a picture, the words and who can see it, and shows the card as it will stand.
+- Who can see it is everyone in the organisation, one workspace, or, from a message, the people of that conversation, which is what is chosen first there. Somebody who cannot open that place never sees it, and which message it was about is shown only to those who can read that message.
+- Whoever is thanked is told in the inbox. It asks for nothing, so it does not count as waiting on them.
+- The writer can take it back. A person thanked can take it off their own profile, with Undo, and put it back; the page keeps it.
+- Nothing counts: no totals, no lists of who has most, no points. That is on purpose, since a number would make it a contest.
+- It is not the thanks in Check-ins, which answers a line of a check-in and is seen where check-ins are.
+
 ### Words not sent yet
 
 What somebody has written in a conversation and not sent stays with that conversation: the words, the subject, the tasks and
@@ -481,6 +493,19 @@ The other side of "Waiting on you" is under what is new and above "Earlier", fol
 ### One catch-up on coming back
 
 While no Mini window is in front, what arrives is only counted on the bell. When the person comes back after 15 minutes or more, one notice says all of it: "While you were away: 2 things wait on you, and 3 more are new." Its button opens the inbox, or the item when there is only one. Going from one Mini window to another is not being away. Nothing is said when the inbox is open, when nothing came, or in a focus block, whose digest says it. Code: `state/inboxCatchUp.ts`, words in `state/inboxCatchUpLogic.ts`.
+
+### Going through the inbox
+
+`frame/InboxWalk.tsx` draws it, `state/inboxWalk.ts` does what is pressed, `state/inboxWalkLogic.ts` holds the order and the words. Finding is `frame/InboxFind.tsx` with `state/inboxFindLogic.ts`, several at once `frame/InboxSeveral.tsx` with `state/inboxSeveral.ts`.
+
+- **One at a time.** "Go through them" stands in the panel's head from three unread rows on, in the notice on coming back, and in the command bar as "Go through your inbox". Everything unread is a card, what waits on the reader first, then what was asked of everyone, then the news. A card has what was written in full and in its lines, what was said around it, and what a given task says; the answers are the row's own parts, so an answer goes the same way from both.
+- **The card in front never changes.** What arrives meanwhile joins at the end, also when it is about the same conversation. A card that was read elsewhere goes, unless it is in front.
+- **Undo is real.** The Portal has no way to make a notification unread again, so it is told that something is read when the cards close (`holdRead` in `state/inbox.ts`), and at once, with a request that outlives the page, when the window goes or is hidden. After that Undo says that it is too late. A row that was back from a snooze gets that snooze back. An answer that went out is not taken back here.
+- **Agents are not in it.** What an agent asks is answered in its review, and no key allows it. The last card says how many wait there.
+- **While others may be looking** (presenting, a shared screen) the cards wait behind "Show it", and they close when Mini locks.
+- **Finding.** A search box and chips for kinds and places are there from seven rows on, or on "/". A chip shows only when it has something and there is more than one of its sort; five are in sight. What is snoozed or muted is not searched.
+- **Several at once.** The picture of a row is its tick (X, Shift for a range, Ctrl or ⌘ and A for all). Only rows in sight are acted on. "Mark all read" goes the same way, so it has an Undo too.
+- **Known limits.** Undo of a read ends when the window is hidden, not only when it closes. Cards are not swiped: the phone shell has no gesture for a single card.
 
 ### Answering in the inbox
 

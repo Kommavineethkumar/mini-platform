@@ -17,6 +17,7 @@ import { awayOnDay, type AwayItem } from "./otherPlaces";
 import { CANT, askSaid, askWords, type Turnout } from "./replies";
 import { YOU_LEAD } from "./turns";
 import { isWholeDays, wholeSaid } from "./wholeDays";
+import { labelSaid, paint, type Label } from "./labels";
 
 /** How many things a day shows before "N more". */
 export const MONTH_ROWS = 3;
@@ -40,8 +41,12 @@ export interface MonthGridProps {
   now: number;
   /** Who is coming to an event of a shared schedule. */
   turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
+  /** What an event with reminders of its own says (ownRemind.ts); null for any other. */
+  remindSaid?: ((o: Occurrence) => string | null) | undefined;
   /** This person leads it (turns.ts). */
   leads?: ((o: Occurrence) => boolean) | undefined;
+  /** The person's own label for it (labels.ts). */
+  labelOf?: ((o: Occurrence) => Label | undefined) | undefined;
   hour12: boolean;
   onOpen(o: Occurrence): void;
   onOpenItem(it: OverlayItem, at: HTMLElement): void;
@@ -60,7 +65,7 @@ export interface MonthGridProps {
 const weekOf = (week: readonly number[]): number => isoWeek(week.find((d) => new Date(d).getDay() === 4) ?? week[0] ?? 0);
 const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric" };
 
-export function MonthGrid({ weeks, weekNumbers, month, entries, overlays, marks = [], onOpenMark, away = [], onOpenAway, clash, now, hour12, turnout, leads, onOpen, onOpenItem, onOpenDay, onCreate, beside, rootRef, search = "" }: MonthGridProps) {
+export function MonthGrid({ remindSaid, weeks, weekNumbers, month, entries, overlays, marks = [], onOpenMark, away = [], onOpenAway, clash, now, hour12, turnout, leads, labelOf, onOpen, onOpenItem, onOpenDay, onCreate, beside, rootRef, search = "" }: MonthGridProps) {
   const today = startOfDay(now);
   const shownMonth = startOfMonth(month);
   const days = weeks.flat();
@@ -81,7 +86,7 @@ export function MonthGrid({ weeks, weekNumbers, month, entries, overlays, marks 
   const onClick = (e: MouseEvent) => {
     const at = e.target as HTMLElement;
     // A press that ends a text selection is not one on the day.
-    if (!onCreate || at.closest("button") || getSelection()?.isCollapsed === false) return;
+    if (!onCreate || at.closest("button, input") || getSelection()?.isCollapsed === false) return;
     const cell = at.closest<HTMLElement>("[data-day]");
     const day = days.find((d) => dayKey(d) === cell?.dataset.day);
     if (day !== undefined) onCreate(day);
@@ -154,14 +159,17 @@ export function MonthGrid({ weeks, weekNumbers, month, entries, overlays, marks 
                       const who = turnout?.(o);
                       const cant = who?.mine?.answer === "no";
                       const asks = !!who?.asks && v.end > now, clashes = clash?.get(o.id);
-                      const leading = v.end > now && !!leads?.(o);
+                      const leading = v.end > now && !!leads?.(o), label = labelOf?.(o);
+                      const bell = v.end > now ? remindSaid?.(o) ?? null : null;
                       return (
                         <li key={o.id} data-flip-key={flipKey(o.id)}>
-                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}`} data-event={o.eventId} data-occ={o.id} tabIndex={tabIndex} title={`${time || whole ? `${whole ? wholeSaid(v) : time} · ` : ""}${v.title}${leading ? ` · ${YOU_LEAD}` : ""}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}${clashes ? ` · ${clashes}` : ""}`} onClick={() => onOpen(o)}>
+                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}${label ? " labelled" : ""}`} style={paint(label)} data-event={o.eventId} data-occ={o.id} tabIndex={tabIndex} title={`${time || whole ? `${whole ? wholeSaid(v) : time} · ` : ""}${v.title}${label ? ` · ${label.name}` : ""}${leading ? ` · ${YOU_LEAD}` : ""}${cant ? ` · ${CANT}` : ""}${asks && who ? ` · ${askWords(who)}` : ""}${clashes ? ` · ${clashes}` : ""}`} onClick={() => onOpen(o)}>
                             {/* Most events are meetings: only the other kinds spend some of the title's room on their icon. */}
                             {v.kind !== "meeting" && <Icon name={iconFor(v)} size={12} />}<span class="sr-only">{kindSaid(v)}, </span>
                             {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>
                             {o.repeating && <><span class="again" aria-hidden="true"><Icon name="sync" size={12} /></span><span class="sr-only">, {repeatSaid(v)?.toLowerCase()}</span></>}
+                            {label && <span class="sr-only">, {labelSaid(label)}</span>}
+                            {bell && <><span class="again" aria-hidden="true"><Icon name="bell" size={12} /></span><span class="sr-only">, {bell.toLowerCase()}</span></>}
                             {leading && <span class="sr-only">, you lead this one</span>}
                             {cant && <span class="sr-only">, {CANT.toLowerCase()}</span>}
                             {asks && who && <><Icon name="mail" size={12} /><span class="sr-only">, {askSaid(who)}</span></>}

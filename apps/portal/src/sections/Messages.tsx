@@ -55,6 +55,8 @@ import { usePolls } from "../usePolls";
 import { PollCard } from "./Poll";
 import { AskPoll } from "./AskPoll";
 import { OwnDialog, SendLater, WaitingStrip, type OwnTab } from "./OwnMessages";
+import { GiveThanks } from "./GiveThanks";
+import { thanks as readThanks } from "../thanksApi";
 import { useOwnMessages, type OwnMessages } from "../useOwnMessages";
 import { atText } from "../polls";
 import { isGone, keptMessages, useKept, type KeptMessages } from "../keptMessages";
@@ -1378,6 +1380,16 @@ function Thread({ brief, own, onOwn, keep, botLines, turn, land, aside, box, id,
     return true;
   };
 
+  // Thanking whoever wrote a message, where the portal has thanks and this person may give them.
+  const [canThank, setCanThank] = useState(false), [thanking, setThanking] = useState<Message | null>(null);
+  useEffect(() => {
+    let here = true;
+    setCanThank(false);
+    if (live && !brief) readThanks(s.account, bare(s.org.id), { limit: 1 }).then((r) => { if (here) setCanThank(r?.canGive === true); }, () => {});
+    return () => { here = false; };
+  }, [live, brief, s.account, s.org.id]);
+  const thankable = (m: ChatMessage): boolean => { const by = !m.pending && !m.notice && !m.removed && m.from !== me ? addressParts(m.from) : null; return canThank && by?.kind === "user" && !by.host && s.people.some((p) => `user:${bare(p.userId)}` === m.from); };
+
   const [asking, setAsking] = useState(false);
   const askPoll = async (input: PollInput, clientId: string) => {
     const h = handle.current, m = await polls.ask?.(input, clientId);
@@ -1472,7 +1484,7 @@ function Thread({ brief, own, onOwn, keep, botLines, turn, land, aside, box, id,
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
             return <Fragment key={rowKey(m)}>{line && <OverLine over={line} />}<Row m={m} came={placed.current} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
               goesOn={!line && kind !== "mail" && goesOn(items[i - 1], m)} highlight={!m.pending && m.id === highlight} onDm={onDm} sent={sentCard(m)} add={addTools} addStop={!m.pending && m.id === newest}
-              marks={m.pending ? [] : marksOn(m.id)} saved={!m.pending && !!own.saved?.some((x) => x.id === m.id)} poll={pollOf(m)} change={changeOf(m)} {...(pressMark ? { onMark: pressMark } : {})}
+              marks={m.pending ? [] : marksOn(m.id)} saved={!m.pending && !!own.saved?.some((x) => x.id === m.id)} poll={pollOf(m)} change={changeOf(m)} {...(pressMark ? { onMark: pressMark } : {})} {...(thankable(m) ? { onThank: setThanking } : {})}
               answers={<Answers m={m} items={items} names={names} me={me} onFind={onFind} />} {...(writes && canAnswer(m) ? { onReply: (to: Message) => setReplying({ ...to }) } : {})}
               onShowOriginal={original ? event => showOriginal(event, m, original) : undefined} /></Fragment>;
           })}
@@ -1497,6 +1509,7 @@ function Thread({ brief, own, onOwn, keep, botLines, turn, land, aside, box, id,
           receiptScope={JSON.stringify([receiptTarget, conv.org, conv.id, conv.scope.kind, conv.scope.id, conv.scope.kind === "project" ? conv.scope.workspaceId : undefined])} />
         : <p class="msg-note msg-readonly" role="note" id={historyScope ? `${historyId}-read-only` : undefined}>{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}{member ? "You can read this conversation, but not write in it." : "You are not a member, so you cannot write here."}</p>)}
       {asking && polls.ask && conv && <AskPoll canBePrivate={polls.canBePrivate} place={kind === "channel" && !about ? `# ${title}` : kind === "dm" ? "this conversation" : title || "this conversation"} onClose={() => setAsking(false)} onAsk={(input, clientId) => askPoll(input, clientId)} />}
+      {thanking && <GiveThanks start={{ to: [bare(thanking.from.replace(/^user:/, ""))], message: { id: thanking.id, conversation: id, ...(kind === "channel" && !about ? { place: `# ${title}` } : {}) } }} onClose={() => setThanking(null)} />}
       {renaming && conv && <RenameChannel title={conv.title ?? ""} onClose={() => setRenaming(false)} onSave={async (words) => {
         const name = await api.renameChannel(s.account, bare(conv.org), conv.id, words);
         setConv((c) => (c?.id === id ? { ...c, title: name } : c));
@@ -1526,9 +1539,9 @@ const JUST_SENT_MS = 10_000;
 /** What its writer can do about a message. */
 interface Change { /** Its words can be changed. */ correct: boolean; onPress: () => void; /** Its words in a box, while they are being changed. */ editor?: ComponentChildren }
 
-function Row({ m, came, conversationId, me, names, kind, failed, goesOn = false, highlight, onDm, sent, add, addStop, answers, marks, saved, poll, change, onMark, onReply, onShowOriginal }: {
+function Row({ m, came, conversationId, me, names, kind, failed, goesOn = false, highlight, onDm, sent, add, addStop, answers, marks, saved, poll, change, onMark, onThank, onReply, onShowOriginal }: {
   m: ChatMessage; /** The conversation was on screen already when this was first drawn. */ came: boolean; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; /** The one above is by the same person, a moment before: its name stands for both. */ goesOn?: boolean; highlight: boolean;
-  onDm?: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; /** What it answers, over its words. */ answers?: ComponentChildren; marks: readonly Mark[]; /** This person saved it. */ saved: boolean; /** The poll it asks, in place of its words. */ poll?: ComponentChildren; change?: Change; onMark?: (m: Message, emoji: string) => void; onReply?: (m: Message) => void; onShowOriginal?: (event: MouseEvent) => void;
+  onDm?: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; /** What it answers, over its words. */ answers?: ComponentChildren; marks: readonly Mark[]; /** This person saved it. */ saved: boolean; /** The poll it asks, in place of its words. */ poll?: ComponentChildren; change?: Change; onMark?: (m: Message, emoji: string) => void; onThank?: (m: Message) => void; onReply?: (m: Message) => void; onShowOriginal?: (event: MouseEvent) => void;
 }) {
   // The message this person just sent settles into the log. One that comes in by itself does not move: it fades in where it stands.
   const item = useRef<HTMLLIElement>(null), young = Math.abs(Date.now() - m.at) < JUST_SENT_MS;
@@ -1571,7 +1584,7 @@ function Row({ m, came, conversationId, me, names, kind, failed, goesOn = false,
         {!m.pending && m.edited !== undefined && <span class="muted" title={Number.isFinite(new Date(m.edited).getTime()) ? preciseMessageTime.format(m.edited) : undefined}>Edited</span>}
         {saved && <span class="msg-saved" role="img" aria-label="Saved" title="You saved this message"><Icon name="bookmark" size={12} /></span>}
         {change && !change.editor && <ChangeButton correct={change.correct} stop={addStop} onPress={change.onPress} />}
-        {!m.pending && !change?.editor && onMark && <ReactButton m={m} marks={marks} names={names} me={me} stop={addStop} onPress={onMark} />}
+        {!m.pending && !change?.editor && onMark && <ReactButton m={m} marks={marks} names={names} me={me} stop={addStop} onPress={onMark} {...(onThank ? { onThank } : {})} />}
         {!m.pending && !change?.editor && onReply && <ReplyButton m={m} names={names} me={me} stop={addStop} onReply={onReply} />}
         {!m.pending && !change?.editor && add && <AddFromMessage m={asRead(m)} tools={add} stop={addStop} />}
       </div>

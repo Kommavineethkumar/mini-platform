@@ -1,13 +1,15 @@
 import { sayDate } from "@mini/sdk/days";
 import { mini } from "@mini/sdk";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, RollingFigures, RollingTally, Segmented, Skeleton, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
+import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, IconButton, MenuItem, Popover, SearchField, RollingFigures, RollingTally, Segmented, Skeleton, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
 import { copyText } from "@mini/kit/src/copyText";
 import { BY_KEY, moveRows, useRowStops } from "@mini/kit/src/rowStops";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { allFields, farText, summary, TONES, type Fields, type Row } from "./core";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { allFields, farText, search, summary, TONES, type Fields, type Row } from "./core";
+import { daysIn, saveCalendar } from "./calendarFile";
 import { CountdownForm } from "./CountdownForm";
 import { CountdownPage } from "./CountdownPage";
+import { DeletedDialog } from "./DeletedDialog";
 import { localDay, plural } from "./days";
 import { PastedForm } from "./PastedForm";
 import type { Line } from "./pasted";
@@ -25,6 +27,9 @@ const STARTERS = [
 ];
 /** With fewer there is nothing to see in a year that the list does not show. */
 const YEAR_FROM = 2;
+/** From this many on a person looks for one instead of reading them all. */
+const SEARCH_FROM = 8;
+const MORE_WIDTH = 230;
 const BUSY = "Finish or close what is open in Countdowns first.";
 /** `turn`: goes up with every line another app hands over, so that the form starts again with it. */
 type Open = { row?: Row; line?: string; /** The day that was pressed in the year. */ day?: string; turn?: number; pasted?: Line[] };
@@ -56,13 +61,13 @@ function useFolding(open: boolean): boolean {
 }
 
 export function App() {
-  const { rows, error, reload } = useCountdowns();
+  const { rows, deleted, error, reload } = useCountdowns();
   /** The countdown whose page is on screen. */
   const [place, setPlace] = useState<string | null>(null), shown = place ? rows?.find((r) => r.id === place) : undefined, down = useRef(0), left = useRef<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState("");
   /** Words another app handed over, as a line for the form. They wait for the list, and for what is half written. */
   const [sent, setSent] = useState<string | null>(null);
-  const [year, setYear] = useState(false);
+  const [year, setYear] = useState(false), [query, setQuery] = useState(""), [more, setMore] = useState<{ x: number; y: number } | null>(null), [bin, setBin] = useState(false);
   const main = useRef<HTMLElement>(null), column = useRef<HTMLDivElement>(null), toastId = useRef(0), [old, setOld] = useState(false);
   /** The key of one that is linked to something in another app, until the list is here. */
   const [linked, setLinked] = useState<string | null>(null), typed = useRef(false);
@@ -126,6 +131,8 @@ export function App() {
   const addAll = (all: readonly Fields[]) => each(all, (f) => counts.call("countdowns.add.v1", f), (n) => (n < all.length ? `Added ${n} of ${all.length} countdowns` : `Added ${plural(n, "countdown")}`));
   async function save(f: Fields, row?: Row) {
     const r = row ? await counts.call("countdowns.update.v1", { id: row.id, ...f }) : await counts.call("countdowns.add.v1", f);
+    // Looked for before it was here: the whole list again, with it in there.
+    if (!row) setQuery("");
     await done(`${row ? "Saved" : "Added"}: ${r.countdown.name}`, r.undo);
   }
   /** Some of a countdown, from its page. */
@@ -148,34 +155,50 @@ export function App() {
     try { await remove(row); at(next)?.focus(BY_KEY); } catch (e) { failed(e); }
   }
 
-  const of = (g: Row["group"]) => (rows ?? []).filter((r) => r.group === g), coming = of("coming"), since = of("since"), passed = of("passed");
+  async function bringBack(id: string) { await counts.call("countdowns.restore.v1", { id }); setToasts([]); await reload(); }
+  async function copyAll() { if (await copyText((rows ?? []).map((r) => r.text).join("\n"))) say(`Copied ${plural((rows ?? []).length, "countdown")}`); else failed(new Error("This window cannot copy.")); }
+  const looking = !!query.trim(), found = useMemo(() => search(rows ?? [], query), [rows, query]);
+  /** Down goes from the search box into the list. */
+  const intoList = (e: KeyboardEvent) => { const row = e.key === "ArrowDown" && (e.target as HTMLElement).matches("input") ? column.current?.querySelector<HTMLElement>(".cd-row, .cd-day[tabindex='0']") : null; if (row) { e.preventDefault(); e.stopPropagation(); row.focus(); } };
+  const of = (g: Row["group"]) => found.filter((r) => r.group === g), coming = of("coming"), since = of("since"), passed = of("passed");
   // A countdown that is added, deleted or given another day: it comes, goes or travels to where it stands now, between the groups too.
-  useListMotion(column, [...coming, ...since, ...(old ? passed : [])].map((r) => r.id), { view: shown ? "page" : year ? "year" : rows?.length ? "list" : "none", ready: !!rows, still: useFolding(old) });
+  useListMotion(column, [...coming, ...since, ...(old || looking ? passed : [])].map((r) => r.id), { view: shown ? "page" : year ? "year" : rows?.length ? "list" : "none", ready: !!rows, still: useFolding(old || looking) });
   const list = (all: Row[], folded = false) => <ul class="cd-card mini-home-list">{all.map((r) => <CountRow key={r.id} row={r} folded={folded} onOpen={show} onDelete={(row) => void removeHere(row)} />)}</ul>;
   return (
     <main ref={main} class="mini-root countdowns" data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       <div ref={column} class="cd-main" onKeyDown={moveRows}>
         {!rows ? (error ? <EmptyPanel fill kind="error" level={2} title="Your countdowns could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="cd-wait" aria-hidden="true"><Skeleton height={28} width="55%" />{[0, 1, 2].map((n) => <Skeleton key={n} height={64} />)}</div>)
-          : shown ? <CountdownPage key={shown.id} row={shown} onBack={() => setPlace(null)} onEdit={() => setOpen({ row: shown })} onDelete={() => void remove(shown).catch(failed)} onCopy={() => void copy(shown)} onSave={(f, told) => some(shown, f, told)} onAgain={(on, note) => again(shown, on, note)} {...(shown.group === "coming" ? { onSchedule: () => void schedule(shown) } : {})} />
+          : shown ? <CountdownPage key={shown.id} row={shown} onBack={() => setPlace(null)} onEdit={() => setOpen({ row: shown })} onDelete={() => void remove(shown).catch(failed)} onCopy={() => void copy(shown)} onSave={(f, told) => some(shown, f, told)} onAgain={(on, note) => again(shown, on, note)} onSay={say} {...(shown.group === "coming" ? { onSchedule: () => void schedule(shown) } : {})} />
           : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="clock" title="What are you counting to?" body="Write a day in one line and see how long until it comes, or how long it has been." action={{ label: "Add countdown", onClick: () => setOpen({}) }}>
               <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s.line })}>{s.name}</Chip>)}</ChipGroup>
+              {deleted > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setBin(true)}>Deleted countdowns</Button>}
             </EmptyPanel>
           ) : <>
-            <header class="cd-head"><p class="cd-sum mini-home-figure"><RollingFigures text={summary(rows)} /></p><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button></header>
+            <header class="cd-head"><p class="cd-sum mini-home-figure"><RollingFigures text={summary(rows)} /></p><span class="cd-acts"><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button>
+              <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} /></span></header>
             <ErrorNote error={error} />
-            {(year || rows.length >= YEAR_FROM) && <Segmented label="How to see them" value={year ? "year" : "list"} onChange={(v) => setYear(v === "year")} items={[{ value: "list", label: "List" }, { value: "year", label: "Year ahead" }]} />}
-            {year ? <YearView rows={rows} today={localDay(Date.now())} onOpen={show} onAdd={(day) => setOpen({ day })} /> : <>
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: Down only moves from the search box into the list */}
+            <div class="cd-find" onKeyDown={intoList}>{(year || rows.length >= YEAR_FROM) && <Segmented label="How to see them" value={year ? "year" : "list"} onChange={(v) => setYear(v === "year")} items={[{ value: "list", label: "List" }, { value: "year", label: "Year ahead" }]} />}{(rows.length >= SEARCH_FROM || query) && <SearchField label="Search your countdowns" placeholder="Search" value={query} onInput={setQuery} onEnter={() => { const first = [...coming, ...since, ...passed][0]; if (looking && first) show(first); }} />}</div>
+            <p class="sr-only" role="status">{looking && found.length > 0 ? `${plural(found.length, "countdown")} found` : ""}</p>
+            {looking && !found.length ? <EmptyPanel size="compact" icon="search" announce title="Nothing here fits" action={{ label: `Add “${query.trim().slice(0, 60)}”`, onClick: () => setOpen({ line: query.trim() }), haspopup: "dialog" }} secondary={{ label: "Show everything", onClick: () => setQuery("") }} />
+            : year ? <YearView rows={found} today={localDay(Date.now())} onOpen={show} onAdd={(day) => setOpen({ day })} /> : <>
             {coming.length > 0 && <section aria-label="Coming up">{since.length > 0 && <h2 class="cd-group mini-home-label">Coming up</h2>}{list(coming)}</section>}
             {since.length > 0 && <section aria-label="Counting up"><h2 class="cd-group mini-home-label">Counting up</h2>{list(since)}</section>}
-            {passed.length > 0 && <Disclosure title={`Passed (${passed.length})`} open={old} onToggle={setOld}>{list(passed, !old)}
-              {passed.length > 1 && <div class="cd-clear"><Button size="sm" onClick={() => void each(passed, (r) => counts.call("countdowns.delete.v1", { id: r.id }), (n) => `Deleted ${plural(n, "countdown")} that passed`).catch(failed)}>{`Delete all ${passed.length}`}</Button></div>}
+            {passed.length > 0 && <Disclosure title={`Passed (${passed.length})`} open={old || looking} onToggle={setOld}>{list(passed, !old && !looking)}
+              {passed.length > 1 && !looking && <div class="cd-clear"><Button size="sm" onClick={() => void each(passed, (r) => counts.call("countdowns.delete.v1", { id: r.id }), (n) => `Deleted ${plural(n, "countdown")} that passed`).catch(failed)}>{`Delete all ${passed.length}`}</Button></div>}
             </Disclosure>}
             </>}
           </>}
       </div>
       {open?.pasted ? <PastedForm lines={open.pasted} onSave={addAll} onClose={() => setOpen(null)} /> : open && <CountdownForm key={open.row?.id ?? open.turn} row={open.row} line={open.line} day={open.day} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} onPasted={(pasted) => setOpen({ pasted })} {...(open.row ? { onDelete: () => remove(open.row as Row), onSchedule: async (f: Fields) => { if (await toSchedule((open.row as Row).id, f)) { if (!typed.current) setOpen(null); } } } : {})} onClose={() => setOpen(null)} />}
+      {more && rows && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
+        <MenuItem icon="copy" onClick={() => { setMore(null); void copyAll(); }}>Copy all as text</MenuItem>
+        {daysIn(rows) > 0 && <MenuItem icon="download" onClick={() => { const name = `Countdowns ${localDay(Date.now())}.ics`; setMore(null); saveCalendar(rows, name); say(`Saving “${name}” to your downloads.`); }}>Save as a calendar file</MenuItem>}
+        {deleted > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setBin(true); }}>Deleted countdowns</MenuItem>}
+      </Popover>}
+      {bin && <DeletedDialog onRestore={bringBack} onClose={() => setBin(false)} />}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>
   );

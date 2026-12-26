@@ -7,7 +7,7 @@
 // The board handed in is veiled already while the votes are hidden, so no count and no order made from them is in here.
 import { sourceMarkdown } from "./cardSource";
 import type { DetailLines } from "./cardDetailRules";
-import { LEAD } from "./handoff";
+import { leadFirst } from "./handoff";
 import { cardLine, cardOrigin, heldBy, isLabel, isTask, KIND_LABEL, LABEL_TEXT, LIMITS, mostVotesFirst, NO_ANSWERS, NO_TASKS, oneLine, RECAP_LANE_CARDS, RECAP_TOP, tallyOf, taskBox, voteCount, type AnswersFor, type Board, type CardView, type Kind, type Lane, type RecapCard, type TaskMark, type TasksFor } from "./model";
 
 export const ACTIONS = "Actions";
@@ -36,6 +36,8 @@ export interface Says {
   open?: StillOpen;
   /** Cards something else in the same recap already tells of (action items with their owner), so they are left out here. */
   told?: ReadonlySet<string>;
+  /** What the sized cards come to together (sizes.ts), beside the count of cards in the head. */
+  sized?: string;
   /** When the follow-up is (plans.ts), said once in the head. */
   next?: string;
   /** Asks to look that are still open (recapLooks.ts), after the open questions. */
@@ -46,8 +48,7 @@ export interface Says {
 
 /** The parts with something in them, in order. */
 export function recapParts(kind: Kind, board: Board, { open = NONE_OPEN, told }: Pick<Says, "open" | "told"> = {}): RecapPart[] {
-  const order = LEAD[kind];
-  const lanes = [...board.lanes].sort((a, b) => order.indexOf(a.lane.id) - order.indexOf(b.lane.id));
+  const lanes = leadFirst(kind, board.lanes);
   const actions: RecapPart["cards"] = [], questions: RecapPart["cards"] = [];
   const own = lanes.map(({ lane, cards }) => ({
     lane,
@@ -120,7 +121,7 @@ export function partText(part: RecapPart, { answers = NO_ANSWERS, tasks = NO_TAS
 export function outlineText(kind: Kind, board: Board, veiled: boolean, day: string, says: Says = {}): string {
   const parts = recapParts(kind, board, says);
   const of = (...stages: RecapPart["stage"][]) => parts.filter((p) => stages.includes(p.stage)).map((p) => partText(p, says));
-  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", veiled ? "Votes hidden" : "", says.next ?? ""].filter(Boolean).join(" · ");
+  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", says.sized ?? "", veiled ? "Votes hidden" : "", says.next ?? ""].filter(Boolean).join(" · ");
   return `${[head, ...of("agreed"), says.more?.agreed ?? "", ...of("open"), says.looking ?? "", ...of("rest"), says.more?.rest ?? ""].map((s) => s.trim()).filter(Boolean).join("\n\n")}\n`;
 }
 
