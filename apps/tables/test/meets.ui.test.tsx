@@ -195,3 +195,27 @@ it("closes every group, also where there are more of them than are kept", async 
   await act(async () => { [...document.querySelectorAll<HTMLElement>(".mini-menu button")].find((b) => words(b) === "Close every group")?.click(); }); await wait();
   expect([grid()?.getAttribute("aria-rowcount"), document.querySelectorAll(".tb-body [data-row]").length]).toEqual(["22", 0]);
 });
+
+it("puts cells pasted past the last column into new ones, and not into a hidden one", async () => {
+  await start();
+  await lay({ shown: [0, 1, 2, 3, 5] });
+  await focus(); await key("End");
+  await paste("9\tnew\tmore\n8\tsecond\tlast");
+  expect(table().slice(0, 2)).toEqual(["Draft|Open|Lin|03/03/2026|Yes|9|one|new|more", "Hall|Done|Sam|17/03/2026|No|8|two|second|last"]);
+});
+
+it("saves what stands in a field of the open row, and shows what Undo brings back, beside a board too", async () => {
+  await start();
+  await lay({ groups: [1], shown: [1, 0, 2] });
+  await focus(); await key("ArrowDown"); await key("Enter", { shiftKey: true });
+  const row = Number(on().split(",")[0]) || 1;
+  await write("Notes of the row", '.rowp [data-field="6"]');
+  await key("s", { ctrlKey: true }); await wait(80);
+  expect(new TextDecoder().decode(host.files.get("plan.csv")?.bytes)).toContain("Notes of the row");
+  await write("Other", '.rowp [data-field="6"]');
+  await act(async () => { one('.rowp [data-field="6"]')?.blur(); desk().setLook("board"); }); await wait(60);
+  expect(text(row, 6)).toBe("Other");
+  await act(async () => { await desk().undo(); }); await wait();
+  expect([text(row, 6), !!one(".rowp")]).toEqual(["Notes of the row", true]);
+  expect(one<HTMLTextAreaElement>('.rowp [data-field="6"]')?.value).toBe("Notes of the row");
+});
