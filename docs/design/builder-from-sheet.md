@@ -12,7 +12,7 @@ an app about their own things a few seconds later, with their rows in it. No mod
 
 ## On Start
 
-A file is chosen, dropped anywhere on Start, or its rows are pasted into the box (two lines or more with tabs between the cells).
+A file is chosen, dropped anywhere on Start, or its rows are pasted: into the box (two lines or more with tabs between the cells), or anywhere else on Start, where rows out of a `.csv` do too. Pasted rows have no name, so the card opens on `App name`, selected; Enter there makes the app.
 With a model it is one quiet line under the box; without one it is a card above the ready-made apps. One card then says what was
 found: the name of the app, what one row is called, the sheet when there are several, and each column with a few values and its kind.
 Everything can be changed or left out. "The first row holds the names" shows when that was a guess, and "what comes first in a date"

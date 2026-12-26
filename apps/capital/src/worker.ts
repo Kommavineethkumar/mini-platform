@@ -4,14 +4,17 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
 import { dayOf } from "./todayGlanceModel";
 import { nextHourWidget, weekWidget } from "./widgets";
-import { addPart, lastImport, LISTS, none, undoImport, type Store } from "./backupImport";
+import { addPart, count, lastImport, LISTS, none, undoImport, type Store } from "./backupImport";
+import { usualActions } from "./usual/act";
 import { deleteReview, listReviews, lookBack, restoreReview, type ReviewStore, saveReview } from "./review/reviewWorker";
+import { addProject, deleteProject, listProjects, projectPatch, type ProjectStore, putIn, readOne, restoreProject, updateProject } from "./projects/projectWorker";
+import { firstWeekday } from "./weekPlan";
 import { asExpected, CHANGED_SINCE, putBack, restorable, shown, undoChanged, undoDeleted, undoMade } from "./undo";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"capital.hour.plan.v1" | "capital.hour.update.v1" | "capital.hour.close.v1" | "capital.hour.done.v1" | "capital.hour.reopen.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.backup.last.v1" | "capital.backup.undo.v1" | "capital.promote.teamboard.v1" | "capital.review.week.v1" | "capital.review.list.v1" | "capital.review.save.v1" | "capital.review.restore.v1" | "capital.review.delete.v1", Action>;
-type Collection = "hours" | "backlog" | "tasks" | "reviews";
+type Actions = Record<keyof ReturnType<typeof usualActions> | "capital.hour.plan.v1" | "capital.hour.update.v1" | "capital.hour.close.v1" | "capital.hour.done.v1" | "capital.hour.reopen.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.backup.last.v1" | "capital.backup.undo.v1" | "capital.promote.teamboard.v1" | "capital.review.week.v1" | "capital.review.list.v1" | "capital.review.save.v1" | "capital.review.restore.v1" | "capital.review.delete.v1" | "capital.project.list.v1" | "capital.project.read.v1" | "capital.project.add.v1" | "capital.project.update.v1" | "capital.project.put.v1" | "capital.project.delete.v1" | "capital.project.restore.v1", Action>;
+type Collection = "hours" | "backlog" | "tasks" | "reviews" | "usualdays" | "repeats" | "projects";
 const key = (collection: Collection, id: string) => `capital.${collection}.${id}`;
 function guard(input: Input, ctx: WorkerCtx) {
   if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
@@ -130,6 +133,16 @@ function reviewStore(input: Input, c: WorkerCtx): ReviewStore {
     stamp, workspace: here(input, c), own: !assists(c),
   };
 }
+/** Storage as projects use it (projects/projectWorker.ts), held to the workspace the call was made for. */
+function projectStore(input: Input, c: WorkerCtx): ProjectStore {
+  guard(input, c);
+  const workspace = input.expectedWorkspace;
+  return {
+    all: list => all(c, list), get: (list, id) => get(c, list, id, workspace), set: (list, row) => set(c, list, row, workspace),
+    drop: async id => { await kv(c, "delete", { key: key("projects", id) }, workspace); },
+    newId, stamp, now: new Date(), firstDay: firstWeekday(), workspace: here(input, c), own: !assists(c),
+  };
+}
 /** The workspace a way back is bound to: the one the change was made in. */
 const here = (input: Input, ctx: WorkerCtx) => input.expectedWorkspace ?? ctx.context.workspace;
 async function insert(ctx: WorkerCtx, c: Collection, input: Input, values: Input, id = newId()) {
@@ -193,7 +206,16 @@ async function stats(ctx: WorkerCtx, input: Input) { return weeklyAnalytics(awai
 function checkWhen(date: string, startTime: string) {
   if (!isDay(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw Object.assign(new Error("Give the day as YYYY-MM-DD and the start as HH:MM on a 24-hour clock, such as 2026-03-14 and 09:00."), { code: "invalid_input" });
 }
+/** Usual days and repeating hours (usual/act.ts), over the same storage. */
+const usual = usualActions({
+  all, get, set, guard, newId, stamp, assists,
+  drop: async (c, list, id, ws) => { await kv(c, "delete", { key: key(list, id) }, ws); },
+  read: async (c, k, ws) => (await kv<{ value?: unknown }>(c, "get", { key: k }, ws))?.value ?? null,
+  write: async (c, k, value, ws) => { await kv(c, "set", { key: k, value }, ws); },
+  forget: async (c, k, ws) => { await kv(c, "delete", { key: k }, ws); },
+});
 export default defineWorker<Actions>({
+  ...usual,
   async "capital.hour.plan.v1"(i, c) {
     const date = required(i, "date"), startTime = required(i, "startTime");
     checkWhen(date, startTime);
@@ -201,7 +223,7 @@ export default defineWorker<Actions>({
     // Pressed twice on one card, or on two that show the same: the hour is there, and there is nothing of this press to take back.
     const there = once && (await all(c, "hours")).find(once.same);
     if (there) return {hour: there, undo: null};
-    const values = {date, startTime, intention, category: oneOf(i, "category", categories), workMode: oneOf(i, "workMode", modes), expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status: "planned"};
+    const values = {date, startTime, intention, category: oneOf(i, "category", categories), workMode: oneOf(i, "workMode", modes), expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status: "planned", ...await projectPatch(i, {all: list => all(c, list)})};
     const already = assists(c) ? thereAs(await all(c, "hours"), values) : undefined;
     if (already) return {hour: already, already: true, undo: null};
     const hour = await insert(c, "hours", i, values, once?.id);
@@ -220,6 +242,7 @@ export default defineWorker<Actions>({
     if (i.expectedOutput !== undefined) { if (typeof i.expectedOutput !== "string") throw Object.assign(new Error("Invalid expectedOutput"), { code: "invalid_input" }); patch.expectedOutput = i.expectedOutput; }
     if (i.date !== undefined) { patch.date = required(i, "date"); checkWhen(String(patch.date), "00:00"); }
     if (i.startTime !== undefined) { patch.startTime = required(i, "startTime"); checkWhen("2000-01-01", String(patch.startTime)); }
+    Object.assign(patch, await projectPatch(i, {all: list => all(c, list)}));
     if (!Object.keys(patch).length) throw Object.assign(new Error("Say what to change about the hour."), { code: "invalid_input" });
     const {before, next} = await change(c, "hours", i, patch);
     return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
@@ -252,7 +275,7 @@ export default defineWorker<Actions>({
   async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(HOURS_MAX, i.limit)) : 200).map(shown)}; },
   async "capital.hour.delete.v1"(i,c) { return remove(c,"hours",i); },
   async "capital.hour.restore.v1"(i,c) { return restore(c,"hours",i); },
-  async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw Object.assign(new Error("Invalid minutes"), { code: "invalid_input" }); const values = {title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open"}, already = assists(c) ? thereAs(await all(c,"backlog"), values) : undefined; if (already) return {item: already, already: true, undo: null}; const item = await insert(c,"backlog",i,values); return withUndo({item}, undoMade("item", item, here(i,c))); },
+  async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw Object.assign(new Error("Invalid minutes"), { code: "invalid_input" }); const values = {title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open", ...await projectPatch(i, {all: list => all(c, list)})}, already = assists(c) ? thereAs(await all(c,"backlog"), values) : undefined; if (already) return {item: already, already: true, undo: null}; const item = await insert(c,"backlog",i,values); return withUndo({item}, undoMade("item", item, here(i,c))); },
   async "capital.backlog.list.v1"(_i,c) { return {backlog: (await all(c,"backlog")).map(shown)}; },
   async "capital.backlog.complete.v1"(i,c) { const {before, next} = await change(c,"backlog",i,{status:"completed"}); return withUndo({item: next}, changedBack("item", before, next, here(i,c))); },
   async "capital.backlog.delete.v1"(i,c) { return remove(c,"backlog",i); },
@@ -265,6 +288,7 @@ export default defineWorker<Actions>({
     if (i.status !== undefined) patch.status = oneOf(i,"status",["open","completed"]);
     if (i.expectedOutput !== undefined) { if (typeof i.expectedOutput !== "string") throw Object.assign(new Error("Invalid expectedOutput"), { code: "invalid_input" }); patch.expectedOutput = i.expectedOutput; }
     if (i.minutes !== undefined) { if (!Number.isInteger(i.minutes) || Number(i.minutes) < 1) throw Object.assign(new Error("Invalid minutes"), { code: "invalid_input" }); patch.minutes = i.minutes; }
+    Object.assign(patch, await projectPatch(i, {all: list => all(c, list)}));
     const {before, next} = await change(c,"backlog",i,patch);
     return withUndo({item: next}, changedBack("item", before, next, here(i,c)));
   },
@@ -275,19 +299,22 @@ export default defineWorker<Actions>({
   async "capital.widget.next.v1"(_i,c) { const [hours, backlog] = await Promise.all([all(c,"hours"), all(c,"backlog")]); return nextHourWidget(hours, backlog, Date.now()); },
   async "capital.widget.weekly.v1"(_i,c) { return weekWidget(await all(c,"hours"), Date.now()); },
   async "capital.backup.export.v1"(_i, c) {
-    const [meta, hours, backlog, tasks, reviews] = await Promise.all([
+    const [meta, hours, backlog, tasks, reviews, usualdays, repeats, projects] = await Promise.all([
       c.cap<{ value?: Input }>("storage.kv", "get", { key: "capital.backup.metadata" }),
       all(c, "hours"),
       all(c, "backlog"),
       all(c, "tasks"),
       all(c, "reviews"),
+      all(c, "usualdays"),
+      all(c, "repeats"),
+      all(c, "projects"),
     ]);
-    return { ...(meta?.value ?? {}), version: 1, exportedAt: now(), hours: hours.map(shown), backlog: backlog.map(shown), tasks, reviews };
+    return { ...(meta?.value ?? {}), version: 1, exportedAt: now(), hours: hours.map(shown), backlog: backlog.map(shown), tasks, reviews, ...(usualdays.length ? { usualdays: usualdays.map(shown) } : {}), ...(repeats.length ? { repeats: repeats.map(shown) } : {}), projects };
   },
   async "capital.backup.import.v1"(i,c) { guard(i,c); const backup = parseBackup(i.backup);
     // The person's own import: it can be taken back. A call without it (an agent, a recipe) works as it always has.
     if (i.batch !== undefined) return addPart(backupStore(c, i.expectedWorkspace), backup, { batch: required(i, "batch").slice(0, 100), name: typeof i.name === "string" ? i.name : "", now: Date.now(), workspace: i.expectedWorkspace });
-    const {hours: _hours, backlog: _backlog, tasks: _tasks, reviews: _reviews, ...metadata} = backup; await kv(c, "set", {key:"capital.backup.metadata", value:metadata}, i.expectedWorkspace); const imported = none(); const skipped = none(); for (const collection of LISTS) for (const row of backup[collection] ?? []) { if (!await inPlace(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); imported[collection]++; } else { skipped[collection]++; } } return {imported, skipped}; },
+    const {hours: _hours, backlog: _backlog, tasks: _tasks, reviews: _reviews, usualdays: _usualdays, repeats: _repeats, projects: _projects, ...metadata} = backup; await kv(c, "set", {key:"capital.backup.metadata", value:metadata}, i.expectedWorkspace); const imported = none(), skipped = none(); for (const collection of LISTS) for (const row of backup[collection] ?? []) { if (!await inPlace(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); count(imported, collection); } else { count(skipped, collection); } } return {imported, skipped}; },
   async "capital.backup.last.v1"(i,c) { guard(i,c); return { last: await lastImport(backupStore(c, i.expectedWorkspace)) }; },
   async "capital.backup.undo.v1"(i,c) { guard(i,c); return undoImport(backupStore(c, i.expectedWorkspace), required(i, "id")); },
   async "capital.review.week.v1"(i,c) { return lookBack(i, reviewStore(i, c)); },
@@ -295,6 +322,13 @@ export default defineWorker<Actions>({
   async "capital.review.save.v1"(i,c) { return saveReview(i, reviewStore(i, c)); },
   async "capital.review.restore.v1"(i,c) { return restoreReview(i, reviewStore(i, c)); },
   async "capital.review.delete.v1"(i,c) { return deleteReview(i, reviewStore(i, c)); },
+  async "capital.project.list.v1"(i,c) { return listProjects(i, projectStore(i, c)); },
+  async "capital.project.read.v1"(i,c) { return readOne(i, projectStore(i, c)); },
+  async "capital.project.add.v1"(i,c) { return addProject(i, projectStore(i, c)); },
+  async "capital.project.update.v1"(i,c) { return updateProject(i, projectStore(i, c)); },
+  async "capital.project.put.v1"(i,c) { return putIn(i, projectStore(i, c)); },
+  async "capital.project.delete.v1"(i,c) { return deleteProject(i, projectStore(i, c)); },
+  async "capital.project.restore.v1"(i,c) { return restoreProject(i, projectStore(i, c)); },
   async "capital.promote.teamboard.v1"(i,c) {
     guard(i,c);
     const title = required(i,"title");

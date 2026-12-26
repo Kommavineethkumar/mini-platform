@@ -1,0 +1,94 @@
+/* The board of notes by tag (labs, labsCards). None of these classes is drawn while the switch is off. The cards themselves are
+   cards/cards.css; a group's colour is one of the kit's eight person colours (data-peer-hue). */
+
+/* The board takes the height there is, and each group scrolls on its own. */
+.notes .cards-wide > .scroll:has(.tboard) { display: flex; flex-direction: column; overflow: hidden; }
+.notes .tboard { position: relative; flex: 1; min-height: 0; display: flex; transition: opacity var(--dur-base) var(--ease); }
+.notes .tboard[data-stale] { opacity: .6; }
+.notes .tboard-row { flex: 1; margin: 0; list-style-type: ""; min-width: 0; min-height: 0; display: flex; align-items: flex-start; gap: var(--sp-3); overflow-x: auto; overflow-y: hidden; padding: var(--sp-1) var(--sp-4) var(--sp-4); scroll-padding: var(--sp-4); }
+
+.notes .tboard-col { --tone: var(--peer, var(--faint)); position: relative; flex: none; display: flex; flex-direction: column; box-sizing: border-box; max-height: 100%; min-height: 132px; border-radius: var(--r-xl); background: color-mix(in oklab, var(--tone) 7%, var(--wash)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 16%, var(--hair-0)); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); }
+.notes .tboard-col[data-held] { opacity: .45; }
+.notes .tboard[data-dragging] .tboard-col:not([data-over]):not(:has([data-taking])) { background: linear-gradient(var(--a-drop-rest), var(--a-drop-rest)), color-mix(in oklab, var(--tone) 7%, var(--wash)); }
+.notes .tboard-col[data-over] { background: linear-gradient(var(--a-drop), var(--a-drop)), var(--wash); box-shadow: inset 0 0 0 var(--bw-md) var(--a-drop-edge); }
+/* Where a dragged group would stand: a line in the gap beside it. */
+.notes .tboard-col[data-line]::before { content: ""; position: absolute; top: 0; bottom: 0; width: 3px; border-radius: var(--r-2xs); background: var(--a-drop-edge); inset-inline-start: calc(-1 * var(--sp-2)); }
+.notes .tboard-col[data-line="after"]::before { inset-inline: auto calc(-1 * var(--sp-2)); }
+
+.notes .tboard-head { flex: none; display: flex; align-items: center; gap: var(--sp-15); min-height: calc(40px * var(--text-scale)); box-sizing: border-box; padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-35); }
+.notes .tboard-head[draggable="true"] { cursor: grab; }
+.notes .tboard-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--peer, var(--faint)); }
+.notes .tboard-name { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); letter-spacing: -0.008em; color: var(--ink); }
+.notes .tboard-n { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.notes .tboard-col[data-over] .tboard-n { color: var(--ink); font-weight: var(--fw-medium); }
+.notes .tboard-acts { flex: none; display: flex; margin-inline-start: auto; }
+
+.notes .tboard-body { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; padding: 0 var(--sp-2) var(--sp-2); border-radius: 0 0 var(--r-xl) var(--r-xl); }
+/* The edge that hides more cards fades, so that no card is cut through its words. */
+.notes .tboard-body[data-more="above"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--sp-5)); mask-image: linear-gradient(to bottom, transparent, black var(--sp-5)); }
+.notes .tboard-body[data-more="below"] { -webkit-mask-image: linear-gradient(to top, transparent, black var(--sp-5)); mask-image: linear-gradient(to top, transparent, black var(--sp-5)); }
+.notes .tboard-body[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--sp-5), black calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--sp-5), black calc(100% - var(--sp-5)), transparent); }
+.notes .tboard-cards { position: relative; margin: -8px 0 0; /* style-ok: the first card's own gap (SIZE.gap) and the heading's room are one */ padding: 0; list-style-type: ""; }
+/* The cards of a group close up and make room, each on its own way. */
+.notes .tboard-cards > .card-cell { transition: transform var(--dur-layout) var(--ease), height var(--dur-layout) var(--ease); }
+.notes .tboard-cards > .card-cell[data-flying] { opacity: 0; }
+.notes .tboard .note-card[draggable="true"] { cursor: grab; }
+.notes .tboard .note-card[draggable="true"]:active { cursor: grabbing; }
+.notes .tboard-empty { margin: 0; padding: var(--sp-4) var(--sp-3) var(--sp-5); color: var(--muted); font-size: var(--fs-sm); text-align: center; text-wrap: balance; }
+.notes .tboard-none { margin: var(--sp-8) auto; color: var(--muted); font-size: var(--fs-sm); }
+
+/* The way to another group, in the corner of a card: with the pointer or the keyboard on it, and always for a finger. */
+.notes .tboard-move { position: absolute; right: var(--sp-15); bottom: var(--sp-15); display: grid; place-items: center; width: var(--icon-hit); height: var(--icon-hit); padding: 0; border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--muted); cursor: pointer; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.notes .tboard-move:hover { color: var(--ink); background: linear-gradient(var(--hover), var(--hover)), var(--raised); }
+.notes .tboard-move:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.notes .card-cell:is(:hover, :focus-within) > .tboard-move { opacity: 1; }
+@media (hover: none) {
+  .notes .card-cell > .tboard-move { opacity: 1; }
+  .notes .tboard .card-foot { padding-inline-end: var(--sp-6); }
+}
+.notes [data-picking] .tboard-move { display: none; }
+
+/* A new note in its group. */
+.notes .tboard-add { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); margin: 0 var(--sp-2) var(--sp-3); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+.notes .tboard-add textarea { width: 100%; box-sizing: border-box; min-height: calc(52px * var(--text-scale)); resize: none; field-sizing: content; max-height: 200px; }
+.notes .tboard-add-foot { display: flex; justify-content: flex-end; gap: var(--sp-15); }
+
+/* After the last group. */
+.notes .tboard-aside { flex: none; width: 200px; display: flex; flex-direction: column; gap: var(--sp-2); }
+.notes .tboard-new { display: flex; align-items: center; gap: var(--sp-15); width: 100%; min-height: calc(40px * var(--text-scale)); box-sizing: border-box; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-xl); background: transparent; box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.notes .tboard-new:hover, .notes .tboard-new[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.notes .tboard-new:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.notes .tboard-new .tboard-n { margin-inline-start: auto; }
+.notes .tboard-note { margin: 0; padding: 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+.notes .tboard-again { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+/* Find or make a group. A popover stands outside .notes. */
+.tboard-pick { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-15); }
+.tboard-pick-rows { display: flex; flex-direction: column; max-height: 264px; overflow-y: auto; }
+.tboard-pick-row { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--row); flex: none; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.tboard-pick-row:hover, .tboard-pick-row:focus-visible { background: var(--hover); }
+.tboard-pick-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tboard-pick-row > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tboard-pick-row .tboard-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--peer, var(--faint)); }
+.tboard-pick-row .tboard-n { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tboard-pick-note { margin: 0; padding: 0 var(--sp-2) var(--sp-05); color: var(--muted); font-size: var(--fs-sm); }
+.tboard-keys { padding-top: var(--sp-15); }
+@media (hover: none) { .tboard-keys { display: none; } }
+
+/* A card on its way, and what is under the pointer when several are dragged. */
+.notes .tboard-fly { position: absolute; z-index: 5; /* style-ok: over the groups it passes */ margin: 0; padding: 0; list-style-type: ""; pointer-events: none; }
+.notes .tboard-fly .note-card { box-shadow: var(--c-card-sh, var(--pop-shadow)); }
+.notes .tboard-handful { position: absolute; top: 0; left: 0; z-index: -1; /* style-ok: only its picture is used */ padding: var(--sp-15) var(--sp-3); border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink, var(--raised)); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+
+/* A narrow pane shows one group and the edge of the next, and stops at each. */
+.notes.compact .tboard-row { scroll-snap-type: x proximity; padding-inline: var(--sp-3); }
+.notes.compact .tboard-col { scroll-snap-align: center; }
+
+@media (prefers-reduced-motion: reduce) { .notes .tboard-cards > .card-cell, .notes .tboard-col, .notes .tboard-move { transition: none; } }
+@media (prefers-contrast: more) { .notes .tboard-col { box-shadow: inset 0 0 0 1px var(--hair3); } }
+@media (forced-colors: active) {
+  .notes .tboard-col { border: 1px solid CanvasText; }
+  .notes .tboard-col[data-over] { outline: 2px solid Highlight; }
+  .notes .tboard-dot { forced-color-adjust: none; }
+}
+.tboard-cap { padding: var(--sp-15) var(--sp-2) var(--sp-05); }

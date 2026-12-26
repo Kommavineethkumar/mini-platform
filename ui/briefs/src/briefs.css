@@ -253,8 +253,8 @@ button.brief-stop:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .brief-day-name { font-weight: var(--fw-medium); white-space: nowrap; }
 .brief-cap { max-width: 100%; color: var(--muted); font-size: var(--fs-meta); }
 .brief-wrote { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
-.brief-faces { display: inline-flex; }
-.brief-faces > * + * { margin-left: calc(-1 * var(--sp-1)); }
+.brief-faces { display: inline-flex; padding-left: var(--sp-1); }
+.brief-faces > * { margin-left: calc(-1 * var(--sp-1)); }
 
 [data-narrow] .brief-items.brief-letters { padding-inline: var(--sp-2); }
 [data-narrow] .brief-letter { padding: var(--sp-3) var(--sp-35) var(--sp-4); }
