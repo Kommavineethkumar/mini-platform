@@ -13,6 +13,7 @@ import { placeName } from "../state/starters";
 import { connection } from "../state/store";
 import { keepHomeFocus } from "./NextThingCard";
 import { useHomeTaps } from "./useHomeTaps";
+import { useHomeCard } from "./homeMoves";
 import "./nextThing.css";
 import "./firstDay.css";
 
@@ -23,10 +24,11 @@ export function FirstDayCard({ quiet }: { quiet: boolean }) {
   useEffect(() => { void lookWhoJoined(); }, [place, online]);
   const up = !!it;
   useEffect(() => { if (up) void lookAbout(); }, [up, place, online]);
+  useHomeCard("joined", it?.scope.key, quiet);
   if (!it || quiet) return null;
   const { scope, who, free } = it, one = who.length === 1, had = it.ahead.find((h) => h.to === who[0].userId);
   return (
-    <section class="next-thing first-day" aria-labelledby="first-day-title" aria-describedby="first-day-because">
+    <section class="next-thing first-day" data-home-card="joined" aria-labelledby="first-day-title" aria-describedby="first-day-because">
       <h2 class="next-thing-title" id="first-day-title">{names(who)} joined {placeName(scope)}</h2>
       <p class="next-thing-because" id="first-day-because">{had ? `What you had ready is on their Home: ${whatWords(had)}. A time to say hello is still missing.` : free ? `${free === 1 ? "1 task on the board has" : `${free} tasks on the board have`} nobody on ${free === 1 ? "it" : "them"}. Give ${one ? "them" : "each of them"} a first one, and a time to say hello.` : "Set a time to say hello, or leave a few words for them."}</p>
       <div class="next-thing-acts">

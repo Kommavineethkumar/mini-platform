@@ -16,6 +16,8 @@ import { statusWords, untilWords } from "../state/teamStatusLogic";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { canWriteTo, writeTo } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
+import { useMoreRows } from "../pages/common/hooks";
+import { useHomeCards } from "./homeMoves";
 import { keepHomeFocus } from "./NextThingCard";
 import { useHomeTaps } from "./useHomeTaps";
 import "./cover.css";
@@ -31,6 +33,7 @@ export function CoverCard({ quiet }: { quiet: boolean }) {
   const over = writing.filter((w) => w.at === at && !all.some((a) => a.id === w.a.id)).map((w) => w.a);
   const write = (a: Covering, on: boolean) => setWriting((now) => [...now.filter((w) => w.a.id !== a.id), ...(on ? [{ at, a }] : [])]);
   useEffect(() => { setWriting([]); }, [at]);
+  useHomeCards("cover", quiet ? null : [...(mine ? ["mine"] : []), ...(said?.backs.map((b) => `back ${b.id}`) ?? []), ...[...all, ...over].map((a) => `for ${a.id}`)]);
   if (quiet) return null;
   return <>
     {mine && <Mine />}
@@ -43,7 +46,7 @@ function Mine() {
   const s = awayNow.value, [busy, setBusy] = useState(false);
   if (!s) return null;
   return (
-    <section class="cover" aria-labelledby="cover-mine">
+    <section class="cover" data-home-card="cover" data-flip-key="mine" aria-labelledby="cover-mine">
       <div class="cover-top">
         <Avatar name={s.cover.name} size={28} />
         <div class="cover-head"><h2 id="cover-mine">{s.cover.name} covers for you</h2><p>Your team sees: {statusWords(s, statusClock.value)}</p></div>
@@ -59,7 +62,7 @@ function Mine() {
 function Said({ scope, back }: { scope: CollabScope; back: Back }) {
   const [busy, setBusy] = useState(false), title = `cover-${back.id}`;
   return (
-    <section class="cover" aria-labelledby={title}>
+    <section class="cover" data-home-card="cover" data-flip-key={`back ${back.id}`} aria-labelledby={title}>
       <div class="cover-top">
         <Avatar name={back.by.name} size={28} />
         <div class="cover-head"><h2 id={title}>{back.by.name} covered for you</h2><p>Written {ago(back.at)}{back.via && ` via ${back.via}`}</p></div>
@@ -78,16 +81,18 @@ const day = (key: string): string => { const at = dayFromKey(key); return at ? n
 /** `over`: this person does not cover for them any more, and was writing something down. `open`: they are writing. */
 function Cover({ a, over, open, onOpen }: { a: Covering; over: boolean; open: boolean; onOpen: (on: boolean) => void }) {
   const [all, setAll] = useState(false), title = `cover-for-${a.id}`, due = over ? [] : a.due, shown = all ? due : due.slice(0, SHOWN), note = over ? undefined : a.status.cover?.note;
+  const list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, all, SHOWN);
   const until = untilWords({ ...a.status, text: "" }, statusClock.value);
   return (
-    <section class="cover" aria-labelledby={title}>
+    <section class="cover" data-home-card="cover" data-flip-key={`for ${a.id}`} aria-labelledby={title}>
       <div class="cover-top">
         <Avatar name={a.name} size={28} />
         <div class="cover-head"><h2 id={title}>{over ? `You no longer cover for ${a.name}` : coverTitle(a, statusClock.value)}</h2><p>{over ? "What you are writing can still be kept for them" : a.due.length ? `${a.due.length === 1 ? "1 task is" : `${a.due.length} tasks are`} due before then` : until ? "Nothing of theirs is due before then" : a.status.text}</p></div>
       </div>
       {note && <p class="cover-words">{markWords(note, wordsIn(statusScope.value), openWord)}</p>}
       {!!due.length && (
-        <ul class="home-list cover-things" aria-label={`Due while ${a.name} is away`}>
+        <ul ref={list} class="home-list cover-things" aria-label={`Due while ${a.name} is away`}>
           {shown.map((t) => (
             <li key={t.id}>
               <button type="button" class="home-row" onClick={() => { if (openDue(t)) focusFrontView(); }}>

@@ -2,9 +2,10 @@
 // adds or changes one, and what they did, with who set it off. Whoever can only look reads all of it and changes nothing.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, ListRow, Segmented, Select, Skeleton, Toggle, agoInline } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, IconButton, ListRow, Segmented, Select, Skeleton, Toggle, Waiting, agoInline, useMakesRoom } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { RULES_MAX, aboutTeam, askedOfNew, forNobody, isStanding, missingIn, ruleWords, startsByDay, startsWithTask, stepsFor, undoable, withNames, type Rule, type RuleWords, type Run, type When } from "@mini/types/teamRules";
+import { useRowMotion, useSettleBelow } from "../pages/common/hooks";
 import { SaidWhenSettled } from "../pages/common/said";
 import { openItemOf } from "../state/itemDiscussions";
 import { EACH, appChoices, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eachOf, eventDay, firstDay, hourChoices, ideas, stillChoices, labelChoices, labelsOf, listed, maySay, newDraft, newStep, ruleOf, sameDraft, setChoices, setOf, typedLabel, typedQuestion, typedText, typedTitle, withOn, withSet, type Do, type Draft, type On, type Place, type StepDraft } from "../state/ruleDraft";
@@ -53,6 +54,11 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
   // "Show rules" on a notice, while it is open already. A rule somebody is writing stays.
   useEffect(() => { if (!did) return; setTab("did"); setTaking(false); setForm((f) => (f && sameDraft(f.draft, f.from) ? null : f)); }, [it]);
   useEffect(() => { if (go.current && box.current) { const el = (box.current.closest("[role=dialog]") ?? box.current).querySelector<HTMLElement>(go.current); if (el) { go.current = ""; el.focus(); } } });
+
+  // A rule taken out fades where it stood and the others close up; the other tab settles.
+  const tabs = useRef<HTMLDivElement>(null);
+  useRowMotion(box, read && !form && !taking && tab === "rules" ? read.rules.map((r) => r.id) : undefined);
+  useSettleBelow(tabs, tab);
 
   /** Do something to the rules, and show them as they are then. */
   const act = async (what: () => Promise<Kept | undefined>, said: string, then: string) => {
@@ -109,9 +115,9 @@ function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
     </>}>
       {!read ? (failed
         ? <Empty icon="warn" title="Mini could not read the rules" sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
-        : <div class="rules-wait" role="status" aria-label={`Reading the rules in ${place}`}><Skeleton width="80%" /><Skeleton /><Skeleton width="60%" /></div>
+        : <Waiting class="rules-wait" role="status" aria-label={`Reading the rules in ${place}`}><Skeleton width="80%" /><Skeleton /><Skeleton width="60%" /></Waiting>
       ) : <div ref={box} class="rules-box">
-        {(read.rules.length > 0 || read.runs.length > 0) && <Segmented label="Team rules" items={[{ value: "rules", label: "Rules" }, { value: "did", label: "What they did" }]} value={tab} onChange={setTab} />}
+        {(read.rules.length > 0 || read.runs.length > 0) && <div ref={tabs} class="rules-tabs"><Segmented label="Team rules" items={[{ value: "rules", label: "Rules" }, { value: "did", label: "What they did" }]} value={tab} onChange={setTab} /></div>}
         {tab === "did" && (read.rules.length > 0 || read.runs.length > 0)
           ? <Did scope={scope} runs={read.runs} busy={busy} onUndo={(r) => void act(async () => { toast(await undoRun(scope, r)); return undefined; }, "", `[data-run="${r.id}"] h3`)} />
           : <>
@@ -143,6 +149,7 @@ const IDEAS_SHOWN = 5;
 function Ideas({ ideas: all, focus, onPick }: { ideas: Idea[]; focus?: boolean; onPick: (d: Draft) => void }) {
   const [every, setEvery] = useState(false), at = useRef<HTMLUListElement>(null), rest = all.length - IDEAS_SHOWN;
   useEffect(() => { if (focus || every) at.current?.querySelectorAll<HTMLElement>("button")[every ? IDEAS_SHOWN : 0]?.focus(); }, [every]);
+  useMakesRoom(at, every ? "all" : "some", `:scope > :nth-child(n + ${IDEAS_SHOWN + 1})`);
   return <>
     <ul ref={at} class="rules-ideas" aria-label="Rules to start from">{(every ? all : all.slice(0, IDEAS_SHOWN)).map((i) => <li key={i.title}><ListRow size="lg" icon="zap" title={i.title} sub={i.sub} onClick={() => onPick(i.draft)} /></li>)}</ul>
     {!every && rest > 0 && <Button class="rules-out rules-from" size="sm" kind="ghost" onClick={() => setEvery(true)}>Show {rest} more</Button>}
@@ -176,7 +183,7 @@ function One({ rule, place, last, me, may, busy, onTurn, onChange }: { rule: Rul
   // Who added it is what the rule says; who changed it last is what the Portal says.
   const changed = rule.changedBy === rule.by.id ? "" : rule.changedBy === me ? "you" : place.people.find((p) => p.id === rule.changedBy)?.name ?? "somebody who has left";
   return (
-    <li class="rules-one" data-rule={rule.id} data-off={rule.on ? undefined : ""}>
+    <li class="rules-one" data-flip-key={rule.id} data-rule={rule.id} data-off={rule.on ? undefined : ""}>
       <div class="rules-words">
         <h3 tabIndex={-1}>{words}</h3>
         {may ? <Toggle on={rule.on} label={`${words}: ${rule.on ? "on" : "off"}`} disabled={busy} onChange={onTurn} /> : <span class="rules-state">{rule.on ? "On" : "Off"}</span>}
@@ -264,6 +271,8 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
   const labels = labelsOf(board);
   const sets = setChoices(place, labels, draft.label);
   const list = useRef<HTMLOListElement>(null), [focus, setFocus] = useState<number | null>(null);
+  // Another step comes in under the ones there are, one taken out fades, and what a step asks for pushes the next ones down.
+  useRowMotion(list, draft.steps.map((s) => String(s.key)), { selector: "li[data-step]", layout: [draft.on, ...draft.steps.map((s) => s.do)].join() });
   useEffect(() => { if (focus !== null) { list.current?.querySelector<HTMLElement>(`[data-step="${focus}"] select`)?.focus(); setFocus(null); } }, [focus]);
   return (
     <div class="rules-form">
@@ -293,7 +302,7 @@ function Form({ board, draft, place, busy, me, onChange }: { board: unknown; dra
         <ol ref={list}>{draft.steps.map((s, i) => {
           const n = draft.steps.length > 1 ? `, step ${i + 1}` : "";
           return (
-            <li key={s.key} data-step={s.key}>
+            <li key={s.key} data-flip-key={String(s.key)} data-step={s.key}>
               <div class="rules-kind">
                 <Select ariaLabel={`What the rule does${n}`} value={s.do} options={THEN.filter((o) => stepsFor(draft.on).includes(o.value))} disabled={busy} onChange={(kind) => step(s.key, { do: kind })} />
                 {draft.steps.length > 1 && <IconButton icon="x" label={`Take out step ${i + 1}`} disabled={busy} onClick={() => { onChange({ ...draft, steps: draft.steps.filter((x) => x.key !== s.key) }); setFocus((draft.steps[i + 1] ?? draft.steps[i - 1])?.key ?? null); }} />}
