@@ -10,6 +10,7 @@ import {
 } from "./core";
 import { currencyOf, guessCurrency, isCurrency } from "@mini/types/currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
+import { type DueDays, dueBetween } from "./dueDays";
 import { type FileActions, fileActions } from "./fileActions";
 import { paymentsText } from "./forNote";
 import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
@@ -40,7 +41,7 @@ export type Actions = FileActions & {
   "bills.list.v1": { input: Record<string, never>; output: Overview & { summary: string } };
   "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage };
   "bills.year.v1": { input: Record<string, never>; output: { currency: string; months: MonthOut[] } };
-  "bills.payments.v1": { input: { from: string; to: string }; output: PaymentsOut };
+  "bills.payments.v1": { input: { from: string; to: string; byDueDay?: boolean }; output: PaymentsOut & Partial<DueDays> };
   "bills.add.v1": { input: BillInput; output: Changed };
   "bills.update.v1": { input: { id: string } & BillInput & PriceInput; output: Changed };
   "bills.paid.v1": { input: Which & PaidInput; output: Omit<Changed, "undo"> & { dates: string[]; /** Null: it was so already. */ undo: Undo | null } };
@@ -193,7 +194,7 @@ export default defineWorker<Actions>({
     const wrong = rangeProblem(input?.from, input?.to);
     if (wrong) throw problem(wrong);
     const { bills, cash } = await readAll(ctx);
-    return paymentsBetween(bills, cash, today(), input.from, input.to);
+    return (input.byDueDay === true ? dueBetween : paymentsBetween)(bills, cash, today(), input.from, input.to);
   },
 
   async "bills.add.v1"(input, ctx) {
