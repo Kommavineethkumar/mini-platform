@@ -210,7 +210,7 @@ export function workerStore(ctx: Pick<WorkerCtx, "cap">): KvStore {
  * as Team board: never "started" (only the owner's Start in the sheet says that), so the Agent's gate decides alone.
  */
 export const workerRun = (ctx: Pick<WorkerCtx, "invoke">): RunPersonal => async (botId, t, o = {}) => {
-  const r = await ctx.invoke<PersonalRun & { runId?: string }>("agent.bot.work.v1", { op: "personal", botId, task: { id: t.id, title: t.title, notes: t.notes, writers: t.writtenBy ?? [], ...(t.assignedVia ? { assignedVia: t.assignedVia } : {}) }, ...(o.budgetMs !== undefined ? { budgetMs: Math.floor(o.budgetMs) } : {}), ...(o.driver ? { driver: o.driver } : {}), ...(o.sentAt !== undefined ? { sentAt: o.sentAt } : {}) });
+  const r = await ctx.invoke<PersonalRun & { runId?: string }>("agent.bot.work.v1", { op: "personal", botId, task: { id: t.id, title: t.title, notes: t.notes, ...(t.labels?.length ? { labels: t.labels } : {}), writers: t.writtenBy ?? [], ...(t.assignedVia ? { assignedVia: t.assignedVia } : {}) }, ...(o.budgetMs !== undefined ? { budgetMs: Math.floor(o.budgetMs) } : {}), ...(o.driver ? { driver: o.driver } : {}), ...(o.sentAt !== undefined ? { sentAt: o.sentAt } : {}) });
   if (!r || !["done", "failed", "waiting_owner"].includes(r.state)) throw new Error("The Agent did not say how the task went.");
   return r;
 };
