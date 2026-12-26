@@ -37,6 +37,8 @@ export interface SavedViewsUi {
   on: boolean;
   /** The board shows everything again. */
   leave: () => void;
+  /** Asks for a name and saves what is shown, from somewhere else on the page. Null when there is nothing to save, or nobody may. */
+  save: (() => void) | null;
   /** For the end of the filters row. */
   control: JSX.Element | null;
 }
@@ -49,6 +51,8 @@ export function useSavedViews(o: {
   now: Showing; facts: BoardFacts;
   /** Filters that are on and are this person's alone, by name: a view does not keep them. */
   own: readonly string[];
+  /** The table as this person has it, whichever view is on. */
+  table?: Showing["table"];
   show: (s: Showing) => void;
 }): SavedViewsUi {
   const team = !o.personal, store = useViewStore({ on: o.wanted, ctx: o.ctx, personal: o.personal, canWrite: o.canWrite });
@@ -68,7 +72,9 @@ export function useSavedViews(o: {
   const show = (v: SavedView) => {
     const { showing, gone } = readView(v.shows, o.facts);
     o.show(showing);
-    setOpen({ view: v, as: showingKey(showing), gone });
+    // A view that says nothing of the cards, or of the table, leaves them as this person has them: that is not a change of the view.
+    const table = showing.as === "table" ? showing.table ?? o.table : undefined;
+    setOpen({ view: v, as: showingKey({ ...showing, table, look: showing.look ?? o.now.look }), gone });
   };
   const everyone = team ? " for everyone on this board" : "";
   const save = async (name: string) => {
@@ -99,7 +105,7 @@ export function useSavedViews(o: {
 
   const shut = () => { setMenu(null); setAll(false); }, then = (what: () => void) => () => { shut(); what(); };
   const { list, mayWrite } = store, may = mayWrite && !plain;
-  if (!list.length && !may) return { on: false, leave, control: null };
+  if (!list.length && !may) return { on: false, leave, save: null, control: null };
   const rows = all || list.length <= ROWS + 1 ? list : list.filter((v, i) => i < ROWS || v.id === view?.id);
   const state = !view ? "" : changed ? "changed" : newer ? "updated" : "", missing = view && open ? goneWords(open.gone) : "";
   const control = (
@@ -127,5 +133,5 @@ export function useSavedViews(o: {
       {asking === "rename" && view && mayWrite && <NameDialog title="Rename this view" sub={team ? "The name changes for everyone." : "Only the name changes."} given={view.name} button="Rename" taken={(n) => nameTaken(n, list, view.id)} onName={(n) => rename(view, n)} onClose={() => setAsking(null)} />}
     </span>
   );
-  return { on: !!view, leave, control };
+  return { on: !!view, leave, save: may && (!view || changed) ? () => setAsking("save") : null, control };
 }

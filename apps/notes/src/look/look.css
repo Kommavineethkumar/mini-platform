@@ -1,0 +1,124 @@
+/* The icon and the cover of a note (look/): the covers themselves, the top of the open note, and the panel that chooses them.
+   What a list row and a card do with them is in cards.css and at the end here. */
+
+/* ---------------------------------------------------------------- a cover */
+.look-cover { position: relative; display: block; overflow: hidden; background: linear-gradient(110deg, var(--fill2), var(--fill)); }
+/* Bright pictures are a little calmer on a dark ground. */
+.dark .look-cover:is([data-cover^="gradient:"], [data-cover="pattern:stripes"], [data-cover="pattern:hills"], [data-cover="pattern:rings"]) { filter: brightness(.82) saturate(.94); }
+.look-picture { display: flex; align-items: center; justify-content: center; background: var(--fill2); color: var(--muted); }
+.look-picture img { display: block; width: 100%; height: 100%; object-fit: cover; animation: mini-fade var(--dur-enter) var(--ease); }
+
+/* A colour: the kit's eight, held to its ground, so each is itself in light and in dark. */
+.look-cover[data-cover="color:orange"] { --look: var(--peer-0); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:blue"] { --look: var(--peer-1); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:green"] { --look: var(--peer-2); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:pink"] { --look: var(--peer-3); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:amber"] { --look: var(--peer-4); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:teal"] { --look: var(--peer-5); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:violet"] { --look: var(--peer-6); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover="color:red"] { --look: var(--peer-7); } /* style-ok: the name of a cover, not a colour */
+.look-cover[data-cover^="color:"] { background: linear-gradient(100deg, color-mix(in oklab, var(--look) 62%, var(--sheet)), color-mix(in oklab, var(--look) 42%, var(--sheet))); }
+
+/* A gradient: soft lights on a ground. */
+.look-cover[data-cover="gradient:dawn"] { background: radial-gradient(ellipse 90% 120% at 12% 8%, #fff1c9, transparent 62%), radial-gradient(ellipse 90% 120% at 88% 96%, #8f8fe6, transparent 64%), radial-gradient(ellipse 90% 120% at 58% 30%, #ffb59a, transparent 58%), linear-gradient(120deg, #ffd9b8, #f7a8a0 55%, #b79be0); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="gradient:sorbet"] { background: radial-gradient(ellipse 90% 120% at 8% 90%, #ff9ab8, transparent 60%), radial-gradient(ellipse 90% 120% at 92% 6%, #fff0b3, transparent 62%), radial-gradient(ellipse 90% 120% at 60% 100%, #ffb27d, transparent 56%), linear-gradient(110deg, #ffc3d4, #ffd6a8); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="gradient:ember"] { background: radial-gradient(ellipse 90% 120% at 16% 0%, #ffd27a, transparent 56%), radial-gradient(ellipse 90% 120% at 92% 100%, #4b1436, transparent 62%), radial-gradient(ellipse 90% 120% at 55% 60%, #ef5b3a, transparent 52%), linear-gradient(115deg, #f9a24b, #d8432f 60%, #7c1f3f); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="gradient:sand"] { background: radial-gradient(ellipse 90% 120% at 10% 0%, #fffaf0, transparent 62%), radial-gradient(ellipse 90% 120% at 90% 100%, #c79f78, transparent 62%), radial-gradient(ellipse 90% 120% at 60% 20%, #ecd2b4, transparent 56%), linear-gradient(110deg, #f3e6d0, #dcc3a1); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="gradient:meadow"] { background: radial-gradient(ellipse 90% 120% at 8% 0%, #fbf6b0, transparent 60%), radial-gradient(ellipse 90% 120% at 94% 96%, #1f7a70, transparent 60%), radial-gradient(ellipse 90% 120% at 45% 100%, #8fd48a, transparent 56%), linear-gradient(110deg, #d9efa0, #6fc08a 60%, #2f8f7f); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="gradient:lagoon"] { background: radial-gradient(ellipse 90% 120% at 10% 100%, #e6fbd0, transparent 58%), radial-gradient(ellipse 90% 120% at 95% 0%, #2f74b5, transparent 62%), radial-gradient(ellipse 90% 120% at 55% 20%, #6fdcd0, transparent 56%), linear-gradient(110deg, #b6f0df, #4cc3c7 60%, #2a86b8); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="gradient:ocean"] { background: radial-gradient(ellipse 90% 120% at 6% 0%, #d8f4fb, transparent 58%), radial-gradient(ellipse 90% 120% at 96% 100%, #1c2f7c, transparent 60%), radial-gradient(ellipse 90% 120% at 50% 90%, #4fa8ee, transparent 54%), linear-gradient(115deg, #8fd3f4, #3f86e0 55%, #2a4fae); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="gradient:mist"] { background: radial-gradient(ellipse 90% 120% at 10% 0%, #ffffff, transparent 62%), radial-gradient(ellipse 90% 120% at 90% 100%, #9fb0c6, transparent 62%), radial-gradient(ellipse 90% 120% at 55% 40%, #dfe3ef, transparent 58%), linear-gradient(110deg, #e6ebf1, #c3cedb); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="gradient:orchid"] { background: radial-gradient(ellipse 90% 120% at 8% 96%, #ffd9d0, transparent 58%), radial-gradient(ellipse 90% 120% at 94% 0%, #5a3bb8, transparent 58%), radial-gradient(ellipse 90% 120% at 50% 10%, #e79be6, transparent 56%), linear-gradient(115deg, #f8c1e4, #b76fd8 60%, #6b48c4); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="gradient:dusk"] { background: radial-gradient(ellipse 90% 120% at 4% 0%, #ffd6a0, transparent 52%), radial-gradient(ellipse 90% 120% at 96% 90%, #1f2357, transparent 60%), radial-gradient(ellipse 90% 120% at 48% 100%, #c46a9c, transparent 54%), linear-gradient(115deg, #f2a48e, #8d5ea8 52%, #33356f); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="gradient:aurora"] { background: radial-gradient(ellipse 90% 120% at 26% 100%, #58e0a8, transparent 52%), radial-gradient(ellipse 90% 120% at 66% 0%, #4bc3d8, transparent 48%), radial-gradient(ellipse 90% 120% at 98% 86%, #8a5ae0, transparent 56%), linear-gradient(115deg, #123a4a, #1f6f6a 45%, #3b2f7a); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="gradient:night"] { background: radial-gradient(ellipse 90% 120% at 18% 0%, #4a57a8, transparent 54%), radial-gradient(ellipse 90% 120% at 90% 100%, #5b3a80, transparent 56%), radial-gradient(ellipse 90% 120% at 60% 40%, #262c5c, transparent 50%), linear-gradient(115deg, #1b2240, #2b2f66 60%, #101428); } /* style-ok: a cover is a picture of its own and has its own colours */
+
+/* A pattern. Every one repeats, so it is as good on a card as across a wide pane. */
+.look-cover[data-cover="pattern:dots"] { background: radial-gradient(circle, #e8734a 0 2.6px, transparent 3.1px) 0 0 / 22px 22px, radial-gradient(circle, #f3b49a 0 2.6px, transparent 3.1px) 11px 11px / 22px 22px, var(--look-ground, #fdeee3); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="pattern:grid"] { background: linear-gradient(#5f86c933 1px, transparent 1px) 0 0 / 14px 14px, linear-gradient(90deg, #5f86c933 1px, transparent 1px) 0 0 / 14px 14px, linear-gradient(#5f86c966 1px, transparent 1px) 0 0 / 70px 70px, linear-gradient(90deg, #5f86c966 1px, transparent 1px) 0 0 / 70px 70px, var(--look-ground, #eef4fd); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="pattern:stripes"] { background: repeating-linear-gradient(115deg, #f7c65a 0 14px, #f2b13c 14px 28px, #fbe3ab 28px 42px, #f7d27c 42px 56px); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="pattern:waves"] { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cpath d='M0 9q12.0 -12 24.0 0t24.0 0' fill='none' stroke='%232f8fa6' stroke-width='3'/%3E%3Cpath d='M0 21q12.0 -12 24.0 0t24.0 0' fill='none' stroke='%236fbcc6' stroke-width='3'/%3E%3Cpath d='M0 33q12.0 -12 24.0 0t24.0 0' fill='none' stroke='%232f8fa6' stroke-width='3'/%3E%3Cpath d='M0 45q12.0 -12 24.0 0t24.0 0' fill='none' stroke='%23a5d8da' stroke-width='3'/%3E%3C/svg%3E") 0 0 / 48px 48px, var(--look-ground, #dff3f1); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="pattern:hills"] { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='120' viewBox='0 0 240 120'%3E%3Crect width='240' height='120' fill='%23dcebe0'/%3E%3Ccircle cx='176' cy='34' r='15' fill='%23f6d58a'/%3E%3Cpath d='M0 70q30-26 60-8t60-6 60 4 60 10v50H0z' fill='%23a9cfb4'/%3E%3Cpath d='M0 88q40-22 80-2t80-8 80 10v32H0z' fill='%236fae8b'/%3E%3Cpath d='M0 106q30-14 60-4t60 0 60-4 60 8v14H0z' fill='%233d8268'/%3E%3C/svg%3E") 0 100% / auto 100% repeat-x, #dcebe0; } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="pattern:rings"] { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24' viewBox='0 0 48 24'%3E%3Ccircle cx='0' cy='0' r='24' fill='%236d55c4'/%3E%3Ccircle cx='0' cy='0' r='19' fill='%23efe9fb'/%3E%3Ccircle cx='0' cy='0' r='14' fill='%23a08be0'/%3E%3Ccircle cx='0' cy='0' r='9' fill='%23efe9fb'/%3E%3Ccircle cx='0' cy='0' r='4' fill='%236d55c4'/%3E%3Ccircle cx='48' cy='0' r='24' fill='%236d55c4'/%3E%3Ccircle cx='48' cy='0' r='19' fill='%23efe9fb'/%3E%3Ccircle cx='48' cy='0' r='14' fill='%23a08be0'/%3E%3Ccircle cx='48' cy='0' r='9' fill='%23efe9fb'/%3E%3Ccircle cx='48' cy='0' r='4' fill='%236d55c4'/%3E%3Ccircle cx='24' cy='12' r='24' fill='%236d55c4'/%3E%3Ccircle cx='24' cy='12' r='19' fill='%23efe9fb'/%3E%3Ccircle cx='24' cy='12' r='14' fill='%23a08be0'/%3E%3Ccircle cx='24' cy='12' r='9' fill='%23efe9fb'/%3E%3Ccircle cx='24' cy='12' r='4' fill='%236d55c4'/%3E%3Ccircle cx='0' cy='24' r='24' fill='%236d55c4'/%3E%3Ccircle cx='0' cy='24' r='19' fill='%23efe9fb'/%3E%3Ccircle cx='0' cy='24' r='14' fill='%23a08be0'/%3E%3Ccircle cx='0' cy='24' r='9' fill='%23efe9fb'/%3E%3Ccircle cx='0' cy='24' r='4' fill='%236d55c4'/%3E%3Ccircle cx='48' cy='24' r='24' fill='%236d55c4'/%3E%3Ccircle cx='48' cy='24' r='19' fill='%23efe9fb'/%3E%3Ccircle cx='48' cy='24' r='14' fill='%23a08be0'/%3E%3Ccircle cx='48' cy='24' r='9' fill='%23efe9fb'/%3E%3Ccircle cx='48' cy='24' r='4' fill='%236d55c4'/%3E%3Ccircle cx='24' cy='36' r='24' fill='%236d55c4'/%3E%3Ccircle cx='24' cy='36' r='19' fill='%23efe9fb'/%3E%3Ccircle cx='24' cy='36' r='14' fill='%23a08be0'/%3E%3Ccircle cx='24' cy='36' r='9' fill='%23efe9fb'/%3E%3Ccircle cx='24' cy='36' r='4' fill='%236d55c4'/%3E%3Ccircle cx='0' cy='48' r='24' fill='%236d55c4'/%3E%3Ccircle cx='0' cy='48' r='19' fill='%23efe9fb'/%3E%3Ccircle cx='0' cy='48' r='14' fill='%23a08be0'/%3E%3Ccircle cx='0' cy='48' r='9' fill='%23efe9fb'/%3E%3Ccircle cx='0' cy='48' r='4' fill='%236d55c4'/%3E%3Ccircle cx='48' cy='48' r='24' fill='%236d55c4'/%3E%3Ccircle cx='48' cy='48' r='19' fill='%23efe9fb'/%3E%3Ccircle cx='48' cy='48' r='14' fill='%23a08be0'/%3E%3Ccircle cx='48' cy='48' r='9' fill='%23efe9fb'/%3E%3Ccircle cx='48' cy='48' r='4' fill='%236d55c4'/%3E%3C/svg%3E") 0 0 / 48px 24px, #efe9fb; } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="pattern:leaves"] { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg transform='translate(18 34) rotate(-28)'%3E%3Cpath d='M0 0C9-5 11-15 0-25C-11-15-9-5 0 0z' fill='%235f9c66'/%3E%3Cpath d='M0 5V-19' stroke='%23f1f6e8' stroke-width='1.4' fill='none'/%3E%3C/g%3E%3Cg transform='translate(52 30) rotate(34)'%3E%3Cpath d='M0 0C9-5 11-15 0-25C-11-15-9-5 0 0z' fill='%2393bf7c'/%3E%3Cpath d='M0 5V-19' stroke='%23f1f6e8' stroke-width='1.4' fill='none'/%3E%3C/g%3E%3Cg transform='translate(34 66) rotate(12)'%3E%3Cpath d='M0 0C9-5 11-15 0-25C-11-15-9-5 0 0z' fill='%232f7458'/%3E%3Cpath d='M0 5V-19' stroke='%23f1f6e8' stroke-width='1.4' fill='none'/%3E%3C/g%3E%3Cg transform='translate(68 68) rotate(-40)'%3E%3Cpath d='M0 0C9-5 11-15 0-25C-11-15-9-5 0 0z' fill='%235f9c66'/%3E%3Cpath d='M0 5V-19' stroke='%23f1f6e8' stroke-width='1.4' fill='none'/%3E%3C/g%3E%3Cg transform='translate(4 72) rotate(48)'%3E%3Cpath d='M0 0C9-5 11-15 0-25C-11-15-9-5 0 0z' fill='%2393bf7c'/%3E%3Cpath d='M0 5V-19' stroke='%23f1f6e8' stroke-width='1.4' fill='none'/%3E%3C/g%3E%3Cg transform='translate(84 72) rotate(48)'%3E%3Cpath d='M0 0C9-5 11-15 0-25C-11-15-9-5 0 0z' fill='%2393bf7c'/%3E%3Cpath d='M0 5V-19' stroke='%23f1f6e8' stroke-width='1.4' fill='none'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 80px 80px, var(--look-ground, #f1f6e8); } /* style-ok: a cover is a picture of its own and has its own colours */
+.look-cover[data-cover="pattern:confetti"] { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='98' height='98' viewBox='0 0 98 98'%3E%3Ccircle cx='12' cy='14' r='3.4' fill='%23f0605a'/%3E%3Crect x='35' y='6.2' width='10' height='3.6' rx='1.8' fill='%23f4b63f' transform='rotate(77 40 8)'/%3E%3Cpath d='M63 18q2.5-6 5 0t5 0' fill='none' stroke='%233f9fd8' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='26' cy='36' r='3.4' fill='%234fb286'/%3E%3Crect x='49' y='38.2' width='10' height='3.6' rx='1.8' fill='%23a56bd6' transform='rotate(122 54 40)'/%3E%3Cpath d='M75 46q2.5-6 5 0t5 0' fill='none' stroke='%23f0605a' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='10' cy='60' r='3.4' fill='%23f4b63f'/%3E%3Crect x='33' y='62.2' width='10' height='3.6' rx='1.8' fill='%233f9fd8' transform='rotate(17 38 64)'/%3E%3Cpath d='M61 70q2.5-6 5 0t5 0' fill='none' stroke='%234fb286' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='88' cy='10' r='3.4' fill='%23a56bd6'/%3E%3Crect x='17' y='84.2' width='10' height='3.6' rx='1.8' fill='%23f0605a' transform='rotate(140 22 86)'/%3E%3Cpath d='M45 88q2.5-6 5 0t5 0' fill='none' stroke='%23f4b63f' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='82' cy='84' r='3.4' fill='%233f9fd8'/%3E%3C/svg%3E") 0 0 / 98px 98px, var(--look-ground, #fff8ee); } /* style-ok: a cover is a picture of its own and has its own colours */
+/* At night a pattern keeps its marks and has a dark ground. */
+.dark .look-cover[data-cover="pattern:dots"] { --look-ground: #3a251c; } /* style-ok: a cover is a picture of its own and has its own colours */
+.dark .look-cover[data-cover="pattern:grid"] { --look-ground: #18233b; } /* style-ok: a cover is a picture of its own and has its own colours */
+.dark .look-cover[data-cover="pattern:waves"] { --look-ground: #10333a; } /* style-ok: a cover is a picture of its own and has its own colours */
+.dark .look-cover[data-cover="pattern:leaves"] { --look-ground: #17281f; } /* style-ok: a cover is a picture of its own and has its own colours */
+.dark .look-cover[data-cover="pattern:confetti"] { --look-ground: #29222f; } /* style-ok: a cover is a picture of its own and has its own colours */
+
+/* ---------------------------------------------------------------- an icon */
+.look-icon { flex: none; display: inline-block; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", var(--font); font-style: normal; line-height: 1; text-align: center; }
+
+/* ---------------------------------------------------------------- the top of the open note */
+.notes .note-top { flex: none; position: relative; --col: max(28px, calc((100% - 720px) / 2)); } /* style-ok: the note's own reading column (textarea.body in styles.css) */
+.notes.compact .note-top { --col: var(--sp-4); }
+.notes .note-top-cover { height: clamp(76px, 20vh, 168px); }
+.notes .note-top-cover > .look-cover { height: 100%; }
+.notes .note-top-icon { position: relative; display: grid; place-items: center; width: 60px; height: 60px; margin: 0 0 0 calc(var(--col) - 8px); padding: 0; border: 0; border-radius: var(--r-xl); background: none; font-size: 44px; /* style-ok: an emoji drawn as a picture */ cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.notes .note-top-icon:is(span) { cursor: default; }
+.notes button.note-top-icon:hover { background: var(--hover); }
+.notes .note-top-icon:focus-visible { outline: 2px solid var(--focus-ring); }
+/* On a cover the icon stands half over its edge, and the words begin a little nearer. */
+.notes .note-top[data-cover] .note-top-icon { margin-top: -34px; margin-bottom: -14px; z-index: 1; /* style-ok: over the cover's lower edge */ }
+.notes .note-top:not([data-cover]) .note-top-icon { margin-top: var(--sp-4); margin-bottom: -20px; } /* style-ok: into the blank space over the text, so that the title follows its icon */
+.notes .note-top[data-cover] .note-top-icon:hover { background: none; }
+.notes .note-top[data-cover] .note-top-icon .look-icon { filter: drop-shadow(0 1px 1px rgba(0,0,0,.18)); /* style-ok: lifts an emoji off any cover */ }
+
+.notes .note-top-tools { position: absolute; top: var(--sp-25); right: var(--sp-3); display: flex; gap: var(--sp-1); padding: var(--sp-05); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.notes .note-top:is(:hover, :focus-within) .note-top-tools, .notes .note-top[data-moving] .note-top-tools { opacity: 1; }
+@media (hover: none), (pointer: coarse) { .notes .note-top-tools { opacity: 1; } }
+/* Under other windows' glass the panels are see-through; words on a picture need their ground. */
+:root[data-material="liquid"] .notes .note-top-tools { background: var(--sheet); }
+.notes .note-top-move { position: absolute; inset: 0; z-index: 1; /* style-ok: the drag is over the picture */ display: grid; place-items: center; cursor: grab; touch-action: none; outline-offset: -3px; }
+.notes .note-top-move:active { cursor: grabbing; }
+.notes .note-top-move:focus-visible { outline: 3px solid var(--focus-ring); }
+.notes .note-top-move > span { padding: var(--sp-1) var(--sp-25); border-radius: var(--r-md); background: var(--sheet); box-shadow: var(--card-shadow); color: var(--ink); font-size: var(--fs-sm); pointer-events: none; }
+.notes .note-top[data-moving] .note-top-tools { z-index: 2; /* style-ok: over the drag */ }
+.notes .note-top-gone { position: absolute; inset: auto var(--sp-3) var(--sp-25) auto; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--raised); color: var(--ink2); font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- the panel */
+.look-panel { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-2); }
+.look-panel .mini-seg { align-self: stretch; }
+.look-panel .mini-seg > button { flex: 1; }
+.look-scroll { height: min(320px, calc(100vh - 220px)); min-height: 140px; margin: 0 calc(-1 * var(--sp-2)); padding: 0 var(--sp-2) var(--sp-1); overflow-y: auto; overscroll-behavior: contain; }
+.look-cap { margin: var(--sp-25) 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.look-scroll > :first-child > .look-cap { margin-top: 0; }
+.look-emojis { display: grid; grid-template-columns: repeat(9, 1fr); }
+.look-emojis > button { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; font-size: 21px; /* style-ok: an emoji drawn as a picture */ cursor: pointer; }
+.look-emojis > button:hover { background: var(--hover); }
+.look-emojis > button[aria-pressed="true"] { background: var(--sel); box-shadow: inset 0 0 0 1.5px var(--ink); /* style-ok: the chosen one's ring */ }
+.look-emojis > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* A group that is far down is not laid out until it is near. */
+.look-group { content-visibility: auto; contain-intrinsic-size: auto 600px; }
+.look-covers { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); }
+.look-covers[data-kind="color"] { grid-template-columns: repeat(8, 1fr); gap: var(--sp-15); }
+.look-covers > button { position: relative; display: block; min-width: 0; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); cursor: pointer; }
+.look-covers > button > .look-cover { height: 48px; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair-0); }
+.look-covers[data-kind="color"] > button { border-radius: var(--r-pill); }
+.look-covers[data-kind="color"] > button > .look-cover { height: auto; aspect-ratio: 1; }
+.look-covers > button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
+.look-covers > button:hover::after { box-shadow: inset 0 0 0 1px var(--hair3); }
+.look-covers > button[aria-pressed="true"]::after { inset: -3px; border-radius: calc(var(--r-md) + 3px); box-shadow: inset 0 0 0 2px var(--ink); } /* style-ok: a ring about the chosen one, clear of its picture */
+.look-covers[data-kind="color"] > button[aria-pressed="true"]::after { border-radius: var(--r-pill); }
+.look-covers > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.look-none { margin: var(--sp-6) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+.look-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.look-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit); }
+.look-foot > :last-child { margin-inline-start: auto; }
+
+/* ---------------------------------------------------------------- in the list */
+.notes .item .top > .look-icon { width: 1.25em; font-size: var(--fs-body); }
+.notes .item[data-cover] { padding-inline-end: calc(var(--sp-25) + 46px); } /* style-ok: the room its cover stands in */
+.notes .row-cover { position: absolute; inset-inline-end: var(--sp-25); top: 50%; width: 38px; height: 34px; border-radius: var(--r-sm); transform: translateY(-50%); transition: opacity var(--dur-fast) var(--ease); }
+/* A pattern drawn half as large, so that a row shows what it is. */
+.notes .row-cover:is([data-cover="pattern:waves"], [data-cover="pattern:hills"], [data-cover="pattern:rings"], [data-cover="pattern:leaves"], [data-cover="pattern:confetti"]) { zoom: .5; width: 76px; height: 68px; inset-inline-end: calc(2 * var(--sp-25)); border-radius: 12px; /* style-ok: twice the sizes above, as it is drawn at half */ }
+.look-covers .look-cover[data-cover^="pattern:"] { zoom: .7; height: 68px; border-radius: 11px; /* style-ok: 48 and --r-md at seven tenths */ }
+.notes .row-cover::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair-0); }
+.notes li:has(> .item[data-cover]) .pick-box { right: calc(var(--sp-15) + 2px); }
+.notes .scroll:not([data-picking]) .pickable:is(:hover, :has(.item:focus-visible)) .item[data-cover] .when { visibility: visible; }
+.notes :is([data-picking] .pickable, .pickable:is(:hover, [data-picked], :has(.item:focus-visible))) .row-cover { opacity: 0; }
+
+@media (forced-colors: active) { .look-emojis > button[aria-pressed="true"], .look-covers > button[aria-pressed="true"] { outline: 2px solid Highlight; } }
