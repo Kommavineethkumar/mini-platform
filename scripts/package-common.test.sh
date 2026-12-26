@@ -8,7 +8,7 @@ fails=0
 
 # Each case runs in a fresh shell so that die's exit does not end this one.
 run() { # exe : sets out and rc
-  out=$(ROOT="$here/.." bash -c 'source "$1/package-common.sh"; check_pty_host "$2"' _ "$here" "$1" 2>&1); rc=$?
+  out=$(ROOT="$here/.." MINI_PTY_HOST_TIMEOUT_TENTHS=3 bash -c 'source "$1/package-common.sh"; check_pty_host "$2"' _ "$here" "$1" 2>&1); rc=$?
 }
 check() { # name, expected rc, expected substring
   if [ "$rc" -eq "$2" ] && [ -z "$3" ] || printf '%s' "$out" | grep -q -- "$3"; then echo "ok   - $1"; else echo "FAIL - $1 (rc=$rc, out=$out)"; fails=$((fails + 1)); fi
