@@ -11,6 +11,7 @@
 // the one the person is using: on screen, with the keyboard in it, in a window that is in use (`frameHasKeyboard`).
 import { markActed } from "@mini/kit";
 import { computed, effect } from "@preact/signals";
+import * as MINI from "@mini/types/appIds";
 import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullScreen";
 import { launcherOpen } from "../state/launcher";
@@ -48,8 +49,8 @@ const DIGIT_KEYS = RUN_KEYS.filter((k) => /\d$/.test(k));
  * with Alt+1..9 (apps/capital/src/shortcuts.ts).
  */
 export const RUN_KEYS_KEEP: Readonly<Record<string, readonly RunKey[]>> = {
-  "dev.mini.terminal": DIGIT_KEYS,
-  "dev.mini.capital": RUN_KEYS.filter((k) => k.startsWith("Alt+")),
+  [MINI.terminal]: DIGIT_KEYS,
+  [MINI.capital]: RUN_KEYS.filter((k) => k.startsWith("Alt+")),
 };
 
 /** This platform's run keys the shell keeps now: each still runs its command (not moved in Settings › Shortcuts). F11 is added per frame. */
@@ -107,10 +108,10 @@ const frameChordsOn = computed<RunChord[]>(() => (isRuntimeWindow ? plain(boundC
 /** Reopen on its own key: a tab's in the apps that have tabs, and in a web page. */
 const reopensTab = (c: RunChord): boolean => isReopenKey(c.key);
 export const RUN_CHORDS_KEEP: Readonly<Record<string, (c: RunChord) => boolean>> = {
-  "dev.mini.browser": reopensTab,
-  "dev.mini.editor": reopensTab,
-  "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta) && !(c.code === "Comma" && c.shift && !c.alt),
-  "dev.mini.capital": (c) => c.alt && !c.ctrl && !c.meta && !c.shift && /^Digit[1-9]$/.test(c.code),
+  [MINI.browser]: reopensTab,
+  [MINI.editor]: reopensTab,
+  [MINI.terminal]: (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta) && !(c.code === "Comma" && c.shift && !c.alt),
+  [MINI.capital]: (c) => c.alt && !c.ctrl && !c.meta && !c.shift && /^Digit[1-9]$/.test(c.code),
 };
 
 /** The moved chords a frame of `appId` forwards: those kept now, less the ones that app keeps for itself. */

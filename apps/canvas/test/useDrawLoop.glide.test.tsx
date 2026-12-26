@@ -24,8 +24,10 @@ const sized = <T extends HTMLElement>(node: T): T => {
 
 let api: DrawLoopApi, host: DrawLoopHost, el: HTMLElement, frames: Map<number, () => void>, clock = 0;
 let drawn: ReturnType<typeof recorder>[];
+const must = <T,>(v: T | undefined): T => { if (v === undefined) throw new Error("nothing there"); return v; };
 const flush = () => { const due = [...frames.values()]; frames.clear(); for (const cb of due) cb(); };
-const later = (ms: number) => { clock += ms; flush(); };
+/** `ms` go by with a paint every sixtieth of a second, as on a screen. */
+const later = (ms: number) => { for (let left = ms; left > 0; left -= 16) { clock += Math.min(16, left); flush(); } };
 function Probe() { api = useDrawLoop(host); return null; }
 
 /** A and B joined by a line from A's right side to B's left; B lower down, as before an Align top. */
@@ -104,6 +106,40 @@ describe("useDrawLoop glide", () => {
     expect(pinY()).toBe(20);
     expect(lineEndY()).toBeCloseTo(70);
     expect(frames.size).toBe(0);
+  });
+
+  it("on a board slow to paint, the change itself takes nothing off the start and every part of the way still shows", () => {
+    alignTop();
+    // The change took longer than a glide is.
+    clock += GLIDE_MS * 1.5;
+    flush();
+    expect(pinY()).toBeGreaterThan(130);
+    const seen = [pinY()];
+    while (frames.size) { clock += 70; flush(); seen.push(pinY()); }
+    expect(seen.length).toBeGreaterThanOrEqual(6);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeLessThan(must(seen[i - 1]));
+    expect(seen.at(-1)).toBe(20);
+  });
+
+  it("counts only the shapes that come by what is on screen: a few of a great many glide, and a great many in sight do not", () => {
+    const many = (at: (i: number) => { x: number; y: number }, down: number): Doc => new Map<ShapeId, Shape>([
+      [B, rect({ x: 300, y: 200 - down })], ...Array.from({ length: 300 }, (_, i): [ShapeId, Shape] => { const p = at(i); return [`b:${i}` as ShapeId, rect({ x: p.x, y: p.y + down })]; }),
+    ]) as Doc;
+    const goes = (at: (i: number) => { x: number; y: number }) => {
+      host.store.current.update(many(at, 0));
+      api.invalidate();
+      later(16);
+      act(() => api.glide([...host.store.current.doc.keys()]));
+      host.store.current.update(many(at, 100));
+      api.invalidate();
+      later(16);
+      const y = pinY();
+      later(GLIDE_MS * 2);
+      expect(pinY()).toBe(100);
+      return y;
+    };
+    expect(goes((i) => ({ x: 5000 + i * 120, y: 9000 }))).toBeGreaterThan(150);
+    expect(goes((i) => ({ x: (i % 20) * 30, y: Math.floor(i / 20) * 30 }))).toBe(100);
   });
 
   it("tells what sits over the board (the colour bar) how long the glide takes; nothing with reduced motion", () => {

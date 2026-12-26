@@ -20,7 +20,8 @@ export function readSetupWork(x: unknown): SetupWork | undefined {
  * What the Agent may do is Mini's to decide, so these words would do nothing. They are refused because somebody meant them to.
  */
 export function wordsRefused(spec: WorkSpec): string | undefined {
-  const all = [spec.about, ...spec.method.split("\n"), ...spec.fill.flatMap((f) => [f.label, f.hint ?? "", f.ask?.text ?? ""]), ...spec.indicators.flatMap((i) => [i.label, i.how ?? "", ...i.values.map((y) => y.label)])];
+  const all = [spec.about, ...spec.method.split("\n"), ...spec.fill.flatMap((f) => [f.label, f.hint ?? "", f.ask?.text ?? ""]), ...spec.indicators.flatMap((i) => [i.label, i.how ?? "", ...i.values.map((y) => y.label)]),
+    ...(spec.stages ?? []).flatMap((x) => [x.label, x.about ?? ""]), ...(spec.controls ?? []).flatMap((k) => [k.label, k.about ?? "", ...(k.shape === "steps" ? k.options : [])])];
   for (const t of all) {
     const s = t ? screen(t) : { ok: true };
     // Naming a sensitive subject is no harm in a way of working ("check the medication list"): only keys and orders are.
