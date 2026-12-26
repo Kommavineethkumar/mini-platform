@@ -1465,10 +1465,11 @@ function PopoverBody({ children, x, y, width: asked = 260, onClose, label = "Men
       if (e.key !== "Tab" || !el || !el.contains(document.activeElement) || e.defaultPrevented) return;
       const back = e.shiftKey;
       // A form inside the menu (a field to name something new) is filled in with Tab: it steps between that form's own
-      // controls, and only Tab past its first or last control leaves the menu as above.
+      // controls, and only Tab past its first or last control leaves the menu as above. A small dialog is all one such form:
+      // arrow keys do not move in it, so Tab is the only way to a button or a choice that stands beside its form.
       const at = document.activeElement as HTMLElement | null;
       const form = at?.closest("form, fieldset");
-      const scope = form && el.contains(form) ? form : isEditable(at) ? el : null;
+      const scope = role === "dialog" ? el : form && el.contains(form) ? form : isEditable(at) ? el : null;
       if (scope && at) {
         const inside = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(isTabStop);
         const next = inside[inside.indexOf(at) + (back ? -1 : 1)];
@@ -1493,7 +1494,7 @@ function PopoverBody({ children, x, y, width: asked = 260, onClose, label = "Men
     };
     document.addEventListener("keydown", onTab, true);
     return () => document.removeEventListener("keydown", onTab, true);
-  }, [modal]);
+  }, [modal, role]);
   // Register with the window's manager: it owns every way a menu can end (popup.ts) and returns focus to the opener.
   useLayoutEffect(() => {
     const m = popups();

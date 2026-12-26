@@ -822,7 +822,7 @@ describe("What next, at the foot of the recap", () => {
     // The words themselves, out of here: beside Copy summary, and not in What next as well.
     await whatNext();
     await whatNext("Send or save");
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Send to…", "Make a note", "Save as file"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Make a report…", "Send to…", "Make a note", "Save as file"]);
   });
 
   it("sends the recap as Markdown, with a way back that is the session's id alone", async () => {

@@ -46,6 +46,8 @@ export interface Finder {
   offer: (text: string) => ComponentChildren;
   /** Give the list its place back. True when the panel was open. */
   leave: () => boolean;
+  /** A search that was kept, asked again (start/). */
+  again: (asked: Asked & { root: string }) => void;
 }
 
 export function useFinder(needs: FinderNeeds): Finder {
@@ -78,7 +80,7 @@ export function useFinder(needs: FinderNeeds): Finder {
   isOpen.current = !!open;
   const [leave] = useState(() => () => { if (isOpen.current) setShown(undefined); return isOpen.current; });
   const turns = useRef(0);
-  if (!on) return { rows: [], panel: null, offer: () => null, leave };
+  if (!on) return { rows: [], panel: null, offer: () => null, leave, again: () => {} };
 
   const start = (text?: string) => {
     const old = held.current, same = old && old.workspace === workspace && (old.folder === folder || sent.current === folder) ? old : undefined;
@@ -101,6 +103,12 @@ export function useFinder(needs: FinderNeeds): Finder {
   } : undefined;
   return {
     leave,
+    again: ({ text, kinds, when, size, root }) => {
+      const old = held.current?.workspace === workspace ? held.current : undefined;
+      held.current = { workspace, folder, root, text, kinds, ...(when ? { when } : {}), ...(size ? { size } : {}), sort: old?.sort ?? "date", look: old?.look };
+      needs.makeRoom();
+      setShown({ at: here, turn: ++turns.current });
+    },
     rows: [{ key: "finder", label: "Find a file…", icon: "search", onSelect: () => start() }],
     offer: (text) => <LinkButton onClick={() => start(text)}>More ways to find</LinkButton>,
     panel: host && <FinderPanel key={`${workspace}:${shown?.turn}`} host={host} />,

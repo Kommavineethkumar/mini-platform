@@ -179,7 +179,7 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       }
       const head = readFrontMatter(raw), body = head.body.trimEnd(), times = notion ? notionTimes(body) : {};
       if (!body.trim() && !head.rest) { refuse(p, "It is empty"); continue; }
-      const note = { ...dates(p), ...times, ...(head.createdAt === undefined ? {} : { createdAt: head.createdAt }), ...(head.updatedAt === undefined ? {} : { updatedAt: head.updatedAt }) };
+      const note = { ...dates(p), ...times, ...(head.createdAt === undefined ? {} : { createdAt: head.createdAt }), ...(head.updatedAt === undefined ? {} : { updatedAt: head.updatedAt }), ...(head.look ? { look: head.look } : {}) };
       const wikis = /\[\[[^[\]\n]+\]\]/.test(body);
       linked ||= wikis && many && !notion;
       // A title that another line takes the place of is kept with the other properties.

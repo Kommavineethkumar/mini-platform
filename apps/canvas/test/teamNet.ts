@@ -13,14 +13,20 @@ export function teamScope(role: CollabRole, self = { id: "usr_me", name: "Me" })
   return { kind: "workspace", key: collabScopeKey("workspace", ids), ...ids, label: { workspace: "Design", org: "Acme" }, role, capabilities: capabilitiesFor(role, "workspace"), self };
 }
 
-/** Top-level fields, as the SDK's mergeFields: each side's change kept, the same field changed twice is a conflict. */
+/** Field by field, and inside a field that is an object too, as the portal merges (collab_merge.rs): each side's change kept, the same one changed twice is a conflict. */
 function merge(b: unknown, m: unknown, t: unknown): unknown | null {
   const [base, mine, theirs] = [b, m, t] as Record<string, unknown>[];
   const out: Record<string, unknown> = {};
   for (const k of new Set([...Object.keys(base), ...Object.keys(mine), ...Object.keys(theirs)])) {
     if (same(mine[k], theirs[k]) || same(base[k], theirs[k])) out[k] = mine[k];
     else if (same(base[k], mine[k])) out[k] = theirs[k];
-    else return null;
+    else {
+      const plain = [base[k], mine[k], theirs[k]].every((v) => !!v && typeof v === "object" && !Array.isArray(v)), inside = plain ? merge(base[k], mine[k], theirs[k]) : null;
+      if (!inside) return null;
+      out[k] = inside;
+    }
+    // One that a side took out is gone, not there as nothing.
+    if (out[k] === undefined) delete out[k];
   }
   return out;
 }

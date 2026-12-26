@@ -3,6 +3,7 @@
 // is one step in storage with the record that can take it back, so there is never a note no one can undo. Pure but for `ctx`.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { KEY_PREFIX, MAX_TEXT, agentsOnlyRead, fromPerson, isTrashed, newId, optionalKind, withKind, type Note } from "../core";
+import { hasLook, lookOf } from "../look/model";
 import { backupAsk, backupPage, type BackupAnswer, type BackupInput } from "../backup";
 import { restoredWords, takeBackWorks } from "../highlights/serve";
 import { miniFile } from "./miniFile";
@@ -67,7 +68,7 @@ function noteFrom(raw: unknown, now: number): { note: Omit<Note, "id">; mark: st
   const createdAt = Math.min(realTime(raw.createdAt, now) ?? updatedAt, updatedAt);
   return {
     mark: markOf(text),
-    note: withKind<Omit<Note, "id">>({ text, pinned: raw.pinned === true, createdAt, updatedAt, ...(raw.agentAccess === "read" ? { agentAccess: "read" as const } : {}) }, kind),
+    note: withKind<Omit<Note, "id">>({ text, pinned: raw.pinned === true, createdAt, updatedAt, ...(raw.agentAccess === "read" ? { agentAccess: "read" as const } : {}), ...(hasLook(lookOf(raw)) ? { look: lookOf(raw) } : {}) }, kind),
   };
 }
 
