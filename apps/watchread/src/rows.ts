@@ -1,7 +1,7 @@
 // A title as every place shows it, and the lists made of them: what is found, what can be chosen by, what a year held. Pure.
-import { addDays, dateText, outText, shortDate, yearOf } from "./days";
+import { addDays, dateText, daysBetween, LAST_WEEKS, lastText, outText, shortDate, yearOf } from "./days";
 import { leftText } from "./progress";
-import { compareNames, fold, type Kind, KINDS, type Length, type State, notOut, STATES, type Title, type Verdict } from "./title";
+import { compareNames, fold, goesBack, type Kind, KINDS, type Length, type State, notOut, STATES, type Title, type Verdict } from "./title";
 
 export const KIND_WORD: Record<Kind, { one: string; many: string }> = {
   film: { one: "Film", many: "Films" }, series: { one: "Series", many: "Series" }, book: { one: "Book", many: "Books" }, podcast: { one: "Podcast", many: "Podcasts" }, game: { one: "Game", many: "Games" },
@@ -30,6 +30,10 @@ export interface Row extends Omit<Title, "v" | "in"> {
   left?: string;
   /** It waits and is not out yet. */
   soon?: true;
+  /** It is still to do, and its last day is near: a library book, or a film that leaves the service. */
+  hurry?: true;
+  /** It is finished, and still to be given back. */
+  back?: true;
   /** What is worth knowing beside the title now: "Film · 2023 · MUBI · from Ravi", "Book · by Susanna Clarke", "Season 2, episode 4 · Disney+", "Book · 12 Mar · Loved it". */
   line: string;
 }
@@ -39,11 +43,12 @@ const endText = (t: Pick<Title, "ended" | "stopped">, today: string): string => 
 
 export function rowOf(t: Title, today: string): Row {
   const { v: _v, in: _in, ...plain } = t, at = atText(t), left = t.state === "underway" ? leftText(t) : undefined, kind = KIND_WORD[t.kind].one, from = t.from && `from ${t.from}`, by = t.by && `by ${t.by}`;
-  const out = t.state === "waiting" && t.out ? outText(t.out, today) : "", soon = notOut(t, today);
-  const facts = t.state === "waiting" ? [kind, by, out, at && small(at), !out && t.year, t.where, from, t.length && small(LENGTH_WORD[t.length])]
-    : t.state === "underway" ? [...(at ? [at] : [kind, t.began && `started ${dateText(t.began, today)}`]), t.where]
-    : [kind, endText(t, today), t.verdict && VERDICT_WORD[t.verdict]];
-  return { ...plain, ...(at ? { at } : {}), ...(left ? { left } : {}), ...(soon ? { soon: true as const } : {}), line: facts.filter(Boolean).join(DOT) };
+  const out = t.state === "waiting" && t.out ? outText(t.out, today) : "", soon = notOut(t, today), hand = goesBack(t), days = t.until ? daysBetween(today, t.until) : Number.POSITIVE_INFINITY;
+  const until = t.until && (t.state !== "finished" || hand) ? lastText(t.until, today, hand) : "", hurry = t.state !== "finished" && !soon && days <= LAST_WEEKS && (hand || days >= 0), back = t.state === "finished" && !!until;
+  const facts = t.state === "waiting" ? [kind, until, by, out, at && small(at), !out && t.year, t.where, from, t.length && small(LENGTH_WORD[t.length])]
+    : t.state === "underway" ? [...(at ? [at] : [kind, t.began && `started ${dateText(t.began, today)}`]), until, t.where]
+    : [kind, until, endText(t, today), t.verdict && VERDICT_WORD[t.verdict]];
+  return { ...plain, ...(at ? { at } : {}), ...(left ? { left } : {}), ...(soon ? { soon: true as const } : {}), ...(hurry ? { hurry: true as const } : {}), ...(back ? { back: true as const } : {}), line: facts.filter(Boolean).join(DOT) };
 }
 
 // ---------------------------------------------------------------- finding and choosing
@@ -89,6 +94,8 @@ export const newsFirst = (rows: readonly Row[], today: string): Row[] => {
   const fresh = (r: Row) => !!r.out && r.out <= today && r.out >= addDays(today, -30);
   return [...rows.filter(fresh).sort((a, b) => byText(b.out ?? "", a.out ?? "") || compareRows(a, b)), ...rows.filter((r) => !fresh(r))];
 };
+/** What there is a last day for, the nearest first. */
+export const byLastDay = (rows: readonly Row[]): Row[] => [...rows].sort((a, b) => byText(a.until ?? "", b.until ?? "") || compareRows(a, b));
 /** What is not out yet, the next one first. */
 export const bySoonest = (rows: readonly Row[]): Row[] => [...rows].sort((a, b) => byText(a.out ?? "", b.out ?? "") || compareRows(a, b));
 

@@ -4,21 +4,21 @@ import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { ContinueCard } from "./Continue";
 import { yearOf } from "./days";
-import { bySoonest, newsFirst, type Row, STATE_WORD, type Year } from "./rows";
+import { byLastDay, bySoonest, newsFirst, type Row, STATE_WORD, type Year } from "./rows";
 import { useRowStops } from "@mini/kit/src/rowStops";
 import { Dots, Tile } from "./Tile";
 
 /** Covers in sight before the rest are asked for. Four and their button fill two rows. */
 const NOW_SHOWN = 4;
 
-interface RowActions { openId: string | null; /** The words of the notes a search found a title by. */ quoteOf?: ((row: Row) => string | undefined) | undefined; /** `keyboard`: opened with a key, so the keyboard goes along. */ onOpen: (row: Row, keyboard: boolean) => void; onStart: (row: Row) => void; onNext: (row: Row) => void; onFinish: (row: Row) => void }
+interface RowActions { openId: string | null; /** The words of the notes a search found a title by. */ quoteOf?: ((row: Row) => string | undefined) | undefined; /** `keyboard`: opened with a key, so the keyboard goes along. */ onOpen: (row: Row, keyboard: boolean) => void; onStart: (row: Row) => void; onNext: (row: Row) => void; /** It was given back. */ onBack: (row: Row) => void; onFinish: (row: Row) => void }
 
-function TitleRow({ row, openId, quoteOf, onOpen, onStart }: RowActions & { row: Row }) {
-  const quote = quoteOf?.(row), button = row.state === "waiting" && !row.soon && <Button size="sm" label={`Start ${row.name}`} onClick={() => onStart(row)}>Start</Button>;
+function TitleRow({ row, openId, quoteOf, onOpen, onStart, onBack }: RowActions & { row: Row }) {
+  const quote = quoteOf?.(row), button = row.state === "waiting" && !row.soon && <Button size="sm" label={`Start ${row.name}`} onClick={() => onStart(row)}>Start</Button>, given = row.back && onBack && <Button size="sm" icon="check" label={`${row.name} was given back`} onClick={() => onBack(row)}>Given back</Button>;
   return (
     <li data-id={row.id} data-flip-key={row.id} data-quiet>
       <ListRow size="lg" wrap selected={row.id === openId} data-col="open" onClick={(e) => onOpen(row, (e as MouseEvent).detail === 0)} lead={<Tile row={row} />} title={row.name} sub={quote ? `“${quote}”` : <Dots text={row.line} />}
-        actions={button ? <span data-col="act">{button}</span> : undefined} />
+        actions={button || given ? <span data-col="act">{given || button}</span> : undefined} />
     </li>
   );
 }
@@ -80,9 +80,10 @@ export function TitleList({ groups, view, searched, beside, children, onAbove, .
   );
 }
 
-export const openGroups = (rows: readonly Row[], today: string): Group[] => (["underway", "waiting", "soon"] as const).flatMap((state): Group[] => {
+export const openGroups = (rows: readonly Row[], today: string): Group[] => (["back", "underway", "hurry", "waiting", "soon"] as const).flatMap((state): Group[] => {
+  if (state === "back" || state === "hurry") { const of = byLastDay(rows.filter((r) => (state === "back" ? r.back : r.hurry && r.state === "waiting"))); return of.length ? [{ key: state, title: state === "back" ? "To give back" : "Not for long", note: String(of.length), rows: of }] : []; }
   if (state === "soon") { const of = bySoonest(rows.filter((r) => r.soon)); return of.length ? [{ key: state, title: "Not out yet", note: String(of.length), rows: of }] : []; }
-  const all = rows.filter((r) => r.state === state && !r.soon), of = state === "waiting" ? newsFirst(all, today) : all;
+  const all = rows.filter((r) => r.state === state && !r.soon && !(r.hurry && state === "waiting")), of = state === "waiting" ? newsFirst(all, today) : all;
   return of.length ? [{ key: state, title: STATE_WORD[state], note: String(of.length), rows: of, ...(state === "underway" ? { covers: true as const } : {}) }] : [];
 });
 

@@ -1135,6 +1135,21 @@ A person can keep a message for themselves, with a reminder or without. Nobody e
 
 When a reminder is due it becomes a row of the person's `GET /orgs/{org}/notifications`: `{kind: "message", why: "saved", id, messageId, conversationId, title, body, sender, createdAt, readAt}`, with `sender` who wrote the message. It is there only while they may read the message and have it saved. The event `message.saved` tells the person's own devices that the list changed, as `message.later` does.
 
+## Thanks
+
+One person thanks one or more others in a few words. Its writer chooses who sees it.
+
+* `POST /orgs/{org}/thanks {to, words, look?, seenBy, message?, clientId?}` gives one and returns `{thanks}`. `to` is 1 to 20 user ids, not the caller's own; `words` is at most 400 characters; `look` is the picture, one of `thanks`, `help`, `work`, `idea`, `care`, `team`. `seenBy` is `{kind: "org"}`, `{kind: "workspace", id}` or `{kind: "conversation", id}`. `message` is the message it is about, which the caller can read. The same `clientId` again answers with the one that is there. Everybody thanked must be able to open that place, else `400 {code: "not_seen", user}`. Guests give none (`403`), and a person gives at most 50 a day (`429`).
+* `GET /orgs/{org}/thanks?user=&workspace=&before=&limit=` returns `{thanks: [...], more, canGive}`, the newest first, at most 50; `before` is the id of the last one had. `user` leaves only those that thank that person, as on their profile, `workspace` only those given to that workspace.
+* `DELETE /orgs/{org}/thanks/{id}` takes it away for everybody: its writer, or an owner or admin of the organisation, which is in the audit log without the words.
+* `POST /orgs/{org}/thanks/{id}/profile {on}`: a person it thanks takes it off their own profile or puts it back. Off, it is not in `?user=` for anybody but them; it stays in the list of all.
+
+Each is `{id, from: {id, name}, to: [{id, name}], words, look, seenBy: {kind, id?, name?}, at, canRemove, about?: {conversation, message}, onProfile?}`. `about` is there only for somebody who can read that message; `onProfile` only for somebody it thanks.
+
+**Who sees one is asked at every read, for everybody the same**: one for a workspace or a conversation is read by whoever can open that place then, so somebody who left no longer reads it, its writer and the people it thanks included. One for the organisation is read by its members, and by a guest only when it thanks them. No answer counts them or compares people.
+
+Whoever is thanked has a row in `GET /orgs/{org}/notifications` for a month: `{kind: "message", why: "thanks", id, sender, title, body, createdAt, readAt}`, where `title` is the place it was given to. The event `thanks.changed` goes to whoever can see it and to the people it thanks. It carries nothing, and names no actor.
+
 ## Ask a poll
 
 `POST /orgs/{org}/conversations/{id}/polls {question, options, multiple?, private?, closesAt?, clientId?}` asks a poll in a channel or a direct message and returns `{message, poll}`. The poll is a message like any other (unread, found, answered, told by `message.created`), with the words `Poll: <question>` and a numbered line for each option, for a reader that knows no polls. `question` is one line of 200 characters at most, `options` 2 to 10 different ones of 100 at most. `multiple` takes more than one choice from each person. `closesAt` (unix ms, within a year) closes it by itself. The same `clientId` again answers with the poll that is there. Whoever may write there asks one; mail takes none, and neither does a conversation with someone on another portal or in another org.
