@@ -28,6 +28,7 @@ import { RowPanel } from "./row/Panel";
 import { useOpenRow } from "./row/useOpenRow";
 import { useRows } from "./rows";
 import { openSource } from "./openSource";
+import { OutDialog } from "./out/Out";
 import { rowSource } from "./sourceFile";
 import { ShareTable } from "./ShareTable";
 import { Start } from "./Start";
@@ -97,6 +98,8 @@ export function App() {
   const [tidying, setTidying] = useState<{ at?: number } | null>(null);
   /** A second table is being chosen, or stands beside this one (Bring.tsx). */
   const [bringing, setBringing] = useState<Bringing | null>(null);
+  /** "Export or print…" is open. */
+  const [outing, setOuting] = useState(false);
   /** Sharing is being asked about. */
   const [sharing, setSharing] = useState(false);
   const scope = useTeam(workspace), team = useTeamTables(scope);
@@ -136,7 +139,7 @@ export function App() {
   const tidy = (at?: number) => { if (opened.at) opened.close(); setTidying({ at }); };
   const lastAsked = useRef(view?.asked);
   useEffect(() => { const other = lastAsked.current !== view?.asked; lastAsked.current = view?.asked; if (other && view?.asked && opened.at) opened.close(); }, [view?.asked]);
-  useEffect(() => { setHeading(null); setRowMenu(null); setAdding(null); setWorking(null); setTidying(null); setBringing(null); setSharing(false); }, [file?.id, file?.sheet]);
+  useEffect(() => { setHeading(null); setRowMenu(null); setAdding(null); setWorking(null); setTidying(null); setBringing(null); setSharing(false); setOuting(false); }, [file?.id, file?.sheet]);
   // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
   // only, what the rows are matters more.
   const measured = view?.chosen && view.asked && view.asked.measure.of !== "rows" ? view.asked.measure.column : -1;
@@ -384,7 +387,7 @@ export function App() {
       <input ref={fileInput} type="file" multiple accept=".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(e) => { const i = e.currentTarget, files = [...(i.files ?? [])]; i.value = ""; void openFiles(files); }} />
       {file && <Bar desk={desk} file={file} onBoards={onBoards} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
-        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => tidy()} onClose={close} onPut={() => { asker.drop(); setFinding(false); }} onUndo={now.current.undo} onRedo={now.current.redo} onMakeApp={makeApp} shareWith={team?.mayWrite && !file.made?.example ? team.place : undefined} onShare={() => setSharing(true)} onBring={(what) => void bring(what)} />}
+        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => tidy()} onClose={close} onPut={() => { asker.drop(); setFinding(false); }} onUndo={now.current.undo} onRedo={now.current.redo} onMakeApp={makeApp} shareWith={team?.mayWrite && !file.made?.example ? team.place : undefined} onShare={() => setSharing(true)} onBring={(what) => void bring(what)} onOut={() => setOuting(true)} />}
       {ready && file && <SheetTabs file={file} onSheet={(i) => void desk.setSheet(i)} />}
       <div ref={lineBox} class="line">{news}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
@@ -420,6 +423,7 @@ export function App() {
       {ready && !!view?.base.notes.length && <footer class="foot">{view.base.notes.map((n) => <span key={n}>{n}</span>)}</footer>}
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
       {bringing && ready && file && view && <Bring key={bringing} kind={bringing} place={place} file={file} view={view} taken={gate.closed} onClose={() => setBringing(null)} onDone={(c) => { toTable(); requestAnimationFrame(() => grid.current?.show(c)); }} />}
+      {outing && ready && file && view && <OutDialog desk={desk} file={file} view={view} disk={place.disk} taken={gate.closed} onClose={() => setOuting(false)} />}
       {copying && <CopyDialog file={copying} disk={place.disk} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}
       {naming && <MadeDialog file={naming} disk={place.disk} onClose={() => { const f = copyOfTeam.current; copyOfTeam.current = null; setNaming(null); if (f && desk.files.includes(f)) { desk.close(f, { quiet: true, drop: true }); desk.show(null); } }} save={(name) => desk.saveMade(name, naming)} />}
       {sharing && ready && file && view && team && <ShareTable file={file} view={view} team={team} onClose={() => setSharing(false)} onDone={({ id, table }) => { told("shared it", { key: id, title: table.name }); mini.ui.toast(`Shared with ${team.place}`); join(id); }} />}

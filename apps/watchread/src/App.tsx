@@ -213,7 +213,7 @@ export function App() {
   }
 
   const adding = { rows, usual, today, kind, list: chosen?.name, onAdd: add, onAddMany: addMany };
-  const page = open && <TitlePage key={open.id} row={open} today={today} lists={own} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onRemind={(row) => setDialog({ kind: "remind", row })} onKeep={keep} />;
+  const page = open && <TitlePage key={open.id} row={open} today={today} lists={own} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onRemind={(row) => setDialog({ kind: "remind", row })} onKeep={keep} say={say} />;
   const searching = here.length >= SEARCH_FROM || !!query, choosing = here.length >= CHOOSE_FROM || narrowed || own.length > 0;
   const choose = <T extends string>(label: string, none: string, value: T | "", options: { value: T; label: string }[], set: (v: T | "") => void) =>
     options.length > 0 && <Select ariaLabel={label} value={value} onChange={set} options={[{ value: "" as T | "", label: none }, ...options]} />;
