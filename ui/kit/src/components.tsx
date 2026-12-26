@@ -7,6 +7,7 @@ import { ICONS, type IconName, type IconOf } from "./icons";
 import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
+import { HeatPick } from "./heatPick";
 import { useIconChange } from "./iconChange";
 import { emptiesFirst } from "./searchClear";
 import { sayMainKey, sendsWithMod } from "./sendKey";
@@ -615,12 +616,14 @@ const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "r
  * date) when pointed at. Where there is no room for every week the oldest are left out, whole weeks at a time, so the newest
  * always shows: the weeks run from the end and wrap, and only the first line of them has height.
  * `label` is what a screen reader hears for the picture; say what it shows ("Activity per day: 40 actions, most on 3 May").
+ * With `onPick` each titled cell is a button named by its title, and the grid is one Tab stop (heatPick.tsx); `picked` is the chosen one.
  */
-export function HeatGrid({ days, titles, cell = 11, gap = 3, label = "Activity per day" }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number; label?: string }) {
+export function HeatGrid({ days, titles, cell = 11, gap = 3, label = "Activity per day", picked, onPick }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number; label?: string; picked?: number; onPick?: (i: number) => void }) {
   const max = Math.max(1, ...days);
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
   const cols: number[] = [];
   for (let i = 0; i < days.length; i += 7) cols.unshift(i);
+  if (onPick) return <HeatPick days={days} titles={titles} cell={cell} gap={gap} label={label} picked={picked} onPick={onPick} fill={(v) => RAMP[bucket(v)] ?? "var(--fill2)"} />;
   return (
     <div style={{ display: "flex", flexFlow: "row-reverse wrap", justifyContent: "flex-end", gap, height: 7 * cell + 6 * gap, overflow: "hidden" }} role="img" aria-label={label}>
       {cols.map((at) => <div key={at} style={{ display: "flex", flexDirection: "column", gap, height: "100%" }}>{days.slice(at, at + 7).map((v, i) => <span title={titles ? titles[at + i] || undefined : String(v)} style={{ width: cell, height: cell, borderRadius: 3, background: RAMP[bucket(v)] }} />)}</div>)}
