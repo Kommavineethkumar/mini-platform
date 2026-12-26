@@ -71,7 +71,8 @@ a version, so Undo takes it back. Some fixes need no AI model. The button has a 
 
 **Data** shows what the app has saved, a list at a time: search, sort, change a value where it stands, open one record, tick several
 to change or delete them, import a spreadsheet and export one. `Undo` follows each, and `Changes` lists the ones before. It starts
-with what you put in while trying the app; when the app is in your Mini, switch to `In your Mini` for its own records
+with what you put in while trying the app; when the app is in your Mini, switch to `In your Mini` for its own records, or
+tick some and press `Copy to your Mini`. What you put in stays when Builder closes, until `Start over` under `More`
 ([more](../design/builder-saved-data.md)).
 
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
