@@ -3,10 +3,10 @@
 import { mini } from "@mini/sdk";
 import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, RollingTally, Segmented, Select, TextArea, useKeepClear, useKeepFocus, useListMotion, useMakesRoom, useUnsaved } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type InvoiceOut, minorOf } from "./answers";
+import { type InvoiceOut, minorOf, type RowOut } from "./answers";
 import type { Content } from "./content";
 import { currencyOf } from "@mini/types/currencies";
-import { addDays, dayOf, daysBetween, isDay } from "./days";
+import { addDays, dayOf, daysBetween, isDay, shortDay } from "./days";
 import { currencyOptions } from "./dialogs";
 import { LINES_MAX, NAME_MAX, WHAT_MAX } from "./invoice";
 import { inField, readAmount, readQuantity, readRate, type Said, toDecimal } from "./money";
@@ -17,6 +17,11 @@ import type { Added, ClientOut, SetupOut } from "./worker";
 
 /** Clients offered under the box while a name is typed. */
 const OFFERED = 5;
+/** Days to pay in that are a press away, beside the person's usual ones. */
+const DAYS = [0, 7, 14, 30];
+
+/** Invoices of a client that are looked at for the last one. */
+const LOOK_MOST = 200;
 
 interface LineText { key: number; what: string; quantity: string; price: string }
 type Taxes = "none" | "one" | "two";
@@ -35,8 +40,10 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
   const [client, setClient] = useState(of?.client ?? ""), [address, setAddress] = useState(of?.clientAddress ?? ""), [taxNumber, setTaxNumber] = useState(of?.clientTaxNumber ?? "");
   const keys = useRef(0), blank = (): LineText => ({ key: ++keys.current, what: "", quantity: "1", price: "" });
   const [lines, setLines] = useState<LineText[]>(() => (of?.lines.length ? of.lines.map((l) => ({ key: ++keys.current, what: l.what, quantity: String(l.quantity), price: inField(minorOf(l.price, startCode), startCode) })) : sent.length ? sent.map((l) => ({ ...blank(), ...l })) : [blank()]));
-  /** The lines as they were before several were pasted at once. */
-  const [before, setBefore] = useState<{ lines: LineText[]; count: number } | null>(null);
+  /** The lines as they were before several were put in at once. */
+  const [before, setBefore] = useState<{ lines: LineText[]; count: number; /** The number of the invoice they came from, when they were not pasted. */ from?: string } | null>(null);
+  /** The last invoice of this client, whose lines can be used again. */
+  const [latest, setLatest] = useState<RowOut | null>(null);
   const [removed, setRemoved] = useState<{ line: LineText; at: number } | null>(null);
   const [code, setCode] = useState(startCode), [taxes, setTaxes] = useState<Taxes>(startTaxes.length > 1 ? "two" : startTaxes.length ? "one" : "none");
   const [first, setFirst] = useState<Rate>(startTaxes[0] ? rateText(startTaxes[0]) : BLANK_RATE), [second, setSecond] = useState<Rate>(startTaxes[1] ? rateText(startTaxes[1]) : BLANK_RATE), [inclusive, setInclusive] = useState(of?.pricesIncludeTax ?? setup.pricesIncludeTax);
@@ -76,7 +83,7 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
   // ---------------------------------------------------------------- the client
   const words = client.trim().toLowerCase(), known = setup.clients.find((c) => c.name.toLowerCase() === words);
   const offered = known ? [] : setup.clients.filter((c) => c.name.toLowerCase().includes(words)).slice(0, OFFERED);
-  function take(c: ClientOut): void {
+  function fill(c: ClientOut): void {
     put(setClient)(c.name);
     setAddress(c.address); setTaxNumber(c.taxNumber);
     if (!of) {
@@ -86,7 +93,32 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
       if (c.taxes[1]) setSecond(rateText(c.taxes[1]));
       setInclusive(c.pricesIncludeTax);
     }
+  }
+  function take(c: ClientOut): void {
+    fill(c);
     requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[name="what"]')?.focus());
+  }
+
+  /** A name typed in full is the client that is kept: the details come along as with a press on it, unless some were typed. */
+  const leaveClient = (): void => { if (!of && known && !address.trim() && !taxNumber.trim()) fill(known); };
+  const nothing = lines.every(isEmpty), whose = !of && nothing && known ? known.name : "";
+  useEffect(() => {
+    if (!whose) { setLatest(null); return; }
+    let on = true;
+    // Only a help: when it cannot be read, the form works as it does without.
+    api.call("invoices.list.v1", { query: whose, limit: LOOK_MOST }).then((r) => {
+      if (on) setLatest(r.invoices.filter((x) => x.client === whose && x.total > 0 && !x.cancelledOn).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))[0] ?? null);
+    }, () => { if (on) setLatest(null); });
+    return () => { on = false; };
+  }, [whose]);
+  async function sameLines(from: RowOut): Promise<void> {
+    try {
+      const { lines: its, currency } = await api.call("invoices.get.v1", { id: from.id });
+      setBefore({ lines, count: its.length, from: from.number }); setRemoved(null);
+      setCode(currency);
+      put(setLines)(its.map((l) => ({ key: ++keys.current, what: l.what, quantity: String(l.quantity), price: inField(minorOf(l.price, currency), currency) })));
+      requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[name="what"]')?.focus());
+    } catch (e) { setError(messageOf(e)); }
   }
 
   // ---------------------------------------------------------------- the lines
@@ -228,7 +260,7 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
           <h3>Who it is for</h3>
           <div class="who">
             {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter in the field goes on, as in the lines below */}
-            <div class="who-name" onKeyDown={clientKey}>
+            <div class="who-name" onKeyDown={clientKey} onFocusOut={(e) => { if ((e.target as HTMLInputElement).name === "client") leaveClient(); }}>
               <Field label="Client" name="client" value={client} onInput={(v) => put(setClient)(v.slice(0, NAME_MAX))} error={err("client")} placeholder="A person or a business" />
               {offered.length > 0 && <ChipGroup label="Clients you wrote to before">{offered.map((c) => <Chip key={c.id} onClick={() => take(c)}>{c.name}</Chip>)}</ChipGroup>}
               <Field label={`Their ${setup.details.taxLabel === "Tax number" ? "tax number" : setup.details.taxLabel}, if needed`} value={taxNumber} onInput={put(setTaxNumber)} />
@@ -254,8 +286,9 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
           </div>
           <div class="line-acts">
             <Button icon="plus" onClick={addLine}>Add line</Button>
+            {latest && nothing && <Button kind="ghost" icon="copy" onClick={() => void sameLines(latest)}>{`Same lines as ${latest.number}, ${shortDay(latest.date, today)}`}</Button>}
             {removed && <Button kind="ghost" icon="undo" onClick={putBack}>{removed.line.what.trim() ? `Put back “${short(removed.line.what.trim())}”` : "Put the line back"}</Button>}
-            {before && <Button kind="ghost" icon="undo" onClick={takeOut}>{before.count === 1 ? "Take out the pasted line" : `Take out the ${before.count} pasted lines`}</Button>}
+            {before && <Button kind="ghost" icon="undo" onClick={takeOut}>{before.from ? `Take out the lines of ${before.from}` : before.count === 1 ? "Take out the pasted line" : `Take out the ${before.count} pasted lines`}</Button>}
             <span class="sr-only" role="status">{before ? `${before.count} ${before.count === 1 ? "line" : "lines"} added` : ""}</span>
           </div>
         </section>
@@ -267,6 +300,7 @@ export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { 
             <DateField label="Due" value={due} min={date} onInput={put(setDue)} error={err("due")} hint={isDay(date) && isDay(due) && quick >= 0 ? (quick === 0 ? "The same day" : `${quick} day${quick === 1 ? "" : "s"} later`) : undefined} />
             <Field label="Number" value={number} onInput={put(setNumber)} error={err("number")} />
           </div>
+          {isDay(date) && <ChipGroup label="Days to pay in">{[...new Set([...DAYS, setup.dueDays])].sort((a, b) => a - b).map((n) => <Chip key={n} pressed={isDay(due) && quick === n} onClick={() => put(setDue)(addDays(date, n))}>{n ? `${n} day${n === 1 ? "" : "s"}` : "The same day"}</Chip>)}</ChipGroup>}
         </section>
 
         <Disclosure title="Tax, discount and currency" sub={about} open={more} onToggle={setMore}>

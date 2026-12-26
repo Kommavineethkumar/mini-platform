@@ -68,6 +68,8 @@ body { margin: 0; overflow: hidden; }
 .wr-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); align-items: start; gap: var(--sp-4) var(--sp-3); }
 .wr-place { display: grid; gap: var(--sp-3); justify-items: start; margin: 0; padding: 0; border: 0; }
 .wr-place > .wr-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+.wr-links { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.wr-links a { max-width: 100%; overflow: hidden; text-decoration: none; }
 .wr-facts { display: grid; gap: var(--sp-2); margin: 0; }
 .wr-facts > div { display: grid; align-items: baseline; grid-template-columns: 8.5em minmax(0, 1fr); gap: var(--sp-2); }
 .wr-facts dt { color: var(--muted); }

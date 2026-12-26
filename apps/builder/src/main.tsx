@@ -162,6 +162,13 @@ async function boot() {
         return mini.collab.onScope((s) => { if (s.key !== key) { key = s.key; f(); } });
       },
       teamSeen: { get: () => mini.kv.get("team-seen"), set: (v: Record<string, number>) => mini.kv.set("team-seen", v) },
+      // App styles (core/vibe/place.ts): the settings of the place on screen, or the person's own.
+      styles: {
+        where: () => { try { const s = mini.collab.scope(); return s.kind === "personal" || !s.account || !s.orgId ? null : { account: s.account, org: s.orgId, workspace: s.workspaceId.split("/").pop(), ...(s.projectId ? { project: s.projectId.split("/").pop() } : {}) }; } catch { return null; } },
+        request: (method: string, path: string, body?: unknown) => mini.request(method, path, body),
+        kv: mini.kv,
+      },
+      placeNames: () => { try { return mini.collab.scope().label; } catch { return undefined; } },
       ...((mini as { shared?: MiniShared }).shared ? { shared: mini.shared } : {}),
     } : {}),
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },

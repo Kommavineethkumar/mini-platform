@@ -16,6 +16,11 @@ describe("placeCard", () => {
   it("goes beside the row when a native page covers below and above", () => {
     expect(placeCard(row, size, [{ x: 0, y: 130, w: 240, h: 670 }, { x: 0, y: 0, w: 240, h: 92 }], view)).toEqual({ x: 256, y: 100 });
   });
+
+  it("goes to the row's end first when asked, and under it when there is no room there", () => {
+    expect(placeCard(row, size, [], view, true)).toEqual({ x: 256, y: 100 });
+    expect(placeCard(row, size, [], { w: 400, h: 800 }, true)).toEqual({ x: 8, y: 136 });
+  });
   it("returns null when every place overlaps a native page", () => {
     expect(placeCard(row, size, [{ x: 0, y: 0, w: 1000, h: 800 }], view)).toBeNull();
   });

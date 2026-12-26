@@ -9,3 +9,4 @@
 .sha-now { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill2); font-size: var(--fs-body); }
 .sha-now > div { display: flex; flex-direction: column; min-width: 0; }
 .sha-outside { margin-inline: calc(-1 * var(--sp-3)) auto; }
+.sha-again { display: flex; margin-top: var(--sp-1); }

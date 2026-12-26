@@ -2,13 +2,15 @@
 // how many people got past a limit: the largest thing on the page is always what was asked, never a sum that happens to be there too.
 import { resultWords, sayFilter, showDate, showNumber, showPart, showPeriod, startOf, telling, todayOf } from "../ask";
 import type { Answer, Period, Question, Sheet } from "../types";
-import { cap, everyOf, figureTitle, groupNoun, leftWords, many } from "./words";
+import { cap, everyOf, figureTitle, groupNoun, leftWords, many, measureName } from "./words";
 
 export interface Headline {
   title: string;
   /** "" when the rows themselves are the answer and there is no figure to lead with. */
   big: string;
   from: string;
+  /** `big` is a name and no figure, so it is written smaller and may take two lines. */
+  named?: boolean;
   /** Whose rows a press gathers. Null where there is nothing to gather that the figure is made of. */
   press: "all" | number | null;
   /** All of it as it is read out. */
@@ -58,6 +60,17 @@ function lead(sheet: Sheet, a: Answer, now: number): Omit<Headline, "said"> {
     if (mean.out > 0) lines.push(`${many(mean.out, "row")} ${mean.out === 1 ? "has" : "have"} no ${by} to go by, so ${mean.out === 1 ? "it is" : "they are"} not in this average.`);
     return { ...out, title: `${title}, on average for each ${every ? noun(1) : by}`, big: mean.shown, from: `over ${many(mean.groups, noun(1), noun(2))}` };
   }
+  const best = q.first && !none && a.groups[0]?.value !== null ? a.groups[0] : undefined, by = q.by && sheet.columns[q.by.column], what = best && firstOf(sheet, q);
+  if (best && by && what) {
+    // Those that come to the same are all the answer, and more than a few are only told by their number.
+    const level = a.groups.filter((g) => !g.rest && g.value === best.value), rows = m.of === "rows" ? " rows" : "";
+    // A sum is a part of the whole only where nothing in it lies on the other side of nought.
+    const shown = `${best.shown}${(rows || m.of === "sum") && a.groups.every((g) => (g.value ?? 0) >= 0) ? ` of ${a.all.shown}` : ""}${rows}`;
+    return {
+      ...out, title: `${every ? cap(noun(1)) : by.name} with ${what}`, named: true, big: level.length > 3 ? many(level.length, noun(1), noun(2)) : list(level.map((g) => g.label)),
+      from: `${shown}${level.length > 1 ? " each" : ""}`, press: level.length === 1 && best.rows.length ? a.groups.indexOf(best) : null,
+    };
+  }
   if (isRowList(a) && m.of === "rows") return { ...out, title: "", big: "", from: none ? "No row fits these conditions" : "" };
   const marked = a.unshared ? [] : a.groups.flatMap((g, i) => (g.marked && g.part !== undefined ? [{ g, i }] : []));
   const asked = q.share && !a.unshared && q.by && q.mark?.length && !none ? q.mark : null;
@@ -75,6 +88,16 @@ function lead(sheet: Sheet, a: Answer, now: number): Omit<Headline, "said"> {
     return { ...out, title: `${cap(noun(2))} with ${resultWords(sheet, m, q.groupsWhere)}`, big: `${groups.toLocaleString("en-US")} of ${of.toLocaleString("en-US")}`, from: groups ? `from ${rows === a.rows.length ? "all" : `${rows.toLocaleString("en-US")} of`} ${many(a.rows.length, "row")}` : "Nothing lies within this limit", press: null };
   }
   return out;
+}
+
+/** What puts a group first, for "which month was the best": "the most Income", "the lowest average Price". "" where no few words say it. */
+function firstOf(sheet: Sheet, { measure: m, order }: Question): string {
+  const down = order === "least", name = m.of === "rows" ? "" : sheet.columns[m.column]?.name ?? "";
+  if (m.of === "rows") return `the ${down ? "fewest" : "most"} rows`;
+  if (m.of === "sum") return `the ${down ? "least" : "most"} ${name}`;
+  if (m.of === "different") return `the ${down ? "fewest" : "most"} different values of ${name}`;
+  if (m.of === "average" || m.of === "middle") return `the ${down ? "lowest" : "highest"} ${m.of === "average" ? "average" : "middle value of"} ${name}`;
+  return (m.of === "lowest") === down ? `the ${measureName(m.of, sheet.columns[m.column]).toLowerCase()} ${name}` : "";
 }
 
 /** From how many of the rows a figure was worked out. */
