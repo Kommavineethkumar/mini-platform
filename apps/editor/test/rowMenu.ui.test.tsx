@@ -59,7 +59,7 @@ beforeEach(async () => {
   mocks.list.mockImplementation(async (p: string) => {
     const dir = rel(p), at = dir ? `${dir}/` : "";
     const names = new Set(Object.keys(disk).filter((f) => f.startsWith(at)).map((f) => f.slice(at.length).split("/")[0] ?? ""));
-    return [...names].map((n) => ({ name: n, kind: disk[at + n] === undefined ? "dir" : "file" }));
+    return [...names].map((n) => ({ name: n, kind: disk[at + n] === undefined ? "dir" : "file", size: disk[at + n]?.length ?? 0 }));
   });
   mocks.stat.mockImplementation(async (p: string) => {
     const f = disk[rel(p)];
@@ -169,4 +169,18 @@ it("does not put earlier edits over newer ones", async () => {
   await answer("Bring edits back");
   expect(view().state.doc.toString()).toBe("a\ntwo");
   expect(toast).toHaveBeenLastCalledWith("a.txt has newer edits, so the earlier ones were not put back");
+});
+
+it("looks for text in one folder from the folder's menu, and there again for the next result", async () => {
+  await menu('.trow[data-path="docs"]', "Find in this folder");
+  await vi.waitFor(() => expect(root.querySelector(".fif-in")?.textContent).toContain("In docs"));
+  const input = root.querySelector<HTMLInputElement>(".fif input");
+  await act(async () => { if (input) { input.value = "# B"; input.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await vi.waitFor(() => expect(root.querySelector('.fif')?.textContent).toContain("1 matching line"), { timeout: 3000 });
+  await click('.fif [role="option"]');
+  await vi.waitFor(() => expect(front()).toBe("docs/b.md"));
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "F", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })); }); await flush();
+  expect(root.querySelector(".fif-in")?.textContent).toContain("In docs");
+  await press(button("Look everywhere"));
+  expect(root.querySelector(".fif-in")).toBeNull();
 });

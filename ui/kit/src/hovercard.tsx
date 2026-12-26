@@ -16,8 +16,9 @@ const EDGE = 8;
 const overlaps = (a: CardRect, b: CardRect): boolean => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 /** Where a card of `size` goes beside `anchor`: below it (left edges together), above, right, left. The first place that is inside
- *  `view` and clear of every obstacle; null when there is none (the card is then not shown, the row's own title stays). */
-export function placeCard(anchor: CardRect, size: { w: number; h: number }, obstacles: readonly CardRect[], view: { w: number; h: number }): { x: number; y: number } | null {
+ *  `view` and clear of every obstacle; null when there is none (the card is then not shown, the row's own title stays).
+ *  `beside`: right and left are tried first, for a list whose next rows the card would cover. */
+export function placeCard(anchor: CardRect, size: { w: number; h: number }, obstacles: readonly CardRect[], view: { w: number; h: number }, beside = false): { x: number; y: number } | null {
   const clampX = (x: number): number => Math.min(Math.max(x, EDGE), Math.max(EDGE, view.w - size.w - EDGE));
   const candidates = [
     { x: clampX(anchor.x), y: anchor.y + anchor.h + GAP },
@@ -25,7 +26,7 @@ export function placeCard(anchor: CardRect, size: { w: number; h: number }, obst
     { x: anchor.x + anchor.w + GAP, y: Math.min(Math.max(anchor.y, EDGE), Math.max(EDGE, view.h - size.h - EDGE)) },
     { x: anchor.x - size.w - GAP, y: Math.min(Math.max(anchor.y, EDGE), Math.max(EDGE, view.h - size.h - EDGE)) },
   ];
-  for (const c of candidates) {
+  for (const c of beside ? [...candidates.slice(2), ...candidates.slice(0, 2)] : candidates) {
     const box = { x: c.x, y: c.y, w: size.w, h: size.h };
     if (box.x < EDGE || box.y < EDGE || box.x + box.w > view.w - EDGE || box.y + box.h > view.h - EDGE) continue;
     if (overlaps(box, anchor)) continue;
@@ -147,8 +148,8 @@ export function useHoverCard(opts: { id: string; disabled: boolean }): HoverCard
  *  is measured, and dropped when there is no clear place. `fits` changes when what the card holds has another size: it is then placed
  *  again, so a card that grew never runs off the window or under a page. `live`: it holds buttons for the pointer; what they do must also
  *  be in the row's own menu, because a card never takes the keyboard. `wide`: room for a part of a page; it may lie over
- *  native pages, so its owner must raise the shell above them (the shell's `occlude`). */
-export function HoverCard({ anchor, id, fits, live, wide, children }: { anchor: HTMLElement; id: string; fits?: string; live?: boolean; wide?: boolean; children: ComponentChildren }) {
+ *  native pages, so its owner must raise the shell above them (the shell's `occlude`). `beside`: at the row's end before under it. */
+export function HoverCard({ anchor, id, fits, live, wide, beside, children }: { anchor: HTMLElement; id: string; fits?: string; live?: boolean; wide?: boolean; beside?: boolean; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const placed = useRef<HTMLElement | null>(null);
@@ -158,13 +159,13 @@ export function HoverCard({ anchor, id, fits, live, wide, children }: { anchor: 
     const a = anchor.getBoundingClientRect();
     // A wide card is raised over the pages by its owner, so they are not in its way.
     const obstacles = (wide ? [] : getTooltipObstacles()?.() ?? []).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height }));
-    const spot = placeCard({ x: a.x, y: a.y, w: a.width, h: a.height }, { w: el.offsetWidth || CARD_WIDTH, h: el.offsetHeight }, obstacles, { w: window.innerWidth, h: window.innerHeight });
+    const spot = placeCard({ x: a.x, y: a.y, w: a.width, h: a.height }, { w: el.offsetWidth || CARD_WIDTH, h: el.offsetHeight }, obstacles, { w: window.innerWidth, h: window.innerHeight }, beside);
     if (spot) setAt(spot);
     // A card in view that grew past every clear place stays where it is, moved up into the window: it never vanishes as it fills.
     else if (placed.current === anchor) setAt((was) => was && { x: was.x, y: Math.max(EDGE, Math.min(was.y, window.innerHeight - el.offsetHeight - EDGE)) });
     else intent.dismiss();
     if (spot) placed.current = anchor;
-  }, [anchor, fits, wide]);
+  }, [anchor, fits, wide, beside]);
   return (
     <Portal>
       <div

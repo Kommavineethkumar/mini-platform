@@ -32,6 +32,12 @@ export function together(hand: readonly Filter[], q: Question): Question {
 /** The conditions set by hand after a change: those there were, still there, and those that are new. */
 export const handAfter = (hand: readonly Filter[], before: readonly Filter[], after: readonly Filter[]): Filter[] => after.filter((f) => !has(before, f) || has(hand, f));
 
+/** Which condition was changed, where nothing else was: the same one again is still the same change. "" for anything else. */
+export function turnOf(before: Question | null, after: Question): string {
+  if (!before || !same({ ...before, only: [] }, { ...after, only: [] })) return "";
+  const moved = new Set([...before.only.filter((f) => !has(after.only, f)), ...after.only.filter((f) => !has(before.only, f))].map((f) => f.column));
+  return moved.size === 1 ? `only ${[...moved][0]}` : "";
+}
 /** The rows an answer leaves in the table: the few it picked in their own order, and without those of groups that a limit left out. */
 export const rowsOf = (a: Answer): readonly number[] => (a.dropped ? a.groups.flatMap((g) => g.rows).sort((x, y) => x - y) : a.rows);
 /** Which group of the answer is the chosen one now, or -1. */

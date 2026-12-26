@@ -55,6 +55,7 @@ export function nearestIndex(mids: readonly number[], y: number): number {
 
 export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["/"], label: "Search tasks" },
+  { keys: ["Enter"], label: "From the search, go to the first match" },
   { keys: ["C"], label: "New task in the column you are in", write: true },
   { keys: ["V"], label: "Switch between board, table and timeline" },
   { keys: ["F"], label: "Show or hide filters" },

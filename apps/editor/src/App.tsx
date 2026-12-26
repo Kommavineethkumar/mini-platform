@@ -332,6 +332,8 @@ export function App() {
   const [find, setFind] = useState<string | null>(null);
   /** Another app's search takes the place of one that is open. */
   const [findTurn, setFindTurn] = useState(0);
+  /** The folder it looks in, when it was asked of one in the file list. */
+  const [findIn, setFindIn] = useState<string | null>(null);
   /** Go to a part of the file (Labs): the file whose list is open (parts/PartsList.tsx). */
   const partsLab = useLabSwitch("labsParts"), partsOn = useRef(partsLab); partsOn.current = partsLab;
   const [parts, setParts] = useState<string | null>(null);
@@ -1901,12 +1903,16 @@ export function App() {
   };
 
   /** `text`: what another app asks to find (`find.text`); else what is selected, or the last search. */
-  const openFind = (text?: string) => {
+  const openFind = (text?: string, folder?: string) => {
     const v = view.current, m = v?.state.selection.main;
     const picked = v && m && !m.empty && activeRef.current && modeRef.current === "edit" ? v.state.sliceDoc(m.from, m.to) : "";
     setQuick(false); setParts(null);
-    if (text) { setAskMenu(null); setMoreMenu(null); setFindTurn((n) => n + 1); setFind(text); return; }
-    setFind(picked && picked.length <= 100 && !picked.includes("\n") ? picked : lastQuery.current);
+    if (text) { setAskMenu(null); setMoreMenu(null); setFindTurn((n) => n + 1); setFindIn(null); setFind(text); return; }
+    const words = picked && picked.length <= 100 && !picked.includes("\n") ? picked : lastQuery.current;
+    // Back for the next result: in the folder the last one was looked for in.
+    setFindIn(folder ?? (findPlace.current?.query === words ? findPlace.current.folder ?? null : null));
+    setFindTurn((n) => (folder === undefined ? n : n + 1));
+    setFind(words);
   };
 
   /** Every file of the workspace, walked once in a while. */
@@ -1936,7 +1942,7 @@ export function App() {
       read: (path) => (stale() ? Promise.reject(new Error("not read")) : fsx.read(path)),
       buffers: new Map(desks.every().filter((t) => t.kind === "text").flatMap((t) => { const st = stateOf(t.path); return st ? [[t.path, st.doc.toString()] as [string, string]] : []; })),
       // A text with no file yet belongs to the project it is open in.
-      also: [...finding?.scope?.also() ?? [], ...tabsRef.current.filter((t) => t.draft).map((t) => t.path)],
+      also: opts.within === undefined || opts.within !== finding?.scope?.folder ? [] : [...finding.scope.also(), ...tabsRef.current.filter((t) => t.draft).map((t) => t.path)],
     }, stale);
   };
 
@@ -3029,7 +3035,7 @@ export function App() {
     if (tickIn(view.current, line, bufferText.split("\n")[line - 1], checked)) setRev((r) => r + 1);
     else box.checked = !checked;
   };
-  const unsaved = useMemo(() => (shown === "diff" && tab ? collapse(diffLines(saved.current.get(tab.path)?.toString() ?? "", bufferText)) : []), [shown, bufferText, active]);
+  const unsaved = useMemo(() => (shown === "diff" && tab ? collapse(diffLines(saved.current.get(tab.path)?.toString() ?? "", bufferText), 3, true) : []), [shown, bufferText, active]);
 
   // "Last checkpoint": the Files app keeps a copy of a file before it is overwritten there; its diff is against the file on disk.
   useEffect(() => {
@@ -3054,7 +3060,7 @@ export function App() {
         // (the Agent and other apps among them; Files records no maker), so it is shown with a card or routing number masked
         // (`numbersMasked`) before the time joins it, in the bar and in "on disk matches …". Files is asked the same; only the
         // name drawn here changes.
-        setCheckpoint({ path, rows: collapse(parsed.rows), ...(parsed.note ? { note: parsed.note } : {}), label: `${numbersMasked(cp.label || "Checkpoint")}${cp.createdAt ? `, ${clock(cp.createdAt)}` : ""}` });
+        setCheckpoint({ path, rows: collapse(parsed.rows, 3, true), ...(parsed.note ? { note: parsed.note } : {}), label: `${numbersMasked(cp.label || "Checkpoint")}${cp.createdAt ? `, ${clock(cp.createdAt)}` : ""}` });
       } catch (e) { if (current()) setCheckpoint({ path, error: explain(e) }); }
     })();
     return () => { reading = false; };
@@ -3433,7 +3439,7 @@ export function App() {
           {git.shown && <LazyChangedFiles git={git} front={active} unsaved={dirtyPaths.size > 0} onLibrary={openLibrary} onCommit={goCommit} onOpen={(f) => void openChanged(f)} />}
           {versions !== null && versions === active && view.current && <LazyEarlierVersions key={versions} path={versions} view={view.current} unsaved={!!dirtyTab} onClose={() => setVersions(null)}
             onUsed={(when) => { setVersions(null); setMode("edit"); mini.ui.toast(`The version from ${when} is in the editor${autosaveOn() ? "" : ", not saved yet"}`); requestAnimationFrame(() => view.current?.focus()); }} />}
-          {find !== null && <LazyFindInFiles key={findTurn} initial={find} memory={findPlace} run={runSearch} replace={replaceFiles} desk={finding} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
+          {find !== null && <LazyFindInFiles key={findTurn} initial={find} memory={findPlace} folder={findIn ?? undefined} onFolder={() => setFindIn(null)} run={runSearch} replace={replaceFiles} desk={finding} held={viewsHeld} onLibrary={openLibrary} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); gridLink.focus(); }} />}
         </div>
 
         {commits.open && <LazyChangesView git={git.one ? git : undefined} aside={aside} desk={taskCode.desk} host={commits.host} memory={commits.memory} unsaved={tabs.filter((t) => t.dirty && t.kind === "text" && !t.draft && !t.unavailable).map((t) => t.path)} taken={folderGone} places={{ index, loadIndex, take: places.take }} tests={run.on ? { near, run: run.pick } : undefined}
@@ -3481,7 +3487,7 @@ export function App() {
         </Popover>
       )}
       {fileMenu.at && <FileMenu at={fileMenu.at} two={two} to={neighbours} onDraw={codeMap.on && neighbours.canvas ? codeMap.draw : undefined} draft={!!tabs.find((t) => t.path === fileMenu.at?.path)?.draft} onOpen={onTreeOpen} onRename={(path, folder) => openRename(path, folder, !fileMenu.at?.tab)} onCloseTab={closeTab} onCloseOthers={tabs.length > 1 ? closeOthers : undefined}
-        onNear={folderGone ? undefined : near.go} onNew={openNewFile} onTrash={neighbours.files ? trashRow : undefined} onClose={fileMenu.close} />}
+        onNear={folderGone ? undefined : near.go} onNew={openNewFile} onFind={folderGone ? undefined : (folder) => openFind(undefined, folder)} onTrash={neighbours.files ? trashRow : undefined} onClose={fileMenu.close} />}
       {moreMenu && (
         <Popover x={moreMenu.x} y={moreMenu.y} width={288} label="More" onClose={() => setMoreMenu(null)}>
           {/* About ten rows at a time: past that the ones with a key or another place of their own wait behind More…, those first that are found most easily without it. */}

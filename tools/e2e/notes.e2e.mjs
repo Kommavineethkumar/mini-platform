@@ -70,14 +70,10 @@ try {
     await snap(page, "notes-edit-light");
   });
 
-  await check("delete asks first, then removes the note", async () => {
+  await check("delete moves the note to Trash at once, as Undo brings it back", async () => {
     // Deleting is the last row of the open note's menu.
     await frame.getByRole("button", { name: "More", exact: true }).click();
     await frame.getByRole("menuitem", { name: "Delete note" }).click();
-    await frame.waitForSelector('[role="dialog"]');
-    await snap(page, "notes-delete-dialog-light");
-    // (Chrome can drop the next real mouse event after a screenshot of a backdrop-filter overlay; dispatch the click directly.)
-    await frame.locator('[role="dialog"] button.danger').dispatchEvent("click");
     await frame.waitForFunction(() => document.querySelectorAll(".item").length === 3);
     assert.equal(await frame.locator('.item:has-text("Groceries")').count(), 0);
   });

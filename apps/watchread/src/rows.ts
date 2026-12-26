@@ -41,19 +41,34 @@ export function rowOf(t: Title, today: string): Row {
 
 // ---------------------------------------------------------------- finding and choosing
 
-export interface Wanted { query?: string | undefined; state?: State | undefined; kind?: Kind | undefined; length?: Length | undefined; where?: string | undefined; from?: string | undefined; year?: number | undefined }
+export interface Wanted { query?: string | undefined; state?: State | undefined; kind?: Kind | undefined; length?: Length | undefined; where?: string | undefined; from?: string | undefined; year?: number | undefined; verdict?: Verdict | undefined }
 
 /** The titles that hold every word of the query and fit whatever else was chosen. */
 export function search<T extends Row>(rows: readonly T[], w: Wanted): T[] {
   const words = fold(w.query ?? "").split(/\s+/).filter(Boolean), where = fold(w.where?.trim() ?? ""), from = fold(w.from?.trim() ?? "");
   return rows.filter((r) => {
-    if ((w.state && r.state !== w.state) || (w.kind && r.kind !== w.kind) || (w.length && r.length !== w.length)) return false;
+    if ((w.state && r.state !== w.state) || (w.kind && r.kind !== w.kind) || (w.length && r.length !== w.length) || (w.verdict && r.verdict !== w.verdict)) return false;
     if ((where && fold(r.where ?? "") !== where) || (from && fold(r.from ?? "") !== from) || (w.year && !yearsIn(r).includes(w.year))) return false;
     if (!words.length) return true;
     const all = fold([r.name, r.by, r.from, r.where, r.year, KIND_WORD[r.kind].one, r.notes].filter(Boolean).join("\n"));
     return words.every((word) => all.includes(word));
   });
 }
+
+/** The words of the notes around what was looked for, when nothing else about the title says why it was found. */
+export function foundInNotes(r: Row, query: string): string | undefined {
+  const rest = fold([r.name, r.by, r.from, r.where, r.year, KIND_WORD[r.kind].one].filter(Boolean).join("\n")), said = (r.notes ?? "").replace(/https?:\/\/\S+/gi, " "), tidy = (t: string) => t.replace(/\s+/g, " ").trim();
+  const word = fold(query).split(/\s+/).find((w) => w && !rest.includes(w)), notes = tidy(word && fold(said).includes(word) ? said : r.notes ?? ""), at = word ? fold(notes).indexOf(word) : -1;
+  if (at < 0) return undefined;
+  const from = at < 24 ? 0 : notes.lastIndexOf(" ", at - 12) + 1;
+  return `${from ? "…" : ""}${notes.slice(from, from + 120)}${notes.length > from + 120 ? "…" : ""}`;
+}
+/** The web addresses in the notes, each once, with the site to call them by. */
+export function linksIn(notes = ""): { url: string; site: string }[] {
+  return [...new Set(notes.match(/https?:\/\/[^\s<>"“”]+/gi)?.map((u) => u.replace(/[.,;:!?)\]]+$/, "")))].flatMap((u) => { try { const { href, hostname } = new URL(u); return [{ url: href, site: hostname.replace(/^www\./, "") }]; } catch { return []; } });
+}
+/** One title as a line to send to someone: what it is and who made it, not who told of it or how far one is. */
+export const tellText = (r: Row): string => [r.name, KIND_WORD[r.kind].one.toLowerCase(), r.by && `by ${r.by}`, r.year].filter(Boolean).join(", ");
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** What was told last, begun last and finished last stands first. An id says which of one day came later. */

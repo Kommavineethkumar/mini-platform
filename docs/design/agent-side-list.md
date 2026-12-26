@@ -32,12 +32,20 @@ leaves it out.
 
 * **A line under the name** while there is something to follow: the step the chat is on, what it needs, or a bot's own trouble
   (`followLine`, in the words of `core/bot-standing-words.ts`).
-* **One mark at its end:** a spinner for work, a dot for something new, a dot and a word for a failed or interrupted chat.
+* **Its one dot stands in the margin** left of the name, so the dots make a line of their own and cut no name: blue for something
+  new, as in Mini's own sidebar, red for a failed chat (with its word at the end). A spinner for work is at the end.
 * **When it was last used,** for today's chats only. Older ones have a day over them, and the row's menu says the exact time.
-  A screen reader hears it on every row.
+  It is said as short as it can be ("20m", "2h"); a screen reader hears it whole, on every row.
+* **What there is no room for** is on a card beside the row (`RowCard`, the kit's `HoverCard` with `beside`), when the pointer rests
+  there or the keyboard stays: the whole name, what is going on, the project, branch or chat it came from, a bot's job, the exact
+  time. A row whose words all fit, with nothing behind them, opens none.
 
-Colour is for what is going on. Orange is work and what waits on the person; only a chat that waits has a coloured ground. What
+Colour is for what is going on. Orange is work and what waits on the person, blue is new; only a chat that waits has a coloured ground. What
 is open is filled as in every Mini list, everything else is flat. Bots keep their faces, because a bot is somebody.
+
+**One edge for words.** New chat, the places, the search and the bots' names start at one line (`--ag-lead`, as wide as a face, is
+the column of what stands before them); headings and chats start at the other. The arrow to the other ways to start is inside New
+chat, behind a hairline.
 
 ## Where the ideas came from
 

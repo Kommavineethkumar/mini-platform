@@ -91,7 +91,6 @@ describe("a note or a control that goes away hands the keyboard on", () => {
     await push(row("Two"));
     await push(host.querySelector('.editor-actions [aria-label="More"]'));
     await push(button("Delete note"));
-    await push(document.querySelector('[role="dialog"] .btn.danger'));
     await vi.waitFor(() => expect(row("Two")).toBeUndefined());
     await tick();
     expect(titleAt()).toBe("Three");
