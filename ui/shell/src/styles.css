@@ -547,7 +547,7 @@ a.btn { text-decoration: none; }
   .set-layout { flex-direction: column; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .set-layout > nav { width: 100% !important; max-height: min(240px, max(96px, 45%)); border-right: 0 !important; border-bottom: 1px solid var(--hair); }
-  .set-layout .set-hits { max-height: 84px; overflow-y: auto; }
+  .set-layout .set-hits { max-height: 184px; /* style-ok: four matches, about what the list of sections above it may take, less the field */ overflow-y: auto; }
   .set-layout > nav:has(.set-hits) .set-title { display: none; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }
 }
@@ -561,6 +561,9 @@ a.btn { text-decoration: none; }
   /* The kit's SubNav sets `flex: none` inline, so the list fills the pane by its height. */
   .set-responsive[data-drill="list"] .set-layout > nav { height: 100%; max-height: 100%; border-bottom: 0; }
   .set-responsive[data-drill="list"] .set-layout > nav + div { display: none; }
+  /* The list has the pane to itself here: the matches take what they need of it, and the title stays, so the field stays put. */
+  .set-responsive[data-drill="list"] .set-layout .set-hits { max-height: none; }
+  .set-responsive[data-drill="list"] .set-layout > nav:has(.set-hits) .set-title { display: block; }
   /* biome-ignore lint/complexity/noImportantStyles: the kit's SubNav sets `display: flex` inline, which only !important can hide */
   .set-responsive[data-drill="page"] .set-layout > nav { display: none !important; }
   .set-responsive[data-drill="list"] .set-layout > nav .row::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 var(--sp-1) 0 auto; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
@@ -594,7 +597,7 @@ a.btn { text-decoration: none; }
 .set-search-f .inp::-webkit-search-cancel-button { opacity: .6; }
 .set-hits { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-15); max-height: 320px; overflow-y: auto; }
 .set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
-.set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.set-hit { flex: none; /* more matches than fit scroll: they were pressed into each other */ display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .set-hit > svg { color: var(--muted); flex: none; }
 .set-hit:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
 .set-hit[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
