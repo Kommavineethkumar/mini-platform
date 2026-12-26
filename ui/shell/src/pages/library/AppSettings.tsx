@@ -99,7 +99,9 @@ export function AppSettings(props: {
 
   const a = app.data;
   // What it really used, and yeses for one call that wait (access.rs). An older host has no answer: the page is as it was.
-  const lately = useLoad(() => api.appAccess(props.appId).catch(() => undefined), [props.appId, appsSignal.value, a?.grants]);
+  // An app that asks for nothing has used nothing: nothing is read for it.
+  const asksAny = !!a?.manifest.capabilities?.length;
+  const lately = useLoad(async () => (asksAny ? api.appAccess(props.appId).catch(() => undefined) : undefined), [asksAny, props.appId, appsSignal.value, a?.grants]);
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) { void lately.reload(); if (a?.grants.some((g) => g.expiresAt && g.expiresAt <= Date.now() && g.grantedBy !== "request")) void app.reload(); } }, 15_000); return () => clearInterval(t); }, [props.appId, a?.grants]);
   const onceFor = (id: string) => lately.data?.once.find((o) => o.capability === id);
   // Round two hundred and sixty-two: the Granted table's Revoke. With What it can touch on, a grant given on a request (a Trust

@@ -23,7 +23,8 @@ export function AllowAccess(props: {
   const { appId, appName, id, asked } = props;
   const [how, setHow] = useState<HowLong>("always");
   const allow = async () => {
-    const done = await act.run(() => api.allowGrant(appId, id, allowedFor(how)));
+    const lasting = how === "always";
+    const done = await act.run(() => (lasting ? api.allowGrant(appId, id) : api.allowGrant(appId, id, allowedFor(how))));
     if (done === undefined) return;
     props.onAllowed();
     props.onClose();
