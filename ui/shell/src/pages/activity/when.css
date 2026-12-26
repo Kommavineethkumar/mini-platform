@@ -77,7 +77,8 @@ button.act-hour[data-dim] .act-stack { opacity: .4; }
 @container (min-width: 620px) { .act-week-cols { grid-template-columns: 1fr 1fr; } }
 
 /* ---- saved views */
-.act-views { min-width: 0; }
+.act-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+.act-views { flex: 0 1 auto; min-width: 0; }
 .act-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .act-name > :first-child { width: 220px; }
 
