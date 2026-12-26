@@ -36,8 +36,10 @@ async function mount(names: string[] = []) {
   return { s, m };
 }
 const buttons = () => [...document.querySelectorAll<HTMLElement>("button")];
+/** A dialog's code comes when it is first opened: on a busy computer that takes a while. */
+const soon = async <T,>(find: () => T | null | undefined): Promise<T | null | undefined> => { for (let i = 0; i < 100 && !find(); i++) await act(async () => { await new Promise((r) => setTimeout(r, 40)); }); return find(); };
 const press = async (label: string | RegExp) => {
-  const b = buttons().find((x) => { const t = x.getAttribute("aria-label") ?? x.textContent?.trim() ?? ""; return typeof label === "string" ? t === label : label.test(t); });
+  const b = await soon(() => buttons().find((x) => { const t = x.getAttribute("aria-label") ?? x.textContent?.trim() ?? ""; return typeof label === "string" ? t === label : label.test(t); }));
   if (!b) throw new Error(`no button ${label} among ${buttons().map((x) => x.getAttribute("aria-label") ?? x.textContent?.trim()).join(" | ")}`);
   await act(async () => { b.click(); }); await settle();
 };
@@ -49,12 +51,12 @@ describe("several dashboards", () => {
     const { s, m } = await mount();
     expect(tabs()).toEqual([]);
     await press("More"); await press("New dashboard…");
-    const card = document.querySelector<HTMLElement>('[role=radio][aria-label^="Home and money"]');
+    const card = await soon(() => document.querySelector<HTMLElement>('[role=radio][aria-label^="Home and money"]'));
     expect(card?.getAttribute("aria-label")).toContain("Without Spending, Cookbook, Shared costs, Chores");
     expect(card?.querySelectorAll(".mn-t").length).toBe(1);
     await act(async () => { card?.click(); }); await settle();
     expect(document.querySelector<HTMLInputElement>(".nd-name input")?.value).toBe("Home and money");
-    await press("Create dashboard");
+    await press("Create dashboard"); await soon(() => s.page.value !== MAIN && !modal.value);
     expect([modal.value, tabs().map((t) => t.textContent), tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent]).toEqual([null, ["Overview", "Home and money"], "Home and money"]);
     expect([s.doc.value?.items.length, s.toastText.value?.startsWith("Home and money is ready. Without Spending")]).toEqual([1, true]);
     expect(m.get(DOC_KEY)).toEqual(doc(notes));
