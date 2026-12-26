@@ -215,6 +215,11 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     out.push({ id: "setups.open", label: "Setups…", group: "Setups", icon: "gear", sub: "Saved choices for one kind of work", words: "profile preset harness model limits apps save", run: () => c.setups.open() });
   }
   if (c.hooks) out.push({ id: "hooks.open", label: "Your rules…", group: "Workspace", icon: "shield", sub: "What the agent keeps to in every chat", words: `automatic checks ask before deleting sending hooks house rules never always guard safety log automation ${READY_HOOKS.map((h) => h.words).join(" ")}`, run: () => c.hooks.open() });
+  if (!conv?.bot && !s.session.running && s.models.length > 1 && typeof c.answers === "function") {
+    out.push({ id: "answers.compare", label: "Compare answers…", group: "Models", icon: "columns", sub: "Ask two or three models at once", words: "side by side models compare same question versus", run: () => c.answers((a) => a.openPick()) });
+    const last = conv?.lastRunId;
+    if (last) out.push({ id: "answers.another", label: "Try the last answer with another model…", group: "Models", icon: "columns", words: "compare different model side by side again", run: () => c.answers((a) => a.openPick({ runId: last })) });
+  }
   if (conv && !conv.bot && conv.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function") out.push({ id: "model.move", label: "Move to another model…", group: "Models", icon: "columns", sub: "Try your last messages on it first", words: "compare check migrate switch upgrade test", run: () => c.openModelCheck() });
   const seen = new Set<string>();
   for (const t of [...(s.templates ?? []), ...BUILTIN_TEMPLATES]) {

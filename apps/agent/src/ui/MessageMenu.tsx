@@ -343,7 +343,9 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const canTeach = !!notes && what === "answer" && run?.status === "done" && !!c.canSaveChatSkill?.();
   // A full menu would go past ten rows: what an answer can be turned into then waits behind "More…" and opens in place.
   const answer = what === "answer" && !!text.trim();
-  const rows = [!!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, true].filter(Boolean).length;
+  // The same message to other models, beside this answer (AnswerCompare.tsx). A bot answers with its own.
+  const canCompare = answer && !!notes && !!run && !c.state.conv?.bot && (c.state.models?.length ?? 0) > 1 && typeof c.answers === "function";
+  const rows = [canCompare, !!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, true].filter(Boolean).length;
   const long = rows > MENU_MOST;
   const rarer = (
     <>
@@ -410,6 +412,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={() => { const part = open.picked; close(); c.set({ prefill: { text: quoteText(part || text), n: (c.state.prefill?.n ?? 0) + 1 } }); }}>
                   <span class="l"><Icon name="chat" size={14} />Quote in reply</span>
                   {open.picked ? <span class="s">Just the part you selected</span> : null}
+                </button>
+              )}
+              {canCompare && run && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void c.answers((a) => a.openPick({ runId: run.id })); }}>
+                  <span class="l"><Icon name="columns" size={14} />Try with another model…</span>
+                  <span class="s">Side by side with this answer</span>
                 </button>
               )}
               {text.trim() && what === "message" && (
