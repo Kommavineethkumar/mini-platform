@@ -268,7 +268,8 @@ it("without the shell's word the picker, the tabs and what is stored are as they
   expect([mark(), front()?.getAttribute("aria-label")]).toEqual([null, "Notes"]);
   await openPicker();
   expect(groups()).toEqual([]);
-  expect(options().map((o) => o.innerHTML)).toEqual(['<code class="cmd">pnpm test</code>', '<code class="cmd">ls -la</code>', '<code class="cmd">make maps</code>']);
+  // The × that takes a command out is on the picked row, with the switch or without.
+  expect(options().map((o) => [...o.children].filter((x) => !x.matches(".hrow-x")).map((x) => x.outerHTML).join(""))).toEqual(['<code class="cmd">pnpm test</code>', '<code class="cmd">ls -la</code>', '<code class="cmd">make maps</code>']);
   expect(picker()?.querySelector(".histlist")?.hasAttribute("data-past")).toBe(false);
   await key("Enter", { ctrlKey: true });
   expect([f.spawned, !!picker()]).toEqual([[], true]);
