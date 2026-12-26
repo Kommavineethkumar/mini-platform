@@ -23,7 +23,7 @@
 .proto-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--sp-2); padding: var(--sp-3); border-bottom: 1px solid var(--hair); }
 .proto-hint { padding: var(--sp-3); }
 .proto-form { display: grid; gap: var(--sp-3); margin: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--ground-solid, var(--ground)); box-shadow: inset 0 0 0 1px var(--hair); } /* style-ok: a hairline inside the card's own edge */
-.proto-form .mini-seg { width: 100%; }
+.proto-form .mini-seg { box-sizing: border-box; width: 100%; }
 .proto-form .mini-seg > button { flex: 1; justify-content: center; }
 .proto-whole { flex: none; color: var(--muted); font-weight: var(--fw-regular); }
 .proto-wait { display: block; }
