@@ -267,6 +267,37 @@ it("offers what last time left, brings it here in one press, and takes it back",
   expect(button("Bring 2 points from last time")).toBeTruthy();
 });
 
+it("leaves where a teammate brings the points in the same moment, also when it is undone", async () => {
+  lab.shared.rows = [planning({ repeat: "weekly", start: on(6, 12), end: on(6, 13) })];
+  const of = on(6, 12), bens = placeId(pid(1, ben)), theirs = { event: "a", start: on(20, 12), of };
+  lab.talk.rows = [point(1, { start: of, of }, ben), point(2, { start: of, of })];
+  await start();
+  await press("Next week");
+  await openEvent();
+  // Ben brings his to the week after, which is not here yet when this is pressed.
+  lab.talk.first = () => lab.talk.write([{ op: "set", id: bens, value: theirs }], ben.id);
+  await press("Bring 2 points from last time");
+  expect(lab.talk.get(bens)?.value).toEqual(theirs);
+  expect(words()).toEqual(["Point 2 · You"]);
+  expect(said()).toMatch(/^Brought 1 point from /);
+  // And then mine, just before I take it back.
+  lab.talk.first = () => lab.talk.write([{ op: "set", id: placeId(pid(2)), value: theirs }], ben.id);
+  await press("Undo", talk());
+  expect(lab.talk.get(bens)?.value).toEqual(theirs);
+  expect(lab.talk.get(placeId(pid(2)))?.value).toEqual(theirs);
+});
+
+it("an Undo of a removed point keeps what a teammate wrote about it in the same moment", async () => {
+  lab.talk.rows = [point(1), { id: tickId(pid(1)), value: { done: true }, seq: 9, by: me.id }];
+  await start();
+  await openEvent();
+  await menu(0, "Remove");
+  lab.talk.first = () => lab.talk.write([{ op: "set", id: tickId(pid(1)), value: { done: true } }], ben.id);
+  await press("Undo", talk());
+  expect(words()).toEqual(["Point 1 · You"]);
+  expect(lab.talk.get(tickId(pid(1)))?.by).toBe(ben.id);
+});
+
 it("takes the points of one date along when only that date is changed, and back when that is undone", async () => {
   lab.toast = vi.fn();
   lab.shared.rows = [planning({ repeat: "weekly", host: me })];

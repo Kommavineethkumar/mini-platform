@@ -1,12 +1,9 @@
 // The page watcher's actions, answered by the Browser's headless worker, so all of it works with no Browser view open.
 // What each takes and answers is documented in docs/design/page-watch.md; the deciding is core/step.ts, the reading load.ts.
-import { admit, dayOf, emptyLedger, finished, started, type Conditions, type Ledger, type Power } from "../core/backgroundLimits";
+import { dayOf, type Power } from "../core/backgroundLimits";
 import { readPartRef, type PartRef } from "../core/pagePart";
 import { onNeverList, readNeverList, NEVER_KV_KEY } from "../core/lookAgain";
-import { blockedBy, parsePolicy } from "../core/orgRules";
-import { KV, type Tab, type TabsState } from "../core/types";
 import type { ParsedPost } from "../../../articles/src/core/feed";
-import { carriesSignIn } from "@mini/types/pageAddress";
 import { quietUntil, readPrefs } from "../core/updateSummary";
 import { atOf, everyOf, everyWords, isDue, tickMinutes } from "./core/cadence";
 import { lasting, readingProblem } from "./core/health";
@@ -23,7 +20,9 @@ import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX,
 import { plansOn } from "../shop/core/plans";
 import { settleAnswer } from "../pageAnswer/core/step";
 import { enoughFor as drawnFor, kept, readFor, whole, type Reader } from "../pageAnswer/read";
+import { blockedFor, BROWSER, flag, ownerOf, pageToWatch, tabOf, withinLimits } from "./limits";
 import { type Also, fromLook, loadPage, type Blocked, type Loaded, type Ways } from "./load";
+export { blockedFor, ownerOf, pageToWatch, withinLimits } from "./limits";
 import { loadPosts, postsHere } from "./posts/load";
 import { knownOf } from "./posts/posts";
 import { knownBefore, settlePosts } from "./posts/step";
@@ -36,7 +35,7 @@ import { publishUpdates } from "./updatesSidebar";
 
 export interface Ctx extends TellCtx { actor?: { kind?: string; appId?: string }; task?: string; settings?: Record<string, unknown>; /** The organisation's published policy, by area. */ policy?: Record<string, Record<string, unknown>> }
 
-const BROWSER = "dev.mini.browser", DASHBOARD = "dev.mini.dashboard";
+const DASHBOARD = "dev.mini.dashboard";
 export const TICK_ID = "watch.tick", TICK_ACTION = "browser.watch.tick.v1";
 /** One tick stops starting checks after this; what is left is still due at the next. */
 const TICK_MS = 100_000, MODEL_MS = 45_000;
@@ -49,12 +48,6 @@ const newId = () => `w_${Date.now().toString(36)}${Math.random().toString(36).sl
 
 // ------------------------------------------------------------------ who asks
 
-/** The person (Mini, or the Browser's own view and timer), an agent (also one behind an app's call), or another app. */
-export function ownerOf(ctx: Ctx): WatchOwner {
-  const a = ctx.actor;
-  if (ctx.task || a?.kind === "agent" || a?.kind === "external") return { kind: "agent" };
-  return a?.kind === "app" && a.appId !== BROWSER ? { kind: "app", appId: a.appId ?? "" } : { kind: "person" };
-}
 /** An app sees the watches it made and no others: what a person waits for is nobody else's business. */
 const visible = (w: Watch, who: WatchOwner): boolean => who.kind !== "app" || w.owner.appId === who.appId;
 const ownOne = (watches: readonly Watch[], id: unknown, who: WatchOwner): Watch => {
@@ -83,7 +76,6 @@ const ruleFor = (ask: string, answer: unknown): Rule => {
   if (!ask) throw invalid("ask must say what you want from the page.");
   return { kind: "answer", speak: answer };
 };
-const flag = (v: unknown, name: string): boolean | undefined => { if (v === undefined || v === null) return undefined; if (typeof v !== "boolean") throw invalid(`${name} must be true or false.`); return v; };
 
 /** The part of the page to watch: undefined when it is not spoken of, null for the whole page. */
 function partOf(v: unknown): PartRef | null | undefined {
@@ -134,27 +126,6 @@ function choiceOf(input: WatchInput | undefined): ShopState | undefined {
   return choice;
 }
 
-/** A page Mini may look at by itself: public, not on the list of sites whose pages Mini never keeps, and not from a private tab. */
-export async function pageToWatch(ctx: Ctx, input: WatchInput): Promise<string> {
-  if (flag(input.private, "private")) throw fail("forbidden", "Pages in private tabs are never watched.", { reason: "private" });
-  if (input.tabId !== undefined) {
-    // A private tab is not in the list the worker can read. One it does not find is refused as if it were private.
-    const tab = typeof input.tabId === "string" ? await tabOf(ctx, input.tabId) : undefined;
-    if (!tab || tab.private) throw fail("forbidden", "Pages in private tabs are never watched.", { reason: "private" });
-  }
-  const url = watchUrl(input.url);
-  if (!url) throw invalid("url must be the address of a page on the public web.", { reason: "not_public" });
-  if (carriesSignIn(url)) throw invalid("This link may hold a sign-in code, so Mini does not keep it. Open it instead.", { reason: "sign_in_link" });
-  if (onNeverList(url, readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined)))) throw fail("forbidden", "Mini never keeps pages from this site, so it cannot watch them.", { reason: "never_kept" });
-  return url;
-}
-async function tabOf(ctx: Ctx, id: string): Promise<Tab | undefined> {
-  const root = await get<TabsState & { shards?: number }>(ctx, KV.tabs), found = root?.tabs?.find((t) => t.id === id);
-  if (found || !root?.shards) return found;
-  const shards = await Promise.all(Array.from({ length: Math.min(root.shards, 32) }, (_, i) => get<TabsState>(ctx, `${KV.tabs}.shard.${i + 1}`).catch(() => undefined)));
-  return shards.flatMap((s) => s?.tabs ?? []).find((t) => t.id === id);
-}
-
 export const modelReady = async (ctx: Ctx): Promise<boolean> => {
   try { return ((await ctx.cap("model", "models", {}))?.models?.length ?? 0) > 0; } catch { return false; }
 };
@@ -183,9 +154,6 @@ async function syncSchedule(ctx: Ctx, watches: readonly Watch[], behind = false)
   if (held?.enabled && held.spec?.kind === "every" && held.spec.minutes === every) return;
   await ctx.cap("schedule", "set", { id: TICK_ID, action: TICK_ACTION, every: `${every}m`, enabled: true, label: "Check the pages you watch" });
 }
-
-/** Free memory, a busy processor, the battery and "Pause background work" (core/backgroundLimits.ts). An older Mini cannot say: nothing waits then. */
-const conditions = async (ctx: Ctx): Promise<Conditions> => ((await ctx.cap("host.webview", "conditions", {}).catch(() => null)) as Conditions | null) ?? {};
 
 // ------------------------------------------------------------------ one check
 
@@ -227,17 +195,6 @@ const postsNow = (posts: readonly ParsedPost[]): { n: number; newest: string[] }
 
 /** A page that sells something and shows no price: its own script may still draw it. */
 const priceless = (p: Reading): boolean => { const r = readShopText(p); return sells(r) && !r.price && !r.choices.length && r.stock.state !== "out"; };
-
-/** Most sites of one list that an engine takes. A longer one still counts in full for every address Mini asks for itself. */
-const SITES_MAX = 2000;
-/** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
-export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): Blocked {
-  const policy = parsePolicy({ policy: ctx.policy });
-  const agent = who.kind === "agent", sites = policy.blockedDomains.flatMap((d) => { const site = d.split("/")[0]; return site ? [site] : []; }).slice(0, SITES_MAX);
-  // An engine takes no `only` to mean anywhere, so a list where nothing is understood names a site that is none.
-  const only = !agent ? [] : policy.agentDomains.length ? policy.agentDomains.slice(0, SITES_MAX) : policy.agentUnread ? ["none.invalid"] : [];
-  return Object.assign((url: string) => !!blockedBy(url, { agent }, policy), { held: { ...(sites.length ? { sites } : {}), ...(only.length ? { only } : {}), ...(policy.httpsOnly ? { httpsOnly: true as const } : {}) } });
-}
 
 /** How a watch reads its page: the whole of it as text, one part or table of it, as a shop's, or once it is drawn. */
 const waysOf = (w: Watch): Ways => ({ ...(w.via ? { via: w.via } : {}), ...(w.table ? { table: w.table } : w.part ? { part: w.part } : {}), ...(w.rule.kind === "answer" ? { drawn: drawnFor(w.ask) } : enoughFor(w.rule, w.shop)) });
@@ -311,23 +268,6 @@ async function judged(ctx: Ctx, w: Watch, memory: Memory | undefined, page: Load
   return s;
 }
 
-/** Load a page within what background pages may cost, and count it. `held` says until when it has to wait. */
-export async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }, computer: Conditions) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
-  const computer = await conditions(ctx);
-  const now = Date.now(), ledger = (await get<Ledger>(ctx, WATCH_KV.ledger)) ?? emptyLedger(now);
-  const may = admit(ledger, { dueAt: ask.dueAt ?? now, byPerson: ask.byPerson }, now, computer);
-  if (!may.go) return { held: may.retryAt, why: may.why };
-  await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: started(ledger, id, now) });
-  let bytes: number | undefined;
-  try {
-    const r = await load(may, computer);
-    bytes = r.bytes;
-    return { out: r.out };
-  } finally {
-    const held = (await get<Ledger>(ctx, WATCH_KV.ledger).catch(() => undefined)) ?? emptyLedger(Date.now());
-    await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: finished(held, id, Date.now(), bytes) }).catch(() => {});
-  }
-}
 type Looked = { settled: Settled; page?: Loaded };
 /** The last page that was read, for the watches of the same page that take the same look (`catchUp`). */
 let lastLook: { id: string; url: string; at: number; page: Loaded } | undefined;

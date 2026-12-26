@@ -86,7 +86,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Creative | None | Start a session, add an idea. Refused on purpose today | needs a decision |
 | Builder | Make an app, ask for a change | Rename; publishing stays with the person | open |
 | Moldable | Pages, search, scripts | Rename and delete a page; writing a page loses its pin | open |
-| Browser | Tabs, pages, fill, watch | Change bookmarks, save for later, collections (the Browser work owns these) | open |
+| Browser | Tabs, pages, fill, watch, website data (look at a page, save, read again) | Change bookmarks, save for later, collections (the Browser work owns these) | open |
 | Articles | Reads what the person keeps, when they allow it | Follows Articles' own rule | stays |
 | Remote, Vault | Status only | Pairing and passwords stay with the person | stays |
 
@@ -97,6 +97,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Asked for | Use | Not |
 | --- | --- | --- |
 | "Remind me at five" | `platform.reminder.set.v1` | `<app>.remind.v1`, which only Mini's own timer may call |
+| "What is the euro today", with such data saved | `browser.sitedata.list.v1`, then `browser.sitedata.read.v1` | opening the page again, or `browser.watch` which waits for a change |
 | "Remind me each morning about my bills" | `bills.reminder.set.v1`, and the same in the other everyday apps | a reminder with fixed words |
 | "Do that routine at nine instead" | `recipes.routine.update.v1`, which keeps its history | `recipes.routine.create.v1`, which makes a second one |
 | "Put my notes on the Dashboard" | `dashboard.tile.add.v1`, for a widget an app has | `dashboard.widget.add.v1`, which makes a new one |
