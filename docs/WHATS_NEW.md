@@ -358,7 +358,7 @@ In Labs, off until you turn it on:
 
 - **Reply to a check-in:** Answer a teammate's check-in right under it, and turn a blocker into a task on the board with one press.
 - **Thanks and highlights:** Mark a finished line with a star, thank a teammate for it in a few words, or give a short answer like "Well done". Highlights gathers them by week or month to find, copy, or put in the week's summary. On your own it is a private record of good work.
-- **Show your work:** Put a web page, something of your team in Mini, or a picture with a line of your check-in, by pasting, dropping or choosing it. It shows as a card under the check-in, in the calendar and in Highlights, and "Sum up this week" names it. You can take it off again.
+- **Show your work:** Put a web page, something of your team in Mini, or a picture with a line of your check-in, while you write it or later, by pasting, dropping or choosing it. It shows as a card under the check-in, in the calendar and in Highlights, and "Sum up this week" names it. You can take it off again.
 - **Goals:** Set a few goals for a month, a quarter or a year, each with what done looks like, who looks after it and a number, a percent, or done or not done. With a check-in you say in one step how a goal moved and how sure you are, and tie what you finished to it. A goal's page shows how it moved, what is in its way and when it was last talked about. The weekly check is now under More, beside the views. A goal the project already has can be used instead of being written again: press Use in check-ins under a goal on Home, or pick one of the Dashboard's when you add a goal. What check-ins say of a goal from Home shows on Home beside the finished work.
 - **Calendar:** See who checked in on which day and how it went, a week or two at a time, or a month of your own. Go back as far as you like, press a day to read it with its replies, or press a name to see what that person finished and what kept getting in the way. Copy or save the days you pick. In a project, talk a check-in over and mark what you decide: it stays under Discussions, and leads back to that day.
 - **Page to share:** Choose a week, a month or a quarter of a project and get one page with how it is going, its goals, highlights, what is in the way and what is next. Leave out a part, reword a line or add a few words of your own, then save it as a file that opens in any browser, print it or copy it into a mail. Names stay off it until you put them on, and only you see it until you send it.
@@ -769,6 +769,7 @@ New app. Add it from the Library.
 - **Year ahead:** See the next twelve months with each day you count to in its colour, and press an empty day to add one.
 - **Remind me:** Be reminded a month, a week or a day before, on the day, or for a step or the next round number. Birthdays come again every year.
 - **One countdown on the Dashboard:** Choose the one to keep in view, and tick the steps on the way right there.
+- **Find, save, bring back:** Search a long list, save the days ahead as a file for any calendar, and bring back what you deleted in the last 30 days.
 - **Start again:** For what counts up, like days since a haircut, start again from today or a day before. Each time is kept beside your longest and the average.
 
 ### Watch and read
@@ -779,6 +780,7 @@ New app. Add it from the Library.
 - **One list:** Keep the films, series, books, podcasts and games people tell you about, and pick something for tonight.
 - **Under way as covers:** See how far you are with each book, series and podcast, how much is left, and around when you finish.
 - **Goals for the year:** Say how many books, films or titles you want to finish. What you finish counts by itself, also in a widget.
+- **Up next:** Put titles up next in the order you want. They stand on top of the list, and the first one is the idea in the widget.
 - **Until when:** Write “library, due 9 Jan” or “until 31 Dec”. What goes soon stands first, and a finished book stays in sight until it was given back.
 - **Not out yet:** Write “out 9 Jan” after a title. It waits by itself until that day, and goes to Schedule in one press.
 - **Thoughts and lines:** Keep a thought or a line you liked with its page or episode, and save them all as a text file.

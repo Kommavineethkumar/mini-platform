@@ -24,6 +24,10 @@ import { cut } from "./forSchedule";
 import { AskDialog, BookDialog, BrokenDialog, CareDialog, CheckDialog, DayDialog, GoesDialog, RecallDialog, StepBackDialog, TellDialog, WantDialog } from "./SharedDialogs";
 import { sameHolder } from "./recall";
 import { someText } from "./together";
+import { MoveDialog, PlaceCards, PlaceHead, placeName, RenameDialog } from "./Places";
+import { type Place, placesIn, placeText, thingsText } from "./placeList";
+import { placePaper, printPaper } from "./printPlace";
+import { sayMoney } from "./viewMoney";
 import { SharedList } from "./SharedList";
 import { SharedPage } from "./SharedPage";
 import { teamListText } from "./teamList";
@@ -35,7 +39,7 @@ import { ThingPage } from "./ThingPage";
 import type { Morning } from "./reminder";
 import { clockText, useMorning } from "./useMorning";
 import { type Back, type Equipment, useEquipment } from "./useEquipment";
-import { useCover, useThings } from "./useThings";
+import { coversOf, useCover, useThings } from "./useThings";
 import { answeredFor, isWantKey, type WantRow } from "./wanted";
 import type { Undo } from "./worker";
 
@@ -50,7 +54,12 @@ const FILTER_WORDS: readonly [Exclude<Filter, "gone">, string][] = [["warranty",
 
 const NONE: readonly string[] = [];
 
-type Open = { kind: "add"; start?: Start } | { kind: "edit" | "lend" | "remind"; row: ThingRow } | { kind: "insurance" | "prices" | "currency" | "deleted" | "morning" | "export" } | { kind: "import"; brought?: BroughtFile[] }
+/** Whether the things stand by place, as this device was left. */
+const BY_PLACE = "mini.belongings.byPlace";
+const wasByPlace = (): boolean => { try { return localStorage.getItem(BY_PLACE) === "1"; } catch { return false; } };
+const keepByPlace = (on: boolean): void => { try { if (on) localStorage.setItem(BY_PLACE, "1"); else localStorage.removeItem(BY_PLACE); } catch { /* the next time starts with the list */ } };
+
+type Open = { kind: "add"; start?: Start } | { kind: "edit" | "lend" | "remind"; row: ThingRow } | { kind: "insurance" | "prices" | "currency" | "deleted" | "morning" | "export" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "rename" | "move"; place: Place }
   | { kind: "tell"; thing?: ThingRow } | { kind: "check" | "stepBack" } | { kind: "want"; what: string } | { kind: "haveOne"; want: WantRow } | { kind: "retell" | "day" | "ask" | "book" | "broken" | "care" | "goes"; shared: SharedRow } | { kind: "recall"; rows: SharedRow[] };
 /** The small forms about a shared thing whose words are kept, and what was being done with each. */
 const LEFT = { book: "booking", ask: "asking for", broken: "writing what is wrong with", care: "writing down the care of" } as const;
@@ -90,6 +99,10 @@ export function App() {
   const [chosenPlace, setPlace] = useState("");
   const [filter, setFilter] = useState<Filter | undefined>();
   const [workspace, setWorkspace] = useState(() => mini.context?.workspace);
+  /** The things by where they are, and the place that is open there. */
+  const [byPlace, setByPlace] = useState(wasByPlace), [roomKey, setRoom] = useState<string | null>(null);
+  /** The other name of the place that is open, while and after it is renamed: it stays open when that is done, and when it is taken back. */
+  const otherName = useRef<string | null>(null);
   /** The team's things in front of the person's own, and which of them is open. */
   const [onTeam, setOnTeam] = useState(false), [sharedKey, setSharedKey] = useState<string | null>(null);
   /** A teammate's link, or a thing chosen in the launcher, that waits for the list. */
@@ -110,6 +123,10 @@ export function App() {
   const rows = list?.things ?? [], today = list?.today ?? "", currency = list?.currency ?? "USD";
   const place = list?.places.find((p) => fold(p) === fold(chosenPlace)) ?? "";
   const shown = useMemo(() => search(rows, { query, place, filter }), [rows, query, place, filter]);
+  const places = useMemo(() => placesIn(rows, today), [rows, today]);
+  // One place alone, or none, is the list itself. What was open can have been emptied or renamed somewhere else.
+  const canPlace = places.length > 1, onPlaces = byPlace && canPlace, inRoom = (key: string | null) => (key === null ? undefined : places.find((p) => p.key === key));
+  const room = onPlaces && roomKey !== null ? inRoom(roomKey) ?? inRoom(otherName.current) : undefined;
   const narrowed = query.trim() || place || filter ? `${query}\n${place}\n${filter ?? ""}` : "";
   const shared = useEquipment(workspace, today || localDay(Date.now()), () => failed(new Error("A change you made as the connection dropped could not be saved. The list shows what the team has.")));
   const { team, me } = shared, teamTab = !!team && onTeam;
@@ -120,7 +137,7 @@ export function App() {
   useKeepFocus(all);
   useBesidePlace(all, ".bl-main", wide ? open?.id ?? openShared?.key : null);
   useListMotion(all, wide && (open ?? openShared) ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.bl-main, .bl-beside)", aside: true, ready: !!list });
-  useListMotion(first, NONE, { view: teamTab ? "team" : rows.length ? "" : "none", ready: !!list });
+  useListMotion(first, NONE, { view: teamTab ? "team" : !rows.length ? "none" : onPlaces ? `places ${room ? `in ${room.key}` : ""}` : "", ready: !!list });
 
   useEffect(() => mini.on("params", (p) => { const id = thingOf(p), key = sharedOf(p); if (id) { setOnTeam(false); setOpenId(id); } if (key) setSent(key); }), []);
   useEffect(() => {
@@ -129,7 +146,7 @@ export function App() {
     mini.ui.setTitle(TITLE, soon ? `${soon} coming up` : list.things.length ? list.summary : undefined);
   }, [list]);
 
-  useEffect(() => mini.on("context", (c) => { setWorkspace(c.workspace); setOnTeam(false); setSharedKey(null); }), []);
+  useEffect(() => mini.on("context", (c) => { setWorkspace(c.workspace); setOnTeam(false); setSharedKey(null); setRoom(null); }), []);
   // The thing on show is one the whole team can open, so Mini gives it a discussion and "Hand to a teammate". A person's own never is.
   const shownShared = openShared && { key: openShared.key, title: openShared.item.name }, linkable = open ? { key: mineKey(open.id), title: open.name } : shownShared;
   useEffect(() => { mini.shared?.show(shownShared ?? null); }, [shownShared?.key, shownShared?.title]);
@@ -211,6 +228,38 @@ export function App() {
     }
     setDialog({ kind: "insurance" });
   }
+  /** Puts things in another place, one after the other, all taken back in one press. What could not be moved stays, and the form says why. */
+  async function putIn(all: readonly ThingRow[], to: string, words: (n: number) => string) {
+    const undos: Undo[] = [];
+    try {
+      for (const { id } of all) {
+        const { undo } = await belongings.call("belongings.update.v1", { id, place: to });
+        if (undo) undos.push(undo);
+      }
+    } finally {
+      await reload();
+      if (undos.length) say(words(undos.length), undos);
+    }
+    close();
+  }
+  const moveTo = (all: readonly ThingRow[], to: string) => putIn(all, to, (n) => (n === 1 ? `Moved to ${to}: ${all[0]?.name}` : `${thingsText(n)} moved to ${to}`));
+  async function rename(place: Place, name: string) {
+    otherName.current = fold(name);
+    await putIn([...place.things, ...place.gone], name, () => `${place.name} is now ${name}`);
+    otherName.current = place.key;
+    setRoom(fold(name));
+  }
+  const money = (minor: number) => sayMoney(minor, currency);
+  const copyPlace = (place: Place) => attempt(async () => {
+    if (!(await copyText(placeText(place, money)))) throw new Error("The list could not be copied from this window.");
+    say(`Copied: ${placeName(place)}`);
+  });
+  const printPlace = (place: Place) => attempt(async () => {
+    const name = placeName(place);
+    if (!(await printPaper(name, placePaper(place, name, await coversOf(place.things), today, money)))) throw new Error("This window cannot print. Copy the list instead.");
+  });
+  const showPlaces = (on: boolean) => { keepByPlace(on); setByPlace(on); setRoom(null); if (on) { setQuery(""); setPlace(""); setFilter(undefined); } };
+  const leaveRoom = () => { const key = room?.key; setRoom(null); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-place="${CSS.escape(key || "nowhere")}"]`)?.focus()); };
   async function lend(row: ThingRow, loan: { to: string; since: string; back: string }) {
     const { thing, undo } = await belongings.call("belongings.lend.v1", { id: row.id, ...loan, change: !!row.lent });
     close();
@@ -229,7 +278,7 @@ export function App() {
   });
   const remove = (row: ThingRow) => attempt(async () => {
     // Its neighbour in the group it is in: what is sold or gone is folded away below the rest.
-    const group = shown.filter((r) => !r.gone === !row.gone), at = group.findIndex((r) => r.id === row.id), next = (group[at + 1] ?? group[at - 1])?.id;
+    const group = (room ? [...room.things, ...room.gone] : shown).filter((r) => !r.gone === !row.gone), at = group.findIndex((r) => r.id === row.id), next = (group[at + 1] ?? group[at - 1])?.id;
     const { undo } = await belongings.call("belongings.delete.v1", { id: row.id });
     setOpenId(null);
     await reload();
@@ -355,15 +404,17 @@ export function App() {
     : dialog.kind === "stepBack" ? <StepBackDialog team={team ?? ""} all={keepers(shared.rows, me)} me={me} onSave={(all) => kept(shared.offer(all), `${team ?? "The team"} sees that ${all.length === 1 ? `it needs someone: ${all[0]?.item.name}` : `${all.length} things need someone`}`)} onClose={close} />
     : dialog.kind === "insurance" ? <InsuranceDialog today={today} onPrices={() => setDialog({ kind: "prices" })} onSaved={(words) => say(words)} onClose={close} />
     : dialog.kind === "prices" ? <PricesDialog rows={rows.filter((r) => !r.gone && !r.price)} currency={currency} onSave={setPrices} onClose={() => setDialog({ kind: "insurance" })} />
+    : dialog.kind === "rename" ? <RenameDialog place={dialog.place} places={places} onSave={(name) => rename(dialog.place, name)} onClose={close} />
+    : dialog.kind === "move" ? <MoveDialog place={dialog.place} places={places} currency={currency} onSave={moveTo} onClose={close} />
     : dialog.kind === "currency" ? <CurrencyDialog currency={currency} onSave={setCurrency} onClose={close} />
     : dialog.kind === "morning" ? <MorningDialog morning={morning} onSave={remind} onClose={close} />
     : <DeletedDialog onRestore={async (id) => { await belongings.call("belongings.restore.v1", { id }); setToasts([]); await reload(); }} onClear={async () => { await belongings.call("belongings.deleted.clear.v1", {}); setToasts([]); await reload(); }} onClose={close} />
   );
-  const addButton = { label: "Add thing", onClick: () => setDialog({ kind: "add", ...(place ? { start: { brief: true, place } } : {}) }), haspopup: "dialog" as const };
+  const addButton = { label: "Add thing", onClick: () => setDialog({ kind: "add", ...(room?.name || place ? { start: { brief: true, place: room?.name || place } } : {}) }), haspopup: "dialog" as const };
   const chips = FILTER_WORDS.filter(([f]) => list && (list.counts[f] > 0 || filter === f));
   const example = rows.find((r) => isExample(r) && !r.gone);
   const shownPage = page || sharedPage, shownName = open?.name ?? openShared?.item.name ?? "";
-  const searching = rows.length >= SEARCH_FROM || !!query;
+  const searching = !onPlaces && (rows.length >= SEARCH_FROM || !!query);
 
   const leftLoan = (form: string) => {
     if (!form.startsWith("lend:")) return null;
@@ -400,14 +451,20 @@ export function App() {
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={addButton.onClick}>Add thing</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
-            {(searching || list.places.length > 1 || chips.length > 0) && <div class="bl-filters">
+            {canPlace && <Segmented label="Show" value={onPlaces ? "places" : "all"} onChange={(v) => showPlaces(v === "places")} items={[{ value: "all", label: "All things" }, { value: "places", label: "By place" }]} />}
+            {!onPlaces && (searching || list.places.length > 1 || chips.length > 0) && <div class="bl-filters">
               {searching && <SearchField label="Search your things" placeholder="Search" value={query} onInput={setQuery} />}
               {list.places.length > 1 && <Select ariaLabel="Place" width={textPx(140)} value={place} onChange={setPlace} options={[{ value: "", label: "All places" }, ...list.places.map((p) => ({ value: p, label: p }))]} />}
               {chips.length > 0 && <ChipGroup label="Show only">{chips.map(([f, words]) => <Chip key={f} pressed={filter === f} count={list.counts[f]} onClick={() => setFilter(filter === f ? undefined : f)}>{words}</Chip>)}</ChipGroup>}
             </div>}
             {/* Nothing found is said by the panel below. */}
             <p class="sr-only" role="status">{narrowed && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "thing" : "things"} found` : ""}</p>
-            {shown.length === 0
+            {room ? <>
+                <PlaceHead place={room} currency={currency} onLeave={leaveRoom} onMove={() => setDialog({ kind: "move", place: room })} onRename={() => setDialog({ kind: "rename", place: room })} onCopy={() => void copyPlace(room)} onPrint={() => void printPlace(room)} />
+                <ThingList rows={[...room.things, ...room.gone]} today={today} narrowed={`in ${room.key || "nowhere"}`} version={version} openId={wide ? openId : null} onOpen={(r, keyboard) => openThing(r.id, keyboard)} onBack={(r) => void isBack(r)} />
+              </>
+              : onPlaces ? <PlaceCards places={places} currency={currency} version={version} onOpen={(key) => { otherName.current = null; setRoom(key); }} />
+              : shown.length === 0
               ? <EmptyPanel size="compact" icon="search" announce title={query.trim() ? `Nothing fits “${query.trim()}”` : "Nothing fits"} action={{ label: "Show all things", onClick: () => { setQuery(""); setPlace(""); setFilter(undefined); } }}
                   secondary={query.trim() ? { label: `Add “${cut(query.trim(), 30)}”`, icon: "plus", haspopup: "dialog", onClick: () => setDialog({ kind: "add", start: { brief: true, name: query.trim(), ...(place ? { place } : {}) } }) } : undefined} />
               : <ThingList rows={shown} today={today} narrowed={narrowed} version={version} openId={wide ? openId : null} onOpen={(r, keyboard) => openThing(r.id, keyboard)} onBack={(r) => void isBack(r)} />}
