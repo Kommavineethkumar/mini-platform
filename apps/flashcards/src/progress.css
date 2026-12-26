@@ -1,0 +1,118 @@
+/* The Progress page. Its charts are in the app's own colour, from a light tint to the full one; words and numbers stay in the text inks. */
+.progress-page { --tone-1: color-mix(in oklab, var(--home-tone) 30%, var(--raised)); --tone-2: color-mix(in oklab, var(--home-tone) 52%, var(--raised)); --tone-3: color-mix(in oklab, var(--home-tone) 76%, var(--raised)); --tone-4: var(--home-tone); }
+.progress-page > .top .inp { max-width: 220px; }
+.progress-card { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; padding: var(--sp-5); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.flashcards .progress-page h2.large { font-size: calc(var(--fs-head) * 1.6); letter-spacing: var(--track-head); text-wrap: balance; }
+.stands { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); }
+.stands > div { flex: 1 1 240px; min-width: 0; display: grid; gap: var(--sp-1); }
+.progress-page :is(dl, dd, figure) { margin: 0; }
+.facts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-8); padding-block: var(--sp-1) var(--sp-2); }
+.facts dt { color: var(--muted); font-size: var(--fs-sm); }
+.facts dd { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.progress-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: var(--sp-4); }
+.figure { text-wrap: pretty; }
+.figure strong { font-size: calc(var(--fs-head) * 1.3); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
+
+.keys > span { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.stages > span { min-width: 4px; }
+
+.chart { display: grid; gap: var(--sp-2); min-width: 0; }
+.chart figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); }
+.chart-line { min-height: 1lh; min-width: 0; }
+.chart table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.chart :is(td, th) { padding: 0; }
+.chart td[data-n] { cursor: default; }
+.heat td[data-n] { outline: none; }
+
+/* The calendar: a square a day, a column a week. */
+.heat :is(thead td, tbody th) { width: calc(30px * var(--text-scale)); }
+.heat th { font-size: var(--fs-micro); line-height: 1; font-weight: var(--fw-regular); color: var(--muted); text-align: start; white-space: nowrap; }
+.heat thead th { padding: 0 0 var(--sp-1) 1px; }
+.heat td > span { display: block; aspect-ratio: 1; margin: calc(var(--sp-05) * .75); }
+:is(.heat td > span, .cell) { border-radius: var(--r-xs); background: var(--fill2); }
+:is(.heat td > span, .cell)[data-level="1"] { background: var(--tone-1); }
+:is(.heat td > span, .cell)[data-level="2"] { background: var(--tone-2); }
+:is(.heat td > span, .cell)[data-level="3"] { background: var(--tone-3); }
+:is(.heat td > span, .cell)[data-level="4"] { background: var(--tone-4); }
+/* Before anything was kept: an outline, not an empty day. */
+.heat td > span[data-unknown] { background: none; box-shadow: inset 0 0 0 1px var(--hair-0); }
+.heat td[aria-current] > span { outline: 1.5px solid var(--ink2); outline-offset: 1px; }
+.heat td[data-on] > span { outline: 2px solid var(--ink); outline-offset: 0; }
+.heat td:focus-visible > span { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.scale { display: inline-flex; align-items: center; gap: var(--sp-05); }
+.scale .cell { width: 11px; height: 11px; }
+.scale .cell:first-of-type { margin-inline-start: var(--sp-1); }
+.scale .cell:last-of-type { margin-inline-end: var(--sp-1); }
+
+/* The small square beside a word that says what a colour is. */
+.key { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: var(--r-2xs); background: var(--tone-3); }
+
+/* One bar a day, on one line. */
+.bars { margin-top: var(--sp-4); border-bottom: 1px solid var(--hair2); }
+.bars td { vertical-align: bottom; border-radius: var(--r-xs) var(--r-xs) 0 0; }
+.stack { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 88px; }
+.bar { flex: none; width: calc(100% - 2px); max-width: 16px; min-height: 3px; background: var(--tone-3); }
+.bar:first-child, .top + .bar { border-radius: var(--r-xs) var(--r-xs) 0 0; }
+.bar[data-rest] { background: var(--hair3); }
+.bar[data-rest] + .bar { border-top: 2px solid var(--raised); }
+.bars td[aria-current] .bar:not([data-rest]) { background: var(--tone-4); }
+.bars td[data-on] { background: var(--fill2); }
+.bars td:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.stack .top { position: absolute; top: calc(-1lh - 1px); font-size: var(--fs-meta); line-height: var(--lh-tight); color: var(--muted); }
+.stack .top[data-edge="start"] { inset-inline-start: 0; }
+.stack .top[data-edge="end"] { inset-inline-end: 0; }
+.ends { display: flex; justify-content: space-between; font-size: var(--fs-meta); }
+/* What is said under a chart is one size. */
+.progress-pair figure ~ p { font-size: var(--fs-sm); }
+.keys { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
+.key[data-rest] { background: var(--hair3); }
+
+/* Where the cards stand, from new to well known. */
+.stages { display: flex; gap: var(--sp-05); height: 14px; border-radius: var(--r-md); overflow: hidden; }
+:is(.stages > span, .key)[data-stage="new"] { background: var(--hair2); }
+:is(.stages > span, .key)[data-stage="learning"] { background: var(--tone-1); }
+:is(.stages > span, .key)[data-stage="known"] { background: var(--tone-2); }
+:is(.stages > span, .key)[data-stage="wellKnown"] { background: var(--tone-4); }
+.stage-words { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-3); }
+.stage-words dt { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.stage-words dd { display: grid; }
+.stage-words strong { font-size: var(--fs-head); line-height: var(--lh-tight); }
+.stage-words .muted { font-size: var(--fs-sm); }
+
+.often { display: flex; flex-direction: column; gap: var(--sp-3); }
+/* A line that is cut keeps what is only read out inside it: the page would scroll sideways for it. */
+.forgotten .mini-lr-sub { position: relative; }
+.often-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+.often-head > div { flex: 1 1 240px; min-width: 0; }
+
+@media (max-width: 460px) {
+  /* The choice of a deck stands under the title, as wide as the page. */
+  .progress-page > .top { flex-wrap: wrap; }
+  .progress-page > .top h1 { flex-basis: 60%; }
+  .progress-page > .top > div { flex: 1 1 100%; }
+  .progress-page > .top .inp { max-width: none; }
+  .progress-card { padding: var(--sp-4); }
+  .stands .btn { flex: 1 1 100%; }
+  .facts { justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+  .stage-words { grid-template-columns: 1fr 1fr; }
+  .heat :is(thead td, tbody th) { width: calc(26px * var(--text-scale)); }
+  .often-head .btn { flex: 1 1 100%; }
+  .forgotten .mini-lr-meta { display: none; }
+}
+
+/* Forced colours drop every tint: a day fills up with its answers, and what is remembered is full where the forgotten is an outline. */
+@media (forced-colors: active) {
+  .progress-card { border: 1px solid CanvasText; }
+  :is(.heat td > span, .cell) { border: 1px solid GrayText; forced-color-adjust: none; background: Canvas; }
+  :is(.heat td > span, .cell)[data-level="1"] { background: linear-gradient(CanvasText, CanvasText) bottom / 100% 25% no-repeat Canvas; }
+  :is(.heat td > span, .cell)[data-level="2"] { background: linear-gradient(CanvasText, CanvasText) bottom / 100% 50% no-repeat Canvas; }
+  :is(.heat td > span, .cell)[data-level="3"] { background: linear-gradient(CanvasText, CanvasText) bottom / 100% 75% no-repeat Canvas; }
+  :is(.heat td > span, .cell)[data-level="4"] { background: CanvasText; }
+  .heat td > span[data-unknown] { border-style: dotted; }
+  .heat td:is(:focus-visible, [data-on], [aria-current]) > span { outline: 2px solid Highlight; outline-offset: 1px; }
+  .bars td:focus-visible { outline: 2px solid Highlight; }
+  :is(.bar, .key, .stages > span), .bars td[aria-current] .bar:not([data-rest]), :is(.stages > span, .key)[data-stage="wellKnown"] { border: 1px solid CanvasText; forced-color-adjust: none; background: CanvasText; }
+  :is(.bar, .key)[data-rest], :is(.stages > span, .key)[data-stage="new"] { background: Canvas; }
+  :is(.stages > span, .key)[data-stage="learning"] { background: repeating-linear-gradient(90deg, CanvasText 0 1px, Canvas 1px 5px); }
+  :is(.stages > span, .key)[data-stage="known"] { background: repeating-linear-gradient(90deg, CanvasText 0 2px, Canvas 2px 4px); }
+}

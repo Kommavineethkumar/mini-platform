@@ -9,6 +9,7 @@ import type { ContextsTree } from "@mini/types";
 import { openIn } from "./acrossDayStore";
 import { announce } from "./announce";
 import { resolveContext, sameContext } from "./contextSwitch";
+import { bringPartBack } from "./homeArrangeStore";
 import { followKept, keepRows, KEPT_MAX, keptGone, keptIn, keptRows, keptTarget, moveKept, parseKept, putBack, serializeKept, setLine, takeOff, type KeptFile, type KeptFiles, type KeptRow } from "./homeKept";
 import { heldTitle } from "./homeProject";
 import { labKeptOnHome } from "./labSignals";
@@ -121,6 +122,7 @@ export function keepOnHome(rows: readonly SbEntry[]): boolean {
   const r = keepRows(files.peek(), at, rows, Date.now());
   if (r.full) toast(`Home holds up to ${KEPT_MAX} things from a workspace. Take one off to make room.`, { icon: "warn" });
   if (!commit(r.files)) return false;
+  bringPartBack("kept");
   const one = r.added.length === 1 ? rowOf(r.added[0] ?? "") : undefined;
   announce(one ? `Kept ${heldTitle(one)} on Home` : `Kept ${r.added.length} things on Home`);
   toast("Kept on Home.", { icon: "star", action: "Undo", undo: true, onAction: () => { commit(r.added.reduce((f, key) => { const x = rowOf(key); return x ? takeOff(f, x) : f; }, files.peek())); } });

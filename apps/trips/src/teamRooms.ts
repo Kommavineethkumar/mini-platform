@@ -8,6 +8,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { handOn, type Invoke, leftOnSchedule, takeOff } from "./alongside";
 import { backWords, didWords } from "./did";
 import { BOOKINGS_MAX, BRING_MAX, DATES_MAX, PLAN_MAX, TODO_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
+import { hasJournal, moveJournal } from "./journalStore";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
 import { changesFrom, fromRoom, goingIn, goingRow, isForAll, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Change, type Listed, onDay, readHead, readListed, readRow, reads, roomOf, rowsFor, same, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
 
@@ -359,7 +360,8 @@ export class TeamTrips {
         if (t.team?.scope !== key || listed.has(t.id)) continue;
         if (shut || r.status === "live") {
           // What the person put there themselves, and what they packed, does not go with the trip.
-          const own = await dropCopy(ctx, t.id, (was) => leftWith(was, newId()));
+          const told = await hasJournal(ctx, t.id), own = await dropCopy(ctx, t.id, (was) => leftWith(was, newId(), told));
+          if (own && told) await moveJournal(ctx, t.id, own.id);
           if (own) { left.push(own.name); after.push(() => this.daysGoOn(t, own)); }
           else after.push(() => this.daysStay(t, t.id === shown));
           this.copies.delete(t.id);

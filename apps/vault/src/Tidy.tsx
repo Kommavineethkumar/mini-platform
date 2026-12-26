@@ -15,7 +15,7 @@ export interface TidyPlace { /** Rows left as they are, by key. */ left: Readonl
 export const tidyStart = (): TidyPlace => ({ left: new Set(), comparing: null, more: new Map(), fine: false });
 
 const SHOWN = 5;
-const PRESS: Record<TidyPress, string> = { compare: "Compare", change: "Change password", settings: "Edit in Settings", show: "Show how" };
+const PRESS: Record<TidyPress, string> = { compare: "Compare", change: "Change password", edit: "Edit", show: "Show how" };
 /** The picture and the colour of a group: those of its count at the top (Health.tsx), or none for what is not about a password. */
 const LOOK: Record<TidyKind, { icon: IconName; part?: Standing }> = { kept: { icon: "key" }, weak: { icon: "warn", part: "weak" }, reused: { icon: "copy", part: "shared" }, old: { icon: "clock", part: "old" }, twins: { icon: "user" }, gaps: { icon: "edit" }, http: { icon: "globe" } };
 /** For logins from before Mini kept the date of a password: the last change of anything stands in for it. */
@@ -102,7 +102,6 @@ export function Tidy({ groups, head, foot, onlyNews, samePassword, place, onPlac
 
   function press(row: TidyRow) {
     if (row.press === "compare") onPlace({ ...place, comparing: row.key });
-    else if (row.press === "settings") openSettings();
     else onPress(row);
   }
 
