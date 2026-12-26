@@ -8,6 +8,7 @@ import type { Desk, OpenFile, SheetView } from "../../desk";
 import { count } from "../../words";
 import type { ViewProps } from "../registry";
 import { useCarry } from "../calendar/carry";
+import { comeTo } from "../come";
 import { cameBack, showRows } from "./back";
 import { Card } from "./Card";
 import { called, type Chart, chartOf, fitsKept, itemsOf, mend, MOST_CHARTS, nameKept, newId, offers, pack, withMore } from "./model";
@@ -40,10 +41,7 @@ export function ChartsView({ desk, file, view, set, onSet, onRow }: ViewProps) {
     focus.current = { id: (items[at + 1] ?? items[at - 1])?.id ?? "", grip: true };
     // It goes back onto the page as it is by then, on the sheet it was on.
     desk.said(`Removed ${name}`, "Undo", () => { void (async () => {
-      if (!desk.files.includes(file)) return;
-      if (desk.front !== file) desk.show(file);
-      if (file.sheet !== sheet) await desk.setSheet(sheet, file);
-      const v = desk.view(file);
+      const v = await comeTo(desk, file, sheet) ? desk.view(file) : undefined;
       if (!v) return;
       const now = itemsOf(v.shown, v.look.sets.charts ?? {}), list = withMore(now.filter((i) => i.id !== gone.id), gone.raw as Record<string, unknown>, Math.min(at, now.length));
       if (list) desk.setChoices("charts", { list });
@@ -84,7 +82,7 @@ export function ChartsView({ desk, file, view, set, onSet, onRow }: ViewProps) {
           ? <Card key={it.id} sheet={shown} rows={rows} words={words} only={only} c={it.chart} place={i} of={items.length} wide={wide} opened={fresh === it.id} acts={{
             change: (c) => change(it.id, c), remove: () => remove(i), move: (by) => move(i, i + by), say: (t) => desk.said(t),
             copy: () => add({ ...(it.chart as Chart), ...(it.chart?.name ? { name: `${it.chart.name} copy` } : {}) }, false, i + 1),
-            show: (now, row, name) => { if (now) showRows(desk, file, view, now, { id: it.id, name, all: !!it.chart?.all }); else onRow(row); },
+            show: (now, row, name) => { if (now) showRows(desk, file, view, now, { id: it.id, name, all: !!it.chart?.all }); else { /* A chart of all rows has some that the conditions hide just now. */ desk.bring(row); onRow(row); } },
             ...(file.path && !desk.folderTaken ? { save: (name, png) => void desk.saveBeside(file, name, png, "pictures") } : {}),
           }} />
           : <section key={it.id} class="ch-card ch-lost" data-half="" data-id={it.id} data-drop={i} aria-label={nameKept(it.raw) || "A chart that lacks a column"}>
@@ -106,13 +104,13 @@ export function ChartsView({ desk, file, view, set, onSet, onRow }: ViewProps) {
 
 /** "Keep as a chart" beside an answer: whether its question can be drawn, and putting it on the page of its sheet. */
 export const canKeep = (view: SheetView, q: Question): boolean => chartOf(view.shown, q) !== null;
-export function keepAsChart(desk: Desk, _file: OpenFile, view: SheetView, q: Question): void {
+export function keepAsChart(desk: Desk, file: OpenFile, view: SheetView, q: Question): void {
   const c = chartOf(view.shown, q);
   if (!c) return;
-  const items = itemsOf(view.shown, view.look.sets.charts ?? {}), list = withMore(items, pack(view.shown, c));
+  const sheet = file.sheet, items = itemsOf(view.shown, view.look.sets.charts ?? {}), list = withMore(items, pack(view.shown, c));
   if (!list) { desk.said(FULL); return; }
   desk.setChoices("charts", { list });
-  if (view.look.kind === "charts") desk.said(`Kept as a chart: ${called(view.shown, c)}`); else desk.said(`Kept as a chart: ${called(view.shown, c)}`, "See it", () => { desk.setLook("charts"); });
+  if (view.look.kind === "charts") desk.said(`Kept as a chart: ${called(view.shown, c)}`); else desk.said(`Kept as a chart: ${called(view.shown, c)}`, "See it", () => { void comeTo(desk, file, sheet).then((there) => { if (there) desk.setLook("charts"); }); });
 }
 
 export const chartsSketch = () => (

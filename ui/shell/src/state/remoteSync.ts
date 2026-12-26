@@ -6,6 +6,7 @@ import { appCommand } from "../frame/appCommand";
 import { routeEnv } from "../frame/voice/routeEnv";
 import { audienceContext as audience, lockedNow, presenting, setPresenting } from "./audience";
 import { activityNow, activityState, buildPresented, routeAct, withoutShellActivities } from "./islandActivities";
+import { mayShow, withoutHidden } from "./inProgress";
 import { TIMER_OWNER } from "./reminderTimersModel";
 import { STOPWATCH_OWNER } from "./stopwatchModel";
 import { buildRemoteState, parseShellRemoteCommand, remoteStateSignature, sharedOnShow } from "./remoteSyncModel";
@@ -120,7 +121,7 @@ export function wireRemoteSync(): void {
       titles: titles.value,
       // A timer is for whoever left the computer, so a paired phone counts it down too. A phone paired with chosen apps only is not
       // sent it: the host drops what no chosen app owns.
-      activities: buildPresented(withoutShellActivities(activityState.value, [TIMER_OWNER, STOPWATCH_OWNER]), Object.values(islands.value), (id) => (id === TIMER_OWNER ? "Timer" : id === STOPWATCH_OWNER ? "Stopwatch" : nameOf(id)), activityNow.value, audience.value),
+      activities: buildPresented(withoutShellActivities(withoutHidden(activityState.value, mayShow), [TIMER_OWNER, STOPWATCH_OWNER]), Object.values(islands.value).filter((e) => e.kind === "needs" || mayShow(e.appId)), (id) => (id === TIMER_OWNER ? "Timer" : id === STOPWATCH_OWNER ? "Stopwatch" : nameOf(id)), activityNow.value, audience.value),
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
       presenting: presenting.value, shared: onShow.shared,

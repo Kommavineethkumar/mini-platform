@@ -59,6 +59,9 @@ importers:
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
+      '@mini/tables':
+        specifier: workspace:*
+        version: link:../../ui/tables
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types
@@ -1026,6 +1029,9 @@ importers:
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       preact:
         specifier: 10.29.8
         version: 10.29.8

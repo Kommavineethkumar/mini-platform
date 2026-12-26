@@ -4,7 +4,7 @@
 // is written from this file itself.
 import type { JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Icon, IconButton, motionLevel, Popover, SearchField, Segmented, Select } from "@mini/kit";
+import { Button, Checkbox, DateInput, Dialog, Icon, IconButton, motionLevel, Popover, SearchField, Segmented, Select } from "@mini/kit";
 import { Face, hueOf } from "./ActionStamps";
 import { cardCount, oneLine, type Kind, type Person } from "./model";
 import { ACTION_LANE } from "./nextJobs";
@@ -436,8 +436,10 @@ function Editor({ here, row, x, y, onClose, onCard }: { here: TimelineHere; row:
           <p class="tl-edit-read"><Face person={row.who} hues={here.hues} /><span>{[spanWords(row), long > 1 ? daysText(long) : "", row.who?.name ?? NOBODY_YET, row.done ? "Done" : row.column ?? ""].filter(Boolean).join(" · ")}</span></p>
         ) : <>
           <div class="tl-edit-days">
-            <label><span>Starts</span><input class="inp" type="date" value={row.start ?? ""} max={!ends ? row.end ?? undefined : undefined} onChange={(e) => set("start")(e.currentTarget.value)} /></label>
-            <label><span>Ends</span><input class="inp" type="date" value={row.end ?? ""} disabled={!ends} onChange={(e) => set("end")(e.currentTarget.value)} /></label>
+            {/* biome-ignore lint/a11y/noLabelWithoutControl: the date box in it is an input */}
+            <label><span>Starts</span><DateInput class="inp" value={row.start ?? ""} max={!ends ? row.end ?? undefined : undefined} onSettle={set("start")} /></label>
+            {/* biome-ignore lint/a11y/noLabelWithoutControl: the date box in it is an input */}
+            <label><span>Ends</span><DateInput class="inp" value={row.end ?? ""} disabled={!ends} onSettle={set("end")} /></label>
           </div>
           {ends && !row.end && (
             // biome-ignore lint/a11y/useSemanticElements: a few quick days beside the field they fill; a fieldset brings a legend and a border to undo.

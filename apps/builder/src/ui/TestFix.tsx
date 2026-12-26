@@ -6,6 +6,8 @@ import type { ComponentChildren } from "preact";
 import { Button, Icon, IconButton, motionLevel, Segmented, Select, Spinner } from "@mini/kit";
 import { isPreviewNote } from "../core/app/uses";
 import { FRESH_SEED } from "../core/app/smoke";
+import { tablesOf } from "../core/app/records";
+import { FILLS, type FillId, fillKv } from "../core/testData";
 import { buildAppDoc } from "../core/preview";
 import { type AppError, type Finding, fitScale, headline, OWN_MAX, OWN_MIN, readAppError, SEVERITY_WORD, type SizeId, SIZES, stillThere, type Theme, toFix } from "../core/testRun";
 import { drawFrame } from "./repaint";
@@ -52,6 +54,8 @@ export function TestView({ tester: t, html, kv, theme, name, onClose }: { tester
   const pick: Pick = narrow && picked === "all" ? "phone" : picked;
   const [look, setLook] = useState<Look>(theme);
   const [screen, setScreen] = useState("");
+  const tables = useMemo(() => tablesOf(html).length > 0, [html]);
+  const [fill, setFill] = useState<FillId>("asis");
   const [open, setOpen] = useState<{ key: string; n: number } | null>(null);
   const [sheet, setSheet] = useState(false);
   const [px, setPx] = useState(t.own ?? 560);
@@ -74,7 +78,8 @@ export function TestView({ tester: t, html, kv, theme, name, onClose }: { tester
   const scale = drag?.scale ?? scaleFor(rows);
   // A screen that is blank until something is added is shown as it is then.
   const bare = on?.kind === "blank" && on.first?.empty === true;
-  const start = useMemo(() => (bare ? { ...FRESH_SEED } : kv), [bare, kv]);
+  const inIt: FillId = bare ? "none" : tables ? fill : "asis";
+  const start = useMemo(() => (inIt === "none" ? { ...FRESH_SEED } : inIt === "asis" ? kv : fillKv(html, inIt, kv) ?? kv), [inIt, kv, html]);
 
   const choose = (f: Finding) => {
     if (open?.key === f.key) { setOpen(null); return; }
@@ -83,6 +88,9 @@ export function TestView({ tester: t, html, kv, theme, name, onClose }: { tester
     if (!first) return;
     if (pick !== "all" && f.sizes.length && !f.sizes.includes(pick)) setPicked(f.sizes[0] ?? "phone");
     if (KIND_OF_LIGHT.has(f.kind) && look !== "both" && !f.themes.includes(look)) setLook(f.themes[0] ?? "light");
+    // With the records it shows with, or back to the app's own.
+    const needs = f.fills?.[0];
+    if (needs ? !f.fills?.some((x) => x === fill) : fill !== "asis") setFill(needs ?? "asis");
     if (first.screen) setScreen(first.screen);
     if (narrow) setSheet(false);
   };
@@ -128,6 +136,8 @@ export function TestView({ tester: t, html, kv, theme, name, onClose }: { tester
             items={[...(narrow ? [] : [{ value: "all" as const, label: "All sizes" }]), ...SIZES.map((s) => ({ value: s.id as Pick, label: s.label })), ...(pick === "own" ? [{ value: "own" as const, label: <span class="num">{px} px</span> }] : [])]} />
           <Segmented<Look> kind="choice" label="Light or dark" value={look} onChange={setLook} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "both", label: "Both" }]} />
           {screens.length > 1 && <Select ariaLabel="Screen" value={screens.includes(screen) ? screen : screens[0] ?? ""} options={screens.map((s) => ({ value: s, label: s }))} onChange={(s) => { setScreen(s); setOpen(null); }} width={150} />}
+          {tables && <span class="bd-tf-in muted small" aria-hidden="true">Data</span>}
+          {tables && <Select ariaLabel="What the app has in it" value={inIt} options={FILLS.map((f) => ({ value: f.id, label: f.label }))} onChange={(v) => { setFill(FILLS.find((f) => f.id === v)?.id ?? "asis"); setOpen(null); }} width={130} />}
           <span class="grow" />
           <IconButton icon="x" label="Close the test" onClick={onClose} shortcut="Esc" />
         </div>
@@ -144,7 +154,7 @@ export function TestView({ tester: t, html, kv, theme, name, onClose }: { tester
 
 /** One live copy in the frame of a device. It runs in a sandbox of its own, and what comes out of it is an error or nothing. */
 function Copy({ id, label, px, tall, theme, scale, small, html, kv, name, screen, mark, markKey, still, both, wrong, onPick, onError, edge }: {
-  id: SizeId; label: string; px: number; tall: number; theme: Theme; scale: number; small: boolean; html: string; kv?: Record<string, string>; name: string; screen: string;
+  id: SizeId; label: string; px: number; tall: number; theme: Theme; scale: number; small: boolean; html: string; kv?: Record<string, unknown>; name: string; screen: string;
   mark: Finding | null; markKey: number; still: boolean; both: boolean; wrong: number | null; onPick?: () => void; onError: (e: AppError) => void; edge?: ComponentChildren;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -212,7 +222,7 @@ function Findings({ t, html, open, onOpen, narrow, sheet, onSheet }: { t: Tester
   const good = t.result !== null && toFix(t.findings) === 0 && !t.testing;
   const title = first ? "Testing your app" : t.result || t.findings.length ? headline(t.findings) : t.trouble ? "Not tested" : "Testing your app";
   const r = t.result;
-  const looked = r && [t.own ? "4 sizes" : "3 sizes", "light and dark", r.screens.length > 1 ? `${r.screens.length} screens` : ""].filter(Boolean);
+  const looked = r && [t.own ? "4 sizes" : "3 sizes", "light and dark", r.screens.length > 1 ? `${r.screens.length} screens` : "", r.full ? "long names and a lot in it" : ""].filter(Boolean);
   const rowOf = (f: Finding) => <Row key={f.key} f={f} fix={t.fixes.get(f.key)} on={open === f.key} onOpen={() => onOpen(f)} t={t} html={html} />;
   const head = (
     <>
@@ -237,7 +247,7 @@ function Findings({ t, html, open, onOpen, narrow, sheet, onSheet }: { t: Tester
           </div>
         )}
         {main.length > 0 && <ul class="bd-tf-items">{main.map(rowOf)}</ul>}
-        {good && !small.length && <AllGood tried={r?.tried === true} forms={(r?.forms ?? 0) > 0} />}
+        {good && !small.length && <AllGood full={r?.full === true} tried={r?.tried === true} forms={(r?.forms ?? 0) > 0} />}
         {small.length > 0 && (<><h3 class="bd-tf-h">Small things</h3><ul class="bd-tf-items">{small.map(rowOf)}</ul></>)}
         {stuck > 0 && !t.model && <p class="bd-tf-note"><Icon name="info" size={13} /> {can ? `${stuck === 1 ? "One of these needs" : `${stuck} of these need`} a model.` : "These need a model."} Connect one, and Builder changes the app itself.</p>}
         {fixed.length > 0 && (
@@ -285,8 +295,8 @@ function Row({ f, fix, on, onOpen, t, html }: { f: Finding; fix: Fix | undefined
 }
 
 /** Nothing wrong: worth a moment, with what was looked at. */
-function AllGood({ tried, forms }: { tried: boolean; forms: boolean }) {
-  const lines = ["Fits a phone, a tablet and a wide screen", "Reads well in light and in dark", "Easy to tap, and every button has a name", ...(forms ? ["The forms for adding things fit as well"] : []), ...(tried ? ["No error when its buttons were pressed"] : [])];
+function AllGood({ tried, forms, full }: { full: boolean; tried: boolean; forms: boolean }) {
+  const lines = ["Fits a phone, a tablet and a wide screen", "Reads well in light and in dark", "Easy to tap, and every button has a name", ...(forms ? ["The forms for adding things fit as well"] : []), ...(full ? ["Holds up with long names and with a lot in it"] : []), ...(tried ? ["No error when its buttons were pressed"] : [])];
   return (
     <div class="bd-tf-good">
       <svg viewBox="0 0 96 96" width="96" height="96" aria-hidden="true"><circle class="halo" cx="48" cy="48" r="44" /><circle class="disc" cx="48" cy="48" r="32" /><path d="M35 49l9 9 18-19" /></svg>

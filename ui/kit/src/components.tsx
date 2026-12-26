@@ -9,6 +9,7 @@ import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { HeatPick } from "./heatPick";
 import { useIconChange } from "./iconChange";
+import { DateInput } from "./dateBox";
 import { emptiesFirst } from "./searchClear";
 import { sayMainKey, sendsWithMod } from "./sendKey";
 import { lettersLeft, NO_ROOM, useGrowing } from "./growing";
@@ -409,22 +410,30 @@ export function Field<N extends string>(props: { label?: string; ariaLabel?: str
   const type = props.type ?? (props.icon === "search" ? "search" : "text");
   const search = type === "search";
   useEffect(() => { if (search) emptiesFirst(); }, [search]);
+  const said = {
+    "aria-label": props.label ? undefined : props.ariaLabel ?? props.placeholder, "aria-required": props.required || undefined, "aria-invalid": props.error || props.invalid ? true : undefined,
+    "aria-describedby": [props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined,
+  };
+  const onKeyDown = (e: JSX.TargetedKeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter" || !props.onEnter || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    // Answered here: left to go on, the same press would also press the button that gets the keyboard when `onEnter` closes a dialog.
+    e.preventDefault();
+    if (!e.repeat) props.onEnter();
+  };
+  const fit = props.width === "fit-content" ? { width: FIT_WIDTH.date } : undefined;
   return (
     <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
         {props.icon && <span style={{ position: "absolute", insetInlineStart: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
+        {type === "date" ? <DateInput id={id} name={props.name} class="inp" value={props.value} disabled={props.disabled} autoFocus={props.autoFocus} {...said} onInput={props.onInput} onKeyDown={onKeyDown}
+          boxStyle={fit} style={{ ...fit, opacity: props.disabled ? "var(--op-disabled)" : 1 }} /> :
         <input id={id} name={props.name} class="inp" type={type} data-empties={search ? props.emptiesFirst ? "first" : "" : undefined} data-own-end={search && props.trailing ? "" : undefined} spellcheck={fieldSpellcheck(type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
-          aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-required={props.required || undefined} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
+          {...said}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onCompositionStart={props.onCompositionStart} onCompositionEnd={(e) => props.onCompositionEnd?.(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || !props.onEnter || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
-            // Answered here: left to go on, the same press would also press the button that gets the keyboard when `onEnter` closes a dialog.
-            e.preventDefault();
-            if (!e.repeat) props.onEnter();
-          }}
-          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingInlineStart: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
+          onKeyDown={onKeyDown}
+          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingInlineStart: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />}
         {props.trailing && <span ref={end} style={{ position: "absolute", insetInlineEnd: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div key="error" id={`${id}-d`} class="hint mini-field-error" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div key="hint" id={`${id}-d`} class="hint">{props.hint}</div>}

@@ -165,7 +165,7 @@ const uses = (body: string, call: string) => new RegExp(`(?<![\\w$.])mini\\s*\\.
 export function toolEffect(t: Pick<AppTool, "does" | "body">): "none" | "local" | "external" | "destructive" {
   if (t.does === "removes") return "destructive";
   // Website data with an input: what is put in goes into the address Mini asks.
-  if (uses(t.body, "fetch") || uses(t.body, "ask") || /(?<![\w$.])mini\s*\.\s*webRead\s*\([^,)]*,/.test(t.body)) return "external";
+  if (uses(t.body, "fetch") || uses(t.body, "ask") || uses(t.body, "webCall") || /(?<![\w$.])mini\s*\.\s*webRead\s*\([^,)]*,/.test(t.body)) return "external";
   return t.does === "changes" || uses(t.body, "notify") ? "local" : "none";
 }
 
@@ -176,7 +176,7 @@ export function toolManifestActions(ns: string, name: string, html: string): Rec
   const tables = tablesOf(html);
   return toolsOf(html).map((t) => {
     const required = t.input.filter((f) => f.required).map((f) => f.name);
-    const slow = uses(t.body, "fetch") || uses(t.body, "ask") || uses(t.body, "use") || uses(t.body, "webRead");
+    const slow = uses(t.body, "fetch") || uses(t.body, "ask") || uses(t.body, "use") || uses(t.body, "webRead") || uses(t.body, "webCall");
     return {
       id: toolActionId(ns, t.id),
       title: t.title,
@@ -363,7 +363,7 @@ function bootTools(win: Window & { __mb?: unknown; __mbTool?: unknown; __mbRunTo
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const over = kit.storageOver(local, () => Array.from({ length: local.length }, (_, i) => local.key(i) ?? ""));
       const box = kit.noteBox();
-      const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, fetch: mini.fetch, ask: ask ?? mini.ask, use: mini.use, webRead: mini.webRead });
+      const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, fetch: mini.fetch, ask: ask ?? mini.ask, use: mini.use, webRead: mini.webRead, webCall: (mini as { webCall?: unknown }).webCall });
       const answer = checks.give(await body(values, over.storage, calls));
       const changes = over.changes();
       const changed = tables?.changes() ?? [];

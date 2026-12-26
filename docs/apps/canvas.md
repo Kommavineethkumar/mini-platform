@@ -1499,6 +1499,7 @@ When it is on, you can point at things on the board for everyone without changin
 
 - Press `K`, or choose `Laser pointer` in the command menu. A note at the bottom of the board says the laser is on.
 - Drag on the board. A bright trail in your colour follows the pointer, and everyone on the board sees it fade behind you within a second.
+- Hold `K` to draw without pressing the mouse button: just move the pointer. Everything you draw stays on the board, for everyone, until you let go of `K`; then it fades and the laser is as it was before. Move off the board and back to start a separate line.
 - Draw a loop around some shapes. The shapes inside it glow in your colour for everyone for a moment. A frame around what you circled is left out.
 - The laser changes nothing, so it works on a board you can only read.
 - Press `K` again, `Escape`, or `Stop` on the note to put it down.

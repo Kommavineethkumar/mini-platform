@@ -12,7 +12,8 @@ import { activate, openTab } from "./tabActions";
 import { READ_SCRIPT, readAnswer } from "./watch/core/page";
 import { MARKS_KEPT_MS, ledTo, notSigned, readMarks, readingOf, refreshDue, shows, signedNews, signedNotice, type SignedWatch } from "./watch/core/signed";
 import { silentUntil } from "./watch/updates";
-import { blockedByOrg, changeSigned, endOver, neverKept, readMarksOf, seenSigned, signedWatches } from "./signedWatch";
+import { blockedByOrg, neverKept } from "./neverKept";
+import { changeSigned, endOver, readMarksOf, seenSigned, signedWatches } from "./signedWatch";
 
 const EVERY_MS = 60_000, SETTLE_MS = 2500, STILL_MS = 700, LOOKS = 8, ANSWER_MS = 5000, REFRESH_WAIT_MS = 30_000;
 /** That a page was read is written down this often when nothing else about it changed. */
