@@ -29,12 +29,15 @@ export function Row({ id, side, title, children, current, dim, end, onOpen }: Ro
     </li>
   );
 }
+/** For all that stands under a heading. Like a row's own menu it is no Tab stop: a list stays one, and a key does the same (Shortcuts.tsx). */
+export const HeadButton = ({ label, children, onClick }: { label: string; children: string; onClick: () => void }) => <button type="button" class="head-do" tabIndex={-1} aria-label={label} onClick={onClick}>{children}</button>;
 /** A heading that sits on the title column, with something small in the quiet one. */
-export function Heading({ side, title, sub, id }: { side?: ComponentChildren; title: ComponentChildren; sub?: ComponentChildren; id?: string }) {
+export function Heading({ side, title, sub, id, onOpen, end }: { side?: ComponentChildren; title: ComponentChildren; sub?: ComponentChildren; id?: string; /** A press on the title leads somewhere. */ onOpen?: () => void; /** What can be done with all that stands under it. */ end?: ComponentChildren }) {
   return (
     <div class="head">
       <div class="head-side">{side}</div>
-      <div><h2 class="head-title" id={id}>{title}</h2>{sub && <span class="head-sub">{sub}</span>}</div>
+      <div><h2 class="head-title" id={id}>{onOpen ? <button type="button" class="head-open" tabIndex={-1} onClick={onOpen}>{title}</button> : title}</h2>{sub && <span class="head-sub">{sub}</span>}</div>
+      {end}
     </div>
   );
 }
