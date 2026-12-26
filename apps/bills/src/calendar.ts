@@ -73,7 +73,7 @@ export function sayDay(day: string, payments: readonly PaymentOut[], marks: read
   const looks = payments.map((p) => lookOfPayment(p, today)), late = looks.filter((l) => l === "late").length, pay = payments.filter((p, i) => p.payMyself && (looks[i] === "due" || looks[i] === "coming")).length;
   const all = payments.length > 0 && looks.every((l) => l === "paid");
   return [day === today && "Today", dayTitle(day, today), payday && "payday", ...(payments.length ? [billsWord(payments.length), say(sum.amount, sum.estimated)] : []), all && (payments.length > 1 ? "all paid" : "paid"), late && `${late} late`, pay && `${pay} to pay`,
-    ...marks.map((m) => markText(m, today).replace(/^[A-Z]/, (c) => c.toLowerCase())), !payments.length && !marks.length && "nothing due"].filter(Boolean).join(", ");
+    ...marks.map((m) => markText(m, today).replace(/^[A-Z]/, (c) => c.toLowerCase())), !payments.length && !marks.length && !payday && "nothing due"].filter(Boolean).join(", ");
 }
 
 /** What is left of a month, or of a day, in words. `gone`: every day of it is over, so what is left is late. */

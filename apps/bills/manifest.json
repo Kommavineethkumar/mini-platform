@@ -108,7 +108,7 @@
     {
       "id": "bills.upcoming.v1",
       "title": "See upcoming payments",
-      "description": "Lists the payments of the coming days, one by one, with their total, and what must be cancelled soon to avoid a payment. Payments the person has not marked as paid come first. Use this when they ask what is coming out, what is due or what they must cancel.",
+      "description": "Lists the payments of the coming days, one by one, with their total, and what must be cancelled soon to avoid a payment. Payments the person has not marked as paid come first. Use this when they ask what is coming out, what is due or what they must cancel. For what is due before they are paid, use bills.payday.v1.",
       "input": {
         "type": "object",
         "properties": {
