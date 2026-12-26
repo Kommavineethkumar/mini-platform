@@ -164,6 +164,57 @@ it("hands a day to Schedule, as it is in the form, and says when Schedule is not
   await press("Stopped smoking"); expect(buttons().map(nameOf)).not.toContain("Add to Schedule");
 });
 
+it("a birthday comes every year by itself, and once when that is wanted", async () => {
+  await mount(); await press("Add countdown"); await type(LINE, "Mum's birthday 3 Feb 1960");
+  expect(dialog()?.textContent).toContain("41 days · Wednesday 3 February 2027 · 67 years old");
+  await type(LINE, "Mum's birthday 3 Feb"); await press("Only this once");
+  expect(dialog()?.textContent).toContain("41 days · Wednesday 3 February 2027"); expect(dialog()?.textContent).not.toContain("2027 · every year");
+  await press("Every year"); await primary();
+  expect(nameOf(button("Mum's birthday"))).toContain("1 month, 10 days · Wednesday 3 February 2027 · every year");
+});
+/** Pasted into the line, as a list copied from a note is. Answers whether the line took it as it was. */
+const paste = async (words: string) => { const e = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => words } }); await act(async () => { dialog()?.querySelector("input")?.dispatchEvent(e); }); await settle(); return !e.defaultPrevented; };
+it("adds a pasted list in one go, after showing what each line was read as, and takes it back in one", async () => {
+  await mount(); await press("Add countdown");
+  expect(await paste("Exam 14 March")).toBe(true);
+  expect(await paste("Birthdays\n- Mum 3 Feb 1960\n- Dad 9 May")).toBe(false);
+  expect(dialog()?.textContent).toContain("Add 2 countdowns"); expect(dialog()?.textContent).toContain("BirthdaysNo day in it, so it is left out");
+  expect(nameOf(document.activeElement as Element)).toBe("Add all 2");
+  // The heading says that they come every year, and one press says that they do not.
+  expect(dialog()?.textContent).toContain("Mum41 days · Wednesday 3 February 2027 · every year · 67 years");
+  const every = async () => { await act(async () => { dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(); }); await settle(); };
+  await every(); expect(dialog()?.textContent).toContain("since Wednesday 3 February 1960"); await every();
+  await primary();
+  expect(dialog()).toBeNull(); expect(text()).toContain("2 coming up"); expect(document.body.textContent).toContain("Added 2 countdowns");
+  await press("Undo"); expect(text()).toContain("What are you counting to?");
+});
+it("a list pasted into words that stand there already goes into the line", async () => {
+  await mount(); await press("Add countdown"); await type(LINE, "Trip"); expect(await paste("Mum 3 Feb\nDad 9 May")).toBe(true);
+});
+it("says how many were added when one of a list could not be", async () => {
+  const run = shell.call; let n = 0;
+  await mount(); await press("Add countdown"); await paste("Mum 3 Feb\nDad 9 May\nAnn 1 June");
+  shell.call = (a, i) => (a === "countdowns.add.v1" && ++n > 2 ? Promise.reject(new Error("There is no room.")) : run(a, i));
+  await primary(); expect(document.body.textContent).toContain("Added 2 of 3 countdowns"); expect(document.body.textContent).toContain("There is no room.");
+  await press("Undo"); expect(text()).toContain("What are you counting to?");
+});
+it("clears what has passed in one go, and brings all of it back", async () => {
+  for (const d of ["2026-12-01", "2026-11-20", "2026-10-02"]) await add("", { name: `Old ${d}`, date: d, up: false });
+  await add("Exam 14 March"); await mount(); await press("Passed (3)"); await press("Delete all 3");
+  expect(text()).not.toContain("Passed"); expect(text()).toContain("Exam"); expect(document.body.textContent).toContain("Deleted 3 countdowns that passed");
+  await press("Undo"); expect(text()).toContain("Passed (3)");
+});
+it("goes through the list with the arrow keys, and deletes with one", async () => {
+  await add("Dentist 29 December"); await add("Exam 14 March"); await add("Trip 3 May"); await mount();
+  const rows = () => [...root.querySelectorAll<HTMLElement>(".cd-row")], on = () => document.activeElement?.textContent ?? "";
+  const key = async (k: string) => { for (const li of root.querySelectorAll("li")) li.getClientRects = () => [{}] as unknown as DOMRectList; await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+  expect(rows().map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+  rows()[0]?.focus(); await key("ArrowDown"); expect(on()).toContain("Exam");
+  await key("Delete"); expect(rows()).toHaveLength(2); expect(on()).toContain("Trip"); expect(document.body.textContent).toContain("Deleted: Exam");
+  await key("Backspace"); expect(on()).toContain("Dentist");
+  await press("Undo"); expect(rows()).toHaveLength(2);
+});
+
 /** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
 function watchMoves(): string[] {
   const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);

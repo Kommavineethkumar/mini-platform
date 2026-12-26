@@ -1476,13 +1476,19 @@
     {
       "id": "cookbook.week.get.v1",
       "title": "See the week's plan",
-      "description": "Returns what is planned for seven days, from today or from another day. Use this when the person asks what is for dinner or what is planned.",
+      "description": "Returns what is planned for seven days, or for as many as asked, from today or from another day. Use this when the person asks what is for dinner or what is planned.",
       "input": {
         "type": "object",
         "properties": {
           "from": {
             "type": "string",
             "description": "The first day, like 2026-12-24. Without it, today."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "How many days, up to 31. Without it, 7."
           }
         }
       },
