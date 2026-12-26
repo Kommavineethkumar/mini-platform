@@ -8,6 +8,8 @@ import { say, stepAloud, useAloud } from "./aloud";
 import { call, words } from "./api";
 import { LIMITS } from "./dish";
 import { NewAmounts } from "./DishPage";
+import { MeasuresLine, useMeasures } from "./MeasuresLine";
+import { inMeasures } from "./measures";
 import { useSettled } from "./motion";
 import { useTimers } from "./neighbours";
 import { StepNeeds } from "./StepNeeds";
@@ -37,7 +39,8 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
   const [asked, setAsked] = useState<number | null | undefined>(undefined);
   const people = asked === undefined ? (kept && begun(kept) ? kept.servings ?? servings : servings) : asked ?? undefined;
   const valid = people !== undefined && Number.isInteger(people) && people >= 1 && people <= LIMITS.serves ? people : undefined;
-  const dish = useMemo(() => (given ? servedTo(given, valid ?? given.servings) : read), [given, valid, read]);
+  const [measures, setMeasures] = useMeasures(), written = useMemo(() => (given ? servedTo(given, valid ?? given.servings) : read), [given, valid, read]);
+  const dish = useMemo(() => written && inMeasures(written, measures), [written, measures]);
   const title = name || dish?.name || "Cook";
   const set = (patch: Partial<Place>): void => setPlaceOf(id, { ...(placeOf(id, today) ?? place), name: title, steps: dish?.steps.length ?? 0, ...(valid ? { servings: valid } : {}), ...patch }, today);
   // Above the steps the list is for getting things ready: who comes back in the middle of it finds the step first.
@@ -127,6 +130,7 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
                 : <li key={`${n}`} data-ticked={place.ticked.has(n) || undefined} data-now={inNow.has(n) || undefined}><Checkbox checked={place.ticked.has(n)} onChange={(on) => tick(n, on)} label={<Words>{i.text}</Words>} /></li>))}
             </ul>
             {dish.unscaled && <p class="muted small">Lines with a number that could not be read stay as they were written.</p>}
+            {written && <MeasuresLine was={written} now={dish} to={measures} onBack={() => setMeasures(null)} />}
             {ticked > 0 && <LinkButton onClick={() => set({ ticked: new Set() })}>Clear the ticks</LinkButton>}
           </Disclosure>
         )}

@@ -11,7 +11,7 @@ import { AppStage } from "../src/ui/PreviewPane";
 
 const PAGE = "<!doctype html><html><head><style>:root { --accent: #6d5efc; --accent-soft: color-mix(in srgb, #6d5efc 12%, transparent); --on-accent: #ffffff; } body { font-family: system-ui, sans-serif; }</style></head><body><h1>Habits</h1></body></html>";
 
-type Way = { point?: boolean; words?: boolean; look?: boolean; busy?: boolean; compare?: boolean; sizes?: boolean; picked?: boolean };
+type Way = { point?: boolean; words?: boolean; look?: boolean; busy?: boolean; compare?: boolean; test?: boolean; picked?: boolean };
 
 describe("Try it and Edit", () => {
   let root: HTMLElement;
@@ -27,7 +27,7 @@ describe("Try it and Edit", () => {
   const pin = { kind: "heading", text: "Habits", path: "body > h1", html: "<h1>" };
 
   /** The stage with the state App.tsx keeps for it: whether pointing and editing text are on. */
-  function Stage({ point, words, look, busy = false, compare, sizes, picked }: Way) {
+  function Stage({ point, words, look, busy = false, compare, test, picked }: Way) {
     const [pointing, setPointing] = useState(false);
     const [typing, setTyping] = useState(false);
     const [width, setWidth] = useState<"phone" | "tablet" | "wide">("wide");
@@ -37,7 +37,7 @@ describe("Try it and Edit", () => {
       ...(words ? { words: { on: typing, onToggle: setTyping, onRetext: vi.fn(), busy } } : {}),
       ...(look ? { look: { onKeep, busy } } : {}),
       ...(compare ? { compare: { before: { html: PAGE, ask: "make it green" } } } : {}),
-      ...(sizes ? { sizes: {} } : {}),
+      ...(test ? { test: { smoke: async () => ({ problems: [] }) as never, onKeep: async () => null, onAsk: async () => null, onUndo: vi.fn(), onStop: vi.fn(), model: true, busy: false } } : {}),
     });
   }
   const show = (w: Way) => act(() => { render(h(Stage, w), root); });
@@ -124,14 +124,16 @@ describe("Try it and Edit", () => {
     expect(inHand()).toEqual(["Edit text"]);
   });
 
-  it("ends comparing when editing starts, and All sizes goes back to Try it", async () => {
-    show({ ...ALL, sizes: true });
+  it("ends comparing when editing starts, and the test and Edit take each other's place", async () => {
+    show({ ...ALL, test: true });
     await press("Compare");
     expect(root.querySelectorAll("iframe")).toHaveLength(2);
     await press("Edit");
     expect(root.querySelectorAll("iframe")).toHaveLength(1);
-    await press("All");
-    expect(picked("Try it")).toBe(true);
-    expect(button("All")?.getAttribute("aria-checked")).toBe("true");
+    await press("Try it");
+    await press("Test");
+    expect(root.querySelector('[aria-label="Test your app"]')).not.toBeNull();
+    await press("Edit");
+    expect(root.querySelector('[aria-label="Test your app"]')).toBeNull();
   });
 });
