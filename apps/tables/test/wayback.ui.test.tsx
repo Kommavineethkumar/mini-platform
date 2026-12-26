@@ -116,13 +116,13 @@ describe("taking a table out", () => {
   });
 });
 describe("an answer as a file", () => {
-  it("has a name that fits, in letters that take two bytes each", async () => {
-    const long = "Продажи ".repeat(8).trim();
-    host.put(`${long}.csv`, A.replace("Amount", "Сумма за каждый отдельный заказ, как в отчёте склада"));
+  it("has a name that fits, in letters that take more than one byte each", async () => {
+    const long = "売上".repeat(40);
+    host.put(`${long}.csv`, A.replace("Amount", "各注文の合計金額".repeat(5)));
     await run(() => desk().open(`${long}.csv`));
     await run(() => desk().start({ measure: { of: "sum", column: 2 }, by: { column: 0 }, only: [], order: "most" }));
     await run(() => desk().saveAnswer());
-    expect(host.names().filter((n) => n.startsWith("Продажи") && n !== `${long}.csv`)).toHaveLength(1);
+    expect(host.names().filter((n) => n.startsWith("売上") && n !== `${long}.csv`)).toHaveLength(1);
   });
 });
 describe("a summary with one very long name", () => {
