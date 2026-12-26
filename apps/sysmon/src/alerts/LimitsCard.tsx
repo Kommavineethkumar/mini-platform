@@ -6,6 +6,7 @@ import { bytes, cpu as pct, duration, plural, share } from "../core/format";
 import type { Metric } from "../timeline/read";
 import { usualOf, when } from "../timeline/read";
 import { DAY } from "../timeline/record";
+import { PartLink } from "../part/PartLink";
 import { type MoreRow, PageMore } from "../ui/PageMore";
 import { type Alerts, nowOf } from "./feed";
 import type { LimitsProps } from "./Limits";
@@ -115,7 +116,7 @@ function QuietButton({ onPick, now }: { onPick: (until: number) => void; now: ()
   );
 }
 
-export function LimitsCard({ alerts, live, openPage, openLibrary, weekly }: LimitsProps & { alerts: Alerts }) {
+export function LimitsCard({ alerts, live, openPage, openLibrary, openPart, weekly }: LimitsProps & { alerts: Alerts }) {
   const [, bump] = useState(0), feed = alerts.feed;
   useEffect(() => { const again = () => bump((n) => n + 1), a = alerts.subscribe(again), f = feed.subscribe(again); return () => { a(); f(); }; }, [alerts]);
   const [choosing, setChoosing] = useState(false), [busy, setBusy] = useState(false), [all, setAll] = useState(false);
@@ -178,7 +179,7 @@ export function LimitsCard({ alerts, live, openPage, openLibrary, weekly }: Limi
         <p><b>{worst ? overWords(worst, now) : calm}</b></p>
         {!worst && just.length > 0 && <p class="muted">{quiet || alerts.dnd ? "If that goes on, it is listed here." : just.every((w) => w === "disk") ? "Mini tells you at its next look." : "Mini tells you if that goes on for ten minutes."}</p>}
         {live_.slice(1).map((e) => <p key={e.id}>{overWords(e, now)}</p>)}
-        {help && <p class="muted">{help.help}</p>}
+        {help && <p class="muted">{help.help}{worst?.part && worst.what !== "disk" && openPart && <> <PartLink part={worst.part} open={openPart}>See {worst.part} over time</PartLink></>}</p>}
       </div>
       {go && openPage && <Button size="sm" onClick={() => openPage(go.page)}>{go.label}</Button>}
     </div> : null}
@@ -203,7 +204,8 @@ function when2(t: number, now: number): string {
   return same ? time : t - now < 2 * DAY && new Date(now + DAY).toDateString() === new Date(t).toDateString() ? `tomorrow, ${time}` : `${new Date(t).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}, ${time}`;
 }
 
-function Past({ list, now, more, all, onAll, onOpen }: { list: readonly Episode[]; now: number; more: number; all: boolean; onAll: () => void; onOpen: (e: Episode) => void }) {
+/** Also on the page of one part (part/PartPage.tsx), with that part's own. */
+export function Past({ list, now, more, all, onAll, onOpen }: { list: readonly Episode[]; now: number; more: number; all: boolean; onAll: () => void; onOpen: (e: Episode) => void }) {
   return (
     <div class="lim-past">
       <h3>Last seven days</h3>

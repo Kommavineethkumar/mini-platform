@@ -5,6 +5,7 @@ import { useEffect, useReducer } from "preact/hooks";
 import { call, explain, noConnection } from "../api";
 import type { ListedSite } from "../core/siteList";
 import { NOTHING_FOLLOWED } from "../core/followed";
+import { folderTopics } from "./topics/keep";
 import type { Store } from "./store";
 import { plural } from "./words";
 
@@ -20,6 +21,8 @@ export interface Bring {
   missed: Missed[];
   /** The person pressed Stop: this many were not asked. */
   left?: number;
+  /** Their folders came along as topics; "some": there was no room for all of them. */
+  topics?: "all" | "some";
 }
 
 /** Room is left for the person's own reading, which goes through the same worker. */
@@ -42,6 +45,8 @@ async function each<T>(items: readonly T[], job: (it: T) => Promise<void>, stop:
 export class Bringer {
   now: Bring | null = null;
   private stopped = false;
+  /** Takes the topics back that came with the sites. */
+  private topicsBack: (() => Promise<void>)[] = [];
   private readonly heard = new Set<() => void>();
   constructor(private readonly store: Store) {}
 
@@ -56,7 +61,9 @@ export class Bringer {
     if (this.busy || !sites.length) return;
     const before = again ? this.now : null;
     this.stopped = false;
-    this.set({ state: "running", done: 0, of: sites.length, made: before?.made ?? [], had: before?.had ?? 0, missed: [] });
+    if (!again) this.topicsBack = [];
+    const folders: { id: string; folders: string[] }[] = [];
+    this.set({ state: "running", done: 0, of: sites.length, made: before?.made ?? [], had: before?.had ?? 0, missed: [], ...(before?.topics ? { topics: before.topics } : {}) });
     this.store.say(`Following ${plural(sites.length, "site")}`);
     let forAll: string | undefined;
     const miss = (site: ListedSite, why: string) => this.edit((b) => ({ done: b.done + 1, missed: [...b.missed, { site, why }] }));
@@ -69,6 +76,7 @@ export class Bringer {
         // Only a site that was not followed before comes with a way to undo it.
         const made = r.undo !== undefined;
         this.edit((b) => ({ done: b.done + 1, ...(made ? { made: [...b.made, r.site.id] } : { had: b.had + 1 }) }));
+        if (made && site.folder) folders.push({ id: r.site.id, folders: [site.folder, ...(site.also ?? [])] });
         if (made) this.store.set({ sites: [...this.store.state.sites.filter((s) => s.id !== r.site.id), r.site] });
       } catch (e) {
         if (noConnection(e)) { miss(site, OFFLINE); return; }
@@ -77,6 +85,12 @@ export class Bringer {
       }
     }, () => this.stopped);
     await this.store.renew();
+    if (folders.length) {
+      try {
+        const came = await folderTopics(this.store, folders);
+        if (came) { this.topicsBack.push(came.back); this.edit((b) => ({ topics: came.full || b.topics === "some" ? "some" : "all" })); }
+      } catch (e) { this.store.failed("The sites are here, but their folders could not be made topics.", e); }
+    }
     this.edit(() => ({ state: "done", ...(left.length ? { left: left.length } : {}) }));
   }
   stop(): void { this.stopped = true; }
@@ -90,6 +104,8 @@ export class Bringer {
     let last: unknown;
     await each(made, async (id) => { try { await call("articles.site.unfollow.v1", { id }); } catch (e) { kept.push(id); last = e; } }, () => false);
     await this.store.renew();
+    // Sites that could not be unfollowed keep their topics.
+    if (!kept.length) { try { for (const back of this.topicsBack.splice(0).reverse()) await back(); } catch (e) { this.store.failed("The topics that came with them are still here.", e); } }
     if (kept.length) { this.edit(() => ({ state: "done", made: kept })); this.store.failed(`Could not unfollow ${plural(kept.length, "site")}.`, last); return; }
     this.set(null);
     this.store.toast({ text: made.length === 1 ? "You no longer follow the site you brought." : `You no longer follow the ${made.length} sites you brought.` });
@@ -107,6 +123,7 @@ export function bringWords(b: Bring): string {
   const n = b.made.length, all = n + b.had + b.missed.length;
   const parts = [
     n ? `You follow ${plural(n, "more site")} now.` : b.missed.length && !b.had && !b.left ? (all === 1 ? "The site could not be followed." : `None of the ${all} sites could be followed.`) : "You follow no more sites than before.",
+    b.topics === "all" ? "Their folders are topics now." : b.topics ? "Their folders are topics now, as many as there is room for." : "",
     b.had ? `You followed ${b.had} of them already.` : "",
     b.missed.length && (n || b.had || b.left) ? `${b.missed.length} could not be followed.` : "",
     b.left ? `You stopped before the last ${b.left}.` : "",
