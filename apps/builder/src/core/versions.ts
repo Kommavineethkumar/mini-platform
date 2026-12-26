@@ -1,4 +1,4 @@
-// Versions in pictures (Labs, Builder setting `labsVersions`, off by default; design: docs/design/builder-versions.md). Above the
+// The latest versions over the chat (Labs, Builder setting `labsVersions`, off by default; design: docs/design/builder-versions.md). Above the
 // chat, a row of small pictures shows every version of the app the chat made, oldest on the left. The one on show is ringed;
 // versions after it (undone) are faded. Pressing a picture goes back to that version, as "Go back to this version" does, so the
 // later ones stay and Redo brings them back.
@@ -25,7 +25,7 @@ export const MAX_VERSIONS = 12;
 export interface Version {
   /** The turn to go back to: the last turn of the run. */
   index: number;
-  /** 1 for the first version, counting every version, shown or not. */
+  /** The number the chat, the header and History give it. */
   number: number;
   /** The person's words for the change that made this version (from the run's first turn). */
   ask: string;
@@ -53,6 +53,7 @@ export function versionsOf(app: AppDraft | undefined, max = MAX_VERSIONS): Versi
     const prev = all[all.length - 1];
     if (prev && app.turns[prev.index]?.sha === turn.sha) {
       prev.index = i;
+      prev.number = i + 1;
       prev.turns += 1;
       prev.current ||= i === app.head;
       prev.undone = prev.undone && i > app.head;
@@ -61,7 +62,7 @@ export function versionsOf(app: AppDraft | undefined, max = MAX_VERSIONS): Versi
     if (turn.status === "failed" && prev) return;
     const html = app.snapshots[turn.sha];
     all.push({
-      index: i, number: all.length + 1, ask: splitPointed(turn.ask).said, turns: 1,
+      index: i, number: i + 1, ask: splitPointed(turn.ask).said, turns: 1,
       current: i === app.head, undone: i > app.head,
       ...(typeof html === "string" ? { html } : {}),
     });

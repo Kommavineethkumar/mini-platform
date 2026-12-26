@@ -133,7 +133,9 @@ function usualOf(range: Range, span: Range | null, costs: readonly Fact[], today
   for (let m = monthOf(lived.from); m <= monthOf(lived.to); m = monthAfter(m)) { const r = monthRange(m); if (r.to < today && (all || (r.from >= range.from && r.to <= range.to))) months.set(m, 0); }
   for (const c of costs) { const m = monthOf(c.date), was = months.get(m); if (was !== undefined) months.set(m, was + c.value); }
   const sums = [...months.values()].sort((a, b) => a - b), mid = sums.length >> 1;
-  return sums.length > 1 ? { unit: "month", amount: Math.round(sums.length % 2 ? sums[mid] ?? 0 : ((sums[mid - 1] ?? 0) + (sums[mid] ?? 0)) / 2), of: sums.length } : undefined;
+  const amount = Math.round(sums.length % 2 ? sums[mid] ?? 0 : ((sums[mid - 1] ?? 0) + (sums[mid] ?? 0)) / 2);
+  // With no cost in most months there is no usual one: "about €0 in a usual month" would be true and say nothing.
+  return sums.length > 1 && amount ? { unit: "month", amount, of: sums.length } : undefined;
 }
 
 interface Fact { id: string; date: string; value: number; kind: Kind; effects: ReturnType<typeof effectsOf> }

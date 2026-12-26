@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { countWords, partsOf, planBackup, readBackup, refused, total } from "../src/backupImport";
+import { describe, expect, it, vi } from "vitest";
+import { countWords, LISTS, partsOf, planBackup, readBackup, refused, total } from "../src/backupImport";
 import type { Backup, Row } from "../src/core";
 import worker from "../src/worker";
 
@@ -119,5 +119,37 @@ describe("when something goes wrong", () => {
       expect(await run("backup.import", { backup: backup([hour("a"), hour("c")]), batch: "one", name: "old" })).toMatchObject({ imported: { hours: 1 }, skipped: { hours: 1 } });
       expect(store.get("capital.hours.a")).toEqual(odd);
     }
+  });
+});
+
+describe("everything Capital keeps", () => {
+  it("goes into a backup and comes back the same, with what ties one thing to another", async () => {
+    const a = host(), b = host();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 22, 8, 5) });
+    const { project } = await a.run<{ project: Row }>("project.add", { name: "The garden book" });
+    const { item } = await a.run<{ item: Row }>("backlog.add", { title: "Write the chapter", minutes: 240, category: "Learning", energy: "Low", expectedOutput: "", importance: "High", due: "2026-12-25", project: project.id });
+    await a.run("week.arrange", { put: [{ item: item.id, date: "2026-12-23", startTime: "10:00" }] });
+    const { hour: worked } = await a.run<{ hour: Row }>("hour.plan", { intention: "Draw", category: "Learning", workMode: "human", expectedOutput: "", date: "2026-12-22", startTime: "07:00" });
+    await a.run("hour.update", { id: worked.id, notes: "Use the soft pencil", steps: [{ id: "s1", text: "Outline", done: true }] });
+    await a.run("usualday.save", { name: "Workday", hours: [{ startTime: "09:00", intention: "Mail", category: "Learning" }] });
+    await a.run("hour.repeat", { id: worked.id, weekdays: [1, 3], until: "2027-01-31" });
+    await a.run("review.save", { from: "2026-12-13", well: "The drawing", finished: true });
+    const out = readBackup(JSON.stringify(await a.run("backup.export")));
+    for (const l of LISTS) if (l !== "tasks") expect([l, (out[l] ?? []).length > 0]).toEqual([l, true]);
+    await b.run("backup.import", { backup: out, batch: "one", name: "all.json" });
+    expect({ ...(await b.run<object>("backup.export")), exportedAt: "" }).toEqual({ ...out, exportedAt: "" });
+    // What was kept of the ties still means something there.
+    const { hours } = await b.run<{ hours: Row[] }>("hour.list");
+    expect(hours.find((h) => h.backlogId === item.id)).toMatchObject({ date: "2026-12-23", projectId: project.id });
+    expect(hours.find((h) => h.id === worked.id)).toMatchObject({ notes: "Use the soft pencil", steps: [{ text: "Outline", done: true }] });
+    expect(await b.run("backup.undo", { id: "one" })).toMatchObject({ restored: true, kept: 0 });
+    expect(await b.run("backup.export")).toMatchObject({ hours: [], backlog: [], reviews: [], projects: [] });
+    vi.useRealTimers();
+  });
+  it("still opens a file from before there were reviews, usual days, repeating hours and projects", async () => {
+    const { run } = host(), old = readBackup(JSON.stringify({ version: 1, hours: [hour("a", { status: "completed", score: 4 })], backlog: [{ id: "i", title: "Idea", status: "open", minutes: 30 }], tasks: [] }));
+    expect(await run("backup.import", { backup: old, batch: "one", name: "old.json" })).toMatchObject({ imported: { hours: 1, backlog: 1 } });
+    expect(await run("backlog.list")).toMatchObject({ backlog: [{ id: "i", title: "Idea" }] });
+    expect(await run("week.arrange", { put: [{ item: "i", date: "2027-01-05", startTime: "10:00" }] })).toBeTruthy();
   });
 });

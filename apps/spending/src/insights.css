@@ -26,7 +26,7 @@
 @container page (min-width: 760px) {
   .ins-months { grid-auto-flow: column; grid-auto-columns: minmax(0, 120px); }
   .ins-months > li { display: grid; min-width: 0; }
-  .ins-month { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(120px * var(--text-scale)) auto; justify-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-05); text-align: center; }
+  .ins-month { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(120px * var(--text-scale)) auto; align-content: start; justify-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-05); text-align: center; }
   .ins-month-sum { grid-row: 1; font-size: var(--fs-sm); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .ins-month-track { grid-column: 1; grid-row: 2; display: flex; align-items: flex-end; width: 60%; height: 100%; margin: 0; border-radius: var(--r-sm); background: transparent; }
   .ins-month-fill { width: 100%; height: var(--part); min-height: 2px; border-radius: var(--r-sm); }
@@ -52,12 +52,12 @@
 .yd-head { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); }
 .yd-head > .mini-home-label { flex: 1; min-width: 0; padding-bottom: 0; }
 .yd-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-3); }
-.yd-scroll { position: relative; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: var(--sp-1); --yd-size: 24px; }
+.yd-scroll { position: relative; isolation: isolate; /* so the weekdays never stand over the entry line, which stays on top */ overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: var(--sp-1); --yd-size: 24px; /* A day the keyboard goes to stops clear of the weekdays, which stay in sight. */ scroll-padding-inline-start: calc(32px * var(--text-scale) + var(--sp-1)); }
 :root:not([data-pointer="fine"]) .yd-scroll { --yd-size: 32px; }
 .yd-months, .yd-row { display: grid; grid-template-columns: calc(32px * var(--text-scale)) repeat(var(--yd-weeks, 54), var(--yd-size)); width: max-content; }
 .yd-months { min-height: calc(18px * var(--text-scale)); color: var(--muted); font-size: var(--fs-meta); }
 .yd-months > span { grid-row: 1; white-space: nowrap; }
-.yd-weekday { position: sticky; inset-inline-start: 0; z-index: var(--z-raised, 1); grid-column: 1; grid-row: 1; align-self: stretch; display: flex; align-items: center; background: var(--c-card-c, var(--raised)); color: var(--muted); font-size: var(--fs-meta); }
+.yd-weekday { position: sticky; inset-inline-start: 0; z-index: 1; /* style-ok: over the days, inside their strip only (isolation above) */ grid-column: 1; grid-row: 1; align-self: stretch; display: flex; align-items: center; background: var(--c-card-c, var(--raised)); color: var(--muted); font-size: var(--fs-meta); }
 .yd-cell { grid-row: 1; height: var(--yd-size); }
 /* The shade fills the middle, so the press reaches from edge to edge. */
 .yd { display: block; box-sizing: border-box; padding: 0; border: 2px solid transparent; border-radius: var(--r-sm); background: var(--fill2); background-clip: padding-box; cursor: default; }

@@ -159,6 +159,11 @@ describe("insights", () => {
     await press("November");
     expect(rows()).toEqual(["Tesco"]);
   });
+  it("begins with the last two months that have begun, where something is written down for one to come", async () => {
+    await open([...MONTHS, month("2027-01", [[1, 900, "Rent", "home"]])]);
+    await press("Compare two months");
+    expect(page()).toContain("₹480 more in December than in November, both up to day 20.");
+  });
   it("says so when it cannot be read, and tries again", async () => {
     await open(MONTHS, {});
     const call = shell.call;

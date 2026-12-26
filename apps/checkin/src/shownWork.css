@@ -1,0 +1,33 @@
+/* "Show your work" (shownWork.ts): cards under a check-in, a picture as wide as a card's side, and the box to add one. */
+.wk { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin-block-start: var(--sp-2); }
+.wk p { margin: 0; }
+.wk[data-over] { outline: 2px dashed var(--accent); outline-offset: var(--sp-1); border-radius: var(--r-md); }
+.wk-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(220px * var(--text-scale))), 1fr)); gap: var(--sp-2); }
+.wk-item { position: relative; min-width: 0; }
+.wk-card { box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-25); width: 100%; height: 100%; min-height: calc(52px * var(--text-scale)); padding: var(--sp-15) var(--sp-25) var(--sp-15) var(--sp-15); border: 0; border-radius: var(--r-xl); background: color-mix(in srgb, var(--ink) 4%, transparent); color: var(--ink); font: inherit; text-align: start; text-decoration: none; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.wk-card:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.wk-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.wk-item:has(> .wk-off) > .wk-card { padding-inline-end: calc(var(--hit-sm) + var(--sp-2)); }
+.wk-words { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: var(--lh-tight); }
+.wk-title { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-sm); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.wk-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); }
+.wk-off { position: absolute; inset-block-start: 50%; inset-inline-end: var(--sp-1); transform: translateY(-50%); }
+.wk-thumb { flex: none; box-sizing: border-box; width: calc(56px * var(--text-scale)); height: calc(40px * var(--text-scale)); object-fit: cover; border-radius: var(--r-md); }
+.wk-add { align-self: flex-start; }
+.wk-add .ic, .wk-add svg { vertical-align: -2px; }
+
+.wk-box { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--r-xl); background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.wk-box-head { display: flex; align-items: center; gap: var(--sp-2); }
+.wk-box-head h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.wk-ways, .wk-send { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.wk-chosen { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
+.wk-chosen > .wk-sub { flex: 1; min-width: 0; }
+.wk-chosen > img { width: auto; height: auto; max-width: min(50%, 220px); max-height: 120px; border-radius: var(--r-md); }
+
+.wk-large { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
+.wk-large > img { width: auto; height: auto; max-width: 100%; max-height: 70vh; border-radius: var(--r-md); }
+.wk-turn { display: flex; align-items: center; gap: var(--sp-2); }
+.hl-card-in > .wk-list, .cal-post > .wk { margin-block-start: var(--sp-1); }
+
+@media (pointer: coarse) { .wk-item:has(> .wk-off) > .wk-card { padding-inline-end: calc(var(--sp-10) + var(--sp-2)); } }
+@media (forced-colors: active) { .wk-card, .wk-box { border: 1px solid CanvasText; } }

@@ -25,6 +25,7 @@ import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
 import { FloorOnHome } from "./Floor";
 import { Fold } from "../fold";
 import { GaveOut } from "./GaveOut";
+import { HomeAway } from "./HomeAway";
 import { List } from "../moves";
 import { WithYourTeams } from "./TeamItems";
 import { WaitingForOthers } from "./WaitingForOthers";
@@ -231,6 +232,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
         today, approvals: canApprove && waiting.data ? waitingTotal(waiting.data) : undefined,
         approvalLines: canApprove && waiting.data ? waitingLines(waiting.data, s.nameOf) : undefined, onApprovals: canApprove ? () => s.go("approvals") : undefined,
       })}
+      <HomeAway />
       <Elsewhere ready={!tasks.loading && !waiting.loading && !effective.loading && !catalog.loading} />
 
       {showWork && <Section title="Your work" sub={visibleWork.data && work.open > 0 ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>

@@ -20,7 +20,7 @@ export function ItemList({ groups, onPlan, found, waiting, today, most, onMore, 
     const { item } = w, k = `item ${item.id}`, name = String(item.title), due = dueWords(item, today), late = !!due && dueOf(item) < today, matters = mattersWords(item.importance);
     return <li key={item.id} class={`pw-item${held === k ? " is-held" : ""}`} draggable={!!drag} onDragStart={e => drag?.start({ item }, e)} onDragEnd={drag?.end}>
       <div class="pw-irow" data-cat={colourOf(item.category)}>
-        <div class="pw-iwords"><strong>{name}</strong><p title={categoryName(item.category)}>{leftWords(w)}{due && <span class={late ? "pw-late" : undefined}> · {due}</span>}{matters && ` · ${matters}`}<ProjectTag row={item}/></p>
+        <div class="pw-iwords"><strong>{name}</strong><p title={categoryName(item.category)}>{leftWords(w)}{due && <span class={late ? "pw-late" : undefined}> · {due}</span>}{matters && ` · ${matters}`} <ProjectTag row={item} dot={false}/></p>
           {w.size > 1 && <div class="pw-steps" aria-hidden="true">{Array.from({ length: Math.min(w.size, 12) }, (_, i) => <i key={i} class={i < w.closed ? "is-done" : i < w.closed + w.planned ? "is-on" : undefined}/>)}</div>}</div>
         {canPlan && <button type="button" class="pw-put" data-pick={k} aria-expanded={open === k} aria-label={`Put on a day: ${name}`} onClick={() => toggle(k)}>Put on…</button>}
       </div>

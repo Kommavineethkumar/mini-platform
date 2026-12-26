@@ -16,6 +16,8 @@ import { Panel } from "../moves";
 import type { Session } from "../session";
 import { mayWriteTo } from "./answerParts";
 import { openBoard } from "./Projects";
+import { bare } from "../util";
+import { AwayNote } from "./AwayNote";
 import { StatusSays } from "./StatusSays";
 
 const WIDTH = 380;
@@ -166,6 +168,8 @@ function AddForm({ m, tools, draft, onDone }: { m: Message; tools: AddTools; dra
           <DateField label="Due (optional)" value={d.day} min={isoDay()} onInput={(day) => change({ day })} />
         </div>
         {who && who !== me && <StatusSays s={s} id={who.replace(/^user:/, "")} name={whoText(who as Address, names, me)} place={here?.workspace} />}
+        {who && who !== me && <AwayNote s={s} id={who.replace(/^user:/, "")} name={whoText(who as Address, names, me)} due={d.day}
+          may={(to) => people.some((a) => a === `user:${bare(to.userId)}`)} onGive={(to) => { setError(""); setWho(`user:${bare(to.userId)}`); }} />}
         {say && <Checkbox checked={show} onChange={setShow} label="Show the task in this conversation" />}
       </>}
       {as === "event" && <div class="brief-keep-when">
