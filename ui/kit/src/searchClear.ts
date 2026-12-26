@@ -3,14 +3,15 @@
 //
 // In a dialog, a side sheet or a menu the box comes first, as it does in the list search of every app (`SearchField`). On a page the app
 // is asked first: one that closes its search and keeps the words for next time goes on doing that, and a box whose Escape nobody
-// answered is emptied. A box asks for all this with `data-empties` (Field, for every one with the search glyph).
+// answered is emptied. `data-own-escape` around a box says the same in a layer: a search that a press opened, and Escape puts away.
+// A box asks for all this with `data-empties` (Field, for every one with the search glyph).
 const LAYER = '[aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"]';
 let on = false;
 
 function empty(e: KeyboardEvent, first: boolean): void {
   const box = e.target;
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || !(box instanceof HTMLInputElement) || !box.hasAttribute("data-empties") || box.readOnly || !box.value) return;
-  if (first && box.getAttribute("data-empties") !== "first" && !box.closest(LAYER)) return;
+  if (first && box.getAttribute("data-empties") !== "first" && (!box.closest(LAYER) || box.closest("[data-own-escape]"))) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   box.value = "";

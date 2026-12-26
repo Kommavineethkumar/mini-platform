@@ -912,7 +912,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
     const tools = m.rows.length + earlierN + m.sunk.length >= tabTools.from || !!tabQuery || tabsSort.value !== "recent";
     return (
       <>
-        {(search ? search.open : tools) && <div class="sb-filter">
+        {(search ? search.open : tools) && <div class="sb-filter" data-own-escape="">
           <Field type="search" icon="search" ariaLabel={fieldLabel} placeholder={fieldLabel} value={tabQuery} onInput={setTabQuery} onEnter={search ? undefined : openFirst}
             trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={12} /></button> : undefined} />
         </div>}
