@@ -1,11 +1,11 @@
 // Safe GitHub-flavoured Markdown for model text: paragraphs, headings, nested and task lists, tables, quotes, rules,
 // code blocks, inline code, bold, italics, strikethrough, links, footnotes, simple maths, and the <sub>, <sup> and <kbd> tags.
 // Builds vnodes directly (never innerHTML), so model output cannot inject markup.
-import { Icon, IconSwapButton } from "@mini/kit";
+import { Icon, IconSwapButton, SvgIcon } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { Fragment } from "preact";
 import { memo } from "preact/compat";
-import { useEffect, useMemo, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ENV_FENCE, parseEnvProposal } from "@mini/types/projectEnv";
 import { AnswerLink } from "./AnswerLink";
 import { EnvironmentCard } from "./EnvironmentCard";
@@ -403,15 +403,16 @@ function copyTable(e: MouseEvent): Promise<boolean> | false {
 
 /**
  * A code block's text. Wider than its column it scrolls sideways: it then takes a Tab stop, so the arrow keys can scroll it
- * (WebKit gives a scroller none by itself). Code that fits takes none.
+ * (WebKit gives a scroller none by itself). Code that fits takes none. `onWide`: told whether it is wider.
  */
-function CodeText({ lang, code }: { lang?: string | undefined; code: string }) {
+function CodeText({ lang, code, wrapped, onWide }: { lang?: string | undefined; code: string; wrapped: boolean; onWide: (wide: boolean) => void }) {
   const ref = useRef<HTMLPreElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const measure = () => {
       const wide = el.scrollWidth > el.clientWidth;
+      onWide(wide);
       for (const [name, value] of [["tabindex", "0"], ["role", "region"], ["aria-label", lang ? `${lang} code` : "Code"]] as const) if (wide) el.setAttribute(name, value); else el.removeAttribute(name);
     };
     measure();
@@ -419,8 +420,46 @@ function CodeText({ lang, code }: { lang?: string | undefined; code: string }) {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [code, lang]);
-  return <pre ref={ref} class="md-pre" data-lang={lang}><code>{code}</code></pre>;
+  }, [code, lang, wrapped]);
+  return <pre ref={ref} class={`md-pre${wrapped ? " wrapped" : ""}`} data-lang={lang}><code>{code}</code></pre>;
+}
+
+/** A line that goes round to the next one. */
+const WRAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h13a3 3 0 0 1 0 6h-4"/><path d="m15 16-2 2 2 2"/><path d="M4 18h4"/></svg>';
+
+/** A block of code with its buttons. One with lines too long for the column offers to wrap them, so nothing of it has to be read sideways. */
+function CodeBlock({ lang, code, closed, inert }: { lang: string; code: string; /** All of it is here. */ closed: boolean; inert: boolean }) {
+  const [wide, setWide] = useState(false);
+  const [wrapped, setWrapped] = useState(false);
+  const block = useRef<HTMLDivElement>(null);
+  /** The line at the top of the view when the button was pressed half way down a long block, and how high it stood. */
+  const held = useRef<{ line: Range; top: number; thread: HTMLElement }>();
+  // The lines above it take more room, or less: the line being read stays where it was.
+  useLayoutEffect(() => {
+    const was = held.current;
+    held.current = undefined;
+    if (was) was.thread.scrollTop += was.line.getBoundingClientRect().top - was.top;
+  }, [wrapped]);
+  const toggle = () => {
+    const pre = block.current?.querySelector("pre")?.getBoundingClientRect(), thread = block.current?.closest<HTMLElement>(".ag-scroll");
+    const from = thread?.getBoundingClientRect().top ?? 0;
+    const line = thread && pre && pre.top < from ? document.caretRangeFromPoint?.(pre.left + 24, from + 40) : null;
+    if (thread && line) held.current = { line, top: line.getBoundingClientRect().top, thread };
+    setWrapped(!wrapped);
+  };
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
+    <div ref={block} class="md-pre-wrap" role="group" aria-label={lang ? `${lang.slice(0, 24)} code` : "Code"}>
+      <CodeText lang={lang || undefined} code={code} wrapped={wrapped} onWide={setWide} />
+      <div class="md-pre-tools">
+        {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
+        {(wide || wrapped) && <button type="button" class="ib mini-ib md-wrap" aria-label="Wrap long lines" title={wrapped ? "Long lines are wrapped" : "Wrap long lines"} aria-pressed={wrapped} onClick={toggle}><SvgIcon svg={WRAP_ICON} size={14} /></button>}
+        {!inert && <CodeCallOpen code={code} />}
+        {closed && !inert && <CodeToTerminal code={code} lang={lang} />}
+        <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={14} onClick={() => copyText(code)} />
+      </div>
+    </div>
+  );
 }
 
 function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
@@ -441,18 +480,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       // An environment proposed for a project (Labs): drawn as what it would set, once it is whole. Anything else stays code.
       const proposal = lang === ENV_FENCE && !inertNow ? parseEnvProposal(code) : null;
       if (proposal) { blocks.push(<EnvironmentCard key={k++} proposal={proposal} />); continue; }
-      blocks.push(
-        // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
-        <div key={k++} class="md-pre-wrap" role="group" aria-label={lang ? `${lang.slice(0, 24)} code` : "Code"}>
-          <CodeText lang={lang || undefined} code={code} />
-          <div class="md-pre-tools">
-            {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
-            {!inertNow && <CodeCallOpen code={code} />}
-            {closed && !inertNow && <CodeToTerminal code={code} lang={lang} />}
-            <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={14} onClick={() => copyText(code)} />
-          </div>
-        </div>,
-      );
+      blocks.push(<CodeBlock key={k++} lang={lang} code={code} closed={closed} inert={inertNow} />);
       continue;
     }
     const h = HEADING.exec(line);
