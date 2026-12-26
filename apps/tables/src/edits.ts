@@ -207,6 +207,11 @@ export class Edits {
     const rows = this.rows(sheet), row = this.fresh(sheet), place = beside ? this.placeOf(sheet, beside.row) : -1;
     return { rows: put(rows, place < 0 || !beside ? countRows(rows) : place + (beside.below ? 1 : 0), row), row };
   }
+  /** What they would be with `count` new ones right under another, and the number of the first; the others follow it. */
+  under(sheet: number, row: number, count: number): { rows: RowRun[]; first: number } {
+    const all = rowsIn(this.rows(sheet)), first = this.fresh(sheet), place = this.placeOf(sheet, row) + 1;
+    return { rows: runsOf([...all.subarray(0, place), ...Array.from({ length: count }, (_, i) => first + i), ...all.subarray(place)]), first };
+  }
   /** A number for a new column. */
   newColumn(sheet: number): number { const n = Math.max(this.lastColumn.get(sheet) ?? 0, this.base(sheet)?.columns.length ?? 0, ...this.columns(sheet).map((c) => c.col + 1)); this.lastColumn.set(sheet, n + 1); return n; }
   private lastColumn = new Map<number, number>();

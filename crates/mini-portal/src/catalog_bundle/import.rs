@@ -145,7 +145,7 @@ fn record_result(tx: &mut Tx<'_>, result: ImportResult) -> MiniResult<ImportResu
 }
 
 fn publish_package(tx: &mut Tx<'_>, operator: &User, p: &BundlePackage, scan: &ScanResult) -> MiniResult<()> {
-    let input = PublishIn { scope_kind: ScopeKind::Public, scope_id: None, availability: Availability::Available, people: None };
+    let input = PublishIn { scope_kind: ScopeKind::Public, scope_id: None, availability: Availability::Available, people: None, vibe: None };
     let existing = tx.version(&p.app_id, &p.version)?.filter(|v| v.sha256 == p.sha256);
     if let Some(v) = existing {
         if v.blocked_at.is_some() {

@@ -627,13 +627,13 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
    * Changes which rows and columns a sheet has, once the file says that it can: a workbook may have formulas, charts or comments that
    * would be spoilt. `next` is worked out again after that answer, for the person may have typed on meanwhile.
    */
-  private async reshape(next: (e: Edits, sheet: number) => { shape: Shape; at: { row: number; col: number } } | null): Promise<boolean> {
+  private async reshape(next: (e: Edits, sheet: number) => { shape: Shape; at: { row: number; col: number }; typed?: Typed[] } | null): Promise<boolean> {
     const f = this.front, v = this.view();
     if (!f?.table || !v || !this.canType(f) || f.checking) return false;
     const sheet = f.sheet, first = next(f.edits, sheet);
     if (!first || !(await this.allows(f, v, first.shape))) return false;
     const now = next(f.edits, sheet);
-    if (!now || !this.files.includes(f) || !f.edits.reshape(sheet, now.shape, now.at)) { this.tell(); return false; }
+    if (!now || !this.files.includes(f) || !f.edits.reshape(sheet, now.shape, now.at, now.typed)) { this.tell(); return false; }
     this.redraw(f);
     this.typed(f);
     return true;
@@ -671,6 +671,27 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     const rows = v.rows.filter((r) => r !== at), i = rows.indexOf(old);
     v.rows = i < 0 ? v.rows : [...rows.slice(0, i + (below ? 1 : 0)), at, ...rows.slice(i + (below ? 1 : 0))];
     this.tell();
+    return at;
+  }
+  /** The same rows once more, under the last of them and in the same order, as one step. By their places on screen; says where the first one is. */
+  async duplicateRows(places: readonly number[]): Promise<number | null> {
+    const f = this.front, v = this.view(), last = places.at(-1);
+    if (!f || !v || last === undefined) return null;
+    const { shown } = v, beside = f.edits.rowAt(f.sheet, last);
+    // A column that works itself out does so in the new rows too. The formulas of a workbook are not written anew: what they come to is.
+    let first = -1, figures = false;
+    const says = places.map((p) => shown.columns.map((c, col) => { if (c.work) return ""; if (shown.formula(p, col) !== null) figures = true; return shown.text(p, col); }));
+    if (!(await this.reshape((e, sheet) => {
+      const made = e.under(sheet, beside, places.length), columns = e.columns(sheet);
+      ({ first } = made);
+      return { shape: { rows: made.rows }, at: { row: first, col: 0 }, typed: says.flatMap((line, i) => line.flatMap((text, k) => (text ? [{ sheet, row: made.first + i, col: columns[k].col, text }] : []))) };
+    }))) return null;
+    const at = f.edits.placeOf(f.sheet, first), old = f.edits.placeOf(f.sheet, beside), mine = (r: number): boolean => r >= at && r < at + places.length;
+    // In a table that is in another order, or shows only some rows, they still come right under the ones they were made from.
+    const rows = v.rows.filter((r) => !mine(r)), i = rows.indexOf(old);
+    if (i >= 0) v.rows = [...rows.slice(0, i + 1), ...places.map((_, k) => at + k), ...rows.slice(i + 1)];
+    this.tell();
+    if (figures) this.done(f, `Duplicated ${count(places.length, "row")}, with results in place of formulas`);
     return at;
   }
   async renameColumn(col: number, name: string): Promise<boolean> {

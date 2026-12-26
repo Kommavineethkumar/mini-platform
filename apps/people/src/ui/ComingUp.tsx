@@ -1,9 +1,11 @@
 // The page when no one is open: the days that come next, in the order they come. It is what an address book never tells.
 import type { ComponentChildren } from "preact";
-import { useRef } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
+import { Button, Icon } from "@mini/kit";
 import { dayWords } from "../core/days";
-import type { Coming } from "../types";
+import type { Coming, Contact } from "../types";
 import { howSoon } from "./days";
+import { dialled, mailLink } from "./device";
 import { Face } from "./Photo";
 import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 
@@ -23,20 +25,36 @@ export function SoonSaid({ list }: { list: Coming[] }) {
   return <span dir="ltr"><bdi>{c.name}</bdi>: <bdi>{`${c.label.charAt(0).toLocaleLowerCase()}${c.label.slice(1)}`}</bdi>{`${c.inDays < 0 ? "," : ""} ${howSoon(c.inDays)}${more ? `, and ${more} more` : ""}`}</span>;
 }
 
-type Shown = { photoOf: (id: string) => string | undefined; onOpen: (id: string) => void };
-function Days({ list, label, photoOf, onOpen }: Shown & { list: Coming[]; label?: string }) {
+type Shown = { personOf: (id: string) => Contact | undefined; onOpen: (id: string) => void };
+/** The way to wish them well from here, once the day is near or has just been: a text, else an email. */
+function wish(c: Coming, who: Contact | undefined): { does: string; icon: "chat" | "mail"; href: string } | null {
+  if (c.inDays > 1 || !who) return null;
+  const to = who.phones.filter((d) => !/\bfax\b/i.test(d.label ?? "")).map((d) => dialled(d.value)).find(Boolean), mail = who.emails.map((d) => mailLink(d.value)).find(Boolean);
+  return to ? { does: `Text ${c.name}`, icon: "chat", href: `sms:${to}` } : mail ? { does: `Write to ${c.name}`, icon: "mail", href: mail } : null;
+}
+
+function Days({ list, label, personOf, onOpen }: Shown & { list: Coming[]; label?: string }) {
+  const [every, setEvery] = useState(false);
+  const box = useRef<HTMLOListElement>(null);
+  // One more than fits is shown: the line that says so would take its place.
+  const shown = every || list.length <= MOST + 1 ? list : list.slice(0, MOST);
+  const showAll = () => { setEvery(true); requestAnimationFrame(() => box.current?.querySelectorAll<HTMLElement>(".pp-soon-row")[MOST]?.focus()); };
   return (
-    <ol class="pp-soon-list" aria-labelledby={label} onKeyDown={moveRows}>
-      {list.slice(0, MOST).map((c) => (
+    <>
+    <ol ref={box} class="pp-soon-list" aria-labelledby={label} onKeyDown={moveRows}>
+      {shown.map((c) => { const who = personOf(c.id), to = wish(c, who); return (
         <li key={`${c.id}-${c.kind}-${c.label}`}>
           <button type="button" class="pp-soon-row" data-col="open" onClick={() => onOpen(c.id)}>
-            <Face name={c.name} size={36} photo={photoOf(c.id)} />
+            <Face name={c.name} size={36} photo={who?.photo} />
             <span class="pp-soon-text"><span class="pp-row-name"><bdi>{c.name}</bdi></span><span class="pp-row-under"><bdi>{c.label}</bdi></span></span>
             <span class="pp-soon-when"><span data-near={c.inDays >= 0 && c.inDays <= 1 ? "" : undefined}>{capital(howSoon(c.inDays))}</span><span class="pp-quiet">{dayShown(c)}</span></span>
           </button>
+          {to && <a class="ib mini-ib" href={to.href} target="_blank" rel="noopener noreferrer" aria-label={to.does} title={to.does}><Icon name={to.icon} size={16} /></a>}
         </li>
-      ))}
+      ); })}
     </ol>
+    {shown.length < list.length && <Button size="sm" kind="ghost" onClick={showAll}>{`Show ${list.length - shown.length} more`}</Button>}
+    </>
   );
 }
 

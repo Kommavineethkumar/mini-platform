@@ -90,6 +90,7 @@ mod task_edit_proposals;
 mod task_sheet_save;
 mod tasks;
 mod verify_password;
+mod vibe;
 mod webhook_inbox;
 mod work_orders;
 mod workflow_baseline;
