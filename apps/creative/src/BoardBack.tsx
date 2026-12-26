@@ -14,7 +14,7 @@ import type { JSX } from "preact";
 import { Button, Checkbox, frameHidden, Icon, motionLevel, Popover, TRAIL_APP_ICON } from "@mini/kit";
 import { mini, workFeedbackSource, type MiniLink, type WorkBoardNote } from "@mini/sdk";
 import {
-  BOARD_BACK_KEY, boardBackPlan, boardBackWords, bringInOps, keepBoardBack, readBoardBack, seenKey, sessionCardsOf, takeBackOps, type BoardBackPlan,
+  BOARD_BACK_KEY, boardBackPlan, boardBackWords, bringInOps, keepBoardBack, readBoardBack, seenKey, sessionBoardOf, takeBackOps, type BoardBackPlan,
 } from "./fromBoard";
 import type { Item, Kind, Person } from "./model";
 import type { Room } from "./rooms";
@@ -124,7 +124,7 @@ export function useBoardBack(o: UseBoardBack): JSX.Element | null {
     if (!kv) return;
     void kv.get(BOARD_BACK_KEY).then((stored) => kv.set(BOARD_BACK_KEY, keepBoardBack(stored, m.session, m.seen, m.aside))).catch(() => undefined);
   }, []);
-  const cards = useMemo(() => sessionCardsOf(o.entries), [o.entries]);
+  const { cards, lanes } = useMemo(() => sessionBoardOf(o.entries, o.kind), [o.entries, o.kind]);
   // Every card seen here is remembered, so one deleted or rewritten later is not offered back from the board.
   useEffect(() => {
     if (!memory || memory.session !== o.session) return;
@@ -137,9 +137,9 @@ export function useBoardBack(o: UseBoardBack): JSX.Element | null {
 
   const plan = useMemo<BoardBackPlan | null>(() => {
     if (!notes || notes.session !== o.session || !memory || memory.session !== o.session) return null;
-    const p = boardBackPlan(notes.list, cards, o.kind, memory);
+    const p = boardBackPlan(notes.list, cards, o.kind, memory, lanes);
     return p.added.length || p.moved.length ? p : null;
-  }, [notes, memory, cards, o.kind, o.session]);
+  }, [notes, memory, cards, lanes, o.kind, o.session]);
 
   const [sheet, setSheet] = useState<{ x: number; y: number; w: number; opener: HTMLElement } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());

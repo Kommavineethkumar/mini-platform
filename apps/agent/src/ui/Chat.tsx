@@ -1,6 +1,7 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
+import { AnswersLine, OpenAnswers } from "./AnswerCompareSlots";
 import { UseAnswer } from "./answerBack";
 import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
 import { PageAfter } from "./pageafter/PageAfter";
@@ -108,6 +109,7 @@ const LazyWorkDone = lazyModule(() => import("./work/WorkDone").then((m) => m.Wo
 const LazyPromptWindows = lazyModule(() => import("./prompts/PromptWindows").then((m) => m.PromptWindows));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
+const LazyAnswerPick = lazyModule(() => import("./AnswerCompare").then((m) => m.AnswerPickSheet));
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
 const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
 const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
@@ -999,6 +1001,7 @@ export function Chat({ c }: { c: Controller }) {
                       {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} /> } : {})} />
                     {!conv.mailOf && !scrubbing && underAnswer(s.runs[it.runId], i === conv.items.length - 1 && !s.session.running, conv.items[i - 1]?.kind === "user" ? (conv.items[i - 1] as { text: string }).text : "")}
                     {s.workPanel?.w.outcome?.run === it.runId && !s.sessions[conv.id]?.running && !scrubbing && <LazyWorkDone key={`done-${it.runId}`} c={c} s={s} runId={it.runId} onCanvas={() => setSide("canvas")} />}
+                    {!scrubbing && <AnswersLine c={c} s={s} conv={conv} runId={it.runId} last={i === conv.items.length - 1} />}
                     <PageAfter run={it.runId} />
                     <UseAnswer c={c} s={s} runIds={[it.runId]} />
                   </div>
@@ -1008,6 +1011,7 @@ export function Chat({ c }: { c: Controller }) {
                   <div key={it.id} data-item={it.id} {...later(i)}><UnreadReply c={c} id={it.runId} /></div>
                 )),
               )}
+              {!conv.bot && !scrubbing && <OpenAnswers c={c} s={s} conv={conv} />}
               {conv.bot && !scrubbing && replay === undefined && <LookThread c={c} s={s} conv={conv} locked={noModels || !!s.failedSend || !!s.sessions[conv.id]?.running} />}
               {conv.bot && !scrubbing && replay === undefined && <LookOffer key={`offer-${conv.id}`} c={c} s={s} conv={conv} onChange={() => setLooksOf(conv.id)} />}
               {/* Where the run is working, live: only once it is in an app, and floating at the edge while scrolled away. */}
@@ -1044,6 +1048,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
         {s.hooksOpen && <LazyHooksSheet c={c} s={s} />}
         {s.modelCheck && <LazyModelCheck c={c} s={s} />}
+        {s.answerPick && <LazyAnswerPick c={c} s={s} />}
         {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
         {checkpoints && page === "chat" && s.goBack && <GoBack c={c} s={s} locked={replayLocked(s)} />}
         {/* The bar knows the pane: a dry run of the command the bar has selected, drawn from what the view holds. */}

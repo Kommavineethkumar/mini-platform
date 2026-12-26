@@ -323,6 +323,7 @@ body { color: var(--ink); }
 .swaps { gap: var(--sp-4); }
 .swaps ul { gap: var(--sp-2); margin-top: var(--sp-1); padding-inline-start: var(--sp-3); border-inline-start: var(--bw) solid var(--hair-0); }
 .swaps ul > li { display: grid; }
+.swap-allergy { font-weight: var(--fw-semibold); }
 .swaps h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 
 /* When each dish has to be begun, the first on top. */
