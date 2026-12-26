@@ -102,8 +102,8 @@ const chunks = <T,>(all: readonly T[], n: number): T[][] => Array.from({ length:
 // ---------------------------------------------------------------- the things on a page
 
 /** Text runs upright in a space whose y goes down, so each line turns its letters back up. */
-async function textOps(t: TextItem, fonts: Fonts, draw: Drawing, use: (r: Ref) => string): Promise<string> {
-  let out = `BT ${INK} rg `;
+export async function textOps(t: TextItem, fonts: Fonts, draw: Drawing, use: (r: Ref) => string, ink = INK): Promise<string> {
+  let out = `BT ${ink} rg `;
   if (t.cells) {
     const each = [...t.text.replace(/\n/g, " ")].slice(0, t.cells.length);
     for (const [i, c] of each.entries()) {
@@ -116,8 +116,8 @@ async function textOps(t: TextItem, fonts: Fonts, draw: Drawing, use: (r: Ref) =
   return `${out}ET\n`;
 }
 
-/** PDF has no quadratic curves, so each is written as the cubic that is the same. */
-export function pathOps(path: Path, x: number, y: number, k: number): string {
+/** PDF has no quadratic curves, so each is written as the cubic that is the same. `paint`: filled, or `S` for a line along it. */
+export function pathOps(path: Path, x: number, y: number, k: number, paint: "f" | "S" = "f"): string {
   let px = 0, py = 0, out = "";
   const n = (a: number, b: number) => `${num(x + a * k)} ${num(y + b * k)}`;
   for (const c of path) {
@@ -128,7 +128,7 @@ export function pathOps(path: Path, x: number, y: number, k: number): string {
       px = tx; py = ty;
     } else { out += `${n(c[1], c[2])} ${c[0] === "M" ? "m" : "l"} `; px = c[1]; py = c[2]; }
   }
-  return `${out}f\n`;
+  return `${out}${paint}\n`;
 }
 
 /** A tick and a cross as a pen makes them, in a square of 1 with y down. The screen draws the same (FillPage.tsx). */
@@ -152,9 +152,11 @@ async function signOps(s: SignItem, file: PdfFile, draw: Drawing, pictures: Map<
 }
 
 /** The resources a page draws with, as a copy of its own to add to: what it shares with other pages is left alone. */
-async function resourcesOf(file: PdfFile, page: Dict): Promise<{ all: Dict; use(kind: "Font" | "XObject"): (r: Ref) => string }> {
+type Kind = "Font" | "XObject" | "ExtGState";
+export interface PageResources { all: Dict; use(kind: Kind): (r: Ref) => string }
+async function resourcesOf(file: PdfFile, page: Dict): Promise<PageResources> {
   const was = await file.inherited(page, "Resources"), all: Dict = new Map(isDict(was) ? was : []), kinds = new Map<string, { d: Dict; names: Map<number, string> }>();
-  for (const k of ["Font", "XObject"]) { const d: Dict = new Map((await file.dictAt(all.get(k))) ?? []); kinds.set(k, { d, names: new Map() }); }
+  for (const k of ["Font", "XObject", "ExtGState"]) { const d: Dict = new Map((await file.dictAt(all.get(k))) ?? []); kinds.set(k, { d, names: new Map() }); }
   return {
     all,
     use: (kind) => (r) => {
@@ -175,23 +177,31 @@ async function append(file: PdfFile, ref: Ref, page: Dict, resources: Dict, ops:
   file.set(ref, new Map(page).set("Contents", [head, ...before, tail]).set("Resources", resources));
 }
 
-export async function placeItems(file: PdfFile, plans: readonly PagePlan[], fonts: Fonts, draw: Drawing): Promise<void> {
-  const pictures = new Map<string, Ref>();
+/** Draws on pages, one after another: `ops` is written in points from the left and top of the page as it is meant to be seen. */
+export function pageDrawer(file: PdfFile): (plan: Omit<PagePlan, "items">, ops: (res: PageResources) => Promise<string>) => Promise<void> {
   let all: { ref: Ref; dict: Dict }[] | null = null;
-  for (const plan of plans) {
-    if (!plan.items.length) continue;
+  return async (plan, ops) => {
     let ref = plan.ref ? new Ref(plan.ref.num, plan.ref.gen) : null, page = ref ? await file.dictAt(ref) : null;
     if (!page || !isName(page.get("Type"), "Page")) { all ??= await file.pages(); ref = all[plan.page - 1]?.ref ?? null; page = ref ? await file.dictAt(ref) : null; }
     if (!ref || !page) throw new Error("A page could not be found in the file.");
-    const res = await resourcesOf(file, page), font = res.use("Font"), image = res.use("XObject");
-    let ops = `${inverse(plan.view).map((v) => (Math.abs(v) < 1e-7 ? "0" : String(Number(v.toFixed(6))))).join(" ")} cm\n`;
+    const res = await resourcesOf(file, page);
+    const turned = `${inverse(plan.view).map((v) => (Math.abs(v) < 1e-7 ? "0" : String(Number(v.toFixed(6))))).join(" ")} cm\n`;
+    await append(file, ref, page, res.all, turned + await ops(res));
+  };
+}
+
+export async function placeItems(file: PdfFile, plans: readonly PagePlan[], fonts: Fonts, draw: Drawing): Promise<void> {
+  const pictures = new Map<string, Ref>(), drawOn = pageDrawer(file);
+  for (const plan of plans) if (plan.items.length) await drawOn(plan, async (res) => {
+    const font = res.use("Font"), image = res.use("XObject");
+    let ops = "";
     for (const i of plan.items) {
       if (i.kind === "text") { if (i.text.trim()) ops += await textOps(i, fonts, draw, font); }
       else if (i.kind === "mark") ops += `${INK} rg ${pathOps(i.mark === "tick" ? TICK : CROSS, i.x, i.y, Math.min(i.w, i.h))}`;
       else ops += await signOps(i, file, draw, pictures, image);
     }
-    await append(file, ref, page, res.all, ops);
-  }
+    return ops;
+  });
 }
 
 // ---------------------------------------------------------------- form fields with letters the form's font does not have
