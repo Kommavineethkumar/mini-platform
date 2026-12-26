@@ -1,6 +1,6 @@
 // The budgets of a month: how the whole month stands, then each category with a budget (what is left, whether it will last, what moved
 // in from the month before), and quietly under them the categories without one. A press on a budget shows its entries.
-import { Button, EmptyPanel, IconButton, KindTile, LinkButton, Skeleton, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, Icon, KindTile, LinkButton, listStep, Skeleton, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Asked, BudgetDialog, FillDialog } from "./BudgetDialogs";
 import { basisWords, leftOf, leftWords, paceWords, type Standing } from "./budgets";
@@ -37,7 +37,7 @@ export function BudgetsView({ desk, month, version, askWhole, onAsked, showEntri
 }) {
   const { money, today, setup } = desk;
   const [data, setData] = useState<BudgetsOut | null>(null), [error, setError] = useState<string | null>(null), [again, setAgain] = useState(0);
-  const [asked, setAsked] = useState<Asked | null>(null), [filling, setFilling] = useState(false), [all, setAll] = useState(false);
+  const [asked, setAsked] = useState<Asked | null>(null), [filling, setFilling] = useState(false), [all, setAll] = useState(false), [at, setAt] = useState<string | null>(null);
   const rows = useRef<HTMLUListElement>(null);
   useEffect(() => {
     let on = true;
@@ -66,11 +66,21 @@ export function BudgetsView({ desk, month, version, askWhole, onAsked, showEntri
   const count = (state: string, words: string): string => { const n = budgets.filter((b) => b.state === state).length; return n ? `${n} ${words}` : ""; };
   const look = [count("over", past ? "went over" : "over"), count("used", "used up"), count("nearly", "nearly used"), count("ahead", "ahead of pace")].filter(Boolean).join(", ");
 
+  // One stop for Tab, as in the month's bars: the arrow keys go from budget to budget, and Tab goes on to its Change button.
+  const stop = budgets.find((b) => b.category === at)?.category ?? budgets[0]?.category;
+  function onKeyDown(e: KeyboardEvent): void {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const from = e.target as HTMLElement, mains = [...(rows.current?.querySelectorAll<HTMLElement>(".budget-main") ?? [])];
+    const to = listStep(e.key, mains.findIndex((m) => m.parentElement?.contains(from)), mains.length);
+    if (to === null) return;
+    e.preventDefault();
+    mains[to]?.focus();
+  }
   const row = (b: BudgetOut) => {
-    const s = read(b), over = leftOf(s) < 0;
+    const s = read(b), over = leftOf(s) < 0, tabIndex = b.category === stop ? 0 : -1;
     return (
-      <li key={b.category} data-flip-key={b.category} class="budget" data-over={over || undefined}>
-        <button type="button" class="budget-main mini-tone" data-tone={lookOf(b.category).tone} title={`${b.category}: see ${b.count ? entriesWord(b.count) : "its entries"}`} onClick={() => showEntries(b.category)}>
+      <li key={b.category} data-flip-key={b.category} class="budget" data-over={over || undefined} onFocusIn={() => setAt(b.category)}>
+        <button type="button" tabIndex={tabIndex} class="budget-main mini-tone" data-tone={lookOf(b.category).tone} title={`${b.category}: see ${b.count ? entriesWord(b.count) : "its entries"}`} onClick={() => showEntries(b.category)}>
           <KindTile {...lookOf(b.category)} />
           <span class="budget-words">
             <span class="budget-top"><span class="budget-name">{b.category}</span><span class="budget-left num">{leftWords(s, money.say)}</span></span>
@@ -79,7 +89,7 @@ export function BudgetsView({ desk, month, version, askWhole, onAsked, showEntri
             {b.carryOver && <span class="budget-line muted num">{basisWords(s.limit, s.carried, true, data.month, today, money.say)}</span>}
           </span>
         </button>
-        {!past && <IconButton icon="edit" label={`Change the budget for ${b.category}`} haspopup="dialog" onClick={() => setAsked({ category: b.category })} />}
+        {!past && <button type="button" class="ib mini-ib" aria-label={`Change the budget for ${b.category}`} title="Change this budget" aria-haspopup="dialog" tabIndex={tabIndex} onClick={() => setAsked({ category: b.category })}><Icon name="edit" size={16} /></button>}
       </li>
     );
   };
@@ -105,7 +115,7 @@ export function BudgetsView({ desk, month, version, askWhole, onAsked, showEntri
           </section>
           <div class="list">
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-            {budgets.length > 0 ? <ul ref={rows} role="list" class="budgets mini-home-list" aria-label="Budgets">{budgets.map(row)}</ul>
+            {budgets.length > 0 ? <ul ref={rows} role="list" class="budgets mini-home-list" aria-label="Budgets" onKeyDown={onKeyDown}>{budgets.map(row)}</ul>
               : <EmptyPanel size="compact" icon="chart" title="No category has a budget" body={past ? undefined : "Give one to what you want to keep an eye on."} />}
             {fillButton && <p class="budget-more">{fillButton}</p>}
           </div>

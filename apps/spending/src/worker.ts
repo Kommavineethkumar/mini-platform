@@ -434,7 +434,8 @@ export default defineWorker<Actions>({
     if (carryOver && input.limit === null) throw refuse("Without a budget there is nothing to carry over.");
     const month = monthOf(today());
     return change(ctx, [], (d) => {
-      const { cash } = d.book, cat = named === undefined ? undefined : categoryOf(named, d.book, input.limit === null || !!input.expected), at = d.book.categories.find((c) => c.id === cat);
+      // A hidden category gets no new budget, but one that it has can change or go.
+      const { cash } = d.book, cat = named === undefined ? undefined : categoryOf(named, d.book, input.limit === null || !!input.expected || !!findCategory(d.book, named)?.limit), at = d.book.categories.find((c) => c.id === cat);
       const was = planIn(at ?? d.book, month), limit = input.limit === undefined ? was.limit : input.limit === null ? null : amountOf(input.limit, cash), carries = limit !== null && (carryOver ?? !!was.carry);
       if (limit === null && input.limit === undefined) throw refuse(`${at?.name} has no budget yet. Give its limit too.`);
       const out = (n: number | null): number | null => (n === null ? null : toDecimal(n, cash)), carryChanged = carries !== !!was.carry;
