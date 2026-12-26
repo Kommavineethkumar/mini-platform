@@ -98,7 +98,7 @@ async function runOne(s: Extract<ReadyStep, { do: "run" }>, run: Run): Promise<W
     void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status, s.asked);
     const short = r.status === "ok" ? recipeFell(a.id, r.output) : null;
     if (short) return { ...out(short.why, short.part ? { unsure: "part" } : {}), answered: r.status === "ok" ? r.output : undefined, a };
-    return r.status === "ok" ? { is: "done", answered: r.output, a } : r.status === "pending" ? out("it needs your approval first", { request: r.request }) : out(r.error?.message ?? "it was not allowed", unsure(r.error?.code ?? "forbidden"));
+    return r.status === "ok" ? { is: "done", answered: r.output, a } : r.status === "pending" ? out("it needs your approval first", { request: r.request }) : out(r.error?.message.replace(a.id, "this") ?? "it was not allowed", unsure(r.error?.code ?? "forbidden"));
   } catch (e) {
     return out(explain(e), unsure(e instanceof HostError ? e.code : undefined));
   }
@@ -152,7 +152,7 @@ async function takeBack(title: string, made: Change[]): Promise<boolean> {
 function undoFor(run: Run, said: string): RunView["undo"] {
   const { job, made, ws, live } = run;
   if (!made.length) return undefined;
-  const mark = (state?: "going" | "gone") => { const v = live?.view.peek(); if (v?.undo) live!.view.value = { ...v, undo: { word: v.undo.word, run: v.undo.run, ...(state ? { state } : {}) } }; };
+  const mark = (state?: "going" | "gone") => { const v = live?.view.peek(); if (live && v?.undo) live.view.value = { ...v, undo: { word: v.undo.word, run: v.undo.run, ...(state ? { state } : {}) } }; };
   const back = async () => {
     mark("going");
     const all = await takeBack(job.title, made);
@@ -167,7 +167,7 @@ function end(run: Run, v: RunView, icon: string, long: boolean): void {
   if (run.live) run.live.view.value = v;
   if (run.live?.watched && !showsLock(protection.peek())) return;
   const { undo, request } = v;
-  toast(v.said!, { icon, private: true, ...(long ? { ttl: 12_000 } : {}), ...(request ? { action: "Review", onAction: () => { reviewRequestId.value = request; } } : undo ? { action: undo.word, undo: true, onAction: undo.run } : {}) });
+  toast(v.said ?? "", { icon, private: true, ...(long ? { ttl: 12_000 } : {}), ...(request ? { action: "Review", onAction: () => { reviewRequestId.value = request; } } : undo ? { action: undo.word, undo: true, onAction: undo.run } : {}) });
 }
 
 async function go(run: Run, from: number): Promise<void> {
@@ -180,7 +180,7 @@ async function go(run: Run, from: number): Promise<void> {
       : "missing" in filled ? { is: "out", name: await calledNow(before), why: `step ${filled.missing} did not give what it needs` }
       : filled.step.do === "run" ? await runOne(filled.step, run) : doOne(filled.step, run.open);
     const back = r.a && undoOf(r.answered);
-    if (back) made.push({ app: r.a!.appId, title: r.a!.title, action: back.action, input: back.input });
+    if (r.a && back) made.push({ app: r.a.appId, title: r.a.title, action: back.action, input: back.input });
     if (r.is === "done") { answered[i] = r.answered; continue; }
     if (r.request) void refreshRequests().catch(() => {});
     const undo = undoFor(run, `Did part of “${job.title}”`);

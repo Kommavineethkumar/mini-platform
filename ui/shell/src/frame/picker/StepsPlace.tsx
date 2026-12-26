@@ -18,7 +18,7 @@ const MARK: Record<Exclude<StepMark, null>, { icon: string; word: string; pill?:
 
 export function StepsPlace({ place, top, host, pop }: { place: Extract<Place, { kind: "steps" }>; top: boolean; host: PlaceHost; pop: () => void }) {
   const { run, labels } = place, v = run.view.value, count = labels.length;
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLElement>(null);
   const [sure, setSure] = useState(false);
   useEffect(() => { run.watch(true); return () => run.watch(false); }, [run]);
   const ended = v.state === "done" || v.state === "stopped", gone = v.undo?.state === "gone";
@@ -27,7 +27,7 @@ export function StepsPlace({ place, top, host, pop }: { place: Extract<Place, { 
   useEffect(() => { if (v.state === "done" && shows) { host.close(); focusFrontView(); } }, [v.state]);
   useEffect(() => { if (v.state !== "stopped") setSure(false); }, [v.state]);
   // The keyboard goes to what can be done next.
-  useLayoutEffect(() => { if (top) (box.current?.querySelector<HTMLElement>(".stp-main") ?? box.current)?.focus({ preventScroll: true }); }, [top, v.state, sure, v.undo?.state]);
+  useLayoutEffect(() => { if (top) (box.current?.querySelector<HTMLElement>(".stp-main") ?? box.current)?.focus({ preventScroll: true }); }, [top, v.state, sure, v.stopping, v.undo?.state]);
   // What it did is not drawn while Mini is locked.
   if (showsLock(protection.value)) return null;
 
@@ -39,7 +39,7 @@ export function StepsPlace({ place, top, host, pop }: { place: Extract<Place, { 
   const review = () => { const id = v.request; host.close(); if (id) reviewRequestId.value = id; };
   const undo = v.undo && !gone ? <Button size="sm" icon="undo" disabled={v.undo.state === "going"} onClick={v.undo.run}>{v.undo.word}</Button> : null;
   return (
-    <div ref={box} class="stp" role="group" aria-label={place.title} tabIndex={-1} onKeyDown={(e) => {
+    <section ref={box} class="stp" aria-label={place.title} tabIndex={-1} onKeyDown={(e) => {
       if (!ended && !composing(e) && keyIs("Mod+.", e)) { e.preventDefault(); run.stop(); }
     }}>
       <div class="pal-head"><Crumb place={place} title="Your command" pop={pop} /><span class="stp-gap" />{v.state === "going" && <Button size="sm" icon="stop" disabled={v.stopping} onClick={run.stop}>Stop</Button>}</div>
@@ -47,7 +47,7 @@ export function StepsPlace({ place, top, host, pop }: { place: Extract<Place, { 
         <div class="stp-top" data-end={tone}>
           <span class="stp-mark" aria-hidden="true">
             <Icon name={gone ? "undo" : v.state === "done" ? "check" : tone === "bad" ? "warn" : tone === "wait" ? "hand" : place.icon ?? "list"} size={22} />
-            {!ended && <svg class="stp-ring" viewBox="0 0 56 56"><circle cx="28" cy="28" r="26" pathLength={100} /><circle class="on" cx="28" cy="28" r="26" pathLength={100} stroke-dasharray={`${Math.max(4, Math.round((v.at / count) * 100))} 100`} /></svg>}
+            {!ended && <svg class="stp-ring" aria-hidden="true" viewBox="0 0 56 56"><circle cx="28" cy="28" r="26" pathLength={100} /><circle class="on" cx="28" cy="28" r="26" pathLength={100} stroke-dasharray={`${Math.max(4, Math.round((v.at / count) * 100))} 100`} /></svg>}
           </span>
           <span class="stp-said"><b>{place.title}</b><span class="stp-line" role={tone === "bad" ? "alert" : "status"} aria-live="polite">{line}</span></span>
         </div>
@@ -76,7 +76,7 @@ export function StepsPlace({ place, top, host, pop }: { place: Extract<Place, { 
           </>}
         </div>
       </div>
-      <Foot name={ended ? "" : "Close this and it goes on"} />
-    </div>
+      {!ended && <Foot name="Close this and it goes on" />}
+    </section>
   );
 }

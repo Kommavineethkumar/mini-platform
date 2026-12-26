@@ -144,7 +144,7 @@ export function launcher(d: LaunchDeps) {
       if (no) { say(`Step ${i + 1} of ${of} cannot be done. ${no} Nothing was done.`); return; }
     }
     const appName = (id: string): string => (host.manifest(id) as { name?: string } | undefined)?.name ?? id;
-    const labels = o.steps.map((s, i): StepLabel => (s.do === "run" ? { text: found[i]!.title, icon: "zap", app: found[i]!.appId } : s.do === "open" ? { text: `Open ${appName(s.app)}`, icon: "box", app: s.app } : s.do === "link" ? { text: "Open an address", icon: "globe" } : { text: "Ask the agent", icon: "agent" }));
+    const labels = o.steps.map((s, i): StepLabel => (s.do === "run" ? { text: found[i]?.title ?? "", icon: "zap", app: found[i]?.appId } : s.do === "open" ? { text: `Open ${appName(s.app)}`, icon: "box", app: s.app } : s.do === "link" ? { text: "Open an address", icon: "globe" } : { text: "Ask the agent", icon: "agent" }));
     const next = (ready: readonly ReadyStep[]): void => {
       const i = ready.length, s = o.steps[i], a = found[i];
       if (!s) { const no = d.steps({ title: o.title, steps: ready }, { icon: o.icon ?? "list", labels, again: () => { void launchSteps(o).catch(d.fail); } }); if (no) say(no); return; }

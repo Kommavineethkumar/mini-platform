@@ -35,7 +35,7 @@ const NOT_BEGUN = new Set(["unauthenticated", "forbidden", "not_found", "invalid
 export const mayHaveHappened = (code: string | undefined): boolean => !code || !NOT_BEGUN.has(code);
 
 /** How a step is called while it runs. `app`: whose icon stands beside it. */
-export interface StepLabel { text: string; icon: string; app?: string }
+export interface StepLabel { text: string; icon: string; app?: string | undefined }
 export type StepMark = "ok" | "going" | "waits" | "bad" | "asks" | "out" | null;
 /** Each step's mark: they are done in order, so where the run is says it all. */
 export const marksOf = (count: number, v: { state: "going" | "waits" | "done" | "stopped"; at: number; request?: string }): StepMark[] =>
