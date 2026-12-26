@@ -10,6 +10,8 @@ import { sayNumber, standOf, type Standing } from "../../core/harness/numbers";
 import type { RequestCheck } from "../../core/harness/request";
 import { TIMES, timeWords } from "../../core/harness/time";
 import type { Fill, Indicator, PanelPart, Sign, Target, Tone, WorkNote, WorkSpec, WorkState } from "../../core/harness/types";
+import { openView } from "../common";
+import type { Setup } from "../../core/setups";
 import type { Controller, UiState } from "../controller";
 import { workSpec } from "./panelActions";
 import "./work.css";
@@ -229,14 +231,14 @@ function Fills({ c, spec, w }: { c: Controller; spec: WorkSpec; w: WorkState }) 
   );
 }
 
-export function WorkPanel({ c, s, request, onSay }: { c: Controller; s: UiState; request?: RequestCheck; onSay?: (text: string) => void }) {
-  const chat = s.conv?.id, setup = s.setup, at = s.workPanel, spec = workSpec(setup);
+export function WorkPanel({ c, s, setup, request, onSay }: { c: Controller; s: UiState; setup: Setup; request?: RequestCheck; onSay?: (text: string) => void }) {
+  const chat = s.conv?.id, at = s.workPanel, spec = workSpec(setup);
   useEffect(() => { void c.workPanel.show(chat, setup); }, [chat, setup?.id]);
   const [chosen, setChosen] = useState<boolean>();
   const open = chosen ?? !chat;
   const seen = useMemo(() => (spec && at ? signsNow(spec, at.w, request) : []), [spec, at?.w, request]);
-  if (!setup || !spec || !at || at.setup !== setup.id) return null;
-  const { w } = at, line = panelLine(seen, w), waits = at.kept.suggestions.length;
+  if (!spec || !at || at.setup !== setup.id) return null;
+  const { app } = setup.work!, { w } = at, line = panelLine(seen, w), waits = at.kept.suggestions.length;
   const o = { c, s, spec, w, seen, onSay };
   // Before the first message only what helps to write it: the boxes and the check of the words.
   const front = spec.shows.filter((p) => chat || p === "fill" || p === "indicators"), rest = (["targets", "fill", "indicators", "choices", "assumed", "saw", "varies", "learned"] as const).filter((p) => !front.includes(p));
@@ -253,7 +255,8 @@ export function WorkPanel({ c, s, request, onSay }: { c: Controller; s: UiState;
       {open && (
         <div class="wp-body">
           <p class="muted wp-small">{w.picked ? `Chosen because ${w.picked}. ` : ""}{spec.about}{" "}
-            {!s.session.running && !s.conv?.bot && <LinkButton tone="muted" onClick={() => void c.setups.choose(undefined)}>Take it off</LinkButton>}</p>
+            {!s.session.running && !s.conv?.bot && <LinkButton tone="muted" onClick={() => void c.setups.choose(undefined)}>Take it off</LinkButton>}
+            {app && <>{" "}<LinkButton onClick={() => openView(c, { app: app.id, view: "main", slot: "pane" })}>Open {app.name}</LinkButton></>}</p>
           <div class="wp-time">
             <span class="lbl" id="wp-time">Your time for questions</span>
             <Segmented kind="choice" label="Your time for questions" items={TIME_ITEMS} value={timeKey(w.minutes)} onChange={(v) => void c.workPanel.minutes(v === ANY ? null : Number(v))} />

@@ -48,7 +48,7 @@ function world(chat?: string, stored: Setup[] = []) {
   const workPanel = new PanelActions({ kv: kv as never, getState: () => state, set, isDisposed: () => false, improve: (id, f) => setups.improve(id, f), now: () => 1000 + n, newId: (p) => `${p}_${++n}` });
   const c = { workPanel, setups, get state() { return state; }, maxSteps: () => 25, mini: {} };
   function draw() {
-    if (view === "panel") render(<WorkPanel c={c as never} s={state} onSay={onSay} />, root);
+    if (view === "panel") render(<WorkPanel c={c as never} s={state} setup={PERF} onSay={onSay} />, root);
     if (view === "done") render(<WorkDone c={c as never} s={state} runId={run} />, root);
   }
   return {

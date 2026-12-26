@@ -3,7 +3,9 @@
 // model or a looser mode picked for one kind of work never follows the person into the next chat.
 import { SETUPS_KEY, SETUP_LIMITS, readSetups, setupName, type Setup } from "../core/setups";
 import { isOwnId, specOf, withOwn } from "../core/harness/builtin";
-import type { SetupWork, WorkSpec } from "../core/harness/types";
+import { offeredSetup, setupOffers } from "../core/harness/app";
+import type { HarnessStart, SetupWork, WorkSpec } from "../core/harness/types";
+import { isOnlyWork, onlyWork } from "../core/harness/board";
 import { leftOut } from "../core/stored";
 import type { Conversation, InteractionMode, Mode } from "../core/types";
 import { stricterMode } from "../core/guard";
@@ -22,6 +24,10 @@ export interface SetupHost {
   /** How a new chat works when nothing else is picked (Settings). */
   defaults(): { mode: Mode; interactionMode: InteractionMode };
   newId(): string;
+  /** Reads an app's setup (core/harness/app.ts); undefined when it does not answer. */
+  ask?(action: string): Promise<unknown>;
+  /** The boxes an app's page filled in, for the panel of the new chat. */
+  begin?(setup: Setup, start: HarnessStart): Promise<void>;
 }
 
 type Choices = Pick<UiState, "model" | "effort" | "thinking" | "interactionMode" | "mode" | "research">;
@@ -34,6 +40,8 @@ export class SetupActions {
   /** The chat `state.setup` was last settled for (a new chat: none), so reading the same chat again changes nothing. */
   private shownFor?: string;
   private loaded?: Promise<void>;
+  /** What an app's page gave before its setup was added: it goes to the panel once the person uses that one. */
+  after?: { id: string; start: HarnessStart };
 
   constructor(private readonly host: SetupHost) {}
 
@@ -47,6 +55,34 @@ export class SetupActions {
   async open(): Promise<void> {
     this.host.set({ setupsSheet: { open: true } });
     await this.load();
+    await this.readOffers();
+  }
+
+  /** The setups that apps bring, read from each when the sheet opens. One that does not answer, or says what a setup may not, is named with why. */
+  private async readOffers(): Promise<void> {
+    const { ask } = this.host, offers = ask ? setupOffers(this.host.getState().actions ?? []) : [];
+    if (!offers.length) return;
+    const read = await Promise.all(offers.map(async (o) => ({ app: o.app, name: o.name, setup: offeredSetup(o, await ask!(o.action).catch(() => undefined)) })));
+    if (!this.host.isDisposed() && this.host.getState().setupsSheet.open) this.patch({ offers: read });
+  }
+
+  /** The person adds an app's setup, or takes its newer words. From here on it is theirs: the app cannot change it by itself. */
+  async add(app: string): Promise<void> {
+    const { offers, saving } = this.host.getState().setupsSheet, setup = offers?.find((o) => o.app === app)?.setup;
+    if (!setup || "error" in setup || saving) return;
+    this.patch({ saving: true, error: undefined });
+    try {
+      let full = false;
+      await this.write((list) => {
+        const was = list.find((x) => x.id === setup.id);
+        if (was) return list.map((x) => (x === was ? { ...was, work: setup.work! } : x));
+        full = list.length >= SETUP_LIMITS.count;
+        return full ? list : [...list, setup];
+      });
+      this.patch(full ? { saving: false, error: `You can keep ${SETUP_LIMITS.count} setups. Delete one first.` } : { saving: false, notice: `${setup.name} added.` });
+    } catch (e) {
+      this.patch({ saving: false, error: `Could not add this setup: ${e instanceof Error ? e.message : String(e)}` });
+    }
   }
 
   close(): void {
@@ -171,10 +207,11 @@ export class SetupActions {
     }
   }
 
-  /** Use a setup in the open chat (or the new one), or none. The chat keeps it, so it holds when the chat is opened again. */
-  async choose(id: string | undefined): Promise<boolean> {
+  /** Use a setup in the open chat (or the new one), or none. The chat keeps it, so it holds when the chat is opened again.
+   * `justWork`: Mini picked it for a task, so only how to work comes along. */
+  async choose(id: string | undefined, justWork = false): Promise<boolean> {
     const s = this.host.getState();
-    const setup = id === undefined ? undefined : this.all().find((x) => x.id === id);
+    const found = id === undefined ? undefined : this.all().find((x) => x.id === id), setup = found && justWork ? onlyWork(found) : found;
     if ((id !== undefined && !setup) || s.conv?.bot) return false;
     if (s.session.running) { this.host.set({ info: RUNNING }); return false; }
     const conv = s.conv?.id;
@@ -200,6 +237,9 @@ export class SetupActions {
     this.shownFor = conv;
     this.leave(true);
     if (setup) this.apply(setup);
+    const { after } = this;
+    this.after = undefined;
+    if (setup && after?.id === setup.id && !conv) await this.host.begin?.(setup, after.start);
     return true;
   }
 
@@ -216,7 +256,8 @@ export class SetupActions {
     if (same) return;
     // The new chat became this chat: its first run saved the setup, and the choices on screen are already these.
     this.leave(!settled);
-    if (has) this.apply(s.setups.find((x) => x.id === has.id) ?? has, has);
+    const now = has && this.all().find((x) => x.id === has.id);
+    if (has) this.apply(now ? (isOnlyWork(has) ? onlyWork(now) : now) : has, has);
   }
 
   /**

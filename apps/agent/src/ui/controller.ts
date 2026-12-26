@@ -122,6 +122,9 @@ import { ideaUntouched } from "@mini/types";
 import { IdeaActions } from "./controllerIdeas";
 import { SkillKeepActions } from "./controllerSkillKeep";
 import { SetupActions } from "./controllerSetups";
+import { appSetupId } from "../core/harness/app";
+import { setupForTask } from "../core/harness/board";
+import type { TaskWords } from "../core/harness/pick";
 import { PanelActions } from "./work/panelActions";
 import { HookActions } from "./controllerHooks";
 import { RuleActions } from "./controllerRules";
@@ -859,6 +862,8 @@ export class Controller {
       isDisposed: () => this.disposed,
     });
     this.setups = new SetupActions({
+      begin: (setup, start) => this.workPanel.begin(setup, start),
+      ask: async (action) => { const r = await platform.invoke(action, {}, undefined); return r.status === "ok" ? r.output : undefined; },
       kv: mini.kv,
       getState: () => this.state, set: (patch) => this.set(patch),
       isDisposed: () => this.disposed,
@@ -2513,7 +2518,31 @@ export class Controller {
     const send = l.send && !this.state.models.length && !this.state.modelsError;
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1, ...(send ? { send } : {}) } } : {}) });
     if (l.askedIn) void readGathered(this);
+    if (l.setupOf && !this.state.conv) void this.startSetup(l.setupOf);
+    if (l.task && !this.state.conv && !this.state.setup) void this.fitTask(l.task);
     if (l.pdfs) void this.attachDocumentFiles(l.pdfs.map(pdfFile));
+  }
+
+  /** An app's page starts work by the setup it brought. One the person has not added yet is shown first: its words tell the Agent how to work. */
+  private async startSetup(of: NonNullable<Launch["setupOf"]>): Promise<void> {
+    await this.setups.load();
+    if (this.disposed || this.state.conv) return;
+    const id = appSetupId(of.app), setup = this.state.setups.find((x) => x.id === id);
+    if (!setup) {
+      this.setups.after = { id, start: of.start };
+      await this.setups.open();
+      this.set({ setupsSheet: { ...this.state.setupsSheet, notice: "Add the app's setup, then press Use. What you filled in comes along." } });
+      return;
+    }
+    if (await this.setups.choose(id)) await this.workPanel.begin(setup, of.start);
+  }
+
+  /** A task handed over from the Board starts with the setup that fits it. The person sees which and why, and can take it off before they send. */
+  private async fitTask(task: TaskWords): Promise<void> {
+    const p = await setupForTask(this.platform.store, task).catch(() => undefined);
+    if (!p || this.disposed || this.state.conv || this.state.setup) return;
+    await this.setups.load();
+    if (await this.setups.choose(p.setup.id, true)) await this.workPanel.picked(p.setup, p.why);
   }
 
   /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */

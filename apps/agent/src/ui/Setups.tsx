@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { useActedSettle } from "./motion";
 import { CHAT_MODE_INFO, chatModeOf } from "../core/chat-mode";
 import { SETUP_LIMITS, readLimit, type Setup } from "../core/setups";
+import { appSetupId } from "../core/harness/app";
 import { isOwnId, specOf } from "../core/harness/builtin";
 import type { SetupWork } from "../core/harness/types";
 import { modelKey } from "../core/tools";
@@ -146,6 +147,20 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
           {sheet.error && <ErrorNote error={sheet.error} />}
           {running && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>You can change this when the task finishes.</div>}
           {(mine.length > 0 || orphan) && <ul ref={body} class="setup-list">{orphan && row(orphan, true)}{mine.map((x) => row(x))}</ul>}
+          {(sheet.offers ?? []).flatMap((o) => {
+            const has = mine.find((x) => x.id === appSetupId(o.app)), x = o.setup, bad = "error" in x ? x.error : undefined;
+            if (has && (bad || JSON.stringify(has.work) === JSON.stringify((x as Setup).work))) return [];
+            const name = bad ? o.name : (x as Setup).name;
+            return [(
+              <div key={o.app} class="setup-row setup-offer">
+                <div class="setup-text">
+                  <div style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{name}</div>
+                  <div class="muted" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{bad ? `From ${o.name}. It cannot be used. ${bad}` : has ? `${o.name} has new words for it.` : `${setupWords(x as Setup, s)}. ${o.name} sees what the Agent does there and can fill in its boxes.`}</div>
+                </div>
+                {!bad && <div class="setup-acts"><Button size="sm" disabled={!!sheet.saving} label={has ? `Take the new words of ${name}` : `Add ${name}`} onClick={() => void c.setups.add(o.app)}>{has ? "Update" : "Add"}</Button></div>}
+              </div>
+            )];
+          })}
           {minis.length > 0 && <>
             {(mine.length > 0 || orphan) && <h3 class="setup-group">From Mini</h3>}
             <ul class="setup-list">{minis.map((x) => row(x))}</ul>

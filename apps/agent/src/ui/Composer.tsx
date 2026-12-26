@@ -33,6 +33,7 @@ import { worthLooking } from "../core/team/asked";
 import { SHARED_REF } from "../core/team/next";
 import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
+import { workingSetupOf } from "../core/setups";
 import { checkRequest } from "../core/harness/request";
 import { modelKey } from "../platform/common";
 import { type AppPick, attachPick, canPick, isAppMention, MAX_SHARED, sharePicks, suggestPicks, useAppMentions } from "./appMentions";
@@ -2191,7 +2192,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
     </>;
   };
   // A setup that says how to work brings its panel, and marks the words of a message that leave the Agent to guess.
-  const worksBy = !s.conv?.bot && s.setup?.work && c.workPanel ? s.setup : undefined;
+  // A bot's chat has one only for a task it was given.
+  const worksBy = c.workPanel ? workingSetupOf(s.conv?.bot ? s.conv : undefined, s.conv?.bot ? {} : { setup: s.setup }) : undefined;
   const wordsChecked = useMemo(() => (worksBy && !draftLocked && !text.trimStart().startsWith("/") ? checkRequest(text, s.attachments.length > 0) : undefined), [!!worksBy, draftLocked, text, s.attachments.length]);
   const marked = wordsChecked?.marks.length ? wordsChecked : undefined;
   const todo = c.todoItems();
@@ -2200,7 +2202,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      {worksBy && <LazyWorkPanel key={worksBy.id} c={c} s={s} request={wordsChecked} onSay={insert} />}
+      {worksBy && <LazyWorkPanel key={worksBy.id} c={c} s={s} setup={worksBy} request={wordsChecked} onSay={insert} />}
       {checklist && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} {...(help ? { help } : {})} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">

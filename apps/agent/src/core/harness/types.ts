@@ -5,64 +5,8 @@
 // Three records, on purpose apart: the setup, which only the person writes; what it learned (./kept.ts), which the Agent may add
 // to; and the work of one chat (./work.ts). What a setup allows is only in the first, so nothing it learns can widen it.
 
-/** What a part to fill in is for. The prompt, the panel and the rules go by this, not by its label. */
-export type FillRole = "focus" | "target" | "must" | "quality" | "keep" | "remember" | "doubt" | "stop" | "direction";
-export const FILL_ROLES: readonly FillRole[] = ["focus", "target", "must", "quality", "keep", "remember", "doubt", "stop", "direction"];
-
-/** How much an answer is worth to the result: 3 changes what is done, 1 only polishes it. */
-export type Worth = 1 | 2 | 3;
-
-export interface Fill {
-  id: string;
-  label: string;
-  role: FillRole;
-  /** An example, shown in the empty box. */
-  hint?: string;
-  /** Without it the work rests on guesses ("What it knows"). */
-  need?: true;
-  /** Asked when the box is empty, if there is time for it. */
-  ask?: { text: string; worth: Worth; choices?: string[] };
-}
-
-export type Tone = "ok" | "warn" | "bad" | "none";
-/** What a value rests on: numbers from a step, a fixed rule, or a model's word. */
-export type Basis = "measured" | "rule" | "agent";
-
-/** The indicators Mini works out itself (./indicators.ts). */
-export type RuleId = "request" | "known" | "targets" | "steady" | "proof" | "security" | "guesses";
-export const RULE_IDS: readonly RuleId[] = ["request", "known", "targets", "steady", "proof", "security", "guesses"];
-
-export interface IndicatorValue { id: string; label: string; tone: Tone }
-export interface Indicator {
-  id: string;
-  label: string;
-  /** Two to five, worst or best first as its maker likes. Those of a built-in one are Mini's. */
-  values: IndicatorValue[];
-  /** One of Mini's own rules. Absent: the Agent says it. */
-  rule?: RuleId;
-  /** For the Agent's own: what to go by. */
-  how?: string;
-}
-
-/** The parts of the panel. */
-export type PanelPart = "targets" | "fill" | "indicators" | "choices" | "assumed" | "saw" | "varies" | "learned";
-export const PANEL_PARTS: readonly PanelPart[] = ["targets", "fill", "indicators", "choices", "assumed", "saw", "varies", "learned"];
-
-export interface WorkSpec {
-  v: 1;
-  /** One sentence: what it is for. */
-  about: string;
-  /** Words that tell a task of this kind (./pick.ts). */
-  fits: string[];
-  /** How to work, in plain sentences for the Agent. */
-  method: string;
-  fill: Fill[];
-  indicators: Indicator[];
-  /** What the panel shows open, in this order; the rest is under More. */
-  shows: PanelPart[];
-  /** `false`: what it learns waits for a yes. */
-  improves: boolean;
-}
+export * from "@mini/types/agentSetup";
+import type { Basis, FillRole, Indicator, WorkSpec } from "@mini/types/agentSetup";
 
 /** The part of a setup that says how to work. */
 export interface SetupWork {
@@ -171,7 +115,7 @@ export interface WorkState {
 }
 
 /** The panel of a chat that does not exist yet: it goes with the first message. */
-export interface HarnessStart { fill?: Record<string, string>; minutes?: number | null; added?: Indicator[]; picked?: string }
+export interface HarnessStart { fill?: Record<string, string>; minutes?: number | null; added?: Indicator[]; picked?: string; /** The app that filled it in. */ by?: string }
 
 // ---------------------------------------------------------------- what a setup learned
 

@@ -2,6 +2,7 @@
 // The record of a chat is written by the run too, so every change goes through compare-and-swap (`changeWork`), never through
 // `editConv`, which waits for the run. A chat that does not exist yet keeps its panel here, and it goes with the first message.
 import { addLesson, changeKept, lessonRefused, openKept, putAway, takeFeedback, takeSuggestion, dropSuggestion, undoChange, markUndone, readKept, type Clock } from "../../core/harness/kept";
+import { noteAppChat } from "../../core/harness/app";
 import { specOf } from "../../core/harness/builtin";
 import { withoutSuggestion, withSuggestion } from "../../core/harness/spec";
 import type { HarnessStart, Kept, Met, WorkSpec, WorkState } from "../../core/harness/types";
@@ -41,6 +42,7 @@ export class PanelActions {
     const same = was?.setup === setup.id && !was.chat;
     const at: PanelShown = { ...(chat ? { chat } : {}), setup: setup.id, w: same ? was.w : newWork(setup.id, this.host.now()), kept: was?.setup === setup.id ? was.kept : readKept(undefined) };
     this.host.set({ workPanel: at });
+    if (chat) void noteAppChat(this.host.kv, setup, chat).catch(() => undefined);
     const [w, kept] = await Promise.all([chat ? openWork(this.host.kv, chat).catch(() => undefined) : undefined, openKept(this.host.kv, setup.id).catch(() => at.kept)]);
     if (this.is(at)) this.host.set({ workPanel: { ...this.shown!, kept, ...(w?.setup === setup.id ? { w } : {}) } });
   }
@@ -64,8 +66,8 @@ export class PanelActions {
   start(): HarnessStart | undefined {
     const at = this.shown;
     if (!at || at.chat) return undefined;
-    const { fill, minutes, added, picked } = at.w;
-    const s: HarnessStart = { ...(Object.keys(fill).length ? { fill } : {}), ...(minutes === undefined ? {} : { minutes }), ...(added.length ? { added } : {}), ...(picked ? { picked } : {}) };
+    const { fill, minutes, added, picked } = at.w, by = Object.values(at.w.by ?? {})[0];
+    const s: HarnessStart = { ...(Object.keys(fill).length ? { fill } : {}), ...(minutes === undefined ? {} : { minutes }), ...(added.length ? { added } : {}), ...(picked ? { picked } : {}), ...(by && Object.keys(at.w.by!).length === Object.keys(fill).length ? { by } : {}) };
     return Object.keys(s).length ? s : undefined;
   }
 
@@ -97,7 +99,22 @@ export class PanelActions {
     return (this.shown?.w.fill[id] ?? "") === text ? Promise.resolve() : this.change((w) => fillIn(w, spec, id, text));
   }
   minutes(m: number | null | undefined): Promise<void> { return this.change((w) => setMinutes(w, m)); }
-  picked(why: string | undefined): Promise<void> { return this.change(({ picked: _p, ...w }) => ({ ...w, ...(why ? { picked: why } : {}) })); }
+  /** An app's page started this, with what was filled in there. */
+  async begin(setup: Setup, start: HarnessStart): Promise<void> {
+    const spec = workSpec(setup);
+    if (!spec) return;
+    await this.show(undefined, setup);
+    await this.change((w) => {
+      const filled = Object.entries(start.fill ?? {}).reduce((x, [id, text]) => fillIn(x, spec, id, text, setup.work?.app?.name), w);
+      return start.minutes === undefined ? filled : setMinutes(filled, start.minutes);
+    });
+  }
+
+  /** Mini picked this setup for a new chat, and why. */
+  async picked(setup: Setup, why: string): Promise<void> {
+    await this.show(undefined, setup);
+    await this.change((w) => ({ ...w, picked: why }));
+  }
   /** Another option of a choice, or what is so instead of a guess. The Agent reads it at its next step. */
   instead(note: string, to: string): Promise<void> { return this.change((w) => changeNote(w, note, to, this.host.now())); }
   /** Something else to watch. False when it needs two values, or there is no more room. */

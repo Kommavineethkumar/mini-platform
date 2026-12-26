@@ -294,6 +294,8 @@ export const K = {
   harness: (convId: string) => `harness:${convId}`,
   /** What such a setup learned (`Kept`, core/harness/kept.ts). */
   harnessKept: (setupId: string) => `harness-kept:${setupId}`,
+  /** The chat that last worked by the setup an app brought (core/harness/app.ts). */
+  harnessApp: (appId: string) => `harness-app:${appId}`,
   /** The composer's unsent text for a chat (DC3: deleted with it). */
   failedSend: (convId: string) => `failed-send:${convId}`,
   outbox: (convId: string) => `send-outbox:${convId}`,

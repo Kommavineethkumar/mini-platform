@@ -56,7 +56,7 @@ import { type AppMark, faceOf, markOf } from "../core/appIcon";
 import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
-import { readCatalog, usesSentence } from "../core/app/crossApp";
+import { readCatalog, usesLine } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { sendsOn } from "../core/app/sends";
@@ -1172,7 +1172,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           ctl.signal.addEventListener("abort", refuse, { once: true });
           answer.current = settle;
           if (tgRun) { tgRun.waiting = true; pushTogether(); }
-          setRunning((r) => r && { ...r, uses: usesSentence(added) });
+          setRunning((r) => r && { ...r, uses: usesLine(added) });
           tellAway("asks");
         }),
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),

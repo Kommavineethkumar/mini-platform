@@ -4,6 +4,7 @@
 import type { Setup } from "../setups";
 import type { AgentEvent, AskQuestion, KvStore, Run, ToolSpec } from "../types";
 import { ASK_TOOL } from "../virtual-names";
+import { noteAppChat } from "./app";
 import { specOf } from "./builtin";
 import { readSigns } from "./indicators";
 import { addLesson, addSuggestion, changeKept, countLessons, inUse, KEPT_LIMITS, lessonRefused, openKept } from "./kept";
@@ -117,10 +118,11 @@ export class HarnessRun {
       const { outcome: _o, feedback: _f, ...rest } = w;
       const next = w.outcome && w.outcome.run !== p.run.id ? rest : w, s = p.start;
       if (!s || next.asked || next.notes.length || Object.keys(next.fill).length) return next;
-      const filled = Object.entries(s.fill ?? {}).reduce((x, [id, text]) => fillIn(x, h.spec, id, text), next);
+      const filled = Object.entries(s.fill ?? {}).reduce((x, [id, text]) => fillIn(x, h.spec, id, text, s.by), next);
       return { ...(s.minutes === undefined ? filled : setMinutes(filled, s.minutes)), ...(s.added?.length ? { added: s.added } : {}), ...(s.picked ? { picked: s.picked } : {}) };
     });
     await h.signs({ ...(p.request ? { request: p.request } : {}) });
+    if (!p.dry) await noteAppChat(p.kv, p.setup, p.chat).catch(() => undefined);
     h.started = p.run.steps.some((s) => s.kind === "tool");
     return h;
   }
