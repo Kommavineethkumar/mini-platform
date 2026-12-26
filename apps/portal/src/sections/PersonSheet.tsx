@@ -10,7 +10,7 @@ import { chainAbove, managerChoices } from "../orgchart";
 import { ROLE_LABEL, canOpenSection } from "../perms";
 import { mayStart } from "../answerHere";
 import { meOf } from "./answerParts";
-import type { Profile } from "../profile";
+import { TITLE_MAX, type Profile } from "../profile";
 import * as profileApi from "../profileApi";
 import { useSession } from "../session";
 import { isNow, ofPerson } from "../timeAway";
@@ -23,8 +23,6 @@ import { EditProfile } from "./EditProfile";
 import { ProfileCard } from "./ProfileCard";
 import { openBoard } from "./Projects";
 import { StatusSays } from "./StatusSays";
-
-export const TITLE_MAX = 80;
 
 export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, leaving, brief, joinedAt }: { person: Person; people: Person[]; onOpen: (p: Person) => void; onClose: () => void; onSaved: () => Promise<void>;
   /** What an admin sees and changes of this person's access, under who they are. Members gives it; the People page has none. */ access?: ComponentChildren;
@@ -165,7 +163,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
         </Section>
       )}
     </Sheet>
-    {editing && <EditProfile onClose={() => setEditing(false)} onSaved={async (p) => { own.set(p); await onSaved(); }} />}
+    {editing && <EditProfile title={savedTitle} onClose={() => setEditing(false)} onSaved={async (p) => { own.set(p); await onSaved(); }} />}
     </>
   );
 }
