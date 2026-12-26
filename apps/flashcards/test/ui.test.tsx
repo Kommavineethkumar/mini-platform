@@ -325,6 +325,78 @@ describe("reviewing", () => {
     await press("Go through all cards");
     expect(text()).toContain("1 of 1");
   });
+  it("goes through the missed cards once more at the end, and saves nothing of that", async () => {
+    await add("Spanish", ["uno", "dos", "tres"]);
+    await open(); await press("Review 3 cards");
+    for (const k of ["1", "1", "4", "4", "4"]) { await press("Show answer"); await key(k); }
+    expect(document.querySelector("h1")?.textContent).toBe("3 cards reviewed");
+    const before = await deck("Spanish");
+    await press("Go through these 2 again");
+    expect(text()).toContain("1 of 2"); expect(text()).toContain("This does not change when your cards come back.");
+    await press("Show answer"); await press("Show again1");
+    expect(text()).not.toContain("This does not change");
+    for (let i = 0; i < 2; i++) { await press("Show answer"); await press("I knew it2"); }
+    expect(document.querySelector("h1")?.textContent).toBe("You went through 2 cards");
+    expect(await deck("Spanish")).toEqual(before);
+    await press("Go through this one again");
+    expect(text()).toContain("1 of 1");
+  });
+  it("keeps its place when going through all cards is stopped halfway", async () => {
+    await add("Spanish", ["uno", "dos", "tres"]);
+    await open(); await press(/^Spanish/); await press("More"); await press("Go through all cards");
+    await key("Escape");
+    expect(has("Go on")).toBe(false);
+    await press("More"); await press("Go through all cards");
+    await press("Show answer"); await press("I knew it2");
+    const next = document.querySelector(".stage #card-front")?.textContent;
+    await key("Escape");
+    expect(text()).toContain("Stopped at card 2 of 3.");
+    await press("Go on");
+    expect(text()).toContain("2 of 3"); expect(document.querySelector(".stage #card-front")?.textContent).toBe(next);
+    await key("u"); expect(text()).toContain("1 of 3");
+  });
+  it("takes Space for the usual answer once it could be read, and Enter for what comes after the last card", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press("Review 1 card");
+    await key(" "); await key(" ");
+    expect((await deck("Spanish"))[0]?.plan.reps).toBe(0);
+    const later = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 380)); }); };
+    await later(); await key(" ");
+    expect((await deck("Spanish"))[0]?.plan).toMatchObject({ k: "learn", step: 1, reps: 1 });
+    await key(" "); await later(); await key("Enter");
+    expect(document.querySelector("h1")?.textContent).toBe("1 card reviewed");
+    await key("Enter");
+    expect(document.querySelector("h1")?.textContent).toBe("Flashcards");
+  });
+  it("deletes the card on screen, with a way back, and goes on to the next", async () => {
+    await add("Spanish", ["uno", "dos"]);
+    await open(); await press("Review 2 cards"); await press("More"); await press("Delete card");
+    expect(document.querySelector(".stage")?.textContent).toContain("dos"); expect(text()).toContain("1 of 1"); expect(text()).toContain("Card deleted.");
+    expect((await deck("Spanish")).map((c) => c.front)).toEqual(["dos"]);
+    await press("Undo");
+    expect((await deck("Spanish")).map((c) => c.front).sort()).toEqual(["dos", "uno"]);
+  });
+  it("shows every card that needed another look", async () => {
+    await add("Spanish", Array.from({ length: 10 }, (_, i) => `w${i}`));
+    await open(); await press("Review 10 cards");
+    for (let i = 0; i < 20; i++) { await press("Show answer"); await key(i < 10 ? "1" : "4"); }
+    expect(document.querySelectorAll(".pairs > li")).toHaveLength(9);
+    await press("Show 2 more");
+    expect(document.querySelectorAll(".pairs > li")).toHaveLength(10); expect(has(/^Show 2 more/)).toBe(false);
+  });
+  it("brings an answer under the edge into sight, and starts the next card at its top", async () => {
+    await add("Spanish", ["uno", "dos"]);
+    await open(); await press("Review 2 cards");
+    const by = vi.spyOn(window, "scrollBy").mockImplementation(() => {}), to = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const box = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) { return this.matches(".answers-bar") ? box(500, 600) : this.matches(".answer") ? box(480, 560) : box(0, 0); });
+    await press("Show answer");
+    expect(by.mock.calls[0]?.[0]).toMatchObject({ top: 76 });
+    vi.stubGlobal("scrollY", 300); to.mockClear();
+    await key("4");
+    expect(to).toHaveBeenCalledWith(0, 0);
+    vi.unstubAllGlobals(); for (const m of [by, to, rect]) m.mockRestore();
+  });
   it("learns more new cards the same day", async () => {
     await add("Spanish", Array.from({ length: 14 }, (_, i) => `w${i}`));
     h.settings = { newPerDay: 2 };
