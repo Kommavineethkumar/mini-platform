@@ -2,7 +2,7 @@
 
 How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `settle.ts`,
 `flip.ts`, `listMotion.ts`, `lift.ts`, `unfold.ts`, `dialogRoom.ts`, `turn.ts`, `neighbours.ts`, `stripRoom.ts`, `menuSize.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
-`frame/glowOpen.ts` (shell). The tokens are in
+`frame/paneLeave.ts`, `frame/glowOpen.ts` (shell). The tokens are in
 `ui/kit/src/tokens.css` under "motion tokens".
 
 ## 1. What motion is for
@@ -367,8 +367,11 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | A pane the Agent opened by itself (`arrive: "glow"`) | settles as above, with a line of light sweeping over it from its outer edge to the divider, 1.7 s | the light goes out at the divider | see "The light"; nothing extra under reduced and off |
 | Panes that only take another width (67/33, a key on a divider) | the divider glides over `--dur-layout` | | the grid's own tracks, so every app lays itself out at each step that is drawn; where that takes long only one or two are |
 | Fill window (Mod+Shift+F) and back | every pane on screen settles around its centre | | the layout changes at once; nothing slides |
-| Panes closing, swapping, a preset | the panes that changed place come a short way from where they were and settle | | capped at 40 px |
-| A pane dropped from a drag | flies from the pointer to its place, losing its tilt, over `--dur-settle` | | was 100 ms |
+| Panes closing, swapping, a preset | the panes that changed place come a short way from where they were and settle | a closed pane, or one that moved to its own window, fades where it stood over `--dur-layout`, its app with it (`frame/paneLeave.ts`) | capped at 40 px. The frame of a closed view is kept for the length of that fade, inert and told that it is hidden; a native page is gone at once |
+| A pane dropped from a drag | flies from the pointer to its place, losing its tilt, over `--dur-settle`, in the frame that draws its new place | the areas it could be let go on, and the words beside the pointer, fade | was 100 ms |
+| The marks along a divider that is dragged | fade in as it is taken hold of | fade out as it is let go | the mark it rests on grows and says its share |
+| The line of a restored session, a view docked under the top bar | none | fade where they stood | the panes come up into the room, or give it, by 40 px at most (`frame/RoomAbove.tsx`), also when the docked view folds |
+| Full screen and back, on Windows and Linux | every pane on screen settles around its centre | | a Mac draws its own |
 | A pane placed by a sidebar drop | comes in 14 px from its neighbour's side and settles; the seam flashes | | no overshoot |
 | The workspace attaching to the launcher strip | settles around its centre | | was a sideways slide with an overshoot |
 | Theme, light/dark, saved Look | whole-window cross-fade, `--dur-slow` | | replaces a hard cut |
