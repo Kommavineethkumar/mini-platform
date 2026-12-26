@@ -45,7 +45,7 @@ export function PlansTab({ desk, plans, onEdit }: { desk: Desk; plans: readonly 
       <ul role="list" class="rows mini-home-list plans" onKeyDown={moveRows}>
         {plans.map((p, i) => (
           <li key={p.id} data-plan={p.id} data-flip-key={p.id}>
-            <ListRow lead={<KindTile glyph={dumbbellGlyph} tone="orange" />} data-col="open" title={<Words>{p.name}</Words>} sub={p.text || "No exercises yet"} aria-label={`${p.name}: ${p.text || "no exercises yet"}. Edit`} onClick={() => onEdit(p)}
+            <ListRow wrap lead={<KindTile glyph={dumbbellGlyph} tone="orange" />} data-col="open" title={<Words>{p.name}</Words>} sub={p.text || "No exercises yet"} aria-label={`${p.name}: ${p.text || "no exercises yet"}. Edit`} onClick={() => onEdit(p)}
               actions={<>
                 {!desk.busy && <span data-col="start"><Button size="sm" label={`Start ${p.name}`} onClick={() => desk.start({ plan: p.id })}>Start</Button></span>}
                 <span data-col="more"><More label={`More for ${p.name}`} items={[
