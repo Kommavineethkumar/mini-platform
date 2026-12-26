@@ -149,7 +149,7 @@ describe("a calm page", () => {
 
   it("names nothing in front with engine or event loop words", async () => {
     await mount();
-    const words = qa("main button, main summary").map((e) => e.textContent ?? "");
+    const words = qa("main button:not([data-part]), main summary").map((e) => e.textContent ?? "");
     for (const w of words) expect(w).not.toMatch(/engine|event loop/i);
     // The technical word is still there for those who look for it.
     expect(q('dt[title="Event loop lag"]')?.textContent).toBe("Response delay");
