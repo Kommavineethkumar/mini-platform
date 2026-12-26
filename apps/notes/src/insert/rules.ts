@@ -4,7 +4,7 @@
 
 import { OFFERED } from "../rich/box";
 
-export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note" | "source" | "box" | "fold" | "formula" | "diagram" | "inline" | "part" | "messages" | "pie" | `box-${string}`;
+export type AddId = "heading" | "subheading" | "todo" | "bullets" | "numbers" | "table" | "quote" | "code" | "divider" | "date" | "note" | "source" | "drawing" | "box" | "fold" | "formula" | "diagram" | "inline" | "part" | "messages" | "pie" | `box-${string}`;
 export interface AddChoice { id: AddId; label: string; /** An icon of the kit, or a sign of a character or two drawn in its place. */ icon?: string; glyph?: string; /** The marks it writes, shown at the end of the row. */ hint?: string; /** Other words people look for it by. */ words: string }
 
 export const ADD_CHOICES: readonly AddChoice[] = [
@@ -18,6 +18,7 @@ export const ADD_CHOICES: readonly AddChoice[] = [
   { id: "box", label: "Box", icon: "info", hint: "> [!note]", words: "callout note coloured colored highlight admonition panel" },
   { id: "fold", label: "Part that folds", icon: "right", hint: "> [!details]", words: "toggle details collapse accordion hide open close" },
   { id: "source", label: "Quote from a source", icon: "bookmark", words: "cite highlight excerpt pdf bookmark kept" },
+  { id: "drawing", label: "Drawing", icon: "edit", words: "draw sketch pen highlighter diagram picture shape arrow handwriting ink" },
   { id: "code", label: "Code", icon: "code", hint: "```", words: "snippet block" },
   { id: "formula", label: "Formula", glyph: "∑", hint: "$$", words: "math maths equation tex latex" },
   { id: "diagram", label: "Diagram", icon: "branch", hint: "```mermaid", words: "flow flowchart chart graph process steps mermaid" },
@@ -203,7 +204,8 @@ export function editFor(id: AddId, text: string, at: number, caret: number, toda
   }
   if (id === "inline") return edit(at, caret, "$x$", at + 1, at + 2);
   // Only the "/" goes: the list of sources (gather/) puts the quote in.
-  if (id === "source") return edit(at, caret, "");
+  // So with a drawing: its picture comes once it is made.
+  if (id === "source" || id === "drawing") return edit(at, caret, "");
   const ls = lineFrom(text, at), le = lineTo(text, caret);
   const head = text.slice(ls, at), tail = text.slice(caret, le);
   const indent = /^[ \t]*/.exec(head)?.[0] ?? "";
