@@ -7,6 +7,7 @@
 import { awayTimes, offsetIn, wrapDay, type Hours } from "@mini/types/aboutPeople";
 import { knownZone } from "@mini/types/teamZone";
 import { resolveZone } from "@mini/types/zones";
+import { isNow, type Days } from "./timeAway";
 
 export const ABOUT_MAX = 600, HELP_MAX = 12, LANGUAGES_MAX = 8, TAG_MAX = 40;
 const MIN = 60_000, DAY = 1440;
@@ -84,8 +85,9 @@ export interface TimeThere {
 const skyAt = (m: number): TimeThere["sky"] => (m < 330 || m >= 1230 ? "night" : m < 510 ? "dawn" : m < 1020 ? "day" : "dusk");
 const weekday = (ms: number): string => new Intl.DateTimeFormat(undefined, { weekday: "long", timeZone: "UTC" }).format(ms);
 
-/** What time it is for somebody, and whether that is within their usual hours. Null when no zone of theirs is known. `self`: it is the reader's own. */
-export function timeThere(p: Pick<Profile, "zone" | "notedZone" | "hours">, now: number, self = false, mine = myZone()): TimeThere | null {
+/** What time it is for somebody, and whether that is within their usual hours. Null when no zone of theirs is known. `self`: it is the reader's own.
+ *  `away`: the days they said they are away, so that no return is promised on one of them. */
+export function timeThere(p: Pick<Profile, "zone" | "notedZone" | "hours">, now: number, self = false, mine = myZone(), away: readonly Days[] = []): TimeThere | null {
   const zone = p.zone ?? p.notedZone, off = zone ? offsetIn(zone, now) : null, here = offsetIn(mine, now);
   if (!zone || off === null || here === null) return null;
   const local = now + off * MIN, at = wrapDay(Math.floor(now / MIN) + off), by = off - here;
@@ -100,8 +102,10 @@ export function timeThere(p: Pick<Profile, "zone" | "notedZone" | "hours">, now:
   // The next change is told on their clock, the one this line stands under.
   const change = next ? (inside ? next.start : next.end) : 0, there = change + (offsetIn(zone, change) ?? off) * MIN, then = clockOf(Math.floor(there / MIN));
   const wait = Math.ceil((change - now) / MIN), sameDay = Math.floor(there / (DAY * MIN)) === Math.floor(local / (DAY * MIN));
+  // Their clock at the next change, read as a day and an hour of its own.
+  const turn = new Date(there), back = new Date(turn.getUTCFullYear(), turn.getUTCMonth(), turn.getUTCDate(), turn.getUTCHours(), turn.getUTCMinutes());
   const state = inside ? `In ${whose} working hours${next ? ` until ${then}` : ""}`
-    : `Outside ${whose} working hours. ${wait < 60 ? `Back in ${spanWords(wait)}` : sameDay ? `Back at ${then}` : `Back ${wait <= DAY ? "tomorrow" : weekday(there)} at ${then}`}`;
+    : `Outside ${whose} working hours${away.some((a) => isNow(a, back)) ? "" : `. ${wait < 60 ? `Back in ${spanWords(wait)}` : sameDay ? `Back at ${then}` : `Back ${wait <= DAY ? "tomorrow" : weekday(there)} at ${then}`}`}`;
   const day = new Date(local).getUTCDay();
   return {
     ...out, inside, state, hours: `${clockOf(h.from)} to ${clockOf(h.to)}`, off: day === 0 || day === 6,

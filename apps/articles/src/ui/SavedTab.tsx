@@ -9,6 +9,8 @@ import { Heading, HeadButton, Row } from "./Row";
 import { Rows } from "./Rows";
 import { SavedMenu } from "./SavedMenu";
 import type { State, Store } from "./store";
+import { topicsOfPage } from "./topics/model";
+import { TopicNames } from "./topics/TopicBar";
 import { mine, savedGroup, savedTime, savedWhere, type SavedGroup } from "./words";
 
 const covers = new Map<string, string | null>();
@@ -50,7 +52,7 @@ export function SavedTab({ store, state, reading, onOpen }: { store: Store; stat
                   return (
                     <Row key={p.id} id={key} title={p.title} current={now === key} dim={id === "done"} side={<Cover page={p} />} onOpen={() => onOpen(p)}
                       end={<div class="row-end"><IconButton icon="trash" label={`Remove ${p.title}`} title="Remove" size={14} onClick={() => void store.remove(p)} /><SavedMenu store={store} page={p} /></div>}>
-                      <p class="row-facts"><span>{p.site}</span><span>{savedTime(p)}</span></p>
+                      <p class="row-facts"><span>{p.site}</span><span>{savedTime(p)}</span><TopicNames topics={state.topics} ids={topicsOfPage(state.topics, p, state.sites)} /></p>
                       <p class="row-where">{savedWhere(p)}</p>
                       {id === "left" && <span class="reached" aria-hidden="true"><i style={{ transform: `scaleX(${p.progress ?? 0})` }} /></span>}
                     </Row>

@@ -6,12 +6,13 @@ import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import { LinkButton, RollingTally } from "@mini/kit";
 import type { Advice, MiniPage } from "../core/advice";
+import { type OpenPart, PartLink } from "../part/PartLink";
 import { useHeld, useSteady } from "./useHeld";
 
-export interface BarRow { id: string; label: string; value: number; display: string; note?: string; /** A part of the note that leads somewhere, first in it. */ way?: { text: string; label: string; go: () => void }; actions?: ComponentChildren; tone?: "accent" | "faint"; about?: Advice | null }
+export interface BarRow { id: string; label: string; /** Its name in the record, when it has a page of its own. */ part?: string; value: number; display: string; note?: string; /** A part of the note that leads somewhere, first in it. */ way?: { text: string; label: string; go: () => void }; actions?: ComponentChildren; tone?: "accent" | "faint"; about?: Advice | null }
 
 /** `rolls`: after a press that changed the sizes (caches cleared) the numbers roll. Off for readings that come by themselves. */
-export function Bars({ rows, label, max, rolls = false, openPage }: { rows: BarRow[]; label: string; max?: number; rolls?: boolean; openPage?: (page: MiniPage) => void }) {
+export function Bars({ rows, label, max, rolls = false, openPage, openPart }: { rows: BarRow[]; label: string; max?: number; rolls?: boolean; openPage?: (page: MiniPage) => void; openPart?: OpenPart }) {
   const [asked, setAsked] = useState<string | null>(null);
   const uid = useId();
   // Largest first, but not under a person's hand: two parts of about the same size trade places all the time.
@@ -23,7 +24,7 @@ export function Bars({ rows, label, max, rolls = false, openPage }: { rows: BarR
       {shown.map((r) => (
         <li key={r.id} class="bar-row">
           <div class="bar-head">
-            <span class="bar-name">{r.label}</span>
+            <span class="bar-name">{r.part && openPart ? <PartLink part={r.part} open={openPart}>{r.label}</PartLink> : r.label}</span>
             <span class="bar-val num">{rolls ? <RollingTally value={r.display} /> : r.display}</span>
           </div>
           <div class="bar-track" aria-hidden="true" title={`${r.label}: ${r.display}${r.note || r.way ? `\n${[r.way?.text, r.note].filter(Boolean).join(" · ")}` : ""}`}>
