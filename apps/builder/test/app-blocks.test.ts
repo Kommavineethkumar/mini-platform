@@ -518,7 +518,7 @@ describe("undoToast", () => {
 describe("in the page", () => {
   const APP = sanitize(applyStyle(source, DEFAULT_STYLE)).html;
 
-  it("an app that uses all six passes the checks, and keeps none of them in its own html", () => {
+  it("an app that uses them all passes the checks, and keeps none of them in its own html", () => {
     expect(checkApp(APP, { icon: "list" })).toEqual([]);
     expect(APP).not.toContain("function board(");
     expect(APP).toContain("function days("); // a small helper, as before

@@ -19,6 +19,7 @@
       <section class="panel whole"><h2>Value per week</h2><br><div id="bars"></div></section>
       <section class="panel"><h2>Weight of the order book</h2><br><div id="line"></div></section>
       <section class="panel"><h2>Value by stage</h2><br><div id="split"></div></section>
+      <section class="panel whole"><h2>All jobs</h2><br><div id="keys"></div><br><div id="goal"></div><br><div id="sheet"></div></section>
       <section class="panel"><h2>Value by client</h2><br><div id="rows"></div></section>
     </div>
   </section>
@@ -59,6 +60,9 @@ function open(id, start) {
 }
 function draw() {
   const all = jobs.all(), rows = all.filter((r) => show === "All" || (show === "Urgent" ? r.urgent : r.stage !== "Done"));
+  tiles($("keys"), { label: "Jobs", tiles: [{ label: "All jobs", value: jobs.all().length }] });
+  meter($("goal"), { label: "Goal", value: jobs.all().length, max: 40, words: jobs.all().length + " of 40" });
+  sheet($("sheet"), { label: "All jobs", columns: [{ key: "title", title: "Job" }, { key: "value", title: "Value", number: true }], records: jobs.all(), empty: "No jobs yet" });
   picker($("filter"), { options: ["All", "Open", "Urgent"], value: show, label: "Show", onPick: (v) => { show = v; draw(); } });
   board($("lanes"), { columns: STAGES, records: rows, by: "stage", title: (r) => r.title, sub: (r) => [client(r), r.value ? money.format(r.value) : ""].filter(Boolean).join(", "), onMove: (id, stage) => jobs.update(id, { stage }), onOpen: (id) => open(id) });
   month($("cal"), { records: all, date: "start", end: "followUp", title: (r) => r.title, at, onOpen: (id) => open(id), onDay: (d) => open(null, d), onMonth: (m) => { at = m; draw(); } });

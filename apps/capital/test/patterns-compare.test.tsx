@@ -26,7 +26,7 @@ describe("lastWeekCount and vsLastWeekLabel", () => {
     expect(lastWeekCount(hours, "nope")).toBe(0);
   });
   it("says the difference in plain words", () => {
-    expect(vsLastWeekLabel(5, 2)).toBe("+3 vs last week");
+    expect(vsLastWeekLabel(5, 2)).toBe("Up: +3 vs last week");
     expect(vsLastWeekLabel(1, 3)).toBe("\u22122 vs last week");
     expect(vsLastWeekLabel(2, 2)).toBe("Same as last week");
   });
@@ -43,7 +43,7 @@ describe("bestTimeOfDay", () => {
 describe("Capital 7-day patterns, comparison tiles", () => {
   it("shows vs last week on the closed-hours tile when the hours are given", async () => {
     await act(() => render(<PatternsView weekly={week()} hours={[hour("a", "2026-12-05")]} />, host));
-    expect(host.querySelector('[data-ref="closed"] .mini-stat-n')?.textContent).toBe("+3 vs last week");
+    expect(host.querySelector('[data-ref="closed"] .mini-stat-n')?.textContent).toBe("Up: +3 vs last week");
   });
   it("leaves the comparison out without hours, and the best time out without data", async () => {
     await act(() => render(<PatternsView weekly={week()} />, host));
