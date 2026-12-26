@@ -309,6 +309,7 @@ pub fn list_project_updates(
     user: &User,
     project_id: &str,
     limit: Option<i64>,
+    before: Option<(i64, &str)>,
 ) -> MiniResult<Value> {
     let project = find_project(tx, project_id)?;
     perm::require(
@@ -318,8 +319,12 @@ pub fn list_project_updates(
         &Target::Project(project.id.clone()),
     )?;
     let limit = limit.unwrap_or(50).clamp(1, 200);
+    let found = match before {
+        Some((at, id)) => tx.project_updates_before(&project.id, at, id, limit)?,
+        None => tx.project_updates(&project.id, limit)?,
+    };
     let mut updates = Vec::new();
-    for update in tx.project_updates(&project.id, limit)? {
+    for update in found {
         updates.push(update_json(tx, &update)?);
     }
     Ok(json!({"updates": updates}))
