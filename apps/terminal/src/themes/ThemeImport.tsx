@@ -47,7 +47,7 @@ export function ThemeImport({ app, sample, onDone }: { app: ThemesApp; sample: S
       <FilePicker label="Theme files" multiple accept={ACCEPT} buttonLabel="Choose files" emptyText="Or drop them here" onFiles={(f) => void files(f)} />
       <Disclosure title="Paste it instead">
         <div class="timp-paste">
-          <TextArea ariaLabel="A theme file’s text" mono rows={5} value={text} onInput={setText} placeholder={"background = #101418\nforeground = #e4e8ec\npalette = 1=#f28b82"} />
+          <TextArea ariaLabel="A theme file’s text" mono rows={5} value={text} onInput={setText} placeholder="Paste the whole file" />
           <Button size="sm" disabled={!text.trim()} onClick={() => { setBad([]); if (add("", text)) setText(""); }}>Read it</Button>
         </div>
       </Disclosure>

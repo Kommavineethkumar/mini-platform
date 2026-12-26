@@ -101,7 +101,11 @@ export function useThemes(deps: ThemesDeps): { open: () => void; /** The setting
       const themes = list.map((t) => { const name = freeName(t.name.slice(0, NAME_MAX), taken); taken.push(name); return { id: newId(), name, colors: t.colors }; });
       return (await change((k) => ({ ...k, own: [...k.own, ...themes] }))) ? themes.map((t) => t.id) : null;
     };
-    const refresh = () => { registry.setSetting(now.current.settings()); show(); };
+    const refresh = () => {
+      const was = picks();
+      registry.setSetting(now.current.settings());
+      if (same(was, picks())) setTick((n) => n + 1); else show(); // another setting: no terminal has to draw itself again
+    };
     return { show, refresh, reload, change, choose, add };
   }, []);
 

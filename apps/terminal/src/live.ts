@@ -366,6 +366,8 @@ export class LiveSession {
   private settings: TermSettings;
   private visible = false;
   private dark: boolean;
+  /** Its profile's theme; none when it goes along with the setting. */
+  private scheme: string | undefined;
   private tracker = new LineTracker();
   /** Shell integration state: prompt marks (lines follow scrollback trimming), exit codes, the folder. */
   readonly marks = new CommandMarks();
@@ -414,11 +416,13 @@ export class LiveSession {
   constructor(host: HTMLElement, private o: LiveOptions) {
     this.settings = o.settings;
     this.dark = o.dark;
+    this.scheme = o.scheme;
     this.cwd = o.cwd ?? "";
     this.el = document.createElement("div");
     // Laid out but invisible while xterm measures its cells; `hide()` later takes it out of rendering altogether.
     this.el.className = "pane-term boot";
     host.appendChild(this.el);
+    this.paintGround();
     this.term = new Terminal({
       ...xtermOptions(o.settings, o.os),
       theme: this.theme(),
@@ -665,7 +669,7 @@ export class LiveSession {
   }
 
   /** The theme this session shows now: its profile's, the setting's, or the one being tried. */
-  private get themeId(): string { return shownTheme(this.o.scheme, this.dark); }
+  private get themeId(): string { return shownTheme(this.scheme, this.dark); }
 
   /** Write raw input as if typed (broadcast from another pane, snippets). */
   type(data: string): void { if (this.ended || this.offline || !data) return; if (this.first) { this.first.keep(data, false); return; } this.touchPrompt(); if (this.conn?.send(data)) this.sent++; }
@@ -1218,8 +1222,6 @@ export class LiveSession {
   focus(): void { focusOrFirstKey(this.term.textarea, () => this.term.focus()); }
   /** The scheme's colours. A match the find bar selected keeps its match colour: the grey of a selection without the keyboard hid which one is current. */
   private theme() {
-    // The air round the text is the pane's: in the theme's own ground too. Mini's colours are the screen's behind it already.
-    this.el.style.backgroundColor = this.themeId === "mini" ? "" : xtermTheme(this.themeId, this.dark).background ?? "";
     const t = xtermTheme(this.themeId, this.dark);
     return this.litMatch ? { ...t, selectionInactiveBackground: this.findColors().activeMatchBackground } : t;
   }
@@ -1229,9 +1231,11 @@ export class LiveSession {
     this.litMatch = lit;
     this.term.options.theme = this.theme();
   }
+  /** The air round the text is the pane's: in the theme's own ground too. Mini's colours are the screen's behind it already. */
+  private paintGround(): void { this.el.style.backgroundColor = this.themeId === "mini" ? "" : xtermTheme(this.themeId, this.dark).background ?? ""; }
   /** Read the colour tokens again: a theme pack rewrites `--term-bg`/`--term-ink` on the root without a theme change. */
   refreshTheme(): void { this.setTheme(this.dark); }
-  setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = this.theme(); this.renderer.refresh(); this.repaint(); }
+  setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = this.theme(); this.paintGround(); this.renderer.refresh(); this.repaint(); }
 
   /** Apply changed settings to the live terminal. */
   apply(s: TermSettings, os: OsKind = this.o.os): void {

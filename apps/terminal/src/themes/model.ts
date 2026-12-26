@@ -74,7 +74,7 @@ export const flat = (c: Rgba, under: string): string => (c.alpha >= 1 ? c.hex : 
 
 const BLACK = hex(0, 0, 0), WHITE = hex(255, 255, 255);
 /** Is a ground dark: does white read better on it than black? */
-export const isDark = (background: string): boolean => contrast(WHITE, background) >= contrast(BLACK, background);
+export const isDark = (ground: string): boolean => contrast(WHITE, ground) >= contrast(BLACK, ground);
 
 export function readColors(raw: unknown): Colors | null {
   if (!raw || typeof raw !== "object") return null;
