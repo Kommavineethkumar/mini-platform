@@ -775,9 +775,9 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, an ask to look at it, its details', its size, its planned event's, its drawings' and stickers', its place in a stack's and its stack's name's. */
+/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, an ask to look at it, its details', its size, its days on the timeline, its planned event's, its drawings' and stickers', its place in a stack's and its stack's name's. */
 const goesWith = (v: Item): string | undefined =>
-  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "ink" || v.t === "sticker" || v.t === "asklook" || v.t === "detail" || v.t === "size" ? v.card : undefined;
+  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "ink" || v.t === "sticker" || v.t === "asklook" || v.t === "detail" || v.t === "size" || v.t === "when" ? v.card : undefined;
 
 /** What goes with each card when it is deleted, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
@@ -1084,7 +1084,7 @@ export function nextLabel(label: Label | null | undefined): Label | null {
 }
 
 /** The lane a card is shown in, of the session's own `lanes`; without them, of the ones its kind starts with. */
-export function laneOf(card: Card, kind: Kind, lanes: readonly Lane[] = LANES[kind]): Lane {
+export function laneOf(card: Pick<Card, "lane">, kind: Kind, lanes: readonly Lane[] = LANES[kind]): Lane {
   return lanes.find((l) => l.id === card.lane) ?? lanes[0] ?? LANES[kind][0];
 }
 
