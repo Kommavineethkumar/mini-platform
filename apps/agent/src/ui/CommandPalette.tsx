@@ -1,7 +1,7 @@
 // The command palette (⌘K), the keyboard shortcuts sheet (⌘/) and the workspace's global shortcuts.
 import { chatFile, chatMarkdown, copyChatLink, copyMarkdown, downloadMarkdown, exportFileName, type ExportOutcome } from "./export";
 import { openFindInChat } from "./FindInChat";
-import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
+import { Icon, IconButton, Kbd, keyNow, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILTIN_TEMPLATES, savedWords } from "../core/templates";
@@ -41,7 +41,7 @@ export interface PaletteCommand {
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
 /** "mod+shift+b" as the person's keyboard writes it. */
 export function keyLabel(keys: string, mac = isMac()): string {
-  return keys.split("+").map((k) => (k === "mod" ? (mac ? "⌘" : "Ctrl") : k === "shift" ? (mac ? "⇧" : "Shift") : k === "alt" ? (mac ? "⌥" : "Alt") : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1))).join(mac ? "" : "+");
+  return keyNow(keys.split("+").map((k) => (k === "mod" ? (mac ? "⌘" : "Ctrl") : k === "shift" ? (mac ? "⇧" : "Shift") : k === "alt" ? (mac ? "⌥" : "Alt") : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1))).join(mac ? "" : "+"));
 }
 
 export const SHORTCUTS: readonly { keys: string; label: string; group: string }[] = [

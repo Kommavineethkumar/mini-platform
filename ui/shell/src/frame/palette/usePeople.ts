@@ -23,6 +23,7 @@ import { teamKnown } from "../../state/teamFindLive";
 import { mayRun } from "../../state/teamWrites";
 import { holdFloating } from "./floating";
 import type { PaletteGroup } from "./bar";
+import { helperItem, helperOf, placeHelpers, useHelpers, type HelperRow } from "./helpers";
 import { CONTACTS_APP, KEPT_APP, canList, personItem, personOf, personVerbs, placePeople, taskFor, type PeopleHave, type PersonRow, type PersonVerb } from "./people";
 
 const about = (id: string): { does?: string } | null => aboutOf(id) ?? null;
@@ -94,6 +95,7 @@ export interface PeopleDeps {
   link: (url: string) => void;
 }
 
+const isPerson = (it: PaletteItem | undefined): boolean => !!personOf(it) || !!helperOf(it);
 const APP_OF = { portal: PORTAL_APP, kept: KEPT_APP, contacts: CONTACTS_APP } as const;
 let order: ReturnType<typeof dateOrder> | null = null;
 
@@ -172,9 +174,16 @@ export function usePeople({ on, standalone, q, actions, context, session, before
   const have = (): PeopleHave => ({ actions, portal, standalone, now: Date.now(), did: (id) => !!teamKnown.peek()?.did.has(id), about });
   const items = useMemo(() => (meant && !tasks.length ? meant.people.flatMap(({ p }) => personItem(rowFor(p, meant.ask.want, !!only, togetherWith(p)), togetherWith(p), have()) ?? []) : []), [meant, tasks, all, actions, portal, abouts.value]);
   const theirs = only && meant?.ask.want === "tasks" ? togetherWith(only)?.tasks ?? null : null;
-  const place = useCallback((groups: PaletteGroup[], keep = 0) => placePeople(groups, meant, items, theirs, q, keep, standalone ? undefined : about), [meant, items, theirs, q, abouts.value]);
+  // By what they can help with, unless the words ask for something of a person already.
+  const helpers = useHelpers({ on: on && team && portalHere() && (!ask || ask.want === "person") && !tasks.length, q, account: context?.account, org: context?.org, me, session, before });
+  const place = useCallback((groups: PaletteGroup[], keep = 0) => placeHelpers(placePeople(groups, meant, items, theirs, q, keep, standalone ? undefined : about), helpers, q, keep, new Set(items.flatMap((i) => { const p = personOf(i)?.person; return p?.from === "team" ? [p.id] : []; }))), [meant, items, theirs, q, abouts.value, helpers]);
+  /** Their profile first, then a message to them. */
+  const helperVerbs = ({ helper: h }: HelperRow): PersonVerb[] => [
+    { id: "profile", title: "Open their profile", icon: "user", short: "open their profile", does: { do: "open", app: "portal", params: { section: "people", person: h.id } } },
+    ...(portal ? [{ id: "message", title: `Message ${h.name.split(" ")[0]}`, icon: "chat", short: "message them", does: { do: "open", app: "portal", params: { section: "messages", to: h.name } } } satisfies PersonVerb] : []),
+  ];
 
-  const verbs = (it: PaletteItem | undefined): PersonVerb[] => { const r = personOf(it); return r ? personVerbs(r, togetherWith(r.person), have()) : []; };
+  const verbs = (it: PaletteItem | undefined): PersonVerb[] => { const r = personOf(it), h = helperOf(it); if (h) return helperVerbs(h); return r ? personVerbs(r, togetherWith(r.person), have()) : []; };
   const act = (v: PersonVerb, d: PeopleDeps): void => {
     const x = v.does;
     switch (x.do) {
@@ -199,17 +208,17 @@ export function usePeople({ on, standalone, q, actions, context, session, before
   };
   return {
     /** Rows for a task typed for someone: they stand with, and in place of, the launcher's other things to add. */
-    tasks, items, place, verbs, act, look, togetherWith,
+    tasks, items: helpers.length ? [...items, ...helpers.map(helperItem)] : items, place, verbs, act, look, togetherWith,
     /** Return on one of these rows. False when it is another kind of row. */
     run(it: PaletteItem, d: PeopleDeps): boolean {
-      if (!personOf(it)) return false;
+      if (!isPerson(it)) return false;
       const v = verbs(it)[0];
       if (v) act(v, d);
       return true;
     },
-    verb: (it: PaletteItem | undefined): string | null => (personOf(it) ? verbs(it)[0]?.short ?? "do nothing" : null),
+    verb: (it: PaletteItem | undefined): string | null => (isPerson(it) ? verbs(it)[0]?.short ?? "do nothing" : null),
     /** The Actions menu of one of these rows; null for any other. */
-    menu: (it: PaletteItem, d: PeopleDeps): RowAction[] | null => (personOf(it) ? verbs(it).map((v) => ({ id: v.id, title: v.title, icon: v.icon, run: () => act(v, d) })) : null),
+    menu: (it: PaletteItem, d: PeopleDeps): RowAction[] | null => (isPerson(it) ? verbs(it).map((v) => ({ id: v.id, title: v.title, icon: v.icon, run: () => act(v, d) })) : null),
   };
 }
 export type People = ReturnType<typeof usePeople>;

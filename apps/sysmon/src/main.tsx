@@ -12,6 +12,7 @@ import { watchPointParts } from "./pointParts";
 import { copyText } from "@mini/kit/src/copyText";
 import { libraryTarget } from "./accessTaken";
 import { watchRequest } from "./core/watch";
+import { startTimeline } from "./timeline/feed";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -21,6 +22,8 @@ mini.ready().then(() => {
     cap: (op, args) => mini.cap("host.metrics", op, args),
     settings: () => ({ refreshMs: refreshMs(mini.settings.refresh) }),
   });
+  // What Mini used over hours and days (timeline/): kept on this computer, also while this page is closed.
+  startTimeline(live, { cap: (capability, op, args) => mini.cap(capability, op, args) });
   const actions: Actions = {
     copy: copyText,
     openCacheFolder: async () => { await mini.call("sysmon.cache.open.v1", {}); },
