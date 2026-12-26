@@ -29,16 +29,25 @@ export function changeTimers(id: string, today: string, to: (timers: readonly Co
 const RING = 2 * Math.PI * 15;
 const Ring = ({ left }: { left: number }) => <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" /><circle cx="18" cy="18" r="15" stroke-dasharray={RING} stroke-dashoffset={RING * (1 - left)} transform="rotate(-90 18 18)" /></svg>;
 
-/** `here`: the dish in front. `onStep`: go to the step a timer is for. `can`: Mini's timers can be used now. */
-export function TimerBar({ here, today, can, onStep }: { here: string; today: string; can: boolean; onStep: (id: string, step: number) => void }) {
+/** `here`: the dish in front. `onStep`: go to the step a timer is for. `can`: Mini's timers can be used now. `onUp`: one that was
+ *  running is up, by the name of its step. */
+export function TimerBar({ here, today, can, onStep, onUp }: { here: string; today: string; can: boolean; onStep: (id: string, step: number) => void; onUp?: (name: string) => void }) {
   const all = usePlaces(today).flatMap((p) => p.timers.map((timer) => ({ timer, id: p.id, dish: p.name ?? "" })));
   const now = useSeconds(all.length > 0), [busy, setBusy] = useState<CookTimer | null>(null), [said, setSaid] = useState("");
   const rows = inOrder(all, now), ups = rows.filter((r) => isUp(r.timer, now));
   // Another one comes first now: it comes into sight, also when the row was scrolled.
   const list = useRef<HTMLUListElement>(null), first = rows[0] && `${rows[0].id} ${rows[0].timer.id} ${ups.length}`;
   useEffect(() => { if (list.current) list.current.scrollLeft = 0; }, [first]);
-  if (!rows.length) return null;
   const nameOf = ({ id, dish, timer }: (typeof rows)[number]): string => (id === here || !dish ? `Step ${timer.step + 1}` : `Step ${timer.step + 1}, ${dish}`);
+  // Each is told once, and only when it was seen running: not what was up before they came back.
+  const ran = useRef(new Set<string>());
+  useEffect(() => {
+    for (const r of rows) {
+      const key = `${r.id} ${r.timer.id} ${r.timer.step} ${r.timer.at}`;
+      if (isGoing(r.timer, now)) ran.current.add(key); else if (isUp(r.timer, now) && ran.current.delete(key)) onUp?.(nameOf(r).replace(/^S/, "s"));
+    }
+  });
+  if (!rows.length) return null;
   const same = (t: CookTimer) => (x: CookTimer): boolean => (t.id ? x.id === t.id : x.step === t.step && x.minutes === t.minutes);
   const drop = (id: string, t: CookTimer): void => changeTimers(id, today, (l) => l.filter((x) => !same(t)(x)));
   const act = async (id: string, t: CookTimer, work: (waiting: () => void) => Promise<Partial<CookTimer> | null>): Promise<void> => {

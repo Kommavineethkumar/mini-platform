@@ -2,6 +2,7 @@
 // follows the pointer, the place under it is marked, and letting go puts it there. Escape puts it back. Lists scroll by themselves near
 // their edge, and a button that turns the page is pressed when the card waits on it. What a place means is up to the caller.
 //   [data-row]     a card            [data-drop="…"]   a place, by its name
+//   [data-lift]    what is copied into the hand, where it is more than the card itself
 //   [data-scrolls] a box to scroll   [data-flip]       holds a button that a waiting card presses
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -26,8 +27,9 @@ export function useCarry(root: RefObject<HTMLElement>, how: How): number | null 
       const mark = (el: HTMLElement | null) => { if (el === over) return; over?.removeAttribute("data-over"); over = el; over?.setAttribute("data-over", ""); };
       const place = () => { if (ghost) ghost.style.transform = `translate(${at.x - off.x}px, ${at.y - off.y}px)`; mark(under("[data-drop]")); };
       const tick = (t: number) => {
-        const list = under("[data-scrolls]"), r = list?.getBoundingClientRect();
-        if (list && r) {
+        // A list in a wider box: the list goes up and down, the box sideways.
+        for (let list = under("[data-scrolls]"); list; list = list.parentElement?.closest<HTMLElement>("[data-scrolls]") ?? null) {
+          const r = list.getBoundingClientRect();
           list.scrollTop += at.y < r.top + EDGE ? -STEP : at.y > r.bottom - EDGE ? STEP : 0;
           list.scrollLeft += at.x < r.left + EDGE ? -STEP : at.x > r.right - EDGE ? STEP : 0;
         }
@@ -38,7 +40,7 @@ export function useCarry(root: RefObject<HTMLElement>, how: How): number | null 
       };
       const begin = () => {
         if (!now.current.may(row)) { end(); now.current.no(row); return; }
-        const r = card.getBoundingClientRect(), item = card.closest<HTMLElement>(".cal-item") ?? card;
+        const r = card.getBoundingClientRect(), item = card.closest<HTMLElement>(".cal-item, [data-lift]") ?? card;
         off = { x: from.x - r.left, y: from.y - r.top };
         ghost = item.cloneNode(true) as HTMLElement;
         for (const el of ghost.querySelectorAll("[data-row],[id]")) { el.removeAttribute("data-row"); el.removeAttribute("id"); }
