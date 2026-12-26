@@ -24,6 +24,8 @@
 .lp-arg :is(input, select):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .lp-arg[data-bad] :is(input, select) { border-color: var(--danger-ink); }
 .lp-error { color: var(--danger-ink); font-size: var(--fs-sm); }
+.lp-heard { flex: none; min-height: calc(18px * var(--text-scale)); font-size: var(--fs-sm); color: var(--accent-text); }
+.lp-heard:empty { display: none; }
 .lp-error:empty { display: none; }
 .palette .lp-note { flex: none; font-size: var(--fs-sm); }
 .lp-ask { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; white-space: pre-wrap; }

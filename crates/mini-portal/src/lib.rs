@@ -44,6 +44,7 @@ pub mod http;
 pub mod joint_run;
 pub mod knowledge;
 pub mod mentions;
+pub mod message_due;
 pub mod model;
 pub mod perm;
 pub mod policy_preview;
@@ -292,6 +293,8 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
 
     // offboarding, expired snapshots, lapsed compute leases, held reports and blocked decisions: see `sweep`
     tokio::spawn(sweep::run(state.store.clone(), stop.subscribe()));
+    // messages people asked to send later, and reminders of the ones they saved
+    tokio::spawn(message_due::run(state.clone(), stop.subscribe()));
 
     tokio::spawn(federation::outbox::run(state.clone(), stop.subscribe()));
 

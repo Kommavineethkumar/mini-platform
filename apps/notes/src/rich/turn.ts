@@ -1,9 +1,10 @@
 // What the format bar's "Turn into" makes of the chosen lines here: a box, a part that folds, a formula, and back. No view.
 import type { Edit } from "../insert/rules";
+import { wrapColumns } from "../columns/model";
 import { boxAround, unwrapBox, withHead, wrapBox } from "./box";
 
-export type RichBlock = "box" | "fold" | "formula";
-export const isRichBlock = (b: string): b is RichBlock => b === "box" || b === "fold" || b === "formula";
+export type RichBlock = "box" | "fold" | "columns" | "formula";
+export const isRichBlock = (b: string): b is RichBlock => b === "box" || b === "fold" || b === "columns" || b === "formula";
 
 const lineEnds = (text: string, from: number, to: number): [number, number] => {
   const end = to > from && text[to - 1] === "\n" ? to - 1 : to, stop = text.indexOf("\n", end);
@@ -22,8 +23,9 @@ function formulaAround(text: string, from: number, to: number): { from: number; 
 export function richBlockOf(text: string, from: number, to: number): RichBlock | null {
   if (formulaAround(text, from, to)) return "formula";
   const box = boxAround(text, from, to);
-  return box ? (box.head.look === "details" ? "fold" : "box") : null;
+  return box && kindOf(box.head.look);
 }
+const kindOf = (look: string): RichBlock => (look === "details" ? "fold" : look === "columns" ? "columns" : "box");
 
 /** `want`: also "plain" and "quote", which take a box apart. Null where this has nothing to do with it. */
 export function turnRich(text: string, from: number, to: number, want: RichBlock | "plain" | "quote"): Edit | null {
@@ -43,9 +45,9 @@ export function turnRich(text: string, from: number, to: number, want: RichBlock
     return { from: at, to: at + words.length, insert: `$${words}$`, selFrom: at + 1, selTo: at + 1 + words.length };
   }
   const box = boxAround(text, from, to);
-  if (!box) return want === "box" ? wrapBox(text, from, to, "note") : want === "fold" ? wrapBox(text, from, to, "details", "-") : null;
-  const is = box.head.look === "details" ? "fold" : "box";
+  if (!box) return want === "box" ? wrapBox(text, from, to, "note") : want === "fold" ? wrapBox(text, from, to, "details", "-") : want === "columns" ? wrapColumns(text, from, to) : null;
+  const is = kindOf(box.head.look);
   if (want === "plain" || want === "quote" || want === is) return unwrapBox(text, box, want === "quote" ? "quote" : "plain");
-  const first = box.lines[0] ?? "", now = withHead(first, want === "fold" ? { word: "details", fold: "-" } : { word: "note", fold: "" }) ?? first;
+  const first = box.lines[0] ?? "", now = withHead(first, want === "fold" ? { word: "details", fold: "-" } : want === "columns" ? { word: "columns", fold: "" } : { word: "note", fold: "" }) ?? first;
   return { from: box.from, to: box.from + first.length, insert: now, selFrom: box.from, selTo: box.to + now.length - first.length };
 }

@@ -25,7 +25,7 @@ import { NEXT_GROUP_KEY, REMINDERS_GROUP_KEY } from "./reminders";
 import { ADDRESS_GROUP_KEY } from "./linkChoices";
 import { SETTING_GROUP_KEY } from "./settingWords";
 import { TEXT_GROUP_KEY, textRowOf } from "./textToolRows";
-import { ALIAS_GROUP_KEY } from "../picker/rows";
+import { ALIAS_GROUP_KEY, NAMED_GROUP_KEY } from "../picker/rows";
 
 /** At most this many reasons are given, most telling first. */
 export const WHY_MAX = 3;
@@ -133,6 +133,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       return out;
     case ALIAS_GROUP_KEY:
       add("What you typed is your own word for it, so it comes first.");
+      return out;
+    case NAMED_GROUP_KEY:
+      add("What you typed starts with its name.", "The rest goes into what it asks for.");
       return out;
     case PICK_UP_GROUP_KEY:
       add("You opened it from here lately.", "The list is kept on this device only.");

@@ -3,6 +3,7 @@
 // (insert/ListKeys.tsx, App.tsx, format/FormatBar.tsx).
 import { Dialog, formatShortcut } from "@mini/kit";
 import { KeyList, type KeyListGroup } from "@mini/kit/src/keyList";
+import { ALOUD_KEY } from "../aloud/key";
 import { CALM_KEY } from "../calm/key";
 import { PRESENT_KEY } from "../present/key";
 import { useLabSwitch } from "../labSwitch";
@@ -24,6 +25,7 @@ const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
     ["Undo, and redo", ["Mod+Z", "Mod+Shift+Z"], "take back"],
     ["Write with only the text on screen", [CALM_KEY], "writing mode focus typewriter goal calm distraction"],
     ["Present the note as slides", [PRESENT_KEY], "slideshow deck presentation talk"],
+    ["Read the note aloud, then pause or go on", [ALOUD_KEY], "speak voice listen text to speech read out loud"],
     ["Bold", ["Mod+B"], "strong", "format"],
     ["Italic", ["Mod+I"], "emphasis", "format"],
     ["Strikethrough", ["Mod+Shift+X"], "cross out", "format"],

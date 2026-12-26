@@ -1,12 +1,13 @@
 // What is filled in for a goal: the goal itself, where it is now, and how it ends. Each says what went wrong beside its own button and
 // keeps what was written until it is through. See goals.ts.
-import { useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Radio, Segmented, Select, TextArea } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog, ErrorNote, Field, Icon, LinkButton, Radio, Segmented, Select, TextArea } from "@mini/kit";
 import { writtenParts } from "./checkinBody";
 import type { Update } from "./core";
 import { amount, DONE_MAX, formOf, formProblems, newSaying, nextPeriod, NOTE_MAX, nowWords, periodChoices, periodWords, reachedBy, tiedIn, typedAmount, type Ending, type Goal, type GoalForm, type Measure } from "./goals";
 import { onDay } from "./days";
 import { SayFields } from "./GoalSays";
+import { formFrom, PLACES, type Other, type There } from "./otherGoals";
 import type { Person } from "./round";
 import type { Goals, Outcome } from "./useGoals";
 
@@ -25,7 +26,7 @@ function useSend(onDone: Finished): { busy: boolean; problem: string | null; sen
   } };
 }
 
-export function GoalEdit({ goals, goal, people, now, onClose, onDone }: { goals: Goals; goal: Goal | null; /** Undefined while they are read. */ people: readonly Person[] | null | undefined; now: number; onClose(): void; onDone: Finished }) {
+export function GoalEdit({ goals, goal, others, people, now, onClose, onDone }: { goals: Goals; goal: Goal | null; /** The project's goals on Home and the Dashboard that can be used here. */ others: readonly Other[]; /** Undefined while they are read. */ people: readonly Person[] | null | undefined; now: number; onClose(): void; onDone: Finished }) {
   const [form, setForm] = useState<GoalForm>(() => formOf(goal, now, goals.me)), [asked, setAsked] = useState(false), { busy, problem, send } = useSend(onDone);
   const choices = periodChoices(now), same = (p: { from: string; to: string }) => p.from === form.from && p.to === form.to;
   const [other, setOther] = useState(() => !choices.some(same)), wrong = formProblems(form), problems = asked ? wrong : {}, over = form.done.trim().length - DONE_MAX;
@@ -39,7 +40,8 @@ export function GoalEdit({ goals, goal, people, now, onClose, onDone }: { goals:
   return <Dialog title={goal ? "Change this goal" : "Add a goal"} sub={goals.shared ? `Everyone in ${goals.place} sees it.` : "Only you see it."} width={560} typed={form} onClose={() => { if (!busy) onClose(); }} footer={<>
     <Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} onClick={save}>{goal ? "Save" : "Add goal"}</Button></>}>
     <div class="goal-form">
-      <Field label="What do you want to reach?" placeholder="More people finish the sign-up" value={form.title} disabled={busy} required error={problems.title} onInput={title => set({ title })} onEnter={save} />
+      {form.link ? <LinkedTo form={form} goals={goals} disabled={busy} onOff={() => set({ link: null })} /> : !goal && others.length > 0 && <PickOther others={others} disabled={busy} onPick={o => { const next = formFrom(form, o, now); setForm(next); setOther(!choices.some(p => p.from === next.from && p.to === next.to)); setAsked(false); }} />}
+      <Field label={!goal && !form.link && others.length > 0 ? "Or write a new one: what do you want to reach?" : "What do you want to reach?"} placeholder="More people finish the sign-up" value={form.title} disabled={busy} required error={problems.title} onInput={title => set({ title })} onEnter={save} />
       <TextArea label="What does done look like?" rows={2} placeholder="Six in ten people who start get to their first project" value={form.done} disabled={busy} onInput={done => set({ done })} error={over > 0 ? `Shorten it by ${over}.` : undefined} />
       <div class="goal-field"><span class="lbl" aria-hidden="true">How can you tell?</span><Segmented<Measure["type"]> kind="choice" label="How can you tell?" value={form.type} items={TYPES} onChange={type => set({ type, ...(type === "percent" && !form.target ? { target: "100" } : {}) })} /></div>
       {form.type !== "done" && <div class="goal-row">
@@ -60,8 +62,27 @@ export function GoalEdit({ goals, goal, people, now, onClose, onDone }: { goals:
   </Dialog>;
 }
 
+const OTHERS_FIRST = 3;
+/** The goals the project has elsewhere, to use one instead of writing it again. */
+function PickOther({ others, disabled, onPick }: { others: readonly Other[]; disabled: boolean; onPick(o: Other): void }) {
+  const [all, setAll] = useState(false), shown = all || others.length <= OTHERS_FIRST + 1 ? others : others.slice(0, OTHERS_FIRST);
+  return <section class="goal-field" aria-labelledby="goal-others"><span class="lbl" id="goal-others">Use a goal you already have</span>
+    <ul class="goal-others">{shown.map(o => <li key={`${o.app} ${o.id}`}><button type="button" class="goal-other" disabled={disabled} onClick={() => onPick(o)}>
+      <Icon name={o.app === "home" ? "flag" : "grid"} size={16} /><span class="goal-other-words"><span class="goal-other-title" dir="auto">{o.title}</span><span class="muted lab-small">{`${o.app === "home" ? "On Home" : "On the Dashboard"}. ${o.at}`}</span></span><span class="goal-say-do" aria-hidden="true">Use it</span></button></li>)}</ul>
+    {shown.length < others.length && <Button size="sm" kind="ghost" class="lab-fold" onClick={() => setAll(true)}>{`Show ${others.length - shown.length} more`}</Button>}
+  </section>;
+}
+/** Says which goal this one stands for, and what that changes. */
+function LinkedTo({ form, goals, disabled, onOff }: { form: GoalForm; goals: Goals; disabled: boolean; onOff(): void }) {
+  const { link } = form, box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.closest(".goal-form")?.querySelector<HTMLElement>("input")?.focus({ preventScroll: true }); }, []);
+  return link && <div ref={box} class="goal-linked"><Icon name="link" size={16} /><p role="status"><span>Goes with <strong dir="auto">{link.title}</strong> on {PLACES[link.app]}</span>
+    <span class="muted lab-small">{link.app === "home" ? `Everyone in ${goals.place} sees what is said of it here on Home too. Nothing else about it changes there.` : "It stays on the Dashboard as it is. Its number there is still moved there."}</span></p>
+    <Button size="sm" kind="ghost" label={`Do not link it to “${link.title}”`} disabled={disabled} onClick={onOff}>Unlink</Button></div>;
+}
+
 /** Says where a goal is without writing a check-in. The lines of one's latest check-in can still be tied to it, and it goes with that one. */
-export function GoalSay({ goals, goal, latest, now, onClose, onDone }: { goals: Goals; goal: Goal; latest: Update | null; now: number; onClose(): void; onDone: Finished }) {
+export function GoalSay({ goals, goal, there, latest, now, onClose, onDone }: { goals: Goals; goal: Goal; /** How it stands on Home or the Dashboard, when it is linked. */ there: There | null; latest: Update | null; now: number; onClose(): void; onDone: Finished }) {
   // The check-in it goes with has not said anything of this goal yet; a second word on the same day is one of its own.
   const free = latest && !goal.said.some(s => s.on === latest.id && s.mine) ? latest : null, parts = free && writtenParts(free.body);
   const [from] = useState(() => ({ done: tiedIn(parts?.done.join("\n") ?? ""), blockers: tiedIn(parts?.blockers.join("\n") ?? "") }));
@@ -70,6 +91,7 @@ export function GoalSay({ goals, goal, latest, now, onClose, onDone }: { goals: 
   return <Dialog title="Say where it is" sub={goal.title} width={520} typed={say} onClose={() => { if (!busy) onClose(); }} footer={<>
     <Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={bad} onClick={() => void send(() => goals.say(say, from, tied && free ? free : undefined))}>Save</Button></>}>
     <div class="goal-form">
+      {there && <p class="muted lab-small">{there.words}{there.percent !== undefined && goal.measure.type === "percent" && String(there.percent) !== say.value && <> <LinkButton onClick={() => setSay(s => ({ ...s, value: String(there.percent) }))}>{`Take ${there.percent}%`}</LinkButton></>}</p>}
       <SayFields g={goal} say={say} from={from} disabled={busy} onChange={setSay} />
       {free && from.done.length + from.blockers.length > 0 && <p class="muted lab-small">The lines are from your check-in {onDay(free.createdAt, now)}.</p>}
       {goals.shared && <p class="muted lab-small">{goals.offline ? "You are offline. It goes out when you are back online." : `Everyone in ${goals.place} can read it, with your name.`}</p>}

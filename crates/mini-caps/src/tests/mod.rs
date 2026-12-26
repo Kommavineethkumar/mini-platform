@@ -16,5 +16,6 @@ mod pty_host;
 mod vault;
 mod vault_health;
 mod vault_kept;
+mod vault_order;
 
 mod totp;

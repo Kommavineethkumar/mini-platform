@@ -44,8 +44,9 @@ export function pickedCards(p: Picks, lanes: readonly LaneView[]): CardView[] {
   return p.ids.size === 0 ? [] : lanes.flatMap((l) => l.cards.filter((c) => p.ids.has(c.id)));
 }
 
-/** The words of several cards, one line each, as a list that a note, a message or a lane's add field takes. */
-export const pickedText = (cards: readonly CardView[]): string => cards.map((c) => `- ${c.card.text.replace(/\s+/g, " ").trim()}`).join("\n");
+/** The words of several cards, one line each with what their details say under it, as a list that a note, a message or a lane's add field takes. */
+export const pickedText = (cards: readonly CardView[], details: (card: string) => readonly string[] = () => []): string =>
+  cards.flatMap((c) => [`- ${c.card.text.replace(/\s+/g, " ").trim()}`, ...details(c.id).map((d) => `  - ${d}`)]).join("\n");
 
 /** "1 card", "3 cards". */
 export const cardsText = (n: number): string => (n === 1 ? "1 card" : `${n} cards`);
