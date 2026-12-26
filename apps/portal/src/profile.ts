@@ -9,7 +9,7 @@ import { knownZone } from "@mini/types/teamZone";
 import { resolveZone } from "@mini/types/zones";
 import { isNow, type Days } from "./timeAway";
 
-export const ABOUT_MAX = 600, HELP_MAX = 12, LANGUAGES_MAX = 8, TAG_MAX = 40;
+export const TITLE_MAX = 80, ABOUT_MAX = 600, HELP_MAX = 12, LANGUAGES_MAX = 8, TAG_MAX = 40;
 const MIN = 60_000, DAY = 1440;
 
 export interface Profile {
