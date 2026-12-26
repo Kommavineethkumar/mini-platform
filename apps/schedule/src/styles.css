@@ -1383,3 +1383,21 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-channel .kept-band { --kept-word: var(--bank); align-items: flex-end; }
 .schedule-app .river-view.across .kept-band { --kept-word: 100%; inset-block: 0; inset-inline: auto; justify-content: flex-end; align-items: flex-start; border-block: 0; border-inline: 1px dashed var(--muted); }
 @container sched-app (max-width: 760px) { .schedule-app .river-view:not(.across) .kept-band .t { display: none; } }
+
+/* "Print or save a picture" (PrintDialog.tsx): the page as it will be, and what to choose beside it. */
+.print-body { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: var(--sp-5); align-items: start; }
+.print-page { display: grid; gap: var(--sp-2); min-width: 0; }
+.print-step { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
+.print-step > strong { flex: 0 1 300px; min-width: 0; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.print-step.small { color: var(--muted); font-size: var(--fs-meta); }
+/* Paper lies on a quiet ground, whole: the picture is as large as its shape lets it be. */
+.print-stage { display: grid; place-items: center; height: clamp(200px, calc(100vh - 372px), 470px); padding: var(--sp-4); border-radius: var(--r-md); background: var(--fill2); }
+.print-stage:not(:last-child) { height: clamp(200px, calc(100vh - 412px), 470px); }
+.print-stage > img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; box-shadow: var(--card-shadow); }
+.print-choices { display: grid; gap: var(--sp-4); min-width: 0; }
+.print-hint { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.print-said { color: var(--muted); font-size: var(--fs-sm); }
+@media (max-width: 720px) {
+  .print-body { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+  .print-stage, .print-stage:not(:last-child) { height: clamp(180px, 38vh, 300px); padding: var(--sp-3); }
+}
