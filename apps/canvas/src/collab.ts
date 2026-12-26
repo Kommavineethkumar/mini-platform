@@ -5,6 +5,7 @@ import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
 import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, placeIn, type BoxShape, type Doc, type Shape, type ShapeId } from "./model";
 import { sizedTable } from "./table";
 import type { LiveView } from "./follow";
+import type { LiveInk } from "./ink/live";
 import type { LiveLaser } from "./laser";
 import type { PresentState } from "./slides";
 import type { LiveSpot } from "./spotlight";
@@ -90,6 +91,14 @@ export function conversion(room: Source): CanvasOp[] {
   return ops;
 }
 
+/** The board with what the room just said of some shapes. A table comes with the size it was made at: the one it has follows from its cells (table.ts). */
+export function heard(doc: Doc, e: { entries: readonly { id: string; value: Shape }[]; removed: readonly string[] }): Map<ShapeId, Shape> {
+  const next = new Map(doc);
+  for (const x of e.entries) next.set(x.id as ShapeId, sizedTable(x.value));
+  for (const id of e.removed) next.delete(id as ShapeId);
+  return next;
+}
+
 /** Compare only the properties an inverse would touch, or the entire shape for a deletion. */
 export function matchesShape(a: Shape, b: Shape, fields?: Partial<Shape>): boolean {
   if (a === b) return true;
@@ -165,11 +174,13 @@ export function liveCell(peer: Pick<CollabPeer, "live">): LiveCell | null {
  * This person's `live`. Presence replaces it whole (`setPresence({ live })`), so everything it carries is sent
  * together: an in-flight drag and a running presentation. Null when there is neither, which withdraws it.
  */
-export function liveOf(parts: { drag?: LiveDrag | null | undefined; cell?: LiveCell | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined; spot?: LiveSpot | null | undefined; cheer?: LiveCheer | null | undefined; timer?: LiveTimer | null | undefined; vote?: LiveVote | null | undefined; ballot?: LiveBallot | null | undefined }): Record<string, unknown> | null {
-  const { drag, cell, present, say, laser, view, spot, cheer, timer, vote, ballot } = parts;
-  if (!drag && !cell && !present && !say && !laser && !view && !spot && !cheer && !timer && !vote && !ballot) return null;
+export function liveOf(parts: { ink?: LiveInk | null | undefined; drag?: LiveDrag | null | undefined; cell?: LiveCell | null | undefined; present?: PresentState | null | undefined; say?: { text: string; done: boolean } | null | undefined; laser?: LiveLaser | null | undefined; view?: LiveView | null | undefined; spot?: LiveSpot | null | undefined; cheer?: LiveCheer | null | undefined; timer?: LiveTimer | null | undefined; vote?: LiveVote | null | undefined; ballot?: LiveBallot | null | undefined }): Record<string, unknown> | null {
+  const { drag, cell, present, say, laser, view, spot, cheer, timer, vote, ballot, ink } = parts;
+  if (!ink && !drag && !cell && !present && !say && !laser && !view && !spot && !cheer && !timer && !vote && !ballot) return null;
   return {
     ...(drag ? { drag } : {}), ...(cell ? { cell } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}),
+    // The stroke this person is drawing (ink/live.ts).
+    ...(ink ? { ink } : {}),
     // Cursor chat (Labs, cursorSay.ts): the words beside this person's pointer.
     ...(say ? { say: { text: say.text, done: say.done } } : {}),
     // Laser (Labs, laser.ts): the latest points of this person's trail, and the shapes a loop of theirs ringed.

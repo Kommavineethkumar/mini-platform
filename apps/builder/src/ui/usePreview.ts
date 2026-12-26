@@ -198,7 +198,7 @@ export interface TriedData {
  * puts in while trying it stays through a rebuild, until `reload`.
  */
 export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>,
-  pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; words?: boolean; look?: boolean; where?: boolean; spots?: boolean; together?: { id: string; name: string }; watch?: boolean; pointAt?: boolean; views?: boolean; answer?: PreviewAnswer;
+  pointer?: { onEvent?: (event: Record<string, unknown>) => void; point?: boolean; hand?: boolean; words?: boolean; look?: boolean; where?: boolean; spots?: boolean; together?: { id: string; name: string }; watch?: boolean; pointAt?: boolean; views?: boolean; answer?: PreviewAnswer;
     /** What the data to start with is called ("empty", "sample"): each has its own things put in by hand. */
     seat?: string;
     /** The person's own data (Labs, core/app/realPreview.ts): only these actions, read by Builder for the page. The page gets none of the other parts but `views`. */
@@ -232,7 +232,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const answers = Boolean(pointer?.answer);
   const onAnswer = useRef(pointer?.answer);
   onAnswer.current = pointer?.answer;
-  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}${pointer?.where ? "|where" : ""}${pointer?.spots ? "|spots" : ""}${pointer?.together ? `|together ${pointer.together.id}` : ""}${pointer?.watch ? "|watch" : ""}${pointer?.pointAt ? "|pointat" : ""}${pointer?.views ? "|views" : ""}${answers ? "|answers" : ""}${pointer?.noted ? "|noted" : ""}${pointer?.real ? `|real ${pointer.real.ids.join(" ")}` : ""}${pointer?.seat ? `|${pointer.seat}` : ""}`;
+  const kvKey = `${kv ? JSON.stringify(kv) : ""}${pointer && pointer.point !== false ? "|point" : ""}${pointer?.hand ? "|hand" : ""}${pointer?.words ? "|words" : ""}${pointer?.look ? "|look" : ""}${pointer?.where ? "|where" : ""}${pointer?.spots ? "|spots" : ""}${pointer?.together ? `|together ${pointer.together.id}` : ""}${pointer?.watch ? "|watch" : ""}${pointer?.pointAt ? "|pointat" : ""}${pointer?.views ? "|views" : ""}${answers ? "|answers" : ""}${pointer?.noted ? "|noted" : ""}${pointer?.real ? `|real ${pointer.real.ids.join(" ")}` : ""}${pointer?.seat ? `|${pointer.seat}` : ""}`;
   const onPointer = useRef(pointer?.onEvent);
   onPointer.current = pointer?.onEvent;
   const lastKv = useRef(kvKey);
@@ -278,7 +278,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     if (tried.current?.base !== base && !tried.current?.mine) tried.current = null;
     const held = tried.current?.kv ?? kv;
     const html = draft.app
-      ? buildAppDoc(draft.app.html, { theme, tried: true, ...(held ? { kv: held } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
+      ? buildAppDoc(draft.app.html, { theme, tried: true, ...(held ? { kv: held } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.hand ? { hand: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
       : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };

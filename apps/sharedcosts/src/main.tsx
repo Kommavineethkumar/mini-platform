@@ -6,6 +6,7 @@ import { messageOf } from "./shared";
 import { changeShared, TEAM_ACTIONS } from "./teamAction";
 import "./styles.css";
 import "./insights.css";
+import "./budget.css";
 
 // "Choose from People" beside a box for names: heard before the handshake, so the first word on it is not missed.
 watchContactPick(mini);

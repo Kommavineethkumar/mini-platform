@@ -32,3 +32,5 @@ form > .taken-note { grid-column: 1 / -1; margin: 0; }
   .other-days .row-acts { gap: var(--sp-1); }
   .other-days .row-acts > button:not(.ib) { padding-inline: var(--sp-2); }
 }
+/* The line under the first question Capital asks. */
+.first-hour { margin: 0 0 var(--sp-3); }

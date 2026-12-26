@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { homeCurrency } from "@mini/types/region";
 import { localDay } from "./days";
+import type { PaydayOut } from "./beforePayday";
 import type { Overview } from "./outlook";
 import type { Actions } from "./worker";
 
@@ -14,8 +15,8 @@ const DAY_CHECK_MS = 30_000;
 /** One change can write several records: they are read once. */
 const GATHER_MS = 60;
 
-interface State { list: Overview | null; /** Goes up with every read, for what is read beside the list. */ version: number; error: string }
-const EMPTY: State = { list: null, version: 0, error: "" };
+interface State { list: Overview | null; /** What is due before they are paid, once they said when. */ payday: PaydayOut | null; /** Goes up with every read, for what is read beside the list. */ version: number; error: string }
+const EMPTY: State = { list: null, payday: null, version: 0, error: "" };
 
 export function useBills(): State & { reload: () => Promise<void> } {
   const [state, setState] = useState<State>(EMPTY);
@@ -23,15 +24,17 @@ export function useBills(): State & { reload: () => Promise<void> } {
   const reload = useCallback(async () => {
     const turn = ++asked.current;
     try {
-      let list: Overview = await bills.call("bills.list.v1", {});
+      // A payday that can not be read must not take the bills away.
+      const both = () => Promise.all([bills.call("bills.list.v1", {}), bills.call("bills.payday.v1", {}).then((p) => (p.set ? p : null), () => null)]);
+      let [list, payday]: [Overview, PaydayOut | null] = await both();
       const likely = list.currency.decided ? list.currency.code : homeCurrency();
       if (likely !== list.currency.code) {
         await bills.call("bills.currency.set.v1", { currency: likely });
-        list = await bills.call("bills.list.v1", {});
+        [list, payday] = await both();
       }
       if (turn !== asked.current) return; // a later read is on its way
       day.current = list.today;
-      setState((s) => ({ list, version: s.version + 1, error: "" }));
+      setState((s) => ({ list, payday, version: s.version + 1, error: "" }));
     } catch (e) {
       if (turn === asked.current) setState((s) => ({ ...s, error: explain(e) }));
     }
@@ -43,7 +46,7 @@ export function useBills(): State & { reload: () => Promise<void> } {
     const offs = [
       mini.on("storage.changed", (e) => {
         const change = e as { appId?: string; workspace?: string; key?: string };
-        if (change.appId === mini.app.id && change.workspace === mini.context.workspace && /^(book$|bill:|spent:)/.test(change.key ?? "")) soon();
+        if (change.appId === mini.app.id && change.workspace === mini.context.workspace && /^(book$|payday$|bill:|spent:)/.test(change.key ?? "")) soon();
       }),
       mini.on("events.lagged", soon),
       mini.on("context", () => { asked.current++; setState(EMPTY); soon(); }),

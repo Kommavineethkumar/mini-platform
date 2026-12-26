@@ -33,7 +33,7 @@ const APPS: Record<string, Step[]> = {
   Workouts: [["workouts.log.v1", { name: "Morning", exercises: lifts(12, 5) }], ["workouts.update.v1", { id: "$id", exercises: lifts(12, 6) }], ["workouts.delete.v1", { id: "$id" }]],
   "Workouts, a plan": [["workouts.plan.save.v1", { name: "Legs", exercises: Array.from({ length: 30 }, (_, i) => ({ name: `Lift ${i}`, sets: 4, reps: 5 })) }], ["workouts.plan.save.v1", { id: "$0.plan.id", exercises: Array.from({ length: 30 }, (_, i) => ({ name: `Lift ${i}`, sets: 5, reps: 5 })) }]],
   Countdowns: [["countdowns.add.v1", { name: "Goa", date: "2026-04-10", note: long(300) }], ["countdowns.update.v1", { id: "$id", note: long(300, "b") }]],
-  Spending: [["spending.add.v1", { amount: 12, what: "Tea" }], ["spending.update.v1", { id: "$id", note: long(300) }]],
+  Spending: [["spending.add.v1", { amount: 12, what: "Tea" }], ["spending.update.v1", { id: "$id", note: long(300) }], ["spending.split.v1", { id: "$id", parts: Array.from({ length: 12 }, () => ({ amount: 1, category: "Food", what: long(120), note: long(300) })) }], ["spending.split.undo.v1", { id: "$id" }], ["spending.delete.many.v1", { ids: ["$id"] }]],
 };
 
 /** The id in an answer, wherever the app has it, but for the one in its way back. */

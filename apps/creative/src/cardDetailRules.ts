@@ -80,7 +80,7 @@ export function detailText(d: CardDetail | undefined): string {
 /** The menu row that opens them. */
 export const CARD_DETAILS_ROW = "Details";
 /** One card as it is copied: its words, then its details. */
-export const copiedText = (text: string, d: CardDetail | undefined): string => [text, detailText(d)].filter(Boolean).join("\n\n");
+export const copiedText = (text: string, more = ""): string => [text, more].filter(Boolean).join("\n\n");
 
 /** The words a search looks through beside the card's own. */
 export const searchText = (d: CardDetail | undefined): string => (d ? [d.notes, ...d.steps.map((s) => s.text)].join(" ") : "");

@@ -12,7 +12,7 @@ export interface DayOut { day: string; count: number; amount: number; left: numb
 export interface MarkOut { day: string; kind: "trial-ends" | "last-day-to-cancel"; id: string; name: string; payment: string }
 /** Payments from before the days asked for that still wait. */
 export interface Earlier { count: number; amount: number; estimated: boolean; /** The day of the oldest. */ first: string }
-export interface DueDays { days: DayOut[]; marks: MarkOut[]; earlier?: Earlier; /** The first day the bills are counted from. */ since: string }
+export interface DueDays { days: DayOut[]; marks: MarkOut[]; earlier?: Earlier; /** The first day the bills are counted from. */ since: string; /** The days the person is paid, once they said when. */ paydays?: string[] }
 
 /** One that is paid every few days has a last day to cancel every few days too: only the next one is worth a mark. */
 const OFTEN_DAYS = 28;

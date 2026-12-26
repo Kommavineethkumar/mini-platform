@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Toggle, formatShortcut } from "@mini/kit";
 import { LAUNCHER_ALIAS_MAX, type LauncherChange, type LauncherOwnCommand, type LauncherSettings } from "@mini/types/launcherSettings";
+import { answersOn, clearAnswers, keepAnswers, reloadAnswers } from "../../state/calcHistory";
 import { launcherSearchOf } from "@mini/types/launcher";
 import { shellAppActions } from "../../state/nativeAppMenu";
 import { changeLauncherSettings, forgetLauncherRow, launcherSettings, resetLauncherSettings, wireLauncherSettings } from "../../state/launcherSettings";
@@ -75,7 +76,7 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState("");
   const keep = useRef<HTMLButtonElement>(null);
-  useEffect(() => { wireLauncherSettings(); reloadOpened(); reloadNextUp(); reloadFoundWords(); reloadKept(); }, []);
+  useEffect(() => { wireLauncherSettings(); reloadOpened(); reloadNextUp(); reloadFoundWords(); reloadKept(); reloadAnswers(); }, []);
   useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
   const aliases = Object.entries(s.aliases);
   const titles = useLauncherTitles(aliases.length + s.hidden.length > 0);
@@ -121,7 +122,7 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   const reset = async () => {
     setAsking(false);
     const no = await resetLauncherSettings();
-    if (!no) { clearFoundWords(); clearKept(); }
+    if (!no) { clearFoundWords(); clearKept(); clearAnswers(); }
     setSaid(no ?? "The command bar is as it came.");
     if (!no) toast("The command bar is as it came.");
   };
@@ -134,6 +135,9 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
         <Setting id="launcher-pick-up" title="Pick up again" sub="Before you type, the command bar shows the last few things you opened from it."
           help="Notes, files, pages, chats and tasks, by name. The list stays on this computer and is never sent anywhere. Turning it off empties it."
           control={<Toggle label="Pick up again" on={openedOn.value} onChange={(on) => { keepOpened(on); setSaid(on ? "" : "Off. The list is empty."); }} />} />
+        <Setting id="launcher-answers" title="Recent answers" sub="The command bar keeps the last sums, conversions and dates it worked out for you."
+          help="Type = on its own in the command bar to see them. They stay on this computer for a week. Turning it off empties the list."
+          control={<Toggle label="Recent answers" on={answersOn.value} onChange={(on) => { keepAnswers(on); setSaid(on ? "" : "Off. The list is empty."); }} />} />
         <Setting id="launcher-next-up" title="Show what is next" sub="Before you type, the command bar shows an event that is about to start, or a reminder you have not answered."
           control={<Toggle label="Show what is next" on={nextUpOn.value} onChange={(on) => { showNextUp(on); setSaid(""); }} />} />
         {asking ? (

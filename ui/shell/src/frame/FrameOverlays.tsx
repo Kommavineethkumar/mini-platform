@@ -8,8 +8,10 @@ import { updateReview } from "../state/updates";
 import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { appReview } from "../state/inbox";
+import { walkOpen } from "../state/inboxWalk";
 import { switchSheet } from "../state/islandSwitch";
 import { launcher, launcherOpen } from "../state/launcher";
+import { barsPicker } from "../state/bars";
 import { closeSwitcher, switcherOpen } from "../state/switcher";
 import { connectModelAsk } from "../state/connectModel";
 import { stainKeptAsk } from "../state/stainKeptAsk";
@@ -136,6 +138,7 @@ const WrapUpDialog = lazyComponent(() => import("./WrapUpDialog").then((m) => m.
 const WeekDialog = lazyComponent(() => import("./WeekDialog").then((m) => m.WeekDialog));
 const RulesDialog = lazyComponent(() => import("./RulesDialog").then((m) => m.RulesDialog));
 const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.GoalsDialog));
+const InboxWalk = lazyComponent(() => import("./InboxWalk").then((m) => m.InboxWalk));
 const PollsDialog = lazyComponent(() => import("./PollsDialog").then((m) => m.PollsDialog));
 const LookBackDialog = lazyComponent(() => import("./LookBackDialog").then((m) => m.LookBackDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
@@ -149,6 +152,7 @@ const TeamActivity = lazyComponent(() => import("./TeamActivity").then((m) => m.
 const WidgetGlance = lazyComponent(() => import("./WidgetGlance").then((m) => m.WidgetGlance));
 const KeptWidgetsMount = lazyComponent(() => import("./KeptWidgets").then((m) => m.KeptWidgetsMount));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
+const BarsPicker = lazyComponent(() => import("./bars/BarsPicker").then((m) => m.BarsPicker));
 const Switcher = lazyComponent(() => import("./switcher/Switcher").then((m) => m.Switcher));
 
 /** A shared item's discussion, in any window that shows one. What the team has said is read once the window is quiet. */
@@ -214,6 +218,7 @@ export function Overlays() {
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {switchSheet.value && <SwitchSheet />}
       {launcherOpen.value && <OverlayGuard name="All apps" close={launcher.hide}><Launcher /></OverlayGuard>}
+      {barsPicker.value && <OverlayGuard name="Sidebar and top bar" close={() => { barsPicker.value = false; }}><BarsPicker /></OverlayGuard>}
       {switcherOpen.value && <OverlayGuard name="Switch apps" close={closeSwitcher}><Switcher /></OverlayGuard>}
       {widgetGlanceOpen.value && <OverlayGuard name="Widgets at a glance" close={closeWidgetGlance}><WidgetGlance /></OverlayGuard>}
       <DiscussionMount />
@@ -225,6 +230,7 @@ export function Overlays() {
       {shapeSheet.value && <KeepShapeDialog />}
       {storySheet.value && <StoryDialog />}
       {goalsSheet.value && <GoalsDialog />}
+      {walkOpen.value && <InboxWalk />}
       {pollsSheet.value && <PollsDialog />}
       {looksSheet.value && <LookBackDialog />}
       {weekSheet.value && <WeekDialog />}

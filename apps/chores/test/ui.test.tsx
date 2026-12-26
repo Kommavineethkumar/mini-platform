@@ -619,3 +619,63 @@ describe("to a screen reader (a11y)", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Every how many");
   });
 });
+
+describe("the year", () => {
+  const picture = () => root.querySelector(".ch-page .ch-year");
+  it("shows on a chore's page the days it was done, in words too, and says the usual gap once", async () => {
+    wide = true;
+    const { chore } = await run("chores.add.v1", { name: "Mop", rhythm: "1 week", lastDone: "2026-12-01" });
+    await mount();
+    await press("Mop");
+    expect(picture()?.querySelector("p")?.textContent).toBe("Done once.");
+    for (const date of ["2026-11-10", "2026-11-17", "2026-11-24"]) await run("chores.done.v1", { id: chore.id, date });
+    send("visibility", true); await settle(80);
+    expect(picture()?.querySelector("p")?.textContent).toBe("Done 4 times, usually every week.");
+    expect(picture()?.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("When it was done: 3 in November and 1 in December.");
+    expect([...(picture()?.querySelectorAll("i[data-done]") ?? [])].map((i) => i.getAttribute("title"))).toEqual(["10 November 2026", "17 November 2026", "24 November 2026", "1 December 2026"]);
+    expect(root.querySelector(".ch-page")?.textContent).not.toContain("Really done");
+  });
+  it("shows months for a chore done rarely, and no picture for one with no days", async () => {
+    wide = true;
+    await run("chores.add.v1", { name: "Service the boiler", rhythm: "1 year", lastDone: "2026-03-01" });
+    await run("chores.add.v1", { name: "Sweep the attic", rhythm: "1 year" });
+    await mount();
+    await press("Service the boiler");
+    expect([...(picture()?.querySelectorAll(".ch-month") ?? [])].map((m) => m.textContent).join(" ")).toBe("Jan Feb 1Mar Apr May Jun Jul Aug Sep Oct Nov Dec");
+    await press("Sweep the attic");
+    expect(root.querySelector(".ch-page h3")?.textContent).toBe("History");
+    expect(picture()).toBeNull();
+  });
+  it("shows every chore from the More menu, another year, and opens one from there with the keyboard", async () => {
+    const mop = await run("chores.add.v1", { name: "Mop", rhythm: "1 week", lastDone: "2026-11-24" });
+    await run("chores.done.v1", { id: mop.chore.id, date: "2026-12-01" });
+    await run("chores.add.v1", { name: "Service the boiler", rhythm: "1 year", lastDone: "2025-03-01" });
+    await run("chores.add.v1", { name: "Air the beds", rhythm: "1 week", lastDone: "2026-12-20" });
+    await mount();
+    await press("More"); await press("The year");
+    expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe("Done 3 times in 2026, across 2 chores.");
+    expect(dialog()?.querySelector(".ch-yr-sums")?.getAttribute("aria-label")).toBe("All together: 1 in November, 2 in December");
+    expect(has("Mop, done 2 times: 1 in November and 1 in December")).toBe(true);
+    button("Air the beds, done once").focus();
+    await key(button("Air the beds, done once"), "ArrowDown");
+    expect(nameOf(document.activeElement as Element)).toContain("Mop, done 2 times");
+    await press("No dates in 2026 (1)");
+    expect(has("Service the boiler")).toBe(true);
+    await press("2025");
+    expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe("Done once in 2025.");
+    await press("Service the boiler, done once");
+    expect(dialog()?.textContent).toContain("History");
+    expect(dialog()?.textContent).toContain("Service the boiler");
+  });
+  it("says what to do when nothing has a date yet, and reads again after a failure", async () => {
+    await run("chores.add.v1", { name: "Mop", rhythm: "1 week" });
+    await mount();
+    const real = shell.call;
+    shell.call = (a, i) => (a === "chores.year.v1" ? Promise.reject(new Error("Mini was busy.")) : real(a, i));
+    await press("More"); await press("The year");
+    expect(dialog()?.textContent).toContain("Mini was busy.");
+    shell.call = real;
+    await press("Try again");
+    expect(dialog()?.textContent).toContain("No dates yet");
+  });
+});

@@ -3,7 +3,7 @@ import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
-import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, pickReceipt, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast, textPx } from "@mini/kit";
+import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, pickReceipt, Popover, RemindMeDialog, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast, textPx } from "@mini/kit";
 import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import { formIn, LeftForm } from "@mini/kit/src/keptForm";
 import { useWide } from "@mini/kit/src/useWide";
@@ -59,7 +59,7 @@ const BY_PLACE = "mini.belongings.byPlace";
 const wasByPlace = (): boolean => { try { return localStorage.getItem(BY_PLACE) === "1"; } catch { return false; } };
 const keepByPlace = (on: boolean): void => { try { if (on) localStorage.setItem(BY_PLACE, "1"); else localStorage.removeItem(BY_PLACE); } catch { /* the next time starts with the list */ } };
 
-type Open = { kind: "add"; start?: Start } | { kind: "edit" | "lend"; row: ThingRow } | { kind: "insurance" | "prices" | "currency" | "deleted" | "morning" | "export" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "rename" | "move"; place: Place }
+type Open = { kind: "add"; start?: Start } | { kind: "edit" | "lend" | "remind"; row: ThingRow } | { kind: "insurance" | "prices" | "currency" | "deleted" | "morning" | "export" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "rename" | "move"; place: Place }
   | { kind: "tell"; thing?: ThingRow } | { kind: "check" | "stepBack" } | { kind: "want"; what: string } | { kind: "haveOne"; want: WantRow } | { kind: "retell" | "day" | "ask" | "book" | "broken" | "care" | "goes"; shared: SharedRow } | { kind: "recall"; rows: SharedRow[] };
 /** The small forms about a shared thing whose words are kept, and what was being done with each. */
 const LEFT = { book: "booking", ask: "asking for", broken: "writing what is wrong with", care: "writing down the care of" } as const;
@@ -365,7 +365,7 @@ export function App() {
   const sharedPage = openShared && <SharedPage key={openShared.key} row={openShared} today={today} shared={shared} {...onShared} {...(rows.some((r) => itemKey(r.id) === openShared.key) ? { onOwn: () => { setOnTeam(false); openThing(openShared.key.slice(2), true); } } : {})} />;
   const page = open && <ThingPage key={open.id} row={open} today={today} version={version} currency={currency} adding={adding}
     {...(team ? { team: { name: team, can: shared.can, onShare: () => setDialog({ kind: "tell", thing: open }), onOpen: () => openTeams(itemKey(open.id), true), ...(theirs ? { sees: stateText(theirs.item, me, today) } : {}) } } : {})}
-    onEdit={(row) => setDialog({ kind: "edit", row })} onLike={(row) => setDialog({ kind: "add", start: { like: row } })} onLend={(row) => setDialog({ kind: "lend", row })} onBack={(row) => void isBack(row)} onGone={(row, gone) => void markGone(row, gone)} onDelete={(row) => void remove(row)}
+    onEdit={(row) => setDialog({ kind: "edit", row })} onLike={(row) => setDialog({ kind: "add", start: { like: row } })} onRemind={(row) => setDialog({ kind: "remind", row })} onLend={(row) => setDialog({ kind: "lend", row })} onBack={(row) => void isBack(row)} onGone={(row, gone) => void markGone(row, gone)} onDelete={(row) => void remove(row)}
     onPictures={(row, files) => void addPictures(row, files)} onFirst={(row, photo) => void firstPhoto(row, photo)} onRemovePhoto={(row, photo) => void removePhoto(row, photo)} onSaved={(words) => say(words)} onFail={(m) => failed(new Error(m))} />;
   const form = { places: list?.places ?? [], today, currency, onClose: close };
   /** Which form it is, for one about a shared thing (`leftShared`). */
@@ -374,6 +374,8 @@ export function App() {
   const dialogs = dialog && (
     dialog.kind === "add" ? <ThingForm {...form} {...(dialog.start ? { start: dialog.start } : {})} onSave={add} />
     : dialog.kind === "edit" ? <ThingForm {...form} row={dialog.row} onSave={(f) => edit(dialog.row, f)} />
+    : dialog.kind === "remind" ? <RemindMeDialog what={{ text: dialog.row.name, about: { app: mini.app.id, params: { thing: dialog.row.id }, ...(mini.context.workspace ? { workspace: mini.context.workspace } : {}) } }}
+        invoke={mini.invoke} onClose={close} onSet={(said) => say(said)} />
     : dialog.kind === "lend" ? <LendDialog row={dialog.row} people={list?.people ?? []} today={today} onSave={(loan) => lend(dialog.row, loan)} onClose={close} />
     : dialog.kind === "import" ? <ImportDialog rows={rows} brought={dialog.brought} today={today} currency={currency} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />
     : dialog.kind === "export" ? <ExportDialog count={rows.length} today={today} currency={currency} onSay={say} onClose={close} />

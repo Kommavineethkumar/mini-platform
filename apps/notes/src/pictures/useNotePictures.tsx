@@ -15,6 +15,9 @@ import { useDrawings } from "./draw/useDrawings";
 import { dropPlace, follow, isDrawing, newPictureName, pastedPictures, pictureLink, picturePath, picturesOf, placePictures, shownRow, type NotePicture } from "./model";
 import { LargePicture, PictureBlock, PictureInLine, PictureStrip, type OpenPicture, type PictureJob } from "./PictureViews";
 import { seedPicture } from "./shown";
+import { recordingPath, recordingRow } from "../recordings/model";
+import { RecordingInLine } from "../recordings/RecordingCard";
+import { useRecordings } from "../recordings/useRecordings";
 
 /** A picture is usually kept sooner than this: only a longer wait is shown. */
 const SLOW_MS = 300;
@@ -42,6 +45,10 @@ export interface NotePictures {
   large: ComponentChildren;
   /** Begin a drawing at the caret. Absent where the note cannot be changed. */
   startDrawing: (() => void) | undefined;
+  /** Record the voice at the caret (recordings/). Absent where the note cannot be changed. */
+  startRecording: (() => void) | undefined;
+  /** Over the text, while a recording is made. */
+  recording: ComponentChildren;
 }
 
 export interface NotePicturesOptions {
@@ -120,8 +127,9 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
     // Mid-word in another script, the text box is not to be touched.
     if (job.visit === now && !shut && composition.current) { setTimeout(() => settle(job), 200); return; }
     if (job.visit !== now || shut) {
-      const names = job.links.length === 1 ? "The picture is" : "The pictures are";
-      change(job.id, { state: "kept", links: job.links, words: `${names} in your Pictures folder, but ${shut && job.visit === now ? "this note could not be changed" : "the note was closed"} before it was added.` });
+      const names = recordingRow(job.links[0] ?? "") ? "The recording is in your Recordings folder" : `${job.links.length === 1 ? "The picture is" : "The pictures are"} in your Pictures folder`;
+      const kept: Job = { ...job, state: "kept", words: `${names}, but ${shut && job.visit === now ? "this note could not be changed" : "the note was closed"} before it was added.` };
+      setJobs((all) => (all.some((j) => j.id === job.id) ? all.map((j) => (j.id === job.id ? kept : j)) : [...all, kept]));
       return;
     }
     if (taRef.current) keepUp(taRef.current.value);
@@ -226,11 +234,13 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
     while (tail < most - head && was[was.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
     applyEditInPlace(ta, { from: head, to: was.length - tail, insert: next.slice(head, next.length - tail), selFrom: head, selTo: head });
   };
-  const drawings = useDrawings({
+  const ways = {
     noteId: o.noteId, visit, draft, fixed, shared, taRef, flush: o.flush, announce: o.announce, mark, retext,
-    hold: (pos) => { const id = ++ids.current; spots.current.set(id, pos); return id; },
-    put: (link, spot, was, said) => settle({ id: spot, files: [], visit: was, at: live.current.draft.length, state: "keeping", words: "", retry: false, links: [link], said }),
-  });
+    hold: (pos: number) => { const id = ++ids.current; spots.current.set(id, pos); return id; },
+    put: (link: string, spot: number, was: number, said: string) => settle({ id: spot, files: [], visit: was, at: live.current.draft.length, state: "keeping", words: "", retry: false, links: [link], said }),
+  };
+  const drawings = useDrawings(ways);
+  const recordings = useRecordings({ ...ways, text, writing: mode === "write" });
 
   const pictures = useMemo(() => picturesOf(text).filter((p) => on || isDrawing(p.path)), [on, text]);
   // While writing, the picture whose line the caret is on is the one marked in the row.
@@ -250,14 +260,14 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
 
   const open = useRef<OpenPicture>(() => {});
   open.current = (p) => { if (!drawings.open(p)) setLarge(p); };
-  const draw = useMemo((): PictureDraw => {
+  const card = recordings.card, draw = useMemo((): PictureDraw => {
     const show: OpenPicture = (p) => open.current(p);
     return {
-      row: (line) => shownRow(line, on),
-      block: (all, line) => <PictureBlock pictures={all} line={line} open={show} />,
-      inline: (label, url) => { const path = picturePath(url); return path && (on || isDrawing(path)) ? <PictureInLine picture={{ label: label.trim(), path }} open={show} /> : null; },
+      row: (line) => recordingRow(line) ?? shownRow(line, on),
+      block: (all, line) => (recordingPath(all[0]?.path) ? <div class="recs" data-block-line={line}>{all.map((r) => card(r))}</div> : <PictureBlock pictures={all} line={line} open={show} />),
+      inline: (label, url) => { const sound = recordingPath(url); if (sound) return <RecordingInLine recording={{ label: label.trim(), path: sound }} />; const path = picturePath(url); return path && (on || isDrawing(path)) ? <PictureInLine picture={{ label: label.trim(), path }} open={show} /> : null; },
     };
-  }, [on]);
+  }, [on, card]);
 
   const shown: PictureJob[] = jobs.filter((j) => j.state !== "keeping").map((j) => {
     if (j.state === "slow") return { id: j.id, failed: false, words: j.files.length > 1 ? "Keeping the pictures…" : "Keeping the picture…" };
@@ -268,9 +278,11 @@ export function useNotePictures(o: NotePicturesOptions): NotePictures {
   return {
     draw,
     drop: over ? <div class="pic-drop" aria-hidden="true"><span>Drop to add the picture</span></div> : null,
-    strip: <PictureStrip pictures={mode === "write" ? pictures : []} at={at} jobs={drawings.waiting ? [...shown, drawings.waiting] : shown} shared={shared} open={(p) => open.current(p)} />,
+    strip: <>{recordings.strip}<PictureStrip pictures={mode === "write" ? pictures : []} at={at} jobs={drawings.waiting ? [...shown, drawings.waiting] : shown} shared={shared} open={(p) => open.current(p)} /></>,
     large: large ? <LargePicture picture={large} among={pictures.some((p) => p.path === large.path) ? pictures : [large]} onMove={setLarge} onClose={() => setLarge(null)} onChange={fixed ? undefined : (p) => { setLarge(null); drawings.open(p); }} /> : drawings.page,
     startDrawing: drawings.start,
+    startRecording: recordings.start,
+    recording: recordings.bar,
   };
 }
 
