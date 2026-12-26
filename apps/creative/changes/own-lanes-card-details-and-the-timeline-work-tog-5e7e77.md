@@ -1,0 +1,1 @@
+patch: Own lanes, card details and the timeline work together: cards from other apps and copies go to the lanes people made, dates go where their card goes, and a lane you add no longer takes the place of Decided in the recap

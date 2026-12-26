@@ -1,0 +1,6 @@
+/* Recording a key where it stands (KeyPick.tsx): on Your commands and on the keyboard map. */
+.cmd-key { min-width: 0; display: grid; justify-items: end; gap: var(--sp-1); }
+.cmd-key .hint { margin: 0; text-align: end; }
+.cmd-key-line { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.cmd-clash { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); }
+.cmd-clash > p { flex: 1 0 100%; margin: 0; font-size: var(--fs-sm); color: var(--warn-ink); text-align: end; }

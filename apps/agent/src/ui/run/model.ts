@@ -43,12 +43,15 @@ export function familySummary(all: readonly Step[]): string {
   const led = new Set(all.flatMap((s) => (s.batch ? [s.batch] : [])));
   const steps = all.filter((s) => !led.has(s.id));
   const n = new Map<StepFamily, number>();
+  // What was only tried out is not counted as if it had been done.
+  const held = steps.filter((s) => s.simulated).length;
   for (const s of steps) {
+    if (s.simulated) continue;
     const f = stepFamily(s);
     // One call that fans out to sub-agents is that many sub-tasks, not one.
     n.set(f, (n.get(f) ?? 0) + (f === "subagent" && s.children?.length ? s.children.length : 1));
   }
-  return FAMILY_ORDER.filter((f) => n.has(f)).map((f) => `${n.get(f)} ${FAMILY_NOUN[f][n.get(f) === 1 ? 0 : 1]}`).join(", ");
+  return [...FAMILY_ORDER.filter((f) => n.has(f)).map((f) => `${n.get(f)} ${FAMILY_NOUN[f][n.get(f) === 1 ? 0 : 1]}`), ...(held ? [`${held} not done`] : [])].join(", ");
 }
 
 /**

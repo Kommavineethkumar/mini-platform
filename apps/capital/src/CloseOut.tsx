@@ -6,6 +6,7 @@ import { HourKnown } from "./day/HourKnown";
 import { useHourSuggestion } from "./day/useDay";
 import { MoreOptions } from "./MoreOptions";
 import { useFilledIn } from "./motion";
+import { OneToFive } from "./OneToFive";
 import { useSpent } from "./work/useWork";
 import { fromSteps, stepsWords } from "./work/workModel";
 
@@ -66,8 +67,8 @@ export function CloseOut({ hour, lookedAt, energy: last, setEnergy: setLast, dra
       <label class="close-activity">What happened<input id="close-activity" required value={activity} onInput={e => setActivity(e.currentTarget.value)}/></label>
       <HourKnown words={known} onUse={useKnown}/>
       <label>Output<input value={output} onInput={e => setOutput(e.currentTarget.value)}/></label>
-      <label>Value (1–5)<input type="number" min="1" max="5" value={score} onInput={e => setScore(Number(e.currentTarget.value))}/></label>
-      <label>Focus (1–5)<input type="number" min="1" max="5" value={focus} onInput={e => setFocus(Number(e.currentTarget.value))}/></label>
+      <div class="close-rate"><span>Value<span class="quiet"> · 1 low, 5 high</span></span><OneToFive label="Value, 1 low to 5 high" value={score} onChange={setScore}/></div>
+      <div class="close-rate"><span>Focus<span class="quiet"> · 1 low, 5 high</span></span><OneToFive label="Focus, 1 low to 5 high" value={focus} onChange={setFocus}/></div>
       {(start.spent !== "" || spent !== "") && <label>Time spent (minutes)<input type="number" min="0" max="1440" value={spent} onInput={e => setSpent(e.currentTarget.value)}/></label>}
       {steps && <p class="close-steps quiet" dir="auto">{steps}</p>}
       <MoreOptions hasValue={energy !== "Medium" || interruptions > 0 || notes !== "" || followUp !== ""}>
