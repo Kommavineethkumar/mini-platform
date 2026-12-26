@@ -4,11 +4,13 @@ import { type LinkedItem, linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type InvoiceOut, invoiceOut, type RowOut, rowOut, type TaxOut, type WaitingOut } from "./answers";
+import { keptAt, nameKey } from "./client";
+import { type ClientActions, clientActions, partyOf, unkeep } from "./clientActions";
 import { amountFrom, type Content, dayFrom, needsBeforeSending, textOf, withContent } from "./content";
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { dayOf, daysBetween, shortDay, yearOf } from "./days";
 import { findScreen, waitingWidget } from "./glances";
-import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, NAME_MAX, NO_DETAILS, paidOf, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
+import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, NAME_MAX, NO_DETAILS, paidOf, type Party, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
 import { plainMoney, toDecimal } from "./money";
 import { canCount, freeFrom, inYear, nextAfter, NUMBER_MAX, numberKey } from "./numbers";
 import { type RepeatActions, repeatActions } from "./repeatActions";
@@ -65,7 +67,7 @@ export type Actions = QuoteActions & {
   "invoices.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "invoices.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "invoices.widget.waiting.v1": { input: Record<string, never>; output: WidgetData };
-} & RepeatActions;
+} & RepeatActions & ClientActions;
 
 const LIST_LIMIT = 50, LIST_MAX = 2000;
 const TITLE_MAX = 80;
@@ -117,11 +119,11 @@ const forWhom = (inv: Invoice): string => (inv.client.name ? ` for ${inv.client.
 const wentOut = (inv: Invoice): boolean => !!(inv.sent || inv.out || inv.payments.length);
 const whichOf = ({ id, number }: Which): Which => ({ ...(id === undefined ? {} : { id }), ...(number === undefined ? {} : { number }) });
 
-/** The client is kept for next time, with what the last invoice had. */
-function keepClient(d: Draft, inv: Pick<Invoice, "client" | "currency" | "taxes" | "inclusive">): void {
+/** The client is kept for next time, with what the last invoice had. `was`: whom one that is changed was for. What an earlier invoice said of them already does not take the place of newer details. */
+function keepClient(d: Draft, inv: Pick<Invoice, "client" | "currency" | "taxes" | "inclusive">, was?: Party): void {
   if (!inv.client.name) return;
-  const at = d.clients.findIndex((c) => numberKey(c.name) === numberKey(inv.client.name));
-  const kept: Client = { ...inv.client, id: d.clients[at]?.id ?? newId("c"), currency: inv.currency, taxes: inv.taxes, inclusive: inv.inclusive };
+  const at = keptAt(d.clients, inv.client.name), old = d.clients[at], { name, address, taxNumber } = old && (nameKey(old.name) !== nameKey(inv.client.name) || (was && JSON.stringify(partyOf(was)) === JSON.stringify(partyOf(inv.client)))) ? old : inv.client;
+  const kept: Client = { name, address, taxNumber, id: old?.id ?? newId("c"), currency: inv.currency, taxes: inv.taxes, inclusive: inv.inclusive, ...(old?.before ? { before: old.before } : {}) };
   d.clients = [kept, ...d.clients.filter((_c, i) => i !== at)].slice(0, CLIENTS_MAX);
 }
 
@@ -171,6 +173,7 @@ const FILTER: Record<Filter, (s: State) => boolean> = { open: isOpen, overdue: (
 export default defineWorker<Actions>({
   ...repeatActions({ blank, count, keepClient, around, pick, newId, undoing, assists }),
   ...quoteActions({ pick, newId, assists, undoing, keepClient, blank, around, count }),
+  ...clientActions({ newId, undoing, clientOut }),
 
   async "invoices.create.v1"(input, ctx) {
     const now = today();
@@ -217,7 +220,7 @@ export default defineWorker<Actions>({
       const renamed = numberKey(next.number) !== numberKey(was.number);
       if (renamed && wentOut(was)) d.book.gone = [...d.book.gone, numberKey(was.number)];
       const inv = d.put(next);
-      keepClient(d, inv);
+      keepClient(d, inv, was.client);
       if (input.set.taxes !== undefined) { d.book.taxes = inv.taxes; d.book.inclusive = inv.inclusive; }
       if (renamed) count(d, inv);
       return { inv, message: `Saved ${inv.number}${forWhom(inv)}.`, ...(renamed ? { detail: `Its number was ${was.number}.` } : {}), back: `Put ${was.number} back as it was` };
@@ -321,7 +324,7 @@ export default defineWorker<Actions>({
           remove(d, inv);
           // The date of one that a repeating invoice made by itself stays done, or its draft would be there again at once.
           if (inv.repeat && !back.repeats) made++;
-          if (![...d.rows(), ...(all?.rows() ?? [])].some((r) => numberKey(r.client) === numberKey(inv.client.name))) d.clients = d.clients.filter((c) => numberKey(c.name) !== numberKey(inv.client.name));
+          if (![...d.rows(), ...(all?.rows() ?? [])].some((r) => numberKey(r.client) === numberKey(inv.client.name))) d.clients = d.clients.filter((c) => numberKey(c.name) !== numberKey(inv.client.name) || c.before);
           continue;
         }
         const clash = inv ? null : clashes(was, all, d.rows());
@@ -336,11 +339,12 @@ export default defineWorker<Actions>({
       if (quotes && all) {
         renumbered ||= await all.takeBack(quotes);
         // A client who was only on the quote that went is not kept.
-        for (const { id, was } of quotes.list) { const name = was ? "" : all.lost(id); if (name && ![...d.rows(), ...all.rows()].some((r) => numberKey(r.client) === numberKey(name))) d.clients = d.clients.filter((c) => numberKey(c.name) !== numberKey(name)); }
+        for (const { id, was } of quotes.list) { const name = was ? "" : all.lost(id); if (name && ![...d.rows(), ...all.rows()].some((r) => numberKey(r.client) === numberKey(name))) d.clients = d.clients.filter((c) => numberKey(c.name) !== numberKey(name) || c.before); }
         all.write();
       }
       if (back.setup) { const { next, ...setup } = back.setup; Object.assign(d.book, setup); if (free) d.book.next = next; }
       if (back.client && !d.clients.some((c) => c.id === back.client?.id)) d.clients = [...d.clients, back.client];
+      if (back.kept) unkeep(d, back.kept);
       d.settleNext();
       return { message: renumbered || (made ? `Undone. ${made === 1 ? "That date is" : "Those dates are"} not made again.` : "Undone.") };
     });

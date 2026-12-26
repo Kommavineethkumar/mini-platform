@@ -58,7 +58,7 @@ export async function undoRepeats(d: Draft, back: Undoable): Promise<void> {
       repeats.drop(now);
       // Its client was kept with it, as with an invoice.
       const name = numberKey(now.template.client.name);
-      if (![...d.rows().map((r) => r.client), ...repeats.all.map((r) => r.template.client.name)].some((c) => numberKey(c) === name)) d.clients = d.clients.filter((c) => numberKey(c.name) !== name);
+      if (![...d.rows().map((r) => r.client), ...repeats.all.map((r) => r.template.client.name)].some((c) => numberKey(c) === name)) d.clients = d.clients.filter((c) => numberKey(c.name) !== name || c.before);
     }
   }
 }

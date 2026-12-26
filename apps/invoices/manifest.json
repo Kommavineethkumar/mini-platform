@@ -8078,6 +8078,739 @@
    "handler": "worker"
   },
   {
+   "id": "invoices.client.get.v1",
+   "title": "Look up a client",
+   "description": "Returns everything about one client: what they owe and how much of it is overdue, how long they usually take to pay, what was invoiced to them, and their invoices, quotes and repeating invoices. Use this when the person asks about one client, or wants a statement for them: with a period, or from and to, it also gives the statement of that time, as text for an email. It sends nothing. For a list across clients use invoices.list.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "client": {
+      "type": "string",
+      "description": "The client's name, or a part of it that fits only one",
+      "maxLength": 200
+     },
+     "period": {
+      "type": "string",
+      "description": "Adds a statement for this time. last-3-months, this-year and all end today",
+      "enum": [
+       "this-year",
+       "last-year",
+       "last-3-months",
+       "all"
+      ]
+     },
+     "from": {
+      "type": "string",
+      "description": "Instead of period: the first day of the statement, YYYY-MM-DD. The first there is without it"
+     },
+     "to": {
+      "type": "string",
+      "description": "Instead of period: its last day, YYYY-MM-DD, today at the latest. Today without it"
+     },
+     "currency": {
+      "type": "string",
+      "description": "Of the statement, like EUR: one currency at a time. Without it, the one with the most still to pay",
+      "minLength": 3,
+      "maxLength": 3
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Most invoices to return (50 without it)",
+      "minimum": 1,
+      "maximum": 2000
+     }
+    },
+    "required": [
+     "client"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "today": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "address": {
+      "type": "string"
+     },
+     "taxNumber": {
+      "type": "string"
+     },
+     "kept": {
+      "type": "boolean",
+      "description": "Their details are kept for the next invoice. If not, they are those of the last one"
+     },
+     "before": {
+      "type": "array",
+      "description": "Names they had before, on earlier invoices",
+      "items": {
+       "type": "string"
+      }
+     },
+     "owed": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "currency": {
+         "type": "string"
+        },
+        "total": {
+         "type": "number"
+        },
+        "count": {
+         "type": "integer"
+        },
+        "overdue": {
+         "type": "number",
+         "description": "The part of it that is overdue"
+        },
+        "overdueCount": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "currency",
+        "total",
+        "count",
+        "overdue",
+        "overdueCount"
+       ]
+      },
+      "description": "What is still to be paid, for each currency by itself. Empty when nothing is"
+     },
+     "invoiced": {
+      "type": "array",
+      "description": "Tax included, for each currency by itself. Drafts, cancelled and replaced invoices do not count",
+      "items": {
+       "type": "object",
+       "properties": {
+        "currency": {
+         "type": "string"
+        },
+        "thisYear": {
+         "type": "number"
+        },
+        "inAll": {
+         "type": "number"
+        },
+        "count": {
+         "type": "integer",
+         "description": "How many invoices"
+        }
+       },
+       "required": [
+        "currency",
+        "thisYear",
+        "inAll",
+        "count"
+       ]
+      }
+     },
+     "pays": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "description": "How long they usually take. null with fewer than three paid invoices",
+      "properties": {
+       "daysAfterDue": {
+        "type": "integer",
+        "description": "The middle one of all paid invoices. Below 0 is before the due day"
+       },
+       "invoices": {
+        "type": "integer",
+        "description": "How many paid invoices it is from"
+       },
+       "words": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "daysAfterDue",
+       "invoices",
+       "words"
+      ]
+     },
+     "invoices": {
+      "type": "array",
+      "description": "What waits to be paid first",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "number": {
+         "type": "string"
+        },
+        "client": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string",
+         "description": "YYYY-MM-DD"
+        },
+        "due": {
+         "type": "string",
+         "description": "YYYY-MM-DD"
+        },
+        "currency": {
+         "type": "string",
+         "description": "ISO 4217 code of every amount beside it"
+        },
+        "beforeTax": {
+         "type": "number"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "rate": {
+            "type": "number",
+            "description": "In percent"
+           },
+           "amount": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "name",
+           "rate",
+           "amount"
+          ]
+         }
+        },
+        "total": {
+         "type": "number"
+        },
+        "paid": {
+         "type": "number",
+         "description": "Paid so far"
+        },
+        "left": {
+         "type": "number",
+         "description": "Still to pay"
+        },
+        "state": {
+         "type": "string",
+         "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+         "enum": [
+          "draft",
+          "waiting",
+          "partly",
+          "overdue",
+          "paid",
+          "cancelled",
+          "replaced"
+         ]
+        },
+        "stands": {
+         "type": "string",
+         "description": "The state in words, like “Overdue 3 days”"
+        },
+        "sentOn": {
+         "type": "string"
+        },
+        "paidOn": {
+         "type": "string",
+         "description": "The day of the last payment"
+        },
+        "cancelledOn": {
+         "type": "string"
+        },
+        "replacedBy": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "number"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "number",
+        "client",
+        "date",
+        "due",
+        "currency",
+        "beforeTax",
+        "taxes",
+        "total",
+        "paid",
+        "left",
+        "state",
+        "stands"
+       ]
+      }
+     },
+     "count": {
+      "type": "integer",
+      "description": "How many invoices there are"
+     },
+     "more": {
+      "type": "integer",
+      "description": "How many of those were left out by limit"
+     },
+     "quotes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "number": {
+         "type": "string"
+        },
+        "client": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string",
+         "description": "YYYY-MM-DD"
+        },
+        "until": {
+         "type": "string",
+         "description": "YYYY-MM-DD, the last day it holds"
+        },
+        "currency": {
+         "type": "string",
+         "description": "ISO 4217 code of every amount beside it"
+        },
+        "beforeTax": {
+         "type": "number"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "rate": {
+            "type": "number",
+            "description": "In percent"
+           },
+           "amount": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "name",
+           "rate",
+           "amount"
+          ]
+         }
+        },
+        "total": {
+         "type": "number"
+        },
+        "state": {
+         "type": "string",
+         "description": "sent: waiting for an answer and still holds; expired: its last day has passed without one; replaced: a corrected one took its place",
+         "enum": [
+          "draft",
+          "sent",
+          "accepted",
+          "declined",
+          "expired",
+          "replaced"
+         ]
+        },
+        "stands": {
+         "type": "string",
+         "description": "The state in words, like “Holds until 19 Jan”"
+        },
+        "sentOn": {
+         "type": "string"
+        },
+        "answeredOn": {
+         "type": "string",
+         "description": "The day it was accepted or declined"
+        },
+        "reason": {
+         "type": "string",
+         "description": "What the client said, as the person noted it"
+        },
+        "daysLate": {
+         "type": "integer",
+         "description": "Days after its last one that it was accepted"
+        },
+        "replacedBy": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "number"
+         ]
+        },
+        "invoice": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "number"
+         ],
+         "description": "The invoice that was made from it"
+        },
+        "invoiceDeleted": {
+         "type": "string",
+         "description": "The number of the invoice that was made from it and deleted since"
+        }
+       },
+       "required": [
+        "id",
+        "number",
+        "client",
+        "date",
+        "until",
+        "currency",
+        "beforeTax",
+        "taxes",
+        "total",
+        "state",
+        "stands"
+       ]
+      }
+     },
+     "repeats": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "when": {
+         "type": "string",
+         "description": "Like “Monthly on the 1st”"
+        },
+        "state": {
+         "type": "string",
+         "enum": [
+          "active",
+          "paused",
+          "ended"
+         ]
+        },
+        "next": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "The next date"
+        },
+        "total": {
+         "type": "number"
+        },
+        "currency": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "when",
+        "state",
+        "next",
+        "total",
+        "currency"
+       ]
+      }
+     },
+     "currencies": {
+      "type": "array",
+      "description": "The currencies a statement can be in",
+      "items": {
+       "type": "string"
+      }
+     },
+     "statement": {
+      "type": "object",
+      "description": "Only with period, from or to",
+      "properties": {
+       "currency": {
+        "type": "string"
+       },
+       "from": {
+        "type": "string"
+       },
+       "to": {
+        "type": "string"
+       },
+       "before": {
+        "type": "number",
+        "description": "Owed before the first day"
+       },
+       "invoiced": {
+        "type": "number",
+        "description": "In this time"
+       },
+       "paid": {
+        "type": "number",
+        "description": "In this time"
+       },
+       "balance": {
+        "type": "number",
+        "description": "Owed on the last day"
+       },
+       "overdue": {
+        "type": [
+         "number",
+         "null"
+        ],
+        "description": "Of the balance. null when it does not end today"
+       },
+       "entries": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "date": {
+           "type": "string"
+          },
+          "kind": {
+           "type": "string",
+           "enum": [
+            "invoice",
+            "payment"
+           ]
+          },
+          "number": {
+           "type": "string",
+           "description": "Of the invoice"
+          },
+          "id": {
+           "type": "string",
+           "description": "Of the invoice"
+          },
+          "due": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number",
+           "description": "Below 0 for a payment"
+          },
+          "balance": {
+           "type": "number",
+           "description": "Owed after it"
+          }
+         },
+         "required": [
+          "date",
+          "kind",
+          "number",
+          "id",
+          "due",
+          "amount",
+          "balance"
+         ]
+        }
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole statement as plain text, for an email"
+       }
+      },
+      "required": [
+       "currency",
+       "from",
+       "to",
+       "before",
+       "invoiced",
+       "paid",
+       "balance",
+       "overdue",
+       "entries",
+       "text"
+      ]
+     }
+    },
+    "required": [
+     "today",
+     "name",
+     "address",
+     "taxNumber",
+     "kept",
+     "before",
+     "owed",
+     "invoiced",
+     "pays",
+     "invoices",
+     "count",
+     "more",
+     "quotes",
+     "repeats",
+     "currencies"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.client.save.v1",
+   "title": "Change a client's details",
+   "description": "Changes the name, address or tax number that is kept for a client. Use this when a client moved, is called something else now, or their details are wrong. They stand on the next invoices and quotes, and on repeating invoices from now on. What was written already stays as it is: change a draft with invoices.update.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "client": {
+      "type": "string",
+      "description": "The client's name now, or a part of it that fits only one",
+      "maxLength": 200
+     },
+     "name": {
+      "type": "string",
+      "description": "The new name. Earlier invoices keep the old one and still count as theirs",
+      "maxLength": 120
+     },
+     "address": {
+      "type": "string",
+      "description": "Lines separated by line breaks. Empty takes it away",
+      "maxLength": 1000
+     },
+     "taxNumber": {
+      "type": "string",
+      "description": "Empty takes it away",
+      "maxLength": 60
+     }
+    },
+    "required": [
+     "client"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "client": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "address": {
+        "type": "string"
+       },
+       "taxNumber": {
+        "type": "string"
+       },
+       "currency": {
+        "type": "string"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        }
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "address",
+       "taxNumber",
+       "currency",
+       "taxes",
+       "pricesIncludeTax"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string"
+     },
+     "already": {
+      "type": "boolean",
+      "description": "They had those details, so nothing changed. undo is null then."
+     },
+     "undo": {
+      "type": [
+       "object",
+       "null"
+      ],
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "client",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Changes the kept details of {client}"
+   }
+  },
+  {
    "id": "invoices.client.forget.v1",
    "title": "Stop keeping a client",
    "description": "Takes a client out of the ones that are kept for next time. Their invoices stay.",

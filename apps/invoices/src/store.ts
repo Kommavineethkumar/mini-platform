@@ -35,7 +35,7 @@ export interface Book {
 }
 
 /** A change that can be taken back: each invoice as it was (null: not there), and the rev it has now. */
-export interface Undoable { invoices: { id: string; was: Invoice | null; rev: number | null }[]; next: { was: string; now: string }; setup?: Pick<Book, "details" | "dueDays" | "currency" | "next">; client?: Client; /** Repeating invoices, as repeatStore.ts keeps them. */ repeats?: { id: string; was: unknown; rev: number | null }[]; /** Quotes that changed with it, as quoteStore.ts writes and reads them. */ quotes?: unknown }
+export interface Undoable { invoices: { id: string; was: Invoice | null; rev: number | null }[]; next: { was: string; now: string }; setup?: Pick<Book, "details" | "dueDays" | "currency" | "next">; client?: Client; /** A kept client whose details changed: as it was (null: not kept), and as it is since. */ kept?: { was: Client | null; now: Client }; /** Repeating invoices, as repeatStore.ts keeps them. */ repeats?: { id: string; was: unknown; rev: number | null }[]; /** Quotes that changed with it, as quoteStore.ts writes and reads them. */ quotes?: unknown }
 
 /** The worker's `Intl` speaks English only, so without a kept currency its time zone is the best hint it has. */
 function firstGuess(): string {
@@ -179,7 +179,7 @@ export class Draft {
   settleNext(): void { this.book.next = freeFrom(this.book.next, this.used()); }
 
   /** Keeps how to take this change back, and answers with the token. Called once the change is made. */
-  remember(more: Pick<Undoable, "setup" | "client" | "repeats" | "quotes"> = {}): string {
+  remember(more: Pick<Undoable, "setup" | "client" | "kept" | "repeats" | "quotes"> = {}): string {
     const token = `${Date.now().toString(36).padStart(9, "0")}${crypto.randomUUID().slice(0, 6)}`;
     const value: Undoable = { invoices: [...this.now].map(([id, inv]) => ({ id, was: this.was.get(id) ?? null, rev: inv?.rev ?? null })), next: { was: this.nextWas, now: this.book.next }, ...more };
     this.undo = { token, value };
@@ -205,12 +205,12 @@ export class Draft {
   async undoable(token: string): Promise<Undoable | null> {
     const v = (await getMany(this.ctx, [UNDO + token]))[UNDO + token];
     if (!isObj(v) || !isObj(v.next)) return null;
-    const setup = isObj(v.setup) ? v.setup : null, [client] = readClients({ list: [v.client] });
+    const setup = isObj(v.setup) ? v.setup : null, [client] = readClients({ list: [v.client] }), kept = isObj(v.kept) ? v.kept : {}, [now] = readClients({ list: [kept.now] }), [was = null] = readClients({ list: [kept.was] });
     const keptBook = setup && readBook(setup, dayOf(new Date()));
     return {
       invoices: listOf(v.invoices).map((i) => ({ id: String(i.id), was: readInvoice(i.was), rev: typeof i.rev === "number" ? i.rev : null })),
       next: { was: String(v.next.was), now: String(v.next.now) },
-      ...(keptBook ? { setup: { details: keptBook.details, dueDays: keptBook.dueDays, currency: keptBook.currency, next: keptBook.next } } : {}), ...(client ? { client } : {}), ...(v.quotes === undefined ? {} : { quotes: v.quotes }),
+      ...(keptBook ? { setup: { details: keptBook.details, dueDays: keptBook.dueDays, currency: keptBook.currency, next: keptBook.next } } : {}), ...(client ? { client } : {}), ...(now ? { kept: { was, now } } : {}), ...(v.quotes === undefined ? {} : { quotes: v.quotes }),
       ...(Array.isArray(v.repeats) ? { repeats: listOf(v.repeats).map((r) => ({ id: String(r.id), was: r.was ?? null, rev: typeof r.rev === "number" ? r.rev : null })) } : {}),
     };
   }
