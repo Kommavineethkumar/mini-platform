@@ -12,7 +12,7 @@ use mini_contract::{
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY, crate::webdata::CAPABILITY];
+const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY, crate::webdata::CAPABILITY, crate::webapi::CAPABILITY];
 const CAP_WAIT_MS: u64 = 120_000;
 pub(crate) const OPEN_HERE_EVENT: &str = "view.open.here";
 
@@ -306,6 +306,7 @@ async fn call_as(
         crate::launcher::CAPABILITY => crate::launcher::call(state, &app, &call, relay_session),
         crate::everyday::CAPABILITY => crate::everyday::call(state, &app, &call),
         crate::webdata::CAPABILITY => crate::webdata::call(state, &app, call).await,
+        crate::webapi::CAPABILITY => crate::webapi::call(state, &app, call).await,
         "browser.data" => Err(MiniError::new(
             ErrorCode::UnsupportedRole,
             "browser.data is reserved for the first-party Browser app and is not available yet.",

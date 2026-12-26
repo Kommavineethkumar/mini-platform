@@ -5255,6 +5255,10 @@
       "reason": "Read again what you saved from a web page as website data, for its widget and the top bar, and let the apps you say yes to read it too"
     },
     {
+      "id": "web.api",
+      "reason": "Keep the page of a website API ready for its next call, and let the apps you say yes to call the APIs you made: each asks before it reads as you, and every time before it changes something"
+    },
+    {
       "id": "model",
       "reason": "Tell whether what you wait for on a watched page has happened, or find the one thing you want from a page, when your words need a reader. Only that page's text and your sentence go to the model you chose, and only after you said yes"
     }

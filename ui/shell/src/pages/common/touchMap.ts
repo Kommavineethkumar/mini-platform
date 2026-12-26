@@ -172,7 +172,7 @@ export function heldLines(asked: readonly CapabilityRequest[], grants: readonly 
     const c = asked.find((x) => x.id === id);
     const g = held.find((x) => x.capability === id);
     // Several yeses the manifest does not name (one address or saved key each) share a tile, which then names none of them.
-    const several = (id === "net.fetch.local" || id === "vault.send" || id === "web.data.source") && held.filter((x) => x.capability === id).length > 1;
+    const several = (id === "net.fetch.local" || id === "vault.send" || id === "web.data.source" || id === "web.api.read" || id === "web.api.change") && held.filter((x) => x.capability === id).length > 1;
     return { id, constraints: c ? constraintsOf(c) : several ? {} : g?.constraints, reason: c?.reason, on: true };
   });
   // The host grants these without a review and keeps no grant row for them, so an app that declares one can reach it
@@ -279,6 +279,7 @@ const REACHED: Readonly<Record<string, string>> = {
   "host.process": "programs on this computer",
   "net.listen": "programs that ask it",
   "web.data": "websites you say yes to",
+  "web.api": "website APIs you say yes to",
 };
 /**
  * A tile name in the middle of a plain sentence: "Team messages" reads "team messages"; Portal, Vault, Mini and Git are names

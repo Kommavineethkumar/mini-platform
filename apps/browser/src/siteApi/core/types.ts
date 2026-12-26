@@ -65,7 +65,6 @@ export interface SiteApi {
   /** Whose sign-in it is: the person's (in one of their profiles) or that of the Agent's own tabs. */
   as: { who: "person"; profile?: string } | { who: "agent" };
   /** The browser engine whose sign-in it is, when it is not the usual one. */ engine?: string;
-  /** Something in it needs a sign-in. */ signedIn: boolean;
   /** Mini's Agent may read with it, and ask to change with it. */ agent: boolean;
   calls: ApiCall[];
   createdAt: number; changedAt: number;

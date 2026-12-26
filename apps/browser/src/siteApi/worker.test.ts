@@ -19,7 +19,7 @@ const cancel = (): ApiCall => {
   const c = call({ name: "cancel_order", title: "Cancel order", effect: "change", path: ["api", "v1", "orders", { $mini: "in", id: "order_number" }, "cancel"], inputs: [{ id: "order_number", name: "Order number", kind: "text", example: "1042" }, { id: "reason", name: "Reason", kind: "text", example: "Too late" }], at: { p1: { in: "meta", name: "csrf-token" }, p2: { in: "new", as: "uuid" } }, light: false, answer: { kind: "json", keys: ["ok"] } }, "POST");
   return { ...c, send: { ...c.send, headers: [["content-type", "application/json"], ["x-csrf-token", { $mini: "at", id: "p1" }], ["idempotency-key", { $mini: "at", id: "p2" }]], body: { kind: "json", value: { reason: { $mini: "in", id: "reason" }, notify: true } } } };
 };
-const learn = (calls: ApiCall[], by: "person" | "agent" = "person") => { const l: Learned = { id: `l_${by}`, at: Date.now(), by, origin: w.site, as: { who: "person" }, signedIn: true, title: "Your account", calls: calls.map((c) => ({ call: c, on: c.inputs.map((i) => i.id) })) }; w.kv.set(API_KV.learned, [l]); return l.id; };
+const learn = (calls: ApiCall[], by: "person" | "agent" = "person") => { const l: Learned = { id: `l_${by}`, at: Date.now(), by, origin: w.site, as: { who: "person" }, title: "Your account", calls: calls.map((c) => ({ call: c, on: c.inputs.map((i) => i.id) })) }; w.kv.set(API_KV.learned, [l]); return l.id; };
 async function saved(agent = true): Promise<string> {
   const learned = learn([orders(), order(), cancel()]);
   let id = "";
@@ -128,7 +128,7 @@ it("tells another app to go through the host, and gives the host no more than an
   const list = JSON.stringify(await host({ op: "list" }, w.host));
   expect(list).toContain("cancel_order");
   for (const hidden of ["csrf", "/api/v1", "account"]) expect(list).not.toContain(hidden);
-  expect(await host({ op: "find", api, call: "cancel_order", input: { order_number: "1042", reason: "x" } }, w.host)).toMatchObject({ api: { id: api, signedIn: true }, call: { effect: "change", says: "Order number: 1042 · Reason: x" } });
+  expect(await host({ op: "find", api, call: "cancel_order", input: { order_number: "1042", reason: "x" } }, w.host)).toMatchObject({ api: { id: api }, call: { effect: "change", says: "Order number: 1042 · Reason: x" } });
   expect(await host({ op: "call", appId: "dev.test.app", api, call: "orders" }, w.host)).toMatchObject({ call: "orders", data: { page: 1 } });
   expect((await acts["browser.siteapi.list.v1"](undefined, w.person)).apis[0]?.used?.at(-1)).toMatchObject({ by: "dev.test.app", call: "orders", how: "ok" });
 });

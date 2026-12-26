@@ -24,9 +24,9 @@ const changed = async (ctx: DataCtx, id: string): Promise<void> => { await ctx.c
 // ------------------------------------------------------------------ what is shown
 
 export interface ShownCall { name: string; title: string; effect: Effect; inputs: ApiInput[]; /** The names in its answer, in one line. */ answers?: string; shape?: Shape; page: string }
-export interface ShownApi { id: string; name: string; site: string; page: string; as: SiteApi["as"]; signedIn: boolean; agent: boolean; calls: ShownCall[]; createdAt: number; changedAt: number }
+export interface ShownApi { id: string; name: string; site: string; page: string; as: SiteApi["as"]; agent: boolean; calls: ShownCall[]; createdAt: number; changedAt: number }
 const shownCall = (c: ApiCall): ShownCall => ({ name: c.name, title: c.title, effect: c.effect, inputs: c.inputs, ...(c.answer.shape ? { answers: shapeLine(c.answer.shape), shape: c.answer.shape } : c.answer.kind === "page" ? { answers: "{title, text, address}" } : {}), page: c.page });
-export const shownApi = (a: SiteApi): ShownApi => ({ id: a.id, name: a.name, site: new URL(a.origin).host, page: a.calls[0]?.page ?? a.origin, as: a.as, signedIn: a.signedIn, agent: a.agent, calls: a.calls.map(shownCall), createdAt: a.createdAt, changedAt: a.changedAt });
+export const shownApi = (a: SiteApi): ShownApi => ({ id: a.id, name: a.name, site: new URL(a.origin).host, page: a.calls[0]?.page ?? a.origin, as: a.as, agent: a.agent, calls: a.calls.map(shownCall), createdAt: a.createdAt, changedAt: a.changedAt });
 
 const one = (all: readonly SiteApi[], id: unknown): SiteApi => {
   const a = typeof id === "string" ? all.find((x) => x.id === id) : undefined;
@@ -51,7 +51,7 @@ const text = (v: unknown, or: string, what: string, max: number): string => {
  * What the recorder made of a page, kept for an hour for a choice (../websiteApi.ts writes it). Whoever saves names a call by its number, so
  * no address and no blank ever comes from an agent.
  */
-export interface Learned { id: string; at: number; by: "person" | "agent"; origin: string; as: SiteApi["as"]; engine?: string; signedIn: boolean; title: string; calls: { call: ApiCall; on: string[]; cannot?: string }[] }
+export interface Learned { id: string; at: number; by: "person" | "agent"; origin: string; as: SiteApi["as"]; engine?: string; title: string; calls: { call: ApiCall; on: string[]; cannot?: string }[] }
 const HOUR = 60 * 60_000;
 export interface SaveCall { learned?: unknown; call?: unknown; title?: unknown; effect?: unknown; inputs?: unknown; agent?: unknown; name?: unknown }
 
@@ -61,14 +61,14 @@ async function put(ctx: DataCtx, l: Learned, c: ApiCall, o: { agent?: boolean; n
     const had = all.find((a) => a.origin === l.origin && JSON.stringify([a.as, a.engine ?? ""]) === as);
     let id = host;
     for (let i = 2; !had && all.some((a) => a.id === id); i++) id = `${host}-${i}`;
-    const base: SiteApi = had ?? { v: 1, id, name: o.name || host, origin: l.origin, as: l.as, ...(l.engine ? { engine: l.engine } : {}), signedIn: l.signedIn, agent: false, calls: [], createdAt: now, changedAt: now };
+    const base: SiteApi = had ?? { v: 1, id, name: o.name || host, origin: l.origin, as: l.as, ...(l.engine ? { engine: l.engine } : {}), agent: false, calls: [], createdAt: now, changedAt: now };
     if (!had && all.length >= API_LIMITS.apis) throw fail("conflict", `Mini can keep ${API_LIMITS.apis} website APIs. Remove one first.`, { reason: "too_many" });
     // The same call learned once more takes the old one's place, so whoever calls it goes on with the new one.
     const names = new Set(base.calls.map((x) => x.name)), same = base.calls.find((x) => x.name === c.name && x.send.method === c.send.method && x.send.origin === c.send.origin && x.effect === c.effect);
     let name = c.name;
     for (let i = 2; !same && names.has(name); i++) name = `${c.name.slice(0, 56)}_${i}`;
     if (!same && base.calls.length >= API_LIMITS.calls) throw fail("conflict", `An API can have ${API_LIMITS.calls} calls. Remove one first.`, { reason: "too_many" });
-    const call = { ...c, name }, next = readApi({ ...base, signedIn: base.signedIn || l.signedIn, ...(o.agent === undefined ? {} : { agent: o.agent }), calls: same ? base.calls.map((x) => (x === same ? call : x)) : [...base.calls, call], changedAt: now }), kept = next?.calls.find((x) => x.name === name);
+    const call = { ...c, name }, next = readApi({ ...base, ...(o.agent === undefined ? {} : { agent: o.agent }), calls: same ? base.calls.map((x) => (x === same ? call : x)) : [...base.calls, call], changedAt: now }), kept = next?.calls.find((x) => x.name === name);
     if (!next || !kept) throw invalid("That call can’t be kept.");
     return { apis: had ? all.map((a) => (a === had ? next : a)) : [...all, next], result: { api: next, call: kept, created: !had } };
   });
@@ -159,9 +159,11 @@ export const apiActions = {
 
 /** In no manifest, so only the host reaches it (siteData/worker.ts HOST_CALL). */
 export const API_HOST_CALL = "browser.siteapi.host.v1";
-type HostAsk = { op: "list" } | { op: "find"; api?: unknown; call?: unknown; input?: unknown } | { op: "call"; appId?: unknown; api?: unknown; call?: unknown; input?: unknown } | { op: "sweep" };
+/** All that a call does, in one text. What the person said yes to is this, and it is made only while it is still this. */
+const howOf = (c: ApiCall): string => JSON.stringify([c.effect, c.send, c.at, c.before, c.page, c.inputs.map((i) => [i.id, i.kind, i.optional ? i.example : null])]);
+type HostAsk = { op: "list" } | { op: "find"; api?: unknown; call?: unknown; input?: unknown } | { op: "call"; appId?: unknown; api?: unknown; call?: unknown; input?: unknown; how?: unknown } | { op: "sweep" };
 /** What an app gets to know of an API: what it can be asked, never how it is done. */
-const forHost = (a: SiteApi) => ({ id: a.id, name: a.name, site: new URL(a.origin).host, sites: hostsOf(a), signedIn: a.signedIn, calls: a.calls.map((c) => { const { page: _p, ...x } = shownCall(c); return x; }) });
+const forHost = (a: SiteApi) => ({ id: a.id, name: a.name, site: new URL(a.origin).host, sites: hostsOf(a), calls: a.calls.map((c) => { const { page: _p, ...x } = shownCall(c); return x; }) });
 
 export const apiHostCall = {
   async [API_HOST_CALL](ask: HostAsk | undefined, ctx: DataCtx): Promise<unknown> {
@@ -175,9 +177,13 @@ export const apiHostCall = {
       let input: ReturnType<typeof inputsOf>;
       // Said before the person is asked anything.
       try { input = inputsOf(ask.input, call); } catch (e) { throw invalid((e as Error).message); }
-      return { api: { id: api.id, name: api.name, site: new URL(api.origin).host, sites: hostsOf({ origin: api.origin, calls: [call] }), signedIn: api.signedIn }, call: { name: call.name, title: call.title, effect: call.effect, says: call.inputs.length ? inputLine(call, input) : "" } };
+      return { api: { id: api.id, name: api.name, site: new URL(api.origin).host, sites: hostsOf({ origin: api.origin, calls: [call] }) }, call: { how: howOf(call), name: call.name, title: call.title, effect: call.effect, says: call.inputs.length ? inputLine(call, input) : "" } };
     }
-    if (ask?.op === "call") { const api = one(all, ask.api); return serveCall(ctx, api, callOf(api, ask.call), ask.input, typeof ask.appId === "string" ? ask.appId : "app"); }
+    if (ask?.op === "call") {
+      const api = one(all, ask.api), call = callOf(api, ask.call);
+      if (ask.how !== howOf(call)) throw fail("conflict", `“${call.title}” was changed just now. Call it again.`, { reason: "changed_meanwhile" });
+      return serveCall(ctx, api, call, ask.input, typeof ask.appId === "string" ? ask.appId : "app");
+    }
     throw invalid("Not a call of Mini’s.");
   },
 };

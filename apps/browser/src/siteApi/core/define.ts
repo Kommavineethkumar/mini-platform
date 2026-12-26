@@ -99,7 +99,7 @@ export function readApi(v: unknown): SiteApi | null {
   if (as.who !== "person" && as.who !== "agent") return null;
   return {
     v: 1, id: a.id, name: a.name, origin: a.origin, as: as.who === "agent" ? { who: "agent" } : { who: "person", ...(str(as.profile, 32) && /^[a-z\d-]+$/.test(as.profile) ? { profile: as.profile } : {}) },
-    ...(str(a.engine, 80) && a.engine ? { engine: a.engine } : {}), signedIn: a.signedIn === true, agent: a.agent === true, calls: calls.filter((c, i) => calls.findIndex((x) => x.name === c.name) === i).slice(0, API_LIMITS.calls), createdAt: num(a.createdAt), changedAt: num(a.changedAt),
+    ...(str(a.engine, 80) && a.engine ? { engine: a.engine } : {}), agent: a.agent === true, calls: calls.filter((c, i) => calls.findIndex((x) => x.name === c.name) === i).slice(0, API_LIMITS.calls), createdAt: num(a.createdAt), changedAt: num(a.changedAt),
   };
 }
 

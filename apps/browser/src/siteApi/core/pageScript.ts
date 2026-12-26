@@ -109,9 +109,10 @@ out.forEach(function(r){r.told=1});
 return {url:location.href,title:D.title,more:S.calls.some(function(r){return !r.told}),calls:out.map(function(r){var c={};for(var k in r)if(k!=="raw"&&k!=="parsed"&&k!=="told"&&k!=="done")c[k]=r[k];
 if(r.parsed!==undefined){var t=JSON.stringify(r.parsed,mask);c.json=t.length<=300000?t:undefined;c.big=t.length>300000||undefined}else if(r.raw)c.text=/html/.test(r.type)?words(r.raw):SECRET.test(r.raw.slice(0,200))?"":r.raw.slice(0,20000);return c})}}
 if(OP==="again"){
+var tail=function(h){return h.replace(/:\d+$/,"").split(".").slice(-2).join(".")};
 var seen={},list=[];S.calls.forEach(function(r){if(r.from==="load"&&r.status!==401)seen[r.end||""]=1});
 try{list=performance.getEntriesByType("resource").filter(function(e){return /^(?:fetch|xmlhttprequest)$/.test(e.initiatorType)}).map(function(e){return e.name})}catch(e){}
-list=list.filter(function(u,i){if(list.indexOf(u)!==i||seen[u]||A.skip.indexOf(u)>=0)return false;var h;try{h=new URL(u)}catch(e){return false}return S.calls.every(function(r){return r.from!=="act"||r.end!==u})&&(A.hosts.length===0||A.hosts.indexOf(h.host)>=0)}).slice(0,A.max);
+list=list.filter(function(u,i){if(list.indexOf(u)!==i||seen[u]||A.skip.indexOf(u)>=0)return false;var h;try{h=new URL(u)}catch(e){return false}return S.calls.every(function(r){return r.from!=="act"||r.end!==u})&&(A.hosts.length?A.hosts.indexOf(h.host)>=0:tail(h.host)===tail(location.host))}).slice(0,A.max);
 list.forEach(function(u){var o=new URL(u).origin,h=S.hdr[o]||{},hs=Object.keys(h).map(function(k){return [k,h[k]]}),same=o===location.origin,r=open("GET",u,hs,null,same?"same-origin":"include","load");if(!r)return;
 S.fetch.call(W,u,{headers:hs,credentials:same?"same-origin":"include"}).then(function(res){var t=res.headers.get("content-type")||"";if(!READABLE.test(t))return close(r,res.status,t,u);return res.text().then(function(x){close(r,res.status,t,u,x)})}).catch(function(){r.done=1;r.status=0})});
 return list}
@@ -186,7 +187,7 @@ export const recorder = {
   on: (key: string): string => script(RECORDER, key, "on", null),
   /** The calls that are answered since the last time, 20 at most. */
   take: (key: string): string => script(RECORDER, key, "take", { since: 0 }),
-  /** Ask once more for what the page read before the recorder was there. Answers the addresses; the calls come with `take`. */
+  /** Ask once more for what the page read before the recorder was there, of the hosts named or of its own site. Answers the addresses; the calls come with `take`. */
   again: (key: string, o: { hosts: string[]; skip: string[]; max: number }): string => script(RECORDER, key, "again", o),
   forms: (key: string): string => script(RECORDER, key, "forms", null),
   off: (key: string): string => script(RECORDER, key, "off", null),

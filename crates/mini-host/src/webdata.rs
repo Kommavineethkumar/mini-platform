@@ -158,19 +158,23 @@ fn input_of(args: &Value) -> MiniResult<Value> {
 // ---------------------------------------------------------------- the Browser's side
 
 async fn browser(state: &S, ctx: &Context, ask: Value, within: Duration) -> MiniResult<Value> {
-    let none = || MiniError::new(ErrorCode::UnsupportedRole, "Website data needs Mini's Browser, which is not here.").with_detail(json!({ "reason": "no_browser" }));
+    ask_browser(state, ctx, HOST_CALL, "browser.sitedata.read.v1", ask, within).await
+}
+/// Runs one of the Browser's handlers that only the host reaches, in its small worker. `like`: the action of an installed Browser that knows it.
+pub(crate) async fn ask_browser(state: &S, ctx: &Context, handler: &str, like: &str, ask: Value, within: Duration) -> MiniResult<Value> {
+    let none = || MiniError::new(ErrorCode::UnsupportedRole, "Website data and website APIs need Mini's Browser, which is not here.").with_detail(json!({ "reason": "no_browser" }));
     let app = apps::visible_app_arc(state, ctx, BROWSER)?.filter(|a| a.enabled && apps::is_first_party(a)).ok_or_else(none)?;
     let worker = state.worker.clone().ok_or_else(none)?;
     apps::migrate::check_open(state, &app)?;
     // An older Browser does not know the call.
-    let like = app.manifest.action("browser.sitedata.read.v1").filter(|a| a.handler == Handler::Worker).ok_or_else(none)?.clone();
+    let like = app.manifest.action(like).filter(|a| a.handler == Handler::Worker).ok_or_else(none)?.clone();
     let mut target = (*app).clone();
     let manifest = Arc::make_mut(&mut target.manifest);
-    manifest.actions = vec![ActionDef { id: HOST_CALL.into(), asks: None, reads: None, card: None, preview: None, timeout_ms: Some(within.as_millis() as u64), ..like }];
+    manifest.actions = vec![ActionDef { id: handler.into(), asks: None, reads: None, card: None, preview: None, timeout_ms: Some(within.as_millis() as u64), ..like }];
     if target.dir.join(SMALL_WORKER).is_file() {
         manifest.entry.worker = Some(SMALL_WORKER.into());
     }
-    let call = worker.run(target, HOST_CALL.into(), ask, Actor::App { app_id: BROWSER.into() }, ctx.clone(), None, crate::env::host_env(state));
+    let call = worker.run(target, handler.into(), ask, Actor::App { app_id: BROWSER.into() }, ctx.clone(), None, crate::env::host_env(state));
     let said = tokio::time::timeout(within + Duration::from_secs(5), call).await.map_err(|_| MiniError::new(ErrorCode::Timeout, "The website took too long."))?;
     // What the Browser meant to say, and not where in its code it said so: the caller is another app.
     said.map_err(|e| {
@@ -238,6 +242,7 @@ async fn allowed(state: &S, call: &CapCall, app: &InstalledApp, f: &Found) -> Mi
         place: from.clone(),
         summary: format!("{} wants to read “{}” from {from}", app.manifest.name, f.name),
         what: format!("Read “{}”", f.name),
+        what_sub: None,
         where_sub: if others.is_empty() { "Mini fetches it, signed in nowhere".into() } else { format!("Its rows come from {}. Signed in nowhere", others.join(", ")) },
         undo_sub: "You can take this back at any time",
         title: format!("Read “{}” from {from}", f.name),

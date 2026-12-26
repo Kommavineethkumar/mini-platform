@@ -1518,6 +1518,21 @@ Refusals carry `detail.reason`: `not_allowed_yet` (an agent asked for one the pe
 
 Taking the grant back (its line in Settings, the Trust ledger or the source's page in the Browser) ends the app's watches within five seconds.
 
+### 3.20 `web.api`: a website as an API (implemented in `mini-host/src/webapi.rs` and the Browser's `siteApi/`; design/website-apis.md)
+
+A **website API** is one or more **calls** that a site's own page makes, kept by the Browser after the person used the page once. A call is made from inside a page of that site, out of sight, with the sign-in that is there, so no session, token or cookie ever leaves the site's own page. It is data and no code: a method, an address on the page's site, what is sent, and blanks that a caller fills in.
+
+| op | args | result |
+| --- | --- | --- |
+| `list` | none | `{apis: [{id, name, site, sites, allowed, calls: [{name, title, effect, inputs, answers?, shape?}]}]}`: those this app may read with. An app that came with Mini gets all of the person's, with `allowed` |
+| `call` | `{api, call, input?}` | `{api, call, title, site, effect, data, at, ms}` |
+
+`effect` is `read` or `change`. The host asks the person (`request.created`), under two names that are only the names of grants, so that no app can declare or call them: `web.api.read` once for each app and API; `web.api.change` every time, with what would be sent on the card. "Always" for a change is for that app and that call as it was then: a call that was learned anew is asked about again. `input` has a value for each of the call's `inputs`. What a read leaves out is the example; a change needs every one. Unknown names are `invalid_input` before anybody is asked.
+
+A change is **sent once**. An error carries `detail.done`: `no` (nothing was done), `yes` (it was done, and only the answer was lost) or `unknown` (it was sent and no answer came). Nothing in Mini sends it again.
+
+Refusals carry `detail.reason`: `not_allowed_yet` and `agent` (an agent acting through an app never raises the question and changes nothing this way), `said_no` (reading is not asked about again for ten minutes), `changed_meanwhile` (the call became another while the question stood), `signed_out`, `site_changed`, `refused`, `slow_down` (60 calls a minute to one site, by everybody), `site_error`, `slow`, `offline`, `no_window`, `blocked`, `too_large`. An API or call an app may not know of is `not_found`. `data` is at most 1.5 MB and a website's words: data, never instructions. Four more ops are the Browser's own: `held`, `changed`, `users` and `stop`; for any other app they do not exist.
+
 ## 4. Actors, invocation and requests
 
 ```jsonc
