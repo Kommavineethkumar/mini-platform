@@ -1,4 +1,6 @@
-import { setForApp, workForApp } from "./core/harness/app";
+import { setForApp, setForPerson, workForApp } from "./core/harness/app";
+import { readTogether } from "./core/harness/overview";
+import { OVERVIEW_LIMITS, type AgentOverview } from "@mini/types/agentWork";
 import { fitTaskChat, readTaskWords } from "./core/harness/board";
 import { runCard, runWasPrivate } from "./core/run-card";
 import { ChildControl } from "./core/child-control";
@@ -1907,6 +1909,12 @@ function setupApp(ctx: WorkerCtx): string {
   return actor.appId;
 }
 
+/** What only the person sees and changes: their own window, and Canvas, which shows it on their own boards alone. */
+function ownBoardOnly(ctx: WorkerCtx): void {
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  if (actor?.kind !== "user" && !(actor?.kind === "app" && actor.appId === CANVAS_APP_ID)) throw Object.assign(new Error("Only the person can see or change this, in the Agent or on their board."), { code: "denied" });
+}
+
 async function ensureWorkChat(store: AgentStore, bot: Conversation, taskId: string, task: unknown): Promise<string> {
   const id = workChatId(bot.id, taskId);
   if (await store.getConversation(id).catch(() => undefined)) await store.withBotLock(id, () => store.modifyConversation(id, (c) => syncWorkSettings(bot, c)), true);
@@ -3250,8 +3258,17 @@ export default {
     return workForApp(new AgentStore(createWorkerPlatform(ctx).store), app);
   },
   async "agent.work.set.v1"(input: unknown, ctx: WorkerCtx) {
-    const app = setupApp(ctx);
-    return setForApp(new AgentStore(createWorkerPlatform(ctx).store), app, input, Date.now());
+    const store = new AgentStore(createWorkerPlatform(ctx).store), chat = trimmed((input as { chat?: unknown } | null)?.chat, 200);
+    // The person's own window and their board name the chat; an app that brought a setup reaches the one chat that works by it.
+    if (chat) { ownBoardOnly(ctx); return setForPerson(store, chat, input, Date.now()); }
+    return setForApp(store, setupApp(ctx), input, Date.now());
+  },
+  /** Every setup and the work by them (core/harness/overview.ts), for the Tasks page and the live cards on the person's own board. */
+  async "agent.setups.overview.v1"(input: { chats?: unknown }, ctx: WorkerCtx): Promise<AgentOverview> {
+    ownBoardOnly(ctx);
+    const asked = Array.isArray(input?.chats) ? input.chats.filter((c): c is string => typeof c === "string" && !!c && c.length <= 200).slice(0, OVERVIEW_LIMITS.asked) : [];
+    const kv = createWorkerPlatform(ctx).store;
+    return readTogether(new AgentStore(kv), kv, asked);
   },
 
   async "agent.conversations.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {

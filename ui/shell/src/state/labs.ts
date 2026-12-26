@@ -1277,8 +1277,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "boardthings",
     name: "Cards from your other apps",
-    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now, more of it when you make it larger, and opens the real thing. On a board other people can open, only tasks from its own Board can be added.",
-    where: "Canvas, the shapes menu; or drag a row from the sidebar onto a board",
+    sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now, more of it when you make it larger, and opens the real thing. The Agent's chats show how their work stands, and you can answer and steer them there. On a board other people can open, only tasks from its own Board can be added.",
+    where: "Canvas, the shapes menu; drag a row from the sidebar onto a board; or the Agent's Tasks, By setup: Lay out on a board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsThings" },
   },
   {

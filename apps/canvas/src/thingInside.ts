@@ -4,11 +4,14 @@
 // It is read only for a card that is in sight and large enough (useThings.tsx), through each app's own read-only action, with small
 // limits, and never put in Files' Recent. What comes back is cut down here to what a card can hold. It is kept in memory while such
 // a card is there, and never on the board, nor in what the Agent is given. thingBody.ts draws it.
+import { AGENT_OVERVIEW } from "@mini/types/agentWork";
+import type { Tone } from "@mini/types/agentSetup";
 import type { Ask } from "./thingReads";
 import { isPicture, type KnownThing, type Offered, type Thing } from "./things";
 
 /** One line of words. `code` is kept as it was typed and never wrapped. */
-export interface InsideLine { as: "text" | "head" | "item" | "todo" | "code" | "people"; text: string; done?: boolean; /** Something stood between it and the line before: a little space. */ gap?: true }
+export interface InsideLine { as: "text" | "head" | "item" | "todo" | "code" | "people"; text: string; done?: boolean; /** Something stood between it and the line before: a little space. */ gap?: true;
+  /** A muted line; a word at its right end with how good that is; and how far along it is, 0 to 1, as a bar under it (workCards.ts). */ quiet?: true; right?: string; tone?: Tone; way?: number }
 export interface InsideWords { is: "words"; labels?: readonly string[]; lines: readonly InsideLine[]; /** There is more than was kept. */ cut?: true }
 export interface InsideTable { is: "table"; head: readonly string[]; rows: readonly (readonly string[])[]; /** How many rows there are under the header, when the whole table was read. */ total?: number; /** How many columns there are. */ wide: number }
 export interface InsidePicture { is: "picture"; image: CanvasImageSource; w: number; h: number; /** The picture for an exported one, as a data address. */ url: () => string; free: () => void }
@@ -29,6 +32,7 @@ const TABLE = /\.(csv|tsv)$/i, TEXT = /\.(txt|text|log|md|markdown|json|jsonc|js
 /** The action this thing's inside is read with, or null for one that has none to show: a PDF, an Excel file, a film. */
 export const insideAction = (t: Thing): string | null =>
   t.kind === "task" ? TASK_GET : t.kind === "note" ? NOTE_GET : t.kind === "event" ? EVENT_GET
+    : t.kind === "work" || t.kind === "setup" ? AGENT_OVERVIEW
     : t.kind === "file" ? (isPicture(t) ? PICTURE_READ : TABLE.test(t.path) || TEXT.test(t.path) ? FILE_READ : null) : null;
 
 /** Whether there is more to show of this thing than a card of the usual size does. */
@@ -119,6 +123,8 @@ const TOO_LARGE = "Too large to show here";
  * shown is `none`, with why in words.
  */
 export async function readInside(t: Thing, state: KnownThing, ask: Ask): Promise<Inside> {
+  // It came with how the thing is now.
+  if (t.kind === "work" || t.kind === "setup") return state.inside ?? { is: "none" };
   if (t.kind === "note") {
     const n = rec(rec(await ask(NOTE_GET, { id: t.id }))?.note);
     if (!n || typeof n.text !== "string") throw new Error("Notes gave no note.");
