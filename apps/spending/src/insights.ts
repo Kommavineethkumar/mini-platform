@@ -69,8 +69,16 @@ export function shopName(what: string): string {
   return words.slice(0, end).join(" ");
 }
 /** The same for every spelling of one name: letter case, spaces, marks and Latin accents do not tell two shops apart, words do. */
-export const shopKey = (what: string): string =>
-  shopName(what).normalize("NFKD").replace(/[\u0300-\u036f'’`]/g, "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, " ").trim();
+export function shopKey(what: string): string {
+  const known = keys.get(what);
+  if (known !== undefined) return known;
+  const key = shopName(what).normalize("NFKD").replace(/[\u0300-\u036f'’`]/g, "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, " ").trim();
+  if (keys.size >= KEYS_MAX) keys.clear();
+  keys.set(what, key);
+  return key;
+}
+/** The same words are written down again and again, so what they come to is worked out once. */
+const keys = new Map<string, string>(), KEYS_MAX = 5000;
 export interface Shop { key: string; name: string; /** The id of the category most of its entries have. */ cat: string; total: number; count: number; /** What one entry comes to, without money back. */ average: number }
 
 const most = <K>(counts: ReadonlyMap<K, number>): K | undefined => [...counts].reduce<[K, number] | undefined>((best, c) => (!best || c[1] > best[1] ? c : best), undefined)?.[0];
@@ -107,13 +115,16 @@ export interface PeriodSum {
 
 const BIGGEST = 5;
 const known = (book: Book, cat: string): string => (book.categories.some((c) => c.id === cat) ? cat : OTHER);
-const perCategory = (entries: readonly Entry[], book: Book): Map<string, number> => { const m = new Map<string, number>(); for (const e of entries) { const id = known(book, e.cat); m.set(id, (m.get(id) ?? 0) + signed(e)); } return m; };
+export const perCategory = (entries: readonly Entry[], book: Book): Map<string, number> => { const m = new Map<string, number>(); for (const e of entries) { const id = known(book, e.cat); m.set(id, (m.get(id) ?? 0) + signed(e)); } return m; };
 
-/** `first`: the earliest month with any entries. Months before it say nothing, and a period that began before it is not compared with. */
-export function periodSum(byMonth: ReadonlyMap<string, readonly Entry[]>, p: Period, first: string, book: Book, today: string): PeriodSum {
+/**
+ * `first`: the earliest month with any entries. Months before it say nothing, and a period that began before it is not compared with.
+ * `whole`: every entry, where `byMonth` has those of one category: whether there is something to compare with is asked of all of them.
+ */
+export function periodSum(byMonth: ReadonlyMap<string, readonly Entry[]>, p: Period, first: string, book: Book, today: string, whole = byMonth): PeriodSum {
   const shown = p.months.filter((m) => m >= first), lists = shown.map((m) => byMonth.get(m) ?? []), all = [...lists].reverse().flat(), now = monthOf(today);
-  const then = p.before[0] !== undefined && first <= p.before[0] ? fairly(byMonth, p.before, p.running, today) : [], mine = fairly(byMonth, shown, p.running, today);
-  const comparing = then.length > 0 && sum(then) > 0 && mine.length > 0;
+  const reaches = p.before[0] !== undefined && first <= p.before[0], then = reaches ? fairly(byMonth, p.before, p.running, today) : [], mine = fairly(byMonth, shown, p.running, today);
+  const comparing = reaches && sum(whole === byMonth ? then : fairly(whole, p.before, p.running, today)) > 0;
   const over = shown.map((m, i) => ({ month: m, total: sum(lists[i] ?? []) })).filter((m) => m.month < now);
   const nowBy = perCategory(mine, book), thenBy = perCategory(comparing ? then : [], book), monthsBy = lists.map((l) => perCategory(l, book)), allBy = perCategory(all, book), counts = new Map<string, number>();
   for (const e of all) count(counts, known(book, e.cat));

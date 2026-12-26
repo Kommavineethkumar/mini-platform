@@ -53,27 +53,28 @@ function CategoryPage({ desk, version, name, period, open }: { desk: Desk; versi
 export function InsightsView({ desk, version, showMonth }: { desk: Desk; /** Changes when the entries did. */ version: number; showMonth: (month: string) => void }) {
   const [asked, setAsked] = useState(kept), [settledToo, setSettledToo] = useState(false), [stack, setStack] = useState<Look[]>([]);
   const { data, error, again } = useAnswer(() => spending.call("spending.insights.v1", { ...(asked ? { period: asked } : {}), settled: settledToo }), [version, asked, settledToo, desk.today]);
-  const box = useRef<HTMLDivElement>(null), openers = useRef<(HTMLElement | null)[]>([]), depth = useRef(0);
-  const open: Open = (look) => { openers.current[stack.length] = document.activeElement as HTMLElement | null; setStack([...stack, look]); };
+  const box = useRef<HTMLDivElement>(null), from = useRef<{ el: HTMLElement | null; top: number }[]>([]), pressed = useRef<HTMLElement | null>(null), depth = useRef(0);
+  const page = (): Element | null | undefined => box.current?.closest(".page");
+  const open: Open = (look) => { from.current[stack.length] = { el: pressed.current, top: page()?.scrollTop ?? 0 }; setStack([...stack, look]); };
   const back = (): void => setStack(stack.slice(0, -1));
   // Opened: the keyboard goes to Back, at the top. Back: to the figure it came from, where the page was.
   useLayoutEffect(() => {
     const was = depth.current;
     depth.current = stack.length;
-    if (stack.length > was) { box.current?.closest(".page")?.scrollTo?.({ top: 0 }); box.current?.querySelector<HTMLElement>(":scope > .ins-over:not([hidden]) > .ins-back button")?.focus(); }
-    else if (stack.length < was) { const to = openers.current[stack.length]; if (to?.isConnected) { to.focus(); to.scrollIntoView?.({ block: "nearest" }); } }
+    if (stack.length > was) { page()?.scrollTo?.({ top: 0 }); box.current?.querySelector<HTMLElement>(":scope > .ins-over:not([hidden]) > .ins-back button")?.focus(); }
+    else if (stack.length < was) { const to = from.current[stack.length]; page()?.scrollTo?.({ top: to?.top ?? 0 }); if (to?.el?.isConnected) to.el.focus({ preventScroll: true }); }
   }, [stack.length]);
 
   const { today, setup } = desk, p = data?.period ?? null, choose = (id: PeriodId): void => { kept = id; setAsked(id); };
   if (setup.months.length < 2) {
     const [only] = setup.months;
-    return <EmptyPanel level={2} icon="chart" title="Insights begin with a second month" body={`There is one month so far. When another has entries, this shows how they compare and where your money goes over time.`} action={only ? { label: `Show ${monthName(only, today)}`, onClick: () => showMonth(only) } : undefined} />;
+    return <EmptyPanel level={2} icon="chart" title="Insights begin with a second month" body="There is one month so far. When another has entries, this shows how they compare and where your money goes over time." action={only ? { label: `Show ${monthName(only, today)}`, onClick: () => showMonth(only) } : undefined} />;
   }
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape goes back from what a figure opened
-    <div ref={box} onKeyDown={(e) => { if (e.key === "Escape" && stack.length && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); back(); } }}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape goes back from what a figure opened, and what was pressed is remembered: WebKit does not focus a button it clicks
+    <div ref={box} onClickCapture={(e) => { pressed.current = (e.target as HTMLElement).closest("button"); }} onKeyDown={(e) => { if (e.key === "Escape" && stack.length && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); back(); } }}>
       <div class="ins" hidden={stack.length > 0} aria-busy={!data && !error}>
-        {data && data.periods.length > 1 && <Segmented kind="choice" label="How far back" value={p?.id ?? data.periods[0]?.id ?? "6-months"} onChange={choose} items={data.periods.map((x) => ({ value: x.id, label: x.title }))} />}
+        {data && data.periods.length > 1 && <Segmented kind="choice" label="How far back" value={data.periods.find((x) => x.id === asked)?.id ?? p?.id ?? "6-months"} onChange={choose} items={data.periods.map((x) => ({ value: x.id, label: x.title }))} />}
         {error && !data ? <EmptyPanel kind="error" title="Your months could not be read" body={error} action={{ label: "Try again", onClick: again }} /> : !data ? <div class="waiting"><Skeleton width="40%" height={24} /><Skeleton height={160} radius={8} /><Skeleton width="68%" /></div> : <>
           {error && <p class="ins-note" role="alert">{error} <LinkButton size="inline" onClick={again}>Try again</LinkButton></p>}
           {p ? <>

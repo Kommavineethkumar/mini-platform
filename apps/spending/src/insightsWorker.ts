@@ -79,7 +79,7 @@ export async function insights(ctx: WorkerCtx, input: InsightsIn | undefined): P
   const { book, months: whole } = await read(ctx, between(addMonths(begin, -LOOK_BACK), p.months[p.months.length - 1] ?? begin));
   const only = input?.category === undefined ? null : categoryIn(book, input.category);
   const months = only === null ? whole : new Map([...whole].map(([m, l]) => [m, l.filter((e) => categoryName(book, e.cat) === categoryName(book, only))]));
-  const s = periodSum(months, p, first, book, today), say = sayIn(book), dec = (n: number): number => toDecimal(n, book.cash), both = (c: { now: number; before: number } | null) => c && { now: dec(c.now), before: dec(c.before) };
+  const s = periodSum(months, p, first, book, today, whole), say = sayIn(book), dec = (n: number): number => toDecimal(n, book.cash), both = (c: { now: number; before: number } | null) => c && { now: dec(c.now), before: dec(c.before) };
   // What stands out is judged against everything; for one category it is told where all of it is.
   const found = only === null ? unusual(whole, p.months, first, book, today) : [], known = found.length ? await readSettled(ctx) : new Set<string>(), open = found.filter((f) => !known.has(f.key));
   const told: FindingOut[] = [...topFindings(open), ...(input?.settled === true ? found.filter((f) => known.has(f.key)) : [])].map((f) => ({

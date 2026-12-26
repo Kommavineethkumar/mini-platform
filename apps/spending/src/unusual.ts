@@ -2,7 +2,7 @@
 // to know what is usual, and an amount that matters beside a usual month. With too little to go by it says nothing. Pure.
 import { type Book, categoryName, type Entry, OTHER, sum } from "./book";
 import { addMonths, beginsWithDate, dayCount, dayInWords, daysInMonth, monthName, monthOf } from "./days";
-import { shopKey, shopName } from "./insights";
+import { perCategory, shopKey, shopName } from "./insights";
 import type { Cash } from "./money";
 import { roughly, type Say } from "./month";
 import { SO_FAR_NOTE } from "./soFar";
@@ -106,11 +106,11 @@ export function unusual(byMonth: ReadonlyMap<string, readonly Entry[]>, period: 
   }
 
   // A category's month against the months before it. One large entry that is told of already is not told of twice.
+  const sums = new Map(months.map((m) => [m, perCategory(byMonth.get(m) ?? [], book)]));
   for (const c of book.categories) {
-    const totals = new Map(months.map((m) => [m, sum((byMonth.get(m) ?? []).filter((e) => catOf(e) === c.id))]));
     let best: Finding | undefined;
     for (const m of months) {
-      const before = months.filter((x) => x < m).slice(-CATEGORY_LOOK).map((x) => totals.get(x) ?? 0), total = totals.get(m) ?? 0, usual = median(before), extra = total - usual;
+      const before = months.filter((x) => x < m).slice(-CATEGORY_LOOK).map((x) => sums.get(x)?.get(c.id) ?? 0), total = sums.get(m)?.get(c.id) ?? 0, usual = median(before), extra = total - usual;
       if (!judged.has(m) || before.length < CATEGORY_MONTHS || usual <= 0 || total < usual * 1.6 || total <= Math.max(...before) * 1.15 || extra < usualMonth * 0.1 || (best && extra <= best.extra)) continue;
       if ((byMonth.get(m) ?? []).some((e) => used.has(e.id) && catOf(e) === c.id && e.amount >= extra * 0.6)) continue;
       const to = `${m}-${daysInMonth(m)}`;

@@ -3361,6 +3361,24 @@
         ],
         "mode": "screen",
         "action": "spending.launcher.month.v1"
+      },
+      {
+        "id": "insights",
+        "title": "Spending insights",
+        "subtitle": "How it changes over months, and what is worth a look",
+        "icon": "chart",
+        "keywords": [
+          "trends",
+          "compare",
+          "unusual",
+          "categories",
+          "year"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "place": "insights"
+        }
       }
     ]
   },

@@ -38,6 +38,9 @@ describe("periods", () => {
     expect(s.total).toBe(880);
     expect(s.months.map((x) => [x.month, x.total, x.running])).toEqual([["2026-10", 100, false], ["2026-11", 0, false], ["2026-12", 780, true]]);
     expect(s.average).toBe(50);
+    // One category that is new, or gone, is compared as long as there is something from before at all.
+    const travel = new Map([...m].map(([k, l]) => [k, l.filter((x) => x.cat === "travel")]));
+    expect(periodSum(travel, periodOf("3-months", TODAY), "2026-07", book, TODAY, m).compared).toEqual({ now: 0, before: 0 });
     expect(periodSum(m, periodOf("3-months", TODAY), "2026-08", book, TODAY).compared).toBeNull();
     expect(periodSum(m, periodOf("6-months", TODAY), "2026-10", book, TODAY).months).toHaveLength(3);
   });
