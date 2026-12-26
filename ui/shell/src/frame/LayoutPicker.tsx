@@ -4,7 +4,7 @@
 // state/sharedLayouts.ts): the team layout of the workspace or project, layouts people shared with me, proposals to managers,
 // and Share… / Make team layout… / Propose on each saved layout.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Chip, Icon, MenuItem, Popover, Checkbox, formatShortcut } from "@mini/kit";
+import { Chip, Icon, MenuItem, Popover, Checkbox, formatShortcut, useListMotion, useMakesRoom, useTooltip } from "@mini/kit";
 import "./layoutPicker.css";
 import "./shareLayout.css";
 import { PART_LABEL, partsOf } from "@mini/types/layoutBundle";
@@ -23,7 +23,7 @@ import { labIntentTile } from "../state/labSignals";
 import { lazyComponent } from "./lazy";
 import { BAND_ICON, PaneCountButton } from "./PaneCount";
 import { isEditing, toggleEditMode } from "../state/layoutEdit";
-import { MORE_LABEL, useMoreFold } from "./menuFold";
+import { MORE_LABEL, useMoreFold, useMoreRoom } from "./menuFold";
 
 /** Saved layouts shown before More…; the rest, and what others shared or proposed, wait behind it in place. */
 const SAVED_SHOWN = 5;
@@ -99,7 +99,7 @@ export function RenameField({ s, onDone }: { s: SavedLayout; onDone: (renamed: b
   };
   const errId = `lp-rename-err-${s.id}`;
   return (
-    <form class="lp-rename" onSubmit={e => e.preventDefault()}>
+    <form class="lp-rename" data-flip-key={s.id} onSubmit={e => e.preventDefault()}>
       <div class="lp-rename-row">
         <SavedGlyph s={s} w={26} h={18} />
         <input ref={input} class="lp-input" type="text" data-own-escape="" aria-label={`New name for ${s.name}`} value={value} maxLength={MAX_NAME}
@@ -190,6 +190,12 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
   const [moreOpen, reveal] = useMoreFold();
   const folded = !moreOpen;
   const shownSaved = folded ? saved.slice(0, SAVED_SHOWN) : saved;
+  // What a press opens here (More…, the form that saves the layout) makes room for itself, and a layout that is deleted, brought back
+  // or being renamed moves the others over.
+  const moreRoom = useMoreRoom(moreOpen);
+  const saveRoom = useRef<HTMLDivElement>(null);
+  useMakesRoom(saveRoom, saving ? "form" : "");
+  useListMotion(list, shownSaved.map((s) => s.id), { layout: renaming ?? "" });
   // After More…, the keyboard lands on the first row it showed (the More… row itself is gone).
   const afterMore = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -231,7 +237,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
         {saved.length > 0 && (
           <div ref={list} class="lp-saved" role="group" aria-label="Saved layouts">
             {shownSaved.map((s) => { const on = isLayoutActive(s); if (renaming === s.id) return <RenameField key={s.id} s={s} onDone={endRename(s.id)} />; return (
-              <div key={s.id} class={`lp-row${on ? " on" : ""}`}>
+              <div key={s.id} data-flip-key={s.id} class={`lp-row${on ? " on" : ""}`}>
                 <button type="button" role="menuitem" class="lp-apply" aria-current={on ? "true" : undefined} aria-label={`${s.kind === "recipe" ? "Launch" : "Apply"} ${s.name}`} title={layoutHint(s)} onClick={run(() => applySavedLayout(s.id))}>
                   <SavedGlyph s={s} w={26} h={18} />
                   <span class="lp-name">{s.name}</span>
@@ -269,6 +275,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
           </div>
         )}
 
+        <div ref={saveRoom} class="lp-in" role="none">
         {saving ? <form class="lp-save" aria-label="Save current layout" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <div class="lp-save-row">
             <span class="lp-save-glyph"><LayoutGlyph mode={n} weights={slotWeights(l, n)} dock={!!dock} span={l.dockSpan === "all" ? "all" : "first"} w={26} h={18} /></span>
@@ -282,6 +289,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
             <button type="submit" class="lp-savebtn">Save layout</button>
           </div>
         </form> : <MenuItem icon="plus" onClick={() => setSaving(true)}>Save this layout…</MenuItem>}
+        </div>
         {portal && shared.length > 0 && (
           <>
             <div class="lp-h">Shared with me</div>
@@ -294,6 +302,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
             <div class="lp-shared" role="group" aria-label="Proposed changes">{props.map((r) => <ReceivedRow key={r.id} r={r} run={run} manager />)}</div>
           </>
         )}
+        <div ref={moreRoom} class="lp-in" role="none">
         {folded && <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem>}
         <span ref={afterMore} hidden />
         {/* Simple first: how many panes, what was saved and saving are in sight; the arrangements, the editor and layout files wait
@@ -320,7 +329,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
           <input ref={file} class="lp-file" type="file" accept=".json,application/json" aria-label="Open a layout file" onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void openFile(el.files?.[0]); el.value = ""; }} />
         </div>
         </>}
-
+        </div>
       </div>
     </Popover>
   );
@@ -329,6 +338,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
 // ---------------------------------------------------------------- the band's button
 /** The button in the band's `.tb-layouts` group that opens the picker. */
 export function LayoutPickerButton() {
+  const { anchor: { "aria-describedby": _said, ...anchor }, tip } = useTooltip({ label: "Arrange and saved layouts" });
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const open = (e: MouseEvent) => {
     if (at) { setAt(null); return; }
@@ -337,11 +347,12 @@ export function LayoutPickerButton() {
   };
   return (
     <>
-      <button type="button" class="ib lp-btn" aria-label="Arrange and saved layouts" aria-haspopup="menu" aria-expanded={!!at} title="Arrange and saved layouts" onClick={(e) => open(e as unknown as MouseEvent)}>
+      <button type="button" class="ib lp-btn" aria-label="Arrange and saved layouts" aria-haspopup="menu" aria-expanded={!!at} {...anchor} onClick={(e) => open(e as unknown as MouseEvent)}>
         <svg width={BAND_ICON} height={BAND_ICON} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="2" y="3" width="12" height="10" rx="1.6" /><path d="M7 3v6M2 9h12" />
         </svg>
       </button>
+      {tip}
       {at && <LayoutPicker x={at.x} y={at.y} onClose={() => setAt(null)} />}
     </>
   );

@@ -312,6 +312,11 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Look panel | fade and grow from its button | shrinks back toward it | a bottom sheet under 720 px: leaves downwards |
 | Menu bar window (Labs) | unfolds out of Mini's icon in 560 ms, live from its first frame; a key or press ends it | none | `docs/design/menubar-motion.md` |
 | Menu bar icon (Labs) | moves from one state to the next, and rests | | the logo's petals turn behind its face while Mini works, for a minute, then on by one every 4 s on a Mac |
+| The top bar: another view in front | its name and its own buttons fade in where they stand, and the app's buttons with them when it is another app's, `--dur-enter` | none | not as the window starts (`TopBand.tsx`) |
+| The top bar: a chip or button that comes or goes | what comes by itself (Reconnecting…, an update, an app's status) fades in, `--dur-enter`; the dot on Controls pops | a widget taken off, and the dot, fade where they stood | what stands left of it slides over (`bandSlide.ts`), only as the answer to a press |
+| The top bar's menus: More…, the form that saves a layout, a saved layout renamed or deleted, an action moved in Customise actions | the rows fade in where they stand | a deleted layout fades where it stood | what is under them slides and the menu's ground follows (`useMoreRoom`, `useMakesRoom`, `useListMotion`) |
+| Pictures in the top bar's buttons | the line of "2 panes" draws itself in and out; the ▾ beside a title turns over while its menu is open; an app's button whose press runs for a second shows a spinner, then a tick, in the icon's own box; a bookmark's star pops when it is saved | none | under reduced motion they swap or fade |
+| Pills in the top bar | the fill eases in over `--dur-fast` and out over `--dur-layout`; a press scales by `--press-scale`; an app's progress line grows to its new length over `--dur-settle` | | the island and Voice share a pill, so a press there is a colour only |
 | Activity card (island) | grows from the pill | shrinks back to it | |
 | Toasts | rise in, restack with FLIP, leave | fade out; one that its own Undo or the app took away fades where it stood | |
 | An app that stopped, or did not start | the card that says so fades in | Reload fades it off the app that starts again (`FrameSays` in `frame/AppFrame.tsx`) | |

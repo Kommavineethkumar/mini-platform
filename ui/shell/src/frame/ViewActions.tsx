@@ -27,7 +27,7 @@ import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
 import { PaneTouchMenuItem, paneTouchMenuRows } from "./PaneTouch";
-import { MENU_BUDGET, MORE_LABEL, folds } from "./menuFold";
+import { MENU_BUDGET, MORE_LABEL, folds, useMoreRoom } from "./menuFold";
 import { canOpenAsApp, openAsApp } from "../state/fledge";
 import { strip } from "../state/topbarActions";
 import { customizing } from "./MoreActions";
@@ -97,6 +97,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const rest = talkRows.length - talkShown + lone.length + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + keptMenuRows(item) + (elsewhere ? 1 : 0) + (ownActions ? 1 : 0);
   const [more, setMore] = useState(false);
   const folded = !more && folds(core, rest);
+  const moreRoom = useMoreRoom(!folded);
   // After More…, the keyboard lands on the first row it showed, never on the page (the More… row itself is gone).
   const mark = useRef<HTMLSpanElement>(null);
   const landed = useRef(false);
@@ -121,6 +122,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
       {toSide && <MenuItem icon="sidepanel" disabled={!!why(toSideAct)} sub={why(toSideAct)} onClick={run(() => moveItem(item.id, toSideAct.target))}>Show in sidebar panel</MenuItem>}
       <MenuItem icon="popout" onClick={run(() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params }))}>Open in new window</MenuItem>
       {asApp && <MenuItem icon="box" onClick={run(() => { void openAsApp(item); })}>Open as an app</MenuItem>}
+      <div ref={moreRoom} class="menu-more" role="none">
       {folded ? <MenuItem icon="more" onClick={() => setMore(true)}>{MORE_LABEL}</MenuItem> : (
         <>
           <span ref={mark} hidden />
@@ -145,6 +147,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
           {elsewhere && <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>}
         </>
       )}
+      </div>
       <MenuSep />
       <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={run(() => closeViewGlided(item.id))}>Close view</MenuItem>
       {isApp && <MenuItem icon="stop" danger onClick={run(() => closeApp(item.appId))}>Close and stop the app</MenuItem>}

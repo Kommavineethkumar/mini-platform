@@ -6,7 +6,7 @@
 // opens "Open" and "Remove from top bar". A chip that is not fresh says so in words (its name and tooltip), and an error also
 // trades its icon for the warning glyph, so dimming never carries the state alone.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { countedDown, Icon, MenuItem, Popover, ticksOf, useTicks } from "@mini/kit";
+import { countedDown, Icon, MenuItem, Popover, ticksOf, useListMotion, useTicks } from "@mini/kit";
 import { WidgetIcon } from "./widgetIcon";
 import { openCore } from "../state/store";
 import { lockedNow } from "../state/audience";
@@ -66,6 +66,8 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
   // A covered one that was pressed says what it does while its card is open.
   const peekKey = peeked && instanceKey(peeked.app, peeked.widget, peeked.input);
   useEffect(() => (peekKey ? () => coverAgain(peekKey) : undefined), [peekKey]);
+  // A chip taken off fades where it stood and the others close up; one put back finds its place again.
+  useListMotion(bar, chips.map(({ w }) => w.id));
   if (!chips.length) return null;
   const home = menu && homeWidgetMenu(menu.w);
   const at = Math.max(0, chips.findIndex(({ w }) => w.id === cur));
@@ -90,7 +92,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
         const word = STATE_WORD[state];
         const name = `${chip.label}${note || (word ? ` (${word}${old && `, from ${old}`})` : "")}`;
         return (
-          <button key={w.id} type="button" class="tb-st tb-wg tb-chip" data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
+          <button key={w.id} type="button" class="tb-st tb-wg tb-chip" data-flip-key={w.id} data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
             aria-label={name} title={name} aria-keyshortcuts="Shift+F10" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(w.id)}
             aria-haspopup="dialog" aria-expanded={peek?.id === w.id}
             onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPeek({ x: Math.max(8, r.right - PEEK_WIDTH), y: r.bottom + 6, id: w.id }); showForNow(instanceKey(w.app, w.widget, w.input)); }}
