@@ -215,7 +215,7 @@ function AppButton({ a, big, rail, tab, tile, inFolder }: { a: ShellApp; big?: b
   // Apps that grow: a tiny size mark under the button, and the tile's sentence in its tooltip (empty with the lab off).
   const grow = growTiles.value.get(a.id);
   // The count or the dot drawn on the icon is said in the name, so the marks themselves are not read twice.
-  const counted = !!(big && n);
+  const counted = !!((big || rail) && n);
   const waits = waitsOf(a.id);
   // An app at work, or waiting for the person's answer, has the same small mark its row has (sidebar/RunMark.tsx); the dot is for the rest.
   // Where the app has a row of its own in the sidebar, that row has the mark and the icon stays quiet.
@@ -238,7 +238,7 @@ function AppButton({ a, big, rail, tab, tile, inFolder }: { a: ShellApp; big?: b
       </button>
       <UpdateButton appId={a.id} class="upd-corner" tabIndex={tab} />
       {btn.menu}
-      <AppPeek a={a} hc={hc} more={grow?.sentence} />
+      <AppPeek a={a} hc={hc} beside={rail} more={grow?.sentence} />
     </span>
   );
 }

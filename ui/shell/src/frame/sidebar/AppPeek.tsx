@@ -39,11 +39,11 @@ export function usePeek(id: string, off = false): { hc: HoverCardHandle; on: boo
 }
 
 /** A card over the app's button. A press in it never takes the keyboard's place, which would close the card before the press lands. */
-function Card({ hc, fits, children }: { hc: HoverCardHandle; fits: string; children: ComponentChildren }) {
+function Card({ hc, fits, beside, children }: { hc: HoverCardHandle; fits: string; beside?: boolean; children: ComponentChildren }) {
   if (!hc.open || !hc.anchor || !hc.describedBy) return null;
   const wide = canLieOver();
   return (
-    <HoverCard anchor={hc.anchor} id={hc.describedBy} fits={fits} wide={wide} live>
+    <HoverCard anchor={hc.anchor} id={hc.describedBy} fits={fits} wide={wide} beside={beside} live>
       {wide && <OverPages />}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: it only keeps the keyboard where it is; what can be pressed are the buttons in it */}
       <div class="pk" onMouseDown={(e) => e.preventDefault()}>{children}</div>
@@ -120,14 +120,14 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Whether an app has more to say than its name: only then does it have a card. */
 export const hasPeek = (a: ShellApp): boolean => a.enabled && (peekWidgets(a).length > 0 || quickOf(a).length > 0);
 
-export function AppPeek({ a, hc, more }: { a: ShellApp; hc: HoverCardHandle; /** A line of the tooltip the card stands in for. */ more?: string }) {
+export function AppPeek({ a, hc, beside, more }: { a: ShellApp; hc: HoverCardHandle; /** At its end rather than under it: in the icon rail the next apps are under it. */ beside?: boolean; /** A line of the tooltip the card stands in for. */ more?: string }) {
   if (!hc.open) return null;
   const w = waitsOf(a.id), doing = liveOf(a.id).slice(0, 3), rows = rowsCalling(a.id, 3).filter((r) => !doing.some((x) => x.title === r.e.title)), widgets = peekWidgets(a), quick = quickOf(a);
   const open = openRows.value.some((r) => r.appId === a.id);
   const words = cap(appWords(w)) || (open ? "Open" : "");
   const seen = widgets.map((x) => { const d = widgetStates.value[instanceKey(x.app, x.widget)]?.data as WidgetData | undefined; return `${d?.kind ?? ""}${Math.min(d?.items?.length ?? 0, ROWS)}${d?.footer ? "f" : ""}`; });
   return (
-    <Card hc={hc} fits={[words, rows.length, doing.length, ...seen].join()}>
+    <Card hc={hc} beside={beside} fits={[words, rows.length, doing.length, ...seen].join()}>
       <button type="button" class="pk-head" tabIndex={-1} onClick={go(() => openApp(a))}>
         <AppIcon src={api.iconUrl(a.id)} size={28} fallback={categoryIcon(a)} />
         <span class="pk-id"><span class="t">{a.manifest.name}</span>{words && <span class="s" data-needs={w.needs ? "" : undefined}>{words}</span>}</span>
