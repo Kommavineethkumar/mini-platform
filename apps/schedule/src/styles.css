@@ -1448,3 +1448,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @container sched-app (max-width: 640px) { .schedule-app .bar .new-from { display: none; } }
 @media (forced-colors: active) { .tpl-ghost { border-color: Highlight; } .tpl-card { outline: 1px solid CanvasText; } }
 @media (prefers-reduced-motion: reduce) { .mini-dialog.tpl-window { transition: none; } }
+
+/* ---------------------------------------------------------------- recently deleted (DeletedDialog.tsx), in the clothes of the templates' window */
+.del-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; container: del / inline-size; }
+.del-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-25); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
+.del-row:last-child { border-bottom: 0; }
+.del-row[data-kind="meeting"] { --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
+.del-row[data-kind="brainstorm"] { --k-wash: var(--agent-wash); --k-ink: var(--agent-ink); }
+.del-row[data-kind="build"] { --k-wash: var(--ok-wash); --k-ink: var(--ok-ink); }
+.del-row[data-kind="review"] { --k-wash: var(--warn-wash); --k-ink: var(--warn-ink); }
+.del-kind { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-md); background: var(--k-wash); color: var(--k-ink); }
+.del-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.del-ago { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.del-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); }
+@container del (max-width: 440px) { .del-row { grid-template-columns: auto minmax(0, 1fr); } .del-row > :last-child { grid-column: 2; justify-content: flex-start; } }
