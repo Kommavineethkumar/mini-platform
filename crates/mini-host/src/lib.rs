@@ -738,6 +738,8 @@ impl Host {
         widgetrt::spawn(state.clone(), stop_rx.clone());
         // Proactive top-bar activities (AK18): triggers on the event stream start ordinary island activities.
         proactive::spawn(state.clone(), stop_rx.clone());
+        // The live entries (CONTRACT § 3.11): what an earlier Mini kept comes back, and what changes is written.
+        live_entries::spawn(state.clone(), stop_rx.clone());
         // Services and background tasks (AK11): triggers, within their budgets, while Mini is alive.
         bgwork::spawn(state.clone(), stop_rx.clone());
         // Personal boards' bot work (botwork.rs): Team board's driver, woken when a local workspace's board changes.

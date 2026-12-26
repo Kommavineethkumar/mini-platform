@@ -3,6 +3,7 @@
 // leads; the same controls also make up this dialog. The saved choices live in state/menubarPrefs.ts. Changes apply at once.
 import { useEffect, useRef } from "preact/hooks";
 import { Button, Checkbox, Dialog, Icon } from "@mini/kit";
+import { mayShow } from "../state/inProgress";
 import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "../state/glanceModel";
 import {
   addMenubarWidget, customizeRows, isMenubarDefault, menubarActionsFull, menubarPrefs, menubarChoices, menubarWidgetsFull, pinMenubarAction,
@@ -82,7 +83,7 @@ export function MenubarCustomizeBody() {
             <LongList rows={rows.apps} idOf={(a) => a.appId} words={(a) => a.name} noun={["app", "apps"]} stays={(a) => stays(`p:${a.appId}`, !a.activities || !a.status)}>{(a) => (
               <div class="tb-cust-row mbc-app">
                 <span class="tb-cust-t">{a.name}</span>
-                <Checkbox checked={a.activities} label={<>Activities<span class="sr-only"> for {a.name}</span></>} onChange={(on) => void saveMenubar(setMenubarAppShown(menubarPrefs.peek(), a.appId, "activities", on))} />
+                <Checkbox checked={a.activities && mayShow(a.appId)} disabled={!mayShow(a.appId)} label={<>Activities<span class="sr-only"> for {a.name}{mayShow(a.appId) ? "" : ", turned off on the In progress page"}</span></>} onChange={(on) => void saveMenubar(setMenubarAppShown(menubarPrefs.peek(), a.appId, "activities", on))} />
                 <Checkbox checked={a.status} label={<>Status<span class="sr-only"> for {a.name}</span></>} onChange={(on) => void saveMenubar(setMenubarAppShown(menubarPrefs.peek(), a.appId, "status", on))} />
               </div>
             )}</LongList>
