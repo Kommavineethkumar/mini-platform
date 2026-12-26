@@ -94,6 +94,15 @@ function leftOf(sheet: Sheet, measure: Measure, rows: readonly number[]): Answer
   return left;
 }
 
+/** What stands under a column or a group of rows: a figure of the column's own cells. "filled" is how many of them hold something. */
+export type Total = "sum" | "average" | "lowest" | "highest" | "filled" | "different";
+/** One such figure from some rows, reckoned and written as an answer is. */
+export function total(sheet: Sheet, of: Total, column: number, rows: readonly number[]): { value: number | null; shown: string } {
+  if (of === "filled") { const n = rows.length - leftOf(sheet, { of: sheet.columns[column]?.kind === "text" ? "different" : "highest", column }, rows).empty; return { value: n, shown: showCount(n) }; }
+  const measure: Measure = { of, column }, value = figure(sheet, measure, rows);
+  return { value, shown: shown(sheet, measure, value) };
+}
+
 export function answer(sheet: Sheet, asked: Question): Answer {
   // What does not go with the rest is not reckoned with, and the sentence does not say it either (say.ts).
   const question = mended(sheet, asked), { measure, by, top, pick, compare } = question;

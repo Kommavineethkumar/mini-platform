@@ -73,7 +73,8 @@ export function readPlace(raw: unknown): SheetPlace | null {
   const p = rec(raw);
   if (!p) return null;
   const s = rec(p.sort);
-  return { sort: s && whole(s.column) ? { column: s.column, down: s.down === true } : null, words: typeof p.words === "string" ? p.words.slice(0, 200) : "", top: whole(p.top) ? p.top : 0, left: whole(p.left) ? p.left : 0, ...(rec(p.ask) ? { ask: p.ask } : {}), ...(readLook(p.look) ? { look: readLook(p.look) } : {}) };
+  const also = (Array.isArray(s?.also) ? s.also : []).map(rec).flatMap((t) => (t && whole(t.column) ? [{ column: t.column, down: t.down === true }] : [])).slice(0, 2);
+  return { sort: s && whole(s.column) ? { column: s.column, down: s.down === true, ...(also.length ? { also } : {}) } : null, words: typeof p.words === "string" ? p.words.slice(0, 200) : "", top: whole(p.top) ? p.top : 0, left: whole(p.left) ? p.left : 0, ...(rec(p.ask) ? { ask: p.ask } : {}), ...(readLook(p.look) ? { look: readLook(p.look) } : {}) };
 }
 export function readRecent(raw: unknown): Recent | null {
   const r = rec(raw);

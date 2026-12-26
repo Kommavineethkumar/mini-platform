@@ -18,6 +18,7 @@ import { readGiven } from "./made";
 import { useAnswerRoom, useSwapped } from "./motion";
 import { boardPath, useOnBoards } from "./onBoards";
 import { FollowLine, MOMENT, useFollowed } from "./Followed";
+import { layoutIn } from "./gridLook";
 import { ColumnMenu, Grid, type GridRowsMore, pasted, RowMenu, usesOf } from "./parts";
 import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
@@ -112,6 +113,8 @@ export function App() {
   // "Show them" looks for the moment of the last change. Once there is a later one, those words would only hide rows.
   // Never while the person is in a cell: the rows would move under their hands.
   useEffect(() => { if (followed && view && !document.activeElement?.matches("[data-cell]") && MOMENT.test(view.words) && view.words !== followed.link.changedAt) { setFinding(false); desk.setWords(""); } }, [file?.id, ready, followed?.link.changedAt]);
+  /** How the table is laid out: which columns, groups, colours (gridLook.ts). */
+  const layout = useMemo(() => (view ? layoutIn(view.shown, view.look.sets[TABLE]) : undefined), [view?.look.sets[TABLE], view?.shown.columns]);
   /** Another way to see it than the table, when one was chosen. */
   const seen = view ? viewOf(view.look.kind) : undefined;
   const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
@@ -381,11 +384,11 @@ export function App() {
                     {!view.rows.length && (view.words.trim() || view.only.length > 0) ? <NoRows words={view.words.trim()} only={view.only.length > 0} onAll={() => { desk.showEvery(); setFinding(false); }} />
                       : seen ? <seen.View key={seen.id} desk={desk} file={file} view={view} set={view.look.sets[seen.id] ?? {}} onSet={(change) => desk.setChoices(seen.id, change)} canType={desk.canType(file)} onRow={goRow} onOpen={goRow} />
                       : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} which={JSON.stringify([view.words, view.only, view.chosen])} words={view.words.trim() || undefined} lit={lit} gridRef={grid} rowLink={fileOf} roomy={file.made && view.base.columns.some((c) => c.unnamed) ? 120 : undefined}
-                        place={view.at} onPlace={(p) => desk.scrolled(p.top, p.left)} widths={view.widths} onWidths={(w) => { view.widths = w; }} onColumn={(column, anchor) => setHeading({ column, anchor, at: performance.now() })}
+                        place={view.at} onPlace={(p) => desk.scrolled(p.top, p.left)} widths={view.widths} onWidths={(w) => desk.setWidths(w)} layout={layout} onLayout={(change, said) => desk.layOut(change, said)} onColumn={(column, anchor) => setHeading({ column, anchor, at: performance.now() })}
                         {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onEdits: (cells: { row: number; col: number; text: string }[]) => desk.typeAll(cells), onRename: (c: number, n: string) => void desk.renameColumn(c, n), onAddColumn: (anchor: HTMLElement) => setAdding(anchor), onRows: (rows: number[], row: number, at: { x: number; y: number }, more: GridRowsMore) => setRowMenu({ rows, row, at, more, key: performance.now() }), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : {})} />}
                   </div>
                 </div>
-                {heading && view.shown.columns[heading.column] && <ColumnMenu key={heading.at} sheet={view.shown} column={heading.column} anchor={heading.anchor} sort={view.sort} onSort={(s) => desk.setSort(s)} only={view.only} onOnly={(only) => desk.setOnly(only)} onAsk={(q) => { asker.drop(); desk.start(q); }}
+                {heading && view.shown.columns[heading.column] && <ColumnMenu key={heading.at} sheet={view.shown} column={heading.column} anchor={heading.anchor} sort={view.sort} onSort={(s) => desk.setSort(s)} only={view.only} onOnly={(only) => desk.setOnly(only)} onAsk={(q) => { asker.drop(); desk.start(q); }} rows={view.rows} layout={layout} onLayout={(change, said) => desk.layOut(change, said)}
                   {...(desk.canType(file) ? { onRename: () => { const c = heading.column; requestAnimationFrame(() => grid.current?.name(c)); }, ...(view.shown.columns.length > 1 ? { onRemove: () => void desk.removeColumn(heading.column) } : {}), ...(canWork(view.shown.columns[heading.column]) ? { onWork: () => { const c = heading.column; setWorking(view.shown.columns[c]?.work ? { at: c } : { about: c }); } } : {}) } : {})} onClose={() => setHeading(null)} />}
                 {adding && <AddMenu anchor={adding} onEmpty={() => void addColumn()} onWork={() => setWorking({})} onClose={() => setAdding(null)} />}
                 {working && <WorkDialog desk={desk} file={file} view={view} {...working} onDone={(c) => requestAnimationFrame(() => { grid.current?.reveal(desk.view()?.rows[0] ?? 0, c); grid.current?.focus(); })} onClose={() => setWorking(null)} />}
