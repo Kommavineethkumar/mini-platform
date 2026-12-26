@@ -104,7 +104,7 @@ describe("the menu of a task", () => {
     await vi.waitFor(() => expect((h.kv.get(KEY) as PersonalState).tasks).toHaveLength(2));
     const copy = must((h.kv.get(KEY) as PersonalState).tasks.find((t) => t.id !== "a"));
     expect(copy).toMatchObject({ title: "Task a", labels: ["Docs"], notes: "Twice", column: "todo" });
-    expect((document.activeElement as HTMLElement).dataset.task).toBe(copy.id);
+    await vi.waitFor(() => expect((document.activeElement as HTMLElement).dataset.task).toBe(copy.id));
     await press(undo());
     expect((h.kv.get(KEY) as PersonalState).tasks.map((t) => t.id)).toEqual(["a"]);
   });
