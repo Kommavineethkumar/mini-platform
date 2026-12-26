@@ -60,6 +60,8 @@ export function meantAsName(draft: Draft, i: number, word: string): boolean {
     if (/^(average|avg|mean|median|highest|lowest|biggest|smallest|largest|max|maximum|min|minimum|different|distinct|unique|earliest|latest|sum|up|value|values)$/.test(back(b))) return true;
     if (word === "total" && /^(average|avg|mean|median|highest|lowest|biggest|smallest|largest)$/.test(back(2)) && (ROW_OF.has(single(back(1))) || line.ref(back(1), "col")?.part)) return true;
     if (/^(where|only|whose|with|and)$/.test(back(1)) && next) return true;
+    // "Number by shop", where a column is called Number: what else would be counted is not said.
+    if (word === "number" && i === 0 && (!next || /^(by|per|for|in|on|over|each)$/.test(next))) return true;
     // "month is march", but "what is the total".
     if (/^(is|are|=|over|under|above|below|more|less|between|contains|>|<|>=|<=)$/.test(next) && !/^(what|who|when|where|how|which|total|count|average|sum|add|by)$/.test(word)) return true;
     if (/^(day|week|month|quarter|year)s?$/.test(word) && /^(which|what|per|each|every|by|for)$/.test(back(1))) return true;
