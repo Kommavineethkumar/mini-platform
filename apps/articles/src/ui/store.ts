@@ -7,6 +7,9 @@ import type { MarkedArticle } from "../core/highlights";
 import type { Block, Post, SavedPage, Site, Word, WordSeen } from "../core/types";
 import { needleOf } from "../core/wordMatch";
 import { keptOf } from "./article";
+import type { Filing } from "./topics/FileInTopics";
+import { loadTopics } from "./topics/keep";
+import { NONE, type Topics } from "./topics/model";
 import { finishPending, offlineKeeper, savePage } from "../view/savePage";
 import type { WordsPlace } from "./WordsPage";
 import { plural } from "./words";
@@ -27,6 +30,9 @@ export interface State {
   /** The page about words that stands in for the list, and the post that "Fewer like this" is open for. */
   place: WordsPlace | null;
   fewer: Post | null;
+  /** The names the person puts sites and saved pages under (topics/), and the site or page whose topics are being chosen. */
+  topics: Topics;
+  filing: Filing | null;
   saved: SavedPage[];
   /** The articles with highlights, the one marked last first. */
   marked: MarkedArticle[];
@@ -42,7 +48,7 @@ export interface State {
   said: string;
 }
 
-const FRESH: State = { ready: false, error: null, sites: [], news: [], waiting: null, left: [], words: [], place: null, fewer: null, saved: [], marked: [], lost: new Set(), looking: false, offline: false, bySite: {}, saving: {}, toasts: [], said: "" };
+const FRESH: State = { ready: false, error: null, sites: [], news: [], waiting: null, left: [], words: [], place: null, fewer: null, topics: NONE, filing: null, saved: [], marked: [], lost: new Set(), looking: false, offline: false, bySite: {}, saving: {}, toasts: [], said: "" };
 const AT_ONCE = 3;
 const AGAIN_AFTER = 10 * 60_000;
 
@@ -91,7 +97,7 @@ export class Store {
 
   async load(): Promise<void> {
     try {
-      const [{ sites }, news, { pages }, { words }, marked] = await Promise.all([call("articles.sites.list.v1", {}), this.latest(), call("articles.saved.list.v1", {}), call("articles.words.list.v1", {}), this.marked()]);
+      const [{ sites }, news, { pages }, { words }, marked] = await Promise.all([call("articles.sites.list.v1", {}), this.latest(), call("articles.saved.list.v1", {}), call("articles.words.list.v1", {}), this.marked(), loadTopics(this)]);
       this.loadedAt = Date.now();
       this.set({ ready: true, error: null, sites, news, saved: pages, words, marked });
       this.copy();
