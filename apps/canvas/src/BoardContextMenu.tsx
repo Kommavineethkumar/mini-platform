@@ -124,7 +124,7 @@ export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
  * view-only board, whose short menu has no "More…". `dates` (TimelinePanels.tsx) are a timeline's own: its days, and the date of a thing on it.
  * `stand` (FrameState.tsx) says where a frame stands, and is not on a view-only board.
  */
-export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; stand?: ContextRow | null; dates?: readonly ContextRow[]; /** "Save as a team layout…" (KeptLayouts.tsx), not on a view-only board. */ keep?: ContextRow | null; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** What else that card can do: "Move to…", "Show more". Copy link gives its place to a second one, as it does to a task. */ card?: readonly ContextRow[]; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; stand?: ContextRow | null; dates?: readonly ContextRow[]; /** "Save as a team layout…" (KeptLayouts.tsx), not on a view-only board. */ keep?: ContextRow | null; /** "Make a part…" (useParts.tsx), not on a view-only board. */ part?: ContextRow | null; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** What else that card can do: "Move to…", "Show more". Copy link gives its place to a second one, as it does to a task. */ card?: readonly ContextRow[]; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
   const cards = o.card ?? [], ten = !!o.task || cards.length > 1;
@@ -178,7 +178,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, seldom: 7, run: a.tidyUp }] : [];
   return { more: atMostTen([
     ...under("Arrange", ...steps, ...(frame ? tidy : []), ...around, ...off),
-    ...under("Change", ...middle, ...change, ...(styles.length ? styles : sizes), ...looks, ...flags),
+    ...under("Change", ...(o.part ? [o.part] : []), ...middle, ...change, ...(styles.length ? styles : sizes), ...looks, ...flags),
     ...under("Find", ...same, zoom),
     ...under("Share and plan", ...stand, ...(ten ? [link] : []), ...task, ...(o.keep ? [{ ...o.keep, ...(frame ? {} : { seldom: 2.6 }) }] : []), ...time, ...(o.dates ?? [])),
   ]), groups: [

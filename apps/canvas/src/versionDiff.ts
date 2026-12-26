@@ -34,9 +34,9 @@ const freeEnd = (e: End): boolean => !("shape" in e);
 const listed = (words: readonly string[]): string => words.map((w, i) => (i && /^[A-Z]/.test(w) ? w.charAt(0).toLowerCase() + w.slice(1) : w)).join(", ");
 
 /** What a field of a few kinds of item is to a person. */
-const ABOUT: Readonly<Record<string, string>> = { table: "Cells", timeline: "Dates", mind: "Mind map", clip: "Clipping", skip: "Shown in slides", card: "Card", page: "Page", thing: "Card",
+const ABOUT: Readonly<Record<string, string>> = { table: "Cells", art: "Picture", timeline: "Dates", mind: "Mind map", clip: "Clipping", skip: "Shown in slides", card: "Card", page: "Page", thing: "Card",
   curve: "Line style", fromMark: "Line style", toMark: "Line style", corners: "Corners", sheer: "See-through fill", shadow: "Shadow",
-  textMarks: "Text style", textAlign: "Text style", textPlace: "Text style", textFont: "Text style" };
+  textMarks: "Text style", textAlign: "Text style", textPlace: "Text style", textFont: "Text style", part: "Part" };
 
 /** The fields that only say where an item is: a change in nothing else is a move. */
 const PLACE = new Set(["x", "y"]);
@@ -46,11 +46,13 @@ export function howChanged(was: Shape, now: Shape): { kind: "moved" | "changed";
   if (was.kind !== now.kind) return { kind: "changed", about: "Another shape" };
   const a = was as unknown as Record<string, unknown>, b = now as unknown as Record<string, unknown>;
   const said = new Set<string>();
-  let moved = false;
+  let moved = false, followed = false;
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
     // Marks are kept with the words they are on, so new words write them again.
     if (same(a[k], b[k]) || (k === "textMarks" && a.text !== b.text)) continue;
     if (PLACE.has(k)) { moved = true; continue; }
+    // What a copy of a part last followed (parts.ts) is not seen: what it changed about the item is told by its own field.
+    if (k === "piece") { followed = true; continue; }
     if (k === "parent") {
       const p = a[k] as Shape["parent"], q = b[k] as Shape["parent"];
       if (p?.id !== q?.id) { moved = true; said.add(q?.id === "root" ? "Out of its frame" : "Into a frame"); } else said.add("Order");
@@ -68,6 +70,7 @@ export function howChanged(was: Shape, now: Shape): { kind: "moved" | "changed";
     said.add(k === "w" || k === "h" ? "Size" : k === "rot" ? "Turned" : k === "fill" || k === "stroke" ? "Colour" : k === "textSize" ? "Text size"
       : k === "locked" ? (b[k] ? "Locked" : "Unlocked") : k === "hidden" ? (b[k] ? "Hidden" : "Shown") : k === "line" || k === "route" || k === "fromHead" || k === "toHead" ? "Line style" : k === "weight" || k === "dash" ? (now.kind === "connector" ? "Line style" : "Outline") : ABOUT[k] ?? "Details");
   }
+  if (followed && !moved && !said.size) said.add("Part");
   // Into or out of a frame is a move, and says which; so is a new place with a new order among the rest.
   const other = [...said].filter((w) => w !== "Out of its frame" && w !== "Into a frame" && w !== "Order");
   if (moved && !other.length) return { kind: "moved", about: [...said].filter((w) => w !== "Order").join(", ") };

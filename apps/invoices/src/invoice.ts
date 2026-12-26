@@ -41,6 +41,8 @@ export interface Invoice {
   over?: { on: string; by?: Link };
   /** The one this takes the place of, once it is sent. */
   corrects?: Link;
+  /** The repeating invoice that made it, and for which of its dates. */
+  repeat?: { id: string; on: string };
   /** The quote it was made from. */
   quote?: Link;
   /** Goes up with every change, so a change is only taken back while nothing came after it. */
@@ -143,7 +145,7 @@ export function readInvoice(v: unknown): Invoice | null {
     date: v.date, due: isDay(v.due) ? v.due : v.date, note: text(v.note),
     payments: listOf(v.payments).flatMap((p) => (text(p.id) && isDay(p.date) && whole(p.amount) ? [{ id: text(p.id), date: p.date, amount: whole(p.amount) }] : [])),
     ...(isDay(v.sent) ? { sent: v.sent } : {}), ...(isObj(v.from) ? { from: readDetails(v.from) } : {}), ...(v.out === true ? { out: true as const } : {}),
-    ...overOf(v.over), ...(corrects ? { corrects } : {}), ...(quote ? { quote } : {}), rev: whole(v.rev),
+    ...overOf(v.over), ...(corrects ? { corrects } : {}), ...(quote ? { quote } : {}), ...(isObj(v.repeat) && text(v.repeat.id) && isDay(v.repeat.on) ? { repeat: { id: text(v.repeat.id), on: v.repeat.on } } : {}), rev: whole(v.rev),
   };
 }
 
