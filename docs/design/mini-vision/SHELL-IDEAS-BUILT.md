@@ -1176,7 +1176,7 @@ sentence and keeps every number one press away.
 
 ## Spoken commands (was the lab "Say it, see it"; `command.html#chips`)
 - **Out of Labs, on for everyone with the Voice app.** Settings › General › Spoken commands turns it off; the key is still
-  `labs.sayit`, so whoever had turned the lab off keeps it off. Open it with ⇧⌘Y (Ctrl+Shift+Y), the microphone in the command bar, or
+  `labs.sayit`, so whoever had turned the lab off keeps it off. Open it with ⌥⌘Y (Ctrl+Alt+Y), the microphone in the command bar, or
   "Say a command". Where the older notes below differ, these come first.
 - **Every app's actions.** An action's fields are read from its input schema (`state/sayItFields.ts`): text, day, clock time, moment,
   number, yes or no, one of a list, and a thing with an id, which is found by name with the same app's own list action. A part that is

@@ -94,7 +94,7 @@ export function General(props: PageProps) {
           {/* It came out of Labs: whoever had it off keeps it off. Only where the Voice app can hear. */}
           {voiceAvailable() && (
             <Setting id="spoken-commands" title="Spoken commands" sub="Say what to open or do. Mini shows what it heard first."
-              help={`Press ${formatShortcut("Mod+Shift+Y")}, or the microphone in the command bar. Opening things happens right away. Anything that deletes, sends or shares waits for you to press a button.`}
+              help={`Press ${formatShortcut("Mod+Alt+Y")}, or the microphone in the command bar. Opening things happens right away. Anything that deletes, sends or shares waits for you to press a button.`}
               control={<Toggle label="Spoken commands" on={cs.get(SPOKEN_COMMANDS_KEY, true)} disabled={act.busy}
                 onChange={(on) => void act.run(() => cs.save(SPOKEN_COMMANDS_KEY, on))} />} />
           )}

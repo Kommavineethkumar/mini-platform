@@ -20,7 +20,7 @@ describe("platform defaults: make a stack, back to the last app and the workspac
     for (const os of OSES) expect(platformKeys(os)[SIDEBAR_GO]).toBe("Ctrl+Shift+`");
     for (const os of OSES) expect(platformKeys(os)[TOAST_GO]).toBe("Mod+Shift+,");
     for (const os of OSES) expect(platformKeys(os)[WIDGET_GLANCE]).toBe("Mod+Shift+'");
-    for (const os of OSES) expect(platformKeys(os)[SAY_COMMAND_KEY]).toBe("Mod+Shift+Y");
+    for (const os of OSES) expect(platformKeys(os)[SAY_COMMAND_KEY]).toBe("Mod+Alt+Y");
     for (const os of OSES) {
       expect(platformKeys(os)[REOPEN_PANE]).toBe("Mod+Shift+T");
       const o = { os, hyper: false };

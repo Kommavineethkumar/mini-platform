@@ -281,7 +281,7 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     [TOAST_GO]: "Mod+Shift+,",
     [REOPEN_PANE]: "Mod+Shift+T",
     [WIDGET_GLANCE]: "Mod+Shift+'",
-    [SAY_COMMAND_KEY]: "Mod+Shift+Y",
+    [SAY_COMMAND_KEY]: "Mod+Alt+Y",
     // The workspaces' keys with one more held: Alt on a Mac, Shift elsewhere.
     [PREV_SPACE]: mac ? "Ctrl+Alt+," : "Alt+Shift+,",
     [NEXT_SPACE]: mac ? "Ctrl+Alt+." : "Alt+Shift+.",

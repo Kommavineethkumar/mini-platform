@@ -547,7 +547,7 @@ function Live({ v, speech, host, cfg, platform, agentOk, bots, pictures, target,
             <div class="grow wide">
               <div class="title">Tap to talk</div>
               <div class="sub" title={talkTip || undefined}>or hold <Kbd>{label}</Kbd> and let go to send.{s.shortcut.supported ? "" : " Works while Mini is the active window."}</div>
-              <div class="sub">To open apps and run things by voice, press <Kbd>{formatShortcut("Mod+Shift+Y")}</Kbd> or the microphone in the command bar.</div>
+              <div class="sub">To open apps and run things by voice, press <Kbd>{formatShortcut("Mod+Alt+Y")}</Kbd> or the microphone in the command bar.</div>
             </div>
             <div class="acts"><Button size="sm" icon="phone" label={`Call ${who.title}`} title="Talk back and forth, hands-free, until you hang up" onClick={() => void v.call("start", { source: "home", call: who })}>Call</Button>
             <Button size="sm" kind="ghost" icon="voicemail" label={`Leave a message for ${who.title}`} title={`Leave a message for ${who.title}. It answers when it can.`} onClick={() => void v.call("start", { source: "home", message: who })}>Message</Button></div>
