@@ -9,6 +9,7 @@ import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, openedFrom, Skele
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type DishOut, toBuyText } from "./answers";
 import { call, type Desk, type Done, type ToastExtra, type Undo, words } from "./api";
+import { CookingLine } from "./CookingLine";
 import { CookView } from "./CookView";
 import { addDays, dayOf, WEEK } from "./days";
 import { type DishRow, findDishes } from "./dish";
@@ -298,6 +299,7 @@ export function App() {
   };
   const dinnersOnDays = useMemo(() => { const on = new Map<string, string[]>(); for (const d of planned ?? []) on.set(d.date, [...(on.get(d.date) ?? []), d.name]); return on; }, [planned]);
   const row = (id: string): DishRow | undefined => data?.dishes.find((d) => d.id === id);
+  const isMine = (id: string): boolean => !!row(id);
   // Of what the team shares only a dish is named, never a dinner or the shopping list.
   const own = screen.at === "dish" || screen.at === "cook" ? row(screen.id) : undefined;
   const teams = screen.at === "team dish" || (screen.at === "cook shared" && screen.from === "team dish") ? teamRows.find((d) => d.id === screen.id) : undefined;
@@ -319,15 +321,16 @@ export function App() {
           if (t === "week" && !data.week.days.some((d) => d.meals.length) && dinners?.plan?.week.days.some((d) => d.meals.length)) setSide("shared");
         }} />}
         {data && <ErrorNote error={error} />}
+        {data && screen.at === "tab" && <CookingLine today={today} isMine={isMine} onCook={(id) => go({ at: "cook", id })} />}
         <div class="panel" ref={panel}>
         {!data ? (
           error ? <EmptyPanel kind="error" title="Your cookbook could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} />
             : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></Waiting>
         ) : screen.at === "dish" ? <DishPage key={screen.id} id={screen.id} name={row(screen.id)?.name ?? ""} servings={screen.servings} stamp={stamp} when={whenText(data.around.when.get(screen.id), today, true)} desk={desk} onBack={() => leave(screen.id)} />
-          : screen.at === "cook" ? <CookView key={screen.id} id={screen.id} name={row(screen.id)?.name ?? ""} servings={screen.servings} today={today} onBack={() => go({ at: "dish", id: screen.id, servings: screen.servings })} onFinish={() => { const { id, servings } = screen, name = row(id)?.name; go({ at: "dish", id, servings }); if (name) tell(`${name} is done.`, undefined, { label: "Add a note", run: () => setJotting({ id, name }) }); }} />
+          : screen.at === "cook" ? <CookView key={screen.id} id={screen.id} name={row(screen.id)?.name ?? ""} servings={screen.servings} today={today} isMine={isMine} onOther={(id) => go({ at: "cook", id })} onBack={() => go({ at: "dish", id: screen.id, servings: screen.servings })} onFinish={() => { const { id, servings } = screen, name = row(id)?.name; go({ at: "dish", id, servings }); if (name) tell(`${name} is done.`, undefined, { label: "Add a note", run: () => setJotting({ id, name }) }); }} />
           : screen.at === "dinner" ? <SharedDish key={screen.id} id={screen.id} servings={screen.servings} shared={dinners} eaters={eaters} desk={desk} onCook={(dish) => go({ at: "cook shared", id: screen.id, dish, from: "dinner" })} onBack={() => leave(screen.id)} />
           : screen.at === "team dish" ? <TeamDishPage key={screen.id} id={screen.id} servings={screen.servings} shared={pot} eaters={eaters} row={teamRows.find((d) => d.id === screen.id)} acts={teamActs} desk={desk} onCook={(dish) => go({ at: "cook shared", id: screen.id, dish, from: "team dish" })} onBack={() => leave(screen.id)} />
-          : screen.at === "cook shared" ? <CookView key={screen.id} id={`${screen.from} ${screen.id}`} name={screen.dish.name} given={screen.dish} today={today} onBack={() => go({ at: screen.from, id: screen.id, servings: screen.dish.servings })} />
+          : screen.at === "cook shared" ? <CookView key={screen.id} id={`${screen.from} ${screen.id}`} name={screen.dish.name} given={screen.dish} today={today} isMine={isMine} onOther={(id) => go({ at: "cook", id })} onBack={() => go({ at: screen.from, id: screen.id, servings: screen.dish.servings })} />
           : screen.at === "form" ? <DishForm key={screen.id ?? `new${screen.turn ?? ""}`} id={screen.id} paste={screen.paste} name={screen.name} sent={screen.sent} tags={data.tags} unsaved={unsaved} onSaved={saved} onBack={() => (screen.id ? go({ at: "dish", id: screen.id }) : leave())} />
           : tab === "dishes" ? <DishesTab look={looks.current.shared} shared={pot} rows={teamRows} side={side} onSide={onSide} own={data.dishes.length} acts={teamActs} onShare={() => setSharing({})}
               yours={<DishesPage look={looks.current.yours} dishes={data.dishes} tags={data.tags} desk={desk} order={order} onOrder={setOrder} around={data.around} onAdd={(paste, name) => go({ at: "form", paste, name })} asked={first} onPlanWeek={planFirstWeek} />} />

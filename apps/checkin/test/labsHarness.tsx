@@ -12,13 +12,18 @@ export const state = {
   context: LOCAL as Record<string, string>, settings: {} as Record<string, unknown>, me: "me1" as string | Error, people: undefined as unknown,
   updates: [] as unknown[], tasks: [] as unknown[], store: new Map<string, unknown>(), listeners: new Map<string, Set<(v: unknown) => void>>(),
 };
+/** The page a portal sends: the newest first, or those that come before a time and an id. */
+const page = (q: URLSearchParams): unknown[] => {
+  const before = Number(q.get("before") ?? 0), id = q.get("beforeId") ?? "", list = state.updates as Update[];
+  return (before ? list.filter(u => u.createdAt < before || (u.createdAt === before && u.id < id)) : list).slice(0, Number(q.get("limit") ?? 50));
+};
 export const request = vi.fn(async (_account: string, method: string, path: string, body?: unknown): Promise<unknown> => {
   if (path === "me") { if (state.me instanceof Error) throw state.me; return { user: { id: state.me, name: "Me" } }; }
   if (method === "GET" && path.includes("/board")) {
     if (state.people instanceof Error) throw state.people;
     return { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [], people: structuredClone(state.people) };
   }
-  if (method === "GET" && path.endsWith("/updates")) return { updates: structuredClone(state.updates) };
+  if (method === "GET" && path.split("?")[0]?.endsWith("/updates")) return { updates: structuredClone(page(new URLSearchParams(path.split("?")[1]))) };
   if (method === "POST" && path.endsWith("/updates")) return { update: { ...(body as object), id: "posted", createdAt: Date.now(), author: { id: state.me, name: "Me" } } };
   return {};
 });
@@ -37,7 +42,7 @@ export const fake = {
     return () => { all.delete(cb); };
   },
   ui: { setTitle() {}, openView() {} }, cap, portal: { request },
-  call: async (action: string) => action === "checkin.check.list.v1" ? { checks: [] } : ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: state.tasks }),
+  call: async () => ({ checks: [], board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: state.tasks }),
 };
 
 export const root = document.createElement("div");

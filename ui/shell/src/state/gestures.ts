@@ -23,6 +23,9 @@ export async function saveGestures(p: GesturePrefs): Promise<boolean> {
   catch (e) { gesturePrefs.value = before; failToast(e); return false; }
 }
 
+/** Until when a finger's path is no swipe: it carried a tile of the sidebar (frame/sidebar/spacesDrag.ts), and lifts a moment after the drop. */
+export const swipeHold = { until: 0 };
+
 /** A finished swipe: run its step. False when the gesture does nothing. */
 export function runSwipe(id: SwipeGesture, delta: 1 | -1): boolean {
   const to = swipeOf(gesturePrefs.peek(), id);

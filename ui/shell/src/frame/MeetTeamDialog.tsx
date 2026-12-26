@@ -43,7 +43,7 @@ function Team({ scope, who, write }: { scope: CollabScope; who?: string; write: 
         {(may || mine) && (
           <section class="meet-team-me" aria-label="What you say about yourself">
             <Avatar name={scope.self?.name ?? "You"} size={28} />
-            <div class="meet-team-text"><strong>You</strong><span>{mine ? mine.does ?? "Your teammates can read how to reach you." : "Your teammates see only your name. A few words help whoever is new."}</span></div>
+            <div class="meet-team-text"><strong>You</strong><span>{mine ? mine.does ?? (mine.reach || mine.note ? "Your teammates can read how to reach you." : "Your teammates can see your usual hours.") : "Your teammates see only your name. A few words help whoever is new."}</span></div>
             {may && <Button size="sm" kind={mine ? undefined : "primary"} label={mine ? "Change what you say about yourself" : undefined} onClick={() => setWriting(true)}>{mine ? "Change" : "Introduce yourself"}</Button>}
           </section>
         )}
