@@ -11,6 +11,7 @@ import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
 import type { OrderSide } from "./stacking";
 import { SIZE_KEYS } from "./textSize";
+import { wordKeyOf, type WordChange } from "./wordOps";
 import { tidyActionFor, type SnapKeys, type TidyAction } from "./Tidy";
 import type { Input, Mode, Tool } from "./tools";
 
@@ -33,6 +34,8 @@ export interface KeyActs {
   frame?(): void;
   /** > and < draw the words of the selection one size larger or smaller; false when nothing selected has words. */
   textStep?(by: 1 | -1): boolean;
+  /** Mod+B, I and U, Mod+Shift+X, 7 and 8 change how the words of the selection look; false when nothing selected has words of its own. */
+  words?(change: WordChange): boolean;
   /** Copy the selection's look or paste the copied one. */
   borrowKey?(what: "copy" | "paste"): boolean;
   /** Cursor chat (Labs): open the bubble beside the pointer; false when the switch is off. */
@@ -167,6 +170,8 @@ export function useBoardKeys(host: KeyHost): void {
       if (e.key === "." && !mod && !e.altKey && !e.isComposing && a.voteKey?.(e.repeat)) { e.preventDefault(); return; }
       // Larger or smaller words, before the mind map's keys, which would type the sign into the node.
       if ((e.key === SIZE_KEYS.larger || e.key === SIZE_KEYS.smaller) && !mod && !e.altKey && !e.isComposing && selRef.current.length && !roomRef.current?.readOnly && a.textStep?.(e.key === SIZE_KEYS.larger ? 1 : -1)) { e.preventDefault(); return; }
+      const look = selRef.current.length && !roomRef.current?.readOnly ? wordKeyOf(e) : null;
+      if (look && a.words?.(look)) { e.preventDefault(); return; }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(selectable(store.current)); return; }

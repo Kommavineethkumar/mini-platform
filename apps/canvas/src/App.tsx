@@ -130,6 +130,8 @@ import { isChatBoard } from "./chatBoard";
 import { sweepGone } from "./chatGone";
 import { CHECKED_SIZE, checkedIn, checkedWidth, checkedWords, isChecklist, LIST_WIDE } from "./checklist";
 import { fontOf, heightFor, measureFor } from "./textFit";
+import { registerWordCommands } from "./wordCommands";
+import { wordOps, wordPatch, wordsSaid, wordy, wordyIn, type WordChange } from "./wordOps";
 import { sizable, sizableIn, sizeNow, sizeOf, sizeStep, sizeWords, TEXT_SIZES, textSizeOps, type SizeChoice } from "./textSize";
 import { kitInUse } from "./kits";
 import { outsideOn } from "./outside";
@@ -1299,6 +1301,20 @@ export function App() {
     if (ids.length) freeNow();
     if (commit(sizeOpsFor(ids, size))) sayEdit(sizeWords(names, size));
   };
+  /** Change how the words of the selected shapes look (wordOps.ts), as one undo step, or of `only`, the shape typed in. False when nothing selected has words of its own. */
+  const setWords = (c: WordChange, only?: ShapeId): boolean => {
+    const { doc } = store.current, ids = only ? [only] : wordyIn(doc, selRef.current);
+    if (readOnly || (!only && mode.current.kind !== "idle")) return false;
+    if (!ids.length) { if (selRef.current.some((id) => wordy(doc.get(id)))) { freeNow(); return true; } return false; }
+    const { patch, on } = wordPatch(doc, ids, c), nodes = mind.textLook(ids, patch), done = new Set(nodes.map((op) => op.id)), font = fontOf(canvasRef.current);
+    const names = namesNow(ids);
+    if (!only) freeNow();
+    if (commit([...nodes, ...wordOps(doc, ids.filter((id) => !done.has(id)), c, (px) => measureFor(font, px), { patch, typing: !!only })])) sayEdit(wordsSaid(names, c, on));
+    return true;
+  };
+  const wordsAct = useRef(setWords);
+  wordsAct.current = setWords;
+  useEffect(() => registerWordCommands((c) => wordsAct.current(c)), []);
   /** The keys > and <: the words of the selection one size larger or smaller. False when nothing selected has words of its own. */
   const stepTextSize = (by: 1 | -1): boolean => {
     const { doc } = store.current, ids = sizableIn(doc, selRef.current), size = sizeStep(doc, ids, by);
@@ -1932,8 +1948,8 @@ export function App() {
   // A locked node stays when Delete is pressed, like any other locked shape.
   const mindKey = (e: KeyboardEvent): boolean => ((e.key === "Delete" || e.key === "Backspace") && !freeOf(store.current, selRef.current).free.length ? false : mind.key(e));
   const flagKey = (flag: LayerFlag) => flagAct.current([...selRef.current], flag, flagNext(store.current.doc, selRef.current, flag));
-  const acts = useRef<KeyActs>({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, textStep: stepTextSize, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id), mindKey, stays: freeNow, flag: flagKey });
-  acts.current = { dateStep: (by) => timelineRef.current?.step(by) ?? false, dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, textStep: stepTextSize, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id), mindKey, stays: freeNow, flag: flagKey };
+  const acts = useRef<KeyActs>({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, textStep: stepTextSize, words: (c) => setWords(c), borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id), mindKey, stays: freeNow, flag: flagKey });
+  acts.current = { dateStep: (by) => timelineRef.current?.step(by) ?? false, dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, textStep: stepTextSize, words: (c) => setWords(c), borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, walk, voteKey, resize, place, putToolDown, openThing: (id: ShapeId) => pages.open(id) || things.open(id), mindKey, stays: freeNow, flag: flagKey };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -3474,6 +3490,7 @@ export function App() {
       projectOffer={projectOffer ?? workOffer}
       sendSelection={(to) => void sendSelection(to)} shareSelection={() => void sendShare()} askAgent={() => void askAgent()} saveToNotes={writeUpNote}
       addToTask={mayWriteHere(mini) ? (what) => void addToTask(what) : undefined}
+      setWords={setWords}
       pressMenu={{ under, clipboard, duplicate: duplicateSelection, add: addAt, frame: frameSelection, unframe: unframeSelection, reshape, textSize: setTextSize, centreLabel, copyLook: () => void borrowKey("copy"), pasteLook: () => copiedLook.current ? () => void borrowKey("paste") : undefined }}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{

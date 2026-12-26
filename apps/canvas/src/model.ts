@@ -6,6 +6,7 @@ import { inClips, type Clip } from "./clip";
 import { between, validPos } from "./fractional";
 import type { TextSize } from "./textLayout";
 import { BOX_KINDS, isKnownKind, type BoxKind } from "./kinds";
+import type { TextMarks } from "./wordStyle";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
 /** Kinds that are a box: placed at x, y with a size and a turn. */
@@ -33,6 +34,15 @@ export interface BoxShape {
    * does not know is the usual size, and the shape stands. A build that does not know the field keeps it and draws the usual size.
    */
   textSize?: TextSize;
+  /**
+   * How the shape's words look beside their size (wordStyle.ts): bold, italic, underlined, struck through or coloured, on all of them or on
+   * chosen ones; the side and the end of the shape they stand at; their face. Absent: the usual look. Each is read leniently, so a value
+   * this build does not know is the usual look and the shape stands. A build that does not know the fields keeps them and draws plain words.
+   */
+  textMarks?: TextMarks;
+  textAlign?: "left" | "center" | "right";
+  textPlace?: "top" | "middle" | "bottom";
+  textFont?: "serif" | "hand" | "mono";
   /**
    * Set on a node of a mind map (mindTree.ts), and only there. The tree itself is not stored: it is read from the
    * connectors between the marked shapes. `dir` is where the map grows and counts on its root only (none: both sides);
