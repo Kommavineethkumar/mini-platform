@@ -30,7 +30,7 @@ import { RunView } from "../src/ui/RunView";
 import { Tasks } from "../src/ui/Tasks";
 import { REFRESH_MIN_MS, UNSENT_EVENT, UnsentStore } from "../src/ui/unsent";
 import { action } from "./fake";
-import { closeMore, moreRow, pickMore } from "./headerMore";
+import { closeMore, makeFromList, moreRow, pickMore } from "./headerMore";
 import { applyLook } from "../src/ui/look";
 
 type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown }; context?: { project?: string; [k: string]: unknown } };
@@ -1839,7 +1839,7 @@ describe("7 · Check-in model, app scopes and the bot's working state", () => {
   it("New bot and Bot settings save a check-in model; installed apps are scopes; the working state shows and clears", async () => {
     const { c, data } = await setup({ actions: [action("terminal.read.v1", "none", "terminal")] });
     await show(c);
-    await act(() => { btn("New bot")!.click(); });
+    await makeFromList("New bot");
     const step = async (name: string) => { await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Steps"] [role="tab"]')].find((b) => b.textContent?.trim() === name)!.click(); }); };
     const pick = (label: string) => {
       const l = [...document.querySelectorAll<HTMLLabelElement>(".mini-sheet label.lbl")].find((x) => x.textContent === label)!;

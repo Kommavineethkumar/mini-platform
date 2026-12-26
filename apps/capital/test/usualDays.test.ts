@@ -186,3 +186,14 @@ it("goes with a backup and comes back from one", async () => {
   await undo(back);
   expect((await run("repeat.list")).repeats).toEqual([]);
 });
+
+it("keeps the project of an hour in the hours that come after it", async () => {
+  await run("project.add", { name: "Site" });
+  const first = on(1), { hour } = await run("hour.plan", { date: first, startTime: "09:00", intention: "Write", category: "Learning", workMode: "human", project: "Site" });
+  const { repeat } = await run("hour.repeat", { id: hour.id, weekdays: [weekdayOf(first)], until: on(15) });
+  await run("repeat.change", { id: repeat.id, from: first, until: on(22) });
+  await run("usualday.save", { name: "Workday", fromDate: first });
+  await run("usualday.plan", { name: "Workday", dates: [on(3)] });
+  expect((await hours()).map((h) => h.projectId)).toEqual(Array(5).fill(hour.projectId));
+  expect((await run("project.list")).projects).toMatchObject([{ name: "Site", hoursPlanned: 5 }]);
+});
