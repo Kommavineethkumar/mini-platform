@@ -12,14 +12,22 @@ export const Dots = ({ facts }: { facts: readonly ComponentChildren[] }) => <>{f
 export interface MoreItem { label: string; icon?: IconName; shortcut?: string; onSelect: () => void; danger?: boolean; /** Begins a group of its own. */ apart?: boolean }
 const MENU_WIDTH = 230;
 
-/** The ⋯ button: what is not the main thing to do here. A row closes the menu, then runs. */
-export function More({ label, items }: { label: string; items: MoreItem[] }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+/** The ⋯ button: what is not the main thing to do here. A row closes the menu, then runs. `row`: it belongs to the row of a list that it is in, where a right click opens it too. */
+export function More({ label, items, row: ofRow }: { label: string; items: MoreItem[]; row?: boolean }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null), own = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const li = ofRow ? own.current?.closest("li") : null;
+    if (!li) return;
+    const open = (e: MouseEvent) => { e.preventDefault(); setAt({ x: Math.max(8, Math.min(e.clientX, window.innerWidth - MENU_WIDTH - 8)), y: e.clientY }); };
+    li.addEventListener("contextmenu", open);
+    return () => li.removeEventListener("contextmenu", open);
+  }, [ofRow]);
   const row = (i: MoreItem) => <MenuItem key={i.label} icon={i.icon} shortcut={i.shortcut} danger={i.danger} onClick={() => { setAt(null); i.onSelect(); }}>{i.label}</MenuItem>;
   const plainRow = (i: MoreItem, n: number) => (i.apart && n > 0 ? [<MenuSep key={`over ${i.label}`} />, row(i)] : row(i));
   const plain = items.filter((i) => !i.danger), danger = items.filter((i) => i.danger);
   return (
     <>
+      {ofRow && <span ref={own} hidden />}
       <IconButton icon="more" label={label} haspopup="menu" expanded={at !== null} onClick={(e) => {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         setAt(at ? null : { x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });

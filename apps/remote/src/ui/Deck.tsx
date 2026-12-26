@@ -2,13 +2,14 @@
 // runs, routines, its widget), all its actions, sending to the desktop, the open views, its options, and the top bar.
 import { LiveOutput, canSend } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, LinkButton, MenuItem, Popover, Toggle, ago, useListMotion, useMakesRoom } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural, controllableApps } from "../model";
 import { AppGlyph, FeedbackIcon, FeedbackOver, agoWithin, sentence, useHoldFocus } from "./bits";
 import { useNoFiles } from "./fileDrop";
 import { useAbout, useCame } from "./motion";
+import { type Answer, answerOf } from "../answer";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList } from "./Topbar";
@@ -348,39 +349,50 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
   const [every, setEvery] = useState(false);
   const find = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
   useAbout(box, app?.id ?? "");
+  // What a reading action gave back, under it, until another is run or it is closed.
+  const [answer, setAnswer] = useState<{ id: string; said: Answer } | null>(null);
+  // On a phone the keyboard takes the lower half: the search goes to the top as it is used, and stays there however few are found.
+  const [finding, setFinding] = useState(false);
+  const phone = ctl.via !== "mini";
+  useLayoutEffect(() => { if (finding) box.current?.scrollIntoView?.({ block: "start" }); }, [finding]);
   // What was looked for in one app says nothing about the next.
-  useEffect(() => { setQuery(""); setEvery(false); }, [app?.id]);
+  useEffect(() => { setQuery(""); setEvery(false); setAnswer(null); setFinding(false); }, [app?.id]);
   if (!app) return null;
   // The app's top-bar actions are first in the bar's scrubber, right above, so they are not repeated here.
   const { all } = ctl.layout;
   const feeds = app.actions.filter((a) => isFeedAction(app, a));
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = all.filter((a) => { const text = `${a.title} ${a.description ?? ""}`.toLowerCase(); return words.every((w) => text.includes(w)); });
+  // What is called by the words comes before what only mentions them in what it does.
+  const named = (a: { title: string }) => { const t = a.title.toLowerCase(); return words.every((w) => t.includes(w)) ? (t.startsWith(words[0] ?? "") ? 0 : 1) : 2; };
+  const hits = all.filter((a) => { const text = `${a.title} ${a.description ?? ""}`.toLowerCase(); return words.every((w) => text.includes(w)); });
+  const found = words.length ? [...hits].sort((a, b) => named(a) - named(b)) : hits;
   const listed = every || words.length || all.length < FIND_FROM ? found : found.slice(0, FEW);
   return (
-    <div ref={box} class="actions">
+    <div ref={box} class="actions" data-finding={phone && (finding || query) ? "" : undefined}>
       {all.length >= FIND_FROM &&
         // biome-ignore lint/a11y/noStaticElementInteractions: Escape in the search box inside empties it
-        <div ref={find} onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}>
+        <div ref={find} onFocusIn={() => { if (phone) setFinding(true); }} onFocusOut={() => setFinding(false)} onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}>
         <Field placeholder={`Search ${plural(all.length, "action")}`} icon="search" value={query} onInput={setQuery} />
       </div>}
       {words.length > 0 && <p class={found.length ? "sr-only" : "act-none"}>
         <span class="muted" role="status">{found.length ? plural(found.length, "action") : "No actions match."}</span>
         {!found.length && <>{" "}<LinkButton onClick={() => { setQuery(""); find.current?.querySelector("input")?.focus(); }}>Clear search</LinkButton></>}
       </p>}
+      <p class="sr-only" role="status">{answer ? [...answer.said.lines, ...(answer.said.more ? [`And ${answer.said.more} more`] : [])].join(". ") : ""}</p>
       <ul class="act-list">
         {listed.map((a) => {
           const pinned = ctl.isPinned(app.id, a.id);
           return (
-            <li key={a.id} class="act-row">
+            <li key={a.id} class={`act-row${answer?.id === a.id ? " answered" : ""}`}>
               <span class="act-text"><strong>{a.title}</strong>{a.description && <span class="muted">{a.description}</span>}</span>
               {a.sideEffect === "destructive" && <Badge kind="danger">Can't be undone</Badge>}
               <button type="button" class={`star${pinned ? " on" : ""}`} aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${a.title}`} title={pinned ? "Unpin from the bar" : "Pin to the bar"} onClick={() => { ctl.haptic(); ctl.togglePin(app.id, a.id); }}>
                 <Icon name="pin" size={14} />
               </button>
-              <button type="button" class="tb-btn sm" aria-label={`Run ${a.title}`} title={a.sideEffect === "external" ? "Reaches outside Mini" : undefined} onClick={() => launch(ctl, app, a.id, { action: a })}>
+              <button type="button" class="tb-btn sm" aria-label={`Run ${a.title}`} title={a.sideEffect === "external" ? "Reaches outside Mini" : undefined} onClick={() => { setAnswer(null); launch(ctl, app, a.id, { action: a, ...(a.sideEffect === "none" ? { onDone: (out) => { const said = answerOf(out); if (said) setAnswer({ id: a.id, said }); } } : {}) }); }}>
                 <FeedbackIcon state={ctl.feedback[`act:${a.id}`]} icon={runsAtOnce(a) ? "play" : "edit"} size={12} />{runsAtOnce(a) ? "Run" : "Run…"}
               </button>
+              {answer?.id === a.id && <AnswerBox title={a.title} answer={answer.said} onClose={() => setAnswer(null)} />}
             </li>
           );
         })}
@@ -388,6 +400,20 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
       </ul>
       {listed.length < found.length && <button type="button" class="tb-btn sm act-all" onClick={() => setEvery(true)}>Show all {all.length} actions</button>}
     </div>
+  );
+}
+
+/** What came back, under the action that was run. It is said, and closed by hand: nothing takes it away while it is read. */
+function AnswerBox({ title, answer, onClose }: { title: string; answer: Answer; onClose: () => void }) {
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => { box.current?.scrollIntoView?.({ block: "nearest" }); }, [answer]);
+  const close = () => { const run = box.current?.closest(".act-row")?.querySelector<HTMLElement>(".tb-btn"); onClose(); run?.focus(); };
+  return (
+    <section ref={box} class="act-answer mini-settle-sm" aria-label={`Answer of ${title}`}>
+      {answer.lines.length === 1 ? <p>{answer.lines[0]}</p> : <ul>{answer.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>}
+      {answer.more > 0 && <p class="muted">And {answer.more} more</p>}
+      <button type="button" class="tb-btn sm" onClick={close}>Close</button>
+    </section>
   );
 }
 

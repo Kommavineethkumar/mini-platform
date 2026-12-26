@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { describe, expect, it } from "vitest";
 import { SHORTCUTS } from "../src/ui/CommandPalette";
 import { FindInChat, findHits, findPlaceholder, hitLine, openFindInChat, typingIn } from "../src/ui/FindInChat";
+import { REVEAL_ITEM } from "../src/ui/scrollItem";
 
 function thread() {
   const box = document.createElement("div");
@@ -163,6 +164,57 @@ it("steps through matches and closes with the keys the shortcuts sheet lists for
     await press("Close find");
     expect(root.querySelector(".ag-find")).toBeNull();
   } finally {
+    await act(() => { render(null, root); }); root.remove(); box.remove();
+  }
+});
+
+it("goes through every match of a long answer, one by one, and says how many there are", async () => {
+  const box = document.createElement("div"), root = document.body.appendChild(document.createElement("div"));
+  box.innerHTML = '<div data-item="a">The boat</div><div data-item="b"><p>A boat, and a <b>boat</b>.</p><pre>boat --at 7</pre></div>';
+  document.body.append(box);
+  const count = () => root.querySelector(".ag-find-count")?.textContent;
+  const at = () => box.querySelector("[data-find-hit='current']")?.getAttribute("data-item");
+  try {
+    await act(() => { render(<FindInChat target={() => box} chatId="each-match" />, root); });
+    await act(() => { openFindInChat(); });
+    const input = root.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!input) throw new Error("No find box");
+    await act(() => { input.value = "boat"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const seen = [[count(), at()]];
+    for (let i = 0; i < 4; i++) {
+      await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+      seen.push([count(), at()]);
+    }
+    expect(seen).toEqual([["1 of 4", "a"], ["2 of 4", "b"], ["3 of 4", "b"], ["4 of 4", "b"], ["1 of 4", "a"]]);
+  } finally {
+    await act(() => { render(null, root); }); root.remove(); box.remove();
+  }
+});
+
+it("keeps the match it goes to when an earlier message is mounted for it", async () => {
+  const box = document.createElement("div"), root = document.body.appendChild(document.createElement("div"));
+  box.innerHTML = '<div data-item="b">boat</div>';
+  document.body.append(box);
+  const count = () => root.querySelector(".ag-find-count")?.textContent;
+  const view = (rest?: { key: string; ids: () => string[]; texts: () => { id: string; who: "agent"; text: string }[] }) => act(() => { render(<FindInChat target={() => box} chatId="earlier" {...(rest ? { rest } : {})} />, root); });
+  let asked = "";
+  const reveal = (e: Event) => { asked = (e as CustomEvent<string>).detail; };
+  document.addEventListener(REVEAL_ITEM, reveal);
+  try {
+    await view({ key: "1", ids: () => ["a", "b"], texts: () => [{ id: "a", who: "agent", text: "A boat and a boat" }] });
+    await act(() => { openFindInChat(); });
+    const input = root.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!input) throw new Error("No find box");
+    await act(() => { input.value = "boat"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(count()).toBe("3 of 3");
+    await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true })); });
+    expect([count(), asked]).toEqual(["2 of 3", "a"]);
+    box.insertAdjacentHTML("afterbegin", '<div data-item="a">A boat and a boat</div>');
+    await view();
+    expect(count()).toBe("2 of 3");
+    expect(box.querySelector("[data-find-hit='current']")?.getAttribute("data-item")).toBe("a");
+  } finally {
+    document.removeEventListener(REVEAL_ITEM, reveal);
     await act(() => { render(null, root); }); root.remove(); box.remove();
   }
 });

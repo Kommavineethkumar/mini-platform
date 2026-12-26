@@ -554,3 +554,38 @@ it.each(["-3", "7.5", "٣–٥"])("does not reinterpret %s as a different page",
   expect(onPage).toHaveBeenCalledExactlyOnceWith(17);
   expect(input.getAttribute("aria-invalid")).not.toBe("true");
 });
+
+it("shows the number printed on the page, and goes to one that is typed", async () => {
+  const onPage = vi.fn(), labels = ["i", "ii", "iii", "iv", ...Array.from({ length: 36 }, (_, i) => String(i + 1))];
+  await mountBar({ onPage, pages: 40, page: 4, labels });
+  const input = must(host.querySelector<HTMLInputElement>(".pageno input"), "page field");
+  expect(input.value).toBe("iv");
+  expect(input.getAttribute("aria-label")).toBe("Page, 4 of 40");
+  expect(host.querySelector(".pageno .of")?.textContent).toBe("(4 of 40)");
+  const go = async (text: string) => act(async () => {
+    input.focus();
+    input.value = text; input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  await go("III"); expect(onPage).toHaveBeenLastCalledWith(3);
+  // Page 10 is the one with 10 printed on it, the 14th; 39 is printed on none, so it is counted.
+  await go("10"); expect(onPage).toHaveBeenLastCalledWith(14);
+  await go("39"); expect(onPage).toHaveBeenLastCalledWith(39);
+  await go("xx"); expect(onPage).toHaveBeenCalledTimes(3);
+  expect(host.querySelector('.pageno [role="alert"]')?.textContent).toBe("Type a page number from i to 36.");
+});
+
+it("says what the page field takes when it is given something else, until it is typed in again", async () => {
+  // Numbers that only count the pages say nothing more: the field stays as it is.
+  await mountBar({ pages: 40, page: 2, labels: Array.from({ length: 40 }, (_, i) => String(i + 1)) });
+  const input = must(host.querySelector<HTMLInputElement>('input[aria-label="Page, of 40"]'), "page field");
+  expect(host.querySelector(".pageno .of")?.textContent).toBe("/ 40");
+  const type = (text: string) => act(async () => { input.focus(); input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await type("iv");
+  await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  const said = must(host.querySelector('.pageno [role="alert"]'), "message");
+  expect(said.textContent).toBe("Type a page number from 1 to 40.");
+  expect(input.getAttribute("aria-describedby")).toBe(said.id);
+  await type("4");
+  expect(host.querySelector('.pageno [role="alert"]')).toBeNull();
+});

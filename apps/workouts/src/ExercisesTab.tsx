@@ -28,7 +28,7 @@ export function ExercisesTab({ desk }: { desk: Desk }) {
       {shown.length === 0 && <EmptyPanel size="compact" icon="search" announce title={`No exercise of yours fits “${text.trim()}”`} />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul role="list" class="rows mini-home-list" onKeyDown={moveRows}>
-        {shown.map((e) => { const day = days.get(e.id); return <li key={e.id} data-exercise={e.id} data-flip-key={e.id}><ListRow lead={<KindTile {...pictureOf(e.name, WORKOUT)} />} data-col="open" title={<Words>{e.name}</Words>} sub={day ? dayTitle(day, desk.today) : "Not done yet"} onClick={() => desk.openExercise(e.id)} /></li>; })}
+        {shown.map((e) => { const day = days.get(e.id); return <li key={e.id} data-exercise={e.id} data-flip-key={e.id}><ListRow wrap lead={<KindTile {...pictureOf(e.name, WORKOUT)} />} data-col="open" title={<Words>{e.name}</Words>} sub={day ? dayTitle(day, desk.today) : "Not done yet"} onClick={() => desk.openExercise(e.id)} /></li>; })}
       </ul>
     </div>
   );
