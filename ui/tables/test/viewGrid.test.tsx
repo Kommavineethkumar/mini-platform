@@ -459,3 +459,111 @@ it("leaves the person at their place when several rows come or go, and reads oth
   act(() => { grid().dispatchEvent(new Event("scroll")); });
   expect([root.querySelector(".tb-row .on")?.closest("[data-v]")?.getAttribute("data-v"), grid().scrollTop]).toEqual(["0", 0]);
 });
+
+/** A key that lands in the field, as the browser puts it there. */
+const letters = (text: string) => { for (const ch of text) act(() => { const el = field(), from = el.selectionStart; el.setRangeText(ch, from, el.selectionEnd, "end"); el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: ch })); }); };
+const said = () => { const el = field(); return `${el.value.slice(0, el.selectionStart)}|${el.value.slice(el.selectionStart, el.selectionEnd)}`; };
+const places = (words: string[]) => {
+  const columns = [{ name: "Item", kind: "text" }, { name: "State", kind: "text" }];
+  return { rows: words.length, columns, text: (r: number, c: number) => (c ? words[r] ?? "" : `Item ${r}`), key: () => null } as unknown as GridProps["sheet"];
+};
+
+it("goes on with a word the column holds in other rows, and keeps it as the column writes it", () => {
+  const edits: unknown[][] = [];
+  show({ sheet: places(["Waiting", "Shipped", "Waiting", "shipped", "Shipped", "Once only", ""]), onEdit: (...x) => edits.push(x) });
+  start();
+  key("End", { ctrlKey: true });
+  key("w");
+  letters("wa");
+  expect(said()).toBe("wa|iting");
+  letters("i");
+  expect(said()).toBe("wai|ting");
+  key("Enter", {}, field());
+  expect(edits.pop()).toEqual([6, 1, "Waiting"]);
+  // The spelling most rows have; and what was put there goes with one Backspace, and does not come back by it.
+  key("s"); letters("s");
+  expect(said()).toBe("s|hipped");
+  act(() => { field().setRangeText("", 1, field().value.length, "end"); field().dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" })); });
+  expect(said()).toBe("s|");
+  key("Enter", {}, field());
+  expect(edits.pop()).toEqual([6, 1, "s"]);
+  // A word that stands there once is somebody's own, and one that is finished is left as it is.
+  key("o"); letters("on");
+  expect(said()).toBe("on|");
+  key("Escape", {}, field());
+});
+
+it("moves a column with the keys, and the person goes with it", () => {
+  const moves: number[][] = [];
+  const sheet = spending(), order = (o: number[]) => ({ ...sheet, rows: sheet.rows, columns: o.map((c) => sheet.columns[c]), text: (r: number, c: number) => sheet.text(r, o[c] ?? 0), key: (r: number, c: number, ...x: []) => sheet.key(r, o[c] ?? 0, ...x) }) as unknown as typeof sheet;
+  const first = sheet.columns.map((_, i) => i), names = () => [...root.querySelectorAll(".tb-head .tb-tx")].map((x) => x.textContent), was = sheet.columns.map((c) => c.name);
+  const onMoveColumn = (c: number, to: number) => moves.push([c, to]);
+  show({ onMoveColumn });
+  start();
+  key("ArrowRight", { altKey: true, shiftKey: true });
+  expect(moves).toEqual([[0, 1]]);
+  show({ onMoveColumn, sheet: order([1, 0, ...first.slice(2)]) });
+  expect(names().slice(0, 2)).toEqual([was[1], was[0]]);
+  expect(active()).toBe(sheet.text(0, 0));
+  expect([...root.querySelectorAll('[role="status"]')].map((x) => x.textContent).join()).toContain(`${was[0]}, column 2 of ${was.length}`);
+  // Past the first there is no place.
+  key("Home"); key("ArrowLeft", { altKey: true, shiftKey: true });
+  expect(moves).toHaveLength(1);
+});
+
+it("moves a column by its heading, shows where it would go, and does not take that for a press", () => {
+  const moves: number[][] = [], sorts: unknown[] = [];
+  show({ onMoveColumn: (c, to) => moves.push([c, to]), onSort: (s) => sorts.push(s) });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 900, bottom: 400, width: 900, height: 400, x: 0, y: 0, toJSON: () => ({}) });
+  const head = root.querySelector('[data-head="0"]') as HTMLElement, send = (type: string, x: number, on: Element = grid()) => act(() => { on.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === "pointerup" ? 0 : 1, clientX: x, clientY: 5, pointerId: 1, pointerType: "mouse" })); });
+  const press = () => act(() => { head.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  send("pointerdown", 80, head); send("pointermove", 83);
+  expect(root.querySelector(".tb-drop")).toBeNull();
+  send("pointerup", 83); press();
+  expect([moves.length, sorts.length]).toEqual([0, 1]);
+  send("pointerdown", 80, head); send("pointermove", 860);
+  expect(root.querySelector(".tb-drop")).not.toBeNull();
+  expect(root.querySelector(".tb-head .held")?.textContent).toBe("Date");
+  send("pointerup", 860); press();
+  expect(moves).toEqual([[0, spending().columns.length - 1]]);
+  expect(sorts).toHaveLength(1);
+  expect(root.querySelector(".tb-drop")).toBeNull();
+  // Escape puts it back.
+  send("pointerdown", 80, head); send("pointermove", 860); key("Escape"); send("pointerup", 860); press();
+  expect([moves.length, sorts.length]).toEqual([1, 1]);
+});
+
+it("takes whole columns and rows with Space, and a column with its name from the heading", () => {
+  const sheet = spending(), name = sheet.columns[1]?.name;
+  show();
+  start();
+  key("ArrowRight"); key("ArrowDown");
+  key(" ", { ctrlKey: true });
+  expect(copy()["text/plain"]?.split("\n")).toEqual(all(sheet.rows).map((r) => sheet.text(r, 1)));
+  key("ArrowDown"); key(" ", { shiftKey: true });
+  expect(copy()["text/plain"]?.split("\t")).toHaveLength(sheet.columns.length);
+  key("ArrowUp", { ctrlKey: true }); key("Home"); key("ArrowRight"); key("ArrowUp"); key("ArrowUp");
+  expect(copy()["text/plain"]?.split("\n").slice(0, 2)).toEqual([name, sheet.text(0, 1)]);
+});
+
+it("goes to the first cell that holds what was looked for", () => {
+  const ref = { current: null as GridHandle | null };
+  show({ sheet: places(["Waiting", "Shipped"]), words: "ship", rows: [1], gridRef: ref });
+  act(() => ref.current?.found());
+  expect(active()).toBe("Shipped");
+});
+
+it("copies what the chosen cells come to when it is pressed", async () => {
+  const put = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: put } }));
+  const sheet = spending(), c = sheet.columns.findIndex((x) => x.kind === "number");
+  show();
+  start();
+  for (let i = 0; i < c; i++) key("ArrowRight");
+  key("ArrowDown", { shiftKey: true });
+  const button = root.querySelector(".tb-foot-sum") as HTMLElement, shown = button.textContent?.replace("Added up", "").trim();
+  await act(async () => { button.click(); await Promise.resolve(); await Promise.resolve(); });
+  expect(put).toHaveBeenCalledWith(shown);
+  expect(root.querySelector(".tb-foot-sum")?.textContent).toContain("Copied");
+  vi.unstubAllGlobals();
+});

@@ -244,7 +244,10 @@ function splices(source: CsvCells, sheet: OpenSheet, delim: string, change: Shee
   }
   // Which columns of the file there are now. Those the file has with nothing in them stay where they are, for they are not on screen.
   const gone = new Set(shown ? sheet.parts.filter((_, i) => !shown.has(i)).map((p) => p.col) : []), added = (change.columns ?? []).filter((c) => c.col >= known).map((c) => placeOf(c.col));
-  const cols = [...Array.from({ length: source.width }, (_, c) => c).filter((c) => !gone.has(c)), ...added], remade = gone.size > 0 || added.length > 0;
+  const stand = [...Array.from({ length: source.width }, (_, c) => c).filter((c) => !gone.has(c)), ...added], order = (change.columns ?? []).map((c) => placeOf(c.col)), moves = new Set(order);
+  // The columns on screen are written in the order they have there, each in a place one of them had.
+  let turn = 0;
+  const cols = order.length ? stand.map((c) => (moves.has(c) ? order[turn++] : c)) : stand, remade = gone.size > 0 || added.length > 0 || cols.some((c, i) => c !== stand[i]);
   /** A line of the file, or a new one, from the pieces it has and the cells typed into it. */
   const lineOf = (line: number | null, cells: ReadonlyMap<number, string> | undefined): string => {
     const pieces = cols.map((col): string | null => {

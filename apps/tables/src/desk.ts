@@ -815,6 +815,16 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     this.done(f, `Removed ${column.unnamed ? "the column" : `the column ${column.name}`}${kept}`);
     return true;
   }
+  /** Puts a column in another place, by where it and that place stand on screen. */
+  async moveColumn(col: number, to: number): Promise<boolean> {
+    const ids = this.front?.edits.columns(this.front.sheet).map((c) => c.col) ?? [], id = ids[col], beside = ids[to];
+    if (id === undefined || beside === undefined || id === beside) return false;
+    return this.reshape((e, sheet) => {
+      const all = e.columns(sheet), mine = all.find((c) => c.col === id), rest = all.filter((c) => c.col !== id), i = rest.findIndex((c) => c.col === beside);
+      if (!mine || i < 0) return null;
+      return { shape: { columns: [...rest.slice(0, to > col ? i + 1 : i), mine, ...rest.slice(to > col ? i + 1 : i)] }, at: { row: 0, col: id } };
+    });
+  }
   /** A fix of "Tidy up" (Tidy.tsx), as one step. Its rows and columns are places on screen. False when nothing changed; the file may have refused, and says why. */
   async tidy(fix: Fix): Promise<boolean> {
     const f = this.front;

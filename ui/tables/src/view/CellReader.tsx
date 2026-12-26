@@ -1,6 +1,6 @@
 // The line at the foot of the grid: all of the cell the person is on, however narrow its column, and what a few chosen cells
 // add up to. One line at rest, so the table never jumps while someone walks through it; opened, it is a calm place to read a long cell.
-import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { showNumber } from "../ask";
 import type { Sheet } from "../types";
@@ -20,6 +20,26 @@ function chosenSums(sheet: Sheet, rows: readonly number[], r: { v1: number; v2: 
   return [...(col.adds ? [{ label: "Added up", shown: showNumber(col, sum) }] : []), { label: "Average", shown: showNumber(col, sum / n, true) }];
 }
 
+async function putText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* a frame may not use the newer way everywhere */ }
+  let set = false;
+  const on = (e: ClipboardEvent) => { if (!e.clipboardData) return; e.preventDefault(); e.stopImmediatePropagation(); e.clipboardData.setData("text/plain", text); set = true; };
+  window.addEventListener("copy", on, true);
+  try { document.execCommand?.("copy"); } catch { /* not allowed */ } finally { window.removeEventListener("copy", on, true); }
+  return set;
+}
+
+/** What the chosen cells come to: pressed, it is copied. */
+function Figure({ label, shown }: { label: string; shown: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { if (!copied) return; const t = setTimeout(() => setCopied(false), 1_600); return () => clearTimeout(t); }, [copied]);
+  return (
+    <button type="button" class="tb-foot-sum" title={`Copy ${shown}`} onClick={() => { void putText(shown).then(setCopied); }}>
+      <span class="tb-foot-dim" role="status">{copied ? "Copied" : label}</span> {shown}
+    </button>
+  );
+}
+
 export function CellReader({ sheet, rows, total, no, at, range, open, link, formula, onOpen }: {
   sheet: Sheet; rows: readonly number[]; /** How many rows there are, shown or not. */ total: number; /** The number of the row the person is on, as it is drawn. */ no: number; at: { v: number; c: number } | null; range: { v1: number; v2: number; c1: number; c2: number } | null; open: boolean; link?: { label: string; onOpen: () => void } | undefined; formula: string | null; onOpen: (open: boolean) => void;
 }) {
@@ -32,7 +52,7 @@ export function CellReader({ sheet, rows, total, no, at, range, open, link, form
   if (range) return (
     <div class="tb-foot"><span class="tb-foot-in">
       <span class="tb-foot-dim">{range.c1 === range.c2 ? many(range.v2 - range.v1 + 1, "cell") : `${many(range.v2 - range.v1 + 1, "row")} by ${many(range.c2 - range.c1 + 1, "column")}`}</span>
-      {sums.map((s) => <span key={s.label} class="tb-foot-sum"><span class="tb-foot-dim">{s.label}</span> {s.shown}</span>)}
+      {sums.map((s) => <Figure key={`${s.label} ${s.shown}`} {...s} />)}
     </span></div>
   );
   const long = open && !!text;

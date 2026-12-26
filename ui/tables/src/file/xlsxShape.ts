@@ -184,6 +184,7 @@ export async function reshape(book: Book, change: SheetChanges, work: Work, prob
   // ------------------------------------------------------------------ what comes, what goes
   const columns = change.columns ?? sheet.columns.map((c, col) => ({ col, name: c.name })), shown = new Set(columns.map((c) => c.col)), fresh = columns.filter((c) => c.col >= known);
   if (!columns.length) throw cannotSave("A table needs at least one column.");
+  if (columns.some((c, i) => i > 0 && c.col < columns[i - 1].col)) throw cannotSave("In an Excel file a column can't be moved here, for that could spoil the formulas and charts that speak of it. Move it in Excel, or go on in a CSV copy.");
   const colOf = (col: number): number => sheet.parts[col]?.col ?? source.width + fresh.findIndex((c) => c.col === col), goneCols = sheet.parts.filter((_, i) => !shown.has(i)).map((p) => p.col);
   if (goneCols.length && at.more) throw cannotSave("Only the first 200,000 rows of this sheet are open, so its columns can't be taken out here.");
   const renamed = new Map(columns.filter((c) => c.col < known && c.name !== sheet.columns[c.col].name).map((c) => [colOf(c.col), c.name]));

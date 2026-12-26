@@ -12,7 +12,7 @@ import { roomWords } from "./useTeamRoom";
 import type { TeamTables } from "./useTeamTables";
 import { count } from "./words";
 
-type Reveal = { reveal(row: number, col?: number): void; show(col: number): void; focus(): void; name(col: number): void };
+type Reveal = { reveal(row: number, col?: number): void; show(col: number): void; focus(): void; name(col: number): void; found(): void };
 export interface TeamTableProps {
   scope: CollabScope; team: TeamTables; table: Listed;
   onHome: () => void; onCopy: (made: ReturnType<typeof copyOf>) => void; onTakeOff: (t: Listed) => void;
@@ -42,7 +42,7 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, say }
   }, []);
   const go = (row: number | null) => { if (row !== null) requestAnimationFrame(() => { grid.current?.reveal(row, 0); grid.current?.focus(); }); };
   const { sheet, rows, all } = t, words = t.words.trim(), write = t.mayWrite;
-  const leaveFind = () => { if (!t.words) setFinding(false); grid.current?.focus(); };
+  const leaveFind = () => { if (!t.words) setFinding(false); else grid.current?.found(); grid.current?.focus(); };
 
   return <>
     <div class="tbar" role="toolbar" aria-label={`Table ${table.name}`}>

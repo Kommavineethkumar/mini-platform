@@ -9,6 +9,14 @@ export type Cells = ReadonlyMap<string, string>;
 export interface Typed { sheet: number; row: number; col: number; text: string }
 /** One column, by the number it keeps, and how it works itself out if it does. */
 export interface Named { col: number; name: string; work?: Work }
+/** How many of these stand elsewhere than they did: the fewest that would have to be moved. */
+function movedIn(was: readonly number[], now: readonly number[]): number {
+  const stood = new Map(was.map((c, i) => [c, i])), at = now.map((c) => stood.get(c) ?? 0), run: number[] = [];
+  let longest = 0;
+  for (const [i, x] of at.entries()) { run[i] = 1 + Math.max(0, ...at.slice(0, i).map((y, k) => (y < x ? run[k] : 0))); longest = Math.max(longest, run[i]); }
+  return at.length - longest;
+}
+
 /** The rows and columns of a sheet, where they are not the file's own. */
 export interface Shape { rows?: readonly RowRun[]; columns?: readonly Named[] }
 interface CellStep { sheet: number; key: string; before: string | undefined; after: string | undefined }
@@ -284,6 +292,7 @@ export class Edits {
       if (this.shapes.get(sheet)?.columns !== this.saved.shapes.get(sheet)?.columns) {
         const says = (c: Named): [number, string] => [c.col, `${c.name}\n${JSON.stringify(c.work)}`], now = new Map(this.columns(sheet).map(says)), was = new Map(this.named(sheet, this.saved).map(says));
         for (const col of new Set([...now.keys(), ...was.keys()])) if (now.get(col) !== was.get(col)) n++;
+        n += movedIn([...was.keys()].filter((c) => now.has(c)), [...now.keys()].filter((c) => was.has(c)));
       }
     }
     return n;

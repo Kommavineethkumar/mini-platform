@@ -83,6 +83,10 @@
 .tb-grip::after { content: ""; position: absolute; top: 25%; bottom: 25%; left: 4px; width: 2px; border-radius: var(--r-2xs); background: var(--hair2); opacity: 0; }
 .tb-head:hover .tb-grip::after { opacity: 1; }
 .tb-head .tb-grip:hover::after, .tb-head .tb-grip:active::after { top: 0; bottom: 0; background: var(--accent); }
+/* A column in hand: its heading steps back, and a line stands where it would go. */
+.tb-scroll.carrying, .tb-scroll.carrying button { cursor: grabbing; }
+.tb-head .tb-cell.held { opacity: 0.45; }
+.tb-drop { position: absolute; top: 0; bottom: 0; z-index: 5; /* style-ok: order inside the grid's own layer (isolated) */ width: 2px; margin-left: -1px; border-radius: var(--r-2xs); background: var(--accent); pointer-events: none; }
 
 /* Typing in a cell */
 .tb-field { position: absolute; z-index: 2; /* style-ok: order inside the grid's own layer (isolated) */ width: 80px; height: var(--tb-row); margin: 0; box-sizing: border-box; padding: calc((var(--tb-row) - var(--fs-body) * var(--lh)) / 2) var(--tb-pad); border: 0; border-radius: var(--r-2xs); resize: none; overflow: auto; outline: none; opacity: 0; pointer-events: none; background: var(--field); color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh); font-variant-numeric: inherit; user-select: text; -webkit-user-select: text; }
@@ -109,7 +113,8 @@
 .tb-foot-tx { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; }
 /* What it says comes before how it came about. */
 .tb-foot-fx { flex: 0 999 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tb-foot-sum { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tb-foot-sum { flex: none; min-height: var(--hit-sm); margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tb-foot-sum:hover { background: var(--hover); }
 .tb-foot-more { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; }
 .tb-foot-fx + .tb-foot-more { margin-left: 0; }
 .tb-foot-more:hover { background: var(--hover); color: var(--ink); }
