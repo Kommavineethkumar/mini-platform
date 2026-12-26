@@ -64,6 +64,10 @@ by default, so a person who had turned it off stays off.
   person visits. Whoever had it on in Labs keeps it, with everything it kept.
 * Copy look and Paste look, which came with Borrow a look (`labsBorrow`), are **Mod+Alt+C** and **Mod+Alt+V** in Canvas, and rows behind
   "More…" in the right-click menu. Holding Alt over another shape stays a lab: Alt and a drag already make a copy.
+* Copy an app to another workspace (`labsCarry`) is now on by default in Builder, so people can move vibe-coded apps between personal and
+  team workspaces (with three-way merge) without flipping a Lab switch; turning it off stays behind Builder's Library settings › More options.
+* Share a recipe as a file (`labsRecipeFile`) is now on by default in Recipes, so workflows travel cleanly between personal workspaces and
+  teams (`.mini-recipe.json` with step-by-step review before saving); turning it off stays behind Recipes' Library settings › More options.
 
 ## Collections in the Library
 

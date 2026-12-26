@@ -92,6 +92,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/install/confirm", post(install_confirm))
         .route("/apps/storage", get(apps_storage))
         .route("/apps/{id}", get(get_app).delete(uninstall))
+        .route("/apps/{id}/source", get(get_app_source))
         .route("/apps/{id}/uninstall-reviewed", post(uninstall_reviewed))
         .route("/apps/{id}/enable", post(enable_app))
         .route("/apps/{id}/disable", post(disable_app))
@@ -994,6 +995,19 @@ async fn apps_storage(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
 async fn get_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
     ok(off_worker(move || app_detail_json(&s, id)).await?)
+}
+
+/// Editable Builder source bundled inside an installed package (`builder-source.json`).
+/// Shell-only: apps, agents, and external MCP callers cannot read another app's editable source.
+async fn get_app_source(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || {
+        let ctx = s.current_context()?;
+        let app = apps::visible_app_arc(&s, &ctx, &id)?
+            .ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
+        let source = apps::read_builder_source(&app)?;
+        Ok(json!({ "source": source }))
+    }).await?)
 }
 
 /// The `GET /api/v1/apps/{id}` document. Blocking (SQLite and the app's files): run off the worker.

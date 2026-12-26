@@ -85,8 +85,8 @@ const drag = async (type: "dragover" | "drop", files: File[], types = ["Files"])
   return e;
 };
 
-it("off, nothing is new: the menus, the footer, the page and a drop are as they were", async () => {
-  settings = {};
+it("turned off explicitly, nothing is new: the menus, the footer, the page and a drop are as they were", async () => {
+  settings = { labsRecipeFile: false };
   await app();
   expect(document.querySelector('input[type="file"]')).toBeNull();
   await press("More");
@@ -97,6 +97,13 @@ it("off, nothing is new: the menus, the footer, the page and a drop are as they 
   await detail();
   await press("More for this recipe");
   expect([...document.querySelectorAll('[role="menu"][aria-label="More for this recipe"] [role="menuitem"]')].map((m) => m.textContent)).toEqual(["Edit", "Keep in Notes", "Copy steps"]);
+});
+
+it("is on by default when no setting is stored yet", async () => {
+  settings = {};
+  await app();
+  await press("More");
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent)).toContain("Open a recipe file…");
 });
 
 it("a dropped file is only looked over; Add recipe keeps one new recipe, and nothing runs", async () => {
@@ -213,7 +220,7 @@ it("turned off while a file is open: it goes, and so does the way in", async () 
   await app();
   await drag("drop", [fileOf()]);
   expect(sheet()).not.toBeNull();
-  await set({});
+  await set({ labsRecipeFile: false });
   expect(sheet()).toBeNull();
   expect(document.querySelector('input[type="file"]')).toBeNull();
   await set({ labsRecipeFile: true });
@@ -247,7 +254,7 @@ it("turned off while saving: the dialog and its row in More go, the sheet stays"
   await detail();
   await press("More for this recipe");
   await press("Save as a file…");
-  await set({});
+  await set({ labsRecipeFile: false });
   expect(document.querySelector(".mini-dialog")).toBeNull();
   await press("More for this recipe");
   expect(button("Copy steps")).toBeDefined();

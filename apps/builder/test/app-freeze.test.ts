@@ -65,7 +65,7 @@ describe("freezeDraft for an html app", () => {
     const run = await smoke();
     expect(run.passed).toBe(true);
     const frozen = await freezeDraft(d, "asha", run);
-    expect(Object.keys(unzipStored(frozen.bytes)).sort()).toEqual(["icon.svg", "manifest.json", "ui/index.html"]);
+    expect(Object.keys(unzipStored(frozen.bytes)).sort()).toEqual(["builder-source.json", "icon.svg", "manifest.json", "ui/index.html"]);
     expect(frozen.sha256).toBe(await sha256Hex(installPackage(d)));
     expect(frozen.capabilities.map((c) => c.id)).toEqual(appCapabilities(d.app).map((c) => c.id));
     expect(frozen.capabilities.map((c) => c.id)).toContain("storage.kv");

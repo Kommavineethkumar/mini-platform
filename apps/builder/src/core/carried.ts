@@ -34,9 +34,9 @@ export const readTooks = (raw: unknown): TookAt[] => (Array.isArray(raw) ? raw.s
   return took && typeof time === "number" && Number.isFinite(time) ? [{ ...took, time }] : [];
 });
 
-/** Copy an app to another workspace (Labs): Builder's own switch. */
+/** Copy an app to another workspace: on for everyone, off only when explicitly turned off in Builder settings. */
 export const CARRY_SETTING = "labsCarry";
-export const carryOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.[CARRY_SETTING] === true;
+export const carryOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.[CARRY_SETTING] !== false;
 
 /** The command the shell says "there is another workspace" with (ui/shell/src/frame/carryBuilder.ts). Yes or no, never which. */
 export const CARRY_COMMAND = "labs.carry";

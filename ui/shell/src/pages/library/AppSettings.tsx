@@ -25,7 +25,7 @@ import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { TurnOnBackground } from "./TurnOnBackground";
 import { HostAddOns } from "./AddOnLoad";
-import { canChangeApp, changeAppInBuilder, nameAppInBuilder } from "../../state/builderHook";
+import { canChangeApp, canCustomiseApp, changeAppInBuilder, customiseAppInBuilder, hasLocalHome, nameAppInBuilder } from "../../state/builderHook";
 import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
@@ -374,6 +374,11 @@ export function AppSettings(props: {
           {!a.enabled && <Pill>Off</Pill>}
           {canChangeApp(a) && <Button onClick={() => { changeAppInBuilder(a.id); }}>Change in Builder</Button>}
           {canChangeApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
+          {canCustomiseApp(a) && (!canChangeApp(a) || !hasLocalHome(a.id)) && (
+            <Button onClick={() => { customiseAppInBuilder(a); }}>
+              {canChangeApp(a) ? "Customise a copy" : "Customise in Builder"}
+            </Button>
+          )}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
           {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
             if (!installKey || uninstalling.current) return;

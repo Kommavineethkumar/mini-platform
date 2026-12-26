@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { IntentDataMap } from "@mini/types";
 import { readTaskLink } from "../../teamboard/src/taskLinks";
 import type { MeOrg } from "./types";
-import { USE_MAX, cutLines, heldBack, linkFor, linkedWords, mayLinkTask, readable, requestFor, sourceLine, taskPlace, usedWords } from "./useShared";
+import { USE_MAX, cutLines, heldBack, knowledgeRequestFor, linkFor, linkedWords, mayLinkTask, readable, requestFor, sourceLine, taskPlace, usedWords } from "./useShared";
 
 const now = Date.UTC(2026, 11, 24, 12), at = Date.UTC(2026, 11, 12, 12);
 const snap = (body: unknown, more: Record<string, unknown> = {}) => ({ id: "snap_1", title: "Launch message", createdAt: at, body, ...more });
@@ -169,3 +169,42 @@ it("says what happened for every answer", () => {
   expect(usedWords("task", { ok: false, status: "cancelled", handler: null }).text).toContain("nothing was sent");
   for (const sent of [undefined, { ok: false, status: "error" as const, handler: board }]) expect(usedWords("task", sent).text).toContain("could not confirm");
 });
+
+describe("knowledgeRequestFor", () => {
+  const entry = {
+    path: "runbooks/deploy.md",
+    title: "Release checklist",
+    text: "Check staging metrics before rolling out.",
+    author: "Sara Lind",
+    updatedAt: at,
+  };
+
+  it("builds create.note and ask.agent intents with deep links back to the knowledge entry", () => {
+    const note = knowledgeRequestFor("note", entry, now);
+    expect(note).toMatchObject({
+      intent: "create.note",
+      data: {
+        title: "Release checklist",
+        back: { view: "main", params: { section: "knowledge", entry: "runbooks/deploy.md" } },
+      },
+    });
+    expect(note?.intent === "create.note" ? note.data.text : "").toContain("Check staging metrics");
+
+    const agent = knowledgeRequestFor("agent", { ...entry, url: "https://status.example/release" }, now);
+    expect(agent).toMatchObject({
+      intent: "ask.agent",
+      data: {
+        back: { view: "main", params: { section: "knowledge", entry: "runbooks/deploy.md" } },
+      },
+    });
+    const att = agent?.intent === "ask.agent" ? agent.data.attachments?.[0] : undefined;
+    expect(att?.title).toBe("Release checklist");
+    expect(att?.text).toContain("https://status.example/release");
+  });
+
+  it("refuses entries that appear to contain a password or API key", () => {
+    expect(knowledgeRequestFor("note", { ...entry, text: "Use token: sk-proj-1234567890abcdefghij1234567890" }, now)).toBeNull();
+    expect(knowledgeRequestFor("agent", { ...entry, title: "ghp_1234567890abcdefghijklmnopqrstuvwxyz1234" }, now)).toBeNull();
+  });
+});
+

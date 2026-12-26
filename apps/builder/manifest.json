@@ -963,9 +963,9 @@
     {
       "key": "labsCarry",
       "type": "boolean",
-      "title": "Labs: Copy an app to another workspace",
-      "description": "An app you made in one of your workspaces can be copied to another, to go on with there: the app as it is now, its name and its icon. What people put in it, your chat and the earlier versions stay where they are. Off by default; also in Settings › Advanced › Labs.",
-      "default": false
+      "title": "Copy an app to another workspace",
+      "description": "An app you made in one of your workspaces can be copied to another, to go on with there: the app as it is now, its name and its icon. What people put in it, your chat and the earlier versions stay where they are.",
+      "default": true
     },
     {
       "key": "labsAppPictures",

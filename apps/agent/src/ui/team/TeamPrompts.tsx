@@ -3,6 +3,7 @@
 import { ago, Avatar, Banner, Button, Dialog, EmptyPanel, Field, LinkButton, TextArea, useListMotion } from "@mini/kit";
 import type { CollabScope } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { blanksIn, PROMPT_LIMITS } from "../../core/promptLibrary";
 import { shareWords } from "../../core/team/jobs";
 import { PROMPT_CHARS, PROMPT_NAME_CHARS, type TeamPrompt } from "../../core/team/prompts";
 import { cleanLine, FILTER_FROM } from "../../core/team/shared";
@@ -52,6 +53,11 @@ export function TeamPrompts({ c, scope, start, onUse, onClose }: { c: Controller
     // From a message, sharing was all the person came for.
     if (start !== undefined && !draft.id) onClose(); else leave();
   });
+  const saveCopy = (p: TeamPrompt) => act(async () => {
+    const words = p.text.slice(0, PROMPT_LIMITS.words);
+    await c.prompts.save({ title: p.name.slice(0, PROMPT_LIMITS.title), words, folder: "", blanks: blanksIn(words) });
+    say(`Saved “${p.name}” to your prompts`);
+  });
 
   if (draft) {
     const off = busy || !live || !draft.text.trim() || !draft.name.trim();
@@ -80,6 +86,7 @@ export function TeamPrompts({ c, scope, start, onUse, onClose }: { c: Controller
           <Button size="sm" disabled={busy} onClick={() => setAsking(undefined)}>Keep it</Button>
         </div> : <div class="tc-acts">
           <Button size="sm" label={`Use ${p.name}`} title="Puts it in your message box. You send it." onClick={() => onUse(p.text)}>Use</Button>
+          <Button size="sm" kind="ghost" label={`Save a copy of ${p.name}`} title="Saves a personal copy in your Prompt Library to edit and reuse." disabled={busy} onClick={() => void saveCopy(p)}>Save a copy</Button>
           {may && mine && <Button size="sm" kind="ghost" label={`Change ${p.name}`} disabled={busy || !live} onClick={() => { setError(""); setDraft({ id: p.id, name: p.name, text: p.text }); }}>Change…</Button>}
           {may && desk.mayRemove(p) && <Button size="sm" kind="ghost" label={`Remove ${p.name}`} disabled={busy || !live} onClick={() => setAsking(p.id)}>Remove…</Button>}
         </div>}

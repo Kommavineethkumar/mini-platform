@@ -61,7 +61,7 @@ describe("mini.open in the page", () => {
     expect(surfacesOf(page("dialog.open = true; gemini.open(); x.mini.open();"))).not.toHaveProperty("links");
     expect(deriveCaps(page(LINK), [], []).caps).toEqual([]);
     expect(appBootSource({ inbox: false, reminders: false })).not.toContain(PREVIEW_OPEN_MESSAGE);
-    expect(Object.keys(unzipStored(installPackage(draft(page(LINK))))).sort()).toEqual(["icon.svg", "manifest.json", "ui/index.html"]);
+    expect(Object.keys(unzipStored(installPackage(draft(page(LINK))))).sort()).toEqual(["builder-source.json", "icon.svg", "manifest.json", "ui/index.html"]);
   });
 
   it("opens after a press, once for each press", async () => {

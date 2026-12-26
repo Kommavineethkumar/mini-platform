@@ -16,6 +16,7 @@ import { apps as appsSignal } from "../../state";
 import { activeContext, appById, status as hostStatus } from "../../state/store";
 import { appTags, missingFor, missingLine } from "./appTags";
 import { openApp as openShellApp } from "../../state/launcher";
+import { canChangeApp, canCustomiseApp, customiseAppInBuilder } from "../../state/builderHook";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips, Loading } from "../common/ui";
 import { Screenshots } from "./Screenshots";
@@ -156,6 +157,9 @@ export function AppDetail(props: {
     <Sheet title={props.engine?.label ?? e.name} sub={entryByline(e, props.tree)} width={440} start="footer" onClose={() => { versions.leave(); props.onClose(); }}
       footer={(e.installed || e.updateAvailable || canInstall) && <>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
+        {shellApp && canCustomiseApp(shellApp) && !canChangeApp(shellApp) && (
+          <Button onClick={() => { customiseAppInBuilder(shellApp); props.onClose(); }}>Customise in Builder</Button>
+        )}
         {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
         {canInstall && <Button kind={missing.length ? undefined : "primary"} onClick={props.onGet}>{props.engine ? "Set up in Settings" : missing.length ? "Install anyway" : "Install"}</Button>}

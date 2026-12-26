@@ -19,6 +19,7 @@ import { addonPackageFiles } from "./addonApp";
 import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
 import { installedAppRuntime, installedHost, installedRuntime } from "./installedRuntime";
+import { BUILDER_SOURCE_FILE, builderSourceJson } from "./sourceParcel";
 import { appPage } from "./preview";
 import { visualRuntime } from "./visualRuntime";
 import { zipFiles } from "./zip";
@@ -79,12 +80,14 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const notes = caps.includes("storage.kv") ? draft.sent?.find((x) => x.version === draft.version)?.news ?? [] : [];
   const news: NewsConfig = { version: draft.version, notes, key: NEWS_KEY, own: [KV_PREFIX, RECORD_PREFIX] };
   const worker = appWorkerSource(draft, app, reach.sites);
+  const source = builderSourceJson(draft, app, page);
   const boot = `${MB_BOOT}\n${team ? `${teamSource}\n` : ""}${appBootSource(surfaces, page, surfaces.tables ? recordsWaySource() : "")}${sourcesBootSource(app.html)}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)}${notes.length ? `,(${newsLine.toString()}),${JSON.stringify(news)}` : ""});`;
   return zipFiles({
     "manifest.json": JSON.stringify(draftToManifest(draft)),
     "icon.svg": faceSvg(faceOf(draft)),
     // Each layer of a drawn icon on its own too, which is what lets Mini move them apart (developer/app-icons.md).
     ...iconLayerFiles(draft),
+    ...(source ? { [BUILDER_SOURCE_FILE]: source } : {}),
     ...(worker ? { "worker.js": worker } : {}),
     ...(surfaces.tables ? { [`ui/${PANEL_FILE}`]: recordsPanelSource(draft.name.trim() || "App") } : {}),
     // What it reads from websites is in the boot script by now.

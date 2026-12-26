@@ -3,7 +3,8 @@ import { Button, Dialog, KV } from "@mini/kit";
 import { InstallFlow } from "../pages/library/InstallFlow";
 import { ShareApp } from "../pages/library/ShareApp";
 import { CarryApp } from "./CarryApp";
-import { builderCarryRequest, builderInstallRequest, builderSettleRequest, builderShareRequest } from "../state/builderHook";
+import { CustomiseApp } from "./CustomiseApp";
+import { builderCarryRequest, builderCustomiseRequest, builderInstallRequest, builderSettleRequest, builderShareRequest } from "../state/builderHook";
 import { SettleDialog } from "../pages/library/SettleIn";
 import { agentInstalled, builderCommand, builderRequest, builderInstalled, builderLaunch, closeBuilder, closeBuilderLaunch, launchBuilder, openAgentToBuild, openBuilder } from "../state/builderHook";
 import { joinInstalled } from "../state/projectsStore";
@@ -43,6 +44,8 @@ export function BuilderDialog() {
   if (settle) return <SettleDialog key={settle.appId} appId={settle.appId} onClose={() => { builderSettleRequest.value = null; }} />;
   const carry = builderCarryRequest.value;
   if (carry) return <CarryApp key={`${carry.parcel.project}@${carry.parcel.version}`} request={carry} />;
+  const customise = builderCustomiseRequest.value;
+  if (customise) return <CustomiseApp key={customise.appId} request={customise} />;
   const r = builderRequest.value;
   if (!r) return null;
   if (r.sentence !== undefined) return <AppToBuild sentence={r.sentence} retry={() => openBuilder(r)} />;

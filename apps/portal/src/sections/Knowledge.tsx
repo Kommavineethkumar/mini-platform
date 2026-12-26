@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Field, Icon, Pill, Section, Segmented, ago } from "@mini/kit";
+import { Button, Card, Field, Icon, MenuItem, MenuSep, Pill, Popover, Section, Segmented, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
-import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SaysFound, SearchBox, confirmDialog, run, say, useDebounced, useNow, useResource, type Resource } from "../kitx";
+import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SaysFound, SearchBox, confirmDialog, copyText, run, say, toast, useDebounced, useNow, useResource, type Resource } from "../kitx";
 import {
   ACCESS_NOTE, SEARCH_MAX, SKIP_REASON, canSave, crumbs, entryFolderLabel, entryTags, mergeLabels, parentPath, repoBody, repoForm, safeLink, searchTerm, shouldPoll, staleNote, statusLine,
   refreshedLine, treeChanges,
@@ -14,6 +14,7 @@ import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { safeEntryPath } from "../kept";
 import { Panel } from "../moves";
+import { heldBack, knowledgeRequestFor, SECRET_WORDS, usedWords } from "../useShared";
 
 const FAULT_TEXT = "This folder's access file could not be read. Only organisation owners can open it.";
 const NOT_CONNECTED = "Your organisation has not connected a knowledge repository yet.";
@@ -247,6 +248,54 @@ function Results({ account, org, term, settling, tick, now, labels, onOpen }: { 
   </>);
 }
 
+function UseKnowledgeMenu({ entry }: { entry: { path: string; title: string; text: string; url?: string | null; author?: string | null; updatedAt: number } }) {
+  const [at, setAt] = useState<{ x: number; y: number }>();
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ text: string; bad?: boolean }>();
+  const pick = (fn: () => unknown) => () => { setAt(undefined); void fn(); };
+  const send = async (use: "note" | "agent") => {
+    if (busy) return;
+    const held = heldBack(mini.view?.instance);
+    if (held) { setSaid({ text: held, bad: true }); return; }
+    const req = knowledgeRequestFor(use, entry);
+    if (!req) { setSaid({ text: SECRET_WORDS, bad: true }); return; }
+    setBusy(true);
+    setSaid(undefined);
+    try {
+      const sent = await mini.intents.send(req).catch(() => undefined);
+      setSaid(usedWords(use, sent));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = async () => {
+    const ok = await copyText(entry.text);
+    toast(ok ? "Copied" : "Could not copy. Select the text and copy it by hand.", ok ? "ok" : "error");
+  };
+  const held = heldBack(mini.view?.instance);
+  return (
+    <>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "var(--sp-1)" }}>
+        <Button size="sm" haspopup="menu" expanded={!!at} busy={busy} onClick={(e) => {
+          if (busy) return;
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          setAt(at ? undefined : { x: r.right - 260, y: r.bottom + 4 });
+        }}>Use in…</Button>
+        {at && (
+          <Popover x={Math.max(8, at.x)} y={at.y} width={260} label="Use in…" onClose={() => setAt(undefined)}>
+            {!held && <MenuItem icon="note" onClick={pick(() => send("note"))}>Save to my notes</MenuItem>}
+            {!held && <MenuItem icon="agent" onClick={pick(() => send("agent"))}>Ask the Agent about it</MenuItem>}
+            {!held && <MenuSep />}
+            <MenuItem icon="copy" onClick={pick(copy)}>Copy as text</MenuItem>
+            {held && <p class="muted" style={{ margin: "var(--sp-1) var(--sp-25)", fontSize: "var(--pt-fs-sm)" }}>{held}</p>}
+          </Popover>
+        )}
+      </div>
+      {said && <p role="status" class={said.bad ? "pt-err" : "muted"} style={{ margin: 0, fontSize: "var(--fs-meta)", width: "100%" }}>{said.text}</p>}
+    </>
+  );
+}
+
 function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: (event: MouseEvent) => void; onFolder: () => void }) {
   const res = useResource(async () => {
     const result = await api.withFreshPortalReads(() => api.knowledgeEntry(org, path));
@@ -264,14 +313,17 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
               {note && <Note icon="clock">{note}</Note>}
-              <div>
-                <h2 style={{ margin: 0, fontSize: "var(--pt-fs-title)", lineHeight: "var(--lh-tight)", fontWeight: "var(--fw-semibold)" }}>{entry.title}</h2>
-                <div class="muted" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center", fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>
-                  <Pill kind="neutral">{entry.kind}</Pill>
-                  {entry.author && <span>{entry.author}</span>}
-                  <span>Updated {ago(entry.updatedAt)}</span>
-                  {entryTags(entry).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: "var(--sp-2)" }}>
+                <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+                  <h2 style={{ margin: 0, fontSize: "var(--pt-fs-title)", lineHeight: "var(--lh-tight)", fontWeight: "var(--fw-semibold)" }}>{entry.title}</h2>
+                  <div class="muted" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center", fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>
+                    <Pill kind="neutral">{entry.kind}</Pill>
+                    {entry.author && <span>{entry.author}</span>}
+                    <span>Updated {ago(entry.updatedAt)}</span>
+                    {entryTags(entry).map((t) => <Pill key={t} kind="neutral">{t}</Pill>)}
+                  </div>
                 </div>
+                <UseKnowledgeMenu entry={entry} />
               </div>
               {parentPath(entry.path) && <div>
                 <Button class="pt-flush" icon="folder" size="sm" kind="ghost" onClick={onFolder}>Open containing folder</Button>

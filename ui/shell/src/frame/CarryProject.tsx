@@ -33,10 +33,10 @@ async function parcelHere(from: CarryPlace["context"], item: ProjectItem): Promi
     throw e;
   }
 }
-/** The project's apps made in Builder that can go: none while copying apps is off (Settings › Labs), or Builder is. */
+/** The project's apps made in Builder that can go: none while copying apps is turned off, or Builder is. */
 async function madeHere(from: CarryPlace["context"], p: Project): Promise<Made[]> {
   const items = madeIn(p);
-  if (!items.length || !appById.peek().get(BUILDER_APP)?.enabled || (await api.settings(BUILDER_APP))?.labsCarry !== true) return [];
+  if (!items.length || !appById.peek().get(BUILDER_APP)?.enabled || (await api.settings(BUILDER_APP))?.labsCarry === false) return [];
   const out: Made[] = [];
   // One at a time: an app can be large, and Builder's worker has little memory.
   for (const item of items) {

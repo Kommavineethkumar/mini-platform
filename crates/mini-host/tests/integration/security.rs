@@ -2721,3 +2721,86 @@ async fn a_database_is_read_by_its_app_only_and_never_by_an_agent_or_outside_the
     assert!(!ws.join("made.db").exists() && !ws.join("shop.db-wal").exists() && !ws.join("shop.db-journal").exists());
     t.host.stop().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn app_source_is_shell_only_and_rejects_symlinks() {
+    let t = start().await;
+    let source = json!({
+        "format": "mini.builder.source",
+        "version": 1,
+        "appId": "com.acme.standup",
+        "appVersion": "1.0.0",
+        "name": "Team Standup",
+        "about": "Daily notes",
+        "header": { "name": "Team Standup", "description": "Daily notes", "icon": "check", "permissions": ["storage.kv"] },
+        "html": "<!doctype html><html><body><h1>Standup</h1></body></html>"
+    });
+    let with_src = t.pkgs.join("standup.minipkg");
+    zip_files(
+        &with_src,
+        &[
+            ("manifest.json", manifest("com.acme.standup", "acme", json!([]), json!([])).to_string().into_bytes()),
+            ("ui/index.html", b"<p>runtime</p>".to_vec()),
+            ("worker.js", b"export default {}".to_vec()),
+            ("builder-source.json", source.to_string().into_bytes()),
+        ],
+        zip::CompressionMethod::Deflated,
+    );
+    let plain_pkg = pkg(&t.pkgs, "plain", manifest("dev.test.plain", "test", json!([]), json!([])));
+
+    let installed = t.install(&with_src, &["storage.kv"]).await;
+    assert_eq!(installed["customisable"], json!(true), "customisable flag set on install response");
+    let plain = t.install(&plain_pkg, &["storage.kv"]).await;
+    assert!(plain.get("customisable").is_none(), "apps without builder-source.json omit customisable");
+
+    // GET /api/v1/apps exposes customisable only for packages bundling builder-source.json.
+    let (st, list) = t.get("/api/v1/apps", &t.shell).await;
+    assert_eq!(st, 200, "{list}");
+    let rows = list["__body"].as_array().unwrap();
+    let row = rows.iter().find(|a| a["id"] == "com.acme.standup").unwrap();
+    assert_eq!(row["customisable"], json!(true));
+    let plain_row = rows.iter().find(|a| a["id"] == "dev.test.plain").unwrap();
+    assert!(plain_row.get("customisable").is_none());
+
+    // Shell reads editable source cleanly; apps without it answer 404.
+    let (st, got) = t.get("/api/v1/apps/com.acme.standup/source", &t.shell).await;
+    assert_eq!(st, 200, "{got}");
+    assert_eq!(got["source"]["html"], source["html"]);
+    let (st, miss) = t.get("/api/v1/apps/dev.test.plain/source", &t.shell).await;
+    assert_eq!(st, 404, "{miss}");
+
+    // Refusal tests: app tokens (both own and another app), external MCP agents, and unauthenticated callers are denied.
+    let own_app = t.app_token("com.acme.standup").await;
+    let other_app = t.app_token("dev.test.plain").await;
+    let ext = t.external_token("ExternalAgent").await;
+    for (label, tok) in [("own_app", Some(own_app)), ("other_app", Some(other_app)), ("external", Some(ext)), ("anon", None)] {
+        let (st, e) = call_h("GET", t.url("/api/v1/apps/com.acme.standup/source"), tok, None, vec![]).await;
+        assert!(matches!(st, 401 | 403), "{label} must be refused: {st} {e}");
+        assert!(!e.to_string().contains("<h1>Standup</h1>"), "{label} leaked source: {e}");
+    }
+
+    // Static app asset route never serves builder-source.json directly.
+    let (st, asset) = call_h("GET", t.url("/apps/com.acme.standup/1.0.0/builder-source.json"), None, None, vec![]).await;
+    assert!(matches!(st, 403 | 404), "builder-source.json must not be served as a static asset: {st} {asset}");
+
+    // Symlink replacement in the unpacked app directory must be refused (never follows outside files).
+    #[cfg(unix)]
+    {
+        let secret = t._dir.path().join("outside-secret.json");
+        std::fs::write(&secret, source.to_string()).unwrap();
+        let pkg_root = t._dir.path().join("profile").join("packages").join("com.acme.standup");
+        let src_path = std::fs::read_dir(&pkg_root)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.path().join("builder-source.json"))
+            .find(|p| p.exists())
+            .expect("unpacked builder-source.json should exist");
+        std::fs::remove_file(&src_path).unwrap();
+        std::os::unix::fs::symlink(&secret, &src_path).unwrap();
+        let (st, e) = t.get("/api/v1/apps/com.acme.standup/source", &t.shell).await;
+        assert_eq!(st, 403, "symlink must be refused: {e}");
+    }
+
+    t.host.stop().await.unwrap();
+}
+

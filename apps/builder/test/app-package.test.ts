@@ -54,8 +54,8 @@ const file = (d: Draft, path: string) => files(d)[path] ?? "";
 const scripts = (doc: string) => [...doc.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
 
 describe("installPackage for an html app", () => {
-  it("ships the manifest, the icon and the page, and no worker", () => {
-    expect(Object.keys(files(appDraft())).sort()).toEqual(["icon.svg", "manifest.json", "ui/index.html"]);
+  it("ships the manifest, the icon, the page, and editable source, and no worker", () => {
+    expect(Object.keys(files(appDraft())).sort()).toEqual(["builder-source.json", "icon.svg", "manifest.json", "ui/index.html"]);
   });
 
   it("has the app's one script plus the boot, with the app's code as written (no strip, no pretend SDK)", () => {

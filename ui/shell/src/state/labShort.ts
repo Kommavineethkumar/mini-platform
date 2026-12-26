@@ -337,7 +337,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   recall: "Keeps a dated record of your pane layouts, so you can find one you used before.",
   recdo: "Do a task once, and Mini turns it into a recipe you can run again.",
   receipt: "See what Mini kept about today, and remove any of it.",
-  recipefile: "Save a recipe as a file, or check and add one you were sent.",
   recipeideas: "Offers a recipe for things you do again and again.",
   recipeshere: "In any app, find the recipes that use it from the command bar.",
   recipewhen: "Run a recipe when a file arrives, an event is near or a download ends.",

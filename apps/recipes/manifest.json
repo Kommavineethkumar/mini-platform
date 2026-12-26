@@ -3658,9 +3658,9 @@
     {
       "key": "labsRecipeFile",
       "type": "boolean",
-      "title": "Labs: Share a recipe as a file",
-      "description": "Save a recipe as a file from its More menu, and open one from More in Recipes or by dropping it there. A file is shown step by step before anything is saved: what each step can do, which apps it needs and what the agent is asked. It never runs by itself. Off by default; also in Settings › Advanced › Labs.",
-      "default": false
+      "title": "Share a recipe as a file",
+      "description": "Save a recipe as a file from its More menu, and open one from More in Recipes or by dropping it there. A file is shown step by step before anything is saved: what each step can do, which apps it needs and what the agent is asked. It never runs by itself.",
+      "default": true
     },
     {
       "key": "labsStepRetry",

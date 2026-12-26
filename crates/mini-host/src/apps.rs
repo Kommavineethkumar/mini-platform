@@ -724,6 +724,54 @@ fn icon_url(id: &str) -> String {
     format!("/api/v1/apps/{id}/icon")
 }
 
+/// Editable Builder source bundled inside a shared `.minipkg` (`apps/builder/src/core/sourceParcel.ts`).
+pub const BUILDER_SOURCE_FILE: &str = "builder-source.json";
+pub const BUILDER_SOURCE_FORMAT: &str = "mini.builder.source";
+pub const MAX_BUILDER_SOURCE_BYTES: u64 = 256 * 1024;
+
+/// True when the unpacked app package carries a valid-sized regular `builder-source.json` file (never a symlink).
+pub fn has_builder_source(app: &InstalledApp) -> bool {
+    let path = app.dir.join(BUILDER_SOURCE_FILE);
+    std::fs::symlink_metadata(&path)
+        .map(|m| m.file_type().is_file() && m.len() > 0 && m.len() <= MAX_BUILDER_SOURCE_BYTES)
+        .unwrap_or(false)
+}
+
+/// Read and validate `builder-source.json` from an installed app's unpacked folder.
+/// Refuses symlinks, path escapes, oversized payloads, and malformed envelopes.
+pub fn read_builder_source(app: &InstalledApp) -> MiniResult<Value> {
+    let path = app.dir.join(BUILDER_SOURCE_FILE);
+    let meta = std::fs::symlink_metadata(&path)
+        .map_err(|_| MiniError::not_found("This app does not include editable Builder source."))?;
+    if !meta.file_type().is_file() {
+        return Err(MiniError::forbidden("Refusing to read non-regular source file."));
+    }
+    if meta.len() > MAX_BUILDER_SOURCE_BYTES {
+        return Err(MiniError::invalid("App source exceeds the 256 KiB limit."));
+    }
+    let root = std::fs::canonicalize(&app.dir)
+        .map_err(|e| MiniError::internal(format!("Could not inspect app folder: {e}")))?;
+    let canon = std::fs::canonicalize(&path)
+        .map_err(|e| MiniError::internal(format!("Could not inspect app source: {e}")))?;
+    if !canon.starts_with(&root) {
+        return Err(MiniError::forbidden("Refusing to read source file outside the app folder."));
+    }
+    let bytes = std::fs::read(&canon)
+        .map_err(|e| MiniError::internal(format!("Could not read app source: {e}")))?;
+    if bytes.len() as u64 > MAX_BUILDER_SOURCE_BYTES {
+        return Err(MiniError::invalid("App source exceeds the 256 KiB limit."));
+    }
+    let v: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| MiniError::invalid("App source is not valid JSON."))?;
+    let format_ok = v.get("format").and_then(Value::as_str) == Some(BUILDER_SOURCE_FORMAT);
+    let version_ok = v.get("version").and_then(Value::as_u64) == Some(1);
+    let html_ok = v.get("html").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
+    if !format_ok || !version_ok || !html_ok {
+        return Err(MiniError::invalid("App source has an unsupported format."));
+    }
+    Ok(v)
+}
+
 /// [`app_json`] with the manifest in `view`.
 pub fn app_json_view(app: &InstalledApp, view: ManifestView) -> Value {
     let mut v = json!({
@@ -743,6 +791,9 @@ pub fn app_json_view(app: &InstalledApp, view: ManifestView) -> Value {
         "sha256": app.sha256,
         "installedAt": app.installed_at,
     });
+    if has_builder_source(app) {
+        v["customisable"] = json!(true);
+    }
     if view == ManifestView::Slim {
         v["manifestView"] = json!("slim");
     }

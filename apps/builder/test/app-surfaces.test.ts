@@ -91,9 +91,9 @@ describe("which conventions an app uses", () => {
     expect(surfacesOf(page('const w = localStorage.getItem("app:widget");')).widget).toBe(false);
   });
 
-  it("an app that uses none ships exactly as before: three files, no worker, no actions", () => {
+  it("an app that uses none ships with no worker and no actions, plus editable source", () => {
     const d = appDraft(PLAIN);
-    expect(Object.keys(files(d)).sort()).toEqual(["icon.svg", "manifest.json", "ui/index.html"]);
+    expect(Object.keys(files(d)).sort()).toEqual(["builder-source.json", "icon.svg", "manifest.json", "ui/index.html"]);
     const m = manifest(d);
     expect(m.entry).toEqual({ ui: "ui/index.html" });
     expect(m.actions).toBeUndefined();

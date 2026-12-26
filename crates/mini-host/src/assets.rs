@@ -915,8 +915,10 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
         rel.push_str("index.html");
     }
     let Some(rel_path) = safe_rel(&rel) else { return not_found() };
-    // Only package content: never the manifest's sibling metadata like .sha256.
-    if rel_path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+    // Only package content: never sibling metadata like .sha256 or editable builder-source.json (shell-only API).
+    if rel_path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        || rel_path == std::path::Path::new(crate::apps::BUILDER_SOURCE_FILE)
+    {
         return not_found();
     }
     let Some((root, csp, sha256, is_dev)) = package_files(s, id, selector).await else { return not_found() };

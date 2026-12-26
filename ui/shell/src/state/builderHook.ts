@@ -101,12 +101,25 @@ function homeOf(appId: string): Context | undefined {
   const home = homes()[appId];
   return home && typeof home.workspace === "string" ? resolveContext(contexts.peek(), home) ?? undefined : undefined;
 }
+/** True when this device recorded a local Builder workspace home for `appId`. */
+export const hasLocalHome = (appId: string): boolean => homeOf(appId) !== undefined;
 
 /** An app made by describing it in the Builder: its id ends in the six hex digits it got when it was first added, and it came from a file. */
 export const madeInBuilder = (a: { id: string; source?: string; manifest: { publisher?: { id?: string } } }): boolean =>
   a.source === "file" && a.manifest.publisher?.id === "acme" && /^[a-z0-9.-]+-[0-9a-f]{6}$/.test(a.id);
 /** Whether the Builder can be asked to change this app: it made it, and it is here. It says so itself when it no longer keeps the app. */
 export const canChangeApp = (a: Parameters<typeof madeInBuilder>[0]): boolean => builderInstalled() && (madeInBuilder(a) || homeOf(a.id) !== undefined);
+/** Whether the installed package carries editable Builder source (`builder-source.json`) so the person can customise a copy in any workspace. */
+export const canCustomiseApp = (a: { customisable?: boolean }): boolean => builderInstalled() && a.customisable === true;
+/** Installed app the person asked to customise in Builder (frame/CustomiseApp.tsx). */
+export interface CustomiseRequest { appId: string; name: string }
+export const builderCustomiseRequest = signal<CustomiseRequest | null>(null);
+/** Opens the Customise in Builder sheet for an installed app that carries editable source. */
+export function customiseAppInBuilder(a: { id: string; customisable?: boolean; manifest: { name: string } }): boolean {
+  if (!canCustomiseApp(a)) return false;
+  builderCustomiseRequest.value = { appId: a.id, name: a.manifest.name.trim() || "App" };
+  return true;
+}
 /** Name and icon for an app the Builder made (docs/design/builder-app-icons.md). They are part of the app, so the Builder changes them. */
 export function nameAppInBuilder(appId: string): boolean {
   return openMade(appId, { nameApp: appId });

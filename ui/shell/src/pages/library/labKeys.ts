@@ -32,6 +32,8 @@ const FOLDED: Readonly<Record<string, ReadonlySet<string>>> = {
     "memoryNeverHosts", "memoryMaxSavesPerRun", "memoryEpisodeDays", "memoryKeptDays", "memoryFactDays",
     "memoryFading", "memoryDreamModel", "memoryOnePagerTokens", "memoryDigestWeeklyDays",
   ]),
+  [MINI.builder]: new Set(["labsCarry"]),
+  [MINI.recipes]: new Set(["labsRecipeFile"]),
 };
 
 export const isFoldedKey = (appId: string, key: string): boolean => FOLDED[appId]?.has(key) ?? false;

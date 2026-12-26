@@ -1,0 +1,125 @@
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
+import { BUILDER_APP, builderCustomiseRequest, canCustomiseApp, customiseAppInBuilder } from "../state/builderHook";
+import { BUILDER_SOURCE_FORMAT } from "../state/customiseApp";
+import { resetOtherWorkspaceForTests } from "../state/otherWorkspace";
+import { apps, contexts, layout, toasts } from "../state/store";
+import { BuilderDialog } from "./BuilderDialog";
+
+const TEAM_WS = { id: "acc/team", name: "Design", role: "member", projects: [] };
+const makeTree = (team = true, active = team ? { account: "acc", org: "org_1", workspace: "acc/team" } : { workspace: "local:default" }) => ({
+  local: [{ id: "local:default", name: "Personal" }],
+  accounts: team ? [{ id: "acc", portalUrl: "https://p.example", user: { id: "u1", name: "Asha", email: "a@x" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces: [TEAM_WS] }] }] : [],
+  active,
+}) as never;
+
+const row = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  enabled: true,
+  source: "portal:acc",
+  scope: { kind: "org", id: "org_1" },
+  manifest: { name, publisher: { id: "acme", name: "Acme" }, capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }], actions: [] },
+  ...extra,
+}) as never;
+
+const SAMPLE_SOURCE = {
+  format: BUILDER_SOURCE_FORMAT,
+  version: 1,
+  appId: "com.acme.standup-a1b2c3",
+  appVersion: "1.0.0",
+  name: "Team Standup",
+  about: "Daily check-in",
+  header: { name: "Team Standup", description: "Daily check-in", icon: "check", permissions: ["storage.kv"] },
+  html: "<!doctype html><html><body><h1>Standup</h1></body></html>",
+};
+
+let root: HTMLElement;
+let invoked: { action: string; input: Record<string, unknown>; context: unknown }[];
+
+beforeEach(() => {
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  invoked = [];
+  apps.value = [row(BUILDER_APP, "Builder"), row("com.acme.standup-a1b2c3", "Team Standup", { customisable: true })];
+  layout.value = { mode: 1, items: [] };
+  toasts.value = [];
+  contexts.value = makeTree(true);
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  vi.spyOn(api, "shellApps").mockResolvedValue([row(BUILDER_APP, "Builder")]);
+  vi.spyOn(api, "appSource").mockResolvedValue({ source: SAMPLE_SOURCE });
+  vi.spyOn(api, "invoke").mockImplementation((async (r: { action: string; input: Record<string, unknown>; context: unknown }) => {
+    invoked.push(r);
+    return { status: "ok", output: { project: "p_custom_1", name: "Team Standup", number: 1 } };
+  }) as never);
+  vi.spyOn(api, "setActive").mockImplementation((async (c: unknown) => c) as never);
+});
+
+afterEach(() => {
+  act(() => { builderCustomiseRequest.value = null; render(null, root); });
+  root.remove();
+  document.body.innerHTML = "";
+  localStorage.clear();
+  resetOtherWorkspaceForTests();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  apps.value = [];
+  toasts.value = [];
+  contexts.value = null;
+});
+
+const settle = () => act(async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); });
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label);
+
+describe("CustomiseApp dialog", () => {
+  it("customises a shared Portal app into the person's Personal workspace from a Team workspace", async () => {
+    const installed = apps.value[1];
+    if (!installed) throw new Error("expected installed app");
+    expect(canCustomiseApp(installed)).toBe(true);
+    expect(customiseAppInBuilder(installed)).toBe(true);
+
+    act(() => { render(h(BuilderDialog, {}), root); });
+    await settle();
+
+    expect(document.body.textContent).toContain("Customise Team Standup in Builder");
+    expect(document.body.textContent).toContain("Personal");
+    expect(document.body.textContent).toContain("Design");
+
+    const go = button("Customise in Personal");
+    expect(go).toBeDefined();
+    act(() => { go?.click(); });
+    await settle();
+
+    expect(api.appSource).toHaveBeenCalledWith("com.acme.standup-a1b2c3");
+    expect(invoked).toHaveLength(1);
+    expect(invoked[0]).toMatchObject({
+      action: "builder.app.take.v1",
+      context: { workspace: "local:default" },
+      input: { name: "Team Standup", html: SAMPLE_SOURCE.html },
+    });
+    expect(builderCustomiseRequest.value).toBeNull();
+    expect(toasts.value.at(-1)?.text).toContain("Team Standup is ready to customise in Personal");
+  });
+
+  it("hides the workspace choice when only one workspace exists", async () => {
+    contexts.value = makeTree(false);
+    const installed = apps.value[1];
+    if (!installed) throw new Error("expected installed app");
+    expect(customiseAppInBuilder(installed)).toBe(true);
+
+    act(() => { render(h(BuilderDialog, {}), root); });
+    await settle();
+
+    expect(document.querySelectorAll("label.mini-radio")).toHaveLength(0);
+    const go = button("Customise in Builder");
+    expect(go).toBeDefined();
+    act(() => { go?.click(); });
+    await settle();
+
+    expect(invoked).toHaveLength(1);
+    expect(invoked[0]?.context).toEqual({ workspace: "local:default" });
+    expect(layout.value.items.some((i) => i.appId === BUILDER_APP && (i.params as { project?: string } | undefined)?.project === "p_custom_1")).toBe(true);
+  });
+});

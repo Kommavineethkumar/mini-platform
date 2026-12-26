@@ -124,6 +124,33 @@ export function requestFor(use: Use, snap: Shared, author: string, now = Date.no
   } };
 }
 
+/** The intent for one use of an organisation knowledge entry, or null when it looks like it holds a password or key. */
+export function knowledgeRequestFor(
+  use: "note" | "agent",
+  entry: { path: string; title: string; text: string; url?: string | null; author?: string | null; updatedAt: number },
+  now = Date.now(),
+): Given<"create.note"> | Given<"ask.agent"> | null {
+  const name = plain(entry.title, TITLE_CHARS) || "Knowledge entry";
+  const body = entry.url && !entry.text.includes(entry.url) ? `${entry.url}\n\n${entry.text}`.trim() : entry.text.trim();
+  if ([entry.title, body, entry.url ?? ""].some(holdsSecret)) return null;
+  const by = entry.author ? plain(entry.author, 80) : "";
+  const day = dayOf(entry.updatedAt, now);
+  const from = `From “${plain(entry.title, 160) || "Knowledge entry"}” in Knowledge${by ? `, by ${by}` : ""}${day ? ` (${day})` : ""}`;
+  const whole = `${from}\n\n${body}`.trim();
+  const back = entry.path ? { back: { view: "main", params: { section: "knowledge", entry: entry.path } } } : {};
+  if (use === "note") {
+    return { intent: "create.note", data: { title: head(name, TITLE_BYTES), text: cutLines(whole, USE_MAX.note), ...back } };
+  }
+  return {
+    intent: "ask.agent",
+    data: {
+      prompt: "Read the attached knowledge entry from our organisation. Summarise the key points and suggest how I can apply or adapt it.",
+      attachments: [{ kind: "text", title: plain(name, 100), text: cutLines(whole, USE_MAX.agent) }],
+      ...back,
+    },
+  };
+}
+
 /**
  * "Add to a task…": Board asks which task, and keeps a link there that opens this item again. Only its title and id go. Null when
  * the title seems to hold a password or a key, or when there is no way back to link to.

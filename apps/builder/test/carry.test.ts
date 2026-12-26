@@ -173,8 +173,8 @@ describe("the small parts", () => {
     expect(revive({ carried: good }, "focus").carried).toEqual(good);
     for (const bad of [{ ...good, workspace: "" }, { ...good, app: "../x" }, { ...good, number: 1.5 }, { ...good, version: "abc" }, "x", null]) expect(revive({ carried: bad }, "focus").carried).toBeUndefined();
   });
-  it("is off until the person turns it on, and hears only its own word", () => {
-    expect([carryOn(null), carryOn({}), carryOn({ labsCarry: true })]).toEqual([false, false, true]);
+  it("is on by default unless turned off, and hears only its own word", () => {
+    expect([carryOn(null), carryOn({}), carryOn({ labsCarry: false }), carryOn({ labsCarry: true })]).toEqual([true, true, false, true]);
     expect([carryWord({ name: "labs.carry", args: { on: true } }), carryWord({ name: "labs.carry" }), carryWord({ name: "labs.sitecards", args: { on: true } }), carryWord(null)]).toEqual([true, false, null, null]);
   });
   it("makes the same sha where there is no Web Crypto digest, as in the worker", async () => {
