@@ -7,6 +7,7 @@ import { teamRoomProblem } from "./core/teamRoom";
 import { teamWidget } from "./core/teamWidget";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { readTeamCopy } from "./teamCopy";
+import { dataChoices, dataWidget } from "./siteData/widget";
 import type { Ctx } from "./watch/worker";
 import { updateOfNews } from "./core/pageUpdates";
 import { readUpdatesAndWatching } from "./watch/news";
@@ -37,4 +38,8 @@ export default {
     const { updates, watching } = await readUpdatesAndWatching(ctx);
     return updatesWidget(updates.map(updateOfNews), watching);
   },
+
+  /** The "Website data" widget, and what it can be set to. The rows are a public page's; which ones the person follows is theirs. */
+  "browser.widget.data.v1": (input: { source?: unknown } | undefined, ctx: Ctx) => dataWidget(ctx, input),
+  "browser.widget.data.sources.v1": (_input: unknown, ctx: Ctx) => dataChoices(ctx),
 };

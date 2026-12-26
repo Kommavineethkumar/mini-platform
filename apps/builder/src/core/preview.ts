@@ -5,6 +5,7 @@ import { deriveCaps } from "./app/permissions";
 import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
 import { jobPageScripts } from "./app/jobs";
 import { readSamples } from "./app/samples";
+import { webIdOk, webSamples } from "./app/webData";
 import { lockPage } from "./app/lockPage";
 import { bootRealUse } from "./app/realPreview";
 import { toolPageScripts } from "./app/tools";
@@ -221,6 +222,12 @@ const TOGETHER_WAIT_MS = 4000;
 /** What the preview reports (as an `app-error`) when it stops showing an app's dialogs. */
 export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click in between, so the preview stopped showing them.";
 
+/** The sample answers the page brings, and rows for each website's data it reads (app/webData.ts). */
+function previewSamples(page: string) {
+  const { samples } = readSamples(page);
+  return [...samples.filter((s) => !webIdOk(s.of)), ...webSamples(page, samples, new Date())];
+}
+
 /**
  * The preview document of an html app: the app's own page (sanitised again, which changes nothing on a clean source) with the
  * preview CSP, the kit's tokens before the app's styles, the runtime (`appBootSource`) over an in-frame store, and its script
@@ -242,7 +249,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
     away: o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
     waitMs: PREVIEW_ASK_WAIT_MS,
     // The smoke run's Started fresh pass (the dark one, smoke.ts `themeOf`) goes without: an app must cope when a site is away.
-    samples: o.smoke && o.theme === "dark" ? [] : readSamples(page).samples,
+    samples: o.smoke && o.theme === "dark" ? [] : previewSamples(page),
     sampleNote: o.smoke || (o.noted && !derived.sites.length) ? "" : PREVIEW_SAMPLE_NOTE,
   };
   const samples = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;

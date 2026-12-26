@@ -75,6 +75,8 @@ import { sendProblems, sendsText } from "./sends";
 import { agentSetupText } from "./agentSetup";
 import { showProblems, showsText } from "./shows";
 import { watchText } from "./watch";
+import { addedWeb, webCatalog, webProblems, webText } from "./webCatalog";
+import { usedWeb, webIn, webInto, type WebSource, withoutWeb } from "./webData";
 import { type AppUse, addedUses as addedDeclaredUses, checkUses, effectiveUses, usesCapabilities } from "./uses";
 
 /** Options for one model request. `temperature` is `REQUEST_OPTIONS`; `thinking` is on for planning turns only. */
@@ -160,6 +162,13 @@ export interface TurnRequest {
    */
   actions?: readonly CatalogAction[];
   /**
+   * Website data the person saved in Mini's Browser (core/app/webData.ts): the models are told of what fits, and an app may name only
+   * these with `mini.web`. Absent or empty: nothing is said of it, and every use is a problem.
+   */
+  web?: readonly WebSource[];
+  /** A source's own description, which the app carries so that it works on another person's Mini. Absent, or a failure: it works here. */
+  webRecipe?: (id: string) => Promise<Record<string, unknown>>;
+  /**
    * Apps that add to your other apps (Labs, `labsSends`; core/app/sends.ts): the models are told about `mini.send`. Absent or
    * false: a new app may not call it. An app that calls it already keeps it, and a change to it is told how it is called.
    */
@@ -169,7 +178,7 @@ export interface TurnRequest {
   /** The ask is the person's own, typed here, and not one that a session sent (`Turn.mine`). */
   mine?: boolean;
   /**
-   * Asked before an app that reads from other apps' actions it did not read from before is kept, a new app included:
+   * Asked before an app that reads from other apps' actions or website data it did not read before is kept, a new app included:
    * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
    */
   approveUses?: (added: readonly AskedUse[]) => Promise<boolean>;
@@ -325,10 +334,10 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
   const { draft, ask, signal } = request;
   if (draft.visual) throw new Error("This draft was made in the visual studio, so it cannot also hold an html app.");
   // The pictures an app holds are drawn and written by code (draw/pictureArt.ts), so the model is shown the page without them, its edits
-  // are applied to that, and they are put back at the end.
+  // are applied to that, and they are put back at the end. So is what it says of the website data it reads (webData.ts).
   // The model reads, and may change, the name and icon the person sees, which are not always the ones the app was made with.
   const shown = draft.app ? faceOf(draft).glyph : "";
-  const app = draft.app && { ...draft.app, html: withoutArt(draft.app.html), header: { ...draft.app.header, name: draft.name.trim() || draft.app.header.name, icon: shown } };
+  const app = draft.app && { ...draft.app, html: withoutWeb(withoutArt(draft.app.html)), header: { ...draft.app.header, name: draft.name.trim() || draft.app.header.name, icon: shown } };
   const keptArt = draft.app ? artIn(draft.app.html) : [];
   const notes: string[] = [];
   // Watch it work: each reply that writes the app is shown as it arrives, and the edits the person left out are dropped.
@@ -391,7 +400,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
     const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
     // What a change may read from other apps, told only when its words name some of it, and how an app hands things to them.
-    const others = app ? otherApps(request) : [watchText(brief), sendsText(request.sends), showsText(request.shows), agentSetupText(`${request.ask}\n${brief ?? ""}`)].filter(Boolean).join("\n\n");
+    const others = app ? otherApps(request) : [watchText(brief), webText(brief, webOf(request)), sendsText(request.sends), showsText(request.shows), agentSetupText(`${request.ask}\n${brief ?? ""}`)].filter(Boolean).join("\n\n");
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
           limit: sourceLimit(request.contextWindow),
@@ -508,7 +517,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // Cross-app data: an app that still names an action it may not read from is never kept, because the ids in its code
     // become its manifest. Checked before anything is asked, so the person never allows a turn that is then dropped.
     // An action the app already read from stays allowed while the list of actions cannot be read.
-    const refused = useProblems(candidate.html, request.actions, app?.html);
+    const refused = [...useProblems(candidate.html, request.actions, app?.html), ...webProblems(candidate.html, webOf(request), app?.html)];
     if (refused.length > 0) return unchanged("failed", refused);
     // What the app declares in its header and really calls (core/app/uses.ts): the manifest keeps only the uses both
     // halves agree on, and each one new since the app's current file is asked about with its reason and hosts.
@@ -519,7 +528,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     const told = new Set(reachAsks.flatMap((c) => (c.id === "net.fetch" ? (c.hosts ?? []).map((host) => `net.fetch:${host}`) : [c.id])));
     const asks = [...approvalAsks(caps, Boolean(app)).filter((ask) => !told.has(ask)), ...reachAsks.map((c) => c.id)];
     if (asks.length > 0 && request.approve && !(await request.approve(asks, reachAsks))) return unchanged("stopped");
-    const uses = addedCrossApp(app?.html, candidate.html, request.actions);
+    const uses = [...addedCrossApp(app?.html, candidate.html, request.actions), ...addedWeb(app?.html, candidate.html, webOf(request))];
     if (uses.length > 0 && request.approveUses && !(await request.approveUses(uses))) return unchanged("stopped");
     check(signal);
 
@@ -530,7 +539,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     const page = app && naming && naming.to.name !== naming.from.name ? renameInPage(candidate.html, [app.header.name, draft.app?.header.name ?? ""], naming.to.name) : candidate.html;
     try {
       next = await commit(app, {
-        html: page,
+        html: await withRecipes(request, page),
         header: withUses({ ...candidate.header, permissions: caps.caps }, declared),
         ask,
         ...(candidate.say ? { say: candidate.say } : {}),
@@ -619,7 +628,7 @@ function materialFor(request: TurnRequest): string | undefined {
 function otherApps(request: TurnRequest): string {
   const app = request.draft.app;
   const reads = catalogText(request.actions, request.ask, Boolean(app), !app);
-  return [reads || watchText(app?.html), sendsText(request.sends, app?.html), showsText(request.shows, app?.html), agentSetupText(request.ask, app?.html)].filter(Boolean).join("\n\n");
+  return [reads || watchText(app?.html), webCatalog(webOf(request), request.ask, app ? usedWeb(app.html).ids : [], !app), sendsText(request.sends, app?.html), showsText(request.shows, app?.html), agentSetupText(request.ask, app?.html)].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -926,7 +935,23 @@ function withUses(header: AppHeader, uses: readonly AppUse[]): AppHeader {
 function clean(candidate: Candidate, notes: string[], style?: Style): Candidate {
   const result = sanitize(style ? applyStyle(candidate.html, style) : candidate.html);
   for (const note of result.notes) if (!notes.includes(note)) notes.push(note);
-  return { ...candidate, html: result.html };
+  return { ...candidate, html: withoutWeb(result.html) };
+}
+
+/** The website data this turn knows: the person's, and what the app brought with it, which may be another person's. */
+function webOf(request: TurnRequest): WebSource[] {
+  const mine = request.web ?? [];
+  return [...mine, ...webIn(request.draft.app?.html ?? "").filter((s) => !mine.some((m) => m.id === s.id))];
+}
+/** The page to keep: what it reads from websites is written in it, each with its description as it is now, else as the app had it. */
+async function withRecipes(request: TurnRequest, html: string): Promise<string> {
+  const { ids } = usedWeb(html);
+  if (ids.length === 0) return withoutWeb(html);
+  const had = webIn(request.draft.app?.html ?? "");
+  return webInto(html, await Promise.all(webOf(request).filter((s) => ids.includes(s.id)).map(async (s) => {
+    const recipe = (await request.webRecipe?.(s.id).catch(() => undefined)) ?? had.find((h) => h.id === s.id)?.recipe;
+    return { ...s, ...(recipe ? { recipe } : {}) };
+  })));
 }
 
 /** What the checks and the smoke run found: errors start a repair, polish findings (warnings) may start a polish turn. */
@@ -959,6 +984,7 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
   const checked = checkApp(candidate.html, candidate.header, candidate.fixes, sourceLimit(request.contextWindow));
   const errors: RepairProblem[] = checked.filter((problem) => problem.severity === "error").map(({ severity: _severity, ...problem }) => problem);
   errors.push(...useProblems(candidate.html, request.actions, request.draft.app?.html));
+  errors.push(...webProblems(candidate.html, webOf(request), request.draft.app?.html));
   errors.push(...sendProblems(candidate.html, request.sends, request.draft.app?.html));
   errors.push(...showProblems(candidate.html, request.shows, request.draft.app?.html));
   errors.push(...checkUses(candidate.html, candidate.header.uses, candidate.useProblems));
@@ -968,10 +994,12 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
   const review = warnings((code) => REVIEW_CODES.has(code));
   if (errors.length > 0 || !request.smoke) return { errors, polish, review };
   check(request.signal);
-  const disarm = armTries(candidate.html, triesOf.get(request) ?? []);
+  // With the fields of the website data it reads, so the run has rows to show.
+  const page = webInto(candidate.html, webOf(request));
+  const disarm = armTries(page, triesOf.get(request) ?? []);
   let smoked: readonly SmokeProblem[];
   try {
-    smoked = await request.smoke(candidate.html, request.signal);
+    smoked = await request.smoke(page, request.signal);
   } finally {
     disarm();
   }

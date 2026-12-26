@@ -5,7 +5,11 @@
 // Mini's event stream tells an app about its own storage only (CONTRACT § 7, "Visibility"): no event says that another app's data
 // changed, and an app may not ask for one. So the page reads again when there is a reason to: it comes to the front, something it
 // sent or opened is done, or a while has gone by on screen. Never while it is hidden, and in the preview only once.
+// Website data (`mini.web`, webData.ts) is kept up to date by the same timers. Mini would tell a page about it (`app.event`), but over
+// an event stream that most made apps do not open; reading what Mini already holds is cheap and asks nothing of the website.
 // Pure: no DOM at module level, no Preact. `bootWatch` is serialised with `toString()`, so it references nothing outside its body.
+
+import type { WebReader } from "./webData";
 
 /** `mini.watch` as a call or a test, never `somemini.watch` or `x.mini.watch`. */
 export const WATCH_USE = /(?<![\w$.])mini\s*\.\s*watch(?![\w$])/;
@@ -28,11 +32,16 @@ export const WATCH_LIMITS = {
   gapMs: 5_000,
   /** Several reasons at once (visibility, focus, page shown) are one read (ms). */
   settleMs: 120,
+  /** Newer rows of a website are on their way: looked for this soon, then at twice the time each (ms). */
+  soonMs: 5_000,
 } as const;
 
-/** The source the generated page runs after the runtime, only for an app whose script uses `mini.watch`. */
-export function watchBootSource(): string {
-  return `\n(${bootWatch.toString()})(window,${JSON.stringify(WATCH_LIMITS)});`;
+/**
+ * The source the generated page runs after the runtime, only for an app whose script uses `mini.watch`, or website data: `web` is then
+ * the expression that makes its reader (webData.ts), and the page gets `mini.web` and `mini.webRead`.
+ */
+export function watchBootSource(web?: string): string {
+  return `\n(${bootWatch.toString()})(window,${JSON.stringify(WATCH_LIMITS)}${web ? `,${web}` : ""});`;
 }
 
 interface WatchHost {
@@ -45,18 +54,25 @@ interface WatchHost {
 
 type WatchPlug = (host: unknown, local: unknown, fail: (err: unknown) => void, mini: () => Record<string, unknown>) => Record<string, unknown>;
 
-/** Adds `mini.watch(action, input, fn)` through the runtime's `__mb.plug`. It never throws: what is wrong comes to `fn` in words. */
-function bootWatch(win: Window & { __mb?: unknown }, cfg: typeof WATCH_LIMITS) {
+/**
+ * Adds `mini.watch(action, input, fn)` through the runtime's `__mb.plug`, and with `web` also `mini.web(id, input, fn)`, which is kept
+ * up to date the same way. It never throws: what is wrong comes to `fn` in words.
+ */
+function bootWatch(win: Window & { __mb?: unknown }, cfg: typeof WATCH_LIMITS, web?: WebReader) {
   const mb = win.__mb as { plug?: (plug: WatchPlug) => void } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const doc = win.document;
 
   interface Watching {
-    action: string;
-    input: unknown;
+    name: string;
+    read: () => Promise<unknown>;
     fn: (answer: unknown, problem: string) => void;
-    /** The last answer as text, to compare with; undefined before the first one. */
+    /** The last answer as text; undefined before the first one. */
     text: string | undefined;
+    /** The part of it whose change is news. */
+    news: string | undefined;
+    /** Newer rows were on their way at the last read. */
+    coming: boolean;
     problem: string;
     wait: number;
     readAt: number;
@@ -92,21 +108,40 @@ function bootWatch(win: Window & { __mb?: unknown }, cfg: typeof WATCH_LIMITS) {
       w.reading = true;
       w.again = false;
       w.readAt = Date.now();
-      let text: string | undefined, problem = "";
+      let answer: unknown = null, problem = "", no = false;
       try {
-        // Through `mini.use`, so that what the person chose this app reads (sources.ts) holds here as well.
-        const { use } = mini() as { use?: (action: string, input: unknown) => Promise<unknown> };
-        if (!use) throw new Error("This app may not use that.");
-        text = JSON.stringify((await use(w.action, w.input)) ?? null);
+        answer = (await w.read()) ?? null;
       } catch (e) {
         problem = (e instanceof Error && e.message) || "This could not be read. Try again later.";
+        const why = e as { status?: unknown; code?: unknown } | null;
+        no = w.name === "web" && (why?.status === 403 || why?.code === "request_expired");
       }
       w.reading = false;
       if (w.over) return;
-      const news = problem ? problem !== w.problem : text !== w.text || w.problem !== "";
-      if (!problem) w.text = text;
+      const text = JSON.stringify(answer);
+      let part = text, slowest: number = cfg.slowestMs, coming = false;
+      if (w.name === "web" && answer && typeof answer === "object") {
+        // When the site was asked last is not news; that the rows changed, or that they are old and why, is.
+        const a = answer as { fields?: unknown; rows?: unknown; every?: unknown; renewing?: unknown; stale?: { says?: unknown } };
+        part = JSON.stringify([a.fields, a.rows, a.stale?.says]);
+        coming = a.renewing === true;
+        // Rows that count as old after a minute are looked at every minute.
+        slowest = Math.min(Math.max(Number(a.every) * 60_000 || 0, cfg.everyMs), cfg.slowestMs);
+      }
+      const news = problem ? problem !== w.problem : part !== w.news || w.problem !== "";
+      if (!problem) {
+        w.text = text;
+        w.news = part;
+      }
       w.problem = problem;
-      w.wait = news && !problem ? cfg.everyMs : Math.min(w.wait * 2, cfg.slowestMs);
+      if (coming) w.wait = w.coming ? Math.min(w.wait * 2, slowest) : cfg.soonMs;
+      else w.wait = news && !problem ? cfg.everyMs : Math.min(Math.max(w.wait, cfg.everyMs / 2) * 2, slowest);
+      w.coming = coming;
+      // The person said no, or did not answer: reading again would only ask them again. It begins anew when the app is opened again.
+      if (no) {
+        w.over = true;
+        all.delete(w);
+      }
       if (w.again) {
         w.again = false;
         later(w, cfg.settleMs);
@@ -161,30 +196,40 @@ function bootWatch(win: Window & { __mb?: unknown }, cfg: typeof WATCH_LIMITS) {
       }
     }
 
+    /** `mini.watch` and `mini.web`: the same call, over another way to read. At most `max` of each. */
+    const keeper = (name: string, reader: (what: string, input: unknown) => Promise<unknown>) => (what: unknown, input: unknown, fn: unknown): (() => void) => {
+      const call = typeof input === "function" && fn === undefined ? input : fn;
+      if (typeof call !== "function") {
+        fail(new Error(`mini.${name} needs a function that shows the answer: mini.${name}("<${name === "web" ? "id" : "action id"}>", {}, function (answer, problem) { ... }).`));
+        return () => {};
+      }
+      const sent = typeof input === "function" ? {} : (input ?? {});
+      const w: Watching = {
+        name, read: () => reader(String(what), sent), fn: call as Watching["fn"],
+        text: undefined, news: undefined, coming: false, problem: "", wait: cfg.everyMs, readAt: 0, reading: false, again: false, over: false, timer: undefined, due: 0,
+      };
+      if (Array.from(all).filter((x) => x.name === name).length >= cfg.max) {
+        fail(new Error(`mini.${name} keeps at most ${cfg.max} reads up to date in one app. Call it once for each when the app opens, not at every redraw, or stop one first.`));
+        void Promise.resolve().then(() => w.fn(null, "This app already keeps as many lists up to date as it can.")).catch(fail);
+        return () => {};
+      }
+      all.add(w);
+      void read(w);
+      return () => {
+        w.over = true;
+        clearTimeout(w.timer);
+        all.delete(w);
+      };
+    };
     return {
-      watch: (action: unknown, input: unknown, fn: unknown): (() => void) => {
-        const call = typeof input === "function" && fn === undefined ? input : fn;
-        if (typeof call !== "function") {
-          fail(new Error('mini.watch needs a function that shows the answer: mini.watch("<action id>", {}, function (answer, problem) { ... }).'));
-          return () => {};
-        }
-        const w: Watching = {
-          action: String(action), input: typeof input === "function" ? {} : (input ?? {}), fn: call as Watching["fn"],
-          text: undefined, problem: "", wait: cfg.everyMs, readAt: 0, reading: false, again: false, over: false, timer: undefined, due: 0,
-        };
-        if (all.size >= cfg.max) {
-          fail(new Error(`mini.watch keeps at most ${cfg.max} reads up to date in one app. Call it once for each when the app opens, not at every redraw, or stop one first.`));
-          void Promise.resolve().then(() => w.fn(null, "This app already keeps as many lists up to date as it can.")).catch(fail);
-          return () => {};
-        }
-        all.add(w);
-        void read(w);
-        return () => {
-          w.over = true;
-          clearTimeout(w.timer);
-          all.delete(w);
-        };
-      },
+      watch: keeper("watch", async (action, input) => {
+        // Through `mini.use`, so that what the person chose this app reads (sources.ts) holds here as well.
+        const { use } = mini() as { use?: (action: string, input: unknown) => Promise<unknown> };
+        if (!use) throw new Error("This app may not use that.");
+        return use(action, input);
+      }),
+      // What Mini has is shown at once, however old; newer rows come with a later read.
+      ...(web ? { web: keeper("web", (id, input) => web(host, id, input, true)), webRead: (id: unknown, input: unknown) => web(host, id, input) } : {}),
     };
   });
 }

@@ -34,6 +34,7 @@ import { SEND_USE } from "./sends";
 import { pagelessSource } from "./sources";
 import { SHOW_USE } from "./shows";
 import { WATCH_USE } from "./watch";
+import { pagelessWeb, WEB_USE } from "./webData";
 import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
@@ -93,6 +94,8 @@ export interface AppSurfaces {
   shows?: true;
   /** The app keeps other apps' data up to date with `mini.watch` (watch.ts). Absent when it does not. The manifest names what it reads (crossApp.ts). */
   watches?: true;
+  /** The app shows website data the person saved, with `mini.web` or `mini.webRead` (webData.ts). Absent when it does not. */
+  web?: true;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -140,6 +143,7 @@ export function surfacesOf(html: string): AppSurfaces {
     ...(SEND_USE.test(script) ? { sends: true as const } : {}),
     ...(SHOW_USE.test(script) ? { shows: true as const } : {}),
     ...(WATCH_USE.test(script) ? { watches: true as const } : {}),
+    ...(WEB_USE.test(script) ? { web: true as const } : {}),
   };
 }
 
@@ -612,8 +616,9 @@ interface WorkerCtx {
 /** The package's `worker.js` for the conventions `app` uses, or null when it uses none. One file, no imports. `sites` are the manifest's, for a job that reads from the internet. */
 export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: Pick<AppDraft, "html">, sites: readonly string[] = []): string | null {
   const uses = surfacesOf(app.html);
-  const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, pagelessSource(app.html));
-  const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, pagelessSource(app.html));
+  const calls = pagelessWeb(app.html, pagelessSource(app.html));
+  const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
+  const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
   const extra = [jobs, tools, agentSetupWorkerSource(namespaceOf(d.id), app.html)].filter((s): s is string => s !== null);
   if (!usesAnySurface(uses) && extra.length === 0) return null;
   const ids = surfaceActionIds(d.id);

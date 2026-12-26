@@ -68,6 +68,7 @@ mod trust_surfaces;
 mod uninstall_owned_work;
 mod updates;
 mod usage;
+mod webdata;
 mod vault_crud_totp;
 mod vault_self_manage;
 mod w10_off_worker;

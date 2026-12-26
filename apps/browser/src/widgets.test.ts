@@ -178,7 +178,7 @@ describe("the manifest's widgets", () => {
   const m = manifest as any;
   it("pass the install checks", () => expect(checkManifest(m)).toEqual([]));
   it("have none actions, valid previews under 8 KB, needs inside the app's capabilities, privacy and a refresh of 30 s or more", () => {
-    expect(m.widgets.map((w: any) => w.id)).toEqual(["tabs", "recent", "team", "updates"]);
+    expect(m.widgets.map((w: any) => w.id)).toEqual(["tabs", "recent", "team", "data", "updates"]);
     const caps = new Set(m.capabilities.map((c: any) => c.id));
     for (const w of m.widgets) {
       const a = m.actions.find((x: any) => x.id === w.action);

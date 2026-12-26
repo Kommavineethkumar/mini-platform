@@ -277,7 +277,7 @@ the installed copy stays and the history says why.
 <!-- sdk:begin type:CapabilityRequest -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher" \| "web.pdf" \| "net.listen"` | One of the capability ids. |
+| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher" \| "shell.settings" \| "web.pdf" \| "net.listen" \| "web.data"` | One of the capability ids. |
 | `reason?` | `string` | Plain words for the install review. |
 <!-- sdk:end -->
 
@@ -290,6 +290,7 @@ the installed copy stays and the history says why.
 | `host.pty` | none | Install review |
 | `host.process` | `commands`: exact command names allowed | Install review |
 | `net.fetch` | `hosts`: `example.com`, `*.example.com`, `127.0.0.1`; `askLocal`: `true` asks the person about other addresses on their own network | Install review |
+| `web.data` | none | Install review, then once for each source |
 | `host.webview` | none (desktop only) | Install review |
 | `host.service` | `commands`: names on `PATH`, absolute paths or `${dataDir}/...` | Install review |
 | `vault` | none | Install review, then a request on every use |

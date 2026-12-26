@@ -2,7 +2,7 @@
 // fetched as text goes through the same bounded reader Articles uses; one opened out of sight answers READ_SCRIPT. Pure.
 import { parseXml, type XmlNode } from "../../../../articles/src/core/xml";
 import { isInline, withoutSilent } from "../../../../articles/src/core/pageTree";
-import { wordCount } from "../../core/lookAgain";
+import { wordCount } from "../../core/wordCount";
 import { normalisePageUrl } from "../../core/neverList";
 import { shopBits } from "./shopHtml";
 import { clean, cut } from "./text";

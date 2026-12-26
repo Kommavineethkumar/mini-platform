@@ -5,6 +5,7 @@ import { surfaceManifest } from "./app/surfaces";
 import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { reachReason } from "./app/reach";
 import { invokeCapability } from "./app/crossApp";
+import { webCapability } from "./app/webData";
 import { effectiveUses, usesCapabilities } from "./app/uses";
 import { defaultReason, review, toManifestCapability } from "./capabilities";
 import { CAPABILITY_RULES, GUIDE_POINTER, capabilityBrief } from "./capabilityBrief";
@@ -124,7 +125,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
   const caps = out.capabilities as Record<string, unknown>[];
   // What the person lets it read is kept in its own storage (core/app/sources.ts), also for an app that saves nothing itself.
   if (invoke.length > 0 && !caps.some((c) => c.id === "storage.kv")) caps.unshift({ id: "storage.kv", reason: "Keep your choice of what it reads from your other apps." });
-  caps.push(...invoke);
+  caps.push(...invoke, ...(d.app ? webCapability(d.app.html) : []));
   out.roles = ["desktop", "server"];
   out.minHost = "0.1.0";
   // First look (Labs): only once the author has written a note with a title and a body.

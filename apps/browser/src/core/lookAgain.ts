@@ -18,6 +18,8 @@
 // screen in the diff panel, or stepped to as a mark in the page). Until then `seen` holds the ids of the changes already seen, so
 // the chip on the next visit counts only what is left, and a seen change stays seen when the page is read again.
 import { plainDigits } from "./letters";
+import { looksSignedIn } from "./signedIn";
+import { wordCount } from "./wordCount";
 import { hostMatches, normalisePageUrl, onNeverList, siteOf } from "./neverList";
 import { CHROME_AFTER_ELSE, CHROME_BEFORE_ELSE, CLOCK_ELSE, COUNTED_ELSE, MONTHS_ELSE, PAID_ELSE, RELATIVE_ELSE, WEEKDAYS_ELSE, WRITTEN_ELSE } from "./timeWords";
 import { altName, modChord } from "./keyNames";
@@ -101,22 +103,7 @@ export const DEFAULT_LIMITS: Limits = { keepMs: KEEP_MS, maxPages: MAX_PAGES, ma
 
 export { MAX_NEVER_HOSTS, NEVER_KV_KEY, NEVER_STORE_HOSTS, type NeverList, normalisePageUrl, onNeverList, readNeverList, siteOf } from "./neverList";
 
-/** Whole path segments that mark an account area (`/login`, `/login.php`, `/settings/...`): a page there is not kept, since its text is likely about the person. */
-const ACCOUNT_PATH = /(^|\/)(login|log-in|signin|sign-in|signup|sign-up|logout|auth|oauth2?|sso|saml|account|accounts|my-account|profile|settings|preferences|billing|checkout|cart|basket|wallet|payment|payments|orders|statements?|transactions|banking|inbox|messages|webmail|mychart|patient-portal|medical-records?|health-records?|admin|dashboard|2fa|mfa|password|reset-password)(\.[a-z0-9]+)?(\/|$)/i;
-const ACCOUNT_HOST = /^(login|signin|auth|accounts?|sso|id|secure|mail|webmail|inbox|my|admin|dashboard|portal|billing|pay|checkout)\./i;
-const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/i;
-
-/**
- * A cheap guess that the page is a sign-in or sits behind one: a password field in the page, or an address that names an account
- * area (accounts.example.com, /login, /settings, /checkout). Pages behind a sign-in at an ordinary address (a members-only article,
- * a doc in a web app) cannot be told apart cheaply and are kept; Forget clears them with the rest.
- */
-export function looksSignedIn(url: string, html = ""): boolean {
-  if (PASSWORD_FIELD.test(html)) return true;
-  let u: URL;
-  try { u = new URL(url); } catch { return true; }
-  return ACCOUNT_HOST.test(u.hostname) || ACCOUNT_PATH.test(u.pathname);
-}
+export { looksSignedIn };
 
 /** Whether a tab's page may be kept at all, before anything is read from it. */
 export function mayKeep(tab: { url: string; private?: boolean; agent?: boolean }, on: boolean, never: readonly string[] = []): boolean {
@@ -393,11 +380,7 @@ export function noiseKey(paragraph: string): string {
   return figuresOf(paragraph).literals.join("#").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-/** Words in a paragraph: tokens with a letter, plus one per two characters of a script written without spaces. */
-export function wordCount(paragraph: string): number {
-  const dense = (paragraph.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/gu) ?? []).length;
-  return paragraph.split(/\s+/).filter((w) => /\p{L}/u.test(w) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(w)).length + Math.floor(dense / 2);
-}
+export { wordCount };
 
 // What a changed figure is, read from the text right around it.
 const CURRENCY_SIGN = "[$€£¥₹₩₽₺₪฿₫₱₦₴₸₲₡¢৳₨]";

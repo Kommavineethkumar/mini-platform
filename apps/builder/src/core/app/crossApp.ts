@@ -176,14 +176,17 @@ const USE_ONCE_RE = new RegExp(USE_RE.source);
 const LITERAL_RE = /^\s*(?:\?\.)?\(\s*(?:"([^"\\\n]*)"|'([^'\\\n]*)'|`([^`\\$\n]*)`)\s*[,)]/;
 
 /** The actions `html` (an app's page) reads from. Derived from its script, as its capabilities are (permissions.ts). */
-export function usedActions(html: string): UsedActions {
+export const usedActions = (html: string): UsedActions => namedCalls(html, USE_RE);
+
+/** What the calls that `call` (a global pattern) finds in the page's scripts, jobs and tools name first, as plain quoted text. Website data (webData.ts) is read the same way. */
+export function namedCalls(html: string, call: RegExp): UsedActions {
   const ids: string[] = [];
   let dynamic = false;
   for (const script of html.matchAll(SCRIPT_RE)) {
     const type = scriptType(script[1] ?? "");
     if (type && !isPagelessType(type) && !/^(?:text\/javascript|application\/javascript|module)$/i.test(type)) continue;
     const body = script[2] ?? "";
-    for (const m of body.matchAll(USE_RE)) {
+    for (const m of body.matchAll(call)) {
       const rest = body.slice(m.index + m[0].length);
       // `mini.use` on its own (a test that it is there, as with `mini.notify`) reaches nothing.
       if (!/^\s*(?:\?\.)?\(/.test(rest)) continue;
@@ -269,7 +272,7 @@ export interface AskedUse {
   id: string;
   /** "List notes" when the catalog knows it, else the id. */
   title: string;
-  /** "Notes"; empty when the catalog does not know the action. */
+  /** "Notes", or the site of website data (webCatalog.ts); empty when it is not known. */
   app: string;
 }
 

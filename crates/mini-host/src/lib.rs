@@ -136,6 +136,7 @@ pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
 pub mod usage; // AK10: local usage counters for widget suggestions
 #[cfg(feature = "caps")]
 mod vaultkeys;
+pub mod webdata; // the capability `web.data`: rows from websites for any app, one yes for each source (CONTRACT § 3.19)
 pub mod widgetrt;
 pub mod widgets;
 mod ws;
@@ -439,6 +440,7 @@ impl HostBuilder {
             together: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             net_asks: Default::default(),
+            webdata: Default::default(),
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
             stain_origins: Mutex::new(Default::default()),

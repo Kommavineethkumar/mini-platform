@@ -50,6 +50,10 @@ impl Hub {
         }
     }
 
+    pub fn is_up(&self, app: &str, id: &str) -> bool {
+        self.lock().is_up(app, id, now_ms())
+    }
+
     pub fn now(&self, now: i64) -> Value {
         json!({ "v": ACTIVITY_VERSION, "since": self.since, "activities": self.lock().list(now) })
     }
@@ -82,6 +86,7 @@ mod tests {
             hub.hear(&Event::new("apps.changed", json!({ "appId": "dev.a", "change": change })));
             let now = hub.now(now_ms());
             assert_eq!(now["activities"].as_array().unwrap().len(), left, "{change}: {now}");
+            assert_eq!((hub.is_up("dev.a", "one"), hub.is_up("dev.b", "one"), hub.is_up("dev.b", "two")), (left == 2, true, false), "{change}");
             if left == 2 {
                 assert_eq!(now["activities"][0]["at"], first.at, "the shell knows an entry by the time of its start event");
             }

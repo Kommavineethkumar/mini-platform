@@ -123,7 +123,11 @@ export function bootRealUse<R extends ReachOptions>(win: Window, cfg: { channel:
     if (typeof d.output === "string") w.done(d.output);
     else w.fail(new Error(typeof d.error === "string" && d.error ? d.error : "Mini could not read it."));
   });
+  const { sampleUse: made } = reach as { sampleUse?: (action: string) => string | undefined };
   const sampleUse = (action: string, input?: unknown) => new Promise<string>((done, fail) => {
+    // Website data (webData.ts): Builder may not read it, so its rows stay made up here too.
+    const rows = action.startsWith("d_") ? made?.(action) : undefined;
+    if (rows !== undefined) return done(rows);
     last += 1;
     const payload = JSON.stringify({ type: "use", id: last, action, input: input ?? {} });
     waiting.set(last, { done, fail });
