@@ -1337,7 +1337,7 @@ export function backlinksFor<T extends Note>(note: Pick<Note, "id" | "text">, no
     const n = notes[i]!;
     if (n.id === note.id || isTrashed(n) || n.text.indexOf("[[") < 0) continue;
     if (loweredNote(n).lower.indexOf(written) < 0) continue;
-    if (extractWikiLinks(n.text).some((l) => l.trim().toLowerCase() === needle)) out.push(n);
+    if (extractWikiLinks(n.text).some((l) => { const to = l.trim().toLowerCase(); return to === needle || (to.startsWith(`${needle}#`) && !/\s/.test(to[needle.length + 1] ?? " ")); })) out.push(n);
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);
 }

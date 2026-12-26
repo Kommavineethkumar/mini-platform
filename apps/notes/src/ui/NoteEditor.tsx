@@ -46,6 +46,8 @@ import { useOutline } from "../outline/useOutline";
 import type { GoWay } from "../gothrough/useGoThrough";
 import type { LiveWindowState } from "../liveWindows";
 import { liveWindowBlock, LiveWindowsContext } from "./LiveWindowBlock";
+import { LiveParts, drawPart, startTrail, type PartsView } from "../liveparts/LivePart";
+import type { LivePartsUse } from "../liveparts/useLiveParts";
 import { useMoveWords } from "../movewords/useMoveWords";
 import { useFolds } from "../parts/useFolds";
 import { useParts } from "../parts/useParts";
@@ -129,7 +131,7 @@ export interface NoteEditorProps {
   /** A new note with the same words (App.tsx `copyNote`). */
   onCopyNote: () => void;
   /** Export the open note or all of them; import notes (NoteFiles.tsx). */
-  files: Pick<NoteFiles, "exportAs" | "exportWord" | "copyOut" | "exportSlides" | "exportAll" | "print" | "pick">;
+  files: Pick<NoteFiles, "written" | "exportAs" | "exportWord" | "copyOut" | "exportSlides" | "exportAll" | "print" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
   /** The notes this one links with (labs): opens the Connections page around it. Absent while the switch is off. */
   onConnections?: (id: string) => void;
@@ -171,6 +173,8 @@ export interface NoteEditorProps {
   stainHere?: string; stainMarks?: readonly StainMark[];
   /** Live windows (Labs): each Creative session linked on a line of its own, as last seen. Absent while the lab is off. */
   liveWindows?: ReadonlyMap<string, LiveWindowState>;
+  /** Parts of other notes shown in this one (labs, liveparts/). Absent while the switch is off. */
+  liveParts?: LivePartsUse | undefined;
 }
 
 /** `ago` inside a sentence: "just now" and "yesterday" lose their capital, a date ("Dec 3") keeps it. */
@@ -224,7 +228,7 @@ export function NoteEditor({
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashError, loadTrash, trashed, purging, restoreNote, setConfirmPurge,
   whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, onCopyNote, files,
   surface, baton, history, actionItems, handOff, changeWithUndo, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, onBringBack, going, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, openFile, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, backlinks, openNote, openLinked, leftBy, goBack, refresh, upsert, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, openFile, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, liveParts, backlinks, openNote, openLinked, leftBy, goBack, refresh, upsert, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer } = refs;
   const { historyOpen, previewing, toggleHistory } = history;
@@ -315,6 +319,10 @@ export function NoteEditor({
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
   const forSomeone = useForSomeone({ sel, draft, notes, readOnly, startFrom, pictures: pictures.draw });
   const code = useCodeCards({ noteId: sel.kind === "note" ? sel.id : null, text: previewDraft, draft, shown: writable && showPreview && !previewing, shared: team, fixed: locked || readOnly || !!conflict, taRef, change: changeWithUndo, openCited });
+  const openId = sel.kind === "note" ? sel.id : null;
+  const partsView = useMemo((): PartsView | null => (liveParts ? { notes: liveParts.notes, openId, acts: liveParts.acts, trail: startTrail(openId),
+    words: { onWikiLink: followLink, onTag: pickTag, hasNote, onLink: openWebLink, onSource: code.open, onApp: openApp, onFile: openFile, pictures: pictures.draw } } : null),
+  [liveParts, openId, followLink, pickTag, hasNote, openWebLink, code.open, openFile, pictures.draw]);
   /** Ask about these: a note still being written is saved first, so the answer can come back to it. */
   const askFrom = async () => {
     const title = draftTitle, ws = workspace.current;
@@ -490,7 +498,7 @@ export function NoteEditor({
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
               {showWrite && <LineRoom taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && liveMarks && <LiveMarks key={shown.current.visit} taRef={taRef} notes={notes} hasNote={hasNote} />}
-              {showWrite && <QuickInsert adds={quickInsert} mates={who?.mates} taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} />}
+              {showWrite && <QuickInsert adds={quickInsert} parts={!!liveParts} mates={who?.mates} taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} />}
               {showWrite && who?.given && <GivingEar taRef={taRef} given={who.given} mates={who.mates} noteId={sel.kind === "note" ? sel.id : null} draft={draft} />}
               {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <TickKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
@@ -503,7 +511,9 @@ export function NoteEditor({
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                   <LiveWindowsContext.Provider value={liveWindows ?? NO_WINDOWS}>
-                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} />
+                  <LiveParts.Provider value={partsView}>
+                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} block={liveWindows ? liveWindowBlock : undefined} part={partsView ? drawPart : undefined} names={who?.mates.length ? faces : undefined} />
+                  </LiveParts.Provider>
                   </LiveWindowsContext.Provider>
                 </div>
               )}

@@ -1,0 +1,32 @@
+/* "Part of a note, shown in another" (labs): the card with another note's words. A quiet sheet of its own, so it is seen where the
+   words of this note stop and the other's begin, with the text in the same column and size. */
+.notes .live-part { position: relative; box-sizing: border-box; margin: var(--sp-1) 0 var(--sp-4); border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--raised); }
+.notes .live-part > header { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding: var(--sp-05) var(--sp-1) var(--sp-05) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); line-height: var(--lh-tight); }
+.notes .live-part .part-name { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; margin-inline-start: calc(-1 * var(--sp-15)); padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.notes .live-part .part-name > svg { flex: none; color: var(--muted); }
+.notes .live-part .part-name:hover { background: var(--hover); }
+.notes .live-part .part-name:focus-visible, .notes .live-part .part-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.notes .live-part .part-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.notes .live-part .part-note { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.notes .live-part .part-sep { flex: none; color: var(--muted); }
+.notes .live-part .part-when { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.notes .live-part .part-words { padding: var(--sp-3) var(--sp-4) var(--sp-35); overflow: hidden; }
+.notes .live-part.folded .part-words { -webkit-mask-image: linear-gradient(#000 calc(100% - 56px), transparent); mask-image: linear-gradient(#000 calc(100% - 56px), transparent); } /* style-ok: a mask, whose black is not a colour on the page */
+.notes .live-part .part-words .md > :last-child { margin-bottom: 0; }
+.notes .live-part .part-words .md :is(h1, h2) { font-size: var(--fs-lg); }
+.notes .live-part .part-words .md > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.notes .live-part .part-quiet { margin: 0; color: var(--muted); }
+.notes .live-part .part-more { display: flex; align-items: center; justify-content: center; gap: var(--sp-15); width: 100%; min-height: var(--hit); border: 0; border-top: 1px solid var(--hair); border-radius: 0 0 var(--r-lg) var(--r-lg); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.notes .live-part .part-more:hover { background: var(--hover); color: var(--ink); }
+/* A card in a card is a step in, not another sheet. */
+.notes .live-part .live-part { box-shadow: none; background: var(--wash); }
+.notes .live-part.missing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-style: dashed; background: transparent; box-shadow: none; color: var(--ink2); font-size: var(--fs-body); }
+.notes .live-part.missing > svg { flex: none; color: var(--muted); }
+.notes .live-part.missing p { flex: 1 1 12em; margin: 0; }
+.notes .md .part-line { display: flex; align-items: baseline; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.notes .md .part-line > svg { flex: none; align-self: center; }
+.notes .md > .md-block:first-child > .live-part { margin-top: 0; }
+.notes .md > .md-block:last-child > .live-part { margin-bottom: 0; }
+.notes.compact .live-part .part-when { display: none; }
+.notes.compact .live-part .part-words { padding-inline: var(--sp-3); }
+@media (forced-colors: active) { .notes .live-part { border-color: CanvasText; } }
