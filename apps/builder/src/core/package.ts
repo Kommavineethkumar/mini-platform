@@ -15,6 +15,7 @@ import { effectiveUses } from "./app/uses";
 import { withoutCalls } from "./app/siteCalls";
 import { withoutWeb } from "./app/webData";
 import { appWorkerSource, surfacesOf } from "./app/surfaces";
+import { addonPackageFiles } from "./addonApp";
 import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
 import { installedAppRuntime, installedHost, installedRuntime } from "./installedRuntime";
@@ -35,6 +36,7 @@ export const APP_CSP = `<meta http-equiv="Content-Security-Policy" content="base
 
 export function installPackage(draft: Draft): Uint8Array {
   if (draft.app) return appPackage(draft, draft.app);
+  if (draft.addon) return zipFiles(addonPackageFiles(draft, draft.addon));
   if (!draft.visual)
     throw new Error(
       "Use the visual studio to prepare an installable project. Code projects can be exported and built.",
@@ -72,7 +74,7 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
   const team = teamKeyFor(draft, surfaces);
   const jobs = jobsOf(page).length > 0;
   const watch = Boolean(surfaces.tables) || jobs;
-  const uses = { kv: caps.includes("storage.kv") || use.length > 0, notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.tables ? { records: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends || setup ? { send: true } : {}), ...(surfaces.shows ? { show: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
+  const uses = { kv: caps.includes("storage.kv") || use.length > 0, notify: caps.includes("notify"), uses: effectiveUses(app.html, app.header.uses).map((use) => use.id), reach, ...(use.length ? { use } : {}), ...(watch ? { watch: true } : {}), ...(surfaces.sharedRead ? { shared: true } : {}), ...(surfaces.tables ? { records: true } : {}), ...(surfaces.links ? { open: true } : {}), ...(surfaces.sends || setup ? { send: true } : {}), ...(surfaces.shows ? { show: true } : {}), ...(team ? { team } : {}), ...(jobs ? { jobsOf: draft.id } : {}) };
   // What its maker says is new in this version. Which one a person read is kept in the app's own storage, so an app without any tells nothing.
   const notes = caps.includes("storage.kv") ? draft.sent?.find((x) => x.version === draft.version)?.news ?? [] : [];
   const news: NewsConfig = { version: draft.version, notes, key: NEWS_KEY, own: [KV_PREFIX, RECORD_PREFIX] };

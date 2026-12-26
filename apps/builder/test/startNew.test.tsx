@@ -94,12 +94,12 @@ describe("the start sheet", () => {
     expect(onCreate.mock.calls[0]).toEqual([expect.objectContaining({ blueprint: "live", name: "Packing" }), expect.anything()]);
   });
 
-  it("an add-on shows the command and no Create; a theme opens the theme maker", async () => {
+  it("an add-on opens the add-on maker with Create and terminal command; a theme opens the theme maker", async () => {
     const { onCreate } = await mount();
     await act(async () => { ([...document.querySelectorAll(".kind")].find((b) => b.textContent?.startsWith("Add-on")) as HTMLElement).click(); });
-    await typeName("Blame lens");
-    expect(document.querySelector("[data-testid=start-addon]")?.textContent).toContain("mini app new blame-lens --kind plugin");
-    expect(button("Create")).toBeUndefined();
+    await vi.waitFor(() => expect(document.querySelector("[data-testid=start-addon]")).not.toBeNull());
+    expect(document.querySelector("[data-testid=start-addon]")?.textContent).toContain("mini app new");
+    expect(button("Create")).toBeDefined();
     await press("Back");
     await act(async () => { ([...document.querySelectorAll(".kind")].find((b) => b.textContent?.startsWith("Theme")) as HTMLElement).click(); });
     expect(document.querySelector("[data-testid=start-theme]")).not.toBeNull();

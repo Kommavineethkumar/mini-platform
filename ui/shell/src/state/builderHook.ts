@@ -137,6 +137,11 @@ function openIn(home: Context | undefined, params: Record<string, string>): bool
 }
 /** A new app for a project (docs/design/projects.md): Start, with the project named by the box. A Builder that is building opens another view of itself. */
 export const startInBuilder = (forProject: { id: string; name: string; color: string; about?: string }): boolean => builderInstalled() && openInBuilder({ start: true, forProject });
+/** Opens Builder straight onto one of its guided makers (theme, add-on, Agent setup, or widget). */
+export function openBuilderMaker(kind: "theme" | "addon" | "agentsetup" | "widget", opts?: { app?: string; point?: string }): boolean {
+  if (!builderInstalled()) return false;
+  return openInBuilder({ start: kind, ...(opts?.app ? { app: opts.app } : {}), ...(opts?.point ? { point: opts.point } : {}) });
+}
 /**
  * The Builder that is on screen takes it, so there are not two of them on one app. Without this, a view that fills the window is
  * opened anew each time. One that is out of sight is brought back by `openView` itself.

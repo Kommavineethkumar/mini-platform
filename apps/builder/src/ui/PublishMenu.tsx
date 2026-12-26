@@ -1,3 +1,4 @@
+import { addonSurfaceNotes } from "../core/addonApp";
 import { surfaceNotes } from "../core/app/surfaces";
 import type { ComponentChildren } from "preact";
 import { Button, Icon, Popover, ToastStack, type StackToast } from "@mini/kit";
@@ -223,7 +224,7 @@ export function PublishMenu(p: PublishMenuProps) {
     close();
     if (c.project === p.draft.projectId) say({ id: "publish", kind: "warn", icon: "warn", text: "The app changed while it was being checked.", sub: "Nothing was sent. Publish it again when you're ready." });
   }, [p.draft.projectId, p.draft.app?.html]);
-  const installable = Boolean(p.draft.app || p.draft.visual);
+  const installable = Boolean(p.draft.app || p.draft.visual || p.draft.addon);
 
   const begin = () => {
     run.current?.abort();
@@ -301,11 +302,16 @@ export function PublishMenu(p: PublishMenuProps) {
   const failed = phase.kind === "failed" ? phase : null;
   const working = phase.kind === "checking";
   const app = p.draft.app;
+  const addon = p.draft.addon;
   // What the app reaches outside itself, said before the person adds it (Mini's install review says it again), then what it
   // does in Mini.
   const reach = app ? asksSentence(appCapabilities(app)) : "";
   // An app that is in this Mini already said all of it when it was added, and About this app still does: an update repeats only the reach.
-  const facts = app ? [...(reach ? [`It will be able to ${reach}. Mini asks you before it is added.`] : []), ...(have ? [] : surfaceNotes(app))] : [];
+  const facts = app
+    ? [...(reach ? [`It will be able to ${reach}. Mini asks you before it is added.`] : []), ...(have ? [] : surfaceNotes(app))]
+    : addon && !have
+      ? addonSurfaceNotes(addon)
+      : [];
   const shownFacts = allFacts ? facts : facts.slice(0, SHOWN_FACTS);
   // Why the main button is off, or what it is doing. Nothing when it can simply be pressed.
   const note = !p.install
@@ -335,6 +341,7 @@ export function PublishMenu(p: PublishMenuProps) {
           if (at) { close(); return; }
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           setAt({ x: Math.max(8, r.right - PANEL_WIDTH), y: r.bottom + 4 });
+          void import("../core/sending");
           look();
         }}>
         Publish

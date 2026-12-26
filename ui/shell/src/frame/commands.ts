@@ -67,7 +67,7 @@ import { startVoice, voiceAvailable } from "./voice/start";
 import { inboxTeam, openInbox } from "../state/inbox";
 import { openWalk } from "../state/inboxWalk";
 import { openAgentsInbox } from "../state/agentAttention";
-import { agentInstalled, askToOpenBuilder, builderInstalled, openAgentToBuild } from "../state/builderHook";
+import { agentInstalled, askToOpenBuilder, builderInstalled, openAgentToBuild, openBuilderMaker } from "../state/builderHook";
 import { navigate, openView, paletteOpen, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, closedPane, itemTitle, reopenPane, agentApp, goHome } from "../state/store";
 import { protection } from "../state/lock";
 import { checkFromMenu } from "../state/appUpdate";
@@ -212,6 +212,10 @@ export const COMMANDS: Record<string, () => void> = {
   openAgentsInbox,
   /** "Open visual Builder": asks first (the Open the Builder dialog), then opens the Builder app in a pane. */
   openBuilder: askToOpenBuilder,
+  /** Open Builder's guided makers directly from the command bar. */
+  makeThemeInBuilder: () => { openBuilderMaker("theme"); },
+  makeAddonInBuilder: () => { openBuilderMaker("addon"); },
+  makeAgentSetupInBuilder: () => { openBuilderMaker("agentsetup"); },
   /** "Build an app with the Agent": opens the Agent on an unsent draft that installs and follows the mini-app skill. */
   buildWithAgent: () => { openAgentToBuild(); },
   openPalette: () => { paletteOpen.value = true; },
@@ -450,6 +454,9 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "openInbox", title: "Open inbox", sub: "Mentions, assignments and requests from your team", keywords: ["inbox", "notifications", "mentions", "assigned", "review", "team", "unread"], icon: "bell", available: () => true },
   { name: "goThroughInbox", title: "Go through your inbox", sub: "Everything unread, one at a time", keywords: ["inbox", "triage", "unread", "catch up", "one by one", "clear", "notifications", "mentions", "team"], icon: "bell", available: () => inboxTeam.value !== null },
   { name: "openBuilder", title: "Open visual Builder", sub: "Make or change an app", keywords: ["builder", "visual builder", "build", "make", "create", "app", "widget", "compose"], icon: "box", available: builderInstalled },
+  { name: "makeThemeInBuilder", title: "Make a theme in Builder", sub: "Design a custom light and dark colour pack for Mini", keywords: ["theme", "colour", "color", "appearance", "pack", "customise", "builder", "design"], icon: "star", available: builderInstalled },
+  { name: "makeAddonInBuilder", title: "Make an add-on in Builder", sub: "Add commands to Mini's command bar or another app", keywords: ["add-on", "addon", "plugin", "extension", "command", "editor", "builder", "customise"], icon: "puzzle", available: builderInstalled },
+  { name: "makeAgentSetupInBuilder", title: "Make an Agent setup in Builder", sub: "Build a custom Agent workflow with Canvas stages and controls", keywords: ["agent", "setup", "harness", "workflow", "canvas", "builder", "customise"], icon: "sliders", available: builderInstalled },
   { name: "buildWithAgent", title: "Build an app with the Agent", sub: "Start a chat that follows the Mini app skill", keywords: ["agent", "build", "make", "create", "app", "skill", "claude", "code"], icon: "box", available: agentInstalled },
   { name: "voice", title: "Start voice", sub: "Talk to Mini", keywords: ["voice", "talk", "speak", "dictate", "microphone", "listen"], icon: "mic", available: voiceAvailable },
   { name: MENUBAR_COMMAND, title: "Open the menu bar window", sub: "Chat, build or note from any app", keywords: ["menu bar", "tray", "quick", "small window", "popover", "chat", "ask", "note", "control panel"], icon: "dock", available: isDesktop },

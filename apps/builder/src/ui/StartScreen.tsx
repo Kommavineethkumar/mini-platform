@@ -34,7 +34,7 @@ import { agoInside } from "./when";
 
 /** Whether the person has worked on this draft, so Start offers "Continue <name>": a saved project, or a blueprint they changed. */
 export function hasRecentWork(d: Draft): boolean {
-  if (d.projectId !== undefined || d.app || d.visual) return true;
+  if (d.projectId !== undefined || d.app || d.visual || d.addon) return true;
   return JSON.stringify(d) !== JSON.stringify(draftOf(d.blueprint));
 }
 

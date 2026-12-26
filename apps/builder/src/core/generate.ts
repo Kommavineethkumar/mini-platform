@@ -1,4 +1,5 @@
 // From a Draft to a runnable Mini app: the manifest, and the whole folder (manifest, package.json, src/main.tsx, src/styles.css, README…).
+import { addonManifest } from "./addonApp";
 import { blueprint, partsOf } from "./blueprints";
 import { deriveCaps } from "./app/permissions";
 import { surfaceManifest } from "./app/surfaces";
@@ -6,6 +7,7 @@ import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { reachReason } from "./app/reach";
 import { invokeCapability } from "./app/crossApp";
 import { callsCapability } from "./app/siteCalls";
+import { sharedDataCapability } from "./app/sharedData";
 import { webCapability } from "./app/webData";
 import { effectiveUses, usesCapabilities } from "./app/uses";
 import { defaultReason, review, toManifestCapability } from "./capabilities";
@@ -69,6 +71,7 @@ export function appCapabilities(app: AppDraft): CapDraft[] {
 
 /** The manifest for a draft, as the object that goes into manifest.json. */
 export function draftToManifest(d: Draft): Record<string, unknown> {
+  if (d.addon) return addonManifest(d, d.addon);
   const m: Record<string, unknown> = {};
   // An html app is one page: one view, and no worker, actions or widgets (build plan E12) unless its script uses a convention below.
   if (d.app) m.views = [{ id: "main", title: d.name, slots: ["pane", "full-page", "window"], default: "pane" }];
@@ -93,13 +96,14 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
       m.widgets=[{id:"visual",title:d.name,action:"studio.widget.v1",sizes:["s","m"],defaultSize:"m",refreshSec:60}];
     }
   }
-  // What the app's own script switches on (app/surfaces.ts): a widget, an "Add to" action, reminders. None: no worker.
+  // What the app's own script switches on (app/surfaces.ts): a widget, an "Add to" action, reminders, sharedData. None: no worker.
   const extra = d.app ? surfaceManifest(d, d.app, appCapabilities(d.app).map((c) => c.id)) : null;
   if (extra) {
     m.actions = extra.actions;
     if (extra.widgets) m.widgets = extra.widgets;
     if (extra.background) m.background = extra.background;
     if (extra.launcher) m.launcher = extra.launcher;
+    if (extra.sharedData?.length) m.sharedData = extra.sharedData;
   }
   if (!d.app) applyWidgetDesign(m, d);
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
@@ -116,7 +120,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
     category: "developer",
     entry: { ...(hasView ? { ui: "ui/index.html" } : {}), ...(d.app && !extra ? {} : { worker: "worker.js" }) },
   };
-  for (const k of ["views", "actions", "widgets", "skills", "background", "topbar", "launcher"]) if (m[k] !== undefined) out[k] = m[k];
+  for (const k of ["views", "actions", "widgets", "skills", "background", "topbar", "launcher", "sharedData"]) if (m[k] !== undefined) out[k] = m[k];
   out.capabilities = (d.app ? appCapabilities(d.app) : d.capabilities).map(toManifestCapability);
   // An html app's sites come from generated code, so the host holds each to public addresses (`publicOnly`, mini-caps net.rs):
   // a listed name can never reach this computer or the local network, whatever it resolves to.
@@ -126,7 +130,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
   const caps = out.capabilities as Record<string, unknown>[];
   // What the person lets it read is kept in its own storage (core/app/sources.ts), also for an app that saves nothing itself.
   if (invoke.length > 0 && !caps.some((c) => c.id === "storage.kv")) caps.unshift({ id: "storage.kv", reason: "Keep your choice of what it reads from your other apps." });
-  caps.push(...invoke, ...(d.app ? [...webCapability(d.app.html), ...callsCapability(d.app.html)] : []));
+  caps.push(...invoke, ...(d.app ? [...webCapability(d.app.html), ...callsCapability(d.app.html), ...sharedDataCapability(d.app.html)] : []));
   out.roles = ["desktop", "server"];
   out.minHost = "0.1.0";
   // First look (Labs): only once the author has written a note with a title and a body.

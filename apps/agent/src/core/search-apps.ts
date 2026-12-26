@@ -263,8 +263,8 @@ export const APP_SOURCES: readonly AppSource[] = [
     rows: (o) => list(o, "codes").map((c) => ({ title: str(c.name), text: str(c.detail) })) },
   { app: "dev.mini.recipes", action: "recipes.find.v1", calls: (want) => [{ want, limit: 5 }],
     rows: (o) => list(o, "recipes").map((r) => ({ title: str(r.title), text: str(r.description) })) },
-  { app: "dev.mini.builder", action: "builder.apps.list.v1", calls: () => [{}],
-    rows: (o) => list(o, "apps").map((a) => ({ title: str(a.name), text: said("An app you made", str(a.about)) })) },
+  { app: "dev.mini.builder", action: "builder.apps.list.v1", calls: () => [{}], read: "builder.app.get.v1",
+    rows: (o) => list(o, "apps").map((a) => ({ title: str(a.name), text: said("An app you made", str(a.about)), read: { app: str(a.draftId) } })) },
   { app: "dev.mini.creative", action: "creative.sessions.find.v1", every: true, calls: (query) => [{ query, limit: 20 }], read: "creative.session.read.v1",
     rows: (o) => list(o, "sessions").map((s) => ({ title: str(s.title), text: said(str(s.kind), str(s.group), str(s.cameTo)), ...at(s.starts ?? s.date), read: { session: str(s.id) } })) },
 ];

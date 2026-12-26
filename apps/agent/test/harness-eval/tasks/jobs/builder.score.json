@@ -1,0 +1,6 @@
+{
+  "tasks": {
+    "build a Mini add-on, self-test it, and track it in notes and board": { "passed": true, "modelCalls": 8, "toolCalls": 8, "usd": 0.069 },
+    "custom Agent setup, colour theme, rename, note, and board follow-up": { "passed": true, "modelCalls": 5, "toolCalls": 7, "usd": 0.0513 }
+  }
+}

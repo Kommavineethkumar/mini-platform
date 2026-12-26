@@ -1,4 +1,5 @@
 // Small, pure edits to a draft: what each control in the studio does. Kept apart from the UI so they can be tested.
+import { reviveAddon } from "./addonApp";
 import { reviveIcon } from "./appIcon";
 import { readIcon } from "@mini/draw";
 import { reviveVisual } from "./visual";
@@ -70,9 +71,10 @@ export function revive(raw: unknown, fallback: string): Draft {
   const sent = reviveSent(r.sent);
   const fromTeam = readOrigin(r.fromTeam);
   const carried = readCarried(r.carried);
-  // A draft is a visual project or an html app, never both: if storage somehow holds both, the app wins.
+  // A draft is an html app, a Mini add-on, or a visual project, never more than one.
   const app = reviveApp(r.app);
-  const visual = app ? undefined : reviveVisual(r.visual);
+  const addon = app ? undefined : reviveAddon(r.addon);
+  const visual = app || addon ? undefined : reviveVisual(r.visual);
   return {
     blueprint: base.blueprint,
     ...(typeof r.projectId === "string" ? { projectId: r.projectId } : {}),
@@ -81,6 +83,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(carried ? { carried } : {}),
     ...(visual ? { visual } : {}),
     ...(app ? { app } : {}),
+    ...(addon ? { addon } : {}),
     ...(typeof r.asked === "string" && r.asked ? { asked: r.asked } : {}),
     ...(typeof r.wanted === "string" && r.wanted ? { wanted: r.wanted } : {}),
     id: str(r.id, base.id), name: str(r.name, base.name), version: str(r.version, base.version), description: str(r.description, base.description),

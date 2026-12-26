@@ -6,7 +6,6 @@ import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft, SentTo } from "../core/types";
-import type { MakeKind } from "../core/kinds";
 import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
 import { readScreens } from "../core/screensRead";
 import { keptAfter, liveLine, livePage, liveVersion, markedOut, putBack } from "../core/published";
@@ -105,7 +104,9 @@ import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 import { partsOf } from "../core/app/changes";
 import { AGENT_SETUP_START } from "../core/app/agentSetup";
-import { setupStartParam } from "../core/handoff";
+import { COMMAND_BAR_TARGET, EDITOR_TARGET, discoverExtensionTargets, type AddonTarget } from "../core/addonApp";
+import { listSavedThemes } from "../core/themeStore";
+import { makerStartParam, setupStartParam, type MakerStart } from "../core/handoff";
 import { askedArrival } from "../core/draftCreate";
 import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
@@ -587,10 +588,20 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [fanStart, setFanStart] = useState<{ n: number; start: FanOutStart } | null>(() => (host.fanOut ? { n: 1, start: host.fanOut } : null));
   const [fanning, setFanning] = useState(() => fanOutLab && Boolean(host.fanOut));
   const [fanSaid, setFanSaid] = useState("");
-  // BLD-01: the "What are you making?" sheet, opened from Compose's New… button.
+  // BLD-01: the "What are you making?" sheet, opened from Compose's New… button or via deep link (`makerStartParam`).
   const [starting, setStarting] = useState(false);
-  const [startingKind, setStartingKind] = useState<MakeKind | null>(null);
+  const [makerStart, setMakerStart] = useState<MakerStart | null>(null);
+  const [addonTargets, setAddonTargets] = useState<AddonTarget[]>([COMMAND_BAR_TARGET, EDITOR_TARGET]);
   const fromStart = useRef(false);
+  useEffect(() => {
+    if (!starting || !host.request) return;
+    let live = true;
+    host.request("GET", "/api/v1/apps").then(
+      (rows) => { if (live) setAddonTargets(discoverExtensionTargets(rows)); },
+      () => { /* built-in command bar + Editor targets remain available */ },
+    );
+    return () => { live = false; };
+  }, [starting]);
   // Labs: Point at your app. Off unless the Builder setting `labsPointAt` is on.
   const [pointLab, setPointLab] = useState(() => { try { return pointOn(labs()); } catch { return false; } });
   const [pointing, setPointing] = useState(false);
@@ -2070,6 +2081,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const onParams = useRef<(params: unknown) => Promise<void>>(async () => {});
   const handedIn = useRef(new Set<string>());
   onParams.current = async (params: unknown) => {
+    // Deep link straight into a guided maker (Add-on, Theme, Agent setup, Widget, Board kit), e.g. from Shell, Settings, or Agent.
+    const maker = makerStartParam(params);
+    if (maker) {
+      if (runCtl.current && host.another) { host.another(params as Record<string, unknown>); return; }
+      setMakerStart(maker);
+      setAtStart(false);
+      setWorking(false);
+      setPane("compose");
+      setStarting(true);
+      fromStart.current = true;
+      return;
+    }
     // The view another Builder that is building asked for (ui/useSideRows.ts): Start, with nothing made until the person asks.
     if (startParam(params)) {
       if (!host.model) {
@@ -2077,7 +2100,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           setAtStart(false);
           setWorking(false);
           setPane("compose");
-          setStartingKind("agentsetup");
+          setMakerStart({ kind: "agentsetup" });
           setStarting(true);
           fromStart.current = false;
         }
@@ -2448,17 +2471,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const connectModel = openCore && (() => openCore({ app: "core", view: "settings", params: { section: "models", row: "add-provider", connect: "found" } }));
   // Start › Start from a template: the studio's "What are you making?" sheet, over Compose.
   const openTemplates = () => {
+    setMakerStart(null);
     setAtStart(false);
     setWorking(false);
     setPane("compose");
-    setStartingKind(null);
     setStarting(true);
     fromStart.current = true;
   };
   // Cancelling the sheet goes back to where it was opened from: Start, or the Compose page.
   const closeStarting = () => {
+    setMakerStart(null);
     setStarting(false);
-    setStartingKind(null);
     if (fromStart.current) setAtStart(true);
     fromStart.current = false;
   };
@@ -3108,7 +3131,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 <>
                   <div class="bd-col">
                     <div class="panel">
-                      <div class="ph"><h2 class="cap-t">Template</h2><span class="grow" /><Button size="sm" onClick={() => { fromStart.current = false; setStarting(true); }}>New…</Button></div>
+                      <div class="ph"><h2 class="cap-t">Template</h2><span class="grow" /><Button size="sm" onClick={() => { setMakerStart(null); fromStart.current = false; setStarting(true); }}>New…</Button></div>
                       <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
                       <ul class="hl" aria-label="What this template does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
                     </div>
@@ -3133,7 +3156,23 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   </div>
                 </>
               ) : <div class="panel"><Loading what="Loading composer…" /></div>}
-              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={closeStarting} model={host.model} themeNow={theme} onTheme={host.onTheme} initialKind={startingKind} {...(liveCards && host.openView ? { liveCard: (t) => host.openView?.(t) } : {})} {...(kitLab || host.kits ? { boardKits: { shelf: host.kits ?? null, ...(host.kitTeam ? { team: host.kitTeam } : {}), ...(kitLab ? {} : { off: true }) } } : {})} />}
+              {starting && composeMod && (
+                <composeMod.StartNew
+                  draft={draft}
+                  onCreate={createNew}
+                  onClose={closeStarting}
+                  model={host.model}
+                  themeNow={theme}
+                  onTheme={host.onTheme}
+                  addonTargets={addonTargets}
+                  initialKind={makerStart?.kind ?? null}
+                  {...(makerStart?.app || makerStart?.point ? { initialTarget: { ...(makerStart.app ? { app: makerStart.app } : {}), ...(makerStart.point ? { point: makerStart.point } : {}) } } : {})}
+                  {...(makerStart?.theme ? { initialThemeId: makerStart.theme } : {})}
+                  {...(host.starters ? { savedThemes: () => listSavedThemes(host.starters!) } : {})}
+                  {...(liveCards && host.openView ? { liveCard: (t) => host.openView?.(t) } : {})}
+                  {...(kitLab || host.kits ? { boardKits: { shelf: host.kits ?? null, ...(host.kitTeam ? { team: host.kitTeam } : {}), ...(kitLab ? {} : { off: true }) } } : {})}
+                />
+              )}
             </section>
           )}
 

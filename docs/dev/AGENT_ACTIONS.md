@@ -84,7 +84,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Portal | Admin steps stay with people | A project's status and dates; search the organisation's documents | open |
 | Canvas | Draws on its own live board; asks the person to lay out a site, their open tabs, a project or pages it found (Labs, `canvas.pages.lay.v1`: it hears only that they were asked) | List boards, read one as text, add a note to one. Refused on purpose today | needs a decision |
 | Creative | Once the person allows it in Creative's settings (`Let Mini's Agent work with my sessions`, off by default), and only in a personal workspace: find and read sessions, list decisions and what is open, start a session, add cards, move or label a card | Change a card's words; everything in a shared session. The worker cannot reach a team's room, and what a shared one may tell the Agent is still to be decided | open |
-| Builder | Find a ready-made app or a starter of one's own and make an app from it, start one from a description, ask for a change | Rename; publishing stays with the person | open |
+| Builder | Discover what Builder can make (kinds, presets, extension targets), find and use ready-made apps or own starters, inspect, rename, draft, build or change apps, and create add-ons, custom Agent setups and colour theme packs | Publishing, installing, sharing and applying themes stay with the person | stays |
 | Moldable | Pages, search, scripts | Rename and delete a page; writing a page loses its pin | open |
 | Browser | Tabs, pages, fill, watch, website data (look at a page, save, read again), website APIs (learn a page, save a call, read with it, do something with it) | Change bookmarks, save for later, collections (the Browser work owns these) | open |
 | Articles | Reads what the person keeps, when they allow it | Follows Articles' own rule | stays |
@@ -119,6 +119,8 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Half of that shop was a gift", for one payment in Spending | `spending.split.v1` | `spending.categories.set.v1`, which moves whole entries |
 | "Add the pizza to Flat", a group shared with others | `sharedcosts.team.cost.add.v1` | `sharedcosts.cost.add.v1`, for the person's own group |
 | "Make me an app for my stock" | `builder.starters.find.v1`, then `builder.starter.use.v1` when one fits | `builder.draft.create.v1`, which waits for a press and an AI model |
+| "Make Mini look warm and dark" (custom colour theme pack) | `builder.theme.create.v1`, which saves a pack to preview in Builder | `platform.settings.set.v1`, which switches Mini's built-in theme and accent |
+| "Add a command to Mini's command bar or Editor" | `builder.addon.create.v1`, which scaffolds an installable add-on | `builder.draft.create.v1`, which starts a standalone app |
 | Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |
 | "Every Monday at nine, write" for the hour plan | `capital.hour.repeat.v1` | `capital.hour.plan.v1` once for each week |
 | "Spread my backlog over the week", "swap those two hours" | `capital.week.arrange.v1`, all of it or nothing, with one undo | `capital.hour.plan.v1` once for each, which leaves the items unaware of it |

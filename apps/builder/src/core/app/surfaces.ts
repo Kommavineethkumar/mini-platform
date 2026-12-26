@@ -37,6 +37,7 @@ import { SHOW_USE } from "./shows";
 import { WATCH_USE } from "./watch";
 import { pagelessSites } from "./siteCalls";
 import { pagelessWeb, WEB_USE } from "./webData";
+import { sharedDataManifest, sharedDataNotes, sharedDataWorkerSource, usesSharedDataRead } from "./sharedData";
 import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
@@ -98,6 +99,10 @@ export interface AppSurfaces {
   watches?: true;
   /** The app shows website data the person saved, with `mini.web` or `mini.webRead` (webData.ts). Absent when it does not. */
   web?: true;
+  /** The app offers live data sets to other Mini apps (`sharedData.ts`). Absent when it offers none. */
+  sharedOffer?: true;
+  /** The app reads live data shared by other Mini apps with `mini.shared` (`sharedData.ts`). Absent when it does not. */
+  sharedRead?: true;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -136,6 +141,8 @@ export function surfacesOf(html: string): AppSurfaces {
   const script = scriptText(html);
   const tables = TABLE_USE.test(script) ? tablesOf(html) : [];
   const writes = /(?<![\w$])localStorage\s*\.\s*setItem\s*\(|(?<![\w$])localStorage\s*\[/.test(script);
+  const offersShared = sharedDataManifest(tables, html).length > 0;
+  const readsShared = usesSharedDataRead(html);
   return {
     widget: (writes && WIDGET_USE.test(script)) || WIDGET_SAVE.test(script),
     inbox: INBOX_USE.test(script),
@@ -146,11 +153,13 @@ export function surfacesOf(html: string): AppSurfaces {
     ...(SHOW_USE.test(script) ? { shows: true as const } : {}),
     ...(WATCH_USE.test(script) ? { watches: true as const } : {}),
     ...(WEB_USE.test(script) ? { web: true as const } : {}),
+    ...(offersShared ? { sharedOffer: true as const } : {}),
+    ...(readsShared ? { sharedRead: true as const } : {}),
   };
 }
 
 /** Whether the app needs a worker and manifest entries. Opening websites and handing things to other apps need neither. */
-export const usesAnySurface = (s: AppSurfaces) => s.widget || s.inbox || s.reminders || !!s.tables?.length;
+export const usesAnySurface = (s: AppSurfaces) => s.widget || s.inbox || s.reminders || !!s.tables?.length || !!s.sharedOffer;
 
 // ---- the widget summary ---------------------------------------------------------------------------
 
@@ -486,6 +495,8 @@ export interface SurfaceManifest {
   background?: Record<string, unknown>;
   /** The tables' commands in Mini's launcher, and the action its search asks (launch.ts). */
   launcher?: Record<string, unknown>;
+  /** Live data sets offered by this app to other Mini apps (`sharedData.ts`). */
+  sharedData?: Record<string, unknown>[];
 }
 
 /**
@@ -499,9 +510,11 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   const jobs = jobManifest(namespaceOf(d.id), name, app.html, caps);
   const tools = toolManifestActions(namespaceOf(d.id), name, app.html);
   const setup = agentSetupOf(app.html);
-  if (!usesAnySurface(uses) && !jobs && tools.length === 0 && !setup) return null;
+  const shared = sharedDataManifest(uses.tables ?? [], app.html);
+  if (!usesAnySurface(uses) && !jobs && tools.length === 0 && !setup && shared.length === 0) return null;
   const ids = surfaceActionIds(d.id);
   const out: SurfaceManifest = { actions: [...tools, ...(setup ? [agentSetupAction(namespaceOf(d.id), name)] : [])] };
+  if (shared.length > 0) out.sharedData = shared;
   const only = (wanted: string[]) => wanted.filter((c) => caps.includes(c));
   if (uses.widget) {
     out.actions.push({
@@ -593,7 +606,7 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   out.push(...recordNotes(uses.tables ?? []), ...launcherNote(uses.tables ?? []));
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn them on: Mini offers it right after the app is added.");
-  out.push(...toolNotes(app.html), ...agentSetupNote(app.html));
+  out.push(...toolNotes(app.html), ...agentSetupNote(app.html), ...sharedDataNotes(uses.tables ?? [], app.html));
   if (uses.links) out.push("It can open websites in your browser when you press a link.");
   if (uses.sends) out.push("It can hand a task, a note or an event to another app. Mini asks you each time.");
   if (uses.shows) out.push("It can open a note, a task, an event or a file in its own app when you press it.");
@@ -621,7 +634,8 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   const calls = pagelessSites(app.html, pagelessWeb(app.html, pagelessSource(app.html)));
   const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
   const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
-  const extra = [jobs, tools, agentSetupWorkerSource(namespaceOf(d.id), app.html)].filter((s): s is string => s !== null);
+  const shared = sharedDataWorkerSource(uses.tables ?? [], app.html, LS_PREFIX);
+  const extra = [jobs, tools, agentSetupWorkerSource(namespaceOf(d.id), app.html), shared].filter((s): s is string => s !== null);
   if (!usesAnySurface(uses) && extra.length === 0) return null;
   const ids = surfaceActionIds(d.id);
   const config: WorkerConfig = {

@@ -520,6 +520,224 @@
       "sideEffect": "local",
       "handler": "worker",
       "timeoutMs": 600000
+    },
+    {
+      "id": "builder.capabilities.list.v1",
+      "title": "List what Builder can make",
+      "description": "Use this when the person asks what they can build or customise with Builder: apps, add-ons for Mini's command bar or Editor, custom Agent setups with Canvas stages and controls, contrast-checked colour themes, widgets, and app surfaces (tables, live shared data, reminders, tools). Keeps nothing.",
+      "input": { "type": "object", "properties": {} },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kinds": { "type": "array", "items": { "type": "object" } },
+          "setupPresets": { "type": "array", "items": { "type": "object" } },
+          "addonPresets": { "type": "array", "items": { "type": "object" } },
+          "addonTargets": { "type": "array", "items": { "type": "object" } },
+          "palettes": { "type": "array", "items": { "type": "string" } },
+          "appSurfaces": { "type": "array", "items": { "type": "string" } },
+          "directMiniNote": { "type": "string" }
+        },
+        "required": ["kinds", "setupPresets", "addonPresets", "addonTargets", "palettes", "appSurfaces", "directMiniNote"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.app.get.v1",
+      "title": "Inspect a Builder project",
+      "description": "Use this when the person asks what is inside an app, add-on, or Agent setup in Builder: its screens, tables, live shared data sets, tools, jobs, connected Mini actions, capabilities, add-on commands, Agent setup stages, waiting change, and recent turns. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The draftId from builder.apps.list.v1, its Mini app id, or its unique name." }
+        },
+        "required": ["app"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "appId": { "type": "string" },
+          "name": { "type": "string" },
+          "about": { "type": "string" },
+          "kind": { "type": "string", "enum": ["addon", "agentsetup", "app", "visual", "draft"] },
+          "version": { "type": "number" },
+          "published": { "type": "boolean" },
+          "unpublishedChanges": { "type": "boolean" },
+          "waitingChange": { "type": "string" },
+          "asked": { "type": "string" },
+          "surfaces": { "type": "array", "items": { "type": "string" } },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "screens": { "type": "array", "items": { "type": "string" } },
+          "tables": { "type": "array", "items": { "type": "object" } },
+          "sharedDataOffered": { "type": "array", "items": { "type": "object" } },
+          "sharedDataRead": { "type": "array", "items": { "type": "object" } },
+          "tools": { "type": "array", "items": { "type": "object" } },
+          "jobs": { "type": "array", "items": { "type": "object" } },
+          "connectedActions": { "type": "array", "items": { "type": "string" } },
+          "agentSetup": { "type": "object" },
+          "addon": { "type": "object" },
+          "recentTurns": { "type": "array", "items": { "type": "object" } }
+        },
+        "required": ["draftId", "appId", "name", "about", "kind", "version", "published", "unpublishedChanges", "surfaces", "capabilities", "screens", "tables", "sharedDataOffered", "sharedDataRead", "tools", "jobs", "connectedActions", "recentTurns"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.app.rename.v1",
+      "title": "Rename a Builder project",
+      "description": "Use this when the person asks to rename an app, add-on, or Agent setup in Builder. Updates its title and main heading as an undoable step while keeping its app id, data, and permissions unchanged. Nothing is installed or published.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The draftId, Mini app id, or unique name." },
+          "name": { "type": "string", "minLength": 1, "maxLength": 40, "description": "The new name." }
+        },
+        "required": ["app", "name"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "from": { "type": "string" },
+          "name": { "type": "string" },
+          "published": { "type": "boolean" },
+          "next": { "type": "string" }
+        },
+        "required": ["draftId", "from", "name", "published", "next"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.setup.create.v1",
+      "title": "Create a custom Agent setup",
+      "description": "Use this when the person wants a custom Agent setup or workflow with Canvas stages, live steering controls, intake fields, rules, and an optional Board Kit colour palette. Builds a complete runnable app in Builder with no AI model needed. Nothing is installed or published until the person presses Publish in Builder.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "preset": { "type": "string", "enum": ["release", "speed", "research", "blank"], "description": "Optional starting preset." },
+          "name": { "type": "string", "maxLength": 40 },
+          "about": { "type": "string", "maxLength": 160 },
+          "method": { "type": "string", "maxLength": 1200, "description": "Short method lines, one sentence per line." },
+          "fits": { "type": "array", "maxItems": 8, "items": { "type": "string", "maxLength": 30 } },
+          "icon": { "type": "string", "maxLength": 24 },
+          "stages": { "type": "array", "minItems": 2, "maxItems": 8, "items": { "type": "object", "properties": { "label": { "type": "string", "maxLength": 28 }, "about": { "type": "string", "maxLength": 100 }, "art": { "type": "string", "maxLength": 24 } }, "required": ["label"] } },
+          "controls": { "type": "array", "maxItems": 8, "items": { "type": "object", "properties": { "label": { "type": "string", "maxLength": 40 }, "about": { "type": "string", "maxLength": 120 }, "shape": { "type": "string", "enum": ["steps", "number", "switch"] }, "options": { "type": "array", "items": { "type": "string" } }, "min": { "type": "number" }, "max": { "type": "number" }, "step": { "type": "number" }, "unit": { "type": "string" }, "start": {} }, "required": ["label", "shape"] } },
+          "fill": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "id": { "type": "string" }, "label": { "type": "string", "maxLength": 40 }, "role": { "type": "string" }, "need": { "type": "boolean" }, "hint": { "type": "string", "maxLength": 120 } }, "required": ["label", "role"] } },
+          "rules": { "type": "array", "maxItems": 8, "items": { "type": "string" } },
+          "palette": { "type": "string", "maxLength": 40, "description": "Optional Board Kit colour set name from builder.capabilities.list.v1." },
+          "kitName": { "type": "string", "maxLength": 40 }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "name": { "type": "string" },
+          "stages": { "type": "array", "items": { "type": "string" } },
+          "controls": { "type": "array", "items": { "type": "string" } },
+          "kit": { "type": "string" },
+          "next": { "type": "string" }
+        },
+        "required": ["draftId", "name", "stages", "controls", "next"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.addon.create.v1",
+      "title": "Create a Mini add-on",
+      "description": "Use this when the person wants an add-on or plugin that adds commands to Mini's command bar, Editor's menu, or another installed app's extension point. Builds a complete plugin package in Builder from a preset or custom commands with no AI model needed, and can self-test the first command. Nothing is installed or published until the person presses Publish in Builder.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "preset": { "type": "string", "maxLength": 40, "description": "Preset id from builder.capabilities.list.v1 (e.g. sort-lines, format-json, quick-slug, quick-counter)." },
+          "name": { "type": "string", "maxLength": 40 },
+          "description": { "type": "string", "maxLength": 300 },
+          "icon": { "type": "string", "maxLength": 24 },
+          "target": { "type": "object", "properties": { "app": { "type": "string" }, "appName": { "type": "string" }, "point": { "type": "string" }, "pointTitle": { "type": "string" }, "range": { "type": "string" } }, "required": ["app", "point"] },
+          "commands": { "type": "array", "maxItems": 10, "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string", "maxLength": 60 }, "description": { "type": "string", "maxLength": 160 }, "needs": { "type": "string", "enum": ["selection"] }, "sideEffect": { "type": "string", "enum": ["none", "local"] }, "code": { "type": "string", "maxLength": 8000 } }, "required": ["title", "code"] } },
+          "capabilities": { "type": "array", "items": { "type": "string", "enum": ["storage.kv", "notify"] } },
+          "sampleInput": { "type": "string", "maxLength": 4000 },
+          "runTest": { "type": "boolean", "description": "Run the first command in memory against sampleInput to verify it." }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "name": { "type": "string" },
+          "hostApp": { "type": "string" },
+          "point": { "type": "string" },
+          "slot": { "type": "string" },
+          "commands": { "type": "array", "items": { "type": "string" } },
+          "testResult": { "type": "object" },
+          "next": { "type": "string" }
+        },
+        "required": ["draftId", "name", "hostApp", "point", "slot", "commands", "next"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.theme.create.v1",
+      "title": "Create a Mini colour theme",
+      "description": "Use this when the person wants a custom light and dark colour theme pack for Mini. Accepts either explicit light and dark colours (validated and contrast-fixed deterministically with no AI model) or a plain description generated with the person's model. Keeps the theme in Builder ready to preview and apply; never changes Mini's active theme on its own.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "maxLength": 40 },
+          "description": { "type": "string", "maxLength": 500, "description": "Describe the mood, light and dark palette, or style." },
+          "theme": { "type": "object", "description": "Explicit theme with light and dark objects containing ground, ink, accent (and optional raised, field, wash, hair, muted, faint, on-accent), plus optional radius and depth." }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "themeId": { "type": "string" },
+          "name": { "type": "string" },
+          "contrastOk": { "type": "boolean" },
+          "pack": { "type": "object" },
+          "next": { "type": "string" }
+        },
+        "required": ["themeId", "name", "contrastOk", "pack", "next"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "builder.app.build.v1",
+      "title": "Build or update an app in Builder",
+      "description": "Use this when the person explicitly asks you to build a waiting draft or apply a change directly to an HTML app in Builder right now (instead of leaving it waiting in the box). Runs Builder's own engine with the person's model, never silently grants new external or cross-app access, and never installs, shares, or publishes. Can take a few minutes.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The draftId from builder.apps.list.v1 or builder.draft.create.v1, or its unique name." },
+          "change": { "type": "string", "maxLength": 4000, "description": "What to build or change. Left out: builds the draft's waiting sentence or queued change." }
+        },
+        "required": ["app"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "draftId": { "type": "string" },
+          "name": { "type": "string" },
+          "built": { "type": "boolean" },
+          "version": { "type": "number" },
+          "needsApproval": { "type": "boolean" },
+          "requested": { "type": "array", "items": { "type": "string" } },
+          "summary": { "type": "string" },
+          "problems": { "type": "array", "items": { "type": "string" } },
+          "next": { "type": "string" }
+        },
+        "required": ["draftId", "name", "built", "version", "next"]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
     }
   ],
   "widgets": [

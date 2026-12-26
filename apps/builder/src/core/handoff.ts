@@ -151,6 +151,34 @@ export const startParam = (params: unknown): boolean => { const p = rec(params);
 /** `{ start: true, for: "agent-setup" }`, from the Agent's Setups: Start with Builder's own words for such an app in the box. Nothing is made until the person asks. */
 export const setupStartParam = (params: unknown): boolean => startParam(params) && rec(params)?.for === "agent-setup";
 
+export type MakerKindParam = "addon" | "theme" | "widget" | "agentsetup" | "boardkit";
+export interface MakerStart {
+  kind: MakerKindParam;
+  app?: string;
+  point?: string;
+  theme?: string;
+}
+const MAKER_KINDS: readonly MakerKindParam[] = ["addon", "theme", "widget", "agentsetup", "boardkit"];
+const POINT_ID = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
+const THEME_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+
+/**
+ * Deep link into a specific Builder guided maker:
+ * `{ start: "theme", theme?: id }`, `{ start: "addon", app?, point? }`, `{ start: "agentsetup" }`, `{ start: "widget" }`,
+ * or `{ start: true, for: "addon" | "theme" | "widget" | "agentsetup" | "boardkit", ... }`.
+ */
+export function makerStartParam(params: unknown): MakerStart | null {
+  const p = rec(params);
+  if (!p || HANDOFF_KEY in p) return null;
+  const raw = typeof p.start === "string" ? p.start : p.start === true && typeof p.for === "string" ? p.for : "";
+  if (!(MAKER_KINDS as readonly string[]).includes(raw)) return null;
+  const kind = raw as MakerKindParam;
+  const app = typeof p.app === "string" && INSTALLED.test(p.app) ? p.app : undefined;
+  const point = typeof p.point === "string" && POINT_ID.test(p.point) ? p.point : undefined;
+  const theme = typeof p.theme === "string" && THEME_ID.test(p.theme) ? p.theme : undefined;
+  return { kind, ...(app ? { app } : {}), ...(point ? { point } : {}), ...(theme ? { theme } : {}) };
+}
+
 /** The id of a ready-made app, or that of a starter of the person's own as `ownEntry` (starters.ts) writes it. */
 const READY_ID = /^(?:[a-z]{2,20}|own:[\w-]{1,60}:\d{1,16})$/;
 /** `{ ready: "stock" }` or `{ ready: true }` in the view params: the list of ready-made apps, on one of them or on all. It opens and makes nothing. */

@@ -61,6 +61,10 @@ const SAME: readonly (readonly string[])[] = [
   ["computer", "system", "machine", "cpu"],
   ["due", "upcoming", "coming", "overdue"],
   ["mail", "email"],
+  ["customise", "customize", "theme", "appearance", "colour", "color"],
+  ["addon", "plugin", "extension"],
+  ["harness", "setup", "workflow"],
+  ["builder", "build", "scaffold"],
 ];
 const GROUP = new Map<string, Set<string>>();
 for (const group of SAME) for (const w of group) {

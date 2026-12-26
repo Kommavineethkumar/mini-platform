@@ -14,6 +14,26 @@
 //   * `builder.app.check.v1`, `builder.app.fix.v1`: the vibe check of an app made here, and putting right what it finds (core/vibe/made.ts).
 //     A fix is a new version in Builder. It installs, shares and publishes nothing.
 //   * `builder.drawing.look.v1`: a picture of a drawing the Agent made, and what is wrong with it (core/draw/lookAction.ts). Keeps nothing.
+import {
+  type AddonCreateInput,
+  type AddonCreateOutput,
+  type AppBuildInput,
+  type AppBuildOutput,
+  type BuilderAppInspectOutput,
+  type BuilderAppRenameOutput,
+  type BuilderCapabilitiesOutput,
+  type SetupCreateInput,
+  type SetupCreateOutput,
+  type ThemeCreateInput,
+  type ThemeCreateOutput,
+  buildBuilderApp,
+  createAddon,
+  createAgentSetup,
+  createTheme,
+  getBuilderApp,
+  listBuilderCapabilities,
+  renameBuilderApp,
+} from "./core/builderActions";
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type AppChangeOutput, type AppRow, keepChange, listApps } from "./core/appChange";
@@ -49,6 +69,13 @@ export type BuilderActions = {
   "builder.vibe.check.v1": { input: VibeCheckInput; output: VibeResult };
   "builder.app.check.v1": { input: { app: string }; output: MadeVibe };
   "builder.app.fix.v1": { input: { app: string }; output: MadeFix };
+  "builder.capabilities.list.v1": { input: Record<string, never> | undefined; output: BuilderCapabilitiesOutput };
+  "builder.app.get.v1": { input: { app: string }; output: BuilderAppInspectOutput };
+  "builder.app.rename.v1": { input: { app: string; name: string }; output: BuilderAppRenameOutput };
+  "builder.setup.create.v1": { input: SetupCreateInput | undefined; output: SetupCreateOutput };
+  "builder.addon.create.v1": { input: AddonCreateInput | undefined; output: AddonCreateOutput };
+  "builder.theme.create.v1": { input: ThemeCreateInput | undefined; output: ThemeCreateOutput };
+  "builder.app.build.v1": { input: AppBuildInput; output: AppBuildOutput };
 };
 
 const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
@@ -75,9 +102,9 @@ async function modelOf(ctx: WorkerCtx): Promise<Ask | null> {
 }
 
 /** The person's model as Builder's own window reaches it, one whole answer at a time. */
-const modelHere = (ctx: WorkerCtx): HostModel => hostModel({
+const modelHere = (ctx: WorkerCtx, task = "vibe-check"): HostModel => hostModel({
   async *complete(req) {
-    const got = await ctx.cap<{ text?: string; stopReason?: string }>("model", "complete", { task: "vibe-check", ...req, stream: false });
+    const got = await ctx.cap<{ text?: string; stopReason?: string }>("model", "complete", { task, ...req, stream: false });
     yield { type: "text", text: got?.text ?? "" };
     yield { type: "done", ...(got?.stopReason ? { stopReason: got.stopReason } : {}) };
   },
@@ -170,5 +197,28 @@ export default defineWorker<BuilderActions>({
   async "builder.app.fix.v1"(input, ctx) {
     const model = modelHere(ctx);
     return fixMade(kvAll(ctx), placeHere(ctx), model, changeHere(ctx, model), input);
+  },
+  async "builder.capabilities.list.v1"() {
+    return listBuilderCapabilities();
+  },
+  async "builder.app.get.v1"(input, ctx) {
+    return getBuilderApp(kvOf(ctx), input);
+  },
+  async "builder.app.rename.v1"(input, ctx) {
+    return renameBuilderApp(kvOf(ctx), input);
+  },
+  async "builder.setup.create.v1"(input, ctx) {
+    return createAgentSetup(kvOf(ctx), input, uniqueId());
+  },
+  async "builder.addon.create.v1"(input, ctx) {
+    return createAddon(kvOf(ctx), input, uniqueId());
+  },
+  async "builder.theme.create.v1"(input, ctx) {
+    const hasModel = await ctx.cap<{ models?: unknown[] }>("model", "models", {}).then((r) => (r?.models?.length ?? 0) > 0, () => false);
+    return createTheme(kvOf(ctx), hasModel ? modelHere(ctx, "theme-make") : null, input, uniqueId());
+  },
+  async "builder.app.build.v1"(input, ctx) {
+    const hasModel = await ctx.cap<{ models?: unknown[] }>("model", "models", {}).then((r) => (r?.models?.length ?? 0) > 0, () => false);
+    return buildBuilderApp(kvOf(ctx), hasModel ? modelHere(ctx, "app-build") : null, input);
   },
 });

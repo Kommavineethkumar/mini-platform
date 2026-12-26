@@ -1,5 +1,6 @@
 // The live contract check. It mirrors what the host does at install (crates/mini-contract Manifest::validate, the namespace rule) and
 // what `mini app check` says, in plain words with a repair button where one is safe. Pure: no I/O, so it runs on every keystroke.
+import { addonPackageFiles, addonProblems } from "./addonApp";
 import { blueprint } from "./blueprints";
 import { parseBotPack } from "./bot";
 import { AUTO_GRANTED, CAPABILITY_IDS, LEAST_PRIVILEGE, capabilityName, defaultReason, newCapability, review, usedCapabilities, writesFiles } from "./capabilities";
@@ -116,6 +117,13 @@ export function validateDraft(d: Draft): Issue[] {
   if (d.app) {
     const manifest = draftToManifest(d);
     return finish(d, out, manifest, { "manifest.json": manifestJson(d), "ui/index.html": d.app.html });
+  }
+
+  // A Mini add-on (`kind: "plugin"`): ships manifest.json, icon.svg and worker.js without top-level views.
+  if (d.addon) {
+    for (const msg of addonProblems(d.addon)) add("addon.invalid", "error", msg, "addon");
+    const manifest = draftToManifest(d);
+    return finish(d, out, manifest, addonPackageFiles(d, d.addon));
   }
 
   // ---- surfaces

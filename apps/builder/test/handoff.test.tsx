@@ -15,7 +15,7 @@ import { draftFromRequest } from "../src/core/draftCreate";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
 import {
-  addSeen, APPS_PATH, HANDOFF_MAX_AGE_MS, projectParam, readPromptArrival, readSeen, sendTo, TAKE_LIMITS, toCanvas, toCreative,
+  addSeen, APPS_PATH, HANDOFF_MAX_AGE_MS, makerStartParam, projectParam, readPromptArrival, readSeen, sendTo, TAKE_LIMITS, toCanvas, toCreative,
 } from "../src/core/handoff";
 import { App, type Host } from "../src/ui/App";
 import type { TaskLink } from "@mini/sdk/taskLink";
@@ -59,6 +59,19 @@ describe("Make an app from this, as Builder reads it", () => {
     expect(projectParam({ project: "p1", handoff: {} })).toBeNull();
     expect(readSeen(["abc12345", 3, "Bad!"])).toEqual(["abc12345"]);
     expect(addSeen(["abc12345"], "abc12345")).toEqual(["abc12345"]);
+  });
+
+  it("opens a guided maker from { start } deep links and rejects bad params", () => {
+    expect(makerStartParam({ start: "theme" })).toEqual({ kind: "theme" });
+    expect(makerStartParam({ start: "theme", theme: "ocean-dusk" })).toEqual({ kind: "theme", theme: "ocean-dusk" });
+    expect(makerStartParam({ start: "addon", app: "dev.mini.editor", point: "editor.commands" })).toEqual({
+      kind: "addon", app: "dev.mini.editor", point: "editor.commands",
+    });
+    expect(makerStartParam({ start: true, for: "agentsetup" })).toEqual({ kind: "agentsetup" });
+    expect(makerStartParam({ start: true, for: "agent-setup" })).toBeNull();
+    expect(makerStartParam({ start: "addon", app: "../bad", point: "NOPE", theme: "../x" })).toEqual({ kind: "addon" });
+    expect(makerStartParam({ start: "theme", handoff: {} })).toBeNull();
+    expect(makerStartParam({ start: "unknown" })).toBeNull();
   });
 });
 

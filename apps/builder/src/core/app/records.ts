@@ -89,6 +89,8 @@ export interface TableSpec {
   hidden?: TableField[];
   /** Who sees the records. Absent: this Mini only. Reserved for shared tables; nothing reads another value yet. */
   share?: string;
+  /** Offers this table as a live `sharedData` set to other Mini apps (`sharedData.ts`). */
+  shareData?: true | { id?: string; title?: string; description?: string; fields?: string[] };
 }
 
 /** A plain record: its fields, and three values Mini keeps. Times are ms. */
@@ -192,6 +194,18 @@ export function readTables(html: string): TablesRead {
     const title = own.find((f) => f.name === wanted) ?? own.find((f) => f.type === "text" && f.required) ?? own.find((f) => f.type === "text") ?? own[0];
     if (wanted && title?.name !== wanted) problems.push(`"title" of the table "${given}" must be one of its fields${fields.some((f) => f.name === wanted) ? ", and not one that is worked out" : ""}.`);
     const share = plain(def.share, 20);
+    const rawShareData = def.shareData;
+    const shareData =
+      rawShareData === true
+        ? (true as const)
+        : isObject(rawShareData)
+          ? {
+              ...(typeof rawShareData.id === "string" && rawShareData.id.trim() ? { id: rawShareData.id.trim() } : {}),
+              ...(typeof rawShareData.title === "string" && rawShareData.title.trim() ? { title: rawShareData.title.trim() } : {}),
+              ...(typeof rawShareData.description === "string" && rawShareData.description.trim() ? { description: rawShareData.description.trim() } : {}),
+              ...(Array.isArray(rawShareData.fields) ? { fields: rawShareData.fields.filter((x): x is string => typeof x === "string") } : {}),
+            }
+          : undefined;
     tables.push({
       name,
       one: plain(def.one, 40) || words(given).replace(/ies$/, "y").replace(/s$/, "") || given,
@@ -200,6 +214,7 @@ export function readTables(html: string): TablesRead {
       fields,
       ...(hidden.length ? { hidden } : {}),
       ...(share ? { share } : {}),
+      ...(shareData ? { shareData } : {}),
     });
   }
   for (const t of tables) {

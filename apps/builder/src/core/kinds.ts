@@ -20,7 +20,7 @@ export interface KindInfo {
 /** The four kinds, in the vision's order. */
 export const KINDS: readonly KindInfo[] = [
   { id: "app", title: "App", sub: "Something people open and use", made: "builder" },
-  { id: "addon", title: "Add-on", sub: "Adds a panel to another app", made: "terminal" },
+  { id: "addon", title: "Add-on", sub: "Adds commands to Mini or another app", made: "builder" },
   { id: "theme", title: "Theme", sub: "Colours for Mini", made: "settings" },
   { id: "widget", title: "Widget", sub: "A tile for the Dashboard", made: "builder" },
 ];

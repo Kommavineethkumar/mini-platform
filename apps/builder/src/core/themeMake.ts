@@ -178,7 +178,7 @@ function fixTokens(t: ThemeTokens): ThemeTokens {
   return o;
 }
 
-function autoFix(t: MadeTheme): MadeTheme {
+export function autoFix(t: MadeTheme): MadeTheme {
   return { ...t, light: fixTokens(t.light), dark: fixTokens(t.dark) };
 }
 

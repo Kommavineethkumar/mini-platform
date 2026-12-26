@@ -53,6 +53,8 @@ export interface InstalledHost {
   openAt(at: { table: string; record: string }): void;
   /** Answers what Mini asks this view to do for the app's own `-shared` actions. Asked before `fn` is there, it waits. */
   commands(fn: (name: string, args: unknown) => Promise<unknown>): void;
+  /** Subscribes to live `shared.data` change/ended notifications from Mini via the shell's multiplexed event stream. */
+  onSharedEvent(fn: (ev: { watchId?: string; changed?: boolean; ended?: boolean }) => void): () => void;
 }
 
 /**
@@ -400,6 +402,22 @@ export function installedHost(): InstalledHost {
     },
     openAt: opened,
     commands: (fn) => resolveAnswerer(fn),
+    onSharedEvent: (fn) => {
+      const wrap = (m: Record<string, unknown>) => {
+        const ev = m.event && typeof m.event === "object" ? (m.event as { type?: unknown; name?: unknown; data?: unknown }) : null;
+        if (ev?.type === "app.event" && ev.name === "shared.data" && ev.data && typeof ev.data === "object") {
+          fn(ev.data as { watchId?: string; changed?: boolean; ended?: boolean });
+        }
+      };
+      heard["host.event"].push(wrap);
+      void ready.then(() => {
+        if (init) parent.postMessage({ mini: 1, type: "events.sub", types: ["app.event"] }, "*");
+      });
+      return () => {
+        const i = heard["host.event"].indexOf(wrap);
+        if (i >= 0) heard["host.event"].splice(i, 1);
+      };
+    },
     bridge: async () => {
       await ready;
       const context = init?.context, app = init?.app;
@@ -480,7 +498,7 @@ export function installedRuntime(
  * open one thing in its own app.
  * `news` and `told`: what the app's maker says is new in this version, for someone who used an earlier one (core/app/news.ts).
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }, news?: typeof newsLine, told?: NewsConfig) {
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; shared?: boolean; records?: boolean; open?: boolean; send?: boolean; show?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }, news?: typeof newsLine, told?: NewsConfig) {
   const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
 
   if (!mb) return;
@@ -530,6 +548,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
           }
         : {}),
       ...(caps.watch ? { watch } : {}),
+      ...(caps.shared ? { onSharedEvent: host.onSharedEvent } : {}),
       ...(caps.records ? { onOpen: host.opens } : {}),
       ...(caps.jobsOf ? { moveTime: (trigger: string, at: string | null) => fence().then(() => host.moveTime(caps.jobsOf ?? "", trigger, at)) } : {}),
       ...(caps.open ? { open: (url: string) => host.open(url) } : {}),

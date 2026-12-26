@@ -198,4 +198,15 @@ describe("find_tools", () => {
     expect(findTools(offered, "the of and")).toEqual([]);
     expect(foundWords([], [], map)).toMatch(/other words.*activate_tools/);
   });
+
+  it("finds Builder actions for add-ons, custom Agent setups, colour themes, inspection, and renaming", () => {
+    const ids = (q: string) => findTools(offered, q).map((a) => a.id);
+    expect(ids("create an add-on plugin for the command bar")).toContain("builder.addon.create.v1");
+    expect(ids("create a custom Agent setup workflow with Canvas stages")).toContain("builder.setup.create.v1");
+    expect(ids("create a custom colour theme pack for Mini")).toContain("builder.theme.create.v1");
+    expect(ids("inspect a Builder project")).toContain("builder.app.get.v1");
+    expect(ids("rename a Builder project")).toContain("builder.app.rename.v1");
+    expect(ids("list what Builder can make")).toContain("builder.capabilities.list.v1");
+    expect(ids("Builder capabilities and presets")).toContain("builder.capabilities.list.v1");
+  });
 });

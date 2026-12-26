@@ -134,12 +134,29 @@ export function toolGuides(loaded: readonly string[], offered: readonly ActionIn
   return [
     has("browser.") ? browserGuide(offered).join("\n").trim() : "",
     has("files.folder.read.") ? folderGuide(offered, mode).join("\n").trim() : "",
+    has("builder.") ? builderGuide(offered).join("\n").trim() : "",
     ...backed.filter((b) => b.tools.some((t) => loaded.some((id) => guideToolMatches(t, id)))).map((b) => b.line),
     has("platform.launcher.") ? launcherRules(ids).join("\n") : "",
     loaded.includes(RECIPE_OFFER) ? offerGuide(sanitizeToolName(RECIPE_OFFER)) : "",
     has("schedule.day.") ? dayPlanGuide(offered).join("\n").trim() : "",
     receiptGuide(loaded, offered, sanitizeToolName),
   ].filter(Boolean);
+}
+
+/** How to build or customise anything in Mini with Builder: pick the right kind, verify add-ons, and stay honest about Publish/Apply. */
+function builderGuide(actions: readonly ActionInfo[]): string[] {
+  if (!actions.some((a) => a.id.startsWith("builder."))) return [];
+  const has = (id: string) => actions.some((a) => a.id === id);
+  const name = (id: string) => sanitizeToolName(id);
+  return [
+    "",
+    "Building and customising Mini with Builder:",
+    "- For quick Mini setting tweaks (dark/light mode, accent colour, density, sidebar, Dashboard widgets), prefer Mini's direct settings tools before creating something new in Builder.",
+    ...(has("builder.capabilities.list.v1") ? [`- Use ${name("builder.capabilities.list.v1")} to see all presets, palettes, add-on targets, and app surfaces Builder supports.`] : []),
+    "- Pick the matching Builder tool: ready-made apps first (builder.starters.find.v1 + builder.starter.use.v1), custom apps/widgets (builder.draft.create.v1, or builder.app.build.v1 when asked to build right now), add-ons for Mini's command bar or Editor (builder.addon.create.v1 with runTest: true), custom Agent setups with Canvas stages and controls (builder.setup.create.v1), and custom light/dark colour theme packs (builder.theme.create.v1).",
+    "- Use builder.apps.list.v1 and builder.app.get.v1 to inspect existing projects, builder.app.rename.v1 to rename them, and builder.app.change.v1 to queue edits.",
+    "- Builder tools never install, share, publish, apply a theme, or silently widen permissions. Tell the person to open the result in Builder to preview and press Publish (or Apply to Mini for a theme).",
+  ];
 }
 
 /** How a day is planned: Schedule finds the times, the person decides, and a second plan says only what is different. */

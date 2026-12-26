@@ -94,9 +94,13 @@ const KINDS: readonly Kind[] = [
 ];
 /** Asking to look back: it calls nothing up by itself, but moves up an app's own summing up. */
 const LOOK_BACK = kind("weekly review, week in review, review, recap, progress, finished, completed, accomplished, done, missed, while i was away", "report digest recap ticked");
+/** Asking to search/find inside an app: moves up that app's search action without calling unrelated apps up on its own. */
+const SEARCH_FOR = kind("search, search my, find in, match, matching, look up", "search");
+/** Asking to read rows/columns/contents of a file: moves up the file reader above folder/history listings. */
+const READ_CONTENT = kind("csv, tsv, rows, columns, spreadsheet, contents, inside", "read");
 
 /** Reads that copy out, bring back or try out, not what someone means by "my notes": last, unless the request says so. */
-const LAST = /\.(?:backup|export|trash|deleted|checkpoint|revisions|preview|test|setup)\./;
+const LAST = /\.(?:backup|export|copy|trash|deleted|checkpoint|revisions|preview|test|setup)\./;
 /** The plain way in to what an app keeps: its list, or its day, week or month. */
 const DOOR = /\.(?:list|upcoming|today|coming|month|search|(?:day|week)\.get)\.v\d+$/;
 
@@ -157,6 +161,8 @@ export function rankFor<T extends Rankable>(catalog: readonly T[], ask: string):
   const asked = [...new Set(said)].filter((w) => !STOP.has(w) && !spoken.has(w) && w.length > 1);
   const kinds = KINDS.map((k) => ({ k, full: k.said.some(has), faint: k.hint?.some(has) ?? false })).filter((x) => x.full || x.faint);
   const back = LOOK_BACK.said.some(has);
+  const searching = SEARCH_FOR.said.some(has);
+  const reading = READ_CONTENT.said.some(has);
   if (asked.length === 0 && kinds.length === 0) return [];
 
   const known = catalog.map(know);
@@ -179,6 +185,8 @@ export function rankFor<T extends Rankable>(catalog: readonly T[], ask: string):
       else extra += n * 0.2;
     }
     if (back && meets(a.id, LOOK_BACK.has)) extra += 3.5;
+    if (searching && meets(a.id, SEARCH_FOR.has)) extra += 3.5;
+    if (reading && meets(a.id, READ_CONTENT.has)) extra += 3.5;
     for (const w of asked) {
       const by = rare.get(w) ?? 1;
       const n = by * (a.name.has(w) ? 4 : a.id.has(w) ? 3 : a.title.has(w) ? 2 : 0);

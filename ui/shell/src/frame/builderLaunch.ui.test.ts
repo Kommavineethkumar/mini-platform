@@ -93,3 +93,20 @@ describe("an app to build, when the Builder could not be opened", () => {
     expect(layout.value.items.find((i) => i.appId === BUILDER_APP)?.params).toEqual({ prefill: sentence, from: "suggestion", source: "suggestion" });
   });
 });
+
+describe("Builder guided maker commands in the command bar", () => {
+  it.each([
+    ["makeThemeInBuilder", "theme"],
+    ["makeAddonInBuilder", "addon"],
+    ["makeAgentSetupInBuilder", "agentsetup"],
+  ] as const)("%s opens Builder directly on the %s maker when installed", (name, kind) => {
+    const cmd = paletteCommands().find((c) => c.name === name)!;
+    expect(cmd).toBeDefined();
+    expect(cmd.available()).toBe(false);
+    apps.value = [app(BUILDER_APP)];
+    expect(cmd.available()).toBe(true);
+    expect(runCommand(name)).toBe(true);
+    const item = layout.value.items.find((i) => i.appId === BUILDER_APP);
+    expect(item?.params).toEqual({ start: kind });
+  });
+});

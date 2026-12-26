@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, ChipGroup, Field, Segmented } from "@mini/kit";
 import { WINDOW, windowUrl } from "../core/draw/themeArt";
 import { defaultFetchPage, makeTheme, paintedOf, toPackFile, type MadeTheme } from "../core/themeMake";
+import type { SavedTheme } from "../core/themeStore";
 import type { HostModel } from "../core/app/model";
 import "./ThemeMaker.css";
 
@@ -13,13 +14,16 @@ type Sent = "idle" | "sending" | "applied" | "error";
 /** Something to start from, in plain words; a press only fills the field. */
 const IDEAS = ["Warm paper with brown ink", "Calm sea blue", "Soft green, like a garden"] as const;
 
-export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
+export function ThemeMaker({ model, theme: initialMode = "light", onTheme, savedThemes, initialThemeId }: {
   model?: HostModel | null;
   theme?: Mode;
   onTheme?: (f: (t: Mode) => void) => void;
+  savedThemes?: () => Promise<SavedTheme[]>;
+  initialThemeId?: string;
 }) {
   const [ask, setAsk] = useState("");
   const [made, setMade] = useState<MadeTheme | null>(null);
+  const [saved, setSaved] = useState<SavedTheme[]>([]);
   const [mode, setMode] = useState<Mode>(initialMode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -27,9 +31,25 @@ export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
   const [note, setNote] = useState<string | undefined>();
   const [refining, setRefining] = useState(false);
   const live = useRef(true);
+  const loadSaved = useRef(savedThemes);
+  loadSaved.current = savedThemes;
 
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => { onTheme?.((t) => { if (live.current) setMode(t); }); }, []);
+  useEffect(() => {
+    const load = loadSaved.current;
+    if (!load) return;
+    let alive = true;
+    load().then((list) => {
+      if (!alive) return;
+      setSaved(list);
+      if (initialThemeId) {
+        const hit = list.find((s) => s.id === initialThemeId);
+        if (hit) setMade(hit.theme);
+      }
+    }, () => undefined);
+    return () => { alive = false; };
+  }, [initialThemeId]);
   useEffect(() => {
     const on = (e: MessageEvent) => {
       if (e.source !== window.parent) return;
@@ -77,6 +97,13 @@ export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
       <Field label={made ? "Change this theme" : "Your theme"} value={ask} autoFocus
         placeholder={made ? "Say what to change, like warmer" : "Describe a theme, or paste a link to a site you like"}
         onInput={(v) => { setAsk(v); setError(undefined); }} onEnter={() => void make()} />
+      {saved.length > 0 && !busy && (
+        <ChipGroup label="Saved themes">
+          {saved.slice(0, 6).map((s) => (
+            <Chip key={s.id} pressed={made?.name === s.name} onClick={() => { setMade(s.theme); setSent("idle"); setNote(undefined); setError(undefined); }}>{s.name}</Chip>
+          ))}
+        </ChipGroup>
+      )}
       {!made && !ask && !busy && (
         <ChipGroup label="Theme ideas">
           {IDEAS.map((idea) => <Chip key={idea} onClick={() => setAsk(idea)}>{idea}</Chip>)}

@@ -8,6 +8,7 @@ import { useRowMotion } from "../common/hooks";
 import { Button, Select } from "@mini/kit";
 import { BUILTIN_PACKS, addUserPack, dropUserPack, installedPacks, isUserPack, packById, packFile, themePackPref, userPacks } from "../../state/themePack";
 import { openCore } from "../../state/store";
+import { builderInstalled, openBuilderMaker } from "../../state/builderHook";
 import { switchPack } from "../../state/themeWipeShell";
 import { MoreOptions, Setting } from "./SettingsUi";
 import { labBackdrop } from "../../state/labSignals";
@@ -73,6 +74,10 @@ export function ThemePackSetting() {
       {/* Simple first: making and keeping packs of your own is under "More options", which opens by itself once you have one
           (or a file was just refused, so its reasons are next to where it was dropped). */}
       <MoreOptions name="theme-pack-more" summary="More options · your own theme packs, save a pack as a file" open={own.length > 0 || errors.length > 0}>
+      {builderInstalled() && (
+        <Setting id="theme-pack-builder" title="Make a theme in Builder" sub="Describe colours or tune a custom light and dark pack and apply it straight to Mini."
+          control={<Button onClick={() => openBuilderMaker("theme")}>Open Theme maker</Button>} />
+      )}
       {pack && !isUserPack(pack.id) && (
         <Setting title={`Save ${pack.name} as a file`} sub="A starting point for a pack of your own."
           control={<Button onClick={() => saveFile(`${pack.id}.theme.json`, `${JSON.stringify(packFile(pack), null, 2)}\n`)}>Save as a file</Button>} />

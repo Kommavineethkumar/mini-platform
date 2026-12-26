@@ -49,8 +49,10 @@ export interface Draft {
   projectId?: string;
   /** The visual studio's project. Never set together with `app` (core/app/history.ts `withApp`, core/visual.ts `applyVisual`). */
   visual?: import("./visual").VisualProject;
-  /** An html app the model writes (build plan §1.11). Never set together with `visual`. */
+  /** An html app the model writes (build plan §1.11). Never set together with `visual` or `addon`. */
   app?: AppDraft;
+  /** A Mini add-on (`kind: "plugin"`) built in Builder (core/addonApp.ts). Never set together with `app` or `visual`. */
+  addon?: import("./addonApp").AddonDraft;
   /** What an agent asked for on the person's behalf (`builder.draft.create.v1`), in its own words: Start offers it in the box, and
    *  the app is built in this project once the person presses Make it. Means nothing once there is an `app`. */
   asked?: string;

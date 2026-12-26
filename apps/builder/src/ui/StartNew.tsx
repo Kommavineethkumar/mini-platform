@@ -1,24 +1,26 @@
-// BLD-01: start something new. "What are you making?" (App, Add-on, Theme, Widget), then "Name your …" with Create. App and
-// Widget are made here from the starter blueprints, as a project of their own; the one open now is kept. An add-on and a theme are
-// not made in Builder, and the start says where they are made. A theme is made here: described, previewed, applied to Mini.
+// BLD-01: start something new. "What are you making?" (App, Add-on, Theme, Widget, Agent setup, Board kit, Live card).
+// App, Add-on, Widget and Agent setup are made right here as projects of their own; the one open now is kept. A theme is made
+// here: described, previewed, applied to Mini.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Field, Icon, Select, Sheet } from "@mini/kit";
-import { AGENT_SETUP, BOARD_KIT, KINDS, LIVE_CARD, addonCommand, checkName, draftForKind, kindInfo, starterFor, startersFor, type MakeKind } from "../core/kinds";
+import type { AddonTarget } from "../core/addonApp";
+import { AGENT_SETUP, BOARD_KIT, KINDS, LIVE_CARD, checkName, draftForKind, kindInfo, starterFor, startersFor, type MakeKind } from "../core/kinds";
 import { blueprint } from "../core/blueprints";
 import { uniqueId } from "../core/visual";
 import type { Draft } from "../core/types";
+import type { AddonMakerHandle } from "./AddonMaker";
 import type { AgentSetupMakerHandle } from "./AgentSetupMaker";
-import { CopyButton } from "./CopyButton";
 import { LiveCardStart } from "./LiveCardStart";
 import { ThemeMaker } from "./ThemeMaker";
 import type { liveCardTarget } from "../core/liveCard";
 import type { HostModel } from "../core/app/model";
 import type { KitShelf } from "../core/kitShelf";
 import type { KitTeam } from "../core/kitTeam";
+import type { SavedTheme } from "../core/themeStore";
 
 const ICON: Record<MakeKind, string> = { app: "window", addon: "puzzle", theme: "star", widget: "layers", agentsetup: "sliders", boardkit: "grid", livecard: "eye" };
 
-export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, boardKits, liveCard, initialKind = null }: {
+export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, boardKits, liveCard, addonTargets, initialKind = null, initialTarget, initialThemeId, savedThemes }: {
   draft: Draft;
   /** Opens the new draft (App's applyDrafted). False when it could not, because the project changed meanwhile. */
   onCreate: (next: Draft, base: Draft) => Promise<boolean>;
@@ -31,10 +33,18 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
   boardKits?: { shelf: KitShelf | null; team?: () => Promise<KitTeam | null>; off?: boolean };
   /** Labs, Live cards for websites: opens the Browser to make one. Absent while the switch is off. */
   liveCard?: (target: ReturnType<typeof liveCardTarget>) => void;
-  /** Optional kind to open directly on (e.g. "agentsetup" when launched from Agent without an AI model). */
+  /** Available Mini host extension points for AddonMaker (command bar, Editor, and any other installed apps declaring extensionPoints). */
+  addonTargets?: readonly AddonTarget[];
+  /** Open straight onto a specific maker (deep link from Mini's Shell, Settings, Library or Agent, or offline Agent setup). */
   initialKind?: MakeKind | null;
+  /** Optional target app/point when opening directly into AddonMaker. */
+  initialTarget?: { app?: string; point?: string };
+  /** Optional saved theme id to pre-select when opening directly into ThemeMaker. */
+  initialThemeId?: string;
+  /** Themes saved in Builder (e.g. made via Agent's builder.theme.create.v1) for one-click preview & Apply. */
+  savedThemes?: () => Promise<SavedTheme[]>;
 }) {
-  const [kind, setKind] = useState<MakeKind | null>(initialKind);
+  const [kind, setKind] = useState<MakeKind | null>(initialKind ?? null);
   const [name, setName] = useState("");
   /** The template picked here; until then the one that fits the project open now. */
   const [template, setTemplate] = useState<string | null>(null);
@@ -48,7 +58,8 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
   // The sheet hands the keyboard over only as it opens; the Name field comes a step later, so it takes the keyboard itself.
   const form = useRef<HTMLDivElement>(null);
   const setupMaker = useRef<AgentSetupMakerHandle | null>(null);
-  useEffect(() => { if (kind && kind !== "agentsetup") form.current?.querySelector("input")?.focus(); }, [kind]);
+  const addonMaker = useRef<AddonMakerHandle | null>(null);
+  useEffect(() => { if (kind && kind !== "agentsetup" && kind !== "addon") form.current?.querySelector("input")?.focus(); }, [kind]);
   useEffect(() => {
     if (!boardKits?.off || !boardKits.shelf) return;
     let live = true;
@@ -69,10 +80,18 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
     import("./AgentSetupMaker").then((m) => { if (live) setSetupMod(m); }, () => { if (live) setFailed("The Agent setup maker did not open. Go back and try again."); });
     return () => { live = false; };
   }, [kind]);
+  const [addonMod, setAddonMod] = useState<typeof import("./AddonMaker") | null>(null);
+  useEffect(() => {
+    if (kind !== "addon" || addonMod) return;
+    let live = true;
+    import("./AddonMaker").then((m) => { if (live) setAddonMod(m); }, () => { if (live) setFailed("The add-on maker did not open. Go back and try again."); });
+    return () => { live = false; };
+  }, [kind]);
 
   const create = async () => {
     if (!kind || !made || busy) return;
     if (kind === "agentsetup") { await setupMaker.current?.create(); return; }
+    if (kind === "addon") { await addonMaker.current?.create(); return; }
     const checked = checkName(name);
     if (checked.error) { setError(checked.error); return; }
     setBusy(true); setFailed(undefined);
@@ -90,14 +109,19 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
     <div class="row-gap">
       <span class="grow" />
       <button type="button" class="btn" disabled={busy} onClick={() => { setKind(null); setError(undefined); setFailed(undefined); }}>Back</button>
-      {made && <button type="button" class="btn primary" disabled={busy || (kind === "agentsetup" && !setupMod)} onClick={() => void create()}>{busy ? "Creating…" : "Create"}</button>}
-      {!made && kind !== "livecard" && <button type="button" class={kind === "addon" ? "btn primary" : "btn"} onClick={onClose}>Done</button>}
+      {made && <button type="button" class="btn primary" disabled={busy || (kind === "agentsetup" && !setupMod) || (kind === "addon" && !addonMod)} onClick={() => void create()}>{busy ? "Creating…" : "Create"}</button>}
+      {!made && kind !== "livecard" && <button type="button" class="btn" onClick={onClose}>Done</button>}
     </div>
   );
 
   return (
-    <Sheet title={kind === "boardkit" ? "Board kit" : kind === "agentsetup" ? "Agent setup" : kind === "theme" ? "Make a theme" : kind === "livecard" ? "Make a live card" : info ? `Name your ${info.title.toLowerCase()}` : "What are you making?"} sub={kind === "boardkit" ? "Colours, words, objects and scenes for the boards your agents draw" : kind === "agentsetup" ? "Stages, live controls and a Canvas board kit for how the Agent works" : kind ? undefined : "Make an app, add-on, theme, widget or Agent setup."}
-      onClose={busy ? undefined : onClose} scrim width={kind === "boardkit" ? 1080 : kind === "agentsetup" ? 900 : 480} footer={footer}>
+    <Sheet
+      title={kind === "boardkit" ? "Board kit" : kind === "agentsetup" ? "Agent setup" : kind === "addon" ? "Make an add-on" : kind === "theme" ? "Make a theme" : kind === "livecard" ? "Make a live card" : info ? `Name your ${info.title.toLowerCase()}` : "What are you making?"}
+      sub={kind === "boardkit" ? "Colours, words, objects and scenes for the boards your agents draw" : kind === "agentsetup" ? "Stages, live controls and a Canvas board kit for how the Agent works" : kind === "addon" ? "Add commands to Mini's command bar, Editor, or another app" : kind ? undefined : "Make an app, add-on, theme, widget or Agent setup."}
+      onClose={busy ? undefined : onClose}
+      scrim
+      width={kind === "boardkit" ? 1080 : kind === "agentsetup" || kind === "addon" ? 900 : 480}
+      footer={footer}>
       {!kind ? (
         <ul class="kinds" aria-label="What are you making?">
           {[...KINDS, AGENT_SETUP, ...(boardKits && !boardKits.off ? [BOARD_KIT] : inUse ? [{ ...BOARD_KIT, sub: "One is in use on new boards" }] : []), ...(liveCard ? [LIVE_CARD] : [])].map((k) => (
@@ -110,7 +134,7 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
           ))}
         </ul>
       ) : kind === "theme" ? (
-        <ThemeMaker model={model} theme={themeNow} onTheme={onTheme} />
+        <ThemeMaker model={model} theme={themeNow} onTheme={onTheme} savedThemes={savedThemes} initialThemeId={initialThemeId} />
       ) : kind === "livecard" ? (
         liveCard && <LiveCardStart open={liveCard} onDone={onClose} />
       ) : kind === "boardkit" ? (
@@ -119,22 +143,15 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
       ) : kind === "agentsetup" ? (
         setupMod ? <setupMod.AgentSetupMaker draft={draft} onCreate={onCreate} onClose={onClose} shelf={boardKits?.shelf} theme={themeNow} onBusy={setBusy} handleRef={setupMaker} />
           : failed ? <Banner class="note" tone="warn" role="alert">{failed}</Banner> : <p class="muted small" role="status">Opening the Agent setup maker…</p>
+      ) : kind === "addon" ? (
+        addonMod ? <addonMod.AddonMaker draft={draft} onCreate={onCreate} onClose={onClose} targets={addonTargets} initialTarget={initialTarget} onBusy={setBusy} handleRef={addonMaker} />
+          : failed ? <Banner class="note" tone="warn" role="alert">{failed}</Banner> : <p class="muted small" role="status">Opening the add-on maker…</p>
       ) : (
         <div class="stack" ref={form}>
           <Field label="Name" value={name} placeholder={kind === "widget" ? "Focus today" : "Focus timer"} error={error}
             onInput={(v) => { setName(v); setError(undefined); }} onEnter={() => void create()} />
-          {kind === "addon" ? (
-            <div class="stack" data-testid="start-addon">
-              <p class="muted small">An add-on puts a panel inside another app, so it starts from the terminal, not in Builder. Run this, then link the folder in Settings › Advanced › Developer:</p>
-              <pre class="code mono ro">{addonCommand(name)}</pre>
-              <div class="row-gap"><CopyButton text={() => addonCommand(name)} label="Copy the command" word="Copy command" /></div>
-            </div>
-          ) : (
-            <>
-              <Select label="Template" value={from} options={startersFor(kind as "app" | "widget").map((b) => ({ value: b.id, label: b.title }))} onChange={setTemplate} />
-              <p class="muted small">{blueprint(from).tagline}. You can change everything later, and what is open now is kept.</p>
-            </>
-          )}
+          <Select label="Template" value={from} options={startersFor(kind as "app" | "widget").map((b) => ({ value: b.id, label: b.title }))} onChange={setTemplate} />
+          <p class="muted small">{blueprint(from).tagline}. You can change everything later, and what is open now is kept.</p>
           {failed && <Banner class="note" tone="warn" role="alert">{failed}</Banner>}
         </div>
       )}

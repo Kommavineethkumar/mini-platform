@@ -193,6 +193,20 @@ what to do.
 
 An app can hold a setup for the Agent, and its page can then be the Agent's screen for that kind of work: `Make one in Builder…` in the Agent's Setups starts one, or open **Start from a template › Agent setup** (or **New… › Agent setup**) to build one directly from presets with custom Canvas stages, live controls, inputs, watch signs, and any Canvas board kit or colour palette, with a live Canvas preview. The page has one block (`data-mini-setup`) and uses `mini.work` (`start`, `watch`, `fill`, `time`, `turn`, `stop`, `choose`, `correct`, `openCanvas`, `openBoard`). Builder asks before it is kept, the package names the two actions of the Agent it may call, and the person adds the setup in the Agent. **About this app** summarises the setup's stages, controls and board kit. What it may see is in `docs/design/agent-harnesses.md`, "Made in Builder". The code is `apps/builder/src/core/app/agentSetup.ts`, `apps/builder/src/core/agentHarnessApp.ts`, and `apps/builder/src/ui/AgentSetupMaker.tsx`.
 
+## Add-ons and colour themes
+
+**New… › Add-on** builds an installable Mini add-on that plugs directly into Mini's command bar, Editor, or any installed app's extension point (discovered live from the apps installed in Mini). Choose a preset or target, add commands with plain-word actions or custom JavaScript handlers, test each command live in memory, and publish it like any other Builder project (`apps/builder/src/core/addonApp.ts`, `apps/builder/src/ui/AddonMaker.tsx`).
+
+**New… › Theme** builds and previews Mini colour theme packs (`apps/builder/src/ui/ThemeMaker.tsx`), including themes saved for you by the Agent (`apps/builder/src/core/themeStore.ts`). You can jump straight into any guided maker from Mini's command bar (`Make a theme in Builder`, `Make an add-on in Builder`, `Make an Agent setup in Builder`) or from `Settings › Appearance` (More options › `Make a theme in Builder`), via `{ start: "theme" | "addon" | "agentsetup" | "widget" | "boardkit" }` view params (`apps/builder/src/core/handoff.ts`).
+
+## Live shared data between apps
+
+HTML apps built in Builder can publish live shared data sets to other Mini apps and subscribe to shared data sets offered by Mini apps (`apps/builder/src/core/app/sharedData.ts`). A table declared in `data-mini-tables` with `"shareData": true` (or a `<script type="application/json" data-mini-shared>` declaration) exposes a read-only `shared.data` host in the packaged app worker, while `mini.shared.list`, `mini.shared.read` and `mini.shared.watch` let the app read and react to live updates from other apps without polling.
+
+## Working with Mini's Agent
+
+Mini's Agent can inspect what Builder can make (`builder.capabilities.list.v1`), inspect and rename kept apps (`builder.app.get.v1`, `builder.app.rename.v1`), draft or build a working HTML app (`builder.draft.create.v1`, `builder.app.build.v1`), ask for a change (`builder.app.change.v1`), and scaffold installable add-ons (`builder.addon.create.v1`), custom Agent setups (`builder.setup.create.v1`) and colour theme packs (`builder.theme.create.v1`). Everything stays a draft or saved theme pack until the person reviews and publishes or applies it (`apps/builder/src/core/builderActions.ts`).
+
 ## Copy an app to another workspace (Labs)
 
 With **Copy an app to another workspace** on in Settings › Advanced › Labs, `Copy to another workspace…` is under More and in an app's menu under

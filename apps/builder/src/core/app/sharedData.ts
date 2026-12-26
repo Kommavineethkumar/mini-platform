@@ -1,0 +1,692 @@
+// Live shared data for generated HTML apps (`shared.data` / `sharedData`, CONTRACT § 3.21, developer/shared-data.md).
+//
+// Two sides, both optional and switched on only when the page uses them:
+//   1. Offering data (`manifest.sharedData` + worker `"shared.data.host.v1"`):
+//      - Either add `"shareData": true` (or `{ id?, title?, description?, fields? }`) on any table in `data-mini-tables`,
+//      - Or declare `<script type="application/json" data-mini-shared>[{ id, title, description, from, fields }]</script>`.
+//      Declaring sets shares nothing until the person approves each reading app in Mini.
+//   2. Consuming live data (`capability: "shared.data"` + `mini.shared`):
+//      - `await mini.shared.list()` lists sets offered by apps on this Mini.
+//      - `await mini.shared.read(app, set)` reads rows once (Mini asks the person the first time).
+//      - `const stop = mini.shared.watch(app, set, onRows, onProblem?)` streams live updates as the offering app changes
+//        its data, renewing the lease while visible and tearing down cleanly when stopped.
+//
+// Pure: no DOM at module level, no Preact. `sharedDataHost` and `bootSharedData` are serialised with `toString()`, so
+// neither may reference anything outside its own body.
+import type { RepairProblem } from "./prompt";
+import { attrsOf } from "./look";
+import { RECORD_PREFIX, type TableField, type TableSpec } from "./records";
+
+export const SHARED_ATTR = "data-mini-shared";
+/** `mini.shared` as a call or feature check, never `somemini.shared` or `x.mini.shared`. */
+export const SHARED_USE = /(?<![\w$.])mini\s*\.\s*shared(?![\w$])/;
+export const SHARED_REASON = "Read live data shared by your other Mini apps. Mini asks you for each one.";
+
+export const SHARED_LIMITS = {
+  sets: 12,
+  fields: 24,
+  namesMax: 300,
+  titleMax: 60,
+  descMax: 200,
+  rowsMax: 500,
+  textMax: 500,
+  maxWatch: 6,
+} as const;
+
+export type SharedFieldKind = "text" | "number" | "date" | "time" | "flag";
+const FIELD_KINDS = new Set<SharedFieldKind>(["text", "number", "date", "time", "flag"]);
+const SET_ID_RE = /^[a-z][a-zA-Z0-9-]{0,39}$/;
+const APP_ID_RE = /^[a-z0-9.-]{3,100}$/;
+const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const TYPE_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const JS_TYPES = new Set(["", "text/javascript", "application/javascript", "module", "text/ecmascript", "application/ecmascript"]);
+
+export interface SharedFieldSpec {
+  id: string;
+  name: string;
+  kind: SharedFieldKind;
+  /** Original property key in the record/localStorage item when it differs from `id` (stripped from manifest). */
+  source?: string;
+}
+
+export interface SharedSetSpec {
+  id: string;
+  title: string;
+  description: string;
+  fields: SharedFieldSpec[];
+  from: { kind: "table"; table: string } | { kind: "ls"; key: string };
+}
+
+/** A set offered by another installed app on this Mini (from `shared.data/list` or manifest `sharedData`). */
+export interface ListedSharedSet {
+  app: string;
+  appName: string;
+  set: string;
+  title: string;
+  description: string;
+  fields: { id: string; name: string; kind: SharedFieldKind }[];
+  allowed?: boolean;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const clean = (v: unknown, max: number): string =>
+  typeof v === "string"
+    ? v
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: strips control characters from shared text metadata
+        .replace(/[\u0000-\u001f\u007f<>]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, max)
+    : "";
+
+const toContractId = (raw: string): string => {
+  const s = raw
+    .trim()
+    .replace(/_/g, "-")
+    .replace(/[^a-zA-Z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  if (!s) return "";
+  const first = s[0]!.toLowerCase();
+  const body = `${first}${s.slice(1)}`;
+  return /^[a-z]/.test(body) ? body : `f-${body}`.slice(0, 40);
+};
+
+const humanLabel = (name: string): string => {
+  const words = name
+    .replace(/[_-]+/g, " ")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : name;
+};
+
+const tableFieldKind = (field: TableField): SharedFieldKind | null => {
+  if (field.type === "file") return null;
+  if (field.type === "number") return "number";
+  if (field.type === "date") return "date";
+  if (field.type === "datetime") return "time";
+  if (field.type === "yesno") return "flag";
+  return "text";
+};
+
+function runnableScripts(html: string): string {
+  const out: string[] = [];
+  for (const m of html.matchAll(SCRIPT_RE)) {
+    const attrs = m[1] ?? "";
+    if (/(?:^|\s)src(?:\s*=|\s|$)/i.test(attrs)) continue;
+    const t = TYPE_RE.exec(attrs);
+    const mime = (t?.[1] ?? t?.[2] ?? t?.[3] ?? "").trim().toLowerCase();
+    if (JS_TYPES.has(mime)) out.push(m[2] ?? "");
+  }
+  return out.join("\n");
+}
+
+function stripComments(code: string): string {
+  return code.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:\\])\/\/[^\n]*/g, "$1 ");
+}
+
+/** Converts a table with `shareData` into a contract-valid `SharedSetSpec`, trimming field names within `NAMES_MAX`. */
+function setFromTable(table: TableSpec): SharedSetSpec | null {
+  const opt = table.shareData;
+  if (!opt) return null;
+  const cfg = isObject(opt) ? opt : {};
+  const id = toContractId(typeof cfg.id === "string" && cfg.id.trim() ? cfg.id : table.name);
+  if (!SET_ID_RE.test(id)) return null;
+  const title = clean(cfg.title, SHARED_LIMITS.titleMax) || humanLabel(table.many || table.name).slice(0, SHARED_LIMITS.titleMax);
+  const description = clean(cfg.description, SHARED_LIMITS.descMax) || `Live rows from ${table.many || table.name}.`;
+  const wanted = Array.isArray(cfg.fields) ? cfg.fields.filter((f): f is string => typeof f === "string") : null;
+  const pool = wanted && wanted.length > 0 ? table.fields.filter((f) => wanted.includes(f.name)) : table.fields;
+  const fields: SharedFieldSpec[] = [];
+  const seen = new Set<string>();
+  let totalNameLen = 0;
+  for (const f of pool) {
+    if (fields.length >= SHARED_LIMITS.fields) break;
+    const kind = tableFieldKind(f);
+    if (!kind) continue;
+    const fid = toContractId(f.name);
+    if (!SET_ID_RE.test(fid) || seen.has(fid)) continue;
+    const name = clean(f.label || humanLabel(f.name), SHARED_LIMITS.titleMax) || fid;
+    if (totalNameLen + name.length + 2 > SHARED_LIMITS.namesMax) break;
+    totalNameLen += name.length + 2;
+    seen.add(fid);
+    fields.push({ id: fid, name, kind, ...(fid !== f.name ? { source: f.name } : {}) });
+  }
+  if (!fields.length) return null;
+  return { id, title, description, fields, from: { kind: "table", table: table.name } };
+}
+
+/** Reads every offered shared data set from `tables` (`shareData`) and any `<script type="application/json" data-mini-shared>` block. */
+export function readOfferedSharedData(html: string, tables: readonly TableSpec[]): { sets: SharedSetSpec[]; problems: string[] } {
+  const sets: SharedSetSpec[] = [];
+  const problems: string[] = [];
+  const seen = new Set<string>();
+
+  for (const table of tables) {
+    if (!table.shareData) continue;
+    const spec = setFromTable(table);
+    if (!spec) {
+      problems.push(`Table "${table.name}" has shareData enabled, but has no shareable scalar fields.`);
+      continue;
+    }
+    if (seen.has(spec.id)) {
+      problems.push(`Shared data set id "${spec.id}" is declared twice.`);
+      continue;
+    }
+    if (sets.length >= SHARED_LIMITS.sets) {
+      problems.push(`An app can offer at most ${SHARED_LIMITS.sets} shared data sets.`);
+      break;
+    }
+    seen.add(spec.id);
+    sets.push(spec);
+  }
+
+  let blockCount = 0;
+  for (const m of html.matchAll(SCRIPT_RE)) {
+    if (!attrsOf(m[1] ?? "").has(SHARED_ATTR)) continue;
+    blockCount += 1;
+    if (blockCount > 1) {
+      problems.push(`There are multiple ${SHARED_ATTR} blocks. Keep all shared data sets in one block.`);
+      continue;
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(m[2] ?? "");
+    } catch (err) {
+      problems.push(`The ${SHARED_ATTR} block is not valid JSON (${err instanceof Error ? err.message : String(err)}).`);
+      continue;
+    }
+    const list: unknown[] = Array.isArray(raw)
+      ? raw
+      : isObject(raw)
+        ? Object.entries(raw).map(([id, def]) => (isObject(def) ? { id, ...def } : def))
+        : [];
+    if (!list.length) {
+      problems.push(`The ${SHARED_ATTR} block must be a non-empty JSON array of shared data sets.`);
+      continue;
+    }
+    for (const item of list) {
+      if (sets.length >= SHARED_LIMITS.sets) {
+        problems.push(`An app can offer at most ${SHARED_LIMITS.sets} shared data sets.`);
+        break;
+      }
+      if (!isObject(item)) {
+        problems.push(`Each entry in ${SHARED_ATTR} must be an object with id, title, description, from and fields.`);
+        continue;
+      }
+      const id = typeof item.id === "string" ? item.id.trim() : "";
+      if (!SET_ID_RE.test(id)) {
+        problems.push(`Shared data id "${clean(id, 40)}" must start with a lowercase letter and use only letters, digits or dashes.`);
+        continue;
+      }
+      if (seen.has(id)) {
+        problems.push(`Shared data set "${id}" is declared twice.`);
+        continue;
+      }
+      const title = clean(item.title, SHARED_LIMITS.titleMax);
+      const description = clean(item.description, SHARED_LIMITS.descMax);
+      if (!title || !description) {
+        problems.push(`Shared data set "${id}" needs a short title (<= ${SHARED_LIMITS.titleMax} chars) and description (<= ${SHARED_LIMITS.descMax} chars).`);
+        continue;
+      }
+      const rawFrom = typeof item.from === "string" ? item.from.trim() : "";
+      let from: SharedSetSpec["from"] | null = null;
+      if (rawFrom.startsWith("ls:") && rawFrom.length > 3) {
+        from = { kind: "ls", key: rawFrom.slice(3) };
+      } else if (rawFrom && tables.some((t) => t.name === rawFrom.toLowerCase())) {
+        from = { kind: "table", table: rawFrom.toLowerCase() };
+      } else {
+        problems.push(`Shared data set "${id}" needs "from" set to a table name from data-mini-tables or "ls:<localStorageKey>".`);
+        continue;
+      }
+      const rawFields = Array.isArray(item.fields) ? item.fields : [];
+      if (!rawFields.length || rawFields.length > SHARED_LIMITS.fields) {
+        problems.push(`Shared data set "${id}" needs 1 to ${SHARED_LIMITS.fields} fields.`);
+        continue;
+      }
+      const fields: SharedFieldSpec[] = [];
+      const seenFields = new Set<string>();
+      let namesLen = 0;
+      let badField = false;
+      for (const rf of rawFields) {
+        if (!isObject(rf)) {
+          badField = true;
+          problems.push(`Every field in shared data set "${id}" must be { id, name, kind }.`);
+          break;
+        }
+        const fid = typeof rf.id === "string" ? rf.id.trim() : "";
+        const fname = clean(rf.name, SHARED_LIMITS.titleMax);
+        const fkind = typeof rf.kind === "string" ? (rf.kind.trim() as SharedFieldKind) : ("text" as SharedFieldKind);
+        if (!SET_ID_RE.test(fid) || seenFields.has(fid) || !fname || !FIELD_KINDS.has(fkind)) {
+          badField = true;
+          problems.push(`Shared data set "${id}" has an invalid field "${clean(fid, 40)}". Use kind text, number, date, time or flag.`);
+          break;
+        }
+        namesLen += fname.length + 2;
+        seenFields.add(fid);
+        const source = typeof rf.source === "string" && rf.source.trim() ? rf.source.trim() : undefined;
+        fields.push({ id: fid, name: fname, kind: fkind, ...(source && source !== fid ? { source } : {}) });
+      }
+      if (badField) continue;
+      if (namesLen > SHARED_LIMITS.namesMax) {
+        problems.push(`Shared data set "${id}" has field names that are too long together (max ${SHARED_LIMITS.namesMax} characters combined).`);
+        continue;
+      }
+      seen.add(id);
+      sets.push({ id, title, description, fields, from });
+    }
+  }
+
+  return { sets, problems };
+}
+
+/** Contract-valid `manifest.sharedData` entries for an HTML app, or empty when it offers none. */
+export function sharedDataManifest(tables: readonly TableSpec[], html: string): Record<string, unknown>[] {
+  return readOfferedSharedData(html, tables).sets.map((s) => ({
+    id: s.id,
+    title: s.title,
+    description: s.description,
+    fields: s.fields.map(({ id, name, kind }) => ({ id, name, kind })),
+  }));
+}
+
+interface SharedWorkerCfg {
+  ls: string;
+  rec: string;
+  rowsMax: number;
+  textMax: number;
+  sets: SharedSetSpec[];
+}
+
+/** Self-contained QuickJS worker snippet implementing `"shared.data.host.v1"`, or null when the app offers no sets. */
+export function sharedDataWorkerSource(tables: readonly TableSpec[], html: string, lsPrefix = "ls:"): string | null {
+  const sets = readOfferedSharedData(html, tables).sets;
+  if (!sets.length) return null;
+  const cfg: SharedWorkerCfg = { ls: lsPrefix, rec: RECORD_PREFIX, rowsMax: SHARED_LIMITS.rowsMax, textMax: SHARED_LIMITS.textMax, sets };
+  const data = JSON.stringify(cfg).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return `(${sharedDataHost.toString()})(${data})`;
+}
+
+/** Serialised into worker.js — must not reference anything outside its own body. */
+function sharedDataHost(cfg: SharedWorkerCfg) {
+  const coerce = (val: unknown, kind: string): string | number | boolean | null => {
+    if (val === null || val === undefined) return null;
+    if (kind === "text") {
+      const s = Array.isArray(val) ? val.map((x) => String(x ?? "").trim()).filter(Boolean).join(", ") : String(val);
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: strips control characters from shared row values
+      const out = s.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, cfg.textMax);
+      return out || null;
+    }
+    if (kind === "number") {
+      const n = typeof val === "number" ? val : typeof val === "string" && val.trim() !== "" ? Number(val) : NaN;
+      return Number.isFinite(n) ? n : null;
+    }
+    if (kind === "date") {
+      const s = typeof val === "string" ? val.trim() : "";
+      const m = /^(\d{4}-\d{2}-\d{2})/.exec(s);
+      return m ? m[1]! : null;
+    }
+    if (kind === "time") {
+      if (typeof val === "number" && Number.isFinite(val)) return Math.round(val);
+      if (typeof val === "string" && val.trim()) {
+        const ms = Date.parse(val.trim());
+        return Number.isFinite(ms) ? ms : null;
+      }
+      return null;
+    }
+    if (kind === "flag") {
+      if (typeof val === "boolean") return val;
+      if (val === "true" || val === 1) return true;
+      if (val === "false" || val === 0) return false;
+      return null;
+    }
+    return null;
+  };
+  return {
+    "shared.data.host.v1": async (input: unknown, ctx: { cap(c: string, op: string, args?: Record<string, unknown>): Promise<unknown> }) => {
+      const setId = input && typeof input === "object" ? String((input as { set?: unknown }).set ?? "") : "";
+      const spec = cfg.sets.find((s) => s.id === setId);
+      if (!spec) throw Object.assign(new Error("This app has no such data."), { code: "not_found" });
+      let rawRows: Record<string, unknown>[] = [];
+      if (spec.from.kind === "table") {
+        const prefix = cfg.rec + spec.from.table + ":";
+        const listed = (await ctx.cap("storage.kv", "list", { prefix })) as { keys?: unknown } | null;
+        const keys = Array.isArray(listed?.keys) ? listed.keys.filter((k): k is string => typeof k === "string").slice(0, cfg.rowsMax * 2) : [];
+        for (let i = 0; i < keys.length; i += 500) {
+          const got = (await ctx.cap("storage.kv", "getMany", { keys: keys.slice(i, i + 500) })) as { values?: Record<string, unknown> } | null;
+          for (const val of Object.values(got?.values ?? {})) {
+            if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+            const rec = val as Record<string, unknown>;
+            if (rec.demo === true) continue;
+            rawRows.push(rec);
+          }
+        }
+        rawRows.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+      } else {
+        const got = (await ctx.cap("storage.kv", "get", { key: cfg.ls + spec.from.key })) as { value?: unknown } | null;
+        let parsed: unknown = got?.value ?? null;
+        if (typeof parsed === "string") {
+          try {
+            parsed = JSON.parse(parsed);
+          } catch {
+            parsed = null;
+          }
+        }
+        const arr = Array.isArray(parsed)
+          ? parsed
+          : parsed && typeof parsed === "object"
+            ? Array.isArray((parsed as { items?: unknown }).items)
+              ? (parsed as { items: unknown[] }).items
+              : Array.isArray((parsed as { rows?: unknown }).rows)
+                ? (parsed as { rows: unknown[] }).rows
+                : []
+            : [];
+        rawRows = arr.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x));
+      }
+      const rows = rawRows.slice(0, cfg.rowsMax).map((rec) => {
+        const row: Record<string, string | number | boolean | null> = {};
+        for (const f of spec.fields) {
+          const key = f.source ?? f.id;
+          row[f.id] = coerce(rec[key], f.kind);
+        }
+        return row;
+      });
+      return { rows };
+    },
+  };
+}
+
+// ---- consuming `shared.data` (`mini.shared`) --------------------------------------------------------------------------
+
+export interface UsedSharedSets {
+  pairs: { app: string; set: string }[];
+  usesList: boolean;
+  dynamic: boolean;
+}
+
+const CALL_RE = /(?<![\w$.])mini\s*\.\s*shared\s*\.\s*(read|watch|list)\s*\(([^)]*)\)/g;
+const LITERAL_PAIR_RE = /^\s*(?:"([^"\\]+)"|'([^'\\]+)'|`([^`$\\]+)`)\s*,\s*(?:"([^"\\]+)"|'([^'\\]+)'|`([^`$\\]+)`)/;
+
+/** Scans runnable scripts for `mini.shared.list()`, `mini.shared.read(app, set)` and `mini.shared.watch(app, set, fn)`. */
+export function usedSharedSets(html: string): UsedSharedSets {
+  const code = stripComments(runnableScripts(html));
+  const pairs: { app: string; set: string }[] = [];
+  const seen = new Set<string>();
+  let usesList = false;
+  let dynamic = false;
+  for (const m of code.matchAll(CALL_RE)) {
+    const fn = m[1];
+    if (fn === "list") {
+      usesList = true;
+      continue;
+    }
+    const pair = LITERAL_PAIR_RE.exec(m[2] ?? "");
+    if (!pair) {
+      dynamic = true;
+      continue;
+    }
+    const app = pair[1] ?? pair[2] ?? pair[3] ?? "";
+    const set = pair[4] ?? pair[5] ?? pair[6] ?? "";
+    const key = `${app}:${set}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      pairs.push({ app, set });
+    }
+  }
+  return { pairs, usesList, dynamic };
+}
+
+/** True when runnable scripts call or test `mini.shared`. */
+export const usesSharedDataRead = (html: string): boolean => SHARED_USE.test(stripComments(runnableScripts(html)));
+
+/** Manifest capability entry when the page reads live shared data from other apps. */
+export const sharedDataCapability = (html: string): Record<string, unknown>[] =>
+  usesSharedDataRead(html) ? [{ id: "shared.data", reason: SHARED_REASON }] : [];
+
+/** Plain-language summary lines shown in PublishMenu / About this app. */
+export function sharedDataNotes(tables: readonly TableSpec[], html: string): string[] {
+  const out: string[] = [];
+  const offered = readOfferedSharedData(html, tables).sets;
+  if (offered.length > 0) {
+    const titles = offered.slice(0, 3).map((s) => s.title).join(", ");
+    out.push(`Offers live data (${titles}${offered.length > 3 ? ` and ${offered.length - 3} more` : ""}) to other apps once you approve each one.`);
+  }
+  if (usesSharedDataRead(html)) {
+    out.push("Reads live data shared by your other apps. Mini asks you for each one.");
+  }
+  return out;
+}
+
+/** Validates both offered (`data-mini-shared` / `shareData`) and consumed (`mini.shared`) shared data in `html`. */
+export function sharedDataProblems(html: string, tables: readonly TableSpec[], knownSets?: readonly ListedSharedSet[], beforeHtml?: string): RepairProblem[] {
+  const out: RepairProblem[] = [];
+  for (const message of readOfferedSharedData(html, tables).problems) {
+    out.push({ code: "app.shared", message });
+  }
+  if (!usesSharedDataRead(html)) return out;
+  const used = usedSharedSets(html);
+  const kept = new Set(beforeHtml ? usedSharedSets(beforeHtml).pairs.map((p) => `${p.app}:${p.set}`) : []);
+  if (used.dynamic && !used.usesList) {
+    out.push({
+      code: "app.shared",
+      message: 'Pass literal app and set ids to mini.shared.read("dev.mini.app", "set") or mini.shared.watch("dev.mini.app", "set", fn), or pick from await mini.shared.list().',
+    });
+  }
+  for (const pair of used.pairs) {
+    if (!APP_ID_RE.test(pair.app) || !SET_ID_RE.test(pair.set)) {
+      out.push({
+        code: "app.shared",
+        message: `mini.shared("${pair.app}", "${pair.set}") does not name a valid Mini app id and shared set id.`,
+      });
+      continue;
+    }
+    if (knownSets && knownSets.length > 0 && !kept.has(`${pair.app}:${pair.set}`) && !knownSets.some((k) => k.app === pair.app && k.set === pair.set)) {
+      const choices = knownSets.slice(0, 6).map((k) => `"${k.app}", "${k.set}" (${k.title})`).join("; ");
+      out.push({
+        code: "app.shared",
+        message: `"${pair.app}" / "${pair.set}" is not among the shared data sets on this Mini. Available: ${choices}.`,
+      });
+    }
+  }
+  return out;
+}
+
+// ---- page boot (`mini.shared`) ----------------------------------------------------------------------------------------
+
+/** Page boot script adding `mini.shared` via `__mb.plug` when the page uses `mini.shared`. */
+export function sharedDataBootSource(html: string): string {
+  if (!usesSharedDataRead(html)) return "";
+  return `\n(${bootSharedData.toString()})(window,${JSON.stringify({ maxWatch: SHARED_LIMITS.maxWatch })});`;
+}
+
+interface SharedEventMsg {
+  watchId?: string;
+  changed?: boolean;
+  ended?: boolean;
+}
+
+interface SharedBootHost {
+  cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+  onSharedEvent?(fn: (ev: SharedEventMsg) => void): () => void;
+  dump?: unknown;
+}
+
+/** Serialised into the page — must not reference anything outside its own body. */
+function bootSharedData(win: Window & { __mb?: unknown }, cfg: { maxWatch: number }) {
+  const mb = win.__mb as { plug?: (fn: (host: unknown) => Record<string, unknown>) => void } | undefined;
+  if (!mb || typeof mb.plug !== "function") return;
+  const doc = win.document;
+
+  mb.plug((given) => {
+    const host = given as SharedBootHost | null;
+    if (!host) return {};
+    const preview = typeof host.dump === "function";
+    const previewAnswer = (app: string, set: string) => ({
+      app,
+      appName: app.split(".").pop() || app,
+      set,
+      title: set,
+      rows: [],
+      at: Date.now(),
+      changedAt: Date.now(),
+    });
+    const list = async () => {
+      if (preview) return [];
+      const res = (await host.cap("shared.data", "list", {})) as { sets?: unknown } | null;
+      return Array.isArray(res?.sets) ? res.sets : [];
+    };
+    const read = async (app: unknown, set: unknown) => {
+      const a = String(app ?? "").trim();
+      const s = String(set ?? "").trim();
+      if (!a || !s) throw new Error("Give the app id and shared set id.");
+      if (preview) return previewAnswer(a, s);
+      return host.cap("shared.data", "read", { app: a, set: s });
+    };
+    const active = new Set<() => void>();
+    const watch = (
+      app: unknown,
+      set: unknown,
+      onRows: (answer: unknown) => void,
+      onProblem?: (says: string, why: string) => void,
+    ): (() => void) => {
+      const a = String(app ?? "").trim();
+      const s = String(set ?? "").trim();
+      if (!a || !s || typeof onRows !== "function") return () => {};
+      if (preview) {
+        queueMicrotask(() => {
+          try {
+            onRows(previewAnswer(a, s));
+          } catch {
+            // Preview callback error surfaces via window error listener if thrown synchronously.
+          }
+        });
+        return () => {};
+      }
+      if (active.size >= cfg.maxWatch) {
+        onProblem?.(`At most ${cfg.maxWatch} live shared data feeds can be watched at once.`, "failed");
+        return () => {};
+      }
+      let watchId: string | null = null;
+      let over = false;
+      let done = false;
+      let starting = false;
+      let turn = 0;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const hidden = () => doc.visibilityState === "hidden" || doc.documentElement.hasAttribute("data-frame-hidden");
+      const problem = (e: unknown, fallbackWhy = "failed") => {
+        if (over) return;
+        const msg = e instanceof Error && e.message ? e.message : typeof e === "string" ? e : "The shared data could not be read.";
+        const code = (e as { code?: unknown } | null)?.code;
+        const why = code === "request_denied" ? "said_no" : fallbackWhy;
+        onProblem?.(msg, why);
+      };
+      const refresh = async () => {
+        const mine = ++turn;
+        try {
+          const data = await read(a, s);
+          if (!over && !done && mine === turn) onRows(data);
+        } catch (e) {
+          if (mine === turn && !done) problem(e);
+        }
+      };
+      const renew = (leaseMs: number) => {
+        clearTimeout(timer);
+        const wait = Math.max(5000, Math.floor((Number(leaseMs) || 60_000) / 2));
+        timer = setTimeout(async () => {
+          if (over || watchId === null) return;
+          if (hidden()) {
+            watchId = null;
+            return;
+          }
+          try {
+            const next = (await host.cap("shared.data", "watch", { watchId })) as { leaseMs?: number } | null;
+            renew(next?.leaseMs ?? leaseMs);
+          } catch {
+            if (!over && !done) {
+              watchId = null;
+              void start();
+            }
+          }
+        }, wait);
+      };
+      const start = async () => {
+        if (over || done || watchId !== null || starting || hidden()) return;
+        starting = true;
+        const mine = ++turn;
+        try {
+          const w = (await host.cap("shared.data", "watch", { app: a, set: s })) as {
+            watchId?: string;
+            leaseMs?: number;
+            data?: unknown;
+            problem?: { says?: string };
+          } | null;
+          if (over) {
+            if (w?.watchId) void host.cap("shared.data", "unwatch", { watchId: w.watchId }).catch(() => undefined);
+            return;
+          }
+          watchId = typeof w?.watchId === "string" ? w.watchId : null;
+          if (watchId) renew(w?.leaseMs ?? 60_000);
+          if (mine !== turn) return;
+          if (w?.data) onRows(w.data);
+          else if (w?.problem?.says) onProblem?.(w.problem.says, "failed");
+        } catch (e) {
+          problem(e);
+        } finally {
+          starting = false;
+        }
+      };
+      const offEv = host.onSharedEvent?.((ev) => {
+        if (over || watchId === null || ev.watchId !== watchId) return;
+        if (ev.ended) {
+          watchId = null;
+          done = true;
+          clearTimeout(timer);
+          onProblem?.("This is not shared with this app any more.", "stopped");
+          return;
+        }
+        void refresh();
+      });
+      const onVis = () => {
+        if (!hidden()) void start();
+      };
+      doc.addEventListener("visibilitychange", onVis);
+      const stop = () => {
+        if (over) return;
+        over = true;
+        active.delete(stop);
+        clearTimeout(timer);
+        offEv?.();
+        doc.removeEventListener("visibilitychange", onVis);
+        if (watchId !== null) void host.cap("shared.data", "unwatch", { watchId }).catch(() => undefined);
+      };
+      active.add(stop);
+      void start();
+      return stop;
+    };
+    return { shared: Object.freeze({ list, read, watch }) };
+  });
+}
+
+// ---- dynamic prompt guidance (injected in engine.ts only when relevant) -----------------------------------------------
+
+const SHARE_INTENT = /\b(?:share(?:d)?\s+data|live\s+data\s+(?:from|with|to)\s+other|expose\s+(?:to|for)\s+other\s+apps|other\s+apps?\s+can\s+(?:read|watch|subscribe)|mini\.shared|shareData|data-mini-shared)\b/i;
+
+/** Concise guidance for offering and consuming live `shared.data`, injected only when relevant. */
+export function sharedDataPromptText(ask: string | undefined, knownSets: readonly ListedSharedSet[] = [], beforeHtml?: string): string {
+  const already = Boolean(beforeHtml && (beforeHtml.includes(SHARED_ATTR) || beforeHtml.includes('"shareData"') || usesSharedDataRead(beforeHtml)));
+  const wanted = Boolean(ask && SHARE_INTENT.test(ask));
+  if (!already && !wanted && knownSets.length === 0) return "";
+  const lines = [
+    "LIVE SHARED DATA BETWEEN MINI APPS",
+    '- Offer a table\'s rows live to other Mini apps by adding `"shareData": true` (or `{ "id": "upcoming", "title": "Upcoming items", "description": "One short sentence." }`) to that table in `<script type="application/json" data-mini-tables>`, or declare `<script type="application/json" data-mini-shared>[{"id":"items","title":"Items","description":"Short sentence.","from":"ls:myKey","fields":[{"id":"name","name":"Name","kind":"text"}]}]</script>` (field kinds: text, number, date, time, flag). Declaring shares nothing until the person approves each reading app.',
+    '- Read live data shared by another app with `mini.shared.watch(appId, setId, function (data) { ... }, function (says, why) { ... })` (returns a stop function) or once with `await mini.shared.read(appId, setId)`, or discover sets with `await mini.shared.list()`. Always guard: `if (typeof mini !== "undefined" && mini.shared)`.',
+  ];
+  if (knownSets.length > 0) {
+    lines.push("Shared sets currently offered on this Mini:");
+    for (const s of knownSets.slice(0, 12)) {
+      const f = s.fields.map((x) => `${x.id}:${x.kind}`).join(", ");
+      lines.push(`- ${s.app} / ${s.set} (${s.appName} — ${s.title}): ${s.description} [${f}]`);
+    }
+  }
+  return lines.join("\n");
+}

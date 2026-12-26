@@ -36,6 +36,7 @@ import { showBootSource } from "./shows";
 import { watchBootSource } from "./watch";
 import { siteBootSource } from "./siteCalls";
 import { webReaderSource } from "./webData";
+import { sharedDataBootSource } from "./sharedData";
 import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
 import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
 import { type CallHow, SAVE_LIMITS, type SaveError, saveNotice, saveQueue } from "./saving";
@@ -60,6 +61,8 @@ export interface AppHost {
   page?(fn: (what: "leaving" | "back") => void): void;
   /** Calls `fn` with the keys of the app's own storage that changed, by whom ever; null when some may have been missed. */
   watch?(fn: (keys: string[] | null) => void): void;
+  /** Subscribes to live `shared.data` change/ended notifications from Mini (`sharedData.ts`). */
+  onSharedEvent?(fn: (ev: { watchId?: string; changed?: boolean; ended?: boolean }) => void): () => void;
   /** Moves one of the app's own daily triggers to another time (jobs.ts); null puts the app's own time back. */
   moveTime?(trigger: string, at: string | null): Promise<unknown>;
   /** For an app that keeps records: the store its page works over once its workspace can share them (docs/design/builder-team-data.md). */
@@ -101,12 +104,12 @@ interface BootConfig {
 }
 
 /** The source the generated page runs before the model's script. `panel`: what draws the way into Mini's Records window, in an installed app (recordsPanel.ts). */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends" | "shows" | "watches" | "web">, html = "", panel = ""): string {
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends" | "shows" | "watches" | "web" | "sharedRead">, html = "", panel = ""): string {
   const config: BootConfig = { prefix: KV_PREFIX, sources: SOURCES_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
-  // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts) or `mini.web` (webData.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${siteBootSource(html)}${agentWorkBootSource(html)}${pressBootSource(html)}`;
+  // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts), `mini.web` (webData.ts) or `mini.shared` (sharedData.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${surfaces?.sharedRead ? sharedDataBootSource(html) : ""}${siteBootSource(html)}${agentWorkBootSource(html)}${pressBootSource(html)}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
