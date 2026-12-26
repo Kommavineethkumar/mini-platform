@@ -4,11 +4,13 @@
 import { categoryName, type Row } from "../core";
 import { categoryShares } from "../patternsMath";
 import { addDays } from "../planTimes";
-import { type CategoryLine, hoursWord, isDate, lineOf } from "../review/reviewModel";
+import { type CategoryLine, earlierOf, hoursWord, isDate, lineOf } from "../review/reviewModel";
 import { weekOf } from "../weekPlan";
 
 const text = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 export const scoreOf = (h: Row): number | null => (typeof h.score === "number" && h.score >= 1 && h.score <= 5 ? h.score : null);
+/** The later of two days. */
+export const laterOf = (a: string, b: string): string => (earlierOf(a, b) === a ? b : a);
 export const isClosed = (h: Row): boolean => h.status === "completed";
 
 // ---- Which month or year
@@ -116,7 +118,7 @@ export function look(days: ByDay, period: Period, today: string, category = ""):
   for (const [name, n] of thenCounts) if (!went.some((c) => c.category === name)) went.push({ category: name, hours: 0, share: 0, before: n });
   const active = [...new Set(closed.map((h) => String(h.date)))].filter((d) => d <= upTo), has = new Set(active), quiet: string[] = [];
   // A day before Capital was used is not a quiet one, and neither is a today that is still going on.
-  if (first && first <= upTo) for (let d = first > from ? first : from; d <= upTo; d = addDays(d, 1)) if (!has.has(d) && !(d === today && !over)) quiet.push(d);
+  if (first && first <= upTo) for (let d = laterOf(first, from); d <= upTo; d = addDays(d, 1)) if (!has.has(d) && !(d === today && !over)) quiet.push(d);
   const seen = new Set<string>();
   const best = closed.filter((h) => (scoreOf(h) ?? 0) >= 4)
     .sort((a, b) => (scoreOf(b) ?? 0) - (scoreOf(a) ?? 0) || Number(!!text(b.output)) - Number(!!text(a.output)) || `${b.date}${text(b.startTime)}`.localeCompare(`${a.date}${text(a.startTime)}`))
@@ -193,7 +195,7 @@ export function yearQuarters(days: ByDay, year: Period, first: number, category 
   const quarter = (d: string) => quarters[Math.floor((Number(d.slice(5, 7)) - 1) / 3)];
   for (const [d, rows] of inYear) { const q = quarter(d); if (q) q.closed += rows.filter(isClosed).length; }
   for (let start = weekOf([], from, first)[0]?.date ?? from; start <= to; start = addDays(start, 7)) {
-    const end = addDays(start, 6), a = start < from ? from : start, b = end > to ? to : end;
+    const end = addDays(start, 6), a = laterOf(start, from), b = earlierOf(end, to);
     const rows = Array.from({ length: 7 }, (_, i) => addDays(start, i)).flatMap((d) => inYear.get(d) ?? []);
     quarter(a)?.weeks.push({ start, from: a, to: b, rows, closed: rows.filter(isClosed) });
   }

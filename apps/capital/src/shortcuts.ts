@@ -24,6 +24,8 @@ export const isReviewKey = (e: KeyboardEvent): boolean => e.code === "KeyR" && e
 
 /** Alt+M opens the month, in the same way. */
 export const isMonthsKey = (e: KeyboardEvent): boolean => e.code === "KeyM" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+/** Alt+P opens the projects, likewise. */
+export const isProjectsKey = (e: KeyboardEvent): boolean => e.code === "KeyP" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
 
 export function isSheetKey(e: KeyboardEvent): boolean {
   return e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey;
@@ -38,6 +40,7 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string[]; label: string }> = [
   { keys: ["U"], label: "Usual days, on Today" },
   { keys: [mac ? "⌥" : "Alt", "R"], label: "Review a week" },
   { keys: [mac ? "⌥" : "Alt", "M"], label: "Months and year" },
+  { keys: [mac ? "⌥" : "Alt", "P"], label: "Projects" },
   { keys: ["←", "→"], label: "Earlier or later week, in the week view and a review" },
   { keys: [mac ? "⌘" : "Ctrl", "Z"], label: "Undo the last change" },
   { keys: ["?"], label: "Show these shortcuts" },

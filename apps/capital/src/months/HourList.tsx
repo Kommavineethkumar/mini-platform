@@ -6,6 +6,7 @@ import { CloseOut } from "../CloseOut";
 import { type ActAll, categoryName, type Row } from "../core";
 import { focusSoon } from "../focusSoon";
 import { clockWord } from "../planTimes";
+import { ProjectTag } from "../projects/parts";
 import { isPast } from "../review/reviewModel";
 import { colourOf } from "../usual/model";
 import { isClosed, nameOf, scoreOf } from "./monthsModel";
@@ -31,7 +32,7 @@ export function HourList({ rows, now, actAll }: { rows: readonly Row[]; now: Dat
       <button type="button" class="mo-hour" data-hour={h.id} aria-expanded={shown} onClick={() => setOpen(shown ? "" : h.id)}>
         <i class={`mo-dot${closed ? "" : " is-open"}`} data-cat={colourOf(h.category)} aria-hidden="true"/>
         <span class="mo-hour-main"><span class="mo-hour-name" dir="auto">{nameOf(h)}</span>
-          <span class="mo-hour-sub">{clockWord(h.startTime)} · {categoryName(h.category) || "No category"}{closed ? "" : isPast(h, now) ? " · Still open" : " · Planned"}</span></span>
+          <span class="mo-hour-sub">{clockWord(h.startTime)} · {categoryName(h.category) || "No category"}<ProjectTag row={h}/>{closed ? "" : isPast(h, now) ? " · Still open" : " · Planned"}</span></span>
         <Value score={closed ? scoreOf(h) : null}/>
         <Icon name={shown ? "up" : "down"} size={12}/>
       </button>

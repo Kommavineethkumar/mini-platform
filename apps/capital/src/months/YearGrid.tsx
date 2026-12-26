@@ -25,6 +25,7 @@ export function YearGrid({ quarters, today, open, stop, setStop, onOpen, onTurn 
   // biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the week buttons in it
   return <div class="mo-year" onKeyDown={onKey}>{quarters.map((q) => {
     const name = `${periodName(q.from, true)} to ${periodName(q.to, true)}`;
+    // biome-ignore lint/a11y/useSemanticElements: a quarter of the chart with its name, not a set of fields
     return <div key={q.from} class="mo-quarter" role="group" aria-label={name}>
       <h3>{name}<span>{`${q.from}-01` > today ? "Still to come" : hoursWord(q.closed)}</span></h3>
       <ol>{q.weeks.map((w) => {

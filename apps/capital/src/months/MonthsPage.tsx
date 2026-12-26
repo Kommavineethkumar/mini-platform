@@ -11,13 +11,13 @@ import { focusSoon } from "../focusSoon";
 import { hoursToCsv } from "../hoursCsv";
 import { MoreMenu } from "../MoreMenu";
 import { addDays, dayWord } from "../planTimes";
-import { weekStart } from "../review/reviewModel";
+import { earlierOf, weekStart } from "../review/reviewModel";
 import { isTyping } from "../shortcuts";
 import { dayOf } from "../todayGlanceModel";
 import { colourOf, hoursWord } from "../usual/model";
 import { HourList, Value } from "./HourList";
 import { MonthGrid, useGoTo } from "./MonthGrid";
-import { average, between, bounds, byDay, countsOf, daysWord, firstDay, headline, isClosed, isYear, look, lookText, type Look, moved, type Period, periodName, periodOf, quietWords, resultOf, scoreOf, spanWords, stepPeriod, valueVersus, valueWord, versus, yearQuarters } from "./monthsModel";
+import { average, between, bounds, byDay, countsOf, daysWord, firstDay, headline, isClosed, isYear, laterOf, look, lookText, type Look, moved, type Period, periodName, periodOf, quietWords, resultOf, scoreOf, spanWords, stepPeriod, valueVersus, valueWord, versus, yearQuarters } from "./monthsModel";
 import { YearGrid } from "./YearGrid";
 import "../patterns.css";
 import "../patterns-compare.css";
@@ -27,7 +27,6 @@ import "./months.css";
 /** From this many closed hours on, a month beside another one says something. */
 const ENOUGH = 3;
 const COPIED_MS = 1500;
-const later = (a: string, b: string) => (a > b ? a : b);
 
 export interface MonthsProps {
   period: Period; setPeriod: (period: Period) => void;
@@ -96,11 +95,11 @@ function Months({ period, setPeriod, hours: held, limit, call, now, onBack, onRe
     if ((n > 0 && latest) || (n < 0 && earliest)) return;
     const next = stepPeriod(period, n), end = bounds(next);
     // The same day of the other month, as far as it has one.
-    const same = year ? weekStart(end.from, first) : `${next}-${day.slice(8)}` > end.to ? end.to : `${next}-${day.slice(8)}`;
-    asked.current = focus; setStopDay(later(same, "") > today ? today : same); setOpen(""); setPeriod(next);
+    const same = year ? weekStart(end.from, first) : earlierOf(`${next}-${day.slice(8)}`, end.to);
+    asked.current = focus; setStopDay(earlierOf(same, today)); setOpen(""); setPeriod(next);
   };
-  const view = (v: string) => { setOpen(""); if (v === "year") { setStopDay(weekStart(day, first)); setPeriod(period.slice(0, 4)); } else toMonth(later(week, from)); };
-  const toMonth = (date: string) => { const at = date > today ? today : date; setOpen(""); setStopDay(at); setPeriod(periodOf(at, false)); };
+  const view = (v: string) => { setOpen(""); if (v === "year") { setStopDay(weekStart(day, first)); setPeriod(period.slice(0, 4)); } else toMonth(laterOf(week, from)); };
+  const toMonth = (date: string) => { const at = earlierOf(date, today); setOpen(""); setStopDay(at); setPeriod(periodOf(at, false)); };
   const show = (at: string) => { setOpen(open === at ? "" : at); if (open !== at) requestAnimationFrame(() => side.current?.scrollIntoView?.({ block: "nearest" })); };
   const close = () => { setOpen(""); asked.current = true; };
 
@@ -132,7 +131,7 @@ function Months({ period, setPeriod, hours: held, limit, call, now, onBack, onRe
   if (!begin && !older.reading) return <section><Empty icon="cal" title="Your months fill up as you close hours" sub="Each closed hour shows here on its day, with what it was for and the value you gave it." action={<button type="button" class="primary" onClick={onToday}>Go to Today</button>}/></section>;
 
   const here = periodName(period), kinds = [...whole, ...(category && !whole.some((c) => c.category === category) ? [{ category, hours: 0 }] : [])];
-  const openTo = year ? addDays(open, 6) : open, openRows = open ? between(days, later(open, from), openTo < to ? openTo : to, category) : [];
+  const openTo = year ? addDays(open, 6) : open, openRows = open ? between(days, laterOf(open, from), earlierOf(openTo, to), category) : [];
   return <div ref={box}>
     <section class="mo-head" aria-labelledby="mo-h">
       <div class="card-head">
@@ -161,7 +160,7 @@ function Months({ period, setPeriod, hours: held, limit, call, now, onBack, onRe
         </div>
         <aside ref={side} class="mo-side" aria-label={open ? (year ? `Week of ${spanWords(open, openTo, today)}` : dayWord(open, today)) : `Worth remembering from ${here}`}>
           {open ? <OpenDay key={open} from={open} to={openTo} year={year} rows={openRows} today={today} now={now} actAll={actAll} onClose={close}
-            more={year ? <><Button size="sm" onClick={() => toMonth(later(open, from))}>Open {periodName(periodOf(later(open, from), false), true)}</Button><Button size="sm" onClick={() => onReview(open)}>Review this week</Button></> : null}/>
+            more={year ? <><Button size="sm" onClick={() => toMonth(laterOf(open, from))}>Open {periodName(periodOf(laterOf(open, from), false), true)}</Button><Button size="sm" onClick={() => onReview(open)}>Review this week</Button></> : null}/>
             : <Remember l={l} today={today} off={off} go={(date) => show(year ? weekStart(date, first) : date)}/>}
         </aside>
       </div>

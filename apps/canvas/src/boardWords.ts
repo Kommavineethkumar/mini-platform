@@ -15,6 +15,7 @@ import { codePlace, isCodeSource, sourceKey, sourceLabel, type SourceRef } from 
 import { cut, line } from "./handoff";
 import { linkText, siteOf } from "./linkCards";
 import { isBox, type Doc, type ParentId, type Rect, type ShapeId, type Tree } from "./model";
+import { tableMarkdown, tableOf } from "./table";
 import { inReadingOrder } from "./readingFlow";
 
 /** The board as this reads it. */
@@ -121,6 +122,13 @@ export function boardWords(b: WordsBoard, ids: readonly ShapeId[], o: { title?: 
   const shape = (id: ShapeId) => {
     const s = b.doc.get(id);
     if (!isBox(s)) return;
+    const t = tableOf(s);
+    if (t) {
+      if (left) { left++; return; }
+      if (!say([line(textAt(id)) ? `**${label(textAt(id))}**` : "", tableMarkdown(t)].filter(Boolean).join("\n\n"))) { left++; return; }
+      shapes++;
+      return;
+    }
     const text = id === heading ? textAt(id).split("\n").slice(1).join("\n").trim() : textAt(id), source = b.sourceOf(id);
     if (!text && !source) return;
     const words = ownWords(text, source);
