@@ -41,7 +41,7 @@ import { useNews } from "./seen";
 import { ExportMenu } from "./ExportMenu";
 import { EventAround, EventLately, EventSteps } from "./EventMore";
 import { QuickFilters } from "./QuickFilters";
-import { EVERYTHING, QUICK, readResult, resultMatches, type Picked, type ResultFilter } from "./views";
+import { EVERYTHING, QUICK, loadSaved, readResult, resultMatches, type Picked, type ResultFilter } from "./views";
 import { keepView, readView, type ActivityView } from "./view";
 import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, isNews, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
@@ -147,6 +147,9 @@ export function ActivityPage(props: PageProps) {
   useEffect(() => { const asked = readResult(props.params?.result); if (asked) setResult(asked); }, [props.params?.result]);
   const picked: Picked = { actor, app, q, range, result };
   const pick = (p: Picked) => { setActor(p.actor); setApp(p.app); setQ(p.q); setRange(p.range); setResult(p.result); };
+  // A message about a saved view (state/activityTell.ts) opens the page on it.
+  const savedId = typeof props.params?.saved === "string" ? props.params.saved : undefined;
+  useEffect(() => { const v = savedId ? loadSaved().find((x) => x.id === savedId) : undefined; if (v) pick(v); }, [savedId, props.params?.at]);
   const [sel, setSel] = useState<string | undefined>();
   const [view, setView] = useState<ActivityView>(() => readView(props.params?.view));
   useEffect(() => { if (props.params?.view !== undefined) setView(readView(props.params.view)); }, [props.params?.view]);
