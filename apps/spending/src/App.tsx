@@ -21,6 +21,7 @@ import { EntryForm } from "./EntryForm";
 import { EntryLine } from "./EntryLine";
 import { EntryList } from "./EntryList";
 import { ImportDialog } from "./ImportDialog";
+import { InsightsView } from "./InsightsView";
 import { entriesWord } from "./importPlan";
 import { MonthSide } from "./MonthSide";
 import { useSettled } from "./motion";
@@ -268,6 +269,7 @@ export function App() {
       <EntryLine desk={desk} text={text} setText={setText} inputRef={line} shown={month} entries={data.month === month ? data.entries : []} showMonth={showMonth} onAdded={setNewest} />
       {error && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => { retried.current = true; void refresh(); }}>Try again</Button>}>{error}</Banner>}
       <p class="sr-only" role="status">{only && !searching && place === "month" ? `${only}: ${entriesWord(entries.length)}, ${onlySaid}` : said}</p>
+      {!blank && !searching && <Places place={place} setPlace={setPlace} />}
       <Under box={whole}>
       {searching ? <SearchView desk={desk} version={version} shown={data.entries} onClose={closeSearch} /> : blank ? (
         <EmptyPanel level={2} icon="note" title="Write down what you spend" body="Type an amount and what it was for, then press Enter."
@@ -280,9 +282,8 @@ export function App() {
             {copies && <p class="first-note muted">Mini kept a copy of what it could not read. <LinkButton size="inline" onClick={() => setPanel("copies")}>See copies</LinkButton></p>}
           </div>
         </EmptyPanel>
-      ) : (
+      ) : place === "insights" ? <InsightsView desk={desk} version={version} showMonth={showMonth} /> : (
         <>
-          <Places place={place} setPlace={setPlace} />
           <div class="month-bar">
             <IconButton icon="left" label="Previous month" disabled={month <= oldest} onClick={() => step(addMonths(month, -1))} />
             <h2 aria-live="polite">{every.length > A_FEW ? <button type="button" class="month-pick" title="Go to another month" aria-haspopup="menu" aria-expanded={!!months} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMonths({ x: r.left, y: r.bottom + 4 }); }}>{monthTitle(month)}<Icon name="down" size={14} /></button> : monthTitle(month)}</h2>

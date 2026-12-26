@@ -172,9 +172,9 @@ export async function change<T>(ctx: WorkerCtx, months: readonly string[], work:
 /** How many months are read at a time when all of them are looked through. */
 const STEP = 24;
 
-/** Goes through all months, newest first, until `see` answers true: "done". */
-export async function eachMonth(ctx: WorkerCtx, see: (month: string, entries: Entry[]) => unknown): Promise<void> {
-  const all = await listMonths(ctx);
+/** Goes through all months, or those `wanted`, newest first, until `see` answers true: "done". */
+export async function eachMonth(ctx: WorkerCtx, see: (month: string, entries: Entry[]) => unknown, wanted: (month: string) => boolean = () => true): Promise<void> {
+  const all = (await listMonths(ctx)).filter(wanted);
   for (let i = 0; i < all.length; i += STEP) {
     const { months } = await read(ctx, all.slice(i, i + STEP));
     for (const [m, entries] of months) if (see(m, entries) === true) return;
