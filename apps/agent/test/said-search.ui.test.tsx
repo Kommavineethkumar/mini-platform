@@ -40,7 +40,8 @@ it("finds an answer's words, narrows by who said it, and opens the chat with the
   await press(box(), "Enter");
   await vi.waitFor(() => expect(must(root.querySelector<HTMLInputElement>(".ag-find-input"), "the find box").value).toBe("scaffolding"), { timeout: 5000 });
   expect(v.c.state.conv?.id).toBe("c1");
-  expect(root.querySelector(".ag-find-count")?.textContent).toBe("1 of 1");
+  // The chat may still be drawing its answers, so the bar looks again for a moment.
+  await vi.waitFor(() => expect(root.querySelector(".ag-find-count")?.textContent).toBe("1 of 1"), { timeout: 5000 });
   expect(v.data.get("ui:saidRecent")).toEqual(["scaffolding"]);
 });
 
@@ -69,3 +70,10 @@ it("is the last row of the command bar for any words, and only where the page is
   await press(input, "Enter");
   expect(seen).toEqual(["zebra crossing"]);
 });
+
+it("says there are no matches when the message a result led to no longer has the words", async () => {
+  const v = await start();
+  await act(() => v.c.saidSearch.openAt("c1", "c1-r", "nowhere"));
+  await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>(".ag-find-input")?.value).toBe("nowhere"), { timeout: 5000 });
+  await vi.waitFor(() => expect(root.querySelector(".ag-find-count")?.textContent).toBe("No matches"), { timeout: 8000 });
+}, 15000);

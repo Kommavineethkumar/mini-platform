@@ -210,6 +210,7 @@ export function FindInChat({ target, chatId, rest, onAll }: { target: () => HTML
       return () => clearTimeout(wait);
     }
     tries.current = 0;
+    if (was && !found.some((h) => h.id === was.id)) landing.current = false;
     const same = was ? Math.max(found.findIndex((h) => h.id === was.id && h.n === was.n), found.findIndex((h) => h.id === was.id)) : -1;
     setHits(found);
     // The first match on screen; with none there, the nearest earlier one.
@@ -270,7 +271,7 @@ export function FindInChat({ target, chatId, rest, onAll }: { target: () => HTML
       <Leaves bar={bar} />
       <Icon name="search" size={14} />
       <input ref={input} class="ag-find-input" type="search" aria-label="Find in this chat" placeholder={findPlaceholder(total)} value={query}
-        onInput={(e) => setQuery(e.currentTarget.value)}
+        onInput={(e) => { landing.current = false; setQuery(e.currentTarget.value); }}
         onKeyDown={(e) => {
           if (e.isComposing) return;
           if (e.key === "Escape") { e.preventDefault(); close(); }
