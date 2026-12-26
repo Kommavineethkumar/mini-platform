@@ -33,7 +33,7 @@ describe("the story of a day", () => {
   it("names connected agents, apps, Mini and what failed, and makes nothing of look-ups", () => {
     expect(texts([row("external", "notes", 1, { count: 3 })])).toEqual(["Connected agents did 3 things in Notes."]);
     expect(texts([row("external", "notes", 1, { changes: 1 }), row("agent", "notes", 1, { changes: 1 })])).toEqual(["Agents made 2 changes in Notes."]);
-    expect(texts([row("app", "notes", 1, { count: 2, failed: 1 }), row("system", undefined, 3)])).toEqual(["Apps did 2 things by themselves in Notes.", "Mini did 1 thing by itself.", "1 thing did not work in Notes."]);
+    expect(texts([row("app", "notes", 1, { count: 2, failed: 1 }), row("system", undefined, 3)])).toEqual(["1 thing did not work in Notes.", "Apps did 1 thing by themselves in Notes.", "Mini did 1 thing by itself."]);
     expect(texts([row("user", "notes", 9, { count: 4, lookUps: 4 })])).toEqual([]);
     expect(texts([])).toEqual([]);
   });
@@ -52,7 +52,7 @@ describe("the hours and the weeks", () => {
     const h = hoursOf([row("user", "notes", 9, { count: 5, lookUps: 2 }), row("external", "notes", 9, { denied: 1 }), row("agent", "files", 9)]);
     expect(h).toHaveLength(24);
     expect(h[9]).toMatchObject({ total: 5, by: { you: 3, agent: 2, app: 0, system: 0 }, denied: 1 });
-    expect(hourWords(h[9]!)).toBe("You 3, Agents 2, 1 not allowed");
+    expect(h.slice(9, 10).map(hourWords)).toEqual(["You 3, Agents 2, 1 not allowed"]);
   });
   it("puts a week beside the one before, the busiest first, and knows when the log is too short", () => {
     const lines = trendLines([row("user", "notes", 0, { count: 3 })], [row("user", "files", 0, { count: 5 }), row("user", "notes", 0), row("user", undefined, 0)], (r) => r.appId);

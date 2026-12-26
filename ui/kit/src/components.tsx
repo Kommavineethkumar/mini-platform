@@ -623,7 +623,7 @@ export function HeatGrid({ days, titles, cell = 11, gap = 3, label = "Activity p
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
   const cols: number[] = [];
   for (let i = 0; i < days.length; i += 7) cols.unshift(i);
-  if (onPick) return <HeatPick days={days} titles={titles} cell={cell} gap={gap} label={label} picked={picked} onPick={onPick} fill={(v) => RAMP[bucket(v)] ?? RAMP[0]!} />;
+  if (onPick) return <HeatPick days={days} titles={titles} cell={cell} gap={gap} label={label} picked={picked} onPick={onPick} fill={(v) => RAMP[bucket(v)] ?? "var(--fill2)"} />;
   return (
     <div style={{ display: "flex", flexFlow: "row-reverse wrap", justifyContent: "flex-end", gap, height: 7 * cell + 6 * gap, overflow: "hidden" }} role="img" aria-label={label}>
       {cols.map((at) => <div key={at} style={{ display: "flex", flexDirection: "column", gap, height: "100%" }}>{days.slice(at, at + 7).map((v, i) => <span title={titles ? titles[at + i] || undefined : String(v)} style={{ width: cell, height: cell, borderRadius: 3, background: RAMP[bucket(v)] }} />)}</div>)}

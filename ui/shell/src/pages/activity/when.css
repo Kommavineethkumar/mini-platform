@@ -2,7 +2,6 @@
 
 /* Who acted, by colour and by pattern: You plain, Agents in the agent colour with stripes, Apps with dots, Mini grey. The words are in the legend and in each label. */
 .act-day, .act-week { --who-you: var(--peer-1); --who-agent: var(--agent); --who-app: var(--peer-3); --who-system: var(--faint); --cut: color-mix(in srgb, var(--raised) 42%, transparent); }
-.act-stack > i, .act-legend i { background-color: var(--ink); }
 .act-stack > [data-who="you"], .act-legend [data-who="you"] { background-color: var(--who-you); }
 .act-stack > [data-who="agent"], .act-legend [data-who="agent"] { background: repeating-linear-gradient(135deg, var(--cut) 0 1.5px, transparent 1.5px 5px) var(--who-agent); }
 .act-stack > [data-who="app"], .act-legend [data-who="app"] { background: radial-gradient(circle, var(--cut) 1.1px, transparent 1.4px) 0 0 / 5px 5px var(--who-app); }
@@ -21,6 +20,8 @@
 .act-day-title h2 { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .act-day-title .muted { font-size: var(--fs-sm); }
 .act-day-nav { display: flex; align-items: center; gap: var(--sp-1); }
+/* The date field: wide enough for a whole date in any country's order. */
+.act-day-nav > :nth-child(2) { width: 156px; }
 .act-day-nav > .btn { margin-inline-start: var(--sp-1); }
 .act-day-none { margin: 0; padding: var(--sp-4) 0; }
 .act-day-body { display: grid; gap: var(--sp-3); min-width: 0; transition: opacity var(--dur-base) var(--ease); }
@@ -33,8 +34,8 @@
 .act-hour { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: var(--sp-05); height: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; background: transparent; color: inherit; font: inherit; cursor: default; transition: background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); }
 button.act-hour:hover { background: var(--hover); }
 button.act-hour[aria-pressed="true"] { background: var(--sel); }
+.act-stack { display: flex; flex-direction: column; gap: var(--sp-05); width: min(24px, calc(100% - 4px)); height: var(--h); max-height: calc(100% - 16px); min-height: 4px; transform-origin: bottom; animation: act-grow var(--dur-slow) var(--ease) backwards; transition: opacity var(--dur-fast) var(--ease); }
 button.act-hour[data-dim] .act-stack { opacity: .4; }
-.act-stack { display: flex; flex-direction: column; gap: 2px; width: min(24px, calc(100% - 4px)); height: var(--h); max-height: calc(100% - 16px); min-height: 4px; transform-origin: bottom; animation: act-grow var(--dur-slow) var(--ease) backwards; transition: opacity var(--dur-fast) var(--ease); }
 .act-stack > i { flex: 1 1 0; min-height: 2px; }
 .act-stack > i:first-child { border-radius: var(--r-xs) var(--r-xs) 0 0; }
 @keyframes act-grow { from { transform: scaleY(0); } }
@@ -49,13 +50,13 @@ button.act-hour[data-dim] .act-stack { opacity: .4; }
 .act-story-ic[data-who="agent"], .act-actor[data-who="agent"] { color: var(--agent-ink); background: var(--agent-wash); }
 .act-story-ic[data-who="denied"], .act-story-ic[data-who="failed"] { color: var(--danger-ink); background: var(--danger-wash); }
 @container (min-width: 760px) { .act-story { grid-template-columns: 1fr 1fr; column-gap: var(--sp-3); } }
-@container (max-width: 420px) { .act-day-nav { width: 100%; } .act-day-nav > :nth-child(2) { flex: 1; } .act-hours { height: 84px; } }
+@container (max-width: 420px) { .act-day-nav { width: 100%; } .act-day-nav > :nth-child(2) { flex: 1; width: auto; } .act-hours { height: 84px; } }
 
 /* ---- one week beside the last */
 .act-week { container-type: inline-size; display: grid; gap: var(--sp-4); padding: var(--sp-4); }
 .act-week-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
-.act-now { background-color: var(--ink); }
-.act-was { background-color: var(--hair3); }
+.act-week .act-now { background-color: var(--ink); }
+.act-week .act-was { background-color: var(--ctl-line); }
 .act-short { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0; font-size: var(--fs-sm); }
 .act-short svg { flex: none; margin-top: 1px; }
 .act-week-cols { display: grid; gap: var(--sp-4) var(--sp-8); }
@@ -67,7 +68,7 @@ button.act-hour[data-dim] .act-stack { opacity: .4; }
 .act-lines .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-lines .count { font-weight: var(--fw-semibold); }
 .act-lines .change { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); text-align: end; }
-.act-pairbar { grid-column: 2 / -1; display: grid; gap: 2px; margin-top: var(--sp-1); }
+.act-pairbar { grid-column: 2 / -1; display: grid; gap: var(--sp-05); margin-top: var(--sp-1); }
 .act-pairbar > i { width: var(--share); min-width: 2px; height: 6px; border-radius: 0 var(--r-2xs) var(--r-2xs) 0; transform-origin: left; animation: act-widen var(--dur-slow) var(--ease) backwards; }
 .act-pairbar > .act-was { height: 4px; }
 [dir="rtl"] .act-pairbar > i { transform-origin: right; }

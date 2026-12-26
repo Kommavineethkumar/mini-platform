@@ -82,7 +82,7 @@ function yours(rows: readonly ActivityTally[], names: AppNames): Sentence[] {
   return out;
 }
 
-/** The day in sentences, the person first. Empty when nothing but look-ups happened. */
+/** The day in sentences: the person, the agents, what went wrong, then what ran by itself. Empty when nothing but look-ups happened. */
 export function storyOf(rows: readonly ActivityTally[], names: AppNames): Sentence[] {
   const out = yours(rows, names);
   const agents = rows.filter((r) => groupOf(r.actor) === "agent"), kinds = new Set(agents.map((r) => r.actor));
@@ -93,9 +93,6 @@ export function storyOf(rows: readonly ActivityTally[], names: AppNames): Senten
   if (changes) out.push({ id: "agent", who: "agent", text: `${name} made ${plural(changes, "change")}${inApps(appsOf(agents, (r) => r.changes, names))}.`, narrow: only({ actor, show: "changes" }) });
   else if (went > 0) out.push({ id: "agent", who: "agent", text: `${name} did ${things(went)}${inApps(appsOf(agents, (r) => seen(r) - r.denied - r.failed, names))}.`, narrow: only({ actor }) });
   const apps = rows.filter((r) => r.actor === "app"), mini = rows.filter((r) => r.actor === "system");
-  const appsDid = sum(apps, seen), miniDid = sum(mini, seen);
-  if (appsDid) out.push({ id: "app", who: "app", text: `Apps did ${things(appsDid)} by themselves${inApps(appsOf(apps, seen, names))}.`, narrow: only({ actor: "app" }) });
-  if (miniDid) out.push({ id: "system", who: "system", text: `Mini did ${things(miniDid)} by itself.`, narrow: only({ actor: "system" }) });
   // A no the person gave is told with their answers, not as something they tried.
   const no = (g: readonly ActivityTally[], id: string, tried: string, n: Partial<Narrow>) => {
     const d = sum(g, (r) => r.denied - r.refused);
@@ -108,6 +105,10 @@ export function storyOf(rows: readonly ActivityTally[], names: AppNames): Senten
   if (failed) out.push({ id: "failed", who: "failed", text: `${things(failed)} did not work${inApps(appsOf(rows, (r) => r.failed, names))}.`, narrow: only({ show: "failed" }) });
   const answers = rows.filter((r) => r.actor === "user"), decided = sum(answers, (r) => r.decided), refused = sum(answers, (r) => r.refused);
   if (decided) out.push({ id: "decided", who: "you", text: `You answered ${plural(decided, "request")}${refused === decided ? (decided === 1 ? " with a no" : ", each with a no") : refused ? `, ${refused} of them with a no` : ""}.`, narrow: only({ actor: "you", show: "decisions" }) });
+  const ran = (r: ActivityTally) => seen(r) - r.denied - r.failed;
+  const appsDid = sum(apps, ran), miniDid = sum(mini, ran);
+  if (appsDid) out.push({ id: "app", who: "app", text: `Apps did ${things(appsDid)} by themselves${inApps(appsOf(apps, ran, names))}.`, narrow: only({ actor: "app" }) });
+  if (miniDid) out.push({ id: "system", who: "system", text: `Mini did ${things(miniDid)} by itself.`, narrow: only({ actor: "system" }) });
   return out;
 }
 

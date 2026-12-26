@@ -14,14 +14,16 @@ import { clockParam, dayKey, dayPlain, dayStart, dayTitle, hourName, readDay, st
 import type { Filter } from "./logic";
 import { GROUPS, GROUP_NAME, hoursOf, hourWords, isNarrowed, seen, storyOf, type Hour, type Narrow, type Sentence } from "./story";
 
-const SENTENCES = 6;
+/** Sentences in sight: a few over are shown too, since a row to show two more takes the room of one. */
+const SENTENCES = 6, OVER = 2;
 const ICONS: Record<Sentence["who"], string> = { you: "user", agent: "agent", app: "box", system: "cpu", denied: "shield", failed: "warn" };
 
 export function DayCard({ day, onDay, names, filter, onNarrow, tick }: { day: string; onDay: (day: string) => void; names: AppNames; filter: Filter; onNarrow: (n: Narrow) => void; /** Goes up when the log got new events. */ tick: number }) {
   const start = dayStart(day), end = dayStart(stepDay(day, 1)), today = dayKey(Date.now());
   const stats = useLoad<ActivityStats>(() => api.activityStats(1, { tz: clockParam(start, end), by: "hour", windows: `${start}:${end}` }), [day], { cacheKey: `activity:day:${day}` });
   const seenTick = useRef(tick);
-  useEffect(() => { if (seenTick.current === tick) return; seenTick.current = tick; void stats.reload(); }, [tick]);
+  // Only today can still get events.
+  useEffect(() => { if (seenTick.current === tick) return; seenTick.current = tick; if (day === today) void stats.reload(); }, [tick]);
   const got = stats.data?.windows?.[0], rows = got?.since === start ? got.rows : undefined;
   const hours = useMemo(() => hoursOf(rows ?? []), [rows]);
   const story = useMemo(() => storyOf(rows ?? [], names), [rows, names]);
@@ -30,7 +32,10 @@ export function DayCard({ day, onDay, names, filter, onNarrow, tick }: { day: st
   const total = (rows ?? []).reduce((n, r) => n + seen(r), 0), lookUps = (rows ?? []).reduce((n, r) => n + r.lookUps, 0);
   const oldest = stats.data?.oldest, first = typeof oldest === "number" ? dayKey(oldest) : undefined;
   const narrow = (n: Narrow) => onNarrow(isNarrowed(filter, n) ? { actor: "all", app: "", show: "" } : n);
-  const pick = (v: string) => { const d = readDay(v); if (d && d <= today) onDay(d); };
+  const pick = (v: string) => { const d = readDay(v); if (d && d <= today && (!first || d >= first)) onDay(d); };
+  const nav = useRef<HTMLDivElement>(null);
+  // The button goes with its press, so the keyboard goes to the one beside it.
+  const goToday = () => { onDay(today); nav.current?.querySelector("button")?.focus(); };
 
   return (
     <section class="card act-day" aria-label={dayTitle(day)}>
@@ -39,11 +44,11 @@ export function DayCard({ day, onDay, names, filter, onNarrow, tick }: { day: st
           <h2>{dayTitle(day)}</h2>
           <span class="muted" aria-live="polite">{rows ? `${total ? plural(total, "event") : "No events"}${lookUps ? `, and ${plural(lookUps, "look-up")} made for you` : ""}` : "Reading the day…"}</span>
         </div>
-        <div class="act-day-nav">
+        <div ref={nav} class="act-day-nav">
           <IconButton icon="left" label="Previous day" disabled={!!first && day <= first} onClick={() => onDay(stepDay(day, -1))} />
           <DateField ariaLabel="Day" value={day} min={first} max={today} onInput={pick} />
           <IconButton icon="right" label="Next day" disabled={day >= today} onClick={() => onDay(stepDay(day, 1))} />
-          {day !== today && <Button onClick={() => onDay(today)}>Today</Button>}
+          {day !== today && <Button onClick={goToday}>Today</Button>}
         </div>
       </div>
       {!rows && stats.error ? <ErrorState error={stats.error} cause={stats.cause} onRetry={stats.reload} title="Mini cannot read this day" safe="Nothing was changed. The list below still works." />
@@ -52,13 +57,13 @@ export function DayCard({ day, onDay, names, filter, onNarrow, tick }: { day: st
             <Strip hours={hours} picked={filter.hours} onHour={(h) => narrow({ actor: "all", app: "", show: "", hours: [h, h + 1] })} />
             {filter.hours && <div><Chip icon="clock" removeLabel="Show the whole day again" onRemove={() => onNarrow({ actor: filter.actor, app: filter.app, show: filter.show })}>{`${hourName(filter.hours[0])} to ${hourName(filter.hours[1])}`}</Chip></div>}
             {story.length > 0 && <ul class="act-story" aria-label="The day in short">
-              {(all ? story : story.slice(0, SENTENCES)).map((s) => <li key={s.id}>
+              {(all || story.length <= SENTENCES + OVER ? story : story.slice(0, SENTENCES)).map((s) => <li key={s.id}>
                 <button type="button" aria-pressed={isNarrowed(filter, s.narrow)} title={isNarrowed(filter, s.narrow) ? "Show the whole day again" : "Show only these below"} onClick={() => narrow(s.narrow)}>
                   <span class="act-story-ic" data-who={s.who}><Icon name={ICONS[s.who]} size={14} /></span>
                   <span>{s.text}</span>
                 </button>
               </li>)}
-              {!all && story.length > SENTENCES && <li><Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${story.length - SENTENCES} more`}</Button></li>}
+              {!all && story.length > SENTENCES + OVER && <li><Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${story.length - SENTENCES} more`}</Button></li>}
             </ul>}
           </div>}
     </section>

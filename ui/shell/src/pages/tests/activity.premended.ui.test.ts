@@ -44,7 +44,9 @@ describe("Activity says why an action failed (Pre-mended)", () => {
     expect(fact(2)).toBe("Mini kept sealed content closed.");
     expect(whyButtons()).toEqual([]);
     expect(document.body.textContent).toContain("Refused");
-    expect(document.body.textContent).not.toContain("Failed");
+    // The list and the sheet; "Failed" is also a filter and a saved view.
+    expect(document.querySelector("tbody")?.textContent).not.toContain("Failed");
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("Failed");
     // The raw record is still there under it.
     expect(document.body.textContent).toContain("Detail");
   });

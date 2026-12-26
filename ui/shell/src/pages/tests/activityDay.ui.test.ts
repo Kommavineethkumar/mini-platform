@@ -47,7 +47,7 @@ beforeEach(() => {
   });
   vi.spyOn(api, "activityStats").mockImplementation(async (_weeks, more = {}) => ({
     days: Array.from({ length: 140 }, (_, i) => ({ date: stepDay(today, i - 139), count: 1 })), totals: { actions: 203 }, ...(more.tz ? { local: true } : {}),
-    ...(more.windows ? { oldest: pool[pool.length - 1]!.at, windows: more.windows.split(",").map((w) => { const [since, until] = w.split(":").map(Number) as [number, number]; return { since, until, rows: tally(since, until, more.by === "hour") }; }) } : {}),
+    ...(more.windows ? { oldest: pool.at(-1)?.at ?? null, windows: more.windows.split(",").map((w) => { const [since, until] = w.split(":").map(Number) as [number, number]; return { since, until, rows: tally(since, until, more.by === "hour") }; }) } : {}),
   }));
   vi.spyOn(api, "agents").mockResolvedValue([]);
   vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
@@ -55,6 +55,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); invalidateLoadCache(); });
 
+const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 const until = async (done: () => boolean, ms = 3000) => { const end = Date.now() + ms; while (!done() && Date.now() < end) await flush(); expect(done()).toBe(true); };
 const lines = () => [...root.querySelectorAll<HTMLTableRowElement>("tbody tr")].map((r) => r.children[1]?.textContent ?? "");
@@ -74,7 +75,7 @@ describe("one day of Activity", () => {
     await open();
     const cells = [...root.querySelectorAll<HTMLButtonElement>(".mini-heat-day")];
     expect(cells).toHaveLength(140);
-    const cell = (day: number) => cells.find((c) => c.dataset.day === String(day))!;
+    const cell = (day: number) => must(cells.find((c) => c.dataset.day === String(day)));
     const last = Math.max(...cells.map((c) => Number(c.dataset.day)));
     expect(cells.filter((c) => c.tabIndex === 0)).toEqual([cell(last)]);
     // The arrows go a day and a week.
@@ -152,10 +153,10 @@ describe("saved views and export", () => {
   it("keeps the filters under a name, uses it from a link, and takes it away with Undo", async () => {
     await open({ who: "mini-agent" });
     press("Save view");
-    const name = root.querySelector<HTMLInputElement>('input[aria-label="Name of the view"]')!;
+    const name = must(root.querySelector<HTMLInputElement>('input[aria-label="Name of the view"]'));
     expect(name.value).toBe("Everything by Mini's agent");
     act(() => { name.value = "What the agent did"; name.dispatchEvent(new Event("input", { bubbles: true })); });
-    act(() => { name.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    act(() => { must(name.form).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     await until(() => button("What the agent did").getAttribute("aria-pressed") === "true");
     press("Not allowed");
     await until(() => lines().length === 1);
@@ -163,10 +164,10 @@ describe("saved views and export", () => {
     press("What the agent did");
     press("More for What the agent did");
     await flush();
-    act(() => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Remove")!.click(); });
+    act(() => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Remove")).click(); });
     await flush();
     expect(root.textContent).not.toContain("What the agent did");
-    act(() => { toast.mock.calls.at(-1)![1].run(); });
+    act(() => { must(toast.mock.calls.at(-1))[1].run(); });
     expect(button("What the agent did")).toBeTruthy();
   });
   it("saves the list as a spreadsheet or as JSON from one menu", async () => {
@@ -178,10 +179,10 @@ describe("saved views and export", () => {
     for (const row of ["Spreadsheet (CSV)", "JSON file"]) {
       press("Export list");
       await flush();
-      act(() => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.startsWith(row))!.click(); });
+      act(() => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.startsWith(row))).click(); });
       await flush();
     }
     expect(blobs.map((b) => b.type)).toEqual(["text/csv;charset=utf-8", "application/json"]);
-    expect(await blobs[0]!.text()).toContain("Agent,Did b3,Board,Not allowed,Action");
+    expect(await must(blobs[0]).text()).toContain("Agent,Did b3,Board,Not allowed,Action");
   });
 });

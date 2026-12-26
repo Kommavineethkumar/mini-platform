@@ -42,7 +42,6 @@ export function SavedViews({ filter, mayKeep, onPick, words, toast }: { filter: 
     toast(`Removed “${numbersMasked(v.name)}”`, { label: "Undo", run: () => { failed(r.undo()); } });
   };
   const form = (label: string) => (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape leaves the name as it was, from the field and from its buttons
     <form class="act-name" onSubmit={submit} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); } }}>
       <Field ariaLabel={label} value={text} onInput={(v) => setText(v.slice(0, NAME_MAX))} autoFocus />
       <Button type="submit" kind="primary" disabled={!cleanName(text)}>{naming === "new" ? "Save view" : "Rename"}</Button>

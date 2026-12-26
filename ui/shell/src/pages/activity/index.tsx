@@ -244,7 +244,8 @@ export function ActivityPage(props: PageProps) {
   // Round two hundred and ninety-two: what each column's cells read besides their event; a change draws that column's cells again.
   // "Today" and "Yesterday" move at midnight, so the Time column reads the day itself.
   const premended = labPremended.value;
-  const timeDeps = [new Date().toDateString()];
+  // With one day picked the page says which, so a row gives the time alone.
+  const timeDeps = [new Date().toDateString(), !!day];
   const whoDeps = [names, callOn];
   const whatDeps = [names, tree.data, callsShown, callOn, actionMap];
   const resultDeps = [premended];
@@ -373,7 +374,7 @@ export function ActivityPage(props: PageProps) {
                   const refused = premended ? whyFailed(e)?.pill : undefined;
                   return refused ? <Pill kind="warn">{refused}</Pill> : r.kind === "ok" ? <span class="act-ok"><Icon name="check" size={14} />{r.text}</span> : <Pill kind={r.kind}>{r.text}</Pill>;
                 }} /> },
-                { key: "t", title: "Time", width: 120, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
+                { key: "t", title: "Time", width: 120, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{day || dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
               ]} /></div>}
       </Body>
 

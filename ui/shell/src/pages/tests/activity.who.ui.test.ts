@@ -45,7 +45,7 @@ describe("Activity's Who filter, per agent (AGT-56)", () => {
 
   it("names every filter for assistive tech", async () => {
     await mount();
-    expect([...root.querySelectorAll("select")].map((s) => s.getAttribute("aria-label"))).toEqual(["Who", "App", "Time range"]);
+    expect([...root.querySelectorAll("select")].map((s) => s.getAttribute("aria-label"))).toEqual(["Who", "App", "What happened", "Time range"]);
   });
 
   it("Mini's agent leaves out the external agents, and one agent shows only its own calls", async () => {
@@ -73,7 +73,7 @@ describe("Activity's quiet head", () => {
     expect(root.textContent).toContain("Mini keeps 90 days.");
     expect(root.textContent).not.toContain("Kept 90 days");
     const exp = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Export list");
-    expect(exp?.getAttribute("title")).toBe("Save the events shown as a JSON file");
+    expect(exp?.getAttribute("title")).toBe("Save the events shown as a file");
     expect(root.querySelectorAll(".card").length).toBeGreaterThan(0);
   });
 

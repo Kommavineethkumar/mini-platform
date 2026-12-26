@@ -1,10 +1,10 @@
 /* HeatGrid with days to press (heatPick.tsx): the weeks run from the end and wrap, and only the first line of them has height. */
 .mini-heat { display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; overflow: hidden; }
 .mini-heat-week { display: flex; flex-direction: column; height: 100%; }
-.mini-heat-day { position: relative; flex: none; margin: 0; padding: 0; border: 0; border-radius: 3px; cursor: default; }
+.mini-heat-day { position: relative; flex: none; margin: 0; padding: 0; border: 0; border-radius: var(--r-2xs); cursor: default; }
 /* The gap around a day belongs to it, so a press between two of them is not lost. */
 .mini-heat-day::after { content: ""; position: absolute; inset: -2px; }
 .mini-heat-day:hover { box-shadow: inset 0 0 0 var(--bw-md) var(--hair3); }
-.mini-heat-day[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
+.mini-heat-day[aria-pressed="true"] { box-shadow: inset 0 0 0 var(--bw-strong) var(--ink); }
 .mini-heat-day:focus-visible { outline-offset: -2px; }
 @media (forced-colors: active) { .mini-heat-day { border: 1px solid CanvasText; } .mini-heat-day[aria-pressed="true"] { background: Highlight; } }
