@@ -52,6 +52,12 @@ export function historyRoomName(board: string | null): string | null {
   return board.startsWith(COPY_PREFIX) && board.length > COPY_PREFIX.length ? `${HISTORY_COPY_PREFIX}${board.slice(COPY_PREFIX.length)}` : null;
 }
 
+/** Takes what this device keeps of an own board's past, named versions too, once the board is deleted for good. A team's board is not ours to forget. */
+export async function forgetPast(kv: { list(prefix?: string): Promise<string[]>; delete(key: string): Promise<unknown> } | undefined, board: string): Promise<void> {
+  if (!kv || !board.startsWith(COPY_PREFIX)) return;
+  for (const room of [historyRoomName(board), savedRoomName(board)]) if (room) for (const key of await kv.list(`collab/v1/p/${room}/`)) await kv.delete(key);
+}
+
 const HistoryMode = lateView("Earlier versions of the board", () => import("./HistoryMode").then((m) => m.HistoryMode), (p: HistoryModeProps) => p.onExit());
 
 export interface BoardHistoryHost {

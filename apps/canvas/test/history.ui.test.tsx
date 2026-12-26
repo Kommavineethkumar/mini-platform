@@ -35,7 +35,7 @@ import { HistoryMode } from "../src/HistoryMode";
 import { WayBar } from "../src/WayBar";
 import { validShape, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
 import { reach } from "./fixtures/boardMenus";
-import { historyRoomName, recordNow, requests, type HistoryRoom } from "../src/useBoardHistory";
+import { forgetPast, historyRoomName, recordNow, requests, type HistoryRoom } from "../src/useBoardHistory";
 import { loadEvery } from "../src/late";
 
 // What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
@@ -778,6 +778,12 @@ describe("the view by itself", () => {
 });
 
 describe("the history room", () => {
+  it("goes with an own board that was deleted for good, names and all, and with no other", async () => {
+    for (const k of ["canvas.past.abc123/e/m1", "canvas.saved.abc123/e/m1", "canvas.past.abc1234/e/m1", "canvas-history/e/m1", "canvas.copy.abc123/meta"]) kv.store.set(`collab/v1/p/${k}`, 1);
+    await forgetPast(kv, "canvas.copy.abc123");
+    await forgetPast(kv, `canvas.team.${crypto.randomUUID()}`);
+    expect([...kv.store.keys()].sort()).toEqual(["collab/v1/p/canvas-history/e/m1", "collab/v1/p/canvas.copy.abc123/meta", "collab/v1/p/canvas.past.abc1234/e/m1"]);
+  });
   it("is named for the board: the shared one, or a copy board's own", () => {
     expect(historyRoomName(null)).toBe(HISTORY_ROOM);
     expect(historyRoomName("canvas.copy.abc123")).toBe("canvas.past.abc123");

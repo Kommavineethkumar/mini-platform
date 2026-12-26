@@ -207,9 +207,9 @@ describe("Go to where it came from, in the Canvas", () => {
     await boardAction("Board history", host);
     const history = () => host.querySelector<HTMLElement>('[aria-label="Board history"]');
     const status = () => history()?.querySelector('[role="status"]')?.textContent;
-    await vi.waitFor(() => expect(status()).toContain("Moment 2 of 2"));
+    await vi.waitFor(() => expect(status()).toContain("Version 2 of 2"));
     await act(() => must(history()?.querySelector<HTMLButtonElement>('button[aria-label="Earlier moment"]')).click());
-    await vi.waitFor(() => expect(status()).toContain("Moment 1 of 2"));
+    await vi.waitFor(() => expect(status()).toContain("Version 1 of 2"));
     const scrubber = must(history()?.querySelector<HTMLInputElement>('input[aria-label="Moment"]'));
     scrubber.focus();
     const live = () => must(host.querySelector(".stage > canvas"), "live Canvas");
