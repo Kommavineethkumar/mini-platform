@@ -68,7 +68,10 @@
   gap: var(--sp-2);
   padding: var(--sp-3);
   border-bottom: 1px solid var(--hair);
+  animation: mini-line-in var(--dur-enter) var(--ease);
 }
+:root[data-motion="reduced"] .pal-snippet-editor { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pal-snippet-editor { animation-name: mini-fade; } }
 
 .pal-snippet-editor textarea {
   min-height: 90px;

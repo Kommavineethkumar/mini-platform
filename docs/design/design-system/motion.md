@@ -1,7 +1,7 @@
 # Motion
 
 How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `settle.ts`,
-`flip.ts`, `listMotion.ts`, `unfold.ts`, `dialogRoom.ts`, `neighbours.ts`, `stripRoom.ts`, `menuSize.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
+`flip.ts`, `listMotion.ts`, `unfold.ts`, `dialogRoom.ts`, `turn.ts`, `neighbours.ts`, `stripRoom.ts`, `menuSize.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
 `frame/glowOpen.ts` (shell). The tokens are in
 `ui/kit/src/tokens.css` under "motion tokens".
 
@@ -241,6 +241,8 @@ dialog has its new size at once; an empty copy draws its ground from the old siz
 the edge. When its `title` changed, it is another step: the body starts at its top and settles, the small step, unless what is in
 it arrives by a motion of its own (`Sheet` does this part too). `still` keeps the size changes unseen, for a question whose buttons
 must be pressed where they are drawn (allowing something). Reduced keeps the fade of a new step; off does nothing.
+A step that is a `Dialog` of its own needs nothing either: drawn in the render that takes the one before it away, and in the same
+place in the page, it goes on from it, with the backdrop as it was. A question (`alert`, `still`) always comes in as itself.
 
 **A strip of tabs that is only as wide as its tabs**: `useStripRoom(strip, count, tabRoom)` before its `useListMotion`, so the tabs that
 come in after one closed are not cut at the strip's edge.
@@ -279,9 +281,12 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | A menu whose row gives way to its choices (Controls: Do Not Disturb…, Quiet hour…) | the choices fade in where the row stood | none | the rows under them slide down, and the menu's ground grows with them (`menuSize.ts`) |
 | Dialog and its scrim | fade and grow, `--dur-overlay` on `--ease-settle`; scrim fades with it | fade and shrink to `--motion-pop`; scrim fades | |
 | A dialog that changes while it is open (a part that opens in it, its next step) | the next step settles, the small step | none | its ground and its foot travel to the new size (`dialogRoom.ts`); not where something is asked to be allowed |
+| A dialog whose next step is another dialog (a list of words and the form to add one, the questions of a look back) | the next one settles, the small step | none | seen as one dialog that goes on: the backdrop stays, the ground travels to the new size (`dialogRoom.ts`) |
+| The buttons in a dialog's foot | none | none | one that says something longer ("Saving…") pushes the others, and they slide there and back |
 | Sheet and its scrim | slides in from the right (bottom on a phone) | slides back out, `--dur-layout` | |
 | Command palette, launcher | fade and grow, `--dur-overlay` on `--ease-settle` | fade, shrink a little, move up `--motion-shift` | no exit in the palette's own window |
-| Palette results | none | none | text under the cursor must not move while typing |
+| Palette results | none; another place to search, picked with a press, settles the list, the small step | none | text under the cursor must not move while typing |
+| Palette: a new snippet, "Run it?" | the form rises in 3 px; the question fades in where the buttons stood | none | |
 | Pages (Library, Themes, Settings, Requests, Widgets, Moving) | none when the page opens with its pane; another page in the same pane, a section, a tab's panel or a picked item's detail settles (the small step) | none | never while typing in a search or filter, never for a request that arrives by itself |
 | Apps (Agent, Notes, Files, Portal, Capital, Check-in, Recipes, Team Board, Moldable) | the panel under a tab or section switch, another note, another previewed file, a wizard step settle (the small step) | none | never on first paint or a refresh |
 | Rows of an app's list (Notes, Files and its Trash, Vault, Recipes and routines, Capital's backlog, Check-ins, Terminal's profiles and agent commands, the Editor's open files, the Dashboard's suggestions) | settle in, after `--dur-fast` | a copy fades where the row stood, `--dur-exit` | the rest slide (`useListMotion`); only as the answer to a press |
@@ -342,13 +347,14 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Checkbox | the tick pops in after the person ticks it | | boxes ticked on load do not move |
 | Toggle, segmented | knob and indicator slide | | unchanged |
 | Buttons, icon buttons | shrink to `--press-scale` on press | | rows, segments, tabs, boxes and switches change colour instead |
+| "Try again", "Check again", Reload (the kit's buttons with the round arrow) | the arrow goes round once when it is pressed | | often nothing else shows that it was asked (`turn.ts`); still under reduced and off |
 | Tooltip (icon-only controls) | fades in by opacity, `--dur-fast`, after 500 ms rest or at once on keyboard focus | none | no fade under reduced and off; the system `title` over a native page |
 | Badges and counts | pop once when the number changes | | sidebar app badge, pinned-item badge, inbox badge |
 | The count on a filter chip or beside a page's title | the digits that changed roll in | none | only after a press, never while typing |
 | A skeleton that becomes the real thing (Notes, Recipes, Board, the Agent's chat, the Dashboard, the Portal, the shell's pages) | the content fades in where it stands, `--dur-enter` | none | only after a wait of 200 ms or more, never on a refresh (`Waiting`) |
 | An error note in a form or a page (`ErrorNote`) | rises in 3 px, `--dur-enter` | none | as a Banner; reduced keeps the fade |
 | A copy button (`IconSwapButton`: replies in the Terminal and the menu bar, the Agent's code, tables and commands) | the icon turns into a tick, and back after a moment | | |
-| Drag and drop | existing lift, drop zones, settle | | unchanged |
+| Drag and drop | existing lift, drop zones, settle | the areas a tab or a file can be let go on fade out | |
 | First run | steps slide in the direction of travel, lines stagger | | unchanged |
 
 ## 6. Patterns looked at and what was done with them

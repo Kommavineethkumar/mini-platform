@@ -78,3 +78,42 @@ it("closed on its way, it leaves nothing", () => {
   show(null);
   expect(ground()).toBeNull();
 });
+
+/** A flow whose steps are dialogs of their own. */
+const One = () => <Dialog title="Words" width={620}><p>One</p></Dialog>;
+const Two = ({ alert }: { alert?: boolean }) => <Dialog title="Add a word" width={520} alert={alert}><p>Two</p></Dialog>;
+const came = () => [...document.querySelectorAll(".mini-dialog:not([data-dialog-ground]), .mini-scrim")].map((el) => [el.classList[0], el.hasAttribute("data-exit"), el.hasAttribute("data-goes-on")]);
+
+it("a dialog that takes the place of another goes on from it, with the same backdrop", () => {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return this.textContent?.includes("Two") ? 250 : 200; });
+  act(() => render(<One />, root));
+  expect(came()).toEqual([["mini-scrim", false, false], ["mini-dialog", false, false]]);
+  played = []; markActed(); act(() => render(<Two />, root));
+  expect(came()).toEqual([["mini-scrim", false, true], ["mini-dialog", false, true]]);
+  expect(moves()).toEqual([["db", "scale(0.985)", 0], ["ground", "scaleY(0.8)", undefined]]);
+  expect(dialog()?.textContent).toContain("Two");
+});
+
+it("nobody pressed: it is simply there; a question, and one that opens later, come in as ever", async () => {
+  tall = 200; act(() => render(<One />, root)); played = [];
+  act(() => render(<Two />, root));
+  expect([came().every(([, gone, on]) => !gone && on), played]).toEqual([true, []]);
+  act(() => render(<One />, root)); markActed(); act(() => render(<Two alert />, root));
+  expect(document.querySelector('[role="alertdialog"]')?.hasAttribute("data-goes-on")).toBe(false);
+  act(() => render(null, root)); await Promise.resolve(); act(() => render(<One />, root));
+  expect(dialog()?.hasAttribute("data-goes-on")).toBe(false);
+});
+
+it("a button pushed aside by a longer word slides there; the one that says it does not", () => {
+  const width = (el: HTMLElement) => (el.tagName === "BUTTON" ? (el.textContent ?? "").length * 10 : 0);
+  let foot: (() => void) | undefined;
+  vi.stubGlobal("ResizeObserver", class { constructor(private f: () => void) {} observe(el: Element) { if (el.closest(".df")) foot = this.f; } disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return width(this); });
+  vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) { let x = 500; for (let el: Element | null = this; el; el = el.nextElementSibling) x -= width(el as HTMLElement); return x; });
+  const save = (busy: boolean) => { act(() => render(<Dialog title="A goal" footer={<><button type="button">Cancel</button><button type="button">{busy ? "Saving…" : "Save"}</button></>}><p>It</p></Dialog>, root)); act(() => foot?.()); };
+  save(false); played = [];
+  save(true); save(false);
+  expect(played).toEqual([]);
+  markActed(); save(true);
+  expect(played.map((p) => [p.el.textContent, p.frames[0]?.transform])).toEqual([["Cancel", "translateX(30px)"]]);
+});

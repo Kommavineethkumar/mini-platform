@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Skeleton } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { useMoreRows } from "../pages/common/hooks";
 import { announce } from "../state/announce";
 import { weekKey } from "../state/weekRecap";
 import { readWeek, type WeekRead } from "../state/weekRecapStore";
@@ -35,7 +36,7 @@ export function LookBackFacts({ scope, asked }: { scope: CollabScope; asked: num
             {some.map(([p, head]) => { const lines = all.has(p) || facts[p].length <= MOST + 1 ? facts[p] : facts[p].slice(0, MOST), rest = facts[p].length - lines.length; return (
               <section key={p} data-part={p} aria-labelledby={`look-was-${p}`}>
                 <h3 id={`look-was-${p}`} tabIndex={-1}>{head}</h3>
-                <ul>{lines.map((x) => <li key={x}>{x}</li>)}</ul>
+                <Lines lines={lines} all={all.has(p)} />
                 {rest > 0 && <Button size="sm" kind="ghost" label={`Show ${rest} more under ${head}`} onClick={() => more(p)}>Show {rest} more</Button>}
               </section>
             ); })}
@@ -45,4 +46,11 @@ export function LookBackFacts({ scope, asked }: { scope: CollabScope; asked: num
       </div>
     </Disclosure>
   );
+}
+
+/** What the press on "Show more" brings drops in under the ones that were there. */
+function Lines({ lines, all }: { lines: readonly string[]; all: boolean }) {
+  const list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, all, MOST);
+  return <ul ref={list}>{lines.map((x) => <li key={x}>{x}</li>)}</ul>;
 }

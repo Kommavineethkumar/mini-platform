@@ -3,11 +3,16 @@
 // new, on the curve what is inside slides on (unfold.ts). The ground is drawn by an empty copy for that moment, as a menu's is
 // (menuSize.ts). A new step also settles into place, and starts at its top: the scrolled place of the step before says nothing here.
 //
-// Both answer a press. What comes by itself, or while the person types, is simply there. Reduced motion keeps the fade of a new step
+// Often the next step is another dialog: "Add a word" in a list of words. It is drawn in the same render that takes the first one
+// away, and is seen as one dialog that goes on: the backdrop stays as it is, nothing closes or opens, and the ground travels from
+// the one's lower edge to the other's. Its width is the new one at once: what it holds would hang over a side on its way.
+//
+// They answer a press. What comes by itself, or while the person types, is simply there. Reduced motion keeps the fade of a new step
 // and moves nothing; motion off does nothing.
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
+import { dropGhosts } from "./exit";
 import { land, play, underWay } from "./flight";
 import { motionLevel } from "./motion";
 import { toMs } from "./ms";
@@ -56,12 +61,42 @@ function arrivesItself(body: HTMLElement): boolean {
   return !!body.getAnimations?.({ subtree: true }).some((a) => { const t = (a.effect as KeyframeEffect | null)?.target; return t instanceof HTMLElement && t !== body && t.offsetHeight >= most; });
 }
 
+/** The dialog that went in the render under way, for the one that takes its place in it. */
+let went: { parent: HTMLElement; tall: number } | null = null;
+
+/** It goes: should another stand in its place before this render is over, that one goes on from it. */
+function leavesPlace(el: HTMLElement | null): void {
+  if (!el?.parentElement || !el.isConnected) return;
+  const it = went = { parent: el.parentElement, tall: el.offsetHeight };
+  queueMicrotask(() => { if (went === it) went = null; });
+}
+
+function takesPlace(el: HTMLElement, body: HTMLElement | null): void {
+  const from = went;
+  went = null;
+  if (!from || from.parent !== el.parentElement) return;
+  let scrim = el.previousElementSibling;
+  while (scrim && !scrim.matches(".mini-scrim:not([data-exit])")) scrim = scrim.previousElementSibling;
+  // Neither came in: the backdrop is as dark as it was, and the dialog is there.
+  for (const it of [el, scrim]) it?.setAttribute("data-goes-on", "");
+  dropGhosts((copy) => copy.parentElement === from.parent && copy.matches(".mini-dialog, .mini-scrim"));
+  if (body && personActed()) settle(body, SETTLE_SM);
+  growDialog(el, from.tall, el.offsetHeight);
+}
+
 /**
  * For a surface with a title and a scrolled body. `step` says which of its steps it shows (its title); undefined for a surface whose
  * title is no plain text. `still` keeps its size changes unseen: a surface whose buttons must be where they are drawn.
+ * A question (`alert`) always comes and goes as itself.
  */
-export function useDialogRoom(ref: RefObject<HTMLElement | null>, body: RefObject<HTMLElement | null>, step: string | undefined, still = false): void {
+export function useDialogRoom(ref: RefObject<HTMLElement | null>, body: RefObject<HTMLElement | null>, step: string | undefined, still = false, alone = still): void {
   const last = useRef(step);
+  useLayoutEffect(() => {
+    if (alone) return;
+    if (ref.current) takesPlace(ref.current, body.current);
+    const el = ref.current;
+    return () => leavesPlace(el);
+  }, [alone]);
   useLayoutEffect(() => {
     if (last.current === step) return;
     last.current = step;
@@ -82,4 +117,33 @@ export function useDialogRoom(ref: RefObject<HTMLElement | null>, body: RefObjec
     seen.observe(el);
     return () => { seen.disconnect(); dialogGroundBack(el); };
   }, [still]);
+}
+
+/**
+ * The buttons in the foot stand where the longest word of each lets them: "Save" that becomes "Saving…" pushes "Cancel" aside. The
+ * ones that are pushed slide there after a press, and back. A step with other buttons starts afresh.
+ */
+export function useFootRoom(ref: RefObject<HTMLElement | null>, step: string | undefined): void {
+  const held = useRef<{ step: string | undefined; all: Element[] }>({ step, all: [] }), seen = useRef<ResizeObserver | null>(null);
+  useLayoutEffect(() => () => seen.current?.disconnect(), []);
+  useLayoutEffect(() => {
+    const all = [...(ref.current?.querySelector(":scope > .df")?.children ?? [])], was = held.current;
+    if (typeof ResizeObserver === "undefined" || (was.step === step && was.all.length === all.length && all.every((el, i) => el === was.all[i]))) return;
+    held.current = { step, all };
+    seen.current?.disconnect();
+    const at = new Map<HTMLElement, { x: number; w: number }>();
+    seen.current = new ResizeObserver(() => {
+      const moves = motionLevel() === "full" && personActed();
+      for (const el of all) {
+        if (!(el instanceof HTMLElement)) continue;
+        const now = { x: el.offsetLeft, w: el.offsetWidth }, from = at.get(el);
+        at.set(el, now);
+        // The one with the new word takes its room at once: it is what was pressed.
+        if (!moves || !from || from.w !== now.w || Math.abs(from.x - now.x) < 2) continue;
+        const cs = getComputedStyle(el);
+        play(el, [{ transform: `translateX(${from.x - now.x}px)` }, { transform: "none" }], { duration: toMs(cs.getPropertyValue("--dur-settle"), 320), easing: cs.getPropertyValue("--ease-settle").trim() || "cubic-bezier(.22,1,.36,1)" });
+      }
+    });
+    for (const el of all) seen.current.observe(el);
+  });
 }

@@ -36,6 +36,8 @@
 .ed-toolbar { --exit: on; --exit-y: calc(var(--motion-shift) * 2); }
 .ed-insp.floating { --exit: on; --exit-x: calc(var(--motion-shift) * 2); }
 .ed-modal, .sl-modal { --exit: on; }
+/* The areas a tab or a file can be let go on. */
+.tab-drop-panel, .file-drop { --exit: on; }
 /* What covers the window gives it back with a fade: the desk from above, the Hyper map, a screenshot, a phone's Rooms and its fan, away. */
 .zd, .hyper-map, .lightbox, .ph-home, .pf-scrim, .pf-box, .tr-scrim, .gl-away { --exit: on; }
 .pf-box { --exit-y: calc(var(--motion-shift) * 2); }

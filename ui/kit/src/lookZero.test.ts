@@ -290,6 +290,7 @@ const ADDED_RULES: readonly string[] = [
   ".mini-menu[data-ground-lent]{background: none;-webkit-backdrop-filter: none;backdrop-filter: none;box-shadow: none;border-color: transparent;}",
   // A dialog that takes another size: the same, and its foot rides on the edge (dialogRoom.ts).
   ".mini-dialog[data-dialog-ground]{pointer-events: none;animation: none !important;z-index: var(--z-dialog-scrim);}",
+  ":is(.mini-dialog, .mini-scrim)[data-goes-on]{animation: none !important;}",
   ".mini-dialog[data-ground-lent]{overflow: visible;background: none;-webkit-backdrop-filter: none;backdrop-filter: none;box-shadow: none;border-color: transparent;}",
   ".mini-dialog[data-ground-lent] > .df{border-radius: 0 0 var(--r-2xl) var(--r-2xl);}",
   // Settling into place (settle.ts, motion.css): the tokens, the two keyframes, the classes and their reduced forms.
