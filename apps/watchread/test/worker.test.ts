@@ -222,3 +222,29 @@ describe("a title that cannot be read", () => {
     for (const [k, v] of odd) expect(host.kv.get(k)).toEqual(v);
   });
 });
+
+describe("the year and its goals", () => {
+  it("sets a goal, counts for it, looks back on the year, and takes the goal back only while it is as it was left", async () => {
+    await add("Dune book from Ravi"); await run("watchread.move.v1", { name: "dune", to: "finished", on: "2026-03-20", verdict: "loved" });
+    const set = await run("watchread.goal.set.v1", { book: 4 }); expect(set).toMatchObject({ year: 2026, goals: [{ kind: "book", target: 4, done: 1 }], undo: { title: "Take the goal for “Books” away again" } });
+    expect((await run("watchread.list.v1", {})).goals).toEqual({ 2026: { book: 4 } });
+    expect(await run("watchread.year.v1", {})).toMatchObject({ year: 2026, count: 1, text: "1 book", beside: null, months: [{ month: "March", count: 1, titles: ["Dune"] }], loved: ["Dune"], goals: [{ done: 1 }], years: [2026] });
+    expect((await run("watchread.goal.set.v1", { book: 4 })).undo).toBeNull();
+    const more = await run("watchread.goal.set.v1", { book: 6, film: 10 }); await expect(undo(set.undo)).rejects.toThrow("changed again since"); await undo(more.undo); await undo(set.undo);
+    expect((await run("watchread.list.v1", {})).goals).toEqual({});
+    await expect(run("watchread.goal.set.v1", {})).rejects.toThrow("Say how many"); await expect(run("watchread.goal.set.v1", { year: 2030, book: 1 })).rejects.toThrow("up to 2026"); await expect(run("watchread.year.v1", { year: 3000 })).rejects.toThrow("up to 2026");
+  });
+  it("shows the goals in a widget: none, one as a bar, several as a list", async () => {
+    const widget = async () => { const w = await run("watchread.widget.goal.v1", {}); expect(checkWidgetData(w)).toBeNull(); return w; };
+    expect(await widget()).toMatchObject({ kind: "empty" }); await run("watchread.goal.set.v1", { book: 4 });
+    expect(await widget()).toMatchObject({ kind: "progress", subtitle: "0 of 4 books", progress: { value: 0, max: 4 } }); await run("watchread.goal.set.v1", { all: 30 });
+    expect(await widget()).toMatchObject({ kind: "list", items: [{ title: "0 of 30 titles" }, { title: "0 of 4 books" }] });
+  });
+  it("keeps how many episodes there are, and offers to finish at the last one", async () => {
+    const { id } = await add("The Bear series"); await run("watchread.move.v1", { id, to: "underway" });
+    expect((await run("watchread.update.v1", { id, episodes: 2 })).title).toMatchObject({ line: "Season 1, episode 1 of 2", left: "2 episodes left" });
+    const next = await run("watchread.next.v1", { id }); expect(next.title.left).toBe("Last episode"); await expect(run("watchread.next.v1", { id })).rejects.toThrow("Go on to the next season");
+    expect((await run("watchread.widget.underway.v1", {})).items?.[0]).toMatchObject({ action: { label: "Finished" } });
+    const season = await run("watchread.next.v1", { id, season: true }); expect(season.title.line).toBe("Season 2, episode 1"); await undo(season.undo); expect((await all())[0]?.line).toBe("Season 1, episode 2 of 2");
+  });
+});
