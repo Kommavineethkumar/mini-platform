@@ -332,8 +332,8 @@ export function buildAgentActionPrompt(noteTitle: string, items: string[], conte
   ].join("\n");
 }
 
-/** Lines that only draw: a code fence, a rule, the line under a table's heading. */
-const DRAWN_LINE = /^(?:`{3,}.*|~{3,}.*|(?:[-*_][ \t]*){3,}|={3,}|(?=.*\|)[-:| \t]+)$/;
+/** Lines that only draw: a code fence, a rule, the ends of a formula, the line under a table's heading. */
+const DRAWN_LINE = /^(?:`{3,}.*|~{3,}.*|(?:[-*_][ \t]*){3,}|={3,}|\$\$|(?=.*\|)[-:| \t]+)$/;
 /** A longer line is not Markdown a person wrote by hand: it is flattened and left as it is. */
 const PLAIN_LINE_MAX = 4_000;
 
@@ -364,7 +364,7 @@ export function plainLine(line: string): string {
     if (clean) return s;
   }
   if (DRAWN_LINE.test(s)) return "";
-  s = s.replace(/^(?:>[ \t]*)+/, "").replace(/^#{1,6}[ \t]+/, "").replace(/^[-*+][ \t]+/, "").replace(/^(\d+[.)][ \t]+)?\[[ xX]\](?:[ \t]+|$)/, "$1");
+  s = s.replace(/^(?:>[ \t]*)+(?:\[![^\]\n]{1,32}\][+-]?(?:[ \t]+|$))?/, "").replace(/^#{1,6}[ \t]+/, "").replace(/^[-*+][ \t]+/, "").replace(/^(\d+[.)][ \t]+)?\[[ xX]\](?:[ \t]+|$)/, "$1");
   if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
   return s
     .replace(/\[\^[A-Za-z0-9_-]{1,60}\](?!:)/g, "")
@@ -1180,10 +1180,12 @@ export function toggleTaskLine(markdown: string, line: number, checked?: boolean
   const raw = lines[line];
   if (raw === undefined || scanLines(markdown)[line]?.code) return markdown;
   const cr = raw.endsWith("\r") ? "\r" : "";
-  const m = (cr ? raw.slice(0, -1) : raw).match(TASK_LINE);
+  // One in a box (rich/) is ticked there too: what stands before it is kept.
+  const whole = cr ? raw.slice(0, -1) : raw, quote = /^(?:\s{0,3}>\s?)*/.exec(whole)?.[0] ?? "";
+  const m = whole.slice(quote.length).match(TASK_LINE);
   if (!m) return markdown;
   const next = checked ?? m[2] === " ";
-  lines[line] = `${m[1]}${next ? "x" : " "}${m[3]}${cr}`;
+  lines[line] = `${quote}${m[1]}${next ? "x" : " "}${m[3]}${cr}`;
   return lines.join("\n");
 }
 

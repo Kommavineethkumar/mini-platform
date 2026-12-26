@@ -40,6 +40,7 @@ import { checklistOf, madeSaid } from "../insert/tickRules";
 import { useLabSwitch } from "../labSwitch";
 import { LiveMarks } from "../livemarks/LiveMarks";
 import { Markdown } from "../markdown";
+import { useChangeLine } from "../rich/useChangeLine";
 import { SharedVersion } from "../past/SharedVersion";
 import { OutlineButton, OutlineColumn } from "../outline/NoteOutline";
 import { useOutline } from "../outline/useOutline";
@@ -318,6 +319,7 @@ export function NoteEditor({
     return ws !== workspace.current ? null : { title, ...(now.kind === "note" && (sel.kind === "new" || (sel.kind === "note" && sel.id === now.id)) ? { id: now.id } : {}) };
   };
   const cited = useSourcesPanel({ sel, draft, text: previewDraft, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict, shared: !!room || (team && !personalCopy), previewing: !!previewing, onInput, onOpen: code.open, onAsk: (list) => askAbout(askFrom, fromListed(list)), onTable: compares ? (list) => startReadingTable(mini, list.map((x) => x.open)) : undefined });
+  const changeLine = useChangeLine({ noteId: sel.kind === "note" ? sel.id : null, draft, taRef, change: changeWithUndo });
   const gather = useGatherPanel({ sel, notes, draft, text: previewDraft, mode, setMode, editor, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict || !!previewing, shared: !!room || (team && !personalCopy), onOpen: openCited, onAsk: (rows) => askAbout(askFrom, fromGathered(rows)), onStart: () => support.stop() });
   const support = useSupportPanel({ sel, notes, draft, text: previewDraft, mode, editor, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict || !!previewing, shared: !!room || (team && !personalCopy), onOpen: openCited, openNote, onStart: gather.stop });
   // With other buttons for the chosen words it is the last of them. It brings up no bar of its own, and takes no place from the format bar's letters: More has it, and a key.
@@ -493,7 +495,7 @@ export function NoteEditor({
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                   <LiveWindowsContext.Provider value={liveWindows ?? NO_WINDOWS}>
-                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} />
+                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} onChangeLine={writable && !locked && !readOnly && !conflict ? changeLine : undefined} />
                   </LiveWindowsContext.Provider>
                 </div>
               )}

@@ -2,6 +2,10 @@
 // exports the text on screen. A note leaves as a Markdown file (its text under a small header naming its title and tags) or
 // as a web page that stands alone (every character of the note escaped, nothing loaded, nothing run). A `.md` file comes in
 // as a plain note, or is skipped with a reason a person can read. Nothing here touches storage or the disk.
+import { FORMULA } from "./rich/formula";
+import { isDiagram } from "./rich/diagram";
+import { boxHtml, diagramHtml, formulaHtml, richCss, type Mail } from "./rich/html";
+import { boxAt, formulaAt, isMathCode, startsFormula } from "./rich/read";
 import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
 import { footnotesOf, placeOfLink, type Footnotes } from "./facts/footnotes";
 import { pictureName, picturePath, pictureRow } from "./pictures/model";
@@ -77,6 +81,7 @@ const INLINE_RE = new RegExp([
   "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
   "\\[\\^([A-Za-z0-9_-]{1,60})\\](?!:)", // 13: a footnote's mark
+  FORMULA, // 14
 ].join("|"), "gu");
 
 /**
@@ -115,8 +120,11 @@ const withPictures = (html: string, pictures?: ReadonlyMap<string, string>): str
     return data && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(data) ? `<img src="${data}" alt="${label}">` : `<em>[Picture: ${label}]</em>`;
   });
 
+/** Set while the text is made for a mail or a document it is pasted into, and not for a page of its own. */
+let mail: Mail | undefined;
+
 /** One line of a note's Markdown as HTML text, for a page that holds no pictures: they are named in words. */
-export const inlineHtml = (text: string): string => withPictures(inline(text));
+export const inlineHtml = (text: string, forMail?: Mail): string => { const was = mail; mail = forMail; try { return withPictures(inline(text)); } finally { mail = was; } };
 
 /** The footnotes of the note being written out, for its marks. Set and cleared by `markdownHtml`, which runs to its end at once. */
 let foot: Footnotes | null = null;
@@ -153,7 +161,7 @@ function inline(text: string): string {
     } else if (m[13] !== undefined) {
       const note = foot?.of.get(m[13]);
       out += note ? `<sup><a href="#fn-${note.no}">${note.no}</a></sup>` : escapeHtml(m[0]);
-    }
+    } else if (m[14] !== undefined) out += formulaHtml(m[14], false, mail);
   }
   return out + escapeHtml(text.slice(at));
 }
@@ -166,7 +174,7 @@ const alignOf = (rule: string): string => {
 };
 const line = (lines: string[], i: number): string => lines[i] ?? "";
 const isTableStart = (lines: string[], i: number) => line(lines, i).includes("|") && i + 1 < lines.length && line(lines, i + 1).includes("-") && TABLE_RULE.test(line(lines, i + 1)) && cells(line(lines, i + 1)).length === cells(line(lines, i)).length;
-const startsBlock = (lines: string[], i: number) => { const t = line(lines, i); return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i); };
+const startsBlock = (lines: string[], i: number) => { const t = line(lines, i); return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i) || (startsFormula(t) && !!formulaAt((k) => lines[k], i)); };
 
 function blocks(lines: string[]): string[] {
   const out: string[] = [];
@@ -184,9 +192,13 @@ function blocks(lines: string[]): string[] {
         if (close && close[1]?.[0] === fence[1]?.[0] && (close[1]?.length ?? 0) >= (fence[1]?.length ?? 0) && !close[2]?.trim()) { i++; break; }
         body.push(line(lines, i)); i++;
       }
-      out.push(`<pre><code>${escapeHtml(body.join("\n"))}</code></pre>`);
+      const lang = fence[2]?.trim().split(/\s+/)[0], code = body.join("\n");
+      out.push(isDiagram(lang) ? diagramHtml(code, mail) : isMathCode(lang) ? formulaHtml(code, true, mail) : `<pre><code>${escapeHtml(code)}</code></pre>`);
       continue;
     }
+
+    const formula = startsFormula(text) ? formulaAt((k) => lines[k], i) : null;
+    if (formula) { out.push(formulaHtml(formula.tex, true, mail)); i = formula.to; continue; }
 
     const h = text.match(HEADING);
     if (h) { const level = h[1]?.length ?? 1; out.push(`<h${level}>${inline(h[2] ?? "")}</h${level}>`); i++; continue; }
@@ -194,6 +206,8 @@ function blocks(lines: string[]): string[] {
     if (RULE.test(text)) { out.push("<hr>"); i++; continue; }
 
     if (QUOTE.test(text)) {
+      const box = boxAt((k) => lines[k], i);
+      if (box) { out.push(boxHtml(box.head, box.head.title ? inline(box.head.title) : "", (mail?.blocks ?? ((t: string) => blocks(t.split("\n")).join("\n")))(box.body.join("\n")), mail)); i = box.to; continue; }
       const inner: string[] = [];
       while (i < lines.length && QUOTE.test(line(lines, i))) { inner.push(line(lines, i).match(QUOTE)?.[1] ?? ""); i++; }
       out.push(`<blockquote>${blocks(inner).join("\n")}</blockquote>`);
@@ -247,14 +261,16 @@ function blocks(lines: string[]): string[] {
 }
 
 /** A note's Markdown as HTML text, block by block as the preview draws it. Whatever the note says is escaped. */
-export function markdownHtml(text: string, pictures?: ReadonlyMap<string, string>): string {
+export function markdownHtml(text: string, pictures?: ReadonlyMap<string, string>, forMail?: Mail): string {
   const lines = text.split(/\r\n|\r|\n/), notes = text.includes("[^") ? footnotesOf(lines) : null;
+  const was = { foot, mail };
   foot = notes;
+  mail = forMail;
   try {
     const out = blocks(notes ? lines.filter((_, i) => !notes.lines.has(i)) : lines);
     if (notes) out.push(`<hr>\n<ol class="notes">${notes.list.map((f) => `<li id="fn-${f.no}">${inline(f.text)}</li>`).join("")}</ol>`);
     return withPictures(out.join("\n"), pictures);
-  } finally { foot = null; }
+  } finally { ({ foot, mail } = was); }
 }
 
 // Plain, readable on paper and on a phone, light or dark by the reader's own setting. No fonts, images or scripts to fetch.
@@ -281,7 +297,7 @@ export interface WrittenAs { markdown?: string; html?: string; css?: string }
 export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string>, as: WrittenAs = {}): string {
   const title = escapeHtml(titleOf(note.text));
   const tags = extractTags(note.text);
-  const updated = isoOf(note.updatedAt);
+  const updated = isoOf(note.updatedAt), body = as.html === undefined ? markdownHtml(note.text, pictures) : "";
   return [
     "<!doctype html>",
     '<html lang="und">',
@@ -290,11 +306,11 @@ export function noteHtml(note: Exportable, pictures?: ReadonlyMap<string, string
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${title}</title>`,
     ...(tags.length ? [`<meta name="keywords" content="${escapeHtml(tags.join(", "))}">`] : []),
-    `<style>${PAGE_STYLE}${pictures?.size || as.html?.includes("<img ") ? PICTURE_STYLE : ""}${as.css ?? ""}</style>`,
+    `<style>${PAGE_STYLE}${richCss(as.html ?? body, "page")}${pictures?.size || as.html?.includes("<img ") ? PICTURE_STYLE : ""}${as.css ?? ""}</style>`,
     "</head>",
     "<body>",
     "<article>",
-    as.html ?? markdownHtml(note.text, pictures),
+    as.html ?? body,
     "</article>",
     ...(tags.length || updated ? [
       "<footer>",
