@@ -7,11 +7,12 @@ use super::SqliteTx;
 use mini_contract::MiniResult;
 use rusqlite::{params, Row};
 
+// No reference to the conversation: with its workspace gone the words stay, and their writer is told at their time.
 pub(super) const LATER: &str = r#"
 CREATE TABLE IF NOT EXISTS messages_later(
   id TEXT PRIMARY KEY,
   org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
-  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  conversation_id TEXT NOT NULL,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   body TEXT NOT NULL, subject TEXT NULL, reply_to TEXT NULL, client_id TEXT NULL,
   send_at INTEGER NOT NULL, created_at INTEGER NOT NULL,

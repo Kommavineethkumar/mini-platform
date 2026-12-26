@@ -156,6 +156,17 @@ fn whether_it_may_go_is_decided_at_its_time_and_its_writer_is_told_why_not() {
 }
 
 #[test]
+fn the_words_outlive_a_conversation_that_is_gone() {
+    let r = room();
+    r.waits(&r.vik, json!({"body": "Thanks all"}));
+    r.p.ok(r.p.delete(&format!("/workspaces/{}", r.c.w.eng), &r.c.w.op));
+    assert_eq!(r.waiting(&r.vik).len(), 1);
+    assert_eq!(r.round(HOUR + 1_000).failed, 1);
+    let left = &r.waiting(&r.vik)[0];
+    assert_eq!((left["body"].as_str(), left["failed"].as_str().map(|w| w.contains("gone")), r.inbox(&r.vik, "unsent").len()), (Some("Thanks all"), Some(true), 1));
+}
+
+#[test]
 fn one_that_did_not_go_to_a_person_says_to_whom() {
     let r = room();
     let v = r.p.ok(r.p.post(&r.all, &r.c.rahul, json!({"kind": "dm", "members": [format!("user:{}", r.vik_id)]})));
