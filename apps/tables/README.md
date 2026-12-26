@@ -95,6 +95,16 @@ A CSV gets the results. A workbook gets a formula with its result in every row, 
 so the two agree to the last figure. When a workbook is opened, a column is taken for one of these only if every row has exactly our formula and result.
 Renaming a column it comes from changes nothing. Taking one out leaves the results as they read, which is said, and it is no formula from then on.
 
+**How the table is laid out is the person's, and never the file's.** Which columns are on screen and in what order, those that stay in sight, widths,
+row height, the figure under a column, groups and colour rules are kept with the sheet's place on this device (`view.look`, id `table`; `src/gridLook.ts`
+goes between the names that are kept and the sheet's columns). Inside the grid a column is its place on screen: `Grid` in `ui/tables/src/view/Grid.tsx`
+hands the sheet over with its columns turned round (`seenAs`) and turns every callback back, so copy, paste, the keys and the screen reader go by what is
+seen while the app and the file hear only of the sheet's own columns. A new prop of the grid that speaks of a column needs its line there.
+Figures and subtotals come from `total()` beside `answer()`, over the rows on screen; in a table of more than 20,000 rows they wait until it is left alone
+for a moment (`gridReckon.ts`), so typing stays quick. The headings of groups are numbers below 0 in the list of rows; like the order, the groups stand while
+someone types. A colour rule (`gridRules.ts`) judges a cell when it is drawn, the first that fits wins, and each also shows without its colour.
+Rows can go by up to three columns: Shift and a press on a heading, or its menu (`RowSort.also`).
+
 **Moving a row to another day changes one cell, and only the day in it.** `writeDate` keeps the order, the separators, the names, the noughts and the
 time of day of the cell; an empty one gets what most of its column has. Which of 03/04 is the month is what the column was read as, never a
 guess, and what is written is read back before it is used. A day of a workbook is typed as 2026-04-03, which the cell shows in its own look.
