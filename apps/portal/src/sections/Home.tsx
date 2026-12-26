@@ -9,12 +9,13 @@ import { readWaiting, waitingLines, waitingTotal } from "../waitingApprovals";
 import { bare, firstName, greeting, plural } from "../util";
 import { PackageIcon } from "../PackageIcon";
 import { ago } from "@mini/kit";
-import type { AuditRow, MeWorkspace, OrgTask } from "../types";
+import type { MeWorkspace, OrgTask } from "../types";
 import { scopeLabel } from "./common";
 import { evidenceIsCurrent } from "../projectHome";
 import { dueText, isOverdue, isoDay, myWork } from "../projects";
 import { memberNews, snapshotIcon, snapshotLabel, snapshotWhere } from "../collab";
 import { AccessNotices } from "./AccessNotices";
+import { AnnounceButton, AnnouncementsHome } from "./AnnouncementsHome";
 import { isNeededTask } from "../whatNeedsMe";
 import { CollaborationInbox, type InboxLayoutProps } from "./CollaborationInbox";
 import { Elsewhere } from "./Elsewhere";
@@ -49,13 +50,6 @@ export function moreLine(parts: readonly (string | false | undefined)[]): string
 }
 
 type News = { id: string; at: number; who?: string; title: string; body: string; kind: string; go?: () => void };
-
-function announcementOf(r: AuditRow, nameOf: (id?: string | null) => string): News | null {
-  if (!/announce/i.test(r.action)) return null;
-  const d = r.detail ?? {};
-  const who = r.actor?.name ?? nameOf(r.actorUserId);
-  return { id: r.id, at: r.at, who, kind: "Announcement", title: String(d.title ?? "Announcement"), body: String(d.message ?? d.body ?? d.text ?? "") };
-}
 
 const isArchived = (archived: ReadonlySet<string> | undefined) => (p: { id: string }) => !!archived?.has(bare(p.id));
 
@@ -105,7 +99,7 @@ export function Home() {
   return <CollaborationInbox layout={HomeContent} />;
 }
 
-// Home, top to bottom: the greeting, "Needs you" (one list: approvals, decisions, due tasks and the inbox), "In your
+// Home, top to bottom: the greeting, what admins announced, "Needs you" (one list: approvals, decisions, due tasks and the inbox), "In your
 // other organisations" (only when something waits there), "Your work", "Work you gave out", "Waiting for others", "With your teams", "Your
 // workspaces and projects", then "More on Home": one closed fold holding the rest (apps, shared, team skills, news,
 // the catalog and outside mail), which opens by itself when something in it failed or a workspace was chosen.
@@ -125,17 +119,6 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const workspaceUnavailable = !!selected && !ws;
   const setWsId = (workspace: string) => setPick({ scope: selectionScope, workspace });
 
-  // Announcements come from the audit log, which only admins and approvers may read; everyone else skips the call.
-  const notes = useResource(async () => {
-    if (!canOpenSection("audit", s.role, s.isOperator)) return [];
-    try {
-      const rows = await api.audit(org, { limit: 60 });
-      return rows.filter((r) => /announce/i.test(r.action)).slice(0, 3);
-    } catch (e) {
-      if (isForbidden(e)) return [];
-      throw e;
-    }
-  }, [org], false, ["tree"]);
   // Policy and skill news, readable by every member including guests.
   // A failed load leaves the news without policy items; the sentences (Labs) say so rather than vanish.
   const policy = useResource(() => api.effectivePolicy(org), [org], false, ["policy"]);
@@ -224,21 +207,24 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const hasApps = workspaceUnavailable || checkingWorkspaceApps || (effective.data?.length ?? 0) > 0 || !!effective.error || wsList.length > 1;
   const hasCatalog = checkingCatalogRetry || (catalog.data?.length ?? 0) > 0 || !!catalog.error;
   const news: News[] = [
-    ...(notes.data ?? []).map((r) => announcementOf(r, s.nameOf)).filter((x): x is News => !!x),
     ...memberNews(currentPolicy, currentSkills).map((n) => ({ ...n, go: n.kind === "Team skill" ? () => s.go("shared", { tab: "skills" }) : undefined })),
   ].sort((a, b) => b.at - a.at).slice(0, 3);
   // "More on Home" opens by itself when something in it failed, or a workspace was linked or chosen (its apps are inside).
-  const moreNeedsYou = !!selected || !!effective.error || !!catalog.error || skillReadFailed || !!shared.error || !!notes.error;
+  const moreNeedsYou = !!selected || !!effective.error || !!catalog.error || skillReadFailed || !!shared.error;
 
   const [outsideMail, setOutsideMail] = useState(false);
   const inMore = moreLine([hasApps && "apps", hasShared && "shared items", (skillReadFailed || checkingSkills || !!currentSkills?.length) && "team skills", news.length > 0 && "news", hasCatalog && "the catalog", outsideMail && "outside mail"]);
 
   return (
     <Page>
-      <div>
-        <h1 class="t-head" style={{ margin: 0 }}>{greeting()}, {greetName(s.me.user.name, s.me.user.email, s.org.name)}</h1>
-        <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-05)" }}>{facts}</div>
+      <div class="portal-greeting">
+        <div>
+          <h1 class="t-head" style={{ margin: 0 }}>{greeting()}, {greetName(s.me.user.name, s.me.user.email, s.org.name)}</h1>
+          <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-05)" }}>{facts}</div>
+        </div>
+        <AnnounceButton />
       </div>
+      <AnnouncementsHome />
 
       {needs({
         tasks: tasks.data, dueTaskCheck: tasks.error ? "unavailable" : tasks.loading ? "checking" : undefined,

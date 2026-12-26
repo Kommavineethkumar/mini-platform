@@ -1,0 +1,40 @@
+/* Library › Installed, several apps at once (InstalledTidyBar.tsx, UninstallSeveral.tsx). */
+
+/* While selecting, a row is one large checkbox: its own switch and buttons step aside, so a press never does something else. */
+.lib-installed.is-picking .tbl :is(th, td):nth-last-child(-n + 2) { display: none; }
+.lib-installed.is-picking .lib-use .btn { display: none; }
+.lib-installed.is-picking .tbl tbody tr { user-select: none; -webkit-user-select: none; scroll-margin-block: var(--sp-10) calc(var(--sp-12) * 2); }
+.lib-installed.is-picking .tbl tbody tr:has(.mini-check > .box[data-checked]) td { background: var(--sel); }
+@media (forced-colors: active) { .lib-installed.is-picking .tbl tbody tr:has(.mini-check > .box[data-checked]) td { outline: var(--bw-strong) solid Highlight; outline-offset: calc(-1 * var(--bw-strong)); } }
+.lib-pick { display: inline-flex; flex: none; margin-inline-end: var(--sp-05); pointer-events: none; animation: mini-fade var(--dur-enter) var(--ease); }
+.lib-pick-why { display: block; font-size: var(--fs-sm); white-space: normal; }
+
+/* The bar stays in sight under a long list, and stands under a short one. */
+.lib-tidy {
+  position: sticky; bottom: var(--sp-3); z-index: 2; /* style-ok: over the rows that scroll under it, below dialogs */
+  display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-xl);
+  background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised));
+  box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); font-size: var(--fs-sm); animation: mini-fade var(--dur-enter) var(--ease);
+}
+.lib-tidy-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+.lib-tidy-what { display: inline-flex; align-items: center; gap: var(--sp-25); min-width: 0; min-height: var(--hit-sm); }
+.lib-tidy-words { display: inline-flex; flex-direction: column; min-width: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lib-tidy-words b { font-weight: var(--fw-semibold); }
+.lib-tidy-stuck { font-size: var(--fs-meta); }
+.lib-tidy-icons { display: inline-flex; flex: none; gap: var(--sp-1); }
+.lib-tidy-icons > span { display: inline-flex; }
+.lib-tidy-acts { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); margin-inline-start: auto; }
+.lib-tidy-missed { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); }
+.lib-tidy-missed > svg { flex: none; height: 1lh; margin-block: var(--sp-05); }
+.lib-tidy-missed ul { flex: 1; min-width: 0; margin: var(--sp-05) 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.lib-tidy-missed b { font-weight: var(--fw-semibold); }
+
+/* The apps about to go: every one of them named, two in a row where there is room. */
+.lib-going { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: var(--sp-05) var(--sp-3); margin: 0; padding: var(--sp-15) var(--sp-3); list-style: none; border-radius: var(--r-lg); background: var(--fill); }
+.lib-going li { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; min-height: var(--hit-lg); }
+.lib-going li[data-state="past"] { color: var(--muted); }
+.lib-going-t { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lib-going-t > .muted { font-size: var(--fs-meta); }
+.lib-going-s { display: inline-flex; flex: none; color: var(--ok-ink); }
+.lib-going-data { display: flex; flex-direction: column; gap: var(--sp-25); margin: var(--sp-4) 0 0; padding: 0; border: 0; min-width: 0; }
+.lib-going-data b { font-weight: var(--fw-semibold); }

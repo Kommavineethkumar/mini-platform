@@ -7,6 +7,7 @@ import type { SectionId } from "./perms";
 /** Plain words people use for a page, besides its own name. Lowercase. */
 export const SECTION_KEYWORDS: Partial<Record<SectionId, readonly string[]>> = {
   members: ["invite", "team", "role", "remove", "people", "users"],
+  people: ["profile", "skills", "help", "languages", "time zone", "working hours"],
   gateway: ["budget", "ai", "models", "spend", "cost"],
   devices: ["laptop", "phone", "computer"],
   catalog: ["apps", "templates", "publish", "install"],
@@ -17,6 +18,7 @@ export const SECTION_KEYWORDS: Partial<Record<SectionId, readonly string[]>> = {
   policies: ["rules", "allow", "block"],
   approvals: ["approve", "waiting", "decide"],
   shared: ["files", "documents", "snapshots"],
+  announcements: ["news", "notice", "announce", "broadcast"],
   knowledge: ["notes", "wiki"],
   controlroom: ["agents", "runs"],
   requests: ["ask", "my requests"],

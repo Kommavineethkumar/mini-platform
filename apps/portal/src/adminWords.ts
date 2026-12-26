@@ -37,8 +37,10 @@ const MORE_VERB: Record<string, string> = {
 };
 /** Actions whose noun and verb do not read as a sentence. */
 const WHOLE: Record<string, string> = {
+  "announcement.publish": "Posted an announcement", "announcement.plan": "Planned an announcement", "announcement.edit": "Changed an announcement", "announcement.delete": "Deleted an announcement",
+  "announcement.take_down": "Took down an announcement", "announcement.put_back": "Put back an announcement", "announcement.remind": "Reminded people of an announcement", "announcement.hold": "Held back a planned announcement",
   "agent_request.create": "Asked for approval", "board.template.apply": "Applied a board template", "invite.accept": "Accepted an invitation", "invite.create": "Invited someone", "invite.revoke": "Took back an invitation",
-  "listing.request": "Asked to list an app", "member.auto_join": "Joined the organisation", "member.role": "Changed a role",
+  "listing.request": "Asked to list an app", "member.auto_join": "Joined the organisation", "member.role": "Changed a role", "member.profile": "Changed their profile",
   "member.reports": "Changed a reporting line", "policy.draft": "Saved a policy draft", "project.members": "Changed project members",
   "project.access_request": "Asked to join a project", "task.work": "Worked on a task", "task.reaction": "Reacted to a comment",
   "user.operator": "Changed a server operator", "workspace.members": "Changed workspace members",

@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pick for me</title>
+<style>
+body { --s0: #f6c6d5; --s1: #f8dfa3; --s2: #bfe3d2; --s3: #c6d6f6; --s4: #e0cdf3; --s5: #f7ceac; --on-slice: #2b1b2d; --peg: #ffffff; }
+:root.dark body, :root[data-theme="dark"] body { --s0: #7f3453; --s1: #6b5215; --s2: #1f5d4a; --s3: #33518c; --s4: #5d4285; --s5: #7b4421; --on-slice: #fcf6f8; --peg: #17171c; }
+@media (prefers-color-scheme: dark) { :root:not(.light):not([data-theme="light"]) body { --s0: #7f3453; --s1: #6b5215; --s2: #1f5d4a; --s3: #33518c; --s4: #5d4285; --s5: #7b4421; --on-slice: #fcf6f8; --peg: #17171c; } }
+
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
+.choose { display: flex; align-items: center; gap: 8px; }
+.choose .field { flex: 1; font-size: 16px; font-weight: 600; }
+.table-top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+
+/* The wheel: only its own turn moves, the pointer and the button stay. */
+.wheel { position: relative; width: min(100%, 420px); margin: 10px auto 0; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 18px 40px -18px rgba(0,0,0,.35); }
+#face { display: block; width: 100%; height: 100%; will-change: transform; }
+.wheel[data-turning] #face { transition: transform var(--long, 4600ms) cubic-bezier(.13, .72, .08, 1); }
+.rim { fill: var(--text); }
+.bed { fill: var(--card); }
+.slice { stroke: var(--card); stroke-width: 1; transition: opacity 200ms; }
+.k0 { fill: var(--s0); } .k1 { fill: var(--s1); } .k2 { fill: var(--s2); } .k3 { fill: var(--s3); } .k4 { fill: var(--s4); } .k5 { fill: var(--s5); }
+.wheel text { fill: var(--on-slice); font-weight: 600; font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif; }
+.wheel [data-had] { opacity: .3; }
+.wheel[data-won] .slice:not([data-won]) { opacity: .35; }
+.wheel[data-won] text:not([data-won]) { opacity: .45; }
+.peg { fill: var(--peg); }
+.pointer { position: absolute; left: 50%; top: -12px; z-index: 1; width: 34px; margin-left: -17px; color: var(--accent); pointer-events: none; }
+.pointer path { stroke: var(--page); stroke-width: 2; }
+.button.hub { position: absolute; inset: 36.5%; min-height: 0; width: auto; padding: 0; border: 5px solid var(--card); border-radius: 50%; font-size: 21px; font-weight: 700; font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
+.button.hub:active { transform: scale(.97); }
+.button.hub:disabled { opacity: 1; }
+.button.hub:disabled span { opacity: .55; }
+.too-few { position: absolute; inset: 68% 18% auto; text-align: center; font-size: 13px; }
+
+/* The answer. */
+.side { display: grid; gap: 20px; }
+.answer { display: grid; align-content: center; gap: 14px; min-height: 172px; }
+.answer strong { display: block; font-size: clamp(30px, 7vw, 42px); font-weight: 700; line-height: 1.1; letter-spacing: -.02em; overflow-wrap: anywhere; font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif; }
+.answer strong[data-ask] { color: var(--muted); font-size: 24px; font-weight: 600; }
+.answer[data-new] strong { animation: land 320ms cubic-bezier(.2, .9, .3, 1.2); }
+@keyframes land { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+
+/* What is on the wheel. */
+.on-it { display: grid; gap: 12px; }
+.on-it-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+.add { display: flex; gap: 8px; }
+.add .field { flex: 1; }
+.entries { max-height: 312px; margin: 0 -8px; padding: 0; overflow-y: auto; list-style: none; }
+.entries li { display: flex; align-items: center; gap: 8px; padding: 2px 8px; }
+.entries i { flex: none; width: 12px; height: 12px; border-radius: 4px; background: var(--swatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); }
+.entries input { flex: 1; min-width: 0; min-height: 36px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); font: inherit; text-overflow: ellipsis; }
+.entries input:hover { border-color: var(--border); }
+.entries input:focus { outline: none; border-color: var(--accent); background: var(--card); box-shadow: 0 0 0 3px var(--accent-soft); }
+.entries small { flex: none; color: var(--muted); font-size: 12px; }
+.turns { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+.check-line { display: flex; align-items: center; gap: 10px; min-height: 28px; cursor: pointer; }
+.turns .toolbar { justify-content: space-between; }
+
+/* Lists and picks. */
+.lead-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.of-list { display: grid; align-content: space-between; gap: 14px; }
+.of-list h3 { margin: 0 0 2px; font-size: 17px; overflow-wrap: anywhere; }
+.dots { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.dots i { width: 14px; height: 14px; border-radius: 50%; background: var(--swatch); }
+.of-list p:last-child { margin-top: 8px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: 13px; }
+.pick { flex: 1; min-width: 0; }
+.pick b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.item time { color: var(--muted); font-size: 13px; white-space: nowrap; }
+#f-lines { min-height: 200px; line-height: 1.6; }
+
+@media (max-width: 720px) { .table-top { grid-template-columns: minmax(0, 1fr); gap: 20px; } .answer { min-height: 150px; text-align: center; } .answer .toolbar { justify-content: center; } .entries { max-height: none; } }
+@media (max-width: 480px) { .dialog { padding: 18px; } .button.hub { font-size: 18px; } }
+@media (pointer: coarse) { .entries input, .check-line { min-height: 44px; } .keys { display: none; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <header><h1>Pick for me</h1><p class="sub">Spin the wheel when you cannot choose</p></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" id="tab-wheel" data-view="wheel" aria-controls="wheel" aria-selected="true">Wheel</button>
+    <button type="button" role="tab" id="tab-lists" data-view="lists" aria-controls="lists" aria-selected="false">Lists</button>
+    <button type="button" role="tab" id="tab-picks" data-view="picks" aria-controls="picks" aria-selected="false">Last picks</button>
+  </nav>
+
+  <section data-tab="wheel" id="wheel" role="tabpanel" aria-labelledby="tab-wheel">
+    <div class="choose" id="choose">
+      <select class="field" id="which" aria-label="List on the wheel"></select>
+      <button class="button" type="button" id="edit">Edit list</button>
+    </div>
+    <div class="table-top" id="top">
+      <div>
+        <div class="wheel" id="disc">
+          <svg id="face" viewBox="-100 -100 200 200" role="img" aria-label="The wheel"></svg>
+          <svg class="pointer" viewBox="0 0 34 42" aria-hidden="true"><path d="M17 40 4.5 17.5a14.5 14.5 0 1 1 25 0z" fill="currentColor"></path></svg>
+          <button class="button primary hub" type="button" id="spin"><span>Spin</span></button>
+          <p class="too-few" id="too-few" hidden></p>
+        </div>
+      </div>
+      <div class="side" id="side">
+        <div class="answer" id="answer">
+          <div aria-live="polite"><span class="sub" id="answer-of"></span><strong id="answer-is"></strong></div>
+          <div class="toolbar" id="answer-do" hidden>
+            <button class="button" type="button" id="again">Spin again</button>
+            <button class="button quiet" type="button" id="take-off">Take it off the list</button>
+          </div>
+        </div>
+        <div class="panel on-it">
+          <div class="on-it-top"><h2 id="how-many"></h2><button class="button quiet" type="button" id="as-lines">Edit as lines</button></div>
+          <form class="add" id="add"><input class="field" id="add-text" maxlength="80" autocomplete="off" aria-label="Add to the list" placeholder="Add one more"><button class="button">Add</button></form>
+          <ul class="entries" id="entries"></ul>
+          <div class="turns">
+            <label class="check-line"><input type="checkbox" id="no-repeat"><span>No repeats until all have had a turn</span></label>
+            <div class="toolbar" id="round" hidden><span class="sub" id="round-left"></span><button class="button quiet" type="button" id="new-round">New round</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="sub keys" id="keys">Press Space to spin.</p>
+    <div class="panel empty" id="no-list" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8.5"></circle><path d="M12 13V4.5M12 13l7.4 4.2M12 13l-7.4 4.2"></path></svg>
+      <h2>Nothing to pick from yet</h2><p>Make a list of the things you often cannot choose between.</p>
+      <button class="button primary" type="button" id="none-new">New list</button>
+    </div>
+  </section>
+
+  <section data-tab="lists" id="lists" role="tabpanel" aria-labelledby="tab-lists" hidden>
+    <div class="lead-in"><p class="sub" id="lists-said"></p><button class="button primary" type="button" id="new">New list</button></div>
+    <ul class="cards" id="cards"></ul>
+  </section>
+
+  <section data-tab="picks" id="picks" role="tabpanel" aria-labelledby="tab-picks" hidden>
+    <div class="panel" id="past-panel">
+      <div class="on-it-top"><h2 id="past-said"></h2><button class="button quiet" type="button" id="wipe">Clear all</button></div>
+      <ul class="list" id="past"></ul>
+    </div>
+    <div class="panel empty" id="no-past" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h9M5 17h11"></path></svg>
+      <h2>No picks yet</h2><p>What the wheel picks is kept here, so you can look back at who went first.</p>
+      <button class="button primary" type="button" id="to-wheel">Go to the wheel</button>
+    </div>
+  </section>
+</main>
+
+<dialog class="dialog" id="editor" aria-labelledby="editor-title">
+  <form id="form" novalidate>
+    <h2 id="editor-title">New list</h2>
+    <label class="label">Name<input class="field" id="f-name" maxlength="60" autocomplete="off" placeholder="Where to walk"></label>
+    <label class="label">What is on it, one on each line<textarea class="field" id="f-lines" spellcheck="true"></textarea></label>
+    <p class="sub" id="f-count"></p>
+    <p class="form-error" id="f-error" role="alert"></p>
+    <div class="toolbar">
+      <button class="button quiet danger" type="button" id="f-remove">Remove list</button>
+      <span class="grow"></span>
+      <button class="button quiet" type="button" id="f-cancel">Cancel</button>
+      <button class="button primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+// ---- What it starts with --------------------------------------------------------------------
+const listOf = (id, name, words) => ({ id, name, once: false, had: [], items: words.map((text, i) => ({ id: `${id}${i}`, text })) });
+const STARTERS = [
+  listOf("eat", "What to eat", ["Noodle soup", "Tacos", "Curry and rice", "An omelette", "Tomato pasta", "Baked potatoes", "Leftovers", "Something new"]),
+  listOf("film", "Film night", ["A comedy", "A mystery", "A cartoon", "An old favourite", "A true story", "Not seen before"]),
+  listOf("first", "Who goes first", ["Alex", "Kim", "Robin", "Sam"]),
+];
+const COLOURS = 6, MAX_ITEMS = 200, KEPT = 200, LONG = 4600;
+
+// ---- What is kept ---------------------------------------------------------------------------
+const kept = (key, or) => { const v = load(key, or); return Array.isArray(v) ? v : or; };
+let lists = kept("lists", STARTERS).filter((l) => l && Array.isArray(l.items));
+let picks = kept("picks", []);
+let chosen = load("chosen", "eat");
+let view = load("view", "wheel");
+let turn = 0, spinning = null, answer = null, editing = null;
+
+// ---- Small parts ----------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+function make(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "text") node.textContent = v;
+    else if (k === "press") node.addEventListener("click", v);
+    else if (v !== false && v !== undefined && v !== null) node.setAttribute(k, v === true ? "" : v);
+  }
+  node.append(...kids.filter((x) => x !== null && x !== undefined));
+  return node;
+}
+function shape(tag, props, text) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(props)) if (v !== false) node.setAttribute(k, v === true ? "" : v);
+  if (text) node.textContent = text;
+  return node;
+}
+function away(label, press) {
+  const b = make("button", { class: "button quiet icon", type: "button", "aria-label": label, press });
+  b.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"></path></svg>';
+  return b;
+}
+const swatch = (n, of) => { const i = make("i", { "aria-hidden": "true" }); i.style.setProperty("--swatch", `var(--s${colourOf(n, of)})`); return i; };
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const list = () => lists.find((l) => l.id === chosen) || lists[0];
+const keepLists = () => save("lists", lists);
+function whenOf(ms) {
+  const d = new Date(ms), now = new Date(), days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(d);
+  return days === 0 ? `Today, ${time}` : days === 1 ? `Yesterday, ${time}` : new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" }).format(d);
+}
+
+// ---- The pick -------------------------------------------------------------------------------
+/** A whole number below n, each as likely as the next: numbers past the last full set are thrown back. */
+function anyOf(n) {
+  const room = Math.floor(2 ** 32 / n) * n, box = new Uint32Array(1);
+  do crypto.getRandomValues(box); while (box[0] >= room);
+  return box[0] % n;
+}
+/** What can come up now: with no repeats, only those that have not had a turn; when all have, a new round starts. */
+function inPlay(l) {
+  if (!l.once) return l.items;
+  const left = l.items.filter((i) => !l.had.includes(i.id));
+  return left.length ? left : l.items;
+}
+const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+function spin() {
+  const l = list();
+  if (spinning || !l || l.items.length < 2) return;
+  if (l.once && l.items.every((i) => l.had.includes(i.id))) l.had = [];
+  const from = inPlay(l), item = from[anyOf(from.length)], at = l.items.indexOf(item), size = 360 / l.items.length;
+  // Where in its slice the pointer stops: anywhere but the very edge.
+  const stop = (at + 0.12 + (0.76 * anyOf(1000)) / 1000) * size;
+  const held = document.activeElement;
+  spinning = { list: l.id, item, held };
+  answer = null;
+  drawWheel();
+  drawSide();
+  $("side").inert = $("choose").inert = true;
+  $("spin").disabled = true;
+  if (still()) { turn = -stop; $("face").style.transform = `rotate(${turn}deg)`; return land(); }
+  // From where it stands, with whole turns, so it always goes the same way round.
+  const now = ((turn % 360) + 360) % 360, end = ((-stop % 360) + 360) % 360;
+  $("disc").removeAttribute("data-turning");
+  $("face").style.transform = `rotate(${now}deg)`;
+  $("face").getBoundingClientRect();
+  turn = now + 360 * 6 + ((end - now + 360) % 360);
+  $("disc").setAttribute("data-turning", "");
+  $("disc").style.setProperty("--long", `${LONG}ms`);
+  $("face").style.transform = `rotate(${turn}deg)`;
+  const mine = spinning;
+  setTimeout(() => { if (spinning === mine) land(); }, LONG + 120);
+}
+function land() {
+  const { item, list: of, held } = spinning, l = lists.find((x) => x.id === of);
+  spinning = null;
+  $("disc").removeAttribute("data-turning");
+  $("side").inert = $("choose").inert = false;
+  $("spin").disabled = false;
+  if (!l) return draw();
+  if (l.once) l.had = [...l.had.filter((id) => id !== item.id), item.id];
+  keepLists();
+  answer = { list: l.id, id: item.id, text: item.text };
+  picks = [{ id: uid(), text: item.text, list: l.name, at: Date.now() }, ...picks].slice(0, KEPT);
+  keepPicks();
+  draw();
+  $("answer").removeAttribute("data-new");
+  $("answer").getBoundingClientRect();
+  $("answer").setAttribute("data-new", "");
+  // A button that was off for the turn gets the focus back.
+  if (view === "wheel" && (held === $("spin") || held === $("again")) && (!document.activeElement || document.activeElement === document.body)) held.focus({ preventScroll: true });
+}
+function keepPicks() {
+  save("picks", picks);
+  save("widget", picks.length ? { value: picks[0].text, label: "Last pick", caption: `${picks[0].list}, ${new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long" }).format(picks[0].at)}` } : null);
+}
+
+// ---- Drawing --------------------------------------------------------------------------------
+function show(name, focus) {
+  view = ["wheel", "lists", "picks"].includes(name) ? name : "wheel";
+  save("view", view);
+  for (const tab of document.querySelectorAll("[data-view]")) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    if (on && focus) tab.focus();
+  }
+  for (const part of document.querySelectorAll("[data-tab]")) part.hidden = part.dataset.tab !== view;
+  draw();
+}
+function draw() {
+  if (view === "wheel") { drawWheel(); drawSide(); }
+  if (view === "lists") drawLists();
+  if (view === "picks") drawPicks();
+}
+/** Neighbours never share a colour, also where the last slice meets the first. */
+const colourOf = (n, of) => (of > 1 && n === of - 1 && n % COLOURS === 0 ? 3 : n % COLOURS);
+const point = (deg, r) => { const a = ((deg - 90) * Math.PI) / 180; return `${(r * Math.cos(a)).toFixed(2)} ${(r * Math.sin(a)).toFixed(2)}`; };
+function drawWheel() {
+  const l = list();
+  $("no-list").hidden = !!l;
+  $("choose").hidden = $("top").hidden = $("keys").hidden = !l;
+  if (!l) return;
+  $("which").replaceChildren(...lists.map((x) => new Option(x.name, x.id)));
+  $("which").value = l.id;
+  const n = l.items.length, size = 360 / Math.max(1, n), won = answer && answer.list === l.id ? l.items.findIndex((i) => i.id === answer.id) : -1;
+  const parts = [shape("circle", { class: "rim", r: 100 }), shape("circle", { class: "bed", r: 95 })];
+  // As large as the number of slices allows, a little smaller when that lets the longest words fit.
+  const most = n <= 8 ? 9.4 : n <= 12 ? 8.4 : n <= 18 ? 7 : n <= 26 ? 5.8 : 0, longest = Math.max(1, ...l.items.map((i) => [...i.text].length));
+  const letters = Math.min(most, Math.max(most * 0.72, 61 / (longest * 0.55))).toFixed(1), room = most ? Math.floor(61 / (letters * 0.55)) : 0;
+  l.items.forEach((item, i) => {
+    const had = l.once && l.had.includes(item.id) && i !== won && l.had.length < n, marks = { "data-had": had, "data-won": i === won };
+    parts.push(n === 1 ? shape("circle", { class: "slice k0", r: 95, ...marks })
+      : shape("path", { class: `slice k${colourOf(i, n)}`, d: `M0 0L${point(i * size, 95)}A95 95 0 ${size > 180 ? 1 : 0} 1 ${point((i + 1) * size, 95)}Z`, ...marks }));
+  });
+  if (most && n > 1) l.items.forEach((item, i) => {
+    const text = [...item.text], had = l.once && l.had.includes(item.id) && i !== won && l.had.length < n;
+    parts.push(shape("text", { transform: `rotate(${((i + 0.5) * size - 90).toFixed(2)})`, x: 90, y: 0, "text-anchor": "end", "dominant-baseline": "central", "font-size": letters, "data-had": had, "data-won": i === won },
+      text.length > room ? `${text.slice(0, room - 1).join("").trim()}…` : item.text));
+  });
+  if (n > 1 && n <= 60) for (let i = 0; i < n; i++) { const [x, y] = point(i * size, 97.5).split(" "); parts.push(shape("circle", { class: "peg", cx: x, cy: y, r: 1.3 })); }
+  $("face").replaceChildren(...parts);
+  $("face").setAttribute("aria-label", n ? `A wheel with ${count(n, "slice", "slices")}: ${l.items.slice(0, 12).map((i) => i.text).join(", ")}${n > 12 ? " and more" : ""}` : "An empty wheel");
+  $("disc").toggleAttribute("data-won", won >= 0);
+  $("spin").disabled = !!spinning || n < 2;
+  $("too-few").hidden = n > 1;
+  $("too-few").textContent = n ? "Add one more, and there is something to pick" : "Add two or more things to start";
+}
+function drawSide() {
+  const l = list();
+  if (!l) return;
+  const n = l.items.length, mine = answer && answer.list === l.id ? answer : null;
+  $("answer-of").textContent = mine ? `${l.name}:` : "";
+  $("answer-is").textContent = mine ? mine.text : spinning ? "Turning" : n > 1 ? "Press Spin and see" : "The answer shows here";
+  $("answer-is").toggleAttribute("data-ask", !mine);
+  if (!mine) $("answer").removeAttribute("data-new");
+  $("answer-do").hidden = !mine;
+  $("again").disabled = n < 2;
+  $("take-off").hidden = !mine || !l.items.some((i) => i.id === mine.id);
+  $("how-many").textContent = n ? `${count(n, "thing", "things")} on the wheel` : "The wheel is empty";
+  const rows = l.items.map((item, i) => {
+    const input = make("input", { maxlength: 80, autocomplete: "off", "aria-label": `${i + 1} of ${n}` });
+    input.value = item.text;
+    input.addEventListener("change", () => reword(item, input));
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); if (e.key === "Escape") { input.value = item.text; input.blur(); } });
+    return make("li", {}, swatch(i, n), input, l.once && l.had.includes(item.id) ? make("small", { text: "Had a turn" }) : null, away(`Take off ${item.text}`, () => takeOff(item, true)));
+  });
+  const down = $("entries").scrollTop;
+  $("entries").replaceChildren(...rows);
+  $("entries").scrollTop = down;
+  $("no-repeat").checked = l.once;
+  const left = l.items.filter((i) => !l.had.includes(i.id)).length;
+  $("round").hidden = !l.once || left === n || !n;
+  $("round-left").textContent = left ? `${left} of ${n} still to come` : "All have had a turn. The next spin starts a new round";
+}
+function drawLists() {
+  $("lists-said").textContent = lists.length ? "Each list is a wheel of its own." : "";
+  $("cards").replaceChildren(...lists.map((l) => make("li", { class: "panel of-list" },
+    make("div", {}, make("div", { class: "dots" }, ...l.items.slice(0, 12).map((_, i) => swatch(i, l.items.length))), make("h3", { text: l.name }),
+      make("p", { class: "sub", text: `${count(l.items.length, "thing", "things")}${l.once ? ", no repeats" : ""}` }), make("p", { text: l.items.map((i) => i.text).join(", ") })),
+    make("div", { class: "toolbar" },
+      make("button", { class: "button", type: "button", "aria-label": `Use ${l.name}`, text: "Use this", press: () => { use(l.id); show("wheel"); $("spin").focus(); } }),
+      make("button", { class: "button quiet", type: "button", "aria-label": `Edit ${l.name}`, text: "Edit", press: () => edit(l) })))));
+  if (!lists.length) $("cards").append(make("li", { class: "panel empty" }, make("h2", { text: "No lists yet" }), make("p", { text: "Make one, or bring back the three that come with the app." }),
+    make("button", { class: "button", type: "button", text: "Bring back the three", press: () => { lists = STARTERS.map((l) => ({ ...l, had: [], once: false })); keepLists(); draw(); } })));
+}
+function drawPicks() {
+  const some = picks.length > 0;
+  $("past-panel").hidden = !some;
+  $("no-past").hidden = some;
+  $("past-said").textContent = picks.length >= KEPT ? `The last ${KEPT} picks` : count(picks.length, "pick", "picks");
+  $("past").replaceChildren(...picks.map((p) => make("li", { class: "item" },
+    make("div", { class: "pick" }, make("b", { text: p.text }), make("span", { class: "sub", text: p.list })),
+    make("time", { datetime: new Date(p.at).toISOString(), text: whenOf(p.at) }),
+    away(`Remove ${p.text}, ${whenOf(p.at)}`, () => dropPick(p)))));
+}
+
+// ---- Changes --------------------------------------------------------------------------------
+function use(id) {
+  if (spinning) return;
+  chosen = id;
+  answer = null;
+  save("chosen", id);
+}
+function reword(item, input) {
+  const text = input.value.trim();
+  if (!text) { input.value = item.text; return; }
+  item.text = text;
+  if (answer && answer.id === item.id) answer.text = text;
+  keepLists();
+  drawWheel();
+  if (answer && answer.id === item.id) $("answer-is").textContent = text;
+}
+function addOne(event) {
+  event.preventDefault();
+  const text = $("add-text").value.trim(), l = list();
+  if (!text || !l || spinning) return;
+  if (l.items.length >= MAX_ITEMS) return undoToast(`A list can hold ${MAX_ITEMS} things`);
+  l.items = [...l.items, { id: uid(), text }];
+  $("add-text").value = "";
+  answer = null;
+  keepLists();
+  draw();
+  $("entries").scrollTop = $("entries").scrollHeight;
+  $("add-text").focus();
+}
+function takeOff(item, byHand) {
+  const l = list(), at = l.items.indexOf(item), had = l.had, was = answer;
+  if (at < 0) return;
+  l.items = l.items.filter((i) => i !== item);
+  l.had = had.filter((id) => id !== item.id);
+  if (!byHand || (answer && answer.id === item.id)) answer = null;
+  keepLists();
+  draw();
+  if (byHand) { const next = $("entries").children[Math.min(at, l.items.length - 1)]; (next ? next.querySelector("button") : $("add-text")).focus(); } else $("spin").focus();
+  undoToast(`${item.text} is off the list`, () => {
+    // Put back into the list as it is now, which may have changed since.
+    const now = lists.find((x) => x.id === l.id);
+    if (!now || now.items.some((i) => i.id === item.id)) return;
+    now.items = [...now.items.slice(0, at), item, ...now.items.slice(at)];
+    if (had.includes(item.id)) now.had = [...now.had, item.id];
+    if (!answer && !spinning && chosen === now.id) answer = was;
+    keepLists();
+    draw();
+  });
+}
+function dropPick(p) {
+  const at = picks.indexOf(p);
+  picks = picks.filter((x) => x !== p);
+  keepPicks();
+  draw();
+  undoToast("Pick removed", () => { picks = [...picks.slice(0, at), p, ...picks.slice(at)]; keepPicks(); draw(); });
+}
+const linesOf = (text) => text.split(/\r?\n/).map((t) => t.trim().slice(0, 80)).filter(Boolean);
+function edit(l) {
+  editing = l;
+  $("editor-title").textContent = l ? "Edit list" : "New list";
+  $("f-name").value = l ? l.name : "";
+  $("f-lines").value = l ? l.items.map((i) => i.text).join("\n") : "";
+  $("f-remove").hidden = !l;
+  $("f-error").textContent = "";
+  for (const id of ["f-name", "f-lines"]) $(id).removeAttribute("aria-invalid");
+  countLines();
+  if ($("editor").showModal) $("editor").showModal(); else $("editor").setAttribute("open", "");
+  $(l ? "f-lines" : "f-name").focus();
+}
+function countLines() { const n = linesOf($("f-lines").value).length; $("f-count").textContent = n ? `${count(n, "thing", "things")}, all with the same chance` : "For example, four walks you like"; }
+function saveList(event) {
+  event.preventDefault();
+  const name = $("f-name").value.trim(), words = linesOf($("f-lines").value);
+  const wrong = !name ? ["f-name", "Give the list a name."] : words.length < 2 ? ["f-lines", "Write at least two things, each on its own line."] : words.length > MAX_ITEMS ? ["f-lines", `A list can hold ${MAX_ITEMS} things. This one has ${words.length}.`] : null;
+  for (const id of ["f-name", "f-lines"]) $(id).toggleAttribute("aria-invalid", false);
+  $("f-error").textContent = wrong ? wrong[1] : "";
+  if (wrong) { $(wrong[0]).setAttribute("aria-invalid", "true"); $(wrong[0]).focus(); return; }
+  // A line that was there keeps its turn, wherever it stands now.
+  const old = editing ? [...editing.items] : [];
+  const items = words.map((text) => { const i = old.findIndex((o) => o.text === text); return i < 0 ? { id: uid(), text } : old.splice(i, 1)[0]; });
+  if (editing) {
+    editing.name = name;
+    editing.items = items;
+    editing.had = editing.had.filter((id) => items.some((i) => i.id === id));
+    if (answer && !items.some((i) => i.id === answer.id)) answer = null;
+  } else {
+    const made = { id: uid(), name, once: false, had: [], items };
+    lists = [...lists, made];
+    use(made.id);
+  }
+  keepLists();
+  $("editor").close();
+  draw();
+}
+function removeList() {
+  const l = editing, at = lists.indexOf(l);
+  $("editor").close();
+  if (at < 0) return;
+  lists = lists.filter((x) => x !== l);
+  answer = null;
+  keepLists();
+  draw();
+  undoToast(`${l.name} removed`, () => { lists = [...lists.slice(0, at), l, ...lists.slice(at)]; keepLists(); draw(); });
+}
+
+// ---- What a press does ----------------------------------------------------------------------
+for (const tab of document.querySelectorAll("[data-view]")) tab.addEventListener("click", () => show(tab.dataset.view));
+document.querySelector("[role=tablist]").addEventListener("keydown", (e) => {
+  const tabs = [...document.querySelectorAll("[data-view]")], by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!by) return;
+  e.preventDefault();
+  show(tabs[(tabs.findIndex((t) => t.dataset.view === view) + by + tabs.length) % tabs.length].dataset.view, true);
+});
+$("spin").addEventListener("click", spin);
+$("again").addEventListener("click", () => { spin(); if ($("disc").scrollIntoView) $("disc").scrollIntoView({ block: "nearest" }); });
+$("take-off").addEventListener("click", () => { const l = list(), item = answer && l && l.items.find((i) => i.id === answer.id); if (item) takeOff(item, false); });
+$("which").addEventListener("change", () => { use($("which").value); draw(); });
+$("edit").addEventListener("click", () => edit(list()));
+$("as-lines").addEventListener("click", () => edit(list()));
+$("add").addEventListener("submit", addOne);
+$("no-repeat").addEventListener("change", () => { const l = list(); l.once = $("no-repeat").checked; l.had = l.once && answer && answer.list === l.id ? [answer.id] : []; keepLists(); draw(); });
+$("new-round").addEventListener("click", () => { list().had = []; keepLists(); draw(); });
+$("new").addEventListener("click", () => edit(null));
+$("none-new").addEventListener("click", () => edit(null));
+$("to-wheel").addEventListener("click", () => show("wheel"));
+$("wipe").addEventListener("click", () => { const was = picks; picks = []; keepPicks(); draw(); undoToast("Picks cleared", () => { picks = [...picks, ...was]; keepPicks(); draw(); }); });
+$("form").addEventListener("submit", saveList);
+$("f-lines").addEventListener("input", countLines);
+$("f-cancel").addEventListener("click", () => $("editor").close());
+$("f-remove").addEventListener("click", removeList);
+document.addEventListener("keydown", (e) => {
+  if (e.key !== " " || view !== "wheel" || $("editor").open || e.repeat || e.defaultPrevented) return;
+  if (e.target.closest && e.target.closest("button, input, select, textarea")) return;
+  e.preventDefault();
+  spin();
+});
+
+show(view);
+</script>
+</body>
+</html>

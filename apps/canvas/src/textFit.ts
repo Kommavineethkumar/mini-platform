@@ -8,9 +8,11 @@ import { fitEase } from "./motion";
 import type { Pt } from "./tools";
 import { LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { ShapeId } from "./model";
+import { fontCss, laidHere, layWords, letterAt, type Face, type Measure } from "./wordLayout";
+import type { WordLook } from "./wordStyle";
 
 /** The width of a piece of text at the size the shape's words are drawn at: the board's text size unless `px` says another. */
-export type Measure = (text: string) => number;
+export type { Measure } from "./wordLayout";
 
 /** Room under the last line of a text shape, as the text tool has always left. */
 const TEXT_TAIL = 8;
@@ -27,7 +29,8 @@ export { labelPad };
  * a line's leading higher than a text field's first line, so `top` is that much above the box. Any other box centres
  * its label both ways, as render.ts `label` does.
  */
-export function editorLayout(kind: string, text: string, w: number, h: number, measure: Measure, px = TEXT_SIZE): { side: number; top: number; centre: boolean } {
+export function editorLayout(kind: string, text: string, w: number, h: number, measure: Measure, px = TEXT_SIZE, look?: WordLook | null): { side: number; top: number; centre: boolean } {
+  if (laidHere(kind, text, look)) { const l = layWords(kind, text, w, h, look, measure, px); return { side: l.side, top: l.top - (kind === "text" ? ((LINE - 1) / 2) * px : 0), centre: kind !== "text" }; }
   if (kind === "text") return { side: 0, top: -((LINE - 1) / 2) * px, centre: false };
   const n = Math.max(1, linesOf(kind, text, w, measure).length);
   return { side: labelPad(w), top: Math.max(0, (h - n * px * LINE) / 2), centre: true };
@@ -38,10 +41,14 @@ export function linesOf(kind: string, text: string, w: number, measure: Measure)
   return wrapLines(text, kind === "text" ? w : Math.max(1, w - labelPad(w) * 2), measure, w);
 }
 
+/** How many lines `text` takes in a box of `kind` that is `w` wide, whatever it looks like (`look`, wordStyle.ts). */
+const linesIn = (kind: string, text: string, w: number, h: number, measure: Measure, px: number, look?: WordLook | null): number =>
+  laidHere(kind, text, look) ? layWords(kind, text, w, h, look, measure, px).total : linesOf(kind, text, w, measure).length;
+
 /** How tall a sticky or text box `w` wide and `h` tall must be to hold `text`: never less than `h`. */
-export function heightFor(kind: string, text: string, w: number, h: number, measure: Measure, px = TEXT_SIZE): number {
+export function heightFor(kind: string, text: string, w: number, h: number, measure: Measure, px = TEXT_SIZE, look?: WordLook | null): number {
   if (!grows(kind)) return h;
-  const n = linesOf(kind, text, w, measure).length, step = px * LINE;
+  const n = linesIn(kind, text, w, h, measure, px, look), step = px * LINE;
   const need = kind === "text" ? Math.ceil(n * step) + TEXT_TAIL : Math.ceil(n * step + labelPad(w) * 2);
   return Math.max(h, need);
 }
@@ -56,9 +63,9 @@ const SHARE: Readonly<Record<string, number>> = { diamond: 0.5, ellipse: 0.7, cy
  * every line, and is never shorter than `h`. It grows by the same whole number over and under, so its middle, where
  * connectors meet it, stays where it is.
  */
-export function shapeHeightFor(kind: string, text: string, w: number, h: number, measure: Measure, px = TEXT_SIZE): number {
+export function shapeHeightFor(kind: string, text: string, w: number, h: number, measure: Measure, px = TEXT_SIZE, look?: WordLook | null): number {
   if (!text.trim()) return h;
-  const words = linesOf(kind, text, w, measure).length * px * LINE, share = SHARE[kind];
+  const words = linesIn(kind, text, w, h, measure, px, look) * px * LINE, share = SHARE[kind];
   const need = share ? words / share : words + AIR;
   return need <= h ? h : h + 2 * Math.ceil((need - h) / 2);
 }
@@ -67,7 +74,8 @@ export function shapeHeightFor(kind: string, text: string, w: number, h: number,
  * Where in `text` the caret goes for a press at `at`, in board units from the box's top-left corner: on the line under
  * the press, between the two letters nearest it. Lines are laid out as `linesOf` and `editorLayout` place them.
  */
-export function caretAt(kind: string, text: string, w: number, h: number, measure: Measure, at: Pt, px = TEXT_SIZE): number {
+export function caretAt(kind: string, text: string, w: number, h: number, measure: Measure, at: Pt, px = TEXT_SIZE, look?: WordLook | null): number {
+  if (laidHere(kind, text, look)) return letterAt(text, layWords(kind, text, w, h, look, measure, px), look, measure, at);
   const { side, top, centre } = editorLayout(kind, text, w, h, measure, px);
   const inner = kind === "text" ? w : Math.max(1, w - side * 2);
   // Each wrapped line with where it starts in `text`. wrapLines works per paragraph and drops only white space.
@@ -100,8 +108,15 @@ export function measureFor(font: string, px = TEXT_SIZE): Measure {
   const key = `${px}|${font}`;
   let m = measures.get(key);
   if (!m) {
-    const t = canvasTextMeasure(font);
-    m = (text) => t.width(text, px);
+    const t = canvasTextMeasure(font), made: Measure = (text) => t.width(text, px);
+    // In bold, in italic or in another face: each its own measure, kept with the others.
+    const faces = new Map<string, Measure>();
+    made.as = (face: Face) => {
+      const css = fontCss(px, face, font), had = faces.get(css), f: Measure = had ?? ((text) => t.width(text, px, face));
+      if (!had) faces.set(css, f);
+      return f;
+    };
+    m = made;
     measures.set(key, m);
   }
   return m;
@@ -115,7 +130,7 @@ export function fontOf(el: Element | null | undefined): string {
 // The box being typed into, while it grows: from what height, to what, since when, and for which text. `round`: over and
 // under alike, from the height it had when the editor opened.
 let live: { id: ShapeId; from: number; to: number; since: number; text: string; round?: number } | null = null;
-let field: HTMLTextAreaElement | null = null;
+let field: HTMLElement | null = null;
 const listeners = new Set<() => void>();
 const tell = () => { for (const f of listeners) f(); };
 
@@ -154,7 +169,7 @@ export function onGrow(f: () => void): () => void {
 }
 
 /** The editor's field, so the draw loop can size it with the box it covers. */
-export function setEditorField(el: HTMLTextAreaElement | null): void { field = el; }
+export function setEditorField(el: HTMLElement | null): void { field = el; }
 /** Size the editor for `id` to `px` tall on screen, keeping its height in step with the box drawn under it. */
 export function sizeEditor(id: ShapeId, px: number): void {
   if (field?.isConnected && field.dataset["shape"] === id) { field.style.height = `${px}px`; keepWordsStill(id); }

@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workout timer</title>
+<style>
+body { --rest: #0b6e75; --easy: #7a5200; --tone: var(--accent); }
+:root.dark body, :root[data-theme="dark"] body { --rest: #63d2d6; --easy: #eec163; }
+@media (prefers-color-scheme: dark) { :root:not(.light):not([data-theme="light"]) body { --rest: #63d2d6; --easy: #eec163; } }
+[data-kind="work"] { --tone: var(--accent); }
+[data-kind="rest"] { --tone: var(--rest); }
+[data-kind="easy"] { --tone: var(--easy); }
+
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
+.button svg { flex: none; }
+
+/* The timer: the clock, then what comes. */
+.timer { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--gap, 20px); align-items: stretch; }
+.face { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: 18px; padding: 20px; border: 1px solid color-mix(in srgb, var(--tone) 28%, var(--border)); border-radius: 24px; background: color-mix(in srgb, var(--tone) 7%, var(--card)); transition: background-color 300ms, border-color 300ms; }
+.face-top { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; }
+.face-top .field { flex: 1; font-weight: 600; }
+.face-top strong { flex: 1; min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
+.dial { position: relative; width: min(100%, 340px); aspect-ratio: 1; container-type: inline-size; }
+.dial svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+.dial circle { fill: none; stroke-width: 6; }
+.dial-back { stroke: color-mix(in srgb, var(--tone) 16%, transparent); }
+.dial-left { stroke: var(--tone); stroke-linecap: round; transition: stroke-dashoffset 250ms linear, stroke 300ms; }
+.dial-words { position: absolute; inset: 13%; display: grid; grid-template-rows: 1fr auto 1fr; justify-items: center; text-align: center; }
+.dial-kind { align-self: end; color: var(--tone); font-size: 17px; font-weight: 700; }
+.dial-clock { font-size: 104px; font-size: 35cqi; font-weight: 700; line-height: 1; letter-spacing: -.045em; font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.dial-clock[data-long] { font-size: 80px; font-size: 25cqi; }
+.dial-name { align-self: start; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-top: 4px; font-size: 18px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.next-up { min-height: 22px; font-size: 15px; text-align: center; overflow-wrap: anywhere; }
+.next-up b { font-weight: 600; }
+.press { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.press .button { border-radius: 999px; }
+.press .icon { width: 48px; min-height: 48px; }
+.press .primary { min-width: 156px; min-height: 58px; font-size: 18px; font-weight: 650; }
+.face[data-kind="rest"] .press .primary { background: var(--rest); border-color: var(--rest); color: var(--card); }
+.face[data-kind="easy"] .press .primary { background: var(--easy); border-color: var(--easy); color: var(--card); }
+.also { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; min-height: 36px; }
+.whole-run { display: grid; gap: 8px; width: 100%; }
+.strip { display: flex; gap: 1px; height: 12px; border-radius: 6px; overflow: hidden; }
+.strip i { flex: 1 1 0; min-width: 0; background: var(--tone); opacity: .28; }
+.strip i[data-past] { opacity: 1; }
+.strip i[data-now] { opacity: .68; }
+.ends { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
+.plan { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding-bottom: 0; }
+.plan ol { position: relative; flex: 1; height: 0; min-height: 0; margin: 0 -20px; padding: 0 20px 14px; overflow-y: auto; list-style: none; }
+.plan li { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 0; }
+.plan li > i { flex: none; width: 4px; height: 20px; border-radius: 2px; background: var(--tone); }
+.plan li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.plan li[data-kind="work"] span { font-weight: 600; }
+.plan li[data-kind="rest"] span, .plan li small { color: var(--muted); font-size: 13px; }
+.plan li[data-past] { opacity: .5; }
+.plan li[aria-current] { margin-inline: -10px; padding-inline: 10px; border-radius: 10px; background: color-mix(in srgb, var(--tone) 13%, transparent); }
+.plan li.lap { min-height: 0; padding: 14px 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+
+/* Routines and history. */
+.routines { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.routine { display: grid; align-content: space-between; gap: 14px; }
+.routine h3 { margin: 0 0 2px; font-size: 17px; overflow-wrap: anywhere; }
+.routine .strip { height: 8px; }
+.routine .strip i { opacity: .85; }
+.moves-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: 13px; }
+.lead-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.week { display: grid; gap: 16px; }
+.columns { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; height: 132px; }
+.columns div { display: grid; grid-template-rows: 18px minmax(0, 1fr) 18px; justify-items: center; align-items: end; color: var(--muted); font-size: 12px; }
+.columns i { width: min(100%, 40px); height: max(3px, calc(var(--size) * 1%)); border-radius: 6px; background: var(--accent); }
+.columns div[data-none] i { background: var(--border); }
+.past-name { flex: 1; min-width: 0; }
+.past-name b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.day { padding: 14px 0 0; font-size: 13px; color: var(--muted); }
+
+/* The form. */
+#editor { width: min(560px, calc(100vw - 32px)); }
+.numbers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: end; }
+.moves { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.moves li { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--page); }
+.moves li > div { display: flex; align-items: center; gap: 8px; }
+.moves label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.moves label .field { width: 68px; padding: 0 8px; text-align: center; }
+.moves .button.icon { flex: none; }
+.push { margin-inline-start: auto; }
+
+@media (max-width: 720px) {
+  .timer { grid-template-columns: minmax(0, 1fr); }
+  .plan { max-height: 380px; }
+  .plan ol { height: auto; }
+}
+@media (max-width: 480px) {
+  .face { padding: 16px; border-radius: 20px; }
+  .numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dialog { padding: 18px; }
+}
+@media (pointer: coarse) { .keys { display: none; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <header><h1>Workout timer</h1><p class="sub" id="headline"></p></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" id="tab-timer" data-view="timer" aria-controls="timer" aria-selected="true">Timer</button>
+    <button type="button" role="tab" id="tab-routines" data-view="routines" aria-controls="routines" aria-selected="false">Routines</button>
+    <button type="button" role="tab" id="tab-history" data-view="history" aria-controls="history" aria-selected="false">History</button>
+  </nav>
+
+  <section data-tab="timer" id="timer" role="tabpanel" aria-labelledby="tab-timer">
+    <div class="timer" id="timer-body">
+      <div class="face" id="face" data-kind="work">
+        <div class="face-top">
+          <select class="field" id="which" aria-label="Routine"></select>
+          <strong id="running" hidden></strong>
+          <button class="button quiet icon" type="button" id="sound" aria-pressed="true" aria-label="Sound"></button>
+        </div>
+        <div class="dial">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="dial-back" cx="50" cy="50" r="46"></circle>
+            <circle class="dial-left" id="ring" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"></circle>
+          </svg>
+          <div class="dial-words">
+            <span class="dial-kind" id="kind"></span>
+            <span class="dial-clock" id="clock" role="timer"></span>
+            <span class="dial-name" id="name"></span>
+          </div>
+        </div>
+        <p class="next-up" id="next"></p>
+        <div class="press">
+          <button class="button icon" type="button" id="back" aria-label="Back to the start of this part"></button>
+          <button class="button primary" type="button" id="go"></button>
+          <button class="button icon" type="button" id="skip" aria-label="Skip to the next part"></button>
+        </div>
+        <div class="whole-run">
+          <div class="strip" id="strip" aria-hidden="true"></div>
+          <div class="ends"><span id="gone"></span><span id="until"></span></div>
+        </div>
+        <div class="also">
+          <button class="button quiet" type="button" id="end">End here</button>
+          <button class="button quiet" type="button" id="to-history">See history</button>
+        </div>
+      </div>
+      <div class="panel plan">
+        <h2 id="plan-title">The plan</h2>
+        <ol id="plan" aria-labelledby="plan-title" tabindex="0"></ol>
+      </div>
+    </div>
+    <p class="sub keys" id="keys">Space starts and pauses. The left and right arrows go back and skip. M turns the sound on or off.</p>
+    <div class="panel empty" id="no-routine" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 2M9.5 2h5"></path></svg>
+      <h2>No routine to time yet</h2><p>Make one with your own exercises, or bring back the three that come with the app.</p>
+      <div class="toolbar"><button class="button primary" type="button" id="none-new">New routine</button><button class="button" type="button" id="none-back">Bring back the three</button></div>
+    </div>
+    <p class="unseen" id="said" aria-live="assertive"></p>
+  </section>
+
+  <section data-tab="routines" id="routines" role="tabpanel" aria-labelledby="tab-routines" hidden>
+    <div class="lead-in"><p class="sub">Each strip shows a whole session: work, rest, and the easy parts.</p><button class="button primary" type="button" id="new">New routine</button></div>
+    <ul class="routines" id="cards"></ul>
+  </section>
+
+  <section data-tab="history" id="history" role="tabpanel" aria-labelledby="tab-history" hidden>
+    <div class="panel week" id="week">
+      <p class="result"><span class="sub">Last 7 days</span><strong id="week-total"></strong><span class="sub" id="week-count"></span></p>
+      <div class="columns" id="columns"></div>
+    </div>
+    <div class="panel" id="past-panel"><h2>Finished sessions</h2><div id="past"></div></div>
+    <div class="panel empty" id="no-past" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M21 19H3"></path></svg>
+      <h2>Your sessions will show here</h2><p>When you finish one, or end it after half a minute or more, it is kept with its day and length.</p>
+      <button class="button primary" type="button" id="to-timer">Go to the timer</button>
+    </div>
+  </section>
+</main>
+
+<dialog class="dialog" id="editor" aria-labelledby="editor-title">
+  <form id="form" novalidate>
+    <h2 id="editor-title">New routine</h2>
+    <label class="label">Name<input class="field" id="f-name" maxlength="60" autocomplete="off" placeholder="Legs and core"></label>
+    <div class="numbers">
+      <label class="label">Rounds<input class="field" id="f-rounds" type="number" min="1" max="30" inputmode="numeric"></label>
+      <label class="label">Warm-up, seconds<input class="field" id="f-warm" type="number" min="0" max="3600" step="5" inputmode="numeric"></label>
+      <label class="label">Between rounds<input class="field" id="f-between" type="number" min="0" max="3600" step="5" inputmode="numeric"></label>
+      <label class="label">Cool-down<input class="field" id="f-cool" type="number" min="0" max="3600" step="5" inputmode="numeric"></label>
+    </div>
+    <h3>Exercises</h3>
+    <ol class="moves" id="moves"></ol>
+    <div class="lead-in"><button class="button" type="button" id="add-move">Add exercise</button><span class="sub" id="f-total"></span></div>
+    <p class="form-error" id="f-error" role="alert"></p>
+    <div class="toolbar">
+      <button class="button quiet danger" type="button" id="f-remove">Remove</button>
+      <button class="button quiet" type="button" id="f-copy">Make a copy</button>
+      <span class="grow"></span>
+      <button class="button quiet" type="button" id="f-cancel">Cancel</button>
+      <button class="button primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+// ---- What it starts with --------------------------------------------------------------------
+const move = (name, work, rest) => ({ name, work, rest });
+const STARTERS = [
+  { id: "body", name: "Whole body, no equipment", rounds: 3, warm: 60, between: 60, cool: 60, moves: [move("Squats", 40, 20), move("Push-ups", 40, 20), move("Reverse lunges", 40, 20), move("Plank", 30, 20), move("Glute bridge", 40, 20)] },
+  { id: "short", name: "Short and fast", rounds: 4, warm: 45, between: 30, cool: 0, moves: [move("High knees", 20, 10), move("Mountain climbers", 20, 10), move("Star jumps", 20, 10)] },
+  { id: "slow", name: "Slow stretch", rounds: 1, warm: 0, between: 0, cool: 30, moves: [move("Neck and shoulders", 45, 10), move("Side bends", 45, 10), move("Left hamstring", 45, 10), move("Right hamstring", 45, 10), move("Hips", 60, 10), move("Lower back", 60, 10)] },
+];
+const WORDS = { ready: "Get ready", warm: "Warm-up", work: "Work", rest: "Rest", between: "Rest", cool: "Cool-down" };
+const TONES = { ready: "easy", warm: "easy", work: "work", rest: "rest", between: "rest", cool: "easy" };
+const READY = 5, WORTH_KEEPING = 30;
+const ICONS = {
+  play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"></path>',
+  pause: '<path d="M8 5v14M16 5v14" stroke-width="3"></path>',
+  back: '<path d="M18 6l-8 6 8 6zM6 6v12"></path>',
+  skip: '<path d="M6 6l8 6-8 6zM18 6v12"></path>',
+  loud: '<path d="M4 10v4h3.5L12 18V6L7.5 10zM15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"></path>',
+  quiet: '<path d="M4 10v4h3.5L12 18V6L7.5 10zM16 10l4 4M20 10l-4 4"></path>',
+  up: '<path d="M6 14l6-6 6 6"></path>',
+  down: '<path d="M6 10l6 6 6-6"></path>',
+  gone: '<path d="M7 7l10 10M17 7L7 17"></path>',
+};
+
+// ---- What is kept ---------------------------------------------------------------------------
+const list = (key, or) => { const v = load(key, or); return Array.isArray(v) ? v : or; };
+let routines = list("routines", STARTERS);
+let sessions = list("sessions", []);
+let chosen = load("chosen", "body");
+let sound = load("sound", true) !== false;
+let view = load("view", "timer");
+let run = load("run", null);
+if (!run || !Array.isArray(run.steps) || !run.steps[run.at]) run = null;
+let over = null, drawn = "";
+let draft = { id: "", name: "", rounds: 3, warm: 30, between: 45, cool: 0, moves: [move("", 40, 20)] };
+
+// ---- Small parts ----------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+function make(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "text") node.textContent = v;
+    else if (k === "press") node.addEventListener("click", v);
+    else if (v !== false && v !== undefined && v !== null) node.setAttribute(k, v === true ? "" : v);
+  }
+  node.append(...kids.filter((x) => x !== null && x !== undefined));
+  return node;
+}
+/** One of the drawings above, with words beside it when it has some. */
+function face(button, name, words) {
+  button.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  if (words) button.append(words);
+  return button;
+}
+const iconButton = (name, label, press) => face(make("button", { class: "button quiet icon", type: "button", "aria-label": label, press }), name);
+const put = (id, words) => { if ($(id).textContent !== words) $(id).textContent = words; };
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+/** 75 is 1:15. Under a minute it is the seconds alone, which are read faster. */
+function clockOf(sec) {
+  const s = Math.max(0, Math.ceil(sec)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), two = (n) => String(n).padStart(2, "0");
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : m ? `${m}:${two(s % 60)}` : String(s);
+}
+function lengthOf(sec) {
+  const s = Math.round(sec);
+  if (s < 60) return `${s} sec`;
+  const m = Math.floor(s / 60), rest = s % 60;
+  return m >= 10 || !rest ? `${Math.round(s / 60)} min` : `${m} min ${rest} sec`;
+}
+const timeOf = (ms) => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(ms);
+const dayKey = (ms) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+function dayName(ms) {
+  const today = dayKey(Date.now()), key = dayKey(ms);
+  if (key === today) return "Today";
+  if (key === dayKey(today - 36e5)) return "Yesterday";
+  return new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(ms);
+}
+
+// ---- A routine as the parts that are timed --------------------------------------------------
+function stepsOf(r) {
+  const steps = [{ kind: "ready", name: r.moves[0].name, sec: READY, lap: 0 }];
+  if (r.warm) steps.push({ kind: "warm", name: "Easy movement", sec: r.warm, lap: 0 });
+  for (let lap = 1; lap <= r.rounds; lap++) {
+    r.moves.forEach((m, i) => {
+      const lastMove = i === r.moves.length - 1, last = lastMove && lap === r.rounds;
+      steps.push({ kind: "work", name: m.name, sec: m.work, lap });
+      // Between two rounds there is one rest, the longer one when it is set. After the last exercise there is none.
+      const rest = last ? 0 : lastMove ? r.between || m.rest : m.rest;
+      if (rest) steps.push({ kind: lastMove ? "between" : "rest", name: lastMove ? `Before round ${lap + 1}` : "", sec: rest, lap });
+    });
+  }
+  if (r.cool) steps.push({ kind: "cool", name: "Slow down and breathe", sec: r.cool, lap: 0 });
+  return steps;
+}
+const total = (steps) => steps.reduce((n, s) => n + s.sec, 0);
+const routine = () => routines.find((r) => r.id === chosen) || routines[0];
+
+// ---- Sound ----------------------------------------------------------------------------------
+// Every sound of the rest of the session is set on the audio clock at once, so it comes on time even while the page sleeps.
+let audio = null, notes = [];
+function wakeSound() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!sound || !Audio) return;
+  try {
+    audio = audio || new Audio();
+    if (audio.state === "suspended") audio.resume().then(() => { if (run && run.going) cue(); }, () => {});
+  } catch { audio = null; }
+}
+function note(pitch, after, length, loud) {
+  if (!audio || !sound) return;
+  try {
+    const at = audio.currentTime + Math.max(0, after), osc = audio.createOscillator(), gain = audio.createGain();
+    osc.type = "triangle";
+    osc.frequency.value = pitch;
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(loud, at + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(at);
+    osc.stop(at + length + 0.05);
+    osc.onended = () => { notes = notes.filter((n) => n !== osc); };
+    notes.push(osc);
+  } catch { /* No sound here: the colours and words say the same. */ }
+}
+function chime(kind, after) {
+  const tune = kind === "over" ? [523, 659, 784] : TONES[kind] === "work" ? [587, 880] : [659, 440];
+  tune.forEach((pitch, i) => note(pitch, after + i * 0.16, i === tune.length - 1 ? 0.6 : 0.2, 0.35));
+}
+function hush() { for (const n of notes) { try { n.stop(); } catch { /* It had ended. */ } } notes = []; }
+function cue() {
+  hush();
+  if (!run || !run.going) return;
+  let at = (run.end - Date.now()) / 1000;
+  for (let i = run.at; i < run.steps.length; i++) {
+    if (i > run.at) at += run.steps[i].sec;
+    for (const n of [3, 2, 1]) if (at > n && run.steps[i].sec > n + 1) note(440, at - n, 0.09, 0.18);
+    chime(run.steps[i + 1] ? run.steps[i + 1].kind : "over", at);
+  }
+}
+
+/** Asks the screen to stay on during a session, where the device lets a page ask. */
+let lock = null;
+async function stayOn(on) {
+  try {
+    if (!on) { const had = lock; lock = null; if (had) await had.release(); return; }
+    if (navigator.wakeLock && !document.hidden) lock = await navigator.wakeLock.request("screen");
+  } catch { lock = null; }
+}
+
+// ---- The session ----------------------------------------------------------------------------
+// While it runs only the moment the current part ends is kept (run.end), so a page that slept knows where it is.
+const leftNow = () => (run.going ? run.end - Date.now() : run.left);
+const spentNow = () => run.spent + (run.going ? Date.now() - run.since : 0);
+function keepRun() { save("run", run && { ...run, left: Math.max(0, leftNow()), spent: spentNow(), going: false }); }
+let ticked = 0;
+function go() {
+  over = null;
+  if (!run) {
+    const r = routine();
+    if (!r) return;
+    const steps = stepsOf(r), toast = document.querySelector("[data-mini-toast]");
+    if (toast) toast.remove();
+    run = { of: r.id, name: r.name, steps, at: 0, left: steps[0].sec * 1000, spent: 0, going: false };
+  }
+  wakeSound();
+  run.going = true;
+  run.since = ticked = Date.now();
+  run.end = run.since + run.left;
+  cue();
+  note(660, 0, 0.12, 0.2);
+  stayOn(true);
+  keepRun();
+  say();
+  draw();
+}
+function pause() {
+  tick();
+  if (!run || !run.going) return;
+  run.left = Math.max(0, leftNow());
+  run.spent = spentNow();
+  run.going = false;
+  hush();
+  stayOn(false);
+  keepRun();
+  put("said", "Paused");
+  draw();
+}
+function tick() {
+  if (!run || !run.going) return;
+  const now = Date.now();
+  let moved = false;
+  while (now >= run.end) {
+    if (run.at === run.steps.length - 1) return finish(run.end, true);
+    run.at++;
+    run.end += run.steps[run.at].sec * 1000;
+    moved = true;
+  }
+  if (now - ticked > 4000) cue();
+  if (moved || Math.floor(now / 5000) !== Math.floor(ticked / 5000)) keepRun();
+  ticked = now;
+  if (moved) { say(); draw(); } else drawClock();
+}
+/** Forward is the next part. Back is the start of this one, or the one before when it has only just begun. */
+function jump(by) {
+  tick();
+  if (!run) return;
+  const step = run.steps[run.at], begun = step.sec * 1000 - leftNow() > 2500;
+  if (by > 0 && run.at === run.steps.length - 1) { hush(); chime("over", 0); return finish(Date.now(), true); }
+  run.at = Math.max(0, run.at + (by < 0 && begun ? 0 : by));
+  run.left = run.steps[run.at].sec * 1000;
+  run.end = Date.now() + run.left;
+  if (run.going) { cue(); chime(run.steps[run.at].kind, 0); }
+  keepRun();
+  say();
+  draw();
+}
+function finish(at, whole) {
+  const spent = Math.round((run.spent + (run.going ? at - run.since : 0)) / 1000), was = { ...run, left: Math.max(0, leftNow()), spent: spentNow(), going: false };
+  const kept = whole || spent >= WORTH_KEEPING ? { id: uid(), name: run.name, at, sec: Math.max(1, spent), whole } : null;
+  run = null;
+  stayOn(false);
+  if (kept) sessions = [kept, ...sessions];
+  over = whole ? kept : null;
+  keepSessions();
+  save("run", null);
+  if (!whole) {
+    hush();
+    undoToast(kept ? "Session ended and kept in your history" : "Session ended", () => {
+      if (run) return;
+      if (kept) { sessions = sessions.filter((s) => s.id !== kept.id); keepSessions(); }
+      run = was;
+      keepRun();
+      show("timer");
+    });
+  }
+  put("said", whole ? "Finished" : "Ended");
+  draw();
+}
+function say() {
+  const s = run.steps[run.at];
+  put("said", `${WORDS[s.kind]}. ${s.kind === "rest" || s.kind === "ready" ? "" : `${s.name}. `}${lengthOf(s.sec)}`);
+}
+
+function keepSessions() { save("sessions", sessions); tellWidget(); }
+/** Minutes of each of the last seven days, today last. The total is their sum. */
+function lastWeek() {
+  const now = new Date();
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + i), all = sessions.filter((s) => dayKey(s.at) === day.getTime());
+    return { label: new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(day), n: all.length, min: all.length ? Math.max(1, Math.round(all.reduce((t, s) => t + s.sec, 0) / 60)) : 0 };
+  });
+}
+function tellWidget() {
+  if (!sessions.length) return save("widget", null);
+  const days = lastWeek();
+  save("widget", { points: days.map((d) => [d.label, d.min]), chart: "bar", value: `${days.reduce((n, d) => n + d.min, 0)} min`, label: "Exercise, last 7 days", caption: `Last: ${sessions[0].name}` });
+}
+
+// ---- Drawing --------------------------------------------------------------------------------
+function show(name, focus) {
+  view = ["timer", "routines", "history"].includes(name) ? name : "timer";
+  save("view", view);
+  for (const tab of document.querySelectorAll("[data-view]")) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    if (on && focus) tab.focus();
+  }
+  for (const part of document.querySelectorAll("[data-tab]")) part.hidden = part.dataset.tab !== view;
+  draw();
+}
+function draw() {
+  const r = routine();
+  put("headline", run ? `${run.going ? "Running" : "Paused"}: ${run.name}` : r ? "Choose a routine and press Start" : "Make a routine to begin");
+  if (view === "timer") drawTimer();
+  if (view === "routines") drawRoutines();
+  if (view === "history") drawHistory();
+}
+function stripOf(steps) { return steps.map((s) => { const i = make("i", { "data-kind": TONES[s.kind] }); i.style.flexGrow = s.sec; return i; }); }
+function drawTimer() {
+  const r = routine(), none = !run && !r;
+  $("timer-body").hidden = $("keys").hidden = none;
+  $("no-routine").hidden = !none;
+  if (none) return;
+  const steps = run ? run.steps : stepsOf(r), key = JSON.stringify(steps);
+  $("which").hidden = !!run;
+  $("running").hidden = !run;
+  put("running", run ? run.name : "");
+  $("which").replaceChildren(...routines.map((x) => new Option(x.name, x.id)));
+  if (r) $("which").value = r.id;
+  if (key !== drawn) {
+    drawn = key;
+    $("strip").replaceChildren(...stripOf(steps));
+    const rows = [];
+    let lap = 0;
+    steps.forEach((s, i) => {
+      if (s.lap && s.lap !== lap) { lap = s.lap; const laps = steps.reduce((n, x) => Math.max(n, x.lap), 0); if (laps > 1) rows.push(make("li", { class: "lap", text: `Round ${lap} of ${laps}` })); }
+      if (s.kind === "cool") rows.push(make("li", { class: "lap", text: "To finish" }));
+      rows.push(make("li", { "data-step": i, "data-kind": TONES[s.kind] }, make("i"), make("span", { text: s.kind === "work" ? s.name : WORDS[s.kind] }), make("small", { text: lengthOf(s.sec) })));
+    });
+    $("plan").replaceChildren(...rows);
+    $("plan").scrollTop = 0;
+  }
+  const at = run ? run.at : over ? steps.length : -1, step = run && steps[run.at], next = run && steps[run.at + 1];
+  [...$("strip").children].forEach((i, n) => { i.toggleAttribute("data-past", n < at); i.toggleAttribute("data-now", n === at); });
+  for (const row of $("plan").querySelectorAll("[data-step]")) {
+    const n = Number(row.dataset.step);
+    row.toggleAttribute("data-past", n < at);
+    if (n === at) {
+      row.setAttribute("aria-current", "step");
+      // Only the list moves, never the page.
+      if (run.going) $("plan").scrollTop = Math.max(0, row.offsetTop - 90);
+    } else row.removeAttribute("aria-current");
+  }
+  $("face").dataset.kind = step ? TONES[step.kind] : "work";
+  put("kind", step ? (run.going ? WORDS[step.kind] : `${WORDS[step.kind]}, paused`) : over ? "Finished" : "Whole session");
+  put("name", step ? (step.kind === "rest" ? "" : step.kind === "ready" ? `First: ${steps[1].kind === "warm" ? "warm-up" : step.name}` : step.name) : over ? over.name : count(r.moves.length, "exercise", "exercises"));
+  $("next").replaceChildren(...(next ? ["Next: ", make("b", { text: next.kind === "work" ? next.name : WORDS[next.kind].toLowerCase() }), `, ${lengthOf(next.sec)}`]
+    : [run ? "This is the last part" : over ? "It is in your history, with the time it took" : `${count(r.rounds, "round", "rounds")} of ${r.moves.map((m) => m.name).slice(0, 2).join(", ")}${r.moves.length > 2 ? " and more" : ""}`]));
+  face($("go"), run && run.going ? "pause" : "play", run ? (run.going ? "Pause" : "Carry on") : over ? "Go again" : "Start");
+  $("back").hidden = $("skip").hidden = $("end").hidden = !run;
+  $("to-history").hidden = !over;
+  face($("sound"), sound ? "loud" : "quiet");
+  $("sound").setAttribute("aria-pressed", String(sound));
+  $("sound").title = sound ? "Sound is on" : "Sound is off";
+  drawClock();
+}
+function drawClock() {
+  if (view !== "timer" || (!run && !routine())) return;
+  const steps = run ? run.steps : stepsOf(routine()), all = total(steps);
+  const left = run ? Math.max(0, leftNow() / 1000) : 0, step = run && steps[run.at], ahead = run ? steps.slice(run.at + 1).reduce((n, s) => n + s.sec, left) : all;
+  const words = clockOf(run ? left : over ? over.sec : all);
+  put("clock", words);
+  $("clock").toggleAttribute("data-long", words.length > 4);
+  $("ring").setAttribute("stroke-dashoffset", String(run ? 100 - (100 * left) / step.sec : 0));
+  put("gone", run ? `${lengthOf(ahead)} left` : "");
+  put("until", over ? `Finished at ${timeOf(over.at)}` : `${run && !run.going ? "Paused, would end" : run ? "Ends" : "Would end"} at ${timeOf(Date.now() + ahead * 1000)}`);
+}
+function drawRoutines() {
+  $("cards").replaceChildren(...routines.map((r) => {
+    const steps = stepsOf(r), strip = make("div", { class: "strip", "aria-hidden": "true" }, ...stripOf(steps));
+    return make("li", { class: "panel routine" },
+      make("div", {}, make("h3", { text: r.name }), make("p", { class: "sub", text: `${lengthOf(total(steps))}, ${count(r.rounds, "round", "rounds")}` })),
+      strip,
+      make("p", { class: "moves-line", text: r.moves.map((m) => m.name).join(", ") }),
+      make("div", { class: "toolbar" },
+        make("button", { class: "button", type: "button", "aria-label": `Use ${r.name}`, text: "Use this", press: () => use(r.id) }),
+        make("button", { class: "button quiet", type: "button", "aria-label": `Edit ${r.name}`, text: "Edit", press: () => edit(r) })));
+  }));
+  if (!routines.length) $("cards").append(make("li", { class: "panel empty" }, make("h2", { text: "No routines yet" }), make("p", { text: "Make one with your own exercises, or bring back the three that come with the app." }),
+    make("button", { class: "button", type: "button", text: "Bring back the three", press: bringBack })));
+}
+function drawHistory() {
+  const some = sessions.length > 0, days = lastWeek(), most = Math.max(1, ...days.map((d) => d.min)), sum = days.reduce((n, d) => n + d.min, 0);
+  $("week").hidden = $("past-panel").hidden = !some;
+  $("no-past").hidden = some;
+  if (!some) return;
+  put("week-total", `${sum} min`);
+  put("week-count", count(days.reduce((n, d) => n + d.n, 0), "session", "sessions"));
+  $("columns").replaceChildren(...days.map((d) => {
+    const bar = make("i");
+    bar.style.setProperty("--size", (100 * d.min) / most);
+    return make("div", { "data-none": !d.min, role: "img", "aria-label": `${d.label}: ${count(d.min, "minute", "minutes")}` }, make("span", { text: d.min || "" }), bar, make("span", { text: d.label }));
+  }));
+  const parts = [];
+  let day = null, rows = null;
+  for (const s of [...sessions].sort((a, b) => b.at - a.at).slice(0, 200)) {
+    if (dayKey(s.at) !== day) { day = dayKey(s.at); rows = make("ul", { class: "list" }); parts.push(make("h3", { class: "day", text: dayName(s.at) }), rows); }
+    rows.append(make("li", { class: "item" }, make("div", { class: "past-name" }, make("b", { text: s.name }), make("span", { class: "sub", text: `${timeOf(s.at)}${s.whole ? "" : ", ended early"}` })),
+      make("span", { class: "digits", text: lengthOf(s.sec) }), iconButton("gone", `Remove ${s.name}, ${dayName(s.at)}`, () => drop(s))));
+  }
+  $("past").replaceChildren(...parts);
+}
+function drop(s) {
+  const at = sessions.indexOf(s);
+  sessions = sessions.filter((x) => x !== s);
+  keepSessions();
+  draw();
+  undoToast("Session removed", () => { sessions.splice(at, 0, s); keepSessions(); draw(); });
+}
+
+// ---- Routines: choose, make, change ---------------------------------------------------------
+function use(id) {
+  chosen = id;
+  save("chosen", id);
+  over = null;
+  if (run) finish(Date.now(), false);
+  show("timer");
+  $("go").focus();
+}
+function bringBack() {
+  routines = [...routines, ...STARTERS.filter((s) => !routines.some((r) => r.id === s.id))];
+  save("routines", routines);
+  draw();
+}
+function edit(r) {
+  const last = routines[routines.length - 1];
+  draft = r ? JSON.parse(JSON.stringify(r)) : { id: "", name: "", rounds: 3, warm: 30, between: 45, cool: 0, moves: [move("", last ? last.moves[0].work : 40, last ? last.moves[0].rest : 20)] };
+  put("editor-title", r ? "Edit routine" : "New routine");
+  $("f-name").value = draft.name;
+  $("f-rounds").value = draft.rounds;
+  $("f-warm").value = draft.warm;
+  $("f-between").value = draft.between;
+  $("f-cool").value = draft.cool;
+  $("f-remove").hidden = $("f-copy").hidden = !r;
+  put("f-error", "");
+  drawMoves();
+  if ($("editor").showModal) $("editor").showModal(); else $("editor").setAttribute("open", "");
+  $("f-name").focus();
+}
+const whole = (v, or) => { const n = Math.round(Number(v)); return v === "" || !Number.isFinite(n) ? or : n; };
+function readDraft() {
+  draft.name = $("f-name").value.trim();
+  draft.rounds = whole($("f-rounds").value, 1);
+  draft.warm = whole($("f-warm").value, 0);
+  draft.between = whole($("f-between").value, 0);
+  draft.cool = whole($("f-cool").value, 0);
+}
+function drawMoves(focus) {
+  $("moves").replaceChildren(...draft.moves.map((m, i) => {
+    const called = m.name || `exercise ${i + 1}`;
+    const name = make("input", { class: "field", maxlength: 60, autocomplete: "off", "aria-label": `Name of exercise ${i + 1}`, placeholder: i ? "Next exercise" : "First exercise" });
+    name.value = m.name;
+    name.addEventListener("input", () => { m.name = name.value; });
+    const seconds = (key, label, min) => {
+      const input = make("input", { class: "field", type: "number", min, max: 3600, step: 5, inputmode: "numeric", "aria-label": `${label} seconds for ${called}` });
+      input.value = m[key];
+      input.addEventListener("input", () => { m[key] = whole(input.value, 0); drawTotal(); });
+      return make("label", {}, label, input, "sec");
+    };
+    const shift = (by) => () => { draft.moves.splice(i + by, 0, ...draft.moves.splice(i, 1)); drawMoves([i + by, by < 0 ? "up" : "down"]); };
+    const up = iconButton("up", `Move ${called} up`, shift(-1)), down = iconButton("down", `Move ${called} down`, shift(1));
+    up.dataset.way = "up";
+    down.dataset.way = "down";
+    up.disabled = i === 0;
+    down.disabled = i === draft.moves.length - 1;
+    up.classList.add("push");
+    const away = iconButton("gone", `Take out ${called}`, () => { draft.moves.splice(i, 1); drawMoves([Math.max(0, i - 1), "name"]); });
+    away.disabled = draft.moves.length === 1;
+    return make("li", {}, make("div", {}, name, away), make("div", {}, seconds("work", "Work", 5), seconds("rest", "Rest", 0), up, down));
+  }));
+  if (focus) {
+    const line = $("moves").children[focus[0]], button = line.querySelector(`[data-way="${focus[1]}"]`);
+    (button && !button.disabled ? button : line.querySelector("input")).focus();
+  }
+  drawTotal();
+}
+function drawTotal() {
+  readDraft();
+  const wrong = problem();
+  put("f-total", wrong && wrong[0] !== "f-name" ? "" : `The whole session: ${lengthOf(total(stepsOf(draft)))}`);
+}
+/** What does not fit, with the field it is about. */
+function problem() {
+  const within = (v, min, max) => v >= min && v <= max;
+  if (!within(draft.rounds, 1, 30)) return ["f-rounds", "Rounds can be 1 to 30."];
+  for (const [id, key, words] of [["f-warm", "warm", "The warm-up"], ["f-between", "between", "The rest between rounds"], ["f-cool", "cool", "The cool-down"]]) if (!within(draft[key], 0, 3600)) return [id, `${words} can be 0 to 3600 seconds.`];
+  if (draft.moves.some((m) => !within(m.work, 5, 3600))) return ["moves", "Give each exercise 5 to 3600 seconds of work."];
+  if (draft.moves.some((m) => !within(m.rest, 0, 3600))) return ["moves", "A rest can be 0 to 3600 seconds."];
+  return draft.name ? null : ["f-name", "Give the routine a name."];
+}
+function saveDraft(event) {
+  event.preventDefault();
+  readDraft();
+  const wrong = problem();
+  for (const field of $("form").querySelectorAll("[aria-invalid]")) field.removeAttribute("aria-invalid");
+  put("f-error", wrong ? wrong[1] : "");
+  if (wrong) { if (wrong[0] !== "moves") { $(wrong[0]).setAttribute("aria-invalid", "true"); $(wrong[0]).focus(); } return; }
+  draft.moves.forEach((m, i) => { m.name = m.name.trim() || `Exercise ${i + 1}`; });
+  const made = !draft.id, now = { ...draft, id: draft.id || uid() };
+  routines = made ? [...routines, now] : routines.map((r) => (r.id === now.id ? now : r));
+  save("routines", routines);
+  if (made) { chosen = now.id; save("chosen", chosen); }
+  over = null;
+  $("editor").close();
+  draw();
+  undoToast(run && run.of === now.id ? "Saved. The session that is running keeps its old times" : "Routine saved");
+}
+function removeRoutine() {
+  const at = routines.findIndex((r) => r.id === draft.id), gone = routines[at];
+  $("editor").close();
+  if (!gone) return;
+  routines = routines.filter((r) => r !== gone);
+  save("routines", routines);
+  over = null;
+  draw();
+  undoToast(`${gone.name} removed`, () => { routines.splice(at, 0, gone); save("routines", routines); draw(); });
+}
+
+// ---- What a press does ----------------------------------------------------------------------
+const flip = () => (run && run.going ? pause() : go());
+function toggleSound() {
+  sound = !sound;
+  save("sound", sound);
+  if (sound) { wakeSound(); cue(); note(660, 0, 0.12, 0.2); } else hush();
+  if (view === "timer") draw();
+}
+for (const tab of document.querySelectorAll("[data-view]")) tab.addEventListener("click", () => show(tab.dataset.view));
+document.querySelector("[role=tablist]").addEventListener("keydown", (e) => {
+  const tabs = [...document.querySelectorAll("[data-view]")], by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!by) return;
+  e.preventDefault();
+  e.stopPropagation();
+  show(tabs[(tabs.findIndex((t) => t.dataset.view === view) + by + tabs.length) % tabs.length].dataset.view, true);
+});
+face($("back"), "back");
+face($("skip"), "skip");
+$("go").addEventListener("click", flip);
+$("back").addEventListener("click", () => jump(-1));
+$("skip").addEventListener("click", () => jump(1));
+$("end").addEventListener("click", () => { tick(); if (run) finish(Date.now(), false); $("go").focus(); });
+$("sound").addEventListener("click", toggleSound);
+$("which").addEventListener("change", () => { chosen = $("which").value; save("chosen", chosen); over = null; draw(); });
+$("to-history").addEventListener("click", () => show("history"));
+$("to-timer").addEventListener("click", () => show("timer"));
+$("new").addEventListener("click", () => edit(null));
+$("none-new").addEventListener("click", () => edit(null));
+$("none-back").addEventListener("click", bringBack);
+$("form").addEventListener("submit", saveDraft);
+for (const id of ["f-rounds", "f-warm", "f-between", "f-cool"]) $(id).addEventListener("input", drawTotal);
+$("f-cancel").addEventListener("click", () => $("editor").close());
+$("f-remove").addEventListener("click", removeRoutine);
+$("f-copy").addEventListener("click", () => { readDraft(); draft.id = ""; draft.name = `${draft.name || "Routine"}, copy`; $("f-name").value = draft.name; put("editor-title", "New routine"); $("f-remove").hidden = $("f-copy").hidden = true; $("f-name").focus(); });
+$("add-move").addEventListener("click", () => { const last = draft.moves[draft.moves.length - 1]; draft.moves.push(move("", last.work, last.rest)); drawMoves([draft.moves.length - 1, "name"]); });
+document.addEventListener("keydown", (e) => {
+  if (view !== "timer" || $("editor").open || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+  if (e.target.closest && e.target.closest("input, select, textarea")) return;
+  if (e.key === " " && !(e.target.closest && e.target.closest("button")) && (run || routine())) { e.preventDefault(); if (!e.repeat) flip(); }
+  else if (run && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); jump(e.key === "ArrowRight" ? 1 : -1); }
+  else if (e.key.toLowerCase() === "m") toggleSound();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!run) return;
+  if (document.hidden) return keepRun();
+  tick();
+  if (run && run.going) stayOn(true);
+});
+setInterval(() => { if (run && run.going) tick(); else if (!over) drawClock(); }, 200);
+
+show(view);
+</script>
+</body>
+</html>

@@ -44,7 +44,9 @@ async function type(label: string, value: string) {
   return el;
 }
 const enter = async (el: Element) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await settle(); };
-const text = () => root.textContent ?? "", dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const focused = () => nameOf(document.activeElement ?? root), text = () => root.textContent ?? "", dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+/** From the list, through its page, into the form. */
+const edit = async (name: string) => { await press(name); await press("Edit"); };
 const primary = async () => { await act(async () => { dialog()?.querySelector<HTMLElement>(".btn.primary")?.click(); }); await settle(); };
 async function mount() { await act(async () => { render(<App />, root); }); await settle(); }
 const add = (line: string, x: object = {}) => host.run<{ countdown: { id: string } }>(worker, "countdowns.add.v1", { text: line, ...x });
@@ -88,15 +90,15 @@ it("asks for the day when the line has none, and says so when it is missing", as
   expect(text()).toContain("12 days");
 });
 it("changes one in its own fields, and undoes that", async () => {
-  await add("Exam 14 March"); await mount(); await press("Exam");
+  await add("Exam 14 March"); await mount(); await edit("Exam");
   await type("Name", "Final exam"); await type("Day", "2027-03-15"); await press("Violet"); await primary();
-  expect(text()).toContain("Final exam"); expect(text()).toContain("81 days");
+  expect(text()).toContain("Final exam"); expect(text()).toContain("81 days"); await press("All countdowns");
   expect(root.querySelector(".cd-num")?.getAttribute("data-peer-hue")).toBe("6");
   await press("Undo");
   expect(text()).not.toContain("Final exam"); expect(text()).toContain("80 days");
 });
 it("deletes one, keeps the keyboard in the page, and brings it back", async () => {
-  await add("Exam 14 March"); await add("Wedding 6 June 2027"); await mount(); await press("Exam"); await press("Delete");
+  await add("Exam 14 March"); await add("Wedding 6 June 2027"); await mount(); await edit("Exam"); await press("Delete");
   expect(dialog()).toBeNull(); expect(text()).not.toContain("Exam 14"); expect(text()).toContain("1 coming up");
   await press("Undo");
   expect(text()).toContain("2 coming up");
@@ -121,11 +123,11 @@ it("shows what something else added, and opens the one it is asked for", async (
   await settle(90);
   expect(text()).toContain("Exam");
   await act(async () => { for (const fn of shell.listeners.get("params") ?? []) fn({ countdown: countdown.id }); }); await settle();
-  expect(dialog()?.textContent).toContain("Change countdown");
+  expect(focused()).toBe("Exam"); expect(text()).toContain("days to go");
   expect(shell.setTitle).toHaveBeenLastCalledWith("Countdowns", "1 coming up");
 });
 it("opens one from what it is linked to, tells Mini which one is open, and never loses what was typed", async () => {
-  const { countdown: a } = await add("Exam 14 March"), { countdown: b } = await add("Wedding 6 June 2027"), name = () => document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value;
+  const { countdown: a } = await add("Exam 14 March"), { countdown: b } = await add("Wedding 6 June 2027"), name = () => document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value ?? root.querySelector(".cd-title")?.textContent;
   await mount();
   expect(shell.linkable).toEqual([null]);
   const go = async (key: string) => { await act(async () => { shell.open?.(key); }); await settle(); };
@@ -134,11 +136,11 @@ it("opens one from what it is linked to, tells Mini which one is open, and never
   expect(shell.linkable.at(-1)).toEqual({ key: `mine:${a.id}`, title: "Exam" });
   await go(`mine:${b.id}`);
   expect(name()).toBe("Wedding");
-  await type("Name", "Our wedding");
+  await press("Edit"); await type("Name", "Our wedding");
   await go(`mine:${a.id}`);
   expect(name()).toBe("Our wedding");
   expect(document.body.textContent).toContain("Finish or close what is open in Countdowns first.");
-  await press("Cancel");
+  await press("Cancel"); await press("All countdowns");
   expect(shell.linkable.at(-1)).toBeNull();
   for (const key of ["mine:gone", a.id]) { await go(key); expect(dialog()).toBeNull(); }
   expect(document.body.textContent).toContain("That countdown is not there any more.");
@@ -157,11 +159,11 @@ it("takes a day from words that another app sends, and adds it only when Add is 
 });
 it("hands a day to Schedule, as it is in the form, and says when Schedule is not here", async () => {
   const { countdown } = await add("Exam 12 March 2027 9 am"); await add("Stopped smoking 1 Jan 2024"); await mount();
-  await press("Exam"); shell.reply = { ok: false, status: "none" }; await press("Add to Schedule"); expect(dialog()?.textContent).toContain("Schedule is not here.");
+  await edit("Exam"); shell.reply = { ok: false, status: "none" }; await press("Add to Schedule"); expect(dialog()?.textContent).toContain("Schedule is not here.");
   shell.reply = { ok: true, status: "opened" }; await press("Add to Schedule");
   expect(shell.sent.at(-1)).toEqual({ intent: "create.event", data: { title: "Exam", start: "2027-03-12T09:00", back: { view: "main", params: { countdown: countdown.id } } } });
   expect(dialog()).toBeNull();
-  await press("Stopped smoking"); expect(buttons().map(nameOf)).not.toContain("Add to Schedule");
+  await press("All countdowns"); await edit("Stopped smoking"); expect(buttons().map(nameOf)).not.toContain("Add to Schedule");
 });
 
 it("a birthday comes every year by itself, and once when that is wanted", async () => {
@@ -239,15 +241,13 @@ describe("what moves", () => {
     applyMotion("full"); const seen = watchMoves(), about = (name: string) => seen.filter((s) => /^(comes|goes|slides)/.test(s) && s.includes(name)).map((s) => s.split(" ")[0]);
     await press("Add countdown"); await type(LINE, "Trip to Goa 20 January 2027"); await primary();
     expect(about("Trip to Goa")).toContain("comes"); expect(about("Exam")).toEqual(["slides"]); expect(seen).toContain("rolls 3");
-    seen.length = 0; await press("Dentist"); await type("Day", "2027-04-01"); await primary();
-    expect(about("Dentist")).toContain("slides"); expect(seen.some((s) => s.startsWith("rolls"))).toBe(true);
-    seen.length = 0; await press("Exam"); await press("Delete");
-    expect(about("Exam")).toContain("goes");
+    seen.length = 0; await act(async () => { document.querySelector<HTMLElement>(".cd-row")?.focus(); }); await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true })); }); await settle();
+    expect(about("Dentist")).toContain("goes");
   });
   it("nothing moves for a change made elsewhere, nor with motion off", async () => {
     await add("Exam 14 March 2027"); await mount();
     applyMotion("full"); const seen = watchMoves();
     await add("Dentist 29 December"); await changed(); expect(text()).toContain("Dentist"); expect(seen).toEqual([]);
-    applyMotion("off"); await press("Exam"); await press("Delete"); expect(root.querySelectorAll("li")).toHaveLength(1); expect(seen).toEqual([]);
+    applyMotion("off"); await edit("Exam"); await press("Delete"); expect(root.querySelectorAll("li")).toHaveLength(1); expect(seen).toEqual([]);
   });
 });

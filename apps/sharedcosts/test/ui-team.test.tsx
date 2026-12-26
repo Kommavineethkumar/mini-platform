@@ -436,4 +436,29 @@ describe("a teammate", () => {
     await act(async () => { ben.now({ online: true }); });
     await until("online", () => !text().includes("You are offline"));
   });
+  it("sees the insights of a shared group like of one's own, and a kind that one chooses reaches the others", async () => {
+    await ashaShares();
+    const vic = await open(team.person("u4", "Vic", "viewer"));
+    shell.opener?.(flat);
+    await says("Ben pays Asha");
+    await press("Insights");
+    await says("Spent in all₹9001 cost");
+    // Vic has not said who they are in the group, so there is no share of theirs to tell.
+    expect(text()).not.toContain("Your share");
+    await press("Home and bills: ₹900, 1 cost, 100%");
+    await act(async () => { document.querySelector<HTMLElement>(".behind [data-col]")?.click(); });
+    await says("Asha’s share");
+    expect(await vic.run(worker, "sharedcosts.insights.v1", { group: flat })).toMatchObject({ total: 900, people: [{ name: "Asha", paid: 900 }, {}, {}] });
+    await act(async () => { render(null, root); });
+    await open(team.person("u2", "Ben"));
+    shell.opener?.(flat);
+    await says("Shared with Mini HQ by Asha");
+    await act(async () => { document.querySelector<HTMLElement>("[data-entry] button")?.click(); });
+    await press("More details");
+    const kind = await until("the kind", () => [...document.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.value === "fun")));
+    await act(async () => { kind.value = "fun"; kind.dispatchEvent(new Event("change", { bubbles: true })); });
+    await press("Save");
+    await until("the room has it", () => JSON.stringify([...team.room(`group.${flat}`).values()]).includes('"category":"fun"'));
+    await until("Asha has it", async () => ((await asha.host.run(worker, "sharedcosts.insights.v1", { group: flat })) as { kinds: { kind: string }[] }).kinds[0]?.kind === "fun");
+  });
 });
