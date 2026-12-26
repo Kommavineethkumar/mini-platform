@@ -89,6 +89,8 @@ import { sizeOf, type SizeChoice } from "./textSize";
 import { isMindNode } from "./mindTree";
 import type { BoardClipboard } from "./useBoardClipboard";
 import { ColourBar } from "./ColourBar";
+import { StackTools, stackFoot } from "./StackTools";
+import type { Stacks } from "./useStacks";
 import { openStyle, StylePicker } from "./StylePicker";
 import { TypingBar } from "./WordsBar";
 import { lookStyle, pickedIn, typedIn, WordsField } from "./WordsField";
@@ -371,6 +373,8 @@ export interface BoardViewProps {
   saveFiles?: SaveToFiles;
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
   pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void; textSize(size: SizeChoice): void; centreLabel(): void; copyLook(): void; /** Null when no look was copied. */ pasteLook(): (() => void) | undefined };
+  /** Stacks (useStacks.ts): the bar and grips on a selected one, and the menus' rows. */
+  stacks?: Stacks;
   setToast: Dispatch<StateUpdater<string | null>>;
   /** The words of `toast` when it tells of something done. */
   goodToast?: string | null;
@@ -1030,7 +1034,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const menuActs: ContextActs | null = menuUp && p.pressMenu ? {
     edit: (id) => (menuUp.inList && p.renameShape ? startRename(id) : p.dispatch({ type: "edit", id })),
     cut: p.pressMenu.clipboard.cut, copy: p.pressMenu.clipboard.copy, paste: () => p.pressMenu?.clipboard.paste(menuUp.inList ? undefined : menuUp.at),
-    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, moreShapes: p.library ? () => p.library?.open("shape") : undefined, textSize: p.pressMenu.textSize, words: (c) => p.setWords?.(c), style: openStyle, centreLabel: p.pressMenu.centreLabel, copyLook: p.pressMenu.copyLook, pasteLook: p.pressMenu.pasteLook(), order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
+    duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, stack: p.stacks?.can() === "make" ? { make: p.stacks.make } : p.stacks?.can() === "loose" && onlySelected ? { loose: () => p.stacks?.loose(onlySelected) } : undefined, reshape: p.pressMenu.reshape, moreShapes: p.library ? () => p.library?.open("shape") : undefined, textSize: p.pressMenu.textSize, words: (c) => p.setWords?.(c), style: openStyle, centreLabel: p.pressMenu.centreLabel, copyLook: p.pressMenu.copyLook, pasteLook: p.pressMenu.pasteLook(), order: reorderSelection, tidyUp: () => p.lineUp?.(), remove: removeSelection,
     ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
@@ -1050,7 +1054,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     // A fieldset, so the buttons are one named group ("Selection") for a screen reader, as the sticky's surface strip is.
     <fieldset ref={selLeaves} class={floating ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
       {hasSel && <IconButton icon="trash" label="Delete" shortcut="Delete" onClick={removeSelection} />}
-      {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} loose={tidyScope(store.current, selection).ids.length} onOrder={reorderSelection} onTidy={tidy} onLineUp={p.lineUp ?? null} />}
+      {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} loose={tidyScope(store.current, selection).ids.length} onOrder={reorderSelection} onTidy={tidy} onLineUp={p.lineUp ?? null} onStack={p.stacks?.can() === "make" ? () => p.stacks?.make() : null} />}
       {floating && canComment && focus && <IconButton icon="chat" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
       <IconButton icon="link" label={focus ? "Copy link to this frame" : "Copy link to selection"} onClick={() => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection"))} />
     </fieldset>
@@ -1332,6 +1336,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                 else if (!e.defaultPrevented && e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && p.noteTab?.(editing, field.value)) e.preventDefault();
               }} />
           )}
+          {p.stacks && <StackTools layout={store.current} selection={selection} vp={vp} stageRef={stageRef} acts={p.stacks}
+            off={readOnly || nav.presenting || past.open || !!editing || !!p.tables?.inside} keepKeys={(e) => keepBoardKeys(e, canvasRef.current)} />}
           {dropletOn ? (
             <SelectionDroplet doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
               readOnly={readOnly} presenting={nav.presenting} off={nav.presenting || past.open || !!editing || !!p.tables?.inside} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
@@ -1339,7 +1345,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           ) : (
             <ColourBar doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
               off={readOnly || nav.presenting || past.open || !!editing || !!p.tables?.inside} commit={(ops) => commit(ops)} say={p.saySoftly} keepKeys={(e) => keepBoardKeys(e, canvasRef.current)}
-              near={(r) => store.current.seen(r)} setTextSize={p.pressMenu?.textSize} setWords={p.setWords} addText={(id) => p.dispatch({ type: "edit", id })} />
+              near={(r) => store.current.seen(r)} foot={p.stacks ? stackFoot(store.current.doc, selection) : 0} setTextSize={p.pressMenu?.textSize} setWords={p.setWords} addText={(id) => p.dispatch({ type: "edit", id })} />
           )}
           <StylePicker doc={store.current.doc} bounds={(id) => store.current.bounds(id)} selection={selection} vp={vp} stageRef={stageRef}
             off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={p.saySoftly} />
@@ -1398,7 +1404,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
         {reviewOn && room && reviewMod && (
-          <reviewMod.ReviewPanel shown={reviewOpen} commentsTitleRef={inspectPinTitle} draftScope={room} doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)}
+          <reviewMod.ReviewPanel shown={reviewOpen} commentsTitleRef={inspectPinTitle} draftScope={room} doc={store.current.doc} selection={selection} readOnly={readOnly} onWrite={(ops) => commit(ops)} stacks={p.stacks}
             onWriteConfirmed={p.confirmInspectGeometry} pinnedCommentCurrent={p.pinnedCommentCurrent} frame={reviewFrame} frameName={frameName} me={me}
             threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
             comments={{ room: feedback.room, status: fs.status, error: feedback.error, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries,

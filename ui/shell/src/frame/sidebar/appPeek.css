@@ -14,7 +14,7 @@ button.pk-head:hover { background: var(--hover); }
 .pk-go { display: flex; color: var(--muted); opacity: 0; transform: translateX(-3px); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .pk-head:hover .pk-go { opacity: 1; transform: none; }
 .pk-head .sp-badge { width: 28px; height: 28px; }
-.pk-key { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-meta); line-height: 18px; }
+.pk-key { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--fill2); color: var(--muted); font: inherit; font-size: var(--fs-meta); line-height: 1.5; }
 
 /* ---- what it is doing by itself */
 .pk .pk-now { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); overflow: hidden; background: var(--fill2); color: var(--ink2); }

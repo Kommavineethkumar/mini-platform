@@ -395,7 +395,7 @@ describe("cooking", () => {
     const id = await add("Pancakes", ["2 eggs", "250 ml buttermilk", "200 g flour"], { serves: 2, steps: ["Mix.", "Fry."] });
     await open({ dish: id }); await press("More"); await press("Use something else");
     const swaps = (): string[] => [...document.querySelectorAll(".swaps > li")].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim());
-    expect(swaps()).toHaveLength(2); expect(swaps()[0]).toMatch(/^250 ml buttermilk Not at home250 ml milk and 16 ml lemon juice At homeStir/); expect(swaps()[1]).toMatch(/^2 eggs2 tbsp ground flaxseed/);
+    expect(swaps()).toHaveLength(2); expect(swaps()[0]).toMatch(/^250 ml buttermilk Not at home250 ml milk and 16 ml lemon juice At homeHas milk\.Stir/); expect(swaps()[1]).toMatch(/^2 eggs2 tbsp ground flaxseed/);
     await press("Done"); expect(document.querySelector(".swaps")).toBeNull();
     // For more people while cooking, and without what they leave out.
     await run("cookbook.avoid.change.v1", { add: ["dairy"] });

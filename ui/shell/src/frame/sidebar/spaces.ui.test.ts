@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Spaces and folders as the sidebar draws them: the row of spaces, a folder opened under its line, what a drop does, the keys, and what is saved.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { h, render } from "preact";
+import { type ComponentType, h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Sidebar } from "../Sidebar";
 import { apps, badges, islands, layout, toasts, winH } from "../../state/store";
@@ -36,7 +36,7 @@ beforeEach(() => {
   document.body.appendChild(root);
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); resetSpaces(); launcher.replacePinned(null); apps.value = []; toasts.value = []; localStorage.clear(); vi.unstubAllGlobals(); });
-const draw = () => act(() => render(h(Sidebar, { sheet: false }), root));
+const draw = () => act(() => render(h(Sidebar as ComponentType, {}), root));
 const start = () => { resetSpaces(state()); launcher.replacePinned(appsOf(state().spaces[0].items)); draw(); };
 const tile = (id: string) => root.querySelector<HTMLElement>(`[data-tile="${id}"]`);
 const chips = () => [...root.querySelectorAll<HTMLElement>(".sp-chip")];
