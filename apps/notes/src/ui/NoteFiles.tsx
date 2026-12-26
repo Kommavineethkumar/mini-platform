@@ -12,7 +12,6 @@ import { api, explain } from "../api";
 import type { ImportNotesProps } from "../bring/ImportNotes";
 import { titleOf, type NoteView } from "../core";
 import { saveTextFile } from "../noteFiles";
-import { labSwitchOn } from "../labSwitch";
 import { withoutPaths, type Turned } from "../leave/turn";
 import { useLeave } from "../leave/useLeave";
 import { picturesForPage } from "../pictures/host";
@@ -53,7 +52,7 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
   const settled = useRef<(() => void) | undefined>();
   const busy = useRef(false);
 
-  const pagePictures = async () => (labSwitchOn("labsPictures") && draft.includes("![") ? picturesForPage(draft) : undefined);
+  const pagePictures = async () => (draft.includes("![") ? picturesForPage(draft) : undefined);
   const save = (format: ExportFormat, said?: string, pictures?: ReadonlyMap<string, string>, as?: WrittenAs) => {
     const now = Date.now();
     const file = exportNote({ text: draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now }, format, pictures, as);
