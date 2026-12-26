@@ -184,6 +184,7 @@ export function ChromeSeam({ band, traffic }: { band: boolean; traffic: boolean 
           if (owned && topHidden.peek()) peekBar("keys"); else wayBack("grip");
           if (owned) focusBand();
         }}
+        onMouseEnter={() => { if (hidden) reachSoon(); }} onMouseLeave={() => clearTimeout(reach)}
         onPointerDown={(e) => { swipe.current = { id: e.pointerId, y: e.clientY }; try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* not capturable */ } }}
         onPointerMove={(e) => { const s = swipe.current; if (s && s.id === e.pointerId && e.clientY - s.y > SWIPE_PX) { swipe.current = null; wayBack("swipe"); } }}
         onPointerUp={() => { swipe.current = null; }}
