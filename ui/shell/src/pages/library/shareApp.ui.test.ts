@@ -16,18 +16,19 @@ const alone = { local: [{ id: "personal", name: "Personal" }], accounts: [], act
 const PEOPLE = [{ userId: "me", name: "Asha" }, { userId: "u_r", name: "Ravi", email: "r@x" }, { userId: "u_p", name: "Priya", email: "p@x" }];
 const listing = (id: string, status: string, over: object = {}) => ({ id, version: "1.0.2", status, scopeKind: "workspace", scopeId: "ws_1", requestedBy: { id: "me" }, requestedAt: 1, ...over });
 
-let mayShare: boolean | undefined;
+let mayShare: boolean | undefined, asks: object | undefined;
 let root: HTMLElement, versions: object[], members: object[], calls: [string, string, unknown][], status: string, features: string[];
 const onClose = vi.fn(), toast = vi.fn(), publish = vi.fn();
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  mayShare = undefined; versions = []; members = PEOPLE; calls = []; status = "approved"; features = ["listing.people"];
+  mayShare = undefined; asks = undefined; versions = []; members = PEOPLE; calls = []; status = "approved"; features = ["listing.people"];
   apps.value = []; layout.value = { mode: 1, items: [] };
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   vi.spyOn(api, "portal").mockImplementation((async (_a: string, method: string, path: string, body: unknown) => {
     calls.push([method, path, body]);
     if (path.endsWith("/members")) return { members, ...(mayShare === undefined ? {} : { mayShareAlone: mayShare }) };
     if (path === "health") return { features };
+    if (path.startsWith("vibe?")) { if (!asks) throw new Error("not found"); return asks; }
     if (method === "GET") return { versions };
     if (path.endsWith("/unshare")) return { withdrawn: 1, stillSharedBy: [] };
     return { listing: { status } };
@@ -204,4 +205,67 @@ it("a Portal that cannot keep an app to chosen people does not offer it, so nobo
   await open();
   expect(text()).toContain("Everyone in Sales");
   expect(text()).not.toContain("Only people I choose");
+});
+
+const CLEAR = { verdict: "clear", style: { id: "house", name: "House style" }, items: [{ rule: "One main button on a screen", state: "ok", by: "measured" }] };
+const LOOK = { verdict: "look", style: { id: "house", name: "House style" }, items: [{ rule: "One main button on a screen", state: "off", why: "Two buttons are filled.", where: "Save", by: "model" }] };
+const MAKER = { check: { mode: "maker" }, decides: true };
+const reads = (result: object | Error) => vi.spyOn(api, "vibeCheck").mockImplementation(async () => { if (result instanceof Error) throw result; return { sha256: "x", result }; });
+
+it("a place that asks for a vibe check has the app read, and the yes goes with what it found", async () => {
+  asks = MAKER; const check = reads(CLEAR);
+  await open();
+  expect(check).toHaveBeenCalledExactlyOnceWith({ account: "acc", scope: { kind: "workspace", id: "ws_1" }, pkg: pkg.base64 });
+  expect(text()).toContain("Vibe check"); expect(text()).toContain("Clear"); expect(text()).toContain("Against the style House style");
+  await press("Share"); await says("Shared with everyone in Sales");
+  expect(publish.mock.calls[0]?.[0]).toMatchObject({ vibe: { result: CLEAR, confirmed: true } });
+});
+
+it("nothing can be shared while the app is still being read", async () => {
+  asks = MAKER; vi.spyOn(api, "vibeCheck").mockImplementation(() => new Promise(() => {}));
+  await open();
+  expect(text()).toContain("Reading the app against the style here…");
+  expect(button("Share")?.disabled).toBe(true);
+});
+
+it("something to look at is shown first, and the person can still share it and say why", async () => {
+  asks = MAKER; reads(LOOK);
+  await open();
+  expect(text()).toContain("Two buttons are filled.");
+  const why = [...document.querySelectorAll<HTMLInputElement>("input")].find((i) => i.placeholder.startsWith("Two main buttons"));
+  act(() => { if (why) { why.value = "People do both"; why.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await press("Share anyway"); await says("Shared with everyone in Sales");
+  expect(publish.mock.calls[0]?.[0]).toMatchObject({ vibe: { result: LOOK, confirmed: true, note: "People do both" } });
+});
+
+it("a check that can't run says why, and is never called clear", async () => {
+  asks = MAKER; reads(new Error("The vibe check needs Builder."));
+  await open();
+  expect(text()).toContain("Not checked"); expect(text()).toContain("The vibe check needs Builder."); expect(text()).not.toContain("Clear");
+  expect(button("Share anyway")).toBeTruthy();
+});
+
+it("where a bot looks first, the window says so and the share waits, also for someone who may share alone", async () => {
+  asks = { check: { mode: "bot", bot: "b1", botName: "Taste bot", then: "publish" }, decides: false }; mayShare = true; status = "pending"; const check = reads(CLEAR);
+  await open(tree("member"));
+  expect(check).not.toHaveBeenCalled();
+  expect(text()).toContain("Taste bot checks how it looks and reads first, and shares it when that is clear.");
+  await press("Ask to share"); await says("Waiting for Taste bot");
+  expect(publish.mock.calls[0]?.[0]).not.toHaveProperty("vibe");
+});
+
+it("somebody whose app an admin will look at can check it first", async () => {
+  asks = { check: { mode: "admin" }, decides: false }; mayShare = true; status = "pending"; reads(CLEAR);
+  await open(tree("member"));
+  expect(text()).toContain("An admin of Sales checks how it looks and reads before anyone gets it.");
+  await press("Check it yourself first");
+  expect(text()).toContain("Clear");
+  await press("Ask to share"); await says("Waiting for an admin");
+  expect(publish.mock.calls[0]?.[0]).toMatchObject({ vibe: { result: CLEAR, confirmed: true } });
+});
+
+it("a version people here already have is not read again when only the people change", async () => {
+  asks = MAKER; const check = reads(CLEAR); versions = [{ version: "1.0.2", listings: [listing("l1", "approved")] }];
+  await open();
+  expect(check).not.toHaveBeenCalled(); expect(text()).not.toContain("Vibe check");
 });

@@ -90,3 +90,9 @@ export function heldWords(held: string | undefined, bot = "The bot"): string | u
     default: return undefined;
   }
 }
+
+/** What an admin's yes says of the check: that the app is clear, or that they let it in without one. Undefined where none is asked. */
+export function yesSays(v: ListingVibe | null): "cleared" | "skipped" | undefined {
+  if (v?.check?.mode !== "admin" && v?.check?.mode !== "bot") return undefined;
+  return v.checks.some((c) => c.verdict !== "unchecked") ? "cleared" : "skipped";
+}

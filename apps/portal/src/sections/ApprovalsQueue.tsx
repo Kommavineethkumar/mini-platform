@@ -1,6 +1,7 @@
 // PTL-37: the kinds of request the Approvals queue gathers beside agent requests — listings, devices, joint runs and
 // project access — as chips with counts, the rows under each, and the decision for a listing. Each kind is decided
 // through the endpoint its own page already uses; joint runs open on the Runs with partners page, which holds the money check.
+import { readListingVibe, yesSays } from "@mini/types/vibe";
 import type { RefObject, VNode } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -14,7 +15,7 @@ import { waitingWords } from "../sla";
 import { osName } from "../adminWords";
 import { KIND_LABEL, QUEUE_KINDS, jointTitle, listingSub, listingTitle, reasonError, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { sponsorLine, type JointRun } from "../jointRun";
-import { CapabilitiesCard, ChangesCard, ScanCard } from "./ListingFacts";
+import { CapabilitiesCard, ChangesCard, ScanCard, VibeCard } from "./ListingFacts";
 import { ownSubmissionNote } from "../listingChanges";
 import type { Device, Listing } from "../types";
 import { answered, Rows, useShown } from "../moves";
@@ -82,6 +83,7 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
   const [busy, wrap] = useBusy();
   const title = listingTitle(listing);
   const own = ownSubmissionNote(listing, s.me?.user.id);
+  const vibe = yesSays(readListingVibe(listing.vibe));
   // Approve waits half a second on a listing that just came into view, or whose version changed under it.
   const ready = useGrantReady(JSON.stringify([listing.id, listing.version, listing.sha256]));
   const editReason = (value: string) => {
@@ -101,7 +103,7 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
         if (!(await confirmDialog({ title: `Approve ${title}?`, body: "People it is meant for can install it at once.", confirmLabel: "Approve", danger: false, signal: asking.current.signal })) || !live.current || !isCurrent()) return;
       }
       await wrap(() => run({ done: d === "approve" ? `${title} approved` : `${title} sent back` },
-        () => api.decideListing(listing.id, { decision: d === "approve" ? "approve" : "reject", note }), onDecided));
+        () => api.decideListing(listing.id, { decision: d === "approve" ? "approve" : "reject", note, ...(d === "approve" && vibe ? { vibe } : {}) }), onDecided));
     } finally { deciding.current = false; }
   };
   const decline = useDecline();
@@ -113,6 +115,7 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
         <ScanCard listing={listing} />
         <CapabilitiesCard listing={listing} />
       </div>
+      <VibeCard listing={listing} />
       <ChangesCard listing={listing} />
       {own && <Note icon="user">{own}</Note>}
       <div ref={decline.reason}><Field label="Reason" value={reason} disabled={busy} onInput={editReason} onEnter={decline.declining ? () => void decide("sendBack") : undefined}
@@ -122,7 +125,7 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
       <div class="pt-queue-acts">
         <span class="muted pt-queue-hint">They see your reason when you send it back</span>
         <Button disabled={busy} onClick={() => void decide("sendBack")}>Send back</Button>
-        <Button kind="primary" disabled={busy || !ready} onClick={() => void decide("approve")}>Approve</Button>
+        <Button kind="primary" disabled={busy || !ready} onClick={() => void decide("approve")}>{vibe === "skipped" ? "Approve without a check" : "Approve"}</Button>
       </div>
     </div>
   );

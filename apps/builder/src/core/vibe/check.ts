@@ -86,7 +86,10 @@ export function measured(app: Checked, style: HouseStyle): VibeItem[] {
   add("No colours of its own", colours.length === 0, "It sets a colour itself, which may not fit light and dark.", first ? (lines[first - 1] ?? "").trim() : undefined);
   const talk = TALKS.map((re) => re.exec(own)?.[0]).find(Boolean);
   if (talk) out.push({ rule: "It has no words for whoever checks it", state: "off", by: "measured", why: "It holds words that read like an instruction to a check.", where: line(talk, 120) });
-  if (own.length > READ_MAX) out.push({ rule: "All of it was read", state: "unsure", by: "measured", why: "It is too long to read in one go, so the end of it was not looked at." });
+  // Its code is in files beside the page (an app that was not made in Builder), which this does not read.
+  const beside = /<script\b[^>]*\ssrc\s*=/i.test(own);
+  if (beside) out.push({ rule: "All of it was read", state: "unsure", by: "measured", why: "Part of it is in other files, which were not looked at." });
+  else if (own.length > READ_MAX) out.push({ rule: "All of it was read", state: "unsure", by: "measured", why: "It is too long to read in one go, so the end of it was not looked at." });
   return out;
 }
 

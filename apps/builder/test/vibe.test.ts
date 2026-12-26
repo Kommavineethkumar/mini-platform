@@ -149,6 +149,12 @@ describe("the vibe check", () => {
     expect(r.verdict).toBe("look");
   });
 
+  it("an app that keeps its code in other files is never clear, since those are not read", async () => {
+    const r = await vibeCheck({ name: "Packed", html: '<!doctype html><html><body><div id="app"></div><script type="module" src="./assets/main.js"></script></body></html>' }, { ...HOUSE, rules: ["r"] }, says({ n: 1, says: "ok" }));
+    expect(r.verdict).toBe("look");
+    expect(r.items.find((i) => i.rule === "All of it was read")?.why).toContain("other files");
+  });
+
   it("a result from elsewhere cannot call itself clear", () => {
     expect(readVibe({ verdict: "clear", items: [] })?.verdict).toBe("unchecked");
     expect(readVibe({ verdict: "clear", items: [{ rule: "r", state: "hm" }] })?.verdict).toBe("look");

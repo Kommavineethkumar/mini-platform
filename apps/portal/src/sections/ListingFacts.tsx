@@ -2,7 +2,8 @@
 // asks for. Shared by Catalog's review sheet and the Approvals queue. The portal does not sign packages, so there is no
 // signature line here. With What it can touch on (Labs), the permissions card draws the access map instead (ListingTouch.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, Icon } from "@mini/kit";
+import { Button, Chip, Icon, VibeLines } from "@mini/kit";
+import { heldWords, lookedAt, readListingVibe } from "@mini/types/vibe";
 import * as api from "../portal";
 import { sizeWords, versionChanges, type ChangeKind, type ChangeRow, type VersionChanges } from "../listingChanges";
 import type { Listing, ScanFinding } from "../types";
@@ -47,6 +48,22 @@ export function CapabilitiesCard({ listing }: { listing: Pick<Listing, "capabili
           {caps.map((c, i) => <Chip key={i} size="sm" class="mono" title={c.reason}>{c.id}{Array.isArray(c.hosts) && c.hosts.length ? `: ${c.hosts.join(", ")}` : ""}{c.mode ? ` (${c.mode})` : ""}</Chip>)}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The vibe check, where the place asks for one. It is run in Mini's own review, which has the app; here the answer is read. */
+export function VibeCard({ listing }: { listing: Pick<Listing, "vibe" | "status"> }) {
+  const vibe = readListingVibe(listing.vibe), last = vibe?.checks[0];
+  if (!vibe?.check || (vibe.check.mode === "off" && !last)) return null;
+  const waits = listing.status === "pending";
+  return (
+    <div class="pt-facts-card">
+      <div class="cap">Vibe check</div>
+      {last ? <VibeLines result={last} by={[heldWords(waits ? vibe.held : undefined, vibe.check.botName) ?? `${lookedAt(last)}.`, last.style.name ? `Against the style ${last.style.name}.` : "", last.note ? `They say: “${last.note}”` : ""].filter(Boolean).join(" ")} />
+        : <div class="muted pt-facts-small">Nobody has checked it against {vibe.guide?.name || "the style there"} yet.</div>}
+      {waits && vibe.waitsFor === "bot" && <div class="muted pt-facts-small" role="status">{vibe.check.botName || "The bot"} has not looked at it yet.</div>}
+      {waits && <div class="muted pt-facts-small">To run the check yourself, open this request from your inbox in Mini.</div>}
     </div>
   );
 }

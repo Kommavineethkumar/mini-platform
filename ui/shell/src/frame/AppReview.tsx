@@ -2,20 +2,22 @@
 // it and what it can use, then yes or no. The Portal app's Approvals has the same requests with more detail; this answers one of them
 // where the person is. The Portal decides who may answer.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, VibeLines } from "@mini/kit";
+import { heldWords, lookedAt, readListingVibe, yesSays } from "@mini/types/vibe";
 import type { CapabilityRequest } from "@mini/types";
 import { api, explain } from "../api/client";
 import { appReview, refreshInbox } from "../state/inbox";
 import { PermissionLines } from "../pages/library/InstallFlow";
 import { reviewLines } from "../pages/library/logic";
 import { names } from "../pages/library/shareModel";
+import { checkWaiting } from "../pages/library/vibeModel";
 import { AppIcon, Loading } from "../pages/common/ui";
 import { shellToast } from "../pages/common/shell";
 import type { InstallReview } from "../api/client";
 import { useDialogKeepsFocus } from "./focusReturn";
 import "../pages/library/share.css";
 
-interface Asked { id: string; name: string; description?: string; icon?: string | null; scopeKind: string; scope?: { name?: string }; people?: { name: string }[] | null; capabilities?: CapabilityRequest[] }
+interface Asked { id: string; packageId: string; version: string; scopeId?: string | null; vibe?: unknown; name: string; description?: string; icon?: string | null; scopeKind: string; scope?: { name?: string }; people?: { name: string }[] | null; capabilities?: CapabilityRequest[] }
 
 export function AppReview() {
   const at = appReview.value;
@@ -28,6 +30,8 @@ function Review({ account, org, note }: NonNullable<typeof appReview.value>) {
   const [busy, setBusy] = useState(false);
   const [no, setNo] = useState(false);
   const [why, setWhy] = useState("");
+  /** The vibe check runs on this computer. */
+  const [reading, setReading] = useState(false);
   const close = () => { appReview.value = null; };
   useEffect(() => {
     let live = true;
@@ -39,11 +43,17 @@ function Review({ account, org, note }: NonNullable<typeof appReview.value>) {
     return () => { live = false; };
   }, []);
   useDialogKeepsFocus(".app-review", [asked, no]);
+  const vibe = readListingVibe(asked?.vibe), last = vibe?.checks[0], yes = yesSays(vibe);
+  const look = async () => {
+    if (!asked || reading) return;
+    setReading(true); setError(undefined);
+    try { const next = await checkWaiting(account, asked); setAsked((a) => a && { ...a, vibe: next }); } catch (e) { setError(explain(e)); } finally { setReading(false); }
+  };
   const decide = async (decision: "approve" | "reject") => {
     if (busy || !asked) return;
     setBusy(true); setError(undefined);
     // Everything the app can use is on this screen, which is what a project's review asks the reader to have seen.
-    const body = decision === "approve" ? { decision, acknowledged: (asked.capabilities ?? []).map((c) => c.id) } : { decision, note: why.trim() };
+    const body = decision === "approve" ? { decision, acknowledged: (asked.capabilities ?? []).map((c) => c.id), ...(yes ? { vibe: yes } : {}) } : { decision, note: why.trim() };
     try {
       await api.portal(account, "POST", `listings/${encodeURIComponent(note.listingId)}/decide`, body);
       close();
@@ -75,9 +85,15 @@ function Review({ account, org, note }: NonNullable<typeof appReview.value>) {
   return (
     <Dialog class="app-review" title={`${note.sender} asks to share ${asked.name}`} sub={asked.people ? `With ${names(asked.people)} in ${place}.` : `With everyone in ${place}.`} width={500} onClose={close} footer={<>
       <Button onClick={() => setNo(true)} disabled={busy}>Say no…</Button>
-      <Button kind="primary" onClick={() => void decide("approve")} disabled={busy}>{busy ? "Sharing…" : "Let them share it"}</Button>
+      <Button kind="primary" onClick={() => void decide("approve")} disabled={busy || reading}>{busy ? "Sharing…" : yes === "skipped" ? "Share without a check" : yes && last?.verdict !== "clear" ? "It’s fine, share it" : "Let them share it"}</Button>
     </>}>
       <div class="sha-now"><AppIcon icon={asked.icon ?? undefined} name={asked.name} size={36} /><div><b>{asked.name}</b>{asked.description && <span class="muted">{asked.description}</span>}</div></div>
+      {vibe?.check && vibe.check.mode !== "off" && <div class="sha-part"><b class="sha-line">Vibe check</b>
+        {vibe.waitsFor === "bot" && <p class="sha-line muted" role="status">{vibe.check.botName || "The bot"} has not looked at it yet. You can wait, or look now.</p>}
+        {last ? <VibeLines result={last} by={<>{[heldWords(vibe.held, vibe.check.botName) ?? `${lookedAt(last)}.`, last.style.name ? `Against the style ${last.style.name}.` : ""].filter(Boolean).join(" ")}{last.note && <> {note.sender} says: <q>{last.note}</q></>}</>} />
+          : vibe.waitsFor !== "bot" && <p class="sha-line muted">Nobody has checked it against {vibe.guide?.name || "the style here"} yet.</p>}
+        <div class="sha-again"><Button size="sm" disabled={busy || reading} onClick={() => void look()}>{reading ? "Reading the app…" : last ? "Check it again" : "Run the check"}</Button></div>
+      </div>}
       <div><b class="sha-line">What it can use</b>
         {lines.length ? <PermissionLines lines={lines} /> : <p class="sha-line muted">Nothing outside the app itself.</p>}
       </div>
