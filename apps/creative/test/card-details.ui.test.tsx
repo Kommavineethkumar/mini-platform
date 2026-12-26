@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { coverId, notesId, stepId } from "../src/cardDetails";
+import { coverId, notesId, stepId } from "../src/cardDetailRules";
 import type { Card, Entry, Item, Person } from "../src/model";
 import { sharedRoom } from "./support/sharedRoom";
 

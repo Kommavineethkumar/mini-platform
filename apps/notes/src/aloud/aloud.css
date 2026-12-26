@@ -1,0 +1,117 @@
+/* Read aloud (aloud/): the bar at the foot of the note, and the marks on the words being spoken. */
+.notes .panes:has(> .aloud-bar) { position: relative; }
+.notes .aloud-bar { position: absolute; z-index: 6; left: 50%; bottom: var(--sp-4); transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: min(600px, calc(100% - 2 * var(--sp-3))); overflow: hidden; border-radius: var(--r-xl); background: var(--pop); color: var(--ink); font-size: var(--fs-body); box-shadow: var(--pop-shadow); --exit: on; --exit-y: var(--sp-1); } /* style-ok: over the text and what is drawn on it, under dialogs and menus */
+.notes .aloud-keys { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-25); }
+.notes .aloud-player { display: inline-flex; align-items: center; gap: var(--sp-05); }
+.notes .aloud-key { display: inline-flex; align-items: center; justify-content: center; width: var(--hit-lg); height: var(--hit-lg); padding: 0; border: 0; border-radius: var(--r-round); background: transparent; color: var(--ink2); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.notes .aloud-key:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.notes .aloud-key:active:not(:disabled) { background: var(--press); }
+.notes .aloud-key:disabled { opacity: .45; cursor: default; }
+.notes .aloud-key.aloud-play { width: 38px; height: 38px; margin-inline: var(--sp-05); background: var(--ink-fill); color: var(--on-ink); }
+.notes .aloud-key.aloud-play:hover:not(:disabled) { background: color-mix(in srgb, var(--ink-fill), var(--on-ink) 10%); color: var(--on-ink); }
+.notes .aloud-key.aloud-play:active:not(:disabled) { transform: scale(.95); }
+.notes .aloud-bar :is(.aloud-key, .aloud-pick):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.notes .aloud-skip[data-on] { transform: scaleX(-1); }
+.notes .aloud-skip:dir(rtl) { transform: scaleX(-1); }
+.notes .aloud-skip[data-on]:dir(rtl) { transform: none; }
+.notes .aloud-left { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 128px; color: var(--muted); white-space: nowrap; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.notes .aloud-choices { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; margin-inline-start: auto; }
+.notes .aloud-pick { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
+.notes .aloud-pick:hover, .notes .aloud-pick[aria-expanded="true"] { background: var(--sel-strong); color: var(--ink); }
+.notes .aloud-rate { justify-content: center; min-width: 46px; font-variant-numeric: tabular-nums; }
+.notes .aloud-voice > span { max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .aloud-voice > svg { flex: none; color: var(--muted); }
+
+/* How much was read: a line along the bar's top edge. */
+.notes .aloud-share { position: absolute; inset: 0 0 auto; height: 2px; background: var(--fill2); }
+.notes .aloud-share > i { display: block; height: 100%; background: var(--accent); transform-origin: 0 50%; transition: transform var(--dur-slow) linear; }
+.notes .aloud-share:dir(rtl) > i { transform-origin: 100% 50%; }
+
+/* Three small bars that move while it speaks. */
+.notes .aloud-wave { display: inline-flex; align-items: center; gap: var(--sp-05); height: 14px; }
+.notes .aloud-wave > i { width: 2.5px; height: 4px; border-radius: var(--r-pill); background: var(--faint); }
+.notes .aloud-wave[data-on] > i { height: 12px; background: var(--accent); transform: scaleY(.6); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .notes .aloud-wave[data-on] > i { animation: aloud-wave var(--dur-loop-fast) ease-in-out infinite alternate; }
+  :root:not([data-motion="reduced"]) .notes .aloud-wave > i:nth-child(2) { animation-delay: -700ms; }
+  :root:not([data-motion="reduced"]) .notes .aloud-wave > i:nth-child(3) { animation-delay: -300ms; }
+  :root:not([data-motion="reduced"]) .notes .aloud-bar { animation: aloud-in var(--dur-enter) var(--ease) both; }
+  :root:not([data-motion="reduced"]) .notes .aloud-back { animation: aloud-in var(--dur-enter) var(--ease) both; }
+}
+@keyframes aloud-wave { 0% { transform: scaleY(.35) } 40% { transform: scaleY(1) } 70% { transform: scaleY(.5) } 100% { transform: scaleY(.85) } }
+@keyframes aloud-in { from { opacity: 0; transform: translate(-50%, var(--sp-2)) } }
+
+.notes .aloud-problem, .notes .aloud-online { display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-2) var(--sp-35) 0; font-size: var(--fs-sm); line-height: var(--lh); }
+.notes .aloud-problem { color: var(--warn-ink); }
+.notes .aloud-online { padding: 0 var(--sp-35) var(--sp-25); color: var(--muted); }
+.notes :is(.aloud-problem, .aloud-online) > svg { flex: none; }
+.notes .aloud-back { position: absolute; z-index: 6; left: 50%; bottom: calc(var(--sp-4) + 66px); transform: translateX(-50%); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); white-space: nowrap; } /* style-ok: beside the bar, clear of its own height */
+
+/* No voice: what is missing and what to do, in the bar's place. */
+.notes .aloud-bar.none { width: min(520px, calc(100% - 2 * var(--sp-3))); max-width: none; }
+.notes .aloud-none { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-35); }
+.notes .aloud-tile { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--fill2); color: var(--muted); }
+.notes .aloud-why { flex: 1; min-width: 0; }
+.notes .aloud-why strong { font-size: var(--fs-title); font-weight: var(--fw-semi); }
+.notes .aloud-why p { margin: var(--sp-05) 0 var(--sp-25); color: var(--muted); font-size: var(--fs-body); line-height: var(--lh); text-wrap: pretty; }
+.notes .aloud-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+
+/* The last lines can be scrolled clear of the bar. */
+.notes .panes:has(> .aloud-bar) > :is(textarea.body, .preview) { padding-bottom: 104px; } /* style-ok: the height of the bar and the way back over it */
+.notes .editor.calm .panes:has(> .aloud-bar) > textarea.body { padding-bottom: calc(var(--calm-h, 80vh) * .55); }
+/* What is read is another sentence than the one being written: nothing is softened meanwhile. */
+.notes .editor.calm .panes:has(> .aloud-bar:not(.none)) .calm-cover { visibility: hidden; }
+.notes .editor.calm .aloud-bar { bottom: calc(var(--sp-10) + var(--sp-2)); }
+.notes .editor.calm .aloud-back { bottom: calc(var(--sp-10) + var(--sp-2) + 66px); }
+
+.notes.compact .aloud-bar:not(.none) { width: calc(100% - 2 * var(--sp-2)); max-width: none; bottom: var(--sp-2); }
+.notes.compact .aloud-bar.none { width: calc(100% - 2 * var(--sp-2)); bottom: var(--sp-2); }
+.notes.compact .aloud-keys { gap: var(--sp-15); padding-inline: var(--sp-2) var(--sp-1); }
+.notes.compact .aloud-left { min-width: 0; flex: 1; justify-content: center; white-space: normal; line-height: var(--lh-tight); }
+.notes.compact .aloud-wave { display: none; }
+.notes.compact .aloud-voice > :is(span, svg:last-child) { display: none; }
+.notes.compact .aloud-voice { width: var(--hit); justify-content: center; padding: 0; }
+.notes.compact .aloud-none { padding: var(--sp-3); gap: var(--sp-25); }
+
+/* The two choices. */
+.aloud-menu { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
+.aloud-menu .mini-seg { align-self: stretch; }
+.aloud-menu .mini-seg > button { flex: 1; }
+.aloud-head { font-size: var(--fs-sm); font-weight: var(--fw-semi); padding-inline: var(--sp-05); }
+.aloud-hint { margin: 0; padding-inline: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.aloud-list { max-height: min(296px, 44vh); overflow: auto; overscroll-behavior: contain; margin-inline: calc(-1 * var(--sp-1)); padding-inline: var(--sp-1); }
+.aloud-lang { padding: var(--sp-15) var(--sp-05) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semi); }
+.aloud-row { display: flex; align-items: center; gap: var(--sp-1); border-radius: var(--r-sm); }
+.aloud-row:hover { background: var(--hover); }
+.aloud-row[data-on] { background: var(--sel); }
+.aloud-row button { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); cursor: pointer; border-radius: var(--r-sm); }
+.aloud-row > [role="radio"] { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--field-h); padding: 0 var(--sp-1); text-align: start; }
+.aloud-tick { flex: none; display: inline-flex; width: 14px; }
+.aloud-name { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aloud-sub { flex: 0 1 auto; display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.aloud-row > .aloud-try { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--hit-sm); padding: 0 var(--sp-2); margin-inline-end: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.aloud-row > .aloud-try:hover { background: var(--fill2); color: var(--ink); }
+.aloud-row button:focus-visible, .aloud-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.aloud-more { display: flex; align-items: center; justify-content: space-between; min-height: var(--field-h); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.aloud-more:hover { background: var(--hover); }
+
+/* The sentence is softly lit; the word is stronger and has a line under it, so the colour is not the only sign. */
+.notes { --aloud-soft: color-mix(in srgb, var(--accent) 13%, transparent); --aloud-word: color-mix(in srgb, var(--accent) 34%, transparent); }
+.dark .notes, .notes.dark { --aloud-soft: color-mix(in srgb, var(--accent) 26%, transparent); --aloud-word: color-mix(in srgb, var(--accent) 52%, transparent); }
+.notes .find-layer.aloud-layer, .notes .aloud-page { --find: var(--aloud-soft); --find-here: var(--aloud-word); }
+::highlight(note-aloud), ::highlight(note-aloud-page) { background-color: var(--aloud-soft); }
+::highlight(note-aloud-word), ::highlight(note-aloud-page-word) { background-color: var(--aloud-word); text-decoration: underline 2px var(--accent); }
+.notes .aloud-page { position: absolute; overflow: hidden; pointer-events: none; }
+.notes .aloud-page > i { position: absolute; border-radius: var(--r-2xs); background: var(--find); }
+.notes .aloud-page > i.here { background: var(--find-here); border-bottom: 2px solid var(--accent); }
+@media (forced-colors: active) {
+  .notes .aloud-bar, .notes .aloud-back { border: 1px solid CanvasText; }
+  .notes .aloud-share > i, .notes .aloud-wave > i { background: Highlight; forced-color-adjust: none; }
+  .notes .aloud-play { border: 1px solid ButtonText; }
+  /* The text box has a ground of its own here, so the marks lie over it, and the word brings its letters along. */
+  .notes .find-layer.aloud-layer { z-index: 1; } /* style-ok: over the text box, inside the panes' own stacking */
+  .notes .find-layer.aloud-layer, .notes .aloud-page { --find: transparent; --find-here: Highlight; forced-color-adjust: none; }
+  ::highlight(note-aloud), ::highlight(note-aloud-page) { background-color: transparent; text-decoration: underline 2px CanvasText; }
+  ::highlight(note-aloud-word), ::highlight(note-aloud-page-word) { background-color: Highlight; color: HighlightText; }
+}
+@media print { .notes .aloud-bar, .notes .aloud-back { display: none; } }

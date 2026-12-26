@@ -7,7 +7,7 @@ import { CollabConflictError } from "@mini/sdk";
 import {
   coverId, coverItem, DETAIL_LIMITS, detailsOf, newSteps, NO_DETAIL, notesId, notesItem, posAt,
   type Cover, type CardStep, type Details, type StepView,
-} from "./cardDetails";
+} from "./cardDetailRules";
 import { mergeWords } from "./mergeWords";
 import type { Entry, Item, Person } from "./model";
 import { explain, type Room } from "./rooms";
