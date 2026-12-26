@@ -61,6 +61,13 @@ describe("the pen", () => {
     expect(line.some((d) => d.x === 100 && d.y === 0)).toBe(true);
     expect(line.every((d) => d.y === 0 || d.x === 100)).toBe(true);
   });
+  it("does not bow a straight stroke at the corners beside it", () => {
+    const corners = [[80, 420], [110, 460], [140, 420], [170, 460], [200, 420]] as const, dots: Dot[] = [];
+    for (const [i, [x, y]] of corners.entries()) { const to = corners[i + 1]; if (to) for (let j = 0; j < 20; j++) dots.push({ x: x + ((to[0] - x) * j) / 20, y: y + ((to[1] - y) * j) / 20, t: dots.length * 8 }); }
+    const [points = []] = strokeOf(dots, 2, 1.33);
+    const off = (x: number, y: number) => Math.min(...corners.slice(1).map((b, i) => distance(shape("line", ...(corners[i] as [number, number]), b[0], b[1], { width: 0 }), x, y)));
+    expect(Math.max(...curved(points).map((d) => off(d.x, d.y)))).toBeLessThan(0.8);
+  });
   it("is wider where it is pressed harder, and without that thinner where it is fast", () => {
     const at = (p: number, gap: number) => weights(Array.from({ length: 40 }, (_, i) => ({ x: i * gap, y: 0, t: i * 8, p })), 1)[20] as number;
     expect(at(0.9, 2)).toBeGreaterThan(at(0.2, 2) * 1.8);

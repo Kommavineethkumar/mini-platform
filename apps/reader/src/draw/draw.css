@@ -14,6 +14,7 @@
 
 /* ---- over a page */
 .draw-wash { position: absolute; z-index: 2; pointer-events: none; mix-blend-mode: var(--draw-blend); opacity: var(--draw-thick); overflow: clip; /* style-ok: over the page's text, blended with it as ink is with paper */ }
+.draw-wash path { mix-blend-mode: var(--draw-blend); }
 .draw-wash svg { position: absolute; left: 0; top: 0; transform-origin: 0 0; forced-color-adjust: none; }
 .draw-page { position: absolute; z-index: 3; pointer-events: none; font-family: Helvetica, Arial, "Liberation Sans", sans-serif; /* style-ok: over the page's links, under the floating bars; the letters are those of the saved copy */ }
 .draw-sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }

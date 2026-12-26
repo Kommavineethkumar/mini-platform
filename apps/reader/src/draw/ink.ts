@@ -65,12 +65,16 @@ export function curved(p: Points): Dot[] {
     const a = unit(at(i).x - at(i - 1).x, at(i).y - at(i - 1).y), b = unit(at(i + 1).x - at(i).x, at(i + 1).y - at(i).y);
     return a.x * b.x + a.y * b.y < 0.55 ? null : unit(a.x + b.x, a.y + b.y);
   };
+  /** How long it is to the next point, 0 past the end. */
+  const gap = (i: number) => (i < 0 || i >= n - 1 ? 0 : Math.hypot(at(i + 1).x - at(i).x, at(i + 1).y - at(i).y));
   for (let i = 1; i < n; i++) {
     const a = at(i - 1), b = at(i), dx = b.x - a.x, dy = b.y - a.y, long = Math.hypot(dx, dy);
     if (!long) continue;
+    // Beside a much shorter piece a bend belongs to that one: a long straight stroke is not bowed by the corner at its end.
+    const la = Math.min(long, 1.5 * (gap(i - 2) || long)), lb = Math.min(long, 1.5 * (gap(i) || long));
     const u = way(i - 1) ?? { x: dx / long, y: dy / long }, v = way(i) ?? { x: dx / long, y: dy / long }, steps = Math.min(24, Math.max(1, Math.ceil(long / 2)));
     for (let s = 1; s <= steps; s++) {
-      const t = s / steps, t2 = t * t, t3 = t2 * t, h = 3 * t2 - 2 * t3, from = (t3 - 2 * t2 + t) * long, to = (t3 - t2) * long;
+      const t = s / steps, t2 = t * t, t3 = t2 * t, h = 3 * t2 - 2 * t3, from = (t3 - 2 * t2 + t) * la, to = (t3 - t2) * lb;
       out.push({ x: a.x + dx * h + u.x * from + v.x * to, y: a.y + dy * h + u.y * from + v.y * to, t: a.k + (b.k - a.k) * t });
     }
   }
