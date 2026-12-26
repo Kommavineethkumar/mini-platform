@@ -666,6 +666,7 @@
       "host.metrics": {
         "manage": true
       },
+      "notify": {},
       "schedule": {},
       "storage.kv": {}
     }

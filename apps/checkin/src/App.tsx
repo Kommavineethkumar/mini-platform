@@ -33,6 +33,7 @@ import { dayString } from "./days";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
+import { goalAsked, type Other } from "./otherGoals";
 import { SharePage } from "./SharePage";
 import { SumUp } from "./SummaryPage";
 import { CatchUpLine, NewMark } from "./CatchUpLine";
@@ -685,6 +686,11 @@ export function App() {
   latestGoals.current = goals;
   /** The goal whose page is open; `say`: opened to say where it is. */
   const [goalAt, setGoalAt] = useState<{ ctx: Context; id: string | null; say?: true } | null>(null);
+  /** A goal handed over on Home, to use in this project (otherGoals.ts). */
+  const [handed, setHanded] = useState<{ ctx: Context; goal: Other } | null>(null), lastHanded = useRef<number>();
+  useEffect(() => {
+    try { return mini.onViewParams(p => { const got = goalAsked(p, Date.now()); if (!got || got.at === lastHanded.current) return; lastHanded.current = got.at; setHanded({ ctx: activeContext.current, goal: got.goal }); setGoalAt(null); setMode("goals"); }); } catch { return undefined; }
+  }, []);
   const openGoal = (id: string | null, say?: true) => { setError(null); setNotice(""); setGoalAt({ ctx, id, ...(say ? { say } : {}) }); setMode("goals"); };
   const writingNow = () => !!document.activeElement?.closest(".composer");
   const needs = useNeeds(way, writingNow), sorted = useSorted(way, writingNow);
@@ -938,7 +944,7 @@ export function App() {
       plan={days.plan} dayEntries={days.entries} wayEntries={way.entries} readTo={readTo} asked={!!most} onEarlier={() => setFurther(ctx)} error={feedError} retrying={retryingFeed === ctx} onRetry={() => void retryFeed()} place={calendar}
       sought={sought?.ctx === ctx ? sought : null} onSought={there => { setSought(null); if (!there) setNotice("That check-in is not here any more. This is the day it was from."); }} onNotice={setNotice}
       talk={(u, past) => <><EntryGoals u={u} goals={goals} onOpen={openGoal} />{sharedFeed && <EntryFoot u={u} talk={past ? { ...talk, canWrite: false } : talk} good={past ? { ...good, canWrite: false } : good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</>} onList={setWanted} onWrite={lookOnly ? null : () => { setMode("checkins"); requestAnimationFrame(firstBox); }} />
-      : mode === "goals" ? <GoalsPage key={`${milestoneScope}:goals`} goals={goals} ctx={ctx} client={client} feed={feed} opened={goalAt?.ctx === ctx ? goalAt.id : null} latest={mineLast} start={goalAt?.say ? "say" : undefined} onOpened={id => setGoalAt({ ctx, id })} onOpenCheckin={setWanted} />
+      : mode === "goals" ? <GoalsPage key={`${milestoneScope}:goals`} goals={goals} ctx={ctx} client={client} feed={feed} opened={goalAt?.ctx === ctx ? goalAt.id : null} latest={mineLast} start={goalAt?.say ? "say" : undefined} handed={sharedFeed && handed?.ctx === ctx ? handed.goal : null} onHanded={() => setHanded(null)} onOpened={id => setGoalAt({ ctx, id })} onOpenCheckin={setWanted} />
       : mode === "page" ? <SharePage key={milestoneScope} ctx={ctx} client={client} feed={feed} goals={goals} good={good} way={way} me={me} place={way.place} readTo={readTo} asked={!!most} onEarlier={() => setFurther(ctx)} kept={calendar} />
       : mode === "highlights" ? <HighlightsPage key={milestoneScope} good={good} ctx={ctx} client={client} onOpen={setWanted} onBack={() => setMode("checkins")} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}
