@@ -85,7 +85,7 @@
 .creative-app .recap-details > p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; margin: 0; }
 .creative-app .recap-details > ul { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
 .creative-app .recap-details li { display: flex; align-items: flex-start; gap: var(--sp-15); }
-.creative-app .recap-tick { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; inline-size: 14px; block-size: 14px; margin-block-start: 2px; border: 1px solid var(--line); border-radius: var(--r-xs); }
+.creative-app .recap-tick { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; inline-size: 14px; block-size: 14px; margin-block-start: var(--sp-05); border: 1px solid var(--line); border-radius: var(--r-xs); }
 .creative-app .recap-tick.none { border-color: transparent; }
 .creative-app .recap-details li[data-done] > .recap-tick { border-color: transparent; color: var(--ok-ink); }
 
