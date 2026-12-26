@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { liveOf } from "../src/collab";
 import {
-  LASER_FADE_MS, LASER_SEND, RING_MAX, RING_MS, closesLoop, emptyTrail, glow, ingest, inside, laserLab, liveLaser, prune, ringed, segments, sendOf, strokeAdd,
+  LASER_FADE_MS, LASER_SEND, RING_MAX, RING_MS, closesLoop, emptyTrail, glow, ingest, inside, laserLab, liveLaser, prune, release, ringed, segments, sendOf, strokeAdd,
   type Stroke,
 } from "../src/laser";
 import { LaserLayer, type LaserHandle } from "../src/LaserLayer";
@@ -73,6 +73,23 @@ describe("a trail on this machine", () => {
     expect(prune(t, LASER_FADE_MS - 1)).toBe(true);
     expect(prune(t, LASER_FADE_MS)).toBe(false);
     expect(t.pts).toHaveLength(0);
+  });
+
+  it("keeps every stroke drawn while K is held, asks for no frames meanwhile, and fades them together once it is let go", () => {
+    const t = emptyTrail();
+    ingest(t, { s: 1, from: 0, pts: [[0, 0], [10, 0]], hold: true }, 0);
+    ingest(t, { s: 2, from: 0, pts: [[50, 0], [60, 0]], hold: true }, 100);
+    expect(prune(t, LASER_FADE_MS * 60)).toBe(false);
+    expect(t.kept.map((k) => k.pts.length)).toEqual([2, 2]);
+    expect(ingest(t, { s: 2, from: 1, pts: [[60, 0], [70, 0]] }, LASER_FADE_MS * 60)).toBe(true);
+    expect(t.kept[1]?.pts).toHaveLength(3);
+    expect(prune(t, LASER_FADE_MS * 61 - 1)).toBe(true);
+    expect(prune(t, LASER_FADE_MS * 61)).toBe(false);
+    expect(t.kept).toHaveLength(0);
+    // Someone whose laser is gone without a last word holds nothing either.
+    ingest(t, { s: 3, from: 0, pts: [[0, 0]], hold: true }, LASER_FADE_MS * 62);
+    expect(release(t, LASER_FADE_MS * 62)).toBe(true);
+    expect(release(t, LASER_FADE_MS * 62)).toBe(false);
   });
 
   it("takes a ring once per stroke and lets it go after it has glowed", () => {

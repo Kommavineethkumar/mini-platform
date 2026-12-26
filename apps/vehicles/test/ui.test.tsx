@@ -222,6 +222,34 @@ describe("what the page works out by itself", () => {
   });
 });
 
+describe("costs and mileage", () => {
+  const slot = (name: string) => top().querySelector<HTMLElement>(`[aria-label^="${name}"]`);
+  it("shows a year by month, what a month was made of, and the years together", async () => {
+    await run("vehicles.vehicle.v1", { name: "Swift", currency: "INR" });
+    await mount();
+    expect(text()).not.toContain("Costs and mileage");
+    for (const [day, odometer, cost] of [["2025-01-02", 1000, 3000], ["2026-10-04", 1540, 3300], ["2026-11-10", 1990, 3150], ["2026-12-01", 2500, 3240]] as const) await run("vehicles.fill.v1", { day, odometer, amount: 30, cost });
+    await run("vehicles.work.v1", { what: "Service", day: "2026-11-12", cost: 5400 });
+    await act(async () => { for (const fn of shell.listeners.get("storage.changed") ?? []) fn({ appId: "dev.mini.vehicles", workspace: "local:ws_1", key: "work:x" }); }); await settle(90);
+    await press("Costs and mileage");
+    expect(top().querySelector('[role="status"]')?.textContent?.replace(/\u00a0/g, " ")).toContain("₹12,090 more than by this day in 2025");
+    // The newest month is open; the others are a press away, and an empty one is no button.
+    expect(slot("December 2026")?.getAttribute("aria-pressed")).toBe("true");
+    expect(slot("March 2026")?.tagName).toBe("LI");
+    await act(async () => { slot("November 2026")?.click(); }); await settle();
+    const list = () => [...top().querySelectorAll(".vh-card li")].map((l) => (l.textContent ?? "").replace(/\u00a0/g, " "));
+    expect(list()).toEqual(["Service12 Nov₹5,400", "30 L10 Nov · 15 km/L₹3,150"]);
+    expect(top().textContent).toContain("Lowest 15 km/L on 10 Nov, highest 18 km/L on 4 Oct.");
+    await press("All years", top());
+    await press("See the months of 2026", top());
+    expect(button("2026", top()).getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).not.toBe(document.body);
+    // An entry opens its own form.
+    await press("30 L", top());
+    expect(top().textContent).toContain("Change the fill-up");
+  });
+});
+
 describe("linked to something in another app", () => {
   it("opens a vehicle from its link, tells Mini which one is on screen, and says so when it is gone", async () => {
     const { id } = await run("vehicles.vehicle.v1", { name: "Swift", currency: "INR" }), { id: other } = await run("vehicles.vehicle.v1", { name: "Activa", currency: "INR" });

@@ -138,6 +138,12 @@ unasked. Notes hears ids, dates and which quotes were found, never a text.
 
 ## In the article
 
+* **Look** (a button in the bar, or T) sets how every article is read here (`src/ui/page/`): the typeface (Book, the reading face; Plain,
+  the system's; Easy to read, a face made to be told apart when the device has one, else Verdana, with more room and no slanted
+  quotations), the size, the room between lines, the width of the text and the colour of the page (like Mini, light, sepia or dark).
+  A press shows at once, the line at the top of the screen stays there, and one press goes back to the usual look. Nothing is
+  downloaded for it. A page with its own colour takes the kit's light or dark set for its bars too, and highlights and found words have
+  inks for each paper; pictures have always had white behind them. + and - still change the size.
 * **Find in this article** (Cmd+F, Ctrl+F) paints its marks over the text (CSS highlights, or boxes where the engine has none), so the
   article's nodes do not change and a word is found across a bold span. Jumping between matches is not counted as reading.
 * **A passage knows its page.** Words selected in an article go to Mini's selection card with the page's address and title

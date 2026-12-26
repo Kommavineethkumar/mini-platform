@@ -1026,6 +1026,9 @@ importers:
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       preact:
         specifier: 10.29.8
         version: 10.29.8
