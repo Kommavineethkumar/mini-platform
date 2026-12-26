@@ -78,7 +78,7 @@ describe("a Browser tab dropped on another pane", () => {
     labSeams.value = true;
     show({ mode: 1, items: [{ id: "a", appId: B, viewId: "main", slot: "pane" }] });
     act(() => setTabDrag(tab));
-    dropOn("Right split");
+    dropOn("Open on the right");
     expect(layout.value.mode).toBe(2);
     expect(seamLog.value).toEqual([]);
   });

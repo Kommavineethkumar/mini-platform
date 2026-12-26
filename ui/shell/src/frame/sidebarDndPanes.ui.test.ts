@@ -86,7 +86,7 @@ it("dragging an app out of the sidebar shows the Left / Right / Replace / dock s
   under = zone("insert:0"); ptr(window, "pointermove", 420);
   expect(externalPaneHover.value).toBe("insert:0");
   expect(zone("insert:0")!.classList.contains("hot")).toBe(true);
-  expect(root.querySelector(".sb-drag-ghost .hint")!.textContent).toBe("Drop into left split");
+  expect(root.querySelector(".sb-drag-ghost .hint")!.textContent).toBe("Open on the left");
   release();
 });
 
@@ -118,7 +118,7 @@ it("releasing on an empty slot of a two-column split fills it and stays split", 
   mount({ mode: 2, items: [item("a")] } as ShellLayout);
   lift("b", null);
   expect(zones()).toContain("slot:1");
-  expect(zone("slot:1")!.textContent).toBe("Place in slot 2");
+  expect(zone("slot:1")!.textContent).toBe("Open here");
   under = zone("slot:1"); ptr(window, "pointermove", 420);
   release();
   expect(layout.value.mode).toBe(2);
@@ -265,8 +265,8 @@ it("Escape cancels the drag and leaves the layout alone", () => {
 
 it("names every slot, and refuses a key it does not know", () => {
   expect(paneDropHint(null)).toBe("Drag onto the workspace");
-  expect(paneDropHint("insert:2", ["A", "B"])).toBe("Drop into right split");
-  expect(paneDropHint("insert:1", ["A", "B"])).toBe("Drop between");
+  expect(paneDropHint("insert:2", ["A", "B"])).toBe("Open on the right");
+  expect(paneDropHint("insert:1", ["A", "B"])).toBe("Open in between");
   expect(paneDropHint("swap:0", ["A"])).toBe("Replace A");
   expect(paneDropHint("tear")).toBe("Open in new window");
   mount({ mode: 1, items: [item("a")] } as ShellLayout);
