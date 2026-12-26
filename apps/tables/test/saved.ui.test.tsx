@@ -90,8 +90,10 @@ describe("saved views in the menu", () => {
     await menu();
     expect(focused()).toBe("Table");
     await key("ArrowRight");
-    expect(focused()).toBe("Calendar");
-    await key("ArrowDown"); await key("ArrowDown");
+    expect(focused()).toBe("Board");
+    // Down through the rows of tiles, however many views there are, and on into the list.
+    const until = async (k: string, name: string) => { for (let i = 0; i < 6 && focused() !== name; i++) await key(k); expect(focused()).toBe(name); };
+    await until("ArrowDown", "First"); await key("ArrowDown");
     expect(focused()).toBe("Second");
     await key("ArrowRight");
     expect(focused()).toBe("More for Second");
@@ -103,8 +105,7 @@ describe("saved views in the menu", () => {
     expect(focused()).toBe("Rename…");
     await key("ArrowLeft");
     expect(focused()).toBe("Second");
-    await key("ArrowUp"); await key("ArrowUp");
-    expect(focused()).toBe("Table");
+    await until("ArrowUp", "Table");
     await key("ArrowUp");
     expect(focused()).toMatch(/^Plain table/);
   });

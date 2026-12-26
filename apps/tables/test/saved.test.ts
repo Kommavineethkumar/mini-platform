@@ -56,6 +56,19 @@ describe("one saved view", () => {
     expect([on(), list()[0].sort]).toEqual([["Open orders", true], { by: { col: "Cost" }, down: true }]);
   });
 
+  it("keeps every column of the order, and how wide a column was drawn is no change", async () => {
+    await desk.open("a.csv");
+    desk.setSort({ column: 1, down: false, also: [{ column: 2, down: true }] });
+    desk.saved.save("By status");
+    const rows = view().rows;
+    desk.saved.plain();
+    await desk.saved.open(id("By status"));
+    expect([view().sort, view().rows]).toEqual([{ column: 1, down: false, also: [{ column: 2, down: true }] }, rows]);
+    desk.setWidths([200]);
+    await new Promise((r) => setTimeout(r, 450));
+    expect([view().look.sets.table?.widths, on()]).toEqual([[{ col: "Item", px: 200 }], ["By status", false]]);
+  });
+
   it("takes no order of the values of a condition for a change, and a choice in the view for one", async () => {
     await desk.open("a.csv");
     desk.setOnly([{ column: 1, is: "any", values: ["Open", "Late"] }, { column: 2, is: "between", from: 5 }]);
