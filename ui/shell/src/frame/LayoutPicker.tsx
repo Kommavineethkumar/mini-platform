@@ -4,7 +4,7 @@
 // state/sharedLayouts.ts): the team layout of the workspace or project, layouts people shared with me, proposals to managers,
 // and Share… / Make team layout… / Propose on each saved layout.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Chip, Icon, MenuItem, Popover, Checkbox, formatShortcut, useListMotion, useMakesRoom, useTooltip } from "@mini/kit";
+import { Chip, Icon, MenuItem, Popover, Checkbox, useListMotion, useMakesRoom } from "@mini/kit";
 import "./layoutPicker.css";
 import "./shareLayout.css";
 import { PART_LABEL, partsOf } from "@mini/types/layoutBundle";
@@ -19,11 +19,13 @@ import {
   propose, proposals, readLayoutFile, saveCopy, sharedWithMe, team, teamError, type Received,
 } from "../state/sharedLayouts";
 import { toast } from "../state/store";
+import { chordLabel } from "../state/shortcuts";
 import { labIntentTile } from "../state/labSignals";
 import { lazyComponent } from "./lazy";
 import { BAND_ICON, PaneCountButton } from "./PaneCount";
 import { isEditing, toggleEditMode } from "../state/layoutEdit";
 import { MORE_LABEL, useMoreFold, useMoreRoom } from "./menuFold";
+import { TipButton } from "./TipButton";
 
 /** Saved layouts shown before More…; the rest, and what others shared or proposed, wait behind it in place. */
 const SAVED_SHOWN = 5;
@@ -322,7 +324,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
           })}
         </div>
         {/* The layout editor, as the band's Edit layout button does (that button rests quiet until hovered). */}
-        <MenuItem icon="edit" shortcut={formatShortcut("Mod+Shift+E")} onClick={run(toggleEditMode)}>{isEditing.value ? "Stop editing the layout" : "Edit layout"}</MenuItem>
+        <MenuItem icon="edit" shortcut={chordLabel("layoutEdit.toggle")} onClick={run(toggleEditMode)}>{isEditing.value ? "Stop editing the layout" : "Edit layout"}</MenuItem>
         <div class="lp-quick">
           {portal && <Chip icon="share" onClick={run(() => void captureCurrent(placeholder).then((b) => openShare(b)))}>Share what's on screen…</Chip>}
           <Chip icon="file" onClick={() => file.current?.click()}>Open a layout file…</Chip>
@@ -338,7 +340,6 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
 // ---------------------------------------------------------------- the band's button
 /** The button in the band's `.tb-layouts` group that opens the picker. */
 export function LayoutPickerButton() {
-  const { anchor: { "aria-describedby": _said, ...anchor }, tip } = useTooltip({ label: "Arrange and saved layouts" });
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const open = (e: MouseEvent) => {
     if (at) { setAt(null); return; }
@@ -347,12 +348,11 @@ export function LayoutPickerButton() {
   };
   return (
     <>
-      <button type="button" class="ib lp-btn" aria-label="Arrange and saved layouts" aria-haspopup="menu" aria-expanded={!!at} {...anchor} onClick={(e) => open(e as unknown as MouseEvent)}>
+      <TipButton class="ib lp-btn" aria-label="Arrange and saved layouts" aria-haspopup="menu" aria-expanded={!!at} tip="Arrange and saved layouts" onClick={(e) => open(e as unknown as MouseEvent)}>
         <svg width={BAND_ICON} height={BAND_ICON} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="2" y="3" width="12" height="10" rx="1.6" /><path d="M7 3v6M2 9h12" />
         </svg>
-      </button>
-      {tip}
+      </TipButton>
       {at && <LayoutPicker x={at.x} y={at.y} onClose={() => setAt(null)} />}
     </>
   );

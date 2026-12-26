@@ -121,6 +121,9 @@ export const chordLabel = (cmd: string): string | undefined => {
 /** A command's key now (its "key" slot), or null when it has none. */
 export const keyFor = (cmd: string): string | null => bindingOf(shortcutPrefs.peek().overrides, cmd, "key", { os: shortcutOs, hyper: labHyper.peek() });
 
+/** `keyFor` for something drawn on screen: reading it in a render draws it again when the person moves the key. Undefined with none. */
+export const keyShown = (cmd: string): string | undefined => bindingOf(shortcutPrefs.value.overrides, cmd, "key", { os: shortcutOs, hyper: labHyper.value }) ?? undefined;
+
 // ---------------------------------------------------------------- holding Hyper
 
 const LIGHT_AFTER_MS = 350;

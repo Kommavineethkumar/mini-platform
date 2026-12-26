@@ -42,6 +42,7 @@ pub mod desktop_capabilities;
 pub mod desktop; // `host.desktop`: the programs a grant may name, and the ones no grant reaches
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
 pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
+pub mod host_range; // how far one `net.fetch` `hosts` entry reaches (`*.com` is every site under .com)
 pub mod invoke_scope; // `actions.invoke` narrowed to named actions of other apps (`actions: ["*.kept.list.v1"]`)
 pub mod webview_data; // `host.webview` `data.clear` (CONTRACT § 3.1.1, PAR10): the arguments, their check and the answer
 pub mod webview_download; // `host.webview` `answerDownload` and `create {holdDownloads}` (CONTRACT § 3.1.1, CR F3-4)

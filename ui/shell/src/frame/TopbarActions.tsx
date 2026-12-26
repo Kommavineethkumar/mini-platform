@@ -6,9 +6,8 @@
 // Copy as call (labs.copycall): while the calls are shown (⌥ held on a Mac, or the show-calls chord's toggle anywhere), the
 // button the pointer or focus is on shows its `mini call` line in a chip with Copy (callView.tsx); the copy key copies the focused
 // button's line and a press copies instead of running. More shows nothing.
-import type { JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Icon, Spinner, isApplePlatform, usePending, useTooltip } from "@mini/kit";
+import { Icon, Spinner, isApplePlatform, usePending } from "@mini/kit";
 import type { TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
 import { labCopyCall } from "../state/labSignals";
@@ -17,6 +16,7 @@ import { appById } from "../state/store";
 import { CallChip, copyCallLine, isControlCopyKey, pressCopies, topbarCallLine, useCallsShown } from "./callView";
 import { shortcutLabel, useMoreActions } from "./MoreActions";
 import { BAND_ICON } from "./PaneCount";
+import { TipButton } from "./TipButton";
 import "./topbarActions.css";
 
 export { shortcutLabel };
@@ -39,25 +39,9 @@ function ActionGlyph({ icon, busy, done }: { icon: string; busy: boolean; done: 
   );
 }
 
-/** One button of the strip, with the kit's tooltip and its shortcut as keycaps like the band's own buttons beside it. `plain` leaves the
- *  system's title (the shortcut's call line shows under the button then). */
-function ActionButton({ a, plain, describedBy, onFocus, onBlur, ...rest }: { a: TopbarAction; plain: boolean; describedBy?: string; onFocus: () => void; onBlur: () => void } & Omit<JSX.HTMLAttributes<HTMLButtonElement>, "onFocus" | "onBlur" | "action">) {
-  const { anchor, tip } = useTooltip({ label: a.title, shortcut: a.shortcut, disabled: plain });
-  return (
-    <>
-      <button type="button" class="ib tb-act" data-tbact={a.id} aria-label={a.title} aria-keyshortcuts={a.shortcut} {...anchor} {...rest}
-        aria-describedby={describedBy ?? (a.shortcut ? anchor["aria-describedby"] : undefined)}
-        onFocus={(e) => { anchor.onFocus(e); onFocus(); }} onBlur={() => { anchor.onBlur(); onBlur(); }} />
-      {tip}
-    </>
-  );
-}
-
 export function TopbarActions() {
   useEffect(() => { wireTopbarActions(); }, []);
   const more = useMoreActions();
-  const moreTip = useTooltip({ label: "More actions" });
-  delete moreTip.anchor["aria-describedby"]; // its name already says it
   const [cur, setCur] = useState<number | "more">(0);
   const bar = useRef<HTMLDivElement>(null);
   // The pointer or focus can arrive before the user presses the show-calls shortcut.
@@ -129,21 +113,20 @@ export function TopbarActions() {
     <div ref={bar} class="tb-acts nodrag" data-mini-region="shell.topbar-actions" data-mini-region-label={`${appName} actions`} role="toolbar" aria-label={`${appName} actions`} data-testid="topbar-actions" data-app={appId} onKeyDown={onKeyDown as never}
       onContextMenu={(e) => { e.preventDefault(); more.open(e.currentTarget as HTMLElement); }}>
       {model.visible.map((a, i) => (
-        <ActionButton key={a.id} a={a} plain={shown && !!callOf(a)} {...(preview || !/^[A-Za-z0-9_.:-]{1,60}$/.test(a.id) ? {} : { "data-mini-region": `shell.topbar-action.${a.id}`, "data-mini-region-label": a.title, "data-mini-topbar-app": appId, "data-mini-topbar-action": a.id })} tabIndex={i === at ? 0 : -1}
-          describedBy={target?.id === a.id && targetLine ? chipId : undefined}
+        <TipButton key={a.id} class="ib tb-act" data-tbact={a.id} {...(preview || !/^[A-Za-z0-9_.:-]{1,60}$/.test(a.id) ? {} : { "data-mini-region": `shell.topbar-action.${a.id}`, "data-mini-region-label": a.title, "data-mini-topbar-app": appId, "data-mini-topbar-action": a.id })} aria-label={a.title} tip={a.title} shortcut={a.shortcut} hush={shown} aria-keyshortcuts={a.shortcut} tabIndex={i === at ? 0 : -1}
+          aria-describedby={target?.id === a.id && targetLine ? chipId : undefined}
           aria-disabled={busy(a) ? "true" : undefined} aria-busy={busy(a) ? "true" : undefined} onFocus={() => { setCur(i); if (trackCalls) setFocusId(a.id); }} onBlur={() => { if (focusId === a.id) setFocusId(null); }}
           onMouseEnter={() => { if (trackCalls) setHover(a.id); }} onMouseLeave={() => { if (hover === a.id) setHover(null); }}
-          onClick={(e) => { const line = pressCopies(e) ? callOf(a) : null; if (line) copyCallLine(line); else press(a); }}>
+          onClick={(e: MouseEvent) => { const line = pressCopies(e) ? callOf(a) : null; if (line) copyCallLine(line); else press(a); }}>
           <ActionGlyph icon={a.icon} busy={busy(a)} done={finished.value === `${appId}/${a.id}`} />
-        </ActionButton>
+        </TipButton>
       ))}
-      {withMore && <button type="button" class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" {...moreTip.anchor} aria-describedby={overflow > 0 ? moreNote : undefined} aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
-        tabIndex={model.visible.length === at ? 0 : -1} onFocus={(e) => { moreTip.anchor.onFocus(e); setCur("more"); if (trackCalls) setFocusId("more"); }} onBlur={() => { moreTip.anchor.onBlur(); if (focusId === "more") setFocusId(null); }}
+      {withMore && <TipButton class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" tip="More actions" aria-describedby={overflow > 0 ? moreNote : undefined} aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
+        tabIndex={model.visible.length === at ? 0 : -1} onFocus={() => { setCur("more"); if (trackCalls) setFocusId("more"); }} onBlur={() => { if (focusId === "more") setFocusId(null); }}
         onMouseEnter={() => { if (trackCalls) setHover("more"); }} onMouseLeave={() => { if (hover === "more") setHover(null); }}
-        onClick={(e) => more.open(e.currentTarget as HTMLElement)}>
+        onClick={(e: MouseEvent) => more.open(e.currentTarget as HTMLElement)}>
         <Icon name="more" size={BAND_ICON} />
-      </button>}
-      {withMore && moreTip.tip}
+      </TipButton>}
       {/* The tick, in words. */}
       <span class="sr-only" role="status">{model.visible.filter((a) => finished.value === `${appId}/${a.id}`).map((a) => `${a.title}: done`)}</span>
       {/* How many wait behind More actions: quiet words beside it ("2 more", as beside the widgets' own overflow), not a badge on it. Drawn for the eye only; the same news

@@ -6,7 +6,7 @@
 import { signal } from "@preact/signals";
 import type { ComponentChildren, VNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Banner, Button, Empty, Icon, IconButton, Popover, StatePanel, Tabs, useBump, useKeepFocus, useScrollEdges, useTooltip } from "@mini/kit";
+import { Avatar, Banner, Button, Empty, Icon, IconButton, Popover, StatePanel, Tabs, useBump, useKeepFocus, useScrollEdges } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, whenText } from "../state/inboxLogic";
 import { listed } from "../state/inboxMuteLogic";
 import { AGENTS_EMPTY, needsCount, type AgentRow } from "../state/agentAttentionLogic";
@@ -30,6 +30,7 @@ import { GivenGroup } from "./InboxGiven";
 import { EveryoneGroup } from "./InboxEveryone";
 import { SnoozedGroup } from "./InboxSnoozed";
 import { BAND_ICON } from "./PaneCount";
+import { TipButton } from "./TipButton";
 import { FramePeopleHere, PresenceStack, wireTeamHere } from "./PresenceStack";
 import "./inbox.css";
 import "./toastRow.css";
@@ -56,9 +57,6 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = BAND_ICO
   const mark = useRef<HTMLSpanElement>(null);
   useBump(mark, badge); // a count that changes pops once (kit bump.ts)
 
-  // The kit's tip, as on the buttons beside it. The button's own name says how many wait.
-  const { anchor: { ref: tipRef, "aria-describedby": _said, ...anchor }, tip } = useTooltip({ label: "Inbox" });
-
   // Opened by the palette or the button: remember who had focus, place the panel under the button, read fresh.
   useEffect(() => {
     if (!open) return;
@@ -74,12 +72,11 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = BAND_ICO
 
   return (
     <>
-      <button ref={(el) => { btn.current = el; tipRef(el); }} type="button" class={`${cls} tb-inbox`} data-rest={quiet && unread === 0 && !open ? "hover" : undefined} aria-label={inboxLabel(unread, bellWaiting.value)} aria-haspopup="dialog" aria-expanded={open} {...anchor} onClick={() => (open ? close() : (inboxOpen.value = true))}>
+      <TipButton btnRef={(el) => { btn.current = el; }} class={`${cls} tb-inbox`} data-rest={quiet && unread === 0 && !open ? "hover" : undefined} aria-label={inboxLabel(unread, bellWaiting.value)} aria-haspopup="dialog" aria-expanded={open} tip="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
         <Icon name="bell" size={size} {...(stroke ? { stroke } : {})} />
         {children}
         {badge && !quiet && <span ref={mark} class="tb-inbox-badge" aria-hidden="true">{badge}</span>}
-      </button>
-      {tip}
+      </TipButton>
       {badge && quiet && (asks > 0
         ? <span ref={mark} class="quiet-dot" data-tone="needs" aria-hidden="true" />
         : <span ref={mark} class="quiet-n" aria-hidden="true">{badge}</span>)}

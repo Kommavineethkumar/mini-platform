@@ -8,32 +8,6 @@ body { background: var(--ground); overflow: hidden; }
 .inp:where(textarea) { height: auto; padding-block: var(--sp-15); }
 
 .ag-shell { flex: 1; min-height: 0; display: flex; position: relative; }
-.ag-list { width: 232px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--side); }
-/* The list is a set width, so with larger text "New bot" gives its words up first: New chat at the end was cut off. */
-.ag-list-top { container-type: inline-size; flex: none; display: flex; align-items: center; padding: var(--sp-25) var(--sp-2) var(--sp-15) var(--sp-35); font-size: var(--fs-body); }
-@container (max-width: 15em) { .ag-list-word { display: none; } } /* style-ok: the width all of them take, in their own text size */
-.ag-list .row { margin: 0 var(--sp-15); border: 0; background: transparent; width: calc(100% - 12px); text-align: left; }
-/* The kit's row hover loses to the transparent rule above; under a look the hover wash is put back so hover differs from rest. It sits before the selected rule, so a selected row keeps its own fill. */
-@media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .ag-list .row:hover { background: var(--c-row-hov-c, var(--hover)); }
-}
-.ag-list .row[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)); font-weight: var(--fw-semibold); }
-.ag-list .status { font-weight: var(--fw-regular); font-size: var(--fs-meta); color: var(--muted); flex: none; }
-.ag-list .status.needs { color: var(--agent-ink); }
-.ag-list .status.working { color: var(--agent-ink); }
-.ag-list .status.failed { color: var(--danger-ink); }
-.ag-list .conv-open { height: 28px; padding-inline-end: 0; }
-/* The row's actions show on hover, and always for the keyboard (focus inside the row) and for fingers (no hover there). */
-.ag-list .del { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
-.ag-list .row:hover .del, .ag-list .row:focus-within .del, .ag-list .row:has([aria-expanded="true"]) .del { opacity: 1; }
-@media (hover: none), (pointer: coarse) { .ag-list .del { opacity: 1; } }
-/* With a pointer the button takes the time's place instead of a column of its own, so the title has that room. */
-@media (hover: hover) and (pointer: fine) {
-  .ag-list .row .del { position: absolute; inset-inline-end: var(--sp-05); inset-block: 0; display: flex; align-items: center; }
-  .ag-list .conv-open { padding-inline-end: var(--sp-2); }
-  .ag-list .conv-open .status { min-width: 22px; /* style-ok: never narrower than the button that covers it */ text-align: end; transition: opacity var(--dur-fast) var(--ease); }
-  .ag-list .row:hover .conv-open .status, .ag-list .row:focus-within .conv-open .status, .ag-list .row:has([aria-expanded="true"]) .conv-open .status { opacity: 0; }
-}
 
 .ag-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .ag-head { height: 40px; flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-25) 0 var(--sp-35); border-bottom: 1px solid var(--hair); font-size: var(--fs-body); }
@@ -513,10 +487,6 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 /* A details section with nothing in it: its line keeps the same step under the heading as a section with rows. */
 .cap + .ag-insp-empty, .cap + .todo { margin-top: var(--sp-1); }
 .ag-ctx-breakdown > .cap + .ag-insp-empty { margin-top: 0; }
-/* chat list (H1c): sections, unread badge, row menu, search hits */
-.ag-list .list-head { font-size: var(--fs-meta); letter-spacing: .01em; font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-2) var(--sp-35) 3px; }
-.ag-list button.list-head { border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: var(--sp-1); width: 100%; }
-.ag-list .row.unread .t { font-weight: var(--fw-semibold); }
 .ubadge { width: 7px; height: 7px; border-radius: var(--r-round); background: var(--agent); flex: none; }
 /* Attention: how many chats want the person, on the filters and on the button that opens a hidden list. */
 .ag-filter-n { font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -527,22 +497,17 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 /* Deepened, as the sidebar's badge is, so the small white count keeps 4.5:1 (2.6:1 on the plain orange in dark). */
 .ag-attn.needs { background: color-mix(in srgb, var(--agent) 70%, black); /* style-ok: deepens the agent colour under white ink, as sidebar.css does */ color: var(--on-accent); }
 .rowmenu { position: fixed; width: min(220px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow: auto; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-05); }
+.rowmenu .inp { border: 0; border-radius: var(--c-field-r, var(--r-md)); background: var(--fill2); padding: 0 var(--sp-2); font: inherit; font-size: var(--fs-body); color: var(--ink); outline: none; }
+.rowmenu .inp:focus { box-shadow: 0 0 0 2px var(--progress); }
+/* When the chat was last used, at the foot of its menu. */
+.rowmenu-when { padding: var(--sp-15) var(--sp-2) var(--sp-05); border-top: 1px solid var(--hair-0); color: var(--muted); font-size: var(--fs-meta); }
 .mrow.danger .l { color: var(--danger-ink); }
-.ag-list .hit { display: flex; flex-direction: column; gap: 1px; border: 0; background: transparent; text-align: left; margin: 0 var(--sp-15); padding: 5px var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); color: var(--ink); }
 /* Kept answers: the first words over which chat they are in, and a button to take the mark off. */
 .ag-kept { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
 .ag-kept-row { display: flex; align-items: center; gap: var(--sp-05); padding-right: var(--sp-15); }
 .ag-kept-row > .hit { flex: 1; min-width: 0; }
 .ag-kept-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-body); overflow-wrap: anywhere; }
 .ag-kept-row .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-list .hit:hover { background: var(--c-row-hov-c, var(--hover)); }
-.ag-list .hit-top { display: flex; align-items: baseline; gap: var(--sp-2); }
-.ag-list .hit-top .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ag-list .hit mark { background: transparent; color: var(--ink); font-weight: var(--fw-semibold); text-decoration: underline; text-decoration-color: var(--agent); text-underline-offset: 2px; }
-.ag-list .hit .t { font-size: var(--fs-body); font-weight: var(--fw-medium); }
-.ag-list .hit .s { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
-.ag-list .inp, .rowmenu .inp { border: 0; border-radius: var(--c-field-r, var(--r-md)); background: var(--fill2); padding: 0 var(--sp-2); font: inherit; font-size: var(--fs-body); color: var(--ink); outline: none; }
-.ag-list .inp:focus, .rowmenu .inp:focus { box-shadow: 0 0 0 2px var(--progress); }
 
 /* thread notes: steering messages, guard notices (H2, H7) */
 .steer-note { align-self: flex-end; max-width: 80%; display: flex; align-items: flex-start; gap: var(--sp-15); font-size: var(--fs-sm); padding: 5px var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill2); }
@@ -1115,8 +1080,6 @@ button.ag-coming-row:hover { background: var(--wash); }
 }
 @media (pointer: coarse) {
   .ag-head { height: 48px; }
-  .ag-list .conv-open { height: 40px; }
-  .ag-list .inp { min-height: var(--hit-sm); }
   .run-foot > :is(.run-trace, .run-apps).btn.btn { padding-block: var(--sp-3); }
   .pick, .meter { height: 36px; padding: 0 var(--sp-25); }
   .mini .send { width: 40px; height: 40px; border-radius: var(--c-btn-r, var(--r-lg)); }

@@ -457,6 +457,7 @@ impl HostBuilder {
             widgets: widgetrt::Hub::default(),
             bgwork: bgwork::Hub::default(),
             watching: schedule::Watching::default(),
+            taken: tokio::sync::watch::Sender::new(0),
             proactive: proactive::Hub::default(),
             live_entries: live_entries::Hub::default(),
             remote: remote::Hub::default(),

@@ -2,6 +2,7 @@
 // (LayoutPicker.tsx) shows all three at its top. Mod+1, Mod+2 and Mod+3 do the same from anywhere.
 import { useTooltip } from "@mini/kit";
 import { anchorOf, slowUse } from "../state/firstHints";
+import { keyShown } from "../state/shortcuts";
 import { layout, maxPanes, setMode } from "../state/store";
 
 /** The top band's one icon size: every band button (the strip, Controls, Edit layout, the sidebar and agent toggles, these, the
@@ -13,7 +14,7 @@ export const BAND_ICON = 16;
 export function PaneCountButton({ m, on, inMenu = false }: { m: 1 | 2 | 3; on: boolean; inMenu?: boolean }) {
   const label = `${m} pane${m > 1 ? "s" : ""}`;
   const disabled = m > maxPanes.value;
-  const { anchor, tip } = useTooltip({ label, shortcut: `Mod+${m}`, disabled });
+  const { anchor, tip } = useTooltip({ label, shortcut: keyShown(`layoutColumns.${m}`), disabled });
   const picked = layout.value.mode === m;
   const state: { role?: "menuitemradio"; "aria-checked"?: boolean; "aria-pressed"?: boolean } =
     inMenu ? { role: "menuitemradio", "aria-checked": picked } : { "aria-pressed": picked };

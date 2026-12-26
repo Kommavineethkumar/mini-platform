@@ -22,6 +22,7 @@ import "./intents.css";
 import "./topbarActions.css";
 import { CopyWidgetText } from "./CopyWidgetText";
 import { BAND_ICON } from "./PaneCount";
+import { TipButton } from "./TipButton";
 import { PEEK_WIDTH, TopbarPeek } from "./TopbarPeek";
 
 const HOLDER = "topbar";
@@ -92,8 +93,8 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
         const word = STATE_WORD[state];
         const name = `${chip.label}${note || (word ? ` (${word}${old && `, from ${old}`})` : "")}`;
         return (
-          <button key={w.id} type="button" class="tb-st tb-wg tb-chip" data-flip-key={w.id} data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
-            aria-label={name} title={name} aria-keyshortcuts="Shift+F10" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(w.id)}
+          <TipButton key={w.id} class="tb-st tb-wg tb-chip" data-flip-key={w.id} data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
+            aria-label={name} tip={name} aria-keyshortcuts="Shift+F10" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(w.id)}
             aria-haspopup="dialog" aria-expanded={peek?.id === w.id}
             onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPeek({ x: Math.max(8, r.right - PEEK_WIDTH), y: r.bottom + 6, id: w.id }); showForNow(instanceKey(w.app, w.widget, w.input)); }}
             onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget as HTMLElement, w, def.title); }}
@@ -101,7 +102,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
             {/* With nothing to glance at now (an empty list) and no icon of its own, the app's icon stands for it: the chip was a blank pill. */}
             {state === "error" ? <Icon name="warn" size={BAND_ICON} /> : chip.icon ? <Icon name={chip.icon} size={BAND_ICON} /> : <WidgetIcon app={w.app} widget={w.widget} size={16} />}
             {chip.text && <span class="tb-st-t">{chip.text}</span>}
-          </button>
+          </TipButton>
         );
       })}
       {peek && peeked && <TopbarPeek key={peek.id} w={peeked} at={peek} onClose={() => setPeek(null)} />}
