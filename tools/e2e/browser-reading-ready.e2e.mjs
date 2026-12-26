@@ -126,7 +126,7 @@ try {
 
   // ---- exchange one, leave one, and take both back
   const was = await rows();
-  await press(`Show another page instead of ${was[1]}`);
+  await press(`Swap ${was[1]} for another page`);
   const swapped = await rows();
   check(swapped.length === 3 && swapped[1] !== was[1] && swapped[0] === was[0], "another one instead", swapped);
   await shot("5-another");

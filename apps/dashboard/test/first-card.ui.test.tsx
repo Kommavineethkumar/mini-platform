@@ -126,6 +126,26 @@ describe("on the Dashboard", () => {
     expect(card()?.textContent).toMatch(/0 of \d done/);
   });
 
+  it("steps aside while the widgets are arranged, and is back after", async () => {
+    const { s } = await mount();
+    await act(() => { s.editing.value = true; }); await settle();
+    expect(card()).toBeNull();
+    await act(() => { s.editing.value = false; }); await settle();
+    expect(card()?.textContent).toContain("What do you want to do?");
+  });
+
+  it("an e in the middle of words is a letter, not Edit", async () => {
+    const { s } = await mount();
+    const type = (words: string) => act(() => { for (const k of words) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    await type("Call the printer");
+    expect(s.editing.value).toBe(false);
+    await act(async () => { await new Promise((r) => setTimeout(r, 750)); });
+    await type("e");
+    expect(s.editing.value).toBe(true);
+    await type("e");
+    expect(s.editing.value).toBe(false);
+  });
+
   it("comes back with Undo when it was hidden by mistake", async () => {
     const { m, s } = await mount();
     await press(button("Hide this card"));

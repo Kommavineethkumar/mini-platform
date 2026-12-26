@@ -75,7 +75,7 @@ export function EntryList({ desk, entries, newest, plainCategory, further = 0, o
                 const amount = money.say(minorOf(e.amount, money)), said = [nameOf(e), e.moneyBack ? `${amount} money back` : amount, e.what && !plainCategory ? e.category : "", e.note, e.addedBy ? `from ${e.addedBy}` : ""].filter(Boolean).join(", ");
                 return (
                   <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
-                    <ListRow tabIndex={e.id === stop ? 0 : -1} aria-label={said} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => desk.edit(e)} lead={<KindTile {...lookOf(e.category, e.what)} />}
+                    <ListRow wrap tabIndex={e.id === stop ? 0 : -1} aria-label={said} aria-keyshortcuts="Delete" onFocus={() => setAt(e.id)} onClick={() => desk.edit(e)} lead={<KindTile {...lookOf(e.category, e.what)} />}
                       tip={about ? `${nameOf(e)}, ${about}` : nameOf(e)}
                       title={<span class="row-line"><span class="row-name">{nameOf(e)}</span>{category && <span class="row-about"> {category}</span>}{rest && <span class="row-about row-rest">{category ? " · " : " "}{rest}</span>}</span>}
                       trail={<span class="num row-amount"><RollingTally key={decimals} value={money.column(signedOf(e, money), decimals)} /></span>}
