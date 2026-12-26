@@ -8,6 +8,7 @@ import { dayOf, longDay, shortDay } from "./days";
 import { isOpen } from "./invoice";
 import { useShown } from "./motion";
 import { PaperView } from "./PaperView";
+import { usePrintKey } from "./printKey";
 import { api, messageOf, w } from "./shared";
 import { partText, whenText } from "./words";
 
@@ -25,6 +26,7 @@ export interface PageActs {
   onDetails: () => void;
   onRemind: (o: InvoiceOut) => void;
   onSchedule: (o: InvoiceOut) => void;
+  onQuote: (id: string) => void;
 }
 
 /** What is missing before it can go out, the most important first, and where it is filled in. A name can still be added after. */
@@ -67,17 +69,7 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
   const sheet = useMemo(() => o && sheetIn(o), [o]);
 
   // Ctrl or Cmd+P prints the invoice, not the app around it.
-  const now = useRef<() => void>(() => {});
-  now.current = () => { if (o) on.onPrint(o, logo); };
-  useEffect(() => {
-    const key = (e: KeyboardEvent): void => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "p") return;
-      e.preventDefault();
-      if (!e.repeat && !document.querySelector('[role="dialog"]')) now.current();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
+  usePrintKey(() => { if (o) on.onPrint(o, logo); });
 
   if (!o || !sheet || !there) {
     return <div class="column paper-column">{error ? <EmptyPanel kind="error" title="This invoice could not be read" body={error} action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }} secondary={{ label: "All invoices", onClick: on.onBack }} /> : <><Skeleton height={34} /><Skeleton height={320} /><LinkButton onClick={on.onBack}>All invoices</LinkButton></>}</div>;
@@ -105,6 +97,7 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
       {error && <ErrorNote error={error} />}
       {lacks && <p class="lacks" data-flip-key="lacks"><span>{lacks.text}</span> <LinkButton size="inline" onClick={() => (lacks.where === "edit" ? on.onEdit(o) : on.onDetails())}>{lacks.label}</LinkButton></p>}
       {takesPlace && o.corrects && <p class="muted note-line" data-flip-key="corrects">{`It takes the place of ${o.corrects.number} once you mark it as sent.`}</p>}
+      {o.quote && <p class="muted note-line">From quote <LinkButton size="inline" onClick={() => o.quote && on.onQuote(o.quote.id)}>{o.quote.number}</LinkButton></p>}
       <PaperView sheet={sheet} logo={logo} />
       {o.payments.length > 0 && (
         <section class="payments">
