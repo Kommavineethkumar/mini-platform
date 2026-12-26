@@ -9,9 +9,10 @@ import { summaryShown } from "../../state/summaryShown";
 import { REMINDER_FIRE } from "../../state/reminderTimersModel";
 import { numbersMasked } from "../../state/stainNumber";
 import { detailMasked, linesMasked } from "../../state/trustModel";
+import { dayOf, dayStart, stepDay } from "./day";
 import { resultMatches, type ResultFilter } from "./views";
 
-export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number> }
+export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number>; /** The days are this computer's own (a host that can also tell of one day). */ local?: boolean }
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 /** Monday = 0 ... Sunday = 6, for an ISO date (YYYY-MM-DD) read as a calendar day. */
@@ -139,6 +140,7 @@ export function whoOptions(agents: readonly { id: string; name: string }[]): { v
   ];
 }
 
+
 /** A route's `who` param, when it is one this filter knows. */
 export function readWho(v: unknown): ActorFilter | undefined {
   if (typeof v !== "string") return undefined;
@@ -152,17 +154,25 @@ export function actorMatches(actor: ActivityEvent["actor"], f: ActorFilter): boo
   if (f.startsWith("ext:")) return actor.kind === "external" && actor.agentId === f.slice(4);
   return actorGroup(actor) === f;
 }
-export type RangeKey = "today" | "7d" | "30d" | "90d";
+/** `day:2026-12-24` is that one day, midnight to midnight on this computer's clock. */
+export type RangeKey = "today" | "7d" | "30d" | "90d" | `day:${string}`;
 
 export function sinceFor(range: RangeKey, now = Date.now()): number {
+  const day = dayOf(range);
+  if (day) return dayStart(day);
   if (range === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); }
   return now - (range === "7d" ? 7 : range === "30d" ? 30 : 90) * 86_400_000;
 }
 
-/** The oldest time a filter lets through. */
-export const sinceFrom = (f: Pick<Filter, "range" | "after">, now = Date.now()): number => Math.max(sinceFor(f.range, now), f.after === undefined ? 0 : f.after + 1);
+/** `hours`: with one day picked, only from the first hour until the second (`[9, 11]`: 9:00 until 11:00). */
+export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter; hours?: readonly [number, number]; /** Apps whose events are left out. */ without?: readonly string[]; /** Only what happened without the person after this time (`isNews`, seen.ts). */ after?: number }
 
-export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter; /** Apps whose events are left out. */ without?: readonly string[]; /** Only what happened without the person after this time (`isNews`, seen.ts). */ after?: number }
+/** From when until when (left out) a filter looks; `until` is not set where the present is the end. */
+export function boundsOf(f: Pick<Filter, "range" | "hours" | "after">, now = Date.now()): { since: number; until?: number } {
+  const day = dayOf(f.range);
+  if (!day) return { since: Math.max(sinceFor(f.range, now), f.after === undefined ? 0 : f.after + 1) };
+  return f.hours ? { since: dayStart(day, f.hours[0]), until: dayStart(day, f.hours[1]) } : { since: dayStart(day), until: dayStart(stepDay(day, 1)) };
+}
 
 /**
  * Round two hundred and ninety-two: the words the search reads for an event, worked out once per event and kept beside it (an event
@@ -183,10 +193,10 @@ function wordsOf(e: ActivityEvent): string {
 }
 
 export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = Date.now()): ActivityEvent[] {
-  const since = sinceFrom(f, now);
+  const { since, until } = boundsOf(f, now);
   const q = f.q.trim().toLowerCase();
   return events.filter((e) => {
-    if (e.at < since) return false;
+    if (e.at < since || (until !== undefined && e.at >= until)) return false;
     if (f.after !== undefined && !isNews(e, f.after)) return false;
     if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
@@ -365,12 +375,16 @@ export function kindLabel(kind: string): string {
   return m[kind] ?? kind.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 
-/** JSON file name and body for the Export button. */
-export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Date.now()): { name: string; body: string } {
-  const body = JSON.stringify(events.map((e) => ({ ...e, detail: redactSecrets(e.detail), actorLabel: actorLabel(e.actor, apps) })), null, 2);
+const fileDay = (now: number): string => {
   const d = new Date(now);
   const p = (n: number) => String(n).padStart(2, "0");
-  return { name: `mini-activity-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`, body };
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+};
+
+/** JSON file name and body for the Export menu. */
+export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Date.now()): { name: string; body: string } {
+  const body = JSON.stringify(events.map((e) => ({ ...e, detail: redactSecrets(e.detail), actorLabel: actorLabel(e.actor, apps) })), null, 2);
+  return { name: `mini-activity-${fileDay(now)}.json`, body };
 }
 
 /** Rule suggestion for "Make a rule..." from an event. */
