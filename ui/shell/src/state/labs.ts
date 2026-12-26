@@ -82,6 +82,7 @@ import {
   labRemoteHand,
   labRim,
   labRunCard,
+  SPOKEN_COMMANDS_KEY,
   labSayIt,
   labSayLand,
   labSeams,
@@ -524,7 +525,6 @@ export type LabId =
   | "saidanddone"
   | "sametab"
   | "sayedit"
-  | "sayit"
   | "sayitshort"
   | "sayland"
   | "scripts"
@@ -712,9 +712,6 @@ export const FOCUS_APP = MINI.focus;
 export const TEAMBOARD_APP = MINI.teamboard;
 export const CHECKIN_APP = MINI.checkin;
 export const DASHBOARD_APP = MINI.dashboard;
-
-// The keys in a lab's words, as the platform writes them: a Mac reads what it always did, everyone else reads "Ctrl+Shift+D".
-const MAC = isApplePlatform();
 
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
@@ -3692,14 +3689,6 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.deskhour" },
     place: "history",
   },
-  {
-    id: "sayit",
-    name: "Speak a command",
-    get sentence() { return `Fix the parts Mini got wrong, then say "do it" or press ${keyWord("Enter")}. Anything that sends, deletes or spends only opens for review. Speech is heard the way Voice is set up, which can be an online service; its words are matched on this device. Undo works for 10 minutes, where a step allows it.`; },
-    where: "The command bar's microphone, or the command bar: \"Say a command\" and \"Undo what I said\" (needs the Voice app)",
-    switch: { kind: "core", key: "labs.sayit" },
-    place: "commands",
-  },
   // Portal hub: Apps that grow (portal.html "Apps that grow"; CRITIQUE row 2/2/4). Library › Installed shows each app as a tile
   // whose size follows how often it is opened and how long it has your focus on this device, fading after two unused weeks and
   // wilting after six, each with a sentence saying why (state/grow.ts, growStore.ts, pages/library/Garden.tsx). A wilted app offers
@@ -5291,7 +5280,6 @@ const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = {
   remotehand: labRemoteHand,
   rim: labRim,
   runcard: labRunCard,
-  sayit: labSayIt,
   sayland: labSayLand,
   seams: labSeams,
   seasons: labSeasons,
@@ -5329,6 +5317,8 @@ export function coreLabsFrom(settings: Record<string, unknown> | undefined): Par
 function applyCore(settings: Record<string, unknown>, saved: ReadonlySet<LabId>): void {
   const vals = coreLabsFrom(settings);
   for (const [id, sig] of Object.entries(CORE_SIGNALS)) if (sig && !saved.has(id as LabId)) sig.value = vals[id as LabId] === true;
+  // Spoken commands left Labs and are on for everyone; whoever had turned the switch off keeps it off (Settings › General).
+  labSayIt.value = labOn(readSetting<unknown>(settings, SPOKEN_COMMANDS_KEY, undefined), true);
   labsKnown.value = true;
 }
 
@@ -5419,5 +5409,6 @@ export function resetLabsForTest(): void {
   savedDuringRead = undefined;
   followed.clear();
   for (const sig of Object.values(CORE_SIGNALS)) if (sig) sig.value = false;
+  labSayIt.value = false;
   labsKnown.value = false;
 }

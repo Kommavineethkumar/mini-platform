@@ -198,19 +198,20 @@ export function forgetAppPartValues(): void { loadSeq++; appPartValues.value = n
 
 /** Save one key and take the host's answer as the values now. False (and nothing changes) when the host refused. */
 async function save(appId: string, key: string, v: AppValue): Promise<boolean> {
+  const panel = loadSeq;
   const cur = appPartValues.peek();
   if (cur?.appId === appId) appPartValues.value = { ...cur, saving: key };
   try {
     const now = await api.saveSettings(appId, { [key]: v });
     const after = appPartValues.peek();
-    if (after?.appId === appId) {
+    if (panel === loadSeq && after?.appId === appId) {
       const values = now && typeof now === "object" && !Array.isArray(now) ? (now as Record<string, unknown>) : { ...after.values, [key]: v };
       appPartValues.value = { appId, values, saving: null };
     }
     return true;
   } catch {
     const after = appPartValues.peek();
-    if (after?.appId === appId) appPartValues.value = { ...after, saving: null };
+    if (panel === loadSeq && after?.appId === appId) appPartValues.value = { ...after, saving: null };
     return false;
   }
 }
@@ -227,7 +228,11 @@ export async function changeAppPartSetting(appId: string, appName: string, s: Ap
   const range = numberRange(appId, s.key);
   if (s.type === "number" && (typeof v !== "number" || !range || clampNumber(range, v) !== v)) return false;
   if (was === v) return false;
-  if (!(await save(appId, s.key, v))) {
+  // A save may outlive its panel. Reopening the same app starts a separate visit, including its Undo stack.
+  const panel = loadSeq;
+  const saved = await save(appId, s.key, v);
+  if (panel !== loadSeq) return saved;
+  if (!saved) {
     announce(`${appName} did not take ${s.title}. Nothing changed.`, { key: "point" });
     return false;
   }
@@ -265,6 +270,8 @@ function note(appId: string, line: string): void {
  * or a save that fails changes nothing. Resolves true when the setting is back to the value before.
  */
 async function undoAppSetting(appId: string, appName: string, s: AppSettingInfo, was: AppValue, mine: { now: AppValue }): Promise<boolean> {
+  // A notice can start its own Undo after closing. Only use a read from the visit that requested it.
+  const panel = loadSeq;
   const cur = appPartValues.peek();
   if (cur?.appId === appId) appPartValues.value = { ...cur, saving: s.key, note: undefined };
   let fresh: Record<string, unknown>;
@@ -272,11 +279,13 @@ async function undoAppSetting(appId: string, appName: string, s: AppSettingInfo,
     const got = await api.settings(appId);
     fresh = got && typeof got === "object" && !Array.isArray(got) ? (got as Record<string, unknown>) : {};
   } catch {
+    if (panel !== loadSeq) return false;
     const after = appPartValues.peek();
     if (after?.appId === appId) appPartValues.value = { ...after, saving: null };
     note(appId, `Could not undo ${s.title} in ${appName}. Nothing changed.`);
     return false;
   }
+  if (panel !== loadSeq) return false;
   const after = appPartValues.peek();
   if (after?.appId === appId) appPartValues.value = { appId, values: fresh, saving: null };
   const now = appValueOf(appId, s, fresh[s.key]);
@@ -286,7 +295,7 @@ async function undoAppSetting(appId: string, appName: string, s: AppSettingInfo,
     return false;
   }
   if (await save(appId, s.key, was)) return true;
-  note(appId, `Could not undo ${s.title} in ${appName}. Nothing changed.`);
+  if (panel === loadSeq) note(appId, `Could not undo ${s.title} in ${appName}. Nothing changed.`);
   return false;
 }
 
