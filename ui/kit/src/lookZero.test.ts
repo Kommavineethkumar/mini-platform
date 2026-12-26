@@ -281,8 +281,8 @@ const ADDED_RULES: readonly string[] = [
   ".mini-menu{animation-duration: var(--dur-layout);animation-timing-function: var(--ease-settle);}",
   // An error note rises in as a Banner does (motion.css), and its reduced forms.
   ".mini-error-note{animation: mini-line-in var(--dur-enter) var(--ease) backwards;}",
-  ':root[data-motion="reduced"] .mini-error-note{animation-name: mini-fade;}',
-  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-error-note{animation-name: mini-fade;}}',
+  ':root[data-motion="reduced"] :is(.mini-error-note, .mini-empty){animation-name: mini-fade;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) :is(.mini-error-note, .mini-empty){animation-name: mini-fade;}}',
   // A toast that its own action took away fades where it stood (toasts.tsx, motion.css).
   ".mini-toast{--exit: on;}",
   // A menu that takes another size: an empty copy draws its ground on the way (menuSize.ts, motion.css).

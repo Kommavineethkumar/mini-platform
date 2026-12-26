@@ -46,7 +46,7 @@ it("grows from the size it had with its foot on the edge, and takes its ground b
 
 it("from far away it starts no further than its corners bear", () => {
   show("Goals", 100); markActed(); show("Goals", 400);
-  expect(moves()).toEqual([["ground", "scaleY(0.65)", undefined], ["df", "translateY(-140px)", undefined]]);
+  expect(moves()).toEqual([["ground", "scaleY(0.5)", undefined], ["df", "translateY(-200px)", undefined]]);
 });
 
 it("another step settles into place and starts at its top", () => {

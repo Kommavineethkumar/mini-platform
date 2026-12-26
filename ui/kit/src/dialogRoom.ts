@@ -21,7 +21,7 @@ import { SETTLE_SM, settle } from "./settle";
 /** Smaller steps than this are a line of text that wrapped; the eye does not lose its place. */
 const LEAST = 8;
 /** The most the ground is squeezed or stretched: from further away its round corners would be seen to bend. */
-const MOST = 0.35;
+const SHORTEST = 0.5, TALLEST = 1.9;
 
 const lent = new WeakMap<HTMLElement, HTMLElement>();
 
@@ -33,7 +33,7 @@ export function growDialog(el: HTMLElement, was: number, now: number): void {
   // Where the edge is seen now, when it is still on its way from the press before.
   const seen = lent.get(el)?.getBoundingClientRect().height;
   dialogGroundBack(el);
-  const from = Math.min(Math.max(seen ?? was, now * (1 - MOST)), now * (1 + MOST));
+  const whole = seen ?? was, from = Math.min(Math.max(whole, now * SHORTEST), now * TALLEST);
   if (!el.parentElement || !(from > 0 && now > 0) || Math.abs(from - now) < LEAST) return;
   if (typeof el.animate !== "function" || motionLevel() !== "full" || document.visibilityState === "hidden" || !personActed()) return;
   // Still arriving: it takes its size on the way.
@@ -49,9 +49,11 @@ export function growDialog(el: HTMLElement, was: number, now: number): void {
   el.setAttribute("data-ground-lent", "");
   lent.set(el, copy);
   play(copy, [{ transform: `${base}scaleY(${from / now})` }, { transform: base.trim() || "none" }], how, () => { copy.remove(); el.removeAttribute("data-ground-lent"); lent.delete(el); });
-  // The foot rides on the edge. A fold that opened above it has sent it on its way already (unfold.ts).
+  // The foot rides on the edge. What opened or went above it has sent it on its way already, the whole of it (unfold.ts, listMotion.ts).
   const foot = el.querySelector<HTMLElement>(":scope > .df");
-  if (foot && !foot.getAnimations?.().length) play(foot, [{ transform: `translateY(${from - now}px)` }, { transform: "none" }], how);
+  if (!foot || (from === whole && foot.getAnimations?.().length)) return;
+  land(foot);
+  play(foot, [{ transform: `translateY(${from - now}px)` }, { transform: "none" }], how);
 }
 
 /** Something inside is arriving by a motion of its own that covers most of the body, so the body adds none. */
