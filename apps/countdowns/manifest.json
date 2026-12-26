@@ -45,7 +45,7 @@
     {
       "id": "countdowns.list.v1",
       "title": "See all countdowns",
-      "description": "Lists every countdown with how long until it or since it today: those to come first, then those counting up, then those that passed. Use this when they ask how long until something, or how long it has been since something.",
+      "description": "Lists every countdown with how long until it or since it today: those to come first, then those counting up, then those that passed, each with its steps on the way. Use this when they ask how long until something, or how long it has been since something.",
       "input": {
         "type": "object",
         "properties": {}
@@ -97,6 +97,59 @@
                     "green",
                     "orange"
                   ]
+                },
+                "every": {
+                  "type": "string",
+                  "enum": [
+                    "week",
+                    "month"
+                  ],
+                  "description": "It comes round every week or month"
+                },
+                "start": {
+                  "type": "string",
+                  "description": "The day that how far along it is counts from"
+                },
+                "steps": {
+                  "type": "array",
+                  "description": "What the person does on the way to the day",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "date": {
+                        "type": "string",
+                        "description": "By this day, YYYY-MM-DD"
+                      },
+                      "done": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "text"
+                    ]
+                  }
+                },
+                "cover": {
+                  "type": "string",
+                  "enum": [
+                    "hills",
+                    "sea",
+                    "stars",
+                    "party",
+                    "city",
+                    "waves"
+                  ]
+                },
+                "photo": {
+                  "type": "string",
+                  "description": "It has a picture of the person's own"
                 },
                 "group": {
                   "type": "string",
@@ -158,7 +211,7 @@
     {
       "id": "countdowns.add.v1",
       "title": "Count to or from a day",
-      "description": "Adds a countdown to a day, or a count up from a day that has been. Give a line in plain words as text, like “Wedding 6 June 2027 5 pm”, or the name and date; a field given counts more than the text. It reminds nobody: use Schedule when they want to be told on the day.",
+      "description": "Adds a countdown to a day, or a count up from a day that has been. Give a line in plain words as text, like “Wedding 6 June 2027 5 pm” or “Rent on the 1st every month”, or the name and date; a field given counts more than the text. It reminds nobody: use Schedule when they want to be told on the day.",
       "input": {
         "type": "object",
         "properties": {
@@ -208,6 +261,60 @@
               "orange"
             ],
             "description": "The colour of its number. Empty for none"
+          },
+          "every": {
+            "type": "string",
+            "enum": [
+              "",
+              "week",
+              "month"
+            ],
+            "description": "It comes round every week or month, from its date on. Empty for once; for every year give yearly"
+          },
+          "start": {
+            "type": "string",
+            "description": "The day that how far along it is counts from, YYYY-MM-DD. Empty for the day it was added"
+          },
+          "steps": {
+            "type": "array",
+            "maxItems": 30,
+            "description": "Steps on the way to the day, like “Send the invitations”. This is the whole list: give those that are there too, with their id",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Of a step that is there"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "date": {
+                  "type": "string",
+                  "description": "By this day, YYYY-MM-DD"
+                },
+                "done": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          },
+          "cover": {
+            "type": "string",
+            "enum": [
+              "",
+              "hills",
+              "sea",
+              "stars",
+              "party",
+              "city",
+              "waves"
+            ],
+            "description": "The picture on top. Empty for the usual one"
           }
         }
       },
@@ -256,6 +363,59 @@
                   "green",
                   "orange"
                 ]
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "week",
+                  "month"
+                ],
+                "description": "It comes round every week or month"
+              },
+              "start": {
+                "type": "string",
+                "description": "The day that how far along it is counts from"
+              },
+              "steps": {
+                "type": "array",
+                "description": "What the person does on the way to the day",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "By this day, YYYY-MM-DD"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text"
+                  ]
+                }
+              },
+              "cover": {
+                "type": "string",
+                "enum": [
+                  "hills",
+                  "sea",
+                  "stars",
+                  "party",
+                  "city",
+                  "waves"
+                ]
+              },
+              "photo": {
+                "type": "string",
+                "description": "It has a picture of the person's own"
               },
               "group": {
                 "type": "string",
@@ -343,7 +503,7 @@
     {
       "id": "countdowns.update.v1",
       "title": "Change a countdown",
-      "description": "Changes the fields you give and leaves the others as they are. Use countdowns.list.v1 first to get its id.",
+      "description": "Changes the fields you give and leaves the others as they are. Use it to tick or add a step too: give the whole list of steps. Use countdowns.list.v1 first to get its id.",
       "input": {
         "type": "object",
         "properties": {
@@ -392,6 +552,60 @@
               "orange"
             ],
             "description": "The colour of its number. Empty for none"
+          },
+          "every": {
+            "type": "string",
+            "enum": [
+              "",
+              "week",
+              "month"
+            ],
+            "description": "It comes round every week or month, from its date on. Empty for once; for every year give yearly"
+          },
+          "start": {
+            "type": "string",
+            "description": "The day that how far along it is counts from, YYYY-MM-DD. Empty for the day it was added"
+          },
+          "steps": {
+            "type": "array",
+            "maxItems": 30,
+            "description": "Steps on the way to the day, like “Send the invitations”. This is the whole list: give those that are there too, with their id",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Of a step that is there"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "date": {
+                  "type": "string",
+                  "description": "By this day, YYYY-MM-DD"
+                },
+                "done": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          },
+          "cover": {
+            "type": "string",
+            "enum": [
+              "",
+              "hills",
+              "sea",
+              "stars",
+              "party",
+              "city",
+              "waves"
+            ],
+            "description": "The picture on top. Empty for the usual one"
           },
           "expected": {
             "type": "object",
@@ -443,6 +657,59 @@
                   "green",
                   "orange"
                 ]
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "week",
+                  "month"
+                ],
+                "description": "It comes round every week or month"
+              },
+              "start": {
+                "type": "string",
+                "description": "The day that how far along it is counts from"
+              },
+              "steps": {
+                "type": "array",
+                "description": "What the person does on the way to the day",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "By this day, YYYY-MM-DD"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text"
+                  ]
+                }
+              },
+              "cover": {
+                "type": "string",
+                "enum": [
+                  "hills",
+                  "sea",
+                  "stars",
+                  "party",
+                  "city",
+                  "waves"
+                ]
+              },
+              "photo": {
+                "type": "string",
+                "description": "It has a picture of the person's own"
               },
               "group": {
                 "type": "string",
@@ -650,6 +917,59 @@
                   "green",
                   "orange"
                 ]
+              },
+              "every": {
+                "type": "string",
+                "enum": [
+                  "week",
+                  "month"
+                ],
+                "description": "It comes round every week or month"
+              },
+              "start": {
+                "type": "string",
+                "description": "The day that how far along it is counts from"
+              },
+              "steps": {
+                "type": "array",
+                "description": "What the person does on the way to the day",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "By this day, YYYY-MM-DD"
+                    },
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text"
+                  ]
+                }
+              },
+              "cover": {
+                "type": "string",
+                "enum": [
+                  "hills",
+                  "sea",
+                  "stars",
+                  "party",
+                  "city",
+                  "waves"
+                ]
+              },
+              "photo": {
+                "type": "string",
+                "description": "It has a picture of the person's own"
               },
               "group": {
                 "type": "string",

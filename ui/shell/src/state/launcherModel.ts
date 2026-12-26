@@ -25,7 +25,7 @@ export function pinRows(windowHeight: number, chosen = DEFAULT_PIN_ROWS): number
 }
 
 /** How many pinned apps the sidebar can show at this window height. */
-export const pinSlots = (windowHeight: number, cols = PIN_COLS) => pinRows(windowHeight) * cols;
+export const pinSlots = (windowHeight: number, cols = PIN_COLS, chosen = DEFAULT_PIN_ROWS) => pinRows(windowHeight, chosen) * cols;
 
 /** Where an app came from: installed for the person alone, or for an organisation, workspace or project. */
 export type Origin = "personal" | "org";

@@ -318,6 +318,9 @@ pub fn load(tx: &mut Tx<'_>, user: &User, p: &RoomPath, since: Option<i64>) -> M
         if is_creative_room(p) {
             collab_unsigned::readable(tx, &room.key, &mut rows, &user.id)?;
         }
+        if super::profiles::is_about_room(p) {
+            super::profiles::hide_from_guest(tx, user, &room.key.org_id, &mut rows)?;
+        }
         let ops: Vec<Value> = rows.iter().map(wire_op).collect();
         out["since"] = json!(since);
         out["ops"] = json!(ops);
@@ -327,6 +330,9 @@ pub fn load(tx: &mut Tx<'_>, user: &User, p: &RoomPath, since: Option<i64>) -> M
     let mut rows = tx.collab_entries_since(&room.key, 0)?;
     if is_creative_room(p) {
         collab_unsigned::readable(tx, &room.key, &mut rows, &user.id)?;
+    }
+    if super::profiles::is_about_room(p) {
+        super::profiles::hide_from_guest(tx, user, &room.key.org_id, &mut rows)?;
     }
     for e in rows {
         let v = entry_json(&e);
@@ -683,7 +689,7 @@ fn send_with_limit(
     let session = input.session.filter(|s| valid_id(s)).unwrap_or_default();
     let mut data = json!({"head": head, "roomGeneration": room_generation, "session": session, "ops": numbered});
     // Scope-wide notifications also reach uninvited members and replay readers.
-    if walkthrough || shown || data.to_string().len() > INLINE_OPS_BYTES {
+    if walkthrough || shown || super::profiles::tells_too_much(p, &numbered) || data.to_string().len() > INLINE_OPS_BYTES {
         data = json!({"head": head, "roomGeneration": room_generation, "session": session});
     }
     let mut draft = room.draft(user, data);
