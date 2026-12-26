@@ -13,7 +13,7 @@ import { dayTaken, eventsOn, startIn } from "./day/around";
 import { withoutOwn } from "./day/onSchedule";
 import { useBoardTasks, useDayEvents, useLookedAt, useWorkingDay } from "./day/useDay";
 import { type Offered, useOnSchedule } from "./day/useOnSchedule";
-import { type Gap, minutesOf, toTime, workOn } from "./dayTime";
+import { type Gap, minutesOf, toMinutes, toTime, workOn } from "./dayTime";
 import { FillHours } from "./FillHours";
 import { focusSoon } from "./focusSoon";
 import type { Suggestion } from "./hourTargets";
@@ -127,12 +127,14 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
  /** One brought in from an old backup has no change stamp to move or edit it by, so it can only go. */
  const movable = (h: Row) => typeof h.updatedAt === "string";
  const toToday = (h: Row) => { const free = movable(h) ? freeTime(hours, day, now, { events, except: h.id }) : null; return free ? {time:free, run:()=>move(h, day, free)} : null; };
+ /** An hour that has begun and went as planned closes in one press, in its own words; its Change takes the details later. */
+ const happened = (h: Row): MoreItem[] => String(h.date) < day || (h.date === day && (toMinutes(h.startTime) ?? Infinity) <= minutesOf(now)) ? [{label:"Happened as planned", sub:"You can add details later", onSelect:()=>void act("hour.done",{id:h.id},`Closed “${String(h.intention)}” as planned`).then(done => { if (!done) return; if (selected === h.id) setSelected(""); leaveForm({...h, status:"completed"}); })}] : [];
  /** What an open hour's menu offers. One left open from an earlier day has its answers on the row itself, so they are not here again. */
  const hourItems = (h: Row): MoreItem[] => {
   const free = toToday(h), next = tomorrow, old = String(h.date) < day;
   const slot = movable(h) ? freeTime(hours, next, now, { events, except: h.id }) : null;
   return [
-   ...(old ? [{label:"Close out with details", onSelect:()=>setSelected(h.id)}] : []),
+   ...(old ? [{label:"Close out with details", onSelect:()=>setSelected(h.id)}] : happened(h)),
    ...(!old && free && !(h.date === day && h.startTime === free.time) ? [{label:h.date === day ? `Move to ${clockWord(free.time)}` : `Move to today at ${clockWord(free.time)}`, onSelect:()=>void free.run()}] : []),
    ...(slot && h.date !== next ? [{label:"Move to tomorrow", onSelect:()=>void move(h, next, slot)}] : []),
    ...(movable(h) ? [{label:"Edit", onSelect:()=>setEditing(h.id)}] : []),
@@ -149,6 +151,7 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
  const weekItems = (h: Row): MoreItem[] => {
   const days = week.map(d=>d.date);
   return [
+   ...happened(h),
    ...(String(h.date) <= day ? [{label:"Close out", onSelect:()=>setSelected(h.id)}] : []),
    ...(movable(h) ? [{label:"Edit", onSelect:()=>setEditing(h.id)}] : []),
    ...(movable(h) ? [...new Set([day, tomorrow, ...days, addDays(String(h.date), 7)])].sort().filter(d=>d !== h.date && slotOn(hours, h, d, now, events)).map(d=>({label:`Move to ${dayInWords(d, day)}`, onSelect:()=>void moveTo(h, d)})) : []),
