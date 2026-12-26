@@ -28,6 +28,9 @@ src/ShareTable.tsx, TeamTable.tsx, told.ts   "Share with …", the open table, a
 src/worker.ts, launcherScreen.ts             "Open a table" in the launcher
 src/widget.ts   the names of recent files in the sidebar and on the Dashboard, the ones with changes to save first; never what is in one
 src/views/calendar/ the rows on their days: months.ts which row is where, index.tsx the view, carry.ts and keys.ts moving a card by pointer and keyboard
+src/views/board/  the rows as cards under the values of a column; views/lanes.ts which values, their order and their rows, for every view that groups
+src/views/cards/  every row as a card of one height, under headings or without; layout.ts counts where each stands, so only those near the screen are drawn
+src/views/cardParts.tsx, useCards.tsx   a row as a card, its menu and choices; moving, adding, duplicating and removing one through the desk
 src/hues.ts       the colour of each value of a column, the same in every view; views/Chip.tsx is a value drawn in it
 src/dateText.ts   a new day written into a cell the way its column writes days, for every view that moves a row to another day
 src/parts.ts      the one place the shared package's working parts come in
@@ -100,6 +103,14 @@ time of day of the cell; an empty one gets what most of its column has. Which of
 guess, and what is written is read back before it is used. A day of a workbook is typed as 2026-04-03, which the cell shows in its own look.
 The calendar goes by the fullest column of dates until the person picks one, and keeps to it from the first change on, so that emptying its
 last cell does not take the calendar away. Dates that a formula or a worked-out column gives are not moved, which is said once.
+
+**A board changes a cell and never the order of the rows.** Moving a card types the value of the column it comes to, so Undo and Save know of it; cards
+stand in the order the table is in. The columns are the values of the best text or yes/no column until the person picks one (`bestLanes`), in the order of
+well known words, of numbered steps, or as they come. From the first change on, the order is kept with the view (`per` in its choices), so a value that was
+emptied keeps its column, and a new column is in the table only once a card is in it. With more than 30 values the most common have a column and the rest
+are together under "Everything else". Sums come from `figure()`, the code of every answer. A heading is carried by `carry.ts` as a card with a number below 0.
+The cards (`views/cards/`) are all of one height, which `layout.ts` counts from what stands on them: whoever changes a line height in `gallery.css`
+changes it there too.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list
