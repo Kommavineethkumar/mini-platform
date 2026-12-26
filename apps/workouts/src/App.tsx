@@ -116,6 +116,7 @@ export function App() {
       mini.onViewParams((p, handoff) => {
         if (asksFirstStep(p)) setFirst((n) => n + 1);
         if (typeof p.workout === "string") setTrail([{ at: "workout", id: p.workout }]);
+        if (p.plans === true) { setTab("plans"); setTrail([]); }
         if (typeof p.exercise === "string") setTrail([{ at: "exercise", id: p.exercise }]);
         // A pane that is drawn again hears what it was opened with once more: that begins no second workout.
         if (typeof p.start === "string" && !handoff?.resume && !handoff?.redelivered) setWish(p.start ? { plan: p.start } : {});

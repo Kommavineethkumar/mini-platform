@@ -159,6 +159,15 @@ export class Kept {
     }, undefined);
   }
 
+  /** Taken off by a slip: the place `p` and its text are back as they were, with the day it was last read. */
+  restore(p: KeptPlace, r: ToRead): Promise<void> {
+    return this.turn(async () => {
+      const raw = await this.kv.get(READ_LIST_KEY), before = readPlaces(raw, this.now());
+      await this.kv.set(READ_TEXT_PREFIX + p.id, { title: r.title, text: r.text });
+      await this.write(readPlaces([p, ...before.filter((x) => x.id !== p.id)], this.now()), raw);
+    }, undefined);
+  }
+
   /** What is read after the text that is open, in order. Anything too old is deleted here. */
   next(): Promise<NextUp[]> {
     return this.turn(async () => {

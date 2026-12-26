@@ -11,6 +11,10 @@ export function shortLength(ms: number): string {
   return m === 0 ? `${h} hr` : `${h} hr ${m} min`;
 }
 
+/** The lengths an event is given with one press, in minutes, and their short words: "30 min", "1.5 hr". */
+export const LENGTHS: readonly number[] = [15, 30, 45, 60, 90, 120];
+export const lengthShort = (minutes: number): string => (minutes < 60 ? `${minutes} min` : `${minutes / 60} hr`);
+
 /** "In 25 min", "In 2 hr 5 min": rounds up, so an event a few seconds away still reads "In 1 min". */
 export function startsIn(ms: number): string {
   return `In ${shortLength(Math.max(MINUTE, Math.ceil(ms / MINUTE) * MINUTE))}`;
