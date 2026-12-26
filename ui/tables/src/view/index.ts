@@ -6,6 +6,8 @@ export { Conditions, type ConditionsProps } from "./Conditions";
 export { Differences } from "./Differences";
 export { FewCells, type FewColumn } from "./FewCells";
 export { Grid, type GridCell, type GridHandle, type GridLive, type GridPeer, type GridPlace, type GridProps, type GridRowsMore } from "./Grid";
+export { type GridLayout, type Height, MOST_FROZEN, MOST_GROUPS } from "./gridLayout";
+export { MOST_RULES, readRule, type Rule } from "./gridRules";
 export { RowMenu, type RowMenuProps } from "./RowMenu";
 export { Sentence, type SentenceProps } from "./Sentence";
 export { WorkBox, type WorkBoxProps } from "./WorkBox";

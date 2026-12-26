@@ -99,6 +99,7 @@ function byRank(rows: number[], rank: Int32Array, down: boolean): number[] {
 
 /** Rows sorted by one column. What does not fit the column follows what does, empty cells are last both ways, and equals stay as they were in the file. */
 export function order(sheet: Sheet, rows: readonly number[], sort: RowSort | null): number[] {
+  if (sort?.also?.length) return orderBy(sheet, rows, [sort, ...sort.also]);
   const column = sort ? sheet.columns[sort.column] : undefined;
   if (!sort || !column) return rows.slice();
   const way = sort.down ? -1 : 1, empties: number[] = [];
@@ -115,6 +116,27 @@ export function order(sheet: Sheet, rows: readonly number[], sort: RowSort | nul
   }
   empties.sort((a, b) => a - b);
   return fits.concat(others, empties);
+}
+
+/** By several columns: where each row stands in each of them, compared in turn. Each column keeps to what `order` does with it alone. */
+function orderBy(sheet: Sheet, rows: readonly number[], sorts: readonly { column: number; down: boolean }[]): number[] {
+  const FITS = 0, ODD = 1, LAST = 2;
+  const places = sorts.filter((s) => sheet.columns[s.column]).map(({ column, down }) => {
+    const kind = new Uint8Array(sheet.rows), at = new Float64Array(sheet.rows), keys = sheet.columns[column].kind === "text" ? null : keysOf(sheet, column), way = down ? -1 : 1;
+    let rank: Int32Array | null = null;
+    for (const r of rows) {
+      if (keys?.state[r] === NUMBER) { at[r] = way * keys.key[r]; continue; }
+      if (keys?.state[r] === EMPTY) { kind[r] = LAST; continue; }
+      rank ??= rowRanks(sheet, column);
+      kind[r] = rank[r] < 0 ? LAST : keys ? ODD : FITS;
+      at[r] = rank[r] < 0 ? 0 : way * rank[r];
+    }
+    return { kind, at };
+  });
+  return rows.slice().sort((a, b) => {
+    for (const { kind, at } of places) { if (kind[a] !== kind[b]) return kind[a] - kind[b]; if (at[a] !== at[b]) return at[a] < at[b] ? -1 : 1; }
+    return a - b;
+  });
 }
 
 /**
