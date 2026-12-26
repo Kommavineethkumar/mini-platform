@@ -6,6 +6,7 @@ import { ensureSyntaxTree, highlightingFor, language, syntaxTree } from "@codemi
 import { type ChangeDesc, type EditorState, type Extension, Facet, MapMode, RangeSet, StateEffect, StateField, type Text, type Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, GutterMarker, gutter, gutterLineClass, type PluginValue, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { highlightTree } from "@lezer/highlight";
+import { reading } from "../codelook/reading";
 import { shapeNow } from "../indent/indentField";
 import { partRule } from "../parts/parts";
 import { chainAt, KIND_NAME, type Kept, keptAt, type Section, sectionsOf } from "./sections";
@@ -333,7 +334,7 @@ export function wayfinding(cb: WayCallbacks, options: WayOptions, as = ""): Exte
     setUp.of(as),
     wayField, reader(cb), bookmarks(cb),
     ...(options.keep ? [keeper, EditorView.scrollMargins.of((view) => ({ top: view.plugin(keeper)?.height ?? 0 }))] : []),
-    placer(cb),
+    placer(cb), reading(sectionsNow),
     ...(options.overview ? [ViewPlugin.define((view) => new Strip(view, { saved: cb.saved, sections: sectionsNow, marks: marksNow, draw: drawLine }))] : []),
   ];
 }
