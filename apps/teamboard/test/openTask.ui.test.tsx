@@ -37,7 +37,6 @@ const mount = async (tasks: Task[], comments: Comment[] = []) => {
   await act(async () => render(<Board ctx={{ workspace: WS } as Ctx} />, root));
   await vi.waitFor(() => expect(root.querySelector("[data-task]")).toBeTruthy()); await settle();
 };
-const press = async (words: string) => { const b = must([...root.querySelectorAll<HTMLElement>("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent)?.trim().startsWith(words)), words); await act(async () => { b.click(); }); await settle(); };
 const kept = () => h.kv.get(KEY) as PersonalState;
 const card = (id: string) => must(root.querySelector<HTMLElement>(`[data-task="${id}"]`), id);
 const sheet = () => document.querySelector<HTMLElement>(".mini-sheet");

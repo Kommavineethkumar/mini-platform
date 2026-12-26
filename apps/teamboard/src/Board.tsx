@@ -2035,12 +2035,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     window.setTimeout(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-mini-region="toolbar"] [aria-label="More"]')?.focus({ preventScroll: true }); }, 0);
   };
   /** A card made in a dialog: into view, and the keyboard with it, unless a task's sheet is open over the board. */
-  const showCard = (id: string) => window.setTimeout(() => {
+  const showCard = (id: string, tries = 5) => window.setTimeout(() => {
+    if (openIdNow.current) return;
     const card = [...document.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === id);
-    if (!card || openIdNow.current) return;
+    // On a busy computer the card may not be drawn yet.
+    if (!card) { if (tries > 0) showCard(id, tries - 1); return; }
     card.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     card.focus({ preventScroll: true });
-  }, 0);
+  }, tries === 5 ? 0 : 40);
   /** A deleted card takes the keyboard's place with it: the card after it (or before it) in its list gets the focus. */
   const focusBeside = (id: string) => {
     const gone = [...document.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === id);
