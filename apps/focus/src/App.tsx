@@ -17,7 +17,7 @@ import { FocusTasks, here, useTaskLink } from "./FocusTasksView";
 import { handedTask } from "./focusTasks";
 import { FromLine, RecentFrom } from "./FromLine";
 import { LineToNote, noteOf } from "./LineToNote";
-import { BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, GOAL_LAB, NEXT_STEP_LAB, PARK_LAB, PLANNED_LAB, QUIET_DIAL_LAB } from "./labs";
+import { AWAY_LAB, BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, GOAL_LAB, NEXT_STEP_LAB, PARK_LAB, PLANNED_LAB, QUIET_DIAL_LAB } from "./labs";
 import { justEnded } from "./takeBreak";
 import { AHEAD_MS, breaksThatFit, nextOf, onNow, runsInto } from "./nextEvent";
 import { NextEventLine, RunningEventLine, UNREAD, useDayEvents } from "./NextEventView";
@@ -35,6 +35,8 @@ import { PlannedCard, usePlanned, type PlannedStart } from "./PlannedCard";
 import { PresetList } from "./PresetList";
 import { titleToShare } from "./promises";
 import { PromisesView, showsPromises } from "./PromisesView";
+import { PulledAway, usePulledAway } from "./PulledAway";
+import { blockSaid } from "./pauses";
 import { quietTitle, stepped } from "./quietDial";
 import { DONE_KEY, handoffKey, readDone, readOrigin, readSent, withDone, type Origin, type Sent } from "./sentIn";
 import { KeptPages, SitesRow, useSitesWait } from "./SitesWait";
@@ -44,7 +46,7 @@ import { FocusSuggestions } from "./FocusSuggestions";
 import { hourPreset } from "./suggest";
 import { TaskAfterBlock } from "./TaskAfterBlock";
 import { BlockTodosView, useBlockTodos } from "./BlockTodosView";
-import { underTimer, type UnderTimer } from "./underTimer";
+import { underPause, underTimer, type UnderTimer } from "./underTimer";
 import { useFocusNotes } from "./useFocusNotes";
 import { useFocusTogether } from "./useFocusTogether";
 import { useInFocus } from "./useInFocus";
@@ -57,7 +59,7 @@ import { useWeekGoal } from "./useWeekGoal";
 import { WeekGoal } from "./WeekGoal";
 
 export const APP_NAME = "Focus";
-const LABS = [FOCUS_TASKS_LAB, PARK_LAB, BEST_HOURS_LAB, NEXT_STEP_LAB, BLOCK_PLAN_LAB, QUIET_DIAL_LAB, PLANNED_LAB, GOAL_LAB] as const;
+const LABS = [FOCUS_TASKS_LAB, PARK_LAB, BEST_HOURS_LAB, NEXT_STEP_LAB, BLOCK_PLAN_LAB, QUIET_DIAL_LAB, PLANNED_LAB, GOAL_LAB, AWAY_LAB] as const;
 const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 /** What the person reads for a failed call: the message alone, never the error's class name (`String(e)` gives "MiniApiError: ..."). */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -532,13 +534,16 @@ export function App() {
     return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; refreshStatus.current = () => {}; refreshDigests.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
   // Labs, each off by default and followed live (labs.ts).
-  const [tasksLab = false, parkLab = false, hoursLab = false, nextLab = false, planLab = false, quietLab = false, plannedLab = false, goalLab = false] = useLabs(LABS);
+  const [tasksLab = false, parkLab = false, hoursLab = false, nextLab = false, planLab = false, quietLab = false, plannedLab = false, goalLab = false, awayLab = false] = useLabs(LABS);
   const taskLink = useTaskLink(draftWorkspace, state?.session);
   const nextStep = useNextStep(nextLab, draftWorkspace, state?.session, title);
   const intentionInput = useRef<HTMLInputElement>(null);
   const plan = useBlockPlan(planLab, draftWorkspace, state?.session);
   const timerFace = useTimerFace(quietLab, draftWorkspace);
   const sites = useSitesWait(draftWorkspace, state?.session, deadline);
+  const away = usePulledAway(awayLab, draftWorkspace, state?.session);
+  /** "A thought" was pressed in the pause named by `end`: another number brings the keyboard to the field for one, in that pause only. */
+  const [takeThought, setTakeThought] = useState<{ end?: string; n: number }>({ n: 0 });
   const teamHere = useTeam(draftWorkspace);
   const inFocus = useInFocus(teamHere);
   const notes = useFocusNotes(teamHere);
@@ -938,6 +943,10 @@ export function App() {
   if (!goal.open || active) goalWas.current = now.goal;
   const goalAt = goalWas.current, goalView = goalLab && !active && state && draftWorkspace && planned.settled && day !== UNREAD
     ? <WeekGoal key={`goal ${draftWorkspace}`} lab={goal} usual={dialMinutes} say={minutesShort} /> : null;
+  const pauseRow = underPause({ asks: away.asks, reason: away.reason, writing: parked.draft.trim() !== "" || parked.unsaved.length > 0 });
+  const pausedSaid = awayLab && completed ? blockSaid(away.list, state?.session?.startedAt) : "";
+  /** Under a recent block: how often it was paused and why. The one that just ended says it above. */
+  const pausesOf = (id: string) => { const said = awayLab && !(completed && breakUntil === undefined && id === state?.session?.startedAt) ? blockSaid(away.list, id) : ""; return said && <span class="recent-m">{said}</span>; };
   const untilNext = planning || breakUntil !== undefined ? {} : { onUntil: (minutes: number) => start({ title: "", minutes }) };
   const afterBlock = <>
     {breakUntil !== undefined
@@ -947,6 +956,7 @@ export function App() {
       </div>
       : breath && <div class="done-row">
         <p class="done">{doneWords((state && summaryOf(state)) || celebration || "Block complete")}. Take a breath.</p>
+        {pausedSaid && <p class="lab-line done-paused">{pausedSaid}</p>}
         {breaks.includes(BREAK_MIN) && <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={14} />Take a {BREAK_MIN} min break</button>}
         {breaks.includes(LONG_BREAK_MIN) && <button type="button" class="sec-btn quiet" aria-label={`Take a ${LONG_BREAK_MIN} min break`} title="A longer break, for after a few blocks" onClick={() => startBreak(LONG_BREAK_MIN)} disabled={starting}>{LONG_BREAK_MIN} min</button>}
       </div>}
@@ -1020,9 +1030,10 @@ export function App() {
         <button type="button" class="sec-btn quiet" title="Stop without saving this block" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={14} />Cancel</button>
       </div>
       {handed && handed === title && <p class="handed">“{handed}” is ready for your next block.</p>}
+      {away.asks && paused && <PulledAway key={`${draftWorkspace} ${state?.session?.endsAt}`} lab={away} onThought={() => { if (parkLab) setTakeThought(t => ({ end: state?.session?.endsAt, n: t.n + 1 })); }} />}
       {blockTodos.running && draftWorkspace && <BlockTodosView key={blockTodos.running.startedAt} todos={blockTodos.running.todos} workspace={draftWorkspace} disabled={false} onTicked={blockTodos.ticked} />}
-      {parkLab && <ParkField key={draftWorkspace} parked={parked} />}
-      <SitesRow key={draftWorkspace} lab={sites} state={paused ? "paused" : "active"} />
+      {parkLab && pauseRow.park && <ParkField key={draftWorkspace} parked={parked} take={paused && takeThought.end === state?.session?.endsAt ? takeThought.n : 0} />}
+      {(pauseRow.sites || sites.editing) && <SitesRow key={draftWorkspace} lab={sites} state={paused ? "paused" : "active"} />}
       {plan.ready && plan.rest.length > 0 && (paused || deadline !== undefined) && <BlockPlanAhead rest={plan.rest} endsAt={paused ? undefined : deadline} leftMs={(state?.remainingSeconds ?? 0) * 1000} breakMin={BREAK_MIN} timeOf={timeOfDay} />}
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
     </section> : <section ref={(el) => { card.current = el; stage.current = el; }} onFocusIn={e => { had.current = e.target as HTMLElement; }} class={`stage-card setup${dryStart ? " dry-mark" : ""}`} aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
@@ -1129,12 +1140,13 @@ export function App() {
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
       {recent.length > 0 && <ul ref={blocks} role="list" aria-labelledby="recent-h">
         {recent.map(d => <li key={d.id} data-flip-key={d.id}>
-          <span class="recent-b"><strong>{d.title || "Focus block"}</strong><span class="recent-m">{d.focusedMin ? minutesShort(d.focusedMin) : "Under a minute"}{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></span>{/* Said over the list while it is the block that just ended. */}{!(completed && d.id === state.session?.startedAt) && <RecentFrom from={d.from} onProblem={setError} />}</span>
+          <span class="recent-b"><strong>{d.title || "Focus block"}</strong><span class="recent-m">{d.focusedMin ? minutesShort(d.focusedMin) : "Under a minute"}{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></span>{/* Said over the list while it is the block that just ended. */}{!(completed && d.id === state.session?.startedAt) && <RecentFrom from={d.from} onProblem={setError} />}
+            {pausesOf(d.id)}</span>
           {!active && <FixEndButton d={d} open={fixing === d.id} onOpen={() => setFixing(fixing === d.id ? "" : d.id)} />}
           {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}
           {!active && fixing === d.id && <FixEndForm d={d} list={recent} fix={fixEnd} say={minutesShort} timeOf={timeOfDay} onClose={() => { setFixing(""); requestAnimationFrame(() => (blocks.current?.querySelector<HTMLElement>(`[data-flip-key="${d.id}"] .mini-ib`) ?? document.querySelector<HTMLElement>(".recent .fixed-end button"))?.focus()); }} />}</li>)}
       </ul>}
-      {recent.length > 0 && <TimeByTask workspace={draftWorkspace} changed={recent.map(d => d.id).join()} say={minutesShort} />}
+      {recent.length > 0 && <TimeByTask {...(awayLab ? { pauses: away.list } : {})} workspace={draftWorkspace} changed={recent.map(d => d.id).join()} say={minutesShort} />}
     </section>}
     {hoursLab && !active && state && draftWorkspace && <BestHours key={draftWorkspace} workspace={draftWorkspace} changed={recent.map(d => d.id).join()} ready={!checkingDigest} say={minutesShort} />}
     {dryRun && <BarDryRunView run={dryRun} timeOf={timeOfDay} />}

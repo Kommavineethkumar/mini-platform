@@ -1920,7 +1920,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const harness = working
     ? await HarnessRun.open({
       kv: p.store, chat: conv.id, run, setup: working, now, newId, ask: !!p.ask && !opts.triggerSource, othersWords: workRun, dry: dryRun || ephemeral,
-      sealed: () => !!run.guard?.flagged || runWasPrivate(run), shown: shownBy, emit: (e) => p.emit(e), ...(opts.harness ? { start: opts.harness } : {}),
+      sealed: () => !!run.guard?.flagged || runWasPrivate(run), shown: shownBy, emit: (e) => p.emit(e), hold: opts.control?.pause ? () => opts.control!.pause!() : undefined, ...(opts.harness ? { start: opts.harness } : {}),
       ...(opts.typed ? { request: checkRequest(input.text, !!input.attachments?.length) } : {}),
     })
     : undefined;

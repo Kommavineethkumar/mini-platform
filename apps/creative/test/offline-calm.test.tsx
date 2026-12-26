@@ -80,7 +80,10 @@ it("names a known cause in one plain sentence, and nothing for an unknown one", 
   expect(full).toBe(closed);
   expect(startFailedWhy(new Error("boom"))).toBeNull();
   expect(startFailedWhy(new MiniApiError("internal", "500", 500))).toBeNull();
-  for (const s of [offline, denied, closed]) expect(plain(s)).toBe(true);
+  const locked = startFailedWhy(new MiniApiError("conflict", "sealed", 409, { lock: "locked", reason: "sealed_locked" }));
+  expect(locked).toBe("Mini is locked. Unlock it first.");
+  expect(startFailedWhy(new MiniApiError("conflict", "taken", 409))).toBeNull();
+  for (const s of [offline, denied, closed, locked]) expect(plain(s)).toBe(true);
 });
 
 async function startFails(e: unknown) {

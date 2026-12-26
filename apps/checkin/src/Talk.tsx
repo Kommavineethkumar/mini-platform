@@ -12,7 +12,7 @@ import { FULL, readTo, type Talk } from "./useTalk";
 const MENU_WIDTH = 280;
 
 /** `visible`: this app's view is on screen, so what is open here is being read. `stands`: where a blocker's task is now. */
-export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; talk: Talk; visible: boolean; onNotice(text: string): void; stands?(task: string, blocker: string): ComponentChildren }) {
+export function EntryTalk({ u, talk, visible, onNotice, stands, acts }: { u: Update; talk: Talk; visible: boolean; onNotice(text: string): void; stands?(task: string, blocker: string): ComponentChildren; /** More to do with this check-in, after Reply (EntryHighlights.tsx). */ acts?: ComponentChildren }) {
   const { replies, tasks } = talk.thread(u.id), who = u.author?.name.trim() || "";
   const [open, setOpen] = useState(false), [writing, setWriting] = useState(false);
   /** Replies later than this stay marked while the thread is open, though they now count as read. */
@@ -46,11 +46,11 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
   }, [returned?.on, u.id]);
 
   const blockers = useMemo(() => blockersOf(u), [u]);
-  if (!talk.ready) return null;
+  if (!talk.ready) return acts ? <div class="talk"><div class="talk-row">{acts}</div></div> : null;
   const taken = new Set(tasks.map(t => t.key)), left = blockers.filter(b => !taken.has(b.key));
   // While this window makes a task its button stays where it is and says so; the row comes when the task is there.
   const rows = tasks.filter(t => t.key !== making), offer = talk.canWrite && (making !== null || left.length > 0);
-  if (!replies.length && !rows.length && !talk.canWrite) return null;
+  if (!replies.length && !rows.length && !talk.canWrite && !acts) return null;
 
   const draft = talk.draft(u.id), over = draft.trim().length - REPLY_MAX, box = writing && talk.canWrite;
   const close = () => { setWriting(false); setProblem(null); if (!replies.length) { setOpen(false); setUndo(null); } };
@@ -109,6 +109,7 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
         <span><RollingTally value={replies.length} /> {replies.length === 1 ? "reply" : "replies"}{fresh > 0 && <span class="talk-new">{`, ${fresh} new`}</span>}</span>
       </LinkButton>}
       {talk.canWrite && <LinkButton tone="muted" class="talk-reply" label={`${draft.trim() && !box ? "Finish your reply" : "Reply"} to ${who || "this check-in"}`} expanded={box} onClick={reply}>{draft.trim() && !box ? "Finish your reply" : "Reply"}</LinkButton>}
+      {acts}
       {offer && <LinkButton tone="muted" busy={making !== null} haspopup={left.length > 1 ? "menu" : undefined} expanded={left.length > 1 ? !!menu : undefined}
         title="Adds a blocker to the project’s Board, where everyone in the project sees it"
         label={making === null && left.length === 1 ? `Make a task from “${left[0]?.text}”` : undefined}

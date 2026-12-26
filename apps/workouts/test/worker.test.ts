@@ -1,6 +1,6 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { newlyAside } from "../src/aside";
@@ -338,6 +338,17 @@ describe("setup, the table, the launcher and the widget", () => {
     const busy = await run("workouts.launcher.start.v1", {});
     expect(checkLauncherScreen(busy)).toBeNull();
     expect(JSON.stringify(busy)).toContain("Go on with Legs");
+  });
+  it("finds an exercise, a plan and a workout in the command bar, and a press opens it", async () => {
+    await run("workouts.plan.save.v1", { name: "Legs", exercises: [{ name: "Squat" }] });
+    await run("workouts.log.v1", { text: "bench 60 3x8", name: "Push day", date: "2026-12-20", note: "Shoulder felt fine" });
+    const s = await run("workouts.launcher.find.v1", { query: "bench" });
+    expect(checkLauncherScreen(s)).toBeNull();
+    const items = (s as { sections: { title: string; items: LauncherItem[] }[] }).sections.flatMap((x) => x.items);
+    expect(items.map((i) => [i.title, i.subtitle])).toEqual([["Bench press", "Exercise · Last 20 December"], ["Squat", "Exercise · Not done yet"], ["Legs", "Plan · Squat"], ["Push day", "Workout · 20 December"]]);
+    expect(items.map((i) => Object.keys((i.actions?.[0] as { params: object }).params)[0])).toEqual(["exercise", "exercise", "plans", "workout"]);
+    expect(items[3]?.keywords).toEqual(["Shoulder felt fine"]);
+    for (const i of items) for (const a of i.actions ?? []) expect(launcherActionAllowed(manifest, a)).toBe(true);
   });
   it("shows this week in the widget, or the last time, and judges neither", async () => {
     const widget = async () => { const w = await run("workouts.widget.week.v1", {}); expect(checkWidgetData(w)).toBeNull(); return w; };

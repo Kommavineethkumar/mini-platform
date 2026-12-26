@@ -365,6 +365,20 @@ describe("the launcher", () => {
     expect(item?.actions?.[0]).toMatchObject({ params: { trip: id } });
     for (const a of item?.actions ?? []) expect(launcherActionAllowed(manifest, a as LauncherAction), a.title).toBe(true);
   });
+  it("finds a trip of long ago and a booking by its name or code, and opens the trip where that is", async () => {
+    const { id } = await add();
+    await run("trips.booking.add.v1", hotel);
+    await run("trips.plan.add.v1", { trip: id, text: "Uffizi gallery" });
+    for (let i = 0; i < 45; i++) await add(`Walk ${i}`, { from: "2020-05-01", to: "2020-05-02" });
+    const s = await run("trips.launcher.find.v1", { query: "walk" });
+    expect(checkLauncherScreen(s)).toBeNull();
+    const all = (s as { items: LauncherItem[] }).items, of = (t: string) => all.find((i) => i.title === t);
+    expect(all.filter((i) => i.title.startsWith("Walk"))).toHaveLength(45);
+    expect(of("Hotel Giotto")).toMatchObject({ subtitle: "Tuscany · Fri 14 May, 15:00", keywords: expect.arrayContaining(["HX7K2P"]), actions: [{ do: "open", params: { trip: id, tab: "bookings" } }, { do: "copy", text: "HX7K2P" }] });
+    expect(of("Uffizi gallery")).toMatchObject({ subtitle: "Tuscany · Idea", actions: [{ params: { trip: id, tab: "plan" } }] });
+    const asked = await worker["trips.launcher.find.v1"]({ query: "giotto" }, host.ctxFor({ actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } }));
+    expect(JSON.stringify(asked)).not.toContain("HX7K2P");
+  });
   it("hands no code to an agent that asks for the screen", async () => {
     await add();
     await run("trips.booking.add.v1", hotel);

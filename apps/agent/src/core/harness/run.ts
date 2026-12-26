@@ -5,6 +5,7 @@ import type { Setup } from "../setups";
 import type { AgentEvent, AskQuestion, KvStore, Run, ToolSpec } from "../types";
 import { ASK_TOOL } from "../virtual-names";
 import { noteAppChat } from "./app";
+import { readPanel, slug } from "@mini/types/agentSetup";
 import { specOf } from "./builtin";
 import { readSigns } from "./indicators";
 import { addLesson, addSuggestion, changeKept, countLessons, inUse, KEPT_LIMITS, lessonRefused, openKept } from "./kept";
@@ -14,7 +15,7 @@ import type { RequestCheck } from "./request";
 import { checkSafety } from "./safety";
 import { aboutMinutes, fits, questionCost, spentOn } from "./time";
 import type { HarnessStart, Lesson, Met, Outcome, WorkSpec, WorkState } from "./types";
-import { addIndicator, addNote, addReading, changeWork, fillIn, line, newWork, openWork, setMinutes, toldChanges } from "./work";
+import { addControl, putPanel, sayAt, stagesOf, addIndicator, addNote, addReading, changeWork, fillIn, line, newWork, openWork, setMinutes, toldChanges } from "./work";
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
@@ -44,6 +45,8 @@ export interface HarnessPort {
   /** A trial run: the chat's record is read, and nothing is written. */
   dry?: boolean;
   emit: (e: AgentEvent) => void;
+  /** Holds the run before its next step, where it can be held. */
+  hold?: () => void;
 }
 
 const LINE = { type: "string", maxLength: 300 } as const;
@@ -58,9 +61,9 @@ const NOTE_SPEC: ToolSpec = {
         items: {
           type: "object",
           properties: {
-            kind: { type: "string", enum: ["choice", "guess", "saw", "varies", "reading", "indicator", "lesson", "improve"] },
-            text: { ...LINE, description: "The line itself. choice: what you picked. indicator: its value." },
-            about: { type: "string", maxLength: 120, description: "choice: what it was about. reading: the target's id. indicator: its name." },
+            kind: { type: "string", enum: ["choice", "guess", "saw", "varies", "reading", "stage", "panel", "control", "reply", "indicator", "lesson", "improve"] },
+            text: { ...LINE, description: "The line itself. choice: what you picked. indicator: its value. stage: what you set out to do there. panel, control: its title." },
+            about: { type: "string", maxLength: 120, description: "choice: what it was about. reading: the target's id. indicator: its name. stage: its id. reply: the id of their line." },
             why: LINE,
             options: { type: "array", maxItems: 5, items: { type: "object", properties: { label: { type: "string", maxLength: 120 }, gives: { type: "string", maxLength: 160 }, costs: { type: "string", maxLength: 160 } }, required: ["label"] }, description: "choice: what else there was." },
             because: { type: "array", maxItems: 6, items: { type: "string" }, description: "choice: ids of the person's answers it rests on." },
@@ -71,6 +74,20 @@ const NOTE_SPEC: ToolSpec = {
             change: { type: "string", maxLength: 120, description: "reading: what you had changed just before." },
             values: { type: "array", maxItems: 30, items: { type: ["number", "string"] }, description: "reading: each run's number. A new indicator: its 2 to 5 values." },
             unit: { type: "string", maxLength: 12 },
+            panel: {
+              type: "object", description: "panel: what it shows. figures: label with value or text. bars: label, value, was (before). list: label, text. table: columns, cells.",
+              properties: {
+                shape: { type: "string", enum: ["figures", "bars", "table", "list"] }, note: { type: "string", maxLength: 200 },
+                rows: { type: "array", maxItems: 12, items: { type: "object", properties: { label: { type: "string", maxLength: 80 }, value: { type: "number" }, was: { type: "number" }, text: { type: "string", maxLength: 80 }, tone: { type: "string", enum: ["ok", "warn", "bad", "none"] } }, required: ["label"] } },
+                columns: { type: "array", maxItems: 5, items: { type: "string", maxLength: 28 } }, cells: { type: "array", maxItems: 12, items: { type: "array", maxItems: 5, items: { type: "string", maxLength: 80 } } },
+              },
+              required: ["shape"],
+            },
+            control: {
+              type: "object", description: "control: something the person can turn from now on. steps: 2 to 5 options from one end to the other. Say in why what it changes.",
+              properties: { shape: { type: "string", enum: ["steps", "number", "switch"] }, options: { type: "array", maxItems: 5, items: { type: "string", maxLength: 24 } }, min: { type: "number" }, max: { type: "number" }, step: { type: "number" }, start: { type: ["string", "number", "boolean"] } },
+              required: ["shape"],
+            },
             tool: { type: "string", maxLength: 120, description: "saw, reading: the tool whose result shows it." },
           },
           required: ["kind", "text"],
@@ -105,6 +122,8 @@ export class HarnessRun {
   /** The Agent was asked for its account once. */
   private owed = false;
   private wrote = false;
+  /** It was asked to hold in this turn: the next look comes after the person let it go on. */
+  private justHeld = false;
 
   private constructor(private readonly p: HarnessPort) {
     this.spec = specOf(p.setup.work!);
@@ -116,11 +135,11 @@ export class HarnessRun {
     h.lessons = kept ? inUse(kept) : [];
     // A new task in the same chat begins with the panel as the person left it, and without the last one's account.
     await h.change((w) => {
-      const { outcome: _o, feedback: _f, ...rest } = w;
+      const { outcome: _o, feedback: _f, heldAt: _h, ...rest } = w;
       const next = w.outcome && w.outcome.run !== p.run.id ? rest : w, s = p.start;
       if (!s || next.asked || next.notes.length || Object.keys(next.fill).length) return next;
       const filled = Object.entries(s.fill ?? {}).reduce((x, [id, text]) => fillIn(x, h.spec, id, text, s.by), next);
-      return { ...(s.minutes === undefined ? filled : setMinutes(filled, s.minutes)), ...(s.added?.length ? { added: s.added } : {}), ...(s.picked ? { picked: s.picked } : {}) };
+      return { ...(s.minutes === undefined ? filled : setMinutes(filled, s.minutes)), ...(s.added?.length ? { added: s.added } : {}), ...(s.picked ? { picked: s.picked } : {}), ...s.canvas };
     });
     await h.signs({ ...(p.request ? { request: p.request } : {}) });
     if (!p.dry) await noteAppChat(p.kv, p.setup, p.chat).catch(() => undefined);
@@ -160,6 +179,9 @@ export class HarnessRun {
   async tail(): Promise<string> {
     if (!this.p.dry) { const now = await openWork(this.p.kv, this.p.chat).catch(() => undefined); if (now?.setup === this.p.setup.id) this.work = now; }
     const text = harnessTail(this.spec, this.work, { ask: this.p.ask, started: this.started || this.work.asked > 0 });
+    // It goes on, so nobody holds it any more.
+    if (this.work.heldAt && !this.justHeld) await this.change(({ heldAt: _h, ...w }) => w);
+    this.justHeld = false;
     // Told once: from here on it stands in the history of what the model did about it.
     await this.change(toldChanges);
     this.started ||= this.p.run.steps.some((s) => s.kind === "tool");
@@ -258,11 +280,45 @@ export class HarnessRun {
         await this.change((w) => addNote(w, { ...base, kind: "saw", ...(typeof s === "string" ? {} : { step: s.step }) }));
         return typeof s === "string" ? { say: `"${text.slice(0, 60)}" is kept without proof. ${s}` } : true;
       }
+      case "stage": return this.stage(n, text);
+      case "panel": {
+        const made = readPanel({ ...(isRecord(n.panel) ? n.panel : {}), title: text, ...(typeof n.unit === "string" ? { unit: n.unit } : {}) }, p.newId("panel"));
+        if (typeof made === "string") return `The panel "${text}" was left out. ${made}`;
+        await this.change((w) => putPanel(w, made, p.now()));
+        return true;
+      }
+      case "reply": {
+        const to = line(n.about, 80), had = this.work.talk?.length;
+        await this.change((w) => sayAt(w, { id: p.newId("talk"), to, text: line(n.text, 600) }, p.now()));
+        return this.work.talk?.length !== had ? true : `The reply was left out: there is no line "${to.slice(0, 40)}" on the canvas.`;
+      }
+      case "control": {
+        // What stands on a control reaches the Agent as the person's own word once it is turned, so it may never be about trust.
+        const words = [text, why ?? "", ...(isRecord(n.control) ? list(n.control.options).filter((o): o is string => typeof o === "string") : [])].filter(Boolean), no = words.map((x) => lessonRefused(x, "agent")).find(Boolean);
+        if (no) return `The control "${text}" was left out: a control is about how to work, never about permission, approvals, limits or spending.`;
+        let id: string | undefined;
+        await this.change((w) => { const m = addControl(w, this.spec, { ...(isRecord(n.control) ? n.control : {}), label: text, ...(why ? { about: why } : {}), ...(typeof n.unit === "string" ? { unit: n.unit } : {}) }); id = m?.id; return m?.work ?? w; });
+        return id ? true : `The control "${text}" was left out: steps need 2 to 5 options, number needs min below max, and a chat has room for 6.`;
+      }
       case "reading": return this.reading(n, text);
       case "indicator": return this.indicator(n, text, why);
       case "lesson": case "improve": return this.learn(n, text, why);
       default: return "A note was left out: its kind is not known.";
     }
+  }
+
+  /** It comes to another station. Where the person wants to look first, the run is held before its next step. */
+  private async stage(n: Record<string, unknown>, text: string): Promise<true | string | { say: string }> {
+    const { p } = this, all = stagesOf(this.spec), key = line(n.about, 60) || text, s = all.find((x) => x.id === key || x.label.toLowerCase() === key.toLowerCase() || x.id === slug(key));
+    if (!s) return `There is no stage "${key.slice(0, 40)}". They are: ${all.map((x) => x.id).join(", ")}.`;
+    if (this.work.went?.at(-1)?.stage === s.id && this.work.went.at(-1)!.run === p.run.id) return true;
+    const stop = !!this.work.stops?.includes(s.id);
+    await this.change((w) => ({ ...w, went: [...(w.went ?? []), { stage: s.id, at: p.now(), run: p.run.id, ...(text.toLowerCase() === s.label.toLowerCase() || text === s.id ? {} : { text }) }].slice(-60), ...(stop && p.hold ? { heldAt: s.id } : {}) }));
+    if (!stop) return true;
+    if (!p.hold) return { say: `The person wants to look before "${s.label}". Tell them what you have and what you would do there, and end your turn. Do not start it.` };
+    this.justHeld = true;
+    p.hold();
+    return { say: `The person wanted to look before "${s.label}", so Mini holds you here until they let you go on. Then read what they changed before you start it.` };
   }
 
   private async reading(n: Record<string, unknown>, text: string): Promise<true | string | { say: string }> {
