@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ago, appName, bytes, cpu, duration, plural, share, clock, stamp } from "../src/core/format";
+import { ago, appName, bytes, cpu, duration, plural, share, clock } from "../src/core/format";
 
 describe("formatting", () => {
-  it("writes a time on the reader's clock, and plainly for a widget, whose worker does not know it", () => {
+  it("writes a time on the reader's clock", () => {
     const t = new Date(2026, 11, 24, 14, 2, 9).getTime();
     expect(clock(t)).toBe("2:02:09 PM");
     expect(clock(t, false)).toBe("2:02 PM");
-    expect(stamp(t)).toBe("14:02:09");
   });
 
   it("writes sizes with three significant figures", () => {
@@ -47,7 +46,7 @@ describe("formatting", () => {
     expect(plural(8, "core")).toBe("8 cores");
     expect(plural(2, "process", "processes")).toBe("2 processes");
     expect(appName("dev.mini.terminal")).toBe("Terminal");
-    expect(appName("dev.acme.maps")).toBe("maps");
+    expect(appName("dev.acme.maps")).toBe("Maps");
     expect(appName(null)).toBe("");
   });
   it("says a small part of something as under 1%, never as nothing", () => {
