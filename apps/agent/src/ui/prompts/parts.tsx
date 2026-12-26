@@ -19,7 +19,6 @@ export const PromptTile = ({ p }: { p: Pick<LibraryPrompt, "folder" | "title"> }
 /** The words of a prompt with each blank as a small mark, or with what fills it. `at`: the blank being filled in now. */
 export function PromptWords({ words, blanks, values, at }: { words: string; blanks: readonly PromptBlank[]; values?: Readonly<Record<string, string>>; at?: string }) {
   return <>{piecesOf(words, blanks, values).map((p, i) => (p.blank
-    // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text are told apart by where they stand
     ? <span key={i} class="pl-blank" data-filled={p.filled ? "" : undefined} data-now={at && p.blank.toLowerCase() === at ? "" : undefined}>{p.text}</span> : p.text))}</>;
 }
 

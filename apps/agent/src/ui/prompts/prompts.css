@@ -98,7 +98,7 @@
 .pl-choices { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .pl-choice { min-height: 32px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: var(--pill); box-shadow: var(--pill-shadow); color: var(--ink2); font: inherit; font-size: var(--fs-body); }
 .pl-choice:hover { box-shadow: var(--hover-shadow); color: var(--ink); }
-.pl-choice[aria-checked="true"] { background: var(--agent-wash); box-shadow: inset 0 0 0 1.5px var(--agent); color: var(--agent-ink); font-weight: var(--fw-semibold); }
+.pl-choice[aria-checked="true"] { background: var(--agent-wash); box-shadow: inset 0 0 0 1.5px var(--agent); color: var(--agent-ink); font-weight: var(--fw-semibold); } /* style-ok: the ring of the choice that is taken, in the colour of the Agent */
 .pl-find > div > .inp { width: 100%; }
 .pl-find > .btn { margin-top: var(--sp-15); }
 .pl-spin { position: absolute; inset-block: 0; inset-inline-end: var(--sp-25); display: flex; align-items: center; }

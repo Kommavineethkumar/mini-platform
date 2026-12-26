@@ -160,6 +160,7 @@ export function PromptLibrary({ c, s }: { c: Controller; s: UiState }) {
   return (
     <>
       <Dialog key="library" class="pl-dialog" width={920} title="Prompts" sub="Keep what you ask often. Leave blanks, and fill them in each time." label="Prompts" typed={false} first=".pl-top input" onClose={leave}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: files dropped anywhere here come in; the menu has Import for the keyboard */}
         <div class="pl" data-own-drop="" data-drop={drop ? "" : undefined}
           onDragOver={(e) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); setDrop(true); }}
           onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setDrop(false); }}
@@ -191,7 +192,7 @@ export function PromptLibrary({ c, s }: { c: Controller; s: UiState }) {
             )}
             {nothing ? <EmptyPanel size="compact" icon="search" announce title={q ? `No prompt matches “${q}”` : "Nothing here yet"} body={q ? "Try another word, or look in all prompts." : undefined}
               {...(q ? { action: { label: "Clear search", onClick: () => { setQuery(""); setPlace({ kind: "all" }); main.current?.querySelector("input")?.focus(); } } } : {})} />
-              : <div {...grid.props} class="pl-cards" aria-label="Prompts">
+              : <div {...grid.props} class="pl-cards">
                 {mine.length > 0 && <section aria-label="Your prompts">
                   {(at.kind === "all" || at.kind === "fav") && shownReady.length > 0 && <h3>Yours</h3>}
                   <div class="pl-grid">{mine.map(card)}</div>

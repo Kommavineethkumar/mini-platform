@@ -102,7 +102,6 @@ export function PromptEditor({ c, edit, folders, handle, onDirty, onSaved }: { c
     const bad = wrong?.at === "blank" && wrong.blank?.toLowerCase() === b.name.toLowerCase();
     return (
       // By place, not by name: renaming one must not take the box from under the keyboard.
-      // biome-ignore lint/suspicious/noArrayIndexKey: see above
       <li key={i} class="pl-ask" data-blank={b.name.toLowerCase()}>
         <span class="pl-ask-icon" aria-hidden="true"><Icon name={KIND_WORDS[b.kind].icon} size={15} /></span>
         <BlankName value={b.name} others={blanks.filter((x) => x !== b).map((x) => x.name)} onName={(v) => rename(b, v)} />
@@ -136,7 +135,7 @@ export function PromptEditor({ c, edit, folders, handle, onDirty, onSaved }: { c
         <div>
           <div class="pl-words-head">
             <label class="lbl" for={`${id}-w`}>What the Agent should do</label>
-            {/* The press must not take the selection away before it is read. */}
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: the press must not take the selection away before the button reads it */}
             <span onMouseDown={(e) => e.preventDefault()}><Button size="sm" icon="plus" title="Select words first to turn them into a blank" disabled={blanks.length >= PROMPT_LIMITS.blanks} onClick={addBlank}>Add a blank</Button></span>
           </div>
           <div class="pl-write" data-bad={wrong?.at === "words" ? "" : undefined}>

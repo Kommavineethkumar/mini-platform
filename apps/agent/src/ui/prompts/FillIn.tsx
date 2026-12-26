@@ -76,15 +76,13 @@ export function PromptFillIn({ c, fill, running }: { c: Controller; fill: Prompt
     return (
       <div key={key} class="pl-q" data-ask={key} onFocusIn={() => setOn(key)}>
         {b.kind === "long" ? <TextArea label={label} rows={3} value={v.text} error={error} maxLength={PROMPT_LIMITS.words} onInput={(text) => put(b, { text })} />
-          : b.kind === "date" ? <>
-            <div class="pl-day">
-              <Field label={label} type="date" value={v.day ?? ""} error={error} width="fit-content" onInput={(day) => put(b, { day, text: sayDay(day) })} onEnter={() => next(b)} />
-              <span class="pl-quick">{([["Today", 0], ["Tomorrow", 1], ["In a week", 7]] as const).map(([word, days]) => {
-                const n = new Date(), day = dayStamp(new Date(n.getFullYear(), n.getMonth(), n.getDate() + days));
-                return <button key={word} type="button" class="pick" aria-label={`${b.name}: ${word}`} aria-pressed={v.day === day} onClick={() => put(b, { day, text: sayDay(day) })}>{word}</button>;
-              })}</span>
-            </div>
-          </>
+          : b.kind === "date" ? <div class="pl-day">
+            <Field label={label} type="date" value={v.day ?? ""} error={error} width="fit-content" onInput={(day) => put(b, { day, text: sayDay(day) })} onEnter={() => next(b)} />
+            <span class="pl-quick">{([["Today", 0], ["Tomorrow", 1], ["In a week", 7]] as const).map(([word, days]) => {
+              const n = new Date(), day = dayStamp(new Date(n.getFullYear(), n.getMonth(), n.getDate() + days));
+              return <button key={word} type="button" class="pick" aria-label={`${b.name}: ${word}`} aria-pressed={v.day === day} onClick={() => put(b, { day, text: sayDay(day) })}>{word}</button>;
+            })}</span>
+          </div>
             : b.kind === "choice" && options.length <= BUTTONS ? <>
               <span class="lbl" id={`${id}-${key}`}>{label}</span>
               <RadioGroup class="pl-choices" labelledBy={`${id}-${key}`}>
