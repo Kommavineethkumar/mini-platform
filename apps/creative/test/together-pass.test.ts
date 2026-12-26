@@ -7,10 +7,12 @@ import { carriedCards } from "../src/carry";
 import { storyOf } from "../src/catchMeUp";
 import { copiesOf } from "../src/copyCards";
 import { boardBackPlan, sessionBoardOf } from "../src/fromBoard";
+import { sessionPrefill } from "../src/handoff";
 import { sayStep, shelfOf, shelfProblem } from "../src/history";
 import { laneEntryId, lanesIn, type LaneItem } from "../src/laneItems";
 import { boardOf, removalOf, validItem, type Card, type Entry, type Item } from "../src/model";
 import { readSession } from "../src/outcomes";
+import { recapParts } from "../src/recapOrder";
 import { peekSession } from "../src/sessionChoices";
 import { whenId, type When } from "../src/timelineItems";
 import { whensOf } from "../src/cardDays";
@@ -32,7 +34,7 @@ describe("a card's days on the timeline go where the card goes", () => {
   });
   it("are copied with it to another session, but not while it was taken off the timeline", () => {
     const all = [card("a", "ideas"), when("a"), card("b", "ideas"), when("b", { off: true, end: null, who: null })];
-    const [a, b] = copiesOf([...view(all, "a"), ...view(all, "b")], "brainstorm", ANA, 50, ((n) => () => `new${++n}`)(0), undefined, [], whensOf(all));
+    const [a, b] = copiesOf([...view(all, "a"), ...view(all, "b")], "brainstorm", ANA, 50, ((n) => () => `new${++n}`)(0), undefined, undefined, [], whensOf(all));
     expect(a?.more).toEqual([{ op: "set", id: whenId("new1"), value: { t: "when", card: "new1", start: "2027-01-04", end: "2027-01-08", who: BEN, by: ANA, at: 50 } }]);
     for (const m of a?.more ?? []) expect(validItem(m.id, m.value)).toBeNull();
     expect(b).not.toHaveProperty("more");
@@ -53,7 +55,7 @@ describe("a card's days on the timeline go where the card goes", () => {
 describe("lanes that people named, added or took off", () => {
   it("take a copied card in the session that has them, and one that was taken off sends it on", () => {
     const all = [lane(RISKS, "Risks"), card("a", RISKS), card("b", "decided")], cards = [...view(all, "a"), ...view(all, "b")];
-    const to = (there: Entry<Item>[]) => copiesOf(cards, "brainstorm", ANA, 50, () => "x", undefined, there).map((m) => m.card.lane);
+    const to = (there: Entry<Item>[]) => copiesOf(cards, "brainstorm", ANA, 50, () => "x", undefined, undefined, there).map((m) => m.card.lane);
     expect(to([])).toEqual(["ideas", "decided"]);
     expect(to([lane(RISKS, "Risks"), lane("decided", "Decided", { gone: "shortlist" })])).toEqual([RISKS, "shortlist"]);
   });
@@ -77,6 +79,15 @@ describe("lanes that people named, added or took off", () => {
     expect(seen.lanes?.("meeting").map((l) => l.title)).toEqual(["Today", "Notes", "Actions", "Risks"]);
     expect(await peekSession({ room: async () => sharedRoom([card("a", "agenda")]).as(ANA) } as never, "k", "s1")).toEqual({ state: "ok" });
     expect(questionLane("review", lanesIn([lane("question", "Questions", { gone: "good" })], "review"))).toBe(lanesIn([], "review")[0]?.id);
+  });
+  it("come after what was decided in what an app is made from", () => {
+    const board = boardOf([lane(RISKS, "Risks", { pos: 1 }), card("a", RISKS), card("b", "decided")], "brainstorm", ANA.id), words = sessionPrefill({ session: "s", title: "Plan", kind: "brainstorm" }, board, false);
+    expect(words.indexOf("Decided:")).toBeGreaterThan(0);
+    expect(words.indexOf("Risks:")).toBeGreaterThan(words.indexOf("Decided:"));
+  });
+  it("do not take the place of what was decided in the recap and the report", () => {
+    const board = boardOf([lane(RISKS, "Risks", { pos: 1 }), card("a", RISKS), card("b", "decided")], "brainstorm", ANA.id);
+    expect(recapParts("brainstorm", board).filter((p) => p.cards.length > 0).map((p) => [p.title, p.stage])).toEqual([["Decided", "agreed"], ["Risks", "rest"]]);
   });
   it("are called by their own name in what somebody missed", () => {
     const told = (extra: Entry<Item>[]) => {
