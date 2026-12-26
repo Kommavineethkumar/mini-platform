@@ -36,7 +36,7 @@ function Group({ id, title, count, children }: { id: string; title: string; coun
   useRowStops(box);
   return (
     <section ref={box} aria-labelledby={`kt-${id}`}>
-      <h2 id={`kt-${id}`} class="kt-group">{title}{count !== undefined && <><span class="sr-only">, </span><RollingTally class="num kt-count" value={count} /><span class="sr-only">{count === 1 ? " person" : " people"}</span></>}</h2>
+      <h2 id={`kt-${id}`} class="kt-group mini-home-label">{title}{count !== undefined && <><span class="sr-only">, </span><RollingTally class="num kt-count" value={count} /><span class="sr-only">{count === 1 ? " person" : " people"}</span></>}</h2>
       {children}
     </section>
   );
@@ -66,7 +66,7 @@ export function ComingList({ coming, today, openId, onOpen }: { coming: readonly
   return (
     <Group id="coming" title="Coming up">
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" ref={list} class="kt-card">
+      <ul role="list" ref={list} class="kt-card mini-home-list">
         {shown.map((c, i) => (
           <li key={keys[i]} data-flip-key={keys[i]}>
             <ListRow size="lg" wrap selected={c.id === openId} data-col="open" onClick={() => onOpen(c.id)} aria-label={c.text}
@@ -87,7 +87,7 @@ export function PassedList({ passed, openId, onOpen }: { passed: readonly Passed
   return (
     <Group id="passed" title="Just passed">
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" ref={list} class="kt-card">
+      <ul role="list" ref={list} class="kt-card mini-home-list">
         {shown.map((p) => <li key={p.id} data-flip-key={`passed ${p.id}`}><ListRow size="lg" wrap selected={p.id === openId} data-col="open" onClick={() => onOpen(p.id)} aria-label={[p.title, p.when, p.years].filter(Boolean).join(", ")} lead={<Leaf date={p.date} />} title={<><bdi>{p.name}</bdi>&#39;s birthday</>} sub={<Facts facts={[p.when, p.years]} />} /></li>)}
       </ul>
       {more}
@@ -101,7 +101,7 @@ export function PromiseList({ promises, openId, onOpen, onDone }: { promises: re
   return (
     <Group id="promises" title="You promised">
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" ref={list} class="kt-card">
+      <ul role="list" ref={list} class="kt-card mini-home-list">
         {shown.map((o) => <li key={o.promise} data-flip-key={`promise ${o.promise}`}><ListRow size="lg" wrap selected={o.id === openId} data-col="open" onClick={() => onOpen(o.id)} aria-label={[o.text, o.name, o.when].filter(Boolean).join(", ")} lead={<Avatar name={o.name} size={28} />} title={o.text} sub={<Facts facts={[o.name, o.when]} />}
           actions={<span data-col="act"><Button size="sm" label={`${o.text}, done`} onClick={() => onDone(o)}>Done</Button></span>} /></li>)}
       </ul>
@@ -118,7 +118,7 @@ function Row({ row, sub, held, openId, onOpen, onTalked, onMenu, quiet, above, l
       : above && row.hello ? null : <Button size="sm" label={`Talked to ${row.name} today`} onClick={() => onTalked(row)}>Talked today</Button>;
   return (
     <li data-id={row.id} data-flip-key={`${list} ${row.id}`} data-quiet={quiet && !held ? "" : undefined}>
-      <ListRow size="lg" wrap selected={row.id === openId} title={row.name} sub={sub} lead={<Avatar name={row.name} size={28} />} data-col="open" onClick={() => onOpen(row.id)}
+      <ListRow size="lg" wrap selected={row.id === openId} title={row.name} sub={sub} lead={<Avatar name={row.name} size={36} />} data-col="open" onClick={() => onOpen(row.id)}
         actions={<><span data-col="act">{talked}</span><span data-col="menu"><IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} /></span></>} />
     </li>
   );
@@ -129,7 +129,7 @@ export function HelloList({ people, ...on }: RowActions & { people: readonly Per
   return (
     <Group id="hello" title="Say hello">
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" ref={list} class="kt-card">{shown.map((r) => <Row key={r.id} {...on} list="hello" row={r} held={on.held.has(r.id)} sub={<Facts facts={talkFacts(on.held.get(r.id) ?? r)} />} />)}</ul>
+      <ul role="list" ref={list} class="kt-card mini-home-list">{shown.map((r) => <Row key={r.id} {...on} list="hello" row={r} held={on.held.has(r.id)} sub={<Facts facts={talkFacts(on.held.get(r.id) ?? r)} />} />)}</ul>
       {more}
     </Group>
   );
@@ -142,7 +142,7 @@ export function EveryoneList({ people, found, title, resetKey, above, ...on }: R
   return (
     <Group id="all" title={title} count={people.length}>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" class="kt-card">{people.slice(0, shown).map((r) => { const inside = found.get(r.id); return <Row key={r.id} {...on} list="all" row={r} held={on.held.has(r.id)} quiet above={above} sub={inside ? `“${inside}”` : plainSub(r)} />; })}</ul>
+      <ul role="list" class="kt-card mini-home-list">{people.slice(0, shown).map((r) => { const inside = found.get(r.id); return <Row key={r.id} {...on} list="all" row={r} held={on.held.has(r.id)} quiet above={above} sub={inside ? `“${inside}”` : plainSub(r)} />; })}</ul>
       {hasMore && <div ref={sentinelRef} />}
     </Group>
   );

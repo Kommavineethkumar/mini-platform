@@ -54,7 +54,7 @@ const peopleWord = (n: number): string => (n === 1 ? "1 person" : `${n} people`)
 function BesideCard({ id, children }: { id: string; children: ComponentChildren }) {
   const card = useRef<HTMLDivElement>(null);
   useSettle(card, id, SETTLE_SM);
-  return <div ref={card} class="kt-beside-card">{children}</div>;
+  return <div ref={card} class="kt-beside-card mini-home-card">{children}</div>;
 }
 
 export function App() {
@@ -293,7 +293,7 @@ export function App() {
             </EmptyPanel>
           ) : <>
             <header class="kt-head">
-              <p class="kt-sum">{home.summary}</p>
+              <p class="kt-sum mini-home-figure">{home.summary}</p>
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add person</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />
             </header>

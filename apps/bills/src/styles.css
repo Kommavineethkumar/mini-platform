@@ -1,9 +1,9 @@
 html, body, #app { height: 100%; }
-body { margin: 0; overflow: hidden; background: var(--ground); }
+body { margin: 0; overflow: hidden; }
 .boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
 
 /* One centred column; a bill opened in a wide pane takes a second one beside it. Each scrolls by itself. */
-.bills { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.bills { box-sizing: border-box; height: 100%; overflow: auto; color: var(--ink); font-size: var(--fs-body); }
 .bills p, .bills h2, .bills h3, .bills dl { margin: 0; }
 .bills ul { margin: 0; padding: 0; list-style: none; }
 .bi-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
@@ -20,7 +20,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bi-head-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
 .bi-sum { flex: 1 1 calc(var(--fs-head) * 7.5); overflow-wrap: anywhere; min-width: 0; display: grid; gap: var(--sp-05); padding-top: max(0px, calc((var(--hit) - var(--fs-head) * var(--lh-tight)) / 2)); }
 .bi-sum > .muted { font-size: var(--fs-sm); }
-.bi-to-come { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
 .bi-over-limit { color: var(--warn-ink); font-weight: var(--fw-medium); }
 .bi-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); font-size: var(--fs-sm); text-align: center; }
 .bi-starters { justify-content: center; }
@@ -35,17 +34,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- list */
 .bi-groups { display: flex; flex-direction: column; gap: var(--sp-5); }
-.bi-group { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .bi-group[data-now] { color: var(--ink); }
-.bi-card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 /* A bill on its way to another card (the kit's useListMotion lifts it) is not cut off by the edge of the one it goes to. */
 .bi-card:has(> li[style*="z-index"]) { overflow: visible; }
-.bi-card > :not(:first-child) { border-top: 1px solid var(--hair-0); }
-.bi-card .mini-lr, .bi-card .mini-lr-main { border-radius: 0; }
-.bi-card .mini-lr-main { padding-block: var(--sp-2); }
-/* The ring of the row the keyboard is on follows the corners of its card. */
-.bi-card > li:first-child :is(.mini-lr, .mini-lr-main) { border-start-start-radius: var(--c-card-r, var(--r-lg)); border-start-end-radius: var(--c-card-r, var(--r-lg)); }
-.bi-card > li:last-child :is(.mini-lr, .mini-lr-main) { border-end-start-radius: var(--c-card-r, var(--r-lg)); border-end-end-radius: var(--c-card-r, var(--r-lg)); }
 /* The amounts stand in one line at the end of every row, and Paid never waits for a hover. The row's button reaches under them. */
 .bi-card .mini-lr[data-actions] { position: relative; padding-inline-end: var(--sp-3); }
 .bi-card .mini-lr-actions { gap: var(--sp-3); opacity: 1; }
@@ -77,6 +68,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- bars */
 .bi-say { font-size: var(--fs-title); text-wrap: pretty; }
 .bi-bars { display: grid; gap: var(--sp-1); }
+.bills .bi-bars { padding: var(--sp-25) var(--sp-4); }
+/* The bills of a month stand in the card its bar is on. */
+.bi-bars .mini-home-list { background: var(--fill); box-shadow: none; }
 .bi-bars > li { min-width: 0; }
 .bi-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-1) var(--sp-3); box-sizing: border-box; width: calc(100% + 2 * var(--sp-2)); margin-inline: calc(-1 * var(--sp-2)); padding: var(--sp-15) var(--sp-2) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: default; }
 button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
@@ -85,12 +79,13 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-bar[aria-expanded="true"] .bi-bar-name .muted { font-weight: var(--fw-regular); }
 .bi-track { grid-column: 1 / -1; display: block; height: 6px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .bi-track > span { display: block; min-width: 3px; height: 100%; border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 62%, var(--ground)); }
+.bi-track[data-tone] > span { background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
 .bi-track[data-strong] > span { background: var(--accent); }
 .bi-inside { margin-block: var(--sp-1) var(--sp-3); }
 
 /* ---------------------------------------------------------------- one bill */
 .bi-beside { box-sizing: border-box; padding: var(--sp-5) var(--sp-4) var(--sp-8) var(--sp-05); }
-.bi-beside-card { padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.bi-beside-card { padding: var(--sp-4); }
 .bi-beside:focus { outline: none; }
 .bi-beside:focus-visible > .bi-beside-card { outline: 2px solid var(--focus-ring); }
 .bi-beside-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); }

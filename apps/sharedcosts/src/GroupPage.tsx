@@ -41,7 +41,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
       <header class="head">
         <IconButton icon="left" label="All groups" onClick={onBack} />
         <div class="head-text">
-          <h1 class="t-head" tabIndex={-1}>{g.name}</h1>
+          <h1 class="mini-home-figure" tabIndex={-1}>{g.name}</h1>
           <p class="muted" aria-hidden="true"><RollingFigures text={state} /></p><p class="sr-only" aria-live="polite">{state}</p>
           {g.shared && <p class="muted shared"><Icon name="users" size={13} /><span>{sharedLine(g.shared, fixed, !!sharing?.offline)}</span></p>}
           {/* In a team, a group of teammates' names reads as theirs too. It is not, until it is shared. */}
@@ -105,7 +105,7 @@ function Settle({ desk, group: g, fixed, onPaid, onAsk }: { desk: Desk; group: G
       <div class="part-head" data-flip-key="head"><h2 id="settle">Settle up</h2><Button size="sm" kind="ghost" icon="copy" haspopup="dialog" onClick={() => onAsk("summary")}>Copy summary</Button></div>
       {g.payments.length === 0 ? <p class="muted" data-flip-key="even">Everyone is even. Nobody has to pay.</p> : (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-        <ul class="pays" role="list">
+        <ul class="pays mini-home-list" role="list">
           {g.payments.map((p) => {
             const words = payWords(personCalled(g, p.from), personCalled(g, p.to)), amount = desk.say(minorOf(p.amount, g.currency), g.currency);
             return (
@@ -130,7 +130,7 @@ function Balances({ desk, group: g, onExplain, onBudget }: { desk: Desk; group: 
     <section class="part" aria-labelledby="balances">
       <div class="part-head"><h2 id="balances">Balances</h2></div>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul class="balances" role="list">
+      <ul class="balances mini-home-list" role="list">
         {g.people.map((p) => (
           <li key={p.id}>
             <button type="button" class="balance" title="See how it adds up" aria-haspopup="dialog" onClick={() => onExplain(p.name)}>

@@ -46,7 +46,7 @@ export function TeamHead({ subs, onAdd, onMore }: { subs: TeamSubs; onAdd: () =>
   return (
     <header class="bi-head">
       <div class="bi-sum">
-        <p class="bi-to-come">{sums.length ? <RollingFigures text={capital(sayYear(sums))} /> : countText(rows)}</p>
+        <p class="bi-to-come mini-home-figure">{sums.length ? <RollingFigures text={capital(sayYear(sums))} /> : countText(rows)}</p>
         {sums.length > 0 && <p class="muted">{countText(rows)}</p>}
         {limit && <p class={isOver(limit, rows) ? "bi-over-limit" : "muted"}>{limitText(limit, rows, sayPrice)}</p>}
       </div>
@@ -136,9 +136,9 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
     );
   };
   const group = <R,>(key: string, title: string, all: readonly R[], row: (r: R) => preact.JSX.Element, now?: boolean) => all.length > 0 && (
-    <section aria-labelledby={`bi-t-${key}`}><h2 id={`bi-t-${key}`} class="bi-group" data-flip-key={key} data-now={now ? "" : undefined}>{title}</h2>
+    <section aria-labelledby={`bi-t-${key}`}><h2 id={`bi-t-${key}`} class="bi-group mini-home-label" data-flip-key={key} data-now={now ? "" : undefined}>{title}</h2>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul class="bi-card" role="list">{all.map(row)}</ul></section>
+      <ul class="bi-card mini-home-list" role="list">{all.map(row)}</ul></section>
   );
   return (
     <div class="bi-team">
@@ -154,7 +154,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
         {group("running", "Running", running, plain)}
         {looking ? group("over", "Cancelled", over, plain) : over.length > 0 && <Disclosure class="bi-over" title={`Cancelled (${over.length})`} sub={`${team} no longer pays ${sayYear(yearly(over.map((r) => ({ ...r, where: "running" }))))}`}>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul class="bi-card" role="list">{over.map(plain)}</ul></Disclosure>}
+          <ul class="bi-card mini-home-list" role="list">{over.map(plain)}</ul></Disclosure>}
       </Rows>
       {!looking && worthLooking(rows) && <AheadPart rows={rows} today={today} onOpen={onOpen} />}
     </div>

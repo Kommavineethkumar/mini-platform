@@ -1,9 +1,12 @@
 // What a QR code can be for, and the exact text each kind puts in it, escaped the way phones read it. Pure.
+import type { HomeTone } from "@mini/kit";
 
 export const KINDS = ["text", "wifi", "contact", "phone", "email", "sms", "upi"] as const;
 export type Kind = (typeof KINDS)[number];
 export const KIND_WORDS: Record<Kind, string> = { text: "Link or text", wifi: "Wi-Fi", contact: "Contact card", phone: "Phone number", email: "Email", sms: "Text message", upi: "UPI payment" };
 export const KIND_ICONS: Record<Kind, string> = { text: "link", wifi: "globe", contact: "user", phone: "phone", email: "mail", sms: "chat", upi: "bag" };
+/** The colour each kind has in the list. */
+export const KIND_TONES: Record<Kind, HomeTone> = { text: "blue", wifi: "teal", contact: "violet", phone: "green", email: "orange", sms: "pink", upi: "amber" };
 
 export const SECURITIES = ["wpa", "wep", "none"] as const;
 export type Security = (typeof SECURITIES)[number];

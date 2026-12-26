@@ -21,7 +21,7 @@ export function Ways({ coming: { way, ways, none, all }, people, onPick, onAdd, 
     <section class="tr-part" aria-label={say.title}>
       <header class="tr-part-head"><h2>{say.title}</h2>{all && <span class="tr-aside num">{`All there by ${all}`}</span>}</header>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      {ways.length > 0 && <ul ref={box} role="list" class="tr-card" onKeyDown={moveRows}>
+      {ways.length > 0 && <ul ref={box} role="list" class="tr-card mini-home-list" onKeyDown={moveRows}>
         {ways.map((w) => { const who = of(w.who), driver = people.find((p) => p.id === w.driver)?.name, ride = driver ? `Ride with ${driver}` : "Take a seat"; return <li key={w.booking} class="tr-way" data-flip-key={w.booking}>
           <ListRow size="lg" wrap title={said(who, 4)} sub={dots(w.text, w.title, !!w.free && seatsText(w.free))} onClick={() => onPick(w.booking)}
             lead={<span class="tr-kind"><TypeIcon type={w.type} /></span>}
