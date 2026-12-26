@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { useRef, useState } from "preact/hooks";
 import { moveRows } from "./ChoreList";
 import { menuAt, type MenuAt } from "./ChoreMenu";
-import { capital, dateText, fullDate } from "./days";
+import { capital, dateBeside, dateText, fullDate } from "./days";
 import { useSettled } from "./motion";
 import { useRowStops } from "@mini/kit/src/rowStops";
 import { doneWhen, helping, mayThank, namesText, onItFor, pausedText, turnText, type SharedChore, type SharedDone } from "./shared";
@@ -31,7 +31,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
     ["Really done", row.usually ? `Usually ${row.usually}` : ""],
     ["Place", row.place ?? ""],
   ].filter(([, v]) => v);
-  const paused = row.status === "paused", when = paused ? pausedText(c, me.id, today) : capital(row.when);
+  const paused = row.status === "paused", when = paused ? pausedText(c, me.id, today) : capital(row.when), date = paused ? "" : dateBeside(row.due, today, when);
   const iAsk = asks?.by.id === me.id, iHelp = !!helps && mine, word = asks?.note ?? helps?.note;
   const whose = on || asks || helps ? turnText(c, me.id) : !turn || line.length < 2 ? "" : mine ? (passedBy ? `Your turn, passed on by ${passedBy.name}` : "Your turn") : `${turn.name}'s turn${passedBy ? `, passed on by ${passedBy.id === me.id ? "you" : passedBy.name}` : ""}`;
   // For one that is not due for long the menu has it, so the ways to look back stay on the page.
@@ -44,7 +44,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
   useListMotion(times, shown.map(keyOf));
   return (
     <div ref={page} class="ch-page">
-      <p ref={state} class="ch-state">{when}{whose && <span class="muted"> · {whose}</span>}</p>
+      <p ref={state} class="ch-state">{when}{date && <span class="muted"> · {date}</span>}{whose && <span class="muted"> · {whose}</span>}</p>
       {mayWrite && <div class="ch-acts">
         {paused ? <Button onClick={onResume}>Turn on again</Button> : <Button icon={doneByMe ? "check" : undefined} disabled={doneByMe} onClick={onDone}>{doneByMe ? "Done today" : row.doneToday ? "I did it too" : "Done"}</Button>}
         {/* Whoever just did it is the one who knows what the next person should. */}

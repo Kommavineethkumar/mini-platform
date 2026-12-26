@@ -6,6 +6,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Beside } from "./Beside";
 import { ChoreList, type Held, type ListedChore, type RowActions } from "./ChoreList";
+import { capital } from "./days";
 import { Counted, useSettled } from "./motion";
 import { explain } from "./useChores";
 
@@ -38,14 +39,14 @@ export function useMessages() {
   }
   const failed = (e: unknown) => setToasts((all) => [...all, { id: ++last.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
   /** `holds`: the row that keeps its old place until this message goes. Gives back the message's id. */
-  function say(text: string, sub?: string, back?: () => Promise<unknown>, holds?: string): number {
+  function say(text: string, sub?: string, back?: () => Promise<unknown>, holds?: string, /** One more thing to do about it, beside Undo. */ more?: { label: string; run: () => void }): number {
     const id = ++last.current;
     const run = back && (async () => {
       try { await back(); } catch (e) { failed(e); }
       if (holds) hold(holds);
       setToasts((all) => all.filter((t) => t.id !== id));
     });
-    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(sub ? { sub } : {}), ...(holds ? { holds } : {}), ...(run ? { actions: [{ label: "Undo", run }] } : {}) }]);
+    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(sub ? { sub } : {}), ...(holds ? { holds } : {}), ...(run ? { actions: [{ label: "Undo", run }, ...(more ? [{ label: more.label, run: () => { setToasts((now) => now.filter((t) => t.id !== id)); more.run(); } }] : [])] } : {}) }]);
     return id;
   }
   /** Runs a change made outside a dialog, where a problem has no form to show in. */
@@ -68,11 +69,13 @@ export function Summary({ due, text, next, children }: { due: number; text: stri
 }
 
 /** `added`: the newest one added, which is shown whatever was looked for before. `above`: the words over the list, which push it when they come or go. */
-export function FilteredList({ rows, places, added, above, held, openId, ...on }: RowActions & { added: string; above: string; rows: readonly ListedChore[]; places: readonly string[]; held: Held; openId: string | null }) {
+export function FilteredList({ rows, places, added, above, held, openId, onAdd, onPlace, ...on }: RowActions & { /** Adds what was looked for and is not there. */ onAdd?: (name: string) => void; /** The place on show, "" for all: a chore that is added goes there. */ onPlace?: (place: string) => void; added: string; above: string; rows: readonly ListedChore[]; places: readonly string[]; held: Held; openId: string | null }) {
   const [query, setQuery] = useState("");
   const [place, setPlace] = useState("");
   const [mineOnly, setMineOnly] = useState(false);
   const here = places.includes(place) ? place : "";
+  useEffect(() => { onPlace?.(here); }, [here]);
+  useEffect(() => () => onPlace?.(""), []);
   // One just marked done keeps its place here too, though the turn has gone to the next person.
   const isMine = (r: ListedChore) => !!(held.get(r.id) ?? r).mine, mine = rows.filter(isMine).length;
   const turns = mineOnly || (rows.length >= TURNS_FROM && mine > 0 && mine < rows.length);
@@ -93,8 +96,8 @@ export function FilteredList({ rows, places, added, above, held, openId, ...on }
       </div>}
       <p class="sr-only" role="status">{(query.trim() || here || mineOnly) && shown.length ? `${shown.length} ${shown.length === 1 ? "chore fits" : "chores fit"}` : ""}</p>
       {shown.length === 0
-        ? <EmptyPanel size="compact" icon="search" announce title={mineOnly && !mine ? "Nothing is your turn just now" : query.trim() ? `No chores fit “${query.trim()}”` : "No chores fit"} action={{ label: "Show all", onClick: all }} />
-        : <ChoreList rows={shown} view={`${here}${mineOnly ? "/turns" : ""}`} above={above} held={held} openId={openId} showPlace={!here} {...on} />}
+        ? <EmptyPanel size="compact" icon="search" announce title={mineOnly && !mine ? "Nothing is your turn just now" : query.trim() ? `No chores fit “${query.trim()}”` : "No chores fit"} action={{ label: "Show all", onClick: all }} secondary={onAdd && query.trim() ? { label: `Add “${capital(query.trim())}”`, onClick: () => onAdd(capital(query.trim())), haspopup: "dialog" } : undefined} />
+        : <ChoreList rows={shown} view={`${here}${mineOnly ? "/turns" : ""}`} above={above} finding={!!query.trim()} held={held} openId={openId} showPlace={!here} {...on} />}
     </>
   );
 }

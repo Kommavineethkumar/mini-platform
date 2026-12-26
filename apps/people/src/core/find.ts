@@ -45,17 +45,9 @@ function rankNumber(row: Row, parts: string[]): number {
   return worst;
 }
 
-/**
- * People who match every word typed, best first: names that start with it, then names with a word that does, then names that hold
- * it, then the rest of the card, and what is written about them last. Equals are in name order. Nothing typed is everyone.
- * `named`: for people connected to someone who has no card, those names. They are found like what is written about them.
- */
-export function findPeople(people: readonly Contact[], query: string, named?: ReadonlyMap<string, string>): Contact[] {
-  const all = byName(people);
-  const typed = plainDigits(fold(query.slice(0, 200))).trim();
-  const words = typed.split(/\s+/).map((w) => w.replace(/^[,;"'“”#]+|[,;"'“”]+$/g, "")).filter(Boolean);
-  if (!words.length) return all;
-  // Words that are only digits and phone signs, next to each other, are read as one number.
+const wordsOf = (query: string): string[] => plainDigits(fold(query.slice(0, 200))).trim().split(/\s+/).map((w) => w.replace(/^[,;"'“”#]+|[,;"'“”]+$/g, "")).filter(Boolean);
+/** Words that are only digits and phone signs, next to each other, are read as one number. */
+function unitsOf(words: string[]): (string | string[])[] {
   const units: (string | string[])[] = [];
   for (const word of words) {
     const last = units[units.length - 1];
@@ -63,6 +55,19 @@ export function findPeople(people: readonly Contact[], query: string, named?: Re
     else if (Array.isArray(last)) last.push(word);
     else units.push([word]);
   }
+  return units;
+}
+
+/**
+ * People who match every word typed, best first: names that start with it, then names with a word that does, then names that hold
+ * it, then the rest of the card, and what is written about them last. Equals are in name order. Nothing typed is everyone.
+ * `named`: for people connected to someone who has no card, those names. They are found like what is written about them.
+ */
+export function findPeople(people: readonly Contact[], query: string, named?: ReadonlyMap<string, string>): Contact[] {
+  const all = byName(people);
+  const words = wordsOf(query);
+  if (!words.length) return all;
+  const units = unitsOf(words);
   const found: { person: Contact; score: number }[] = [];
   for (const person of all) {
     const row = rowOf(person, named?.get(person.id));
@@ -75,4 +80,37 @@ export function findPeople(people: readonly Contact[], query: string, named?: Re
     if (!Number.isNaN(score)) found.push({ person, score });
   }
   return found.sort((a, b) => a.score - b.score).map((f) => f.person);
+}
+
+/** What a search matched on a card when it is not a word of the name: which part, and what stands there. */
+export interface Why { kind: "work" | "phone" | "email" | "tag" | "address" | "about" | "with"; text: string }
+
+/** Around the first word that is there: a long text is cut before it, so that the word is in sight in a narrow row. */
+function around(text: string, word: string): string {
+  const line = text.replace(/\s+/g, " ").trim(), at = fold(line).indexOf(word);
+  if (at < 24) return line;
+  const from = line.lastIndexOf(" ", at - 12);
+  return `…${line.slice(from < 0 ? at : from + 1)}`;
+}
+
+/** Why someone was found, for the line under their name; null when the name says it. `named`: names on their page without a card. */
+export function whyFound(c: Contact, query: string, named = ""): Why | null {
+  const row = rowOf(c);
+  for (const unit of unitsOf(wordsOf(query))) {
+    if (Array.isArray(unit)) {
+      const typed = unit.join(" "), digits = typed.replace(/\D/g, "");
+      const phone = c.phones.find((d, i) => row.digits[i]?.includes(digits) || (digits.length >= 9 && phoneKey(d.value) === phoneKey(typed)));
+      if (phone) return { kind: "phone", text: phone.value };
+    }
+    for (const word of [unit].flat()) {
+      if (row.name.includes(word) || row.nickname.includes(word)) continue;
+      const has = (text: string | undefined) => !!text && fold(text).includes(word);
+      if (has(c.role) || has(c.company)) return { kind: "work", text: [c.role, c.company].filter(Boolean).join(", ") };
+      const part = ([["tag", c.tags], ["email", c.emails.map((d) => d.value)], ["address", c.addresses.map((d) => d.value)], ["with", named.split("\n")]] as const)
+        .map(([kind, all]) => ({ kind, text: all.find(has) })).find((x) => x.text);
+      if (part?.text) return { kind: part.kind, text: part.kind === "address" ? around(part.text, word) : part.text };
+      if (has(c.about)) return { kind: "about", text: around(c.about ?? "", word) };
+    }
+  }
+  return null;
 }
