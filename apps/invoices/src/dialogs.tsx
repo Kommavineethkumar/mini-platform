@@ -12,7 +12,7 @@ import type { SetupInput, SetupOut, YearOut } from "./worker";
 import type { YearBy } from "./year";
 
 /** Runs the change of a dialog: a problem stays in it, beside what was typed. */
-function useWork(): { busy: boolean; error: string; run: (work: () => Promise<void>) => void; clear: () => void } {
+export function useWork(): { busy: boolean; error: string; run: (work: () => Promise<void>) => void; clear: () => void } {
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), on = useRef(false);
   const run = (work: () => Promise<void>): void => {
     if (on.current) return;
@@ -46,8 +46,8 @@ export function PaymentDialog({ of, desk, onClose }: { of: Payable; desk: Desk; 
   );
 }
 
-/** Changing what a client already has is asked first. */
-export function SentDialog({ of, onCorrect, onAnyway, onClose }: { of: RowOut; onCorrect: () => void; onAnyway: () => void; onClose: () => void }) {
+/** Changing what a client already has is asked first, for an invoice and a quote alike. */
+export function SentDialog({ of, onCorrect, onAnyway, onClose }: { of: Pick<RowOut, "number" | "client" | "sentOn" | "date">; onCorrect: () => void; onAnyway: () => void; onClose: () => void }) {
   return (
     <Dialog title={`${of.number} was sent on ${shortDay(of.sentOn ?? of.date, dayOf(new Date()))}`} width={420} onClose={onClose} first=".btn.primary"
       footer={<><Button onClick={onAnyway}>Change it anyway</Button><Button kind="primary" onClick={onCorrect}>Make a corrected copy</Button></>}>
@@ -117,7 +117,7 @@ export function ClientsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
   const list = useRef<HTMLUListElement>(null), { error, run } = useWork();
   useKeepFocus(list);
   return (
-    <Dialog title="Clients" sub="Everyone you wrote an invoice for. A client's address is changed on their next invoice." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
+    <Dialog title="Clients" sub="Everyone you wrote an invoice or a quote for. A client's address is changed on their next one." width={420} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <ErrorNote error={error} />
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul ref={list} class="people" role="list">
