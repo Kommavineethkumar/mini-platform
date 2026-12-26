@@ -37,6 +37,13 @@ export interface GridLive {
   /** The cell the person is on, and whether they type in it. Null: they are on none. */
   onAt?: (at: { row: number; col: number; typing: boolean } | null) => void;
 }
+/** What else can be done with what is selected where the menu of the rows was asked for. */
+export interface GridRowsMore {
+  /** Puts what the top row says into the selected cells under it. Left out while one row is selected, or nothing can be typed. */
+  onDown?: () => void;
+  /** Across how many columns that would be. */
+  columns: number;
+}
 export interface GridProps {
   sheet: Sheet | FileSheet;
   /** Which rows, in the order to draw them. */
@@ -45,6 +52,8 @@ export interface GridProps {
   onSort: (sort: RowSort | null) => void;
   /** What the table is called, for a screen reader. */
   name: string;
+  /** Which rows are asked for, as a key of the app's own (the words looked for, the conditions). While it stays the same, rows that come or go leave the person at their place; without it, or when it changes, the rows are read from the top. */
+  which?: string;
   /** The rows behind the chosen figure: marked softly. */
   lit?: ReadonlySet<number>;
   /** Words that were looked for: marked in the cells. */
@@ -59,7 +68,7 @@ export interface GridProps {
   /** One more column at the end was asked for, with the button that was pressed. With it, cells pasted past the last column are handed over too. */
   onAddColumn?: (anchor: HTMLElement) => void;
   /** The menu of some rows was asked for, at a place in the window: the ones that are selected, `row` among them. */
-  onRows?: (rows: number[], row: number, at: { x: number; y: number }) => void;
+  onRows?: (rows: number[], row: number, at: { x: number; y: number }, more: GridRowsMore) => void;
   /** The heading's own menu was asked for. `anchor` is what to open it under. */
   onColumn?: (col: number, anchor: HTMLElement) => void;
   gridRef?: { current: GridHandle | null };
@@ -90,6 +99,10 @@ const PLUS = 34;
 const END = 12;
 /** Copying more than this would hold the page still for seconds. */
 const COPY_MAX = 400_000;
+/** More cells than this are not emptied or filled in one go: as many as can be pasted. */
+const FILL_MAX = 200_000;
+/** How often a selection goes on while the pointer is held past an edge. */
+const HOLD_MS = 60;
 const FORMULA = "This cell is worked out by a formula in the file.", WORKED = "This column is worked out from others.";
 
 /** Kept: making one for every row drawn took longer than drawing the row. */
@@ -168,12 +181,17 @@ export function Grid(props: GridProps) {
   /** The column a run of Tabs began in: Enter then goes to the start of the next row, as when filling in a form. */
   const run = useRef<number | null>(null);
   const leaving = useRef(false), adding = useRef(false);
-  const drag = useRef<"cells" | { c: number; x: number; w: number } | null>(null);
+  const drag = useRef<"cells" | "rows" | { c: number; x: number; w: number } | null>(null);
+  /** Where the pointer is held past an edge of the table, and the clock that goes on selecting there. */
+  const beyond = useRef({ x: 0, y: 0 }), holding = useRef(0), onwards = useRef(() => {});
+  useEffect(() => () => clearInterval(holding.current), []);
   const tip = useRef<{ v: number; c: number; text: string } | null>(null), tipTimer = useRef(0);
   /** The width a column was just given with the keys: it is seen, and nothing else says it. */
   const widthSaid = useRef("");
   const reading = useRef(false);
   const flash = useRef(-1);
+  /** Cells were just put in: they stay selected while the table takes them in, also the ones it has no rows for yet. */
+  const laid = useRef(false);
   /** The heading that is being given a name, and the key that began it. */
   const naming = useRef<{ c: number; first: string; /** Where a run of names began: the rows are begun there. */ run: number } | null>(null), nameField = useRef<HTMLInputElement>(null);
   const box = useRef({ w: 0, h: 0, row: 28, left: 0 }), tall = useRef<Tall>({ top: 0, off: 0 });
@@ -188,7 +206,7 @@ export function Grid(props: GridProps) {
   const last = useRef({ name, n: nCols });
   if (last.current.name !== name) { last.current = { name, n: nCols }; hand.current = []; at.current = anchor.current = { v: 0, c: 0 }; touched.current = false; typing.current = null; naming.current = null; }
   // A column came or went: the person stays where they are, and the widths they gave come from the app, which knows which one it was.
-  else if (last.current.n !== nCols) { last.current.n = nCols; hand.current = [...(props.widths ?? [])]; const c = Math.max(0, Math.min(at.current.c, nCols - 1)); at.current = { v: at.current.v, c }; anchor.current = { v: at.current.v, c }; }
+  else if (last.current.n !== nCols) { last.current.n = nCols; hand.current = [...(props.widths ?? [])]; const c = Math.max(0, Math.min(at.current.c, nCols - 1)); at.current = { v: at.current.v, c }; if (!laid.current) anchor.current = { v: at.current.v, c }; }
   // Once more when it is on the page, for only then is its font known. Not for every new cell: columns that move while someone types are worse than a cell that is cut.
   const want = useMemo(() => { const pen = penFor(root.current), some = sampleRows(sheet.rows); return sheet.columns.map((_, c) => Math.max(props.roomy ?? 0, wantWidth(sheet, c, pen, some))); }, [shape, box.current.row, box.current.w > 0]);
   const handed = hand.current.join();
@@ -199,7 +217,7 @@ export function Grid(props: GridProps) {
   const live = props.live, noOf = (row: number): number => live?.number(row) ?? row + 1;
   const real = HEAD + count * rowH + (onAddRow ? rowH + 2 : 0) + END;
   const legal = (p: Place): Place => ({ v: clamp(p.v, -1, Math.max(-1, now.current.rows.length - 1)), c: clamp(p.c, 0, Math.max(0, nCols - 1)) });
-  const range = () => { const a = anchor.current, b = at.current; return { v1: Math.max(0, Math.min(a.v, b.v)), v2: Math.max(a.v, b.v), c1: Math.min(a.c, b.c), c2: Math.max(a.c, b.c) }; };
+  const range = () => { const a = anchor.current, b = at.current; return { v1: Math.max(0, Math.min(a.v, b.v)), v2: Math.min(count - 1, Math.max(a.v, b.v)), c1: Math.min(a.c, b.c), c2: Math.min(nCols - 1, Math.max(a.c, b.c)) }; };
 
   /** Scroll so that `y` px down the table is at the top. */
   const scrollTo = (y: number) => {
@@ -225,11 +243,11 @@ export function Grid(props: GridProps) {
   const go = (p: Place, extend = false) => {
     at.current = legal(p);
     if (!extend || anchor.current.v < 0 || at.current.v < 0) anchor.current = at.current;
-    touched.current = true; tip.current = null; widthSaid.current = "";
+    touched.current = true; laid.current = false; tip.current = null; widthSaid.current = "";
     reveal(at.current);
     paint(0);
   };
-  const take = (from: Place, to: Place) => { at.current = legal(from); anchor.current = legal(to); touched.current = true; tip.current = null; paint(0); };
+  const take = (from: Place, to: Place) => { at.current = legal(from); anchor.current = legal(to); touched.current = true; laid.current = false; tip.current = null; paint(0); };
 
   // ------------------------------------------------------------------ typing
   const refuse = () => {
@@ -274,24 +292,44 @@ export function Grid(props: GridProps) {
     if (keep && text !== e.was) { if (now.current.live) now.current.onEdit?.(e.row, e.c, text, e.was); else now.current.onEdit?.(e.row, e.c, text); }
     if (move) go(move); else paint(0);
   };
-  const clear = () => {
+  const clear = (upTo = Number.POSITIVE_INFINITY) => {
     const { v1, v2, c1, c2 } = range(), cells: GridCell[] = [];
-    for (let v = v1; v <= v2 && cells.length < 20_000; v++) { const row = rows[v] ?? 0; for (let c = c1; c <= c2; c++) if (sheet.text(row, c) && formulaAt(sheet, row, c) === null) cells.push({ row, col: c, text: "" }); }
+    for (let v = v1; v <= Math.min(v2, upTo) && cells.length < FILL_MAX; v++) { const row = rows[v] ?? 0; for (let c = c1; c <= c2; c++) if (sheet.text(row, c) && formulaAt(sheet, row, c) === null) cells.push({ row, col: c, text: "" }); }
     if (!cells.length) { if (at.current.v >= 0 && formulaAt(sheet, rows[at.current.v] ?? 0, at.current.c) !== null) refuse(); return; }
     if (cells.length === 1 && cells[0]) now.current.onEdit?.(cells[0].row, cells[0].col, "");
     else now.current.onEdits?.(cells);
   };
+  /** Several cells at once, and then they are the ones that are selected, so it is seen what came. */
+  const lay = (cells: GridCell[], from: Place, to: Place) => {
+    if (cells.length === 1 && cells[0]) now.current.onEdit?.(cells[0].row, cells[0].col, cells[0].text);
+    else now.current.onEdits?.(cells);
+    at.current = from; anchor.current = to; touched.current = true; laid.current = true;
+    paint(0);
+  };
+  /** What the top row says goes into the selected cells under it. With one row selected, what the row above says goes into it. */
+  const down = () => {
+    const { v1, v2, c1, c2 } = range(), from = v1 === v2 ? v1 - 1 : v1, source = rows[from], cells: GridCell[] = [];
+    if (from < 0 || source === undefined || !now.current.onEdits) return;
+    for (let v = from + 1; v <= v2 && cells.length < FILL_MAX; v++) { const row = rows[v] ?? 0; for (let c = c1; c <= c2; c++) if (formulaAt(sheet, row, c) === null) cells.push({ row, col: c, text: sheet.text(source, c) }); }
+    if (!cells.length) { refuse(); return; }
+    lay(cells, { v: v1, c: c1 }, { v: v2, c: c2 });
+  };
   const paste = (text: string) => {
-    const lines = pasted(text), { v1, c1 } = range(), cells: GridCell[] = [];
+    let lines = pasted(text);
+    const { v1, v2, c1, c2 } = range(), cells: GridCell[] = [], high = v2 - v1 + 1, broad = c2 - c1 + 1, wide = lines[0]?.length ?? 0;
+    // One value for many cells, or a few rows over a stretch they fit into some whole number of times: all of it is filled.
+    if (high * broad > lines.length * wide && high * broad <= FILL_MAX && wide && lines.every((l) => l.length === wide) && high % lines.length === 0 && broad % wide === 0) {
+      const once = lines;
+      lines = Array.from({ length: high }, (_, i) => Array.from({ length: broad }, (_, k) => once[i % once.length]?.[k % wide] ?? ""));
+    }
     lines.forEach((line, i) => { line.forEach((value, k) => {
       const row = rows[v1 + i] ?? (now.current.onAddRow ? sheet.rows + v1 + i - rows.length : -1), col = c1 + k;
       if (row >= 0 && (col < nCols || (now.current.onAddColumn && value.trim())) && formulaAt(sheet, row, col) === null) cells.push({ row, col, text: value });
     }); });
     if (!cells.length) { if (lines[0]?.length) refuse(); return; }
-    if (cells.length === 1 && cells[0]) now.current.onEdit?.(cells[0].row, cells[0].col, cells[0].text);
-    else now.current.onEdits?.(cells);
+    lay(cells, { v: v1, c: c1 }, { v: v1 + lines.length - 1, c: cells.reduce((c, x) => Math.max(c, x.col), c1) });
   };
-  const copied = (): { text: string; html: string } | null => {
+  const copied = (): { text: string; html: string; last: number } | null => {
     const { v1, v2, c1, c2 } = range();
     if (at.current.v < 0 || !count) return null;
     // Everything taken together is taken with its headings: that is a table, and not some cells of one.
@@ -299,7 +337,7 @@ export function Grid(props: GridProps) {
     if (whole) lines.push(sheet.columns.map((c) => c.name));
     const last = Math.min(v2, v1 + Math.floor(COPY_MAX / (c2 - c1 + 1)));
     for (let v = v1; v <= last; v++) { const row = rows[v] ?? 0, line: string[] = []; for (let c = c1; c <= c2; c++) line.push(sheet.text(row, c)); lines.push(line); }
-    return forms(lines, whole);
+    return { ...forms(lines, whole), last };
   };
   const addRow = () => { if (!now.current.onAddRow) return; endEdit(true); adding.current = true; now.current.onAddRow(); };
 
@@ -340,7 +378,7 @@ export function Grid(props: GridProps) {
     if (keyOf() !== windowKey.current) paint(0);
   };
 
-  const past = useRef({ rows, sort, view: live?.view });
+  const past = useRef({ rows, sort, view: live?.view, which: props.which });
   /** The row being typed in is gone, and how many rows came above what is in sight. */
   const lost = useRef(false), shift = useRef(0);
   if (live && past.current.rows !== rows && past.current.view === live.view && past.current.sort?.column === sort?.column && past.current.sort?.down === sort?.down) {
@@ -352,13 +390,16 @@ export function Grid(props: GridProps) {
     if (at.current.v >= 0) at.current = legal({ v: moved(at.current.v), c: at.current.c });
     if (anchor.current.v >= 0) anchor.current = legal({ v: moved(anchor.current.v), c: anchor.current.c });
     if (e) { const v = places.get(e.row); if (v === undefined) lost.current = true; else { typing.current = { ...e, v }; at.current = anchor.current = { v, c: e.c }; } }
-    past.current = { rows, sort, view: live.view };
+    past.current = { rows, sort, view: live.view, which: props.which };
   }
   if (past.current.rows !== rows || past.current.sort !== sort) {
     const was = past.current, n = was.rows.length, row = was.rows[at.current.v];
-    const near = !live && Math.abs(count - n) <= 1 && was.sort?.column === sort?.column && was.sort?.down === sort?.down && (rows[0] === was.rows[0] || rows[count - 1] === was.rows[n - 1]);
-    past.current = { rows, sort, view: live?.view };
-    if (near) { const v = row === undefined || rows[at.current.v] === row ? -1 : rows.indexOf(row); if (v >= 0) at.current = anchor.current = { v, c: at.current.c }; at.current = legal(at.current); anchor.current = legal(anchor.current); }
+    const alike = !live && was.sort?.column === sort?.column && was.sort?.down === sort?.down, asked = alike && props.which !== undefined && props.which === was.which;
+    const near = asked || (alike && Math.abs(count - n) <= 1 && (rows[0] === was.rows[0] || rows[count - 1] === was.rows[n - 1]));
+    past.current = { rows, sort, view: live?.view, which: props.which };
+    // Rows go by their places, so after several went the same number is another row: the place is what stays.
+    if (asked && (laid.current || Math.abs(count - n) > 1)) { at.current = legal(at.current); anchor.current = laid.current ? legal(anchor.current) : at.current; }
+    else if (near) { const v = row === undefined || rows[at.current.v] === row ? -1 : rows.indexOf(row); if (v >= 0) at.current = anchor.current = { v, c: at.current.c }; at.current = legal(at.current); anchor.current = legal(anchor.current); }
     else if (at.current.v >= 0) at.current = anchor.current = legal({ v: 0, c: at.current.c });
     if (!near) flash.current = -2; // other rows: they are read from the top
   }
@@ -389,7 +430,7 @@ export function Grid(props: GridProps) {
         const v = now.current.rows.indexOf(row);
         if (v < 0) return;
         at.current = anchor.current = legal({ v, c: col ?? at.current.c });
-        touched.current = true; flash.current = v;
+        touched.current = true; laid.current = false; flash.current = v;
         reveal(at.current, true);
         paint(0);
       },
@@ -447,7 +488,8 @@ export function Grid(props: GridProps) {
     if (!inside) { anchor.current = { v, c: nCols - 1 }; at.current = { v, c: 0 }; touched.current = true; }
     root.current?.focus({ preventScroll: true });
     paint(0);
-    now.current.onRows(rows.slice(inside ? v1 : v, (inside ? v2 : v) + 1), rows[v] ?? 0, { x, y });
+    const { c1, c2 } = range();
+    now.current.onRows(rows.slice(inside ? v1 : v, (inside ? v2 : v) + 1), rows[v] ?? 0, { x, y }, { columns: c2 - c1 + 1, ...(inside && v2 > v1 && now.current.onEdits ? { onDown: down } : {}) });
   };
   const openColumn = (c: number) => {
     const el = root.current?.querySelector<HTMLElement>(`.tb-head [data-c="${c}"]`);
@@ -494,6 +536,7 @@ export function Grid(props: GridProps) {
     else if (k === "Home" || k === "End") { hold(); go(k === "Home" ? { v: mod ? 0 : p.v, c: 0 } : { v: mod ? end : p.v, c: last }, e.shiftKey); }
     else if (k === "PageDown" || k === "PageUp") { hold(); go({ v: clamp(p.v + (k === "PageDown" ? page : -page), 0, end), c: p.c }, e.shiftKey); }
     else if (mod && !e.altKey && !e.shiftKey && k.toLowerCase() === "a") { hold(); take({ v: 0, c: 0 }, { v: end, c: last }); }
+    else if (mod && !e.altKey && !e.shiftKey && k.toLowerCase() === "d" && now.current.onEdits && p.v >= 0) { hold(); down(); }
     else if (k === "ContextMenu" || (k === "F10" && e.shiftKey)) {
       hold();
       const el = p.v >= 0 && now.current.onRows ? root.current?.querySelector(`[data-v="${p.v}"] [data-c="${p.c}"]`)?.getBoundingClientRect() : null;
@@ -531,14 +574,14 @@ export function Grid(props: GridProps) {
     const across = x - r.left - gut, c = pin && across < first ? 0 : colAt(edges, across + el.scrollLeft);
     return { v: clamp(Math.floor((y - r.top + tall.current.top + tall.current.off - HEAD) / rowH), 0, Math.max(0, count - 1)), c };
   };
-  const pick = (el: Element, x: number, y: number, extend: boolean): boolean => {
+  const pick = (el: Element, x: number, y: number, extend: boolean): "cells" | "rows" | false => {
     if (el.closest(".tb-corner")) { take({ v: 0, c: 0 }, { v: count - 1, c: nCols - 1 }); return false; }
     if (!el.closest("[data-v]")) return false;
     const p = hit(x, y);
-    if (el.closest(".tb-num")) { const from = extend ? anchor.current.v : p.v; anchor.current = { v: from, c: nCols - 1 }; take({ v: p.v, c: 0 }, { v: from, c: nCols - 1 }); return false; }
+    if (el.closest(".tb-num")) { const from = extend ? anchor.current.v : p.v; take({ v: p.v, c: 0 }, { v: from, c: nCols - 1 }); return "rows"; }
     if (!el.closest("[data-c]")) return false;
     go(p, extend);
-    return true;
+    return "cells";
   };
   const onDown = (e: PointerEvent) => {
     const el = e.target as Element;
@@ -554,18 +597,32 @@ export function Grid(props: GridProps) {
     if (el.closest("button") || e.pointerType === "touch" || e.button !== 0) return; // a finger may be scrolling: its tap is a click
     endEdit(true);
     run.current = null;
-    if (pick(el, e.clientX, e.clientY, e.shiftKey)) drag.current = "cells";
+    drag.current = pick(el, e.clientX, e.clientY, e.shiftKey) || null;
   };
+  /** The selection reaches to where the pointer is. Past an edge that is the next row or column out of sight, and it goes on while the pointer is held there. */
+  const reach = (x: number, y: number) => {
+    const p = hit(x, y), el = root.current, r = el?.getBoundingClientRect();
+    if (drag.current === "rows") { if (p.v !== at.current.v) { const from = anchor.current; take({ v: p.v, c: 0 }, from); reveal({ v: p.v, c: 0 }); } }
+    else if (p.v !== at.current.v || p.c !== at.current.c) go(p, true);
+    const out = !!el && !!r && (y > r.top + el.clientHeight || y < r.top + HEAD || (drag.current === "cells" && (x > r.left + el.clientWidth || x < r.left + gut)));
+    // The words under the pointer outside the table are not what is being selected, and a menu for them would come in place of the table's own.
+    const words = window.getSelection?.();
+    if (words && !words.isCollapsed) words.removeAllRanges();
+    beyond.current = { x, y };
+    if (!out) letGo(); else if (!holding.current) holding.current = window.setInterval(() => onwards.current(), HOLD_MS);
+  };
+  const letGo = () => { clearInterval(holding.current); holding.current = 0; };
+  onwards.current = () => { if (drag.current === "cells" || drag.current === "rows") reach(beyond.current.x, beyond.current.y); else letGo(); };
   const onMove = (e: PointerEvent) => {
     const d = drag.current;
     if (!d) return;
-    if (!e.buttons) { drag.current = null; return; }
-    if (d !== "cells") { resize(d.c, d.w + e.clientX - d.x); return; }
+    if (!e.buttons) { drag.current = null; letGo(); return; }
+    if (typeof d === "object") { resize(d.c, d.w + e.clientX - d.x); return; }
     const p = hit(e.clientX, e.clientY);
-    if (p.v === at.current.v && p.c === at.current.c) return;
+    if (p.v === at.current.v && (d === "rows" || p.c === at.current.c) && !holding.current) return;
     // Held only once it moves: a pointer held from the press would take the double press away from the cell.
     if (!root.current?.hasPointerCapture?.(e.pointerId)) root.current?.setPointerCapture?.(e.pointerId);
-    go(p, true);
+    reach(e.clientX, e.clientY);
   };
   const onClick = (e: MouseEvent) => {
     const el = e.target as Element, head = el.closest("button[data-head]"), menu = el.closest("button[data-menu]");
@@ -651,10 +708,11 @@ export function Grid(props: GridProps) {
       <span ref={probe} class="tb-probe" aria-hidden="true" />
       <div ref={root} class={`tb-scroll${box.current.left > 0 ? " slid" : ""}`} role="grid" tabIndex={0} aria-label={name} aria-describedby={`${id}-how`} aria-multiselectable="true" aria-readonly={props.onEdit ? undefined : true}
         aria-rowcount={count + 1 + (onAddRow ? 1 : 0)} aria-colcount={nCols + 1} aria-activedescendant={!e && touched.current && activeDrawn ? `${id}-${a.v}-${a.c}` : undefined}
-        onKeyDown={onKey} onScroll={onScroll} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onClick={onClick} onDblClick={onDouble}
+        onKeyDown={onKey} onScroll={onScroll} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { drag.current = null; letGo(); }} onPointerCancel={() => { drag.current = null; letGo(); }} onClick={onClick} onDblClick={onDouble}
         onFocus={(ev) => { if (ev.target === root.current && !touched.current) { touched.current = true; if (count && a.v < 0) at.current = anchor.current = { v: 0, c: 0 }; paint(0); } }}
         onContextMenu={(ev) => { const el = ev.target as Element, h = el.closest(".tb-head [data-c]"), r = el.closest("[data-v]"); if (r && props.onRows && !el.closest("textarea")) { ev.preventDefault(); openRows(Number(r.getAttribute("data-v")), ev.clientX, ev.clientY); return; } if (h && props.onColumn) { ev.preventDefault(); openColumn(Number(h.getAttribute("data-c"))); } }}
         onCopy={(ev) => { const out = e || naming.current ? null : copied(); if (!out || !ev.clipboardData) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", out.text); ev.clipboardData.setData("text/html", out.html); }}
+        onCut={(ev) => { const out = e || naming.current ? null : copied(); if (!out || !ev.clipboardData) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", out.text); ev.clipboardData.setData("text/html", out.html); if (now.current.onEdit) clear(out.last); }}
         onPaste={(ev) => { if (e || naming.current || !props.onEdit || !ev.clipboardData || at.current.v < 0) return; ev.preventDefault(); paste(ev.clipboardData.getData("text/plain")); }}>
         <div class="tb-in" role="presentation" style={{ width: full, height: Math.min(real, 15_000_000) }}>
           <div class="tb-head" role="row" aria-rowindex={1} style={{ width: full }}>

@@ -184,8 +184,11 @@ body { margin: 0; color: var(--ink); }
 .done-count { display: inline-block; }
 .finish .pairs > li:not(:has(.btn)) { grid-template-columns: 1fr 1fr; }
 .finish .pairs > li { align-items: start; justify-items: start; }
+/* A long card is told by its first lines, so that the buttons under the list stay near. */
+.finish .pairs > li > .lines { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .finish .pairs > li:has(.btn) { grid-template-columns: 1fr 1fr minmax(96px, auto); }
 .finish .pairs .btn { justify-self: end; margin-block: calc(-1 * var(--sp-1)); }
+.finish .pairs > .rest { display: block; }
 /* The button sits on the line of the card, and what people left goes under both sides. */
 .finish .pairs .ways { grid-column: 1 / -1; }
 .finish section { display: flex; flex-direction: column; gap: var(--sp-2); }

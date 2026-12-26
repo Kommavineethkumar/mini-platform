@@ -45,7 +45,7 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 interface Answer { status: number; headers?: Record<string, string>; url?: string; body?: string; bodyBase64?: string; size?: number }
 
 /** What an engine holds a page to by itself (`host.webview create {stayOut}`): the lists the organisation's rules are judged by. */
-export interface Held { sites?: readonly string[]; /** An agent's page goes nowhere else. */ only?: readonly string[]; httpsOnly?: true }
+export interface Held { sites?: readonly string[]; /** An agent's page goes nowhere else. With `https://` before a name, only over that. */ only?: readonly string[]; httpsOnly?: true }
 /** Whether the organisation keeps Mini from an address, and the same as lists. */
 export type Blocked = ((url: string) => boolean) & { held?: Held };
 /** What Mini asks of every address a page leads to: may it be asked for at all, and may anything of it be read. */
