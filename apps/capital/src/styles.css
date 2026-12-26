@@ -1,5 +1,5 @@
 /* Capital: Linear / Raycast restraint using @mini/kit tokens; zero ambient glows, glass, or hardcoded colours. */
-:root { font-family: var(--font); color: var(--ink); background: var(--ground); font-size: var(--fs-body); }
+:root { font-family: var(--font); color: var(--ink); font-size: var(--fs-body); }
 * { box-sizing: border-box; }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 body { margin: 0; background-color: var(--ground); background-image: none; color: var(--ink); -webkit-font-smoothing: antialiased; }
@@ -114,8 +114,8 @@ button:disabled { opacity: var(--op-disabled); cursor: default; }
 section {
   background: var(--c-card-c, var(--raised));
   border: 0;
-  border-radius: var(--c-card-r, var(--r-lg));
-  box-shadow: var(--c-card-sh, var(--card-shadow));
+  border-radius: var(--c-card-r, var(--r-3xl));
+  box-shadow: var(--c-card-sh, var(--card-lift));
   padding: 18px var(--sp-5);
   margin: var(--sp-3) 0;
 }

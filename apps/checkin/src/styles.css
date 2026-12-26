@@ -30,9 +30,9 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: v
 
 .composer {
   padding: var(--sp-4);
-  border-radius: var(--c-card-r, var(--r-lg));
+  border-radius: var(--c-card-r, var(--r-3xl));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, var(--card-shadow));
+  box-shadow: var(--c-card-sh, var(--card-lift));
 }
 .composer > .actions:first-child {
   padding-bottom: var(--sp-3);
@@ -50,10 +50,10 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: v
 
 .entry {
   border: 0;
-  border-radius: var(--c-card-r, var(--r-lg));
+  border-radius: var(--c-card-r, var(--r-3xl));
   padding: var(--sp-35) var(--sp-4);
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, var(--card-shadow));
+  box-shadow: var(--c-card-sh, var(--card-lift));
   transition: box-shadow var(--t-swap, 0ms), background var(--t-swap, 0ms);
 }
 .entry:hover { box-shadow: var(--c-card-sh, var(--card-lift)); }
@@ -115,7 +115,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
   padding: var(--sp-25) var(--sp-3);
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, var(--card-shadow));
+  box-shadow: var(--c-card-sh, var(--card-lift));
 }
 /* The remove control rests hidden and shows on hover or keyboard focus; touch screens always show it. */
 .signoff .ib { opacity: 0; transition: opacity var(--t-swap, 0ms); }
@@ -158,9 +158,9 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .lab-card {
   display: flex; flex-direction: column; gap: var(--sp-2);
   padding: var(--sp-35) var(--sp-4);
-  border-radius: var(--c-card-r, var(--r-lg));
+  border-radius: var(--c-card-r, var(--r-3xl));
   background: var(--c-card-c, var(--raised));
-  box-shadow: var(--c-card-sh, var(--card-shadow));
+  box-shadow: var(--c-card-sh, var(--card-lift));
 }
 .lab-card p { margin: 0; }
 .lab-card h2 { margin: 0; }
