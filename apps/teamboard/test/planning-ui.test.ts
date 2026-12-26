@@ -165,7 +165,7 @@ const openTask = async (id: string) => { await click(host.querySelector(`[data-t
 // Transforming and loading the board's modules takes over a second on its own, and several times that when every
 // package's tests run at once; load them once here so that time does not count against the first test's timeout.
 beforeAll(async () => {
-  await Promise.all([import("../src/Board"), import("../src/TimelineView")]);
+  await Promise.all([import("../src/Board"), import("../src/TimelineView"), import("../src/TableView"), import("../src/CalendarView")]);
 }, 60_000);
 
 async function mount() {
@@ -1003,7 +1003,7 @@ describe("the blocked-move gate", () => {
 // ---------------------------------------------------------------- timeline
 
 describe("the timeline view", () => {
-  it("v cycles board, table and timeline, and the choice is remembered", async () => {
+  it("v cycles board, table, timeline and calendar, and the choice is remembered", async () => {
     await mount();
     expect(host.querySelector(".tb-cols")).toBeTruthy();
     await key("v");
@@ -1012,7 +1012,9 @@ describe("the timeline view", () => {
     expect(host.querySelector(".tl")).toBeTruthy();
     expect(sdk.kv.get("teamboard.view.prj_1")).toEqual({ view: "timeline", sort: null });
     const tabs = [...host.querySelectorAll('[role="tablist"][aria-label="View"] button')].map((b) => b.textContent?.trim());
-    expect(tabs).toEqual(["Board", "Table", "Timeline"]);
+    expect(tabs).toEqual(["Board", "Table", "Timeline", "Calendar"]);
+    await key("v");
+    expect(host.querySelector('.cal [data-day] [data-task="a1"], .cal .cal-tray [data-task]')).toBeTruthy();
     await key("v");
     expect(host.querySelector(".tb-cols")).toBeTruthy();
   });

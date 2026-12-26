@@ -76,7 +76,7 @@ describe("on a personal board", () => {
   it("is not offered when it is off, and gives the board back when it is turned off", async () => {
     h.settings = {};
     await mount();
-    expect([...root.querySelectorAll('[aria-label="View"] [role="tab"]')].map((x) => x.textContent?.trim())).toEqual(["Board", "Table", "Timeline"]);
+    expect([...root.querySelectorAll('[aria-label="View"] [role="tab"]')].map((x) => x.textContent?.trim())).toEqual(["Board", "Table", "Timeline", "Calendar"]);
     expect(root.querySelectorAll(".col")).toHaveLength(3); // the week was chosen before, and its switch is off
     await setSettings({ labsWeekBoard: true });
     await vi.waitFor(() => expect(root.querySelector(".wk-day")).toBeTruthy());

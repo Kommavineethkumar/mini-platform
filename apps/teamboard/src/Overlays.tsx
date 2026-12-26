@@ -2,17 +2,17 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Kbd, modKey } from "@mini/kit";
 import type { Board, Task } from "./core";
 import type { BoardApi } from "./portal";
-import { PLAN_SHORTCUTS, SELECT_SHORTCUTS, SHORTCUTS, TABLE_SHORTCUTS, WEEK_SHORTCUTS } from "./keys";
+import { CALENDAR_SHORTCUTS, PLAN_SHORTCUTS, SELECT_SHORTCUTS, SHORTCUTS, TABLE_SHORTCUTS, WEEK_SHORTCUTS } from "./keys";
 import { TITLE_MAX, buildSnapshot, describeFilter, snapshotError, snapshotTitle } from "./snapshot";
 import type { SnapshotFilter, SnapshotRequest } from "./snapshot";
 import { mini } from "@mini/sdk";
 
 /** The keyboard shortcuts, as a dialog. */
-export function ShortcutsDialog({ canWrite, select = false, plan = false, week = false, table = false, onClose }: { canWrite: boolean; select?: boolean; plan?: boolean; week?: boolean; table?: boolean; onClose: () => void }) {
+export function ShortcutsDialog({ canWrite, select = false, plan = false, week = false, table = false, calendar = false, onClose }: { canWrite: boolean; select?: boolean; plan?: boolean; week?: boolean; table?: boolean; calendar?: boolean; onClose: () => void }) {
   return (
     <Dialog title="Keyboard shortcuts" sub="They work when you are not typing in a field." width={400} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <dl class="tb-keys">
-        {[...SHORTCUTS, ...(table ? TABLE_SHORTCUTS : []), ...(select ? SELECT_SHORTCUTS : []), ...(plan ? PLAN_SHORTCUTS : []), ...(week ? WEEK_SHORTCUTS : []), { keys: [modKey(), "Enter"], label: "Save the open task, also while typing", write: true }].filter((s) => canWrite || !s.write).map((s) => (
+        {[...SHORTCUTS, ...(table ? TABLE_SHORTCUTS : []), ...(calendar ? CALENDAR_SHORTCUTS : []), ...(select ? SELECT_SHORTCUTS : []), ...(plan ? PLAN_SHORTCUTS : []), ...(week ? WEEK_SHORTCUTS : []), { keys: [modKey(), "Enter"], label: "Save the open task, also while typing", write: true }].filter((s) => canWrite || !s.write).map((s) => (
           <div class="tb-key" key={s.label}>
             <dt>{s.label}</dt>
             <dd>{s.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}</dd>
